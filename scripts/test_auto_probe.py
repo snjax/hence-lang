@@ -83,19 +83,19 @@ def negative(base):
 
 
 def cli(base):
-    for example in sorted((ROOT / "examples/rates").glob("*.fem")):
-        subprocess.run([sys.executable, "scripts/fem.py", "explain", str(example),
+    for example in sorted((ROOT / "examples/rates").glob("*.hence")):
+        subprocess.run([sys.executable, "scripts/hence.py", "explain", str(example),
                         "--engine", "auto"], cwd=ROOT, check=True)
     for label, source in [("Invoice", INVOICE), ("Unwrapped", UNWRAPPED.replace(b"Invoice", b"Unwrapped")),
                           ("Nearest", NEAREST), ("Q128", Q128),
-                          ("Rates", (ROOT / "examples/rates/Rates.fem").read_bytes()),
-                          ("Policy", (ROOT / "examples/rates/Policy.fem").read_bytes())]:
-        path = base / f"{label}.fem"
+                          ("Rates", (ROOT / "examples/rates/Rates.hence").read_bytes()),
+                          ("Policy", (ROOT / "examples/rates/Policy.hence").read_bytes())]:
+        path = base / f"{label}.hence"
         path.write_bytes(source)
         package = base / label
-        subprocess.run([sys.executable, "scripts/fem.py", "build", str(path), str(package),
+        subprocess.run([sys.executable, "scripts/hence.py", "build", str(path), str(package),
                         "--engine", "auto"], cwd=ROOT, check=True)
-        assert (package / "source.fem").read_bytes() == source
+        assert (package / "source.hence").read_bytes() == source
         assert (package / "manifest.json").is_file()
         if source == INVOICE:
             # Keep the entire executable fixed. Replace both copies of the
@@ -103,8 +103,8 @@ def cli(base):
             for altered in (source.replace(b"wad - 1", b"wad - 2"),
                             source.replace(b"/ wad", b"/ (wad + 1)")):
                 path.write_bytes(altered)
-                (package / "source.fem").write_bytes(altered)
-                result = subprocess.run([sys.executable, "scripts/fem.py", "verify", str(path),
+                (package / "source.hence").write_bytes(altered)
+                result = subprocess.run([sys.executable, "scripts/hence.py", "verify", str(path),
                                          str(package), "--engine", "auto"], cwd=ROOT,
                                         capture_output=True, text=True)
                 assert result.returncode == 1 and "DSL and EVM results on due(1, 1)" in result.stderr, result
@@ -112,7 +112,7 @@ def cli(base):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linked", action="store_true", help="also build positive packages via fem.py")
+    parser.add_argument("--linked", action="store_true", help="also build positive packages via hence.py")
     args = parser.parse_args()
     # Non-coprime multiplier with unreachable target residue.
     numerator = ("add", ("mul", ("arg", 0), ("lit", 12)), ("lit", 5))

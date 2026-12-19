@@ -3,9 +3,9 @@ import Ethereum.RLPDecode
 
 /-! Big-endian reads and writes in the two models. Both paths through EVMLean's
     CALLDATALOAD are covered, including offsets outside machine-sized indices. -/
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 private theorem append (xs ys : Bytes) :
     Ethereum.fromBytes' (xs ++ ys) = Ethereum.fromBytes' xs +
@@ -18,11 +18,11 @@ private theorem append (xs ys : Bytes) :
     rfl
 
 private theorem decodeList (bs : Bytes) :
-    Ethereum.fromBytes' bs.reverse = FormalEVM.EVM.read bs.length bs := by
+    Ethereum.fromBytes' bs.reverse = Hence.EVM.read bs.length bs := by
   induction bs with
   | nil => rfl
   | cons b bs ih =>
-    rw [List.reverse_cons, append, ih, List.length_reverse, List.length_cons, FormalEVM.EVM.read,
+    rw [List.reverse_cons, append, ih, List.length_reverse, List.length_cons, Hence.EVM.read,
       List.headD_cons,List.tail_cons,Nat.add_comm,Nat.mul_comm]
     simp only [Ethereum.fromBytes', Nat.mul_zero,Nat.add_zero]
     rfl
@@ -66,17 +66,17 @@ theorem bytes (b : ByteArray) (off n : Nat) :
   · simp [ByteArray.toList_eq_data_toList]
 
 private theorem padded_read (n : Nat) (bs : Bytes) :
-    FormalEVM.EVM.read n (slice bs 0 n) = FormalEVM.EVM.read n bs := by
+    Hence.EVM.read n (slice bs 0 n) = Hence.EVM.read n bs := by
   induction n generalizing bs with
   | zero => rfl
   | succ n ih =>
     cases bs with
     | nil =>
-      rw [FormalEVM.EVM.read,FormalEVM.EVM.read, show (slice [] 0 (n+1)) = 0 :: slice [] 0 n from by
+      rw [Hence.EVM.read,Hence.EVM.read, show (slice [] 0 (n+1)) = 0 :: slice [] 0 n from by
         simp [slice,List.replicate_succ], List.tail_cons, ih, List.headD_cons]
       rfl
     | cons b bs =>
-      rw [FormalEVM.EVM.read, FormalEVM.EVM.read, show (slice (b::bs) 0 (n+1)) = b :: slice bs 0 n from by
+      rw [Hence.EVM.read, Hence.EVM.read, show (slice (b::bs) 0 (n+1)) = b :: slice bs 0 n from by
         simp [slice], List.tail_cons, ih, List.headD_cons]
       rfl
 
@@ -86,7 +86,7 @@ theorem slice_length (bs : Bytes) (off n : Nat) : (slice bs off n).length = n :=
 
 theorem decoded {b : ByteArray} {bs : Bytes} {off n : Nat}
     (len : n ≤ 32) (data : b.data.toList = slice bs off n) :
-    (Ethereum.uInt256OfByteArray b).toNat = FormalEVM.EVM.read n (bs.drop off) := by
+    (Ethereum.uInt256OfByteArray b).toNat = Hence.EVM.read n (bs.drop off) := by
   unfold Ethereum.uInt256OfByteArray
   rw [decodeList,data,slice_length,
     show slice bs off n = slice (bs.drop off) 0 n from by simp [slice],padded_read]
@@ -103,4 +103,4 @@ theorem stored (src : ByteArray) (n : Nat) (len : src.size = n) :
   rw [ByteArray.copySlice_eq_append]
   simp [List.take_of_length_le]
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

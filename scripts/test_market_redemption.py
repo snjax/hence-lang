@@ -4,7 +4,7 @@ import market_proportion as lp
 import market_replay as replay
 from test_market_more_issue import check, source_claim
 
-MODULE = "FormalEVM.IR.Auto.ServiceRedemption"
+MODULE = "Hence.IR.Auto.ServiceRedemption"
 
 
 def exercise(plan, at, strict):
@@ -91,11 +91,11 @@ def executionOK : Bool := Id.run do
 
 theorem checkedExecution : executionOK = true := by native_decide
 end
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate Market.Liquidity.Replay
 theorem delivered : {parsed} ∧ Redeemed ∧ executionOK = true := ⟨parsed,redeemed,checkedExecution⟩
-end FormalEVM.Request
+end Hence.Request
 """
 
 

@@ -1,10 +1,10 @@
-import FormalEVM.World.LocalCreate
+import Hence.World.LocalCreate
 
 /-! Cancun CREATE boundaries. Expected costs below are independent of the
     implementation. See ethereum/execution-specs, forks/cancun/vm,
     instructions/system.py (generic_create) and interpreter.py (process_create_message). -/
 namespace TestLocalCreate
-open FormalEVM World World.Execution
+open Hence World World.Execution
 
 -- First CREATE address of a deployed parent, cross-checked against Anvil.
 private def parent : Address := 0x5fbdb2315678afecb367f032d93f642f64180aa3

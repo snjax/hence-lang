@@ -10,10 +10,10 @@ import prove
 import static_forward
 import verify
 
-MODULE = "FormalEVM.Proof.LibraryLink"
-SUPPORT = (MODULE, "FormalEVM.Proof.LibraryBranch", "FormalEVM.Proof.LibraryFast",
-           "FormalEVM.Proof.LibraryHash", "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Guarded",
-           "FormalEVM.Proof.Average", "FormalEVM.DSL.Json", "FormalEVM.IR.Formula")
+MODULE = "Hence.Proof.LibraryLink"
+SUPPORT = (MODULE, "Hence.Proof.LibraryBranch", "Hence.Proof.LibraryFast",
+           "Hence.Proof.LibraryHash", "Hence.Proof.Relocate", "Hence.Proof.Guarded",
+           "Hence.Proof.Average", "Hence.DSL.Json", "Hence.IR.Formula")
 LAYOUTS = {"branch": {"branch": True}, "relative": {"relative": True}, "fast": {},
            "shift": {"fast": False}, "standard": {"compact": False}}
 
@@ -108,7 +108,7 @@ def documents(raw, source, address, package, library_proof):
     cert = f"""import {MODULE}
 {library_proof}
 
-namespace FormalEVM.StaticLibrary
+namespace Hence.StaticLibrary
 open EVM Proof DSL.LibraryForward
 {checked.SETTINGS}
 def source : List Nat := {list(raw)}
@@ -135,12 +135,12 @@ theorem certified : LibraryRouter.Linked source dest init rt {fields}
   abi := by decide +kernel
   program := by decide +kernel
 
-end FormalEVM.StaticLibrary
+end Hence.StaticLibrary
 """
     expected = f"""import {MODULE}
-import FormalEVM.DSL.Json
-import FormalEVM.Proof.LibraryHash
-namespace FormalEVM.Request
+import Hence.DSL.Json
+import Hence.Proof.LibraryHash
+namespace Hence.Request
 {binary_source.model(source)}
 {checked.SETTINGS}
 def raw : List Nat := {list(raw)}
@@ -152,11 +152,11 @@ def Delivery : Prop :=
 #eval IO.println ("ABI " ++ (Lean.Json.arr #[
   DSL.abiJson ((DSL.LibraryForward.description raw).contract {address}).abi,
   DSL.abiJson target.abi]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 {checked.SETTINGS}
 theorem delivered : Delivery := by
   refine DSL.BinarySource.exactSource target.sourceBytes Examples.{name}.translated ?_ ?_
@@ -164,7 +164,7 @@ theorem delivered : Delivery := by
   intro translated
   exact ⟨translated,rfl,Certificates.{name}.creation,StaticLibrary.certified.package⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return cert, expected, binding
 

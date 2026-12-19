@@ -1,12 +1,12 @@
-import FormalEVM.CurveLP.Code
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Replay
-import FormalEVM.ThreePool.Code
-import FormalEVM.IR.Auto.Batch.JournalDialogue
+import Hence.CurveLP.Code
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.ThreePool.Code
+import Hence.IR.Auto.Batch.JournalDialogue
 
 /-! Exhaust the gas inside the real pool view invoked by the LP. -/
 namespace TestStaticChildGas
-open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+open Hence World World.Execution IR.Auto.Batch LeafReplay
 
 private def initialName := "Curve.fi DAI/USDC/USDT".toUTF8.toList
 private def initialSymbol := "3Crv".toUTF8.toList

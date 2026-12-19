@@ -9,7 +9,7 @@ import fixed_accounts as accounts
 from test_fixed_account_supply import reject
 from test_fixed_account_updates import SHARES
 
-MOVES = "import FormalEVM.DSL.Fixed.Transfer\n" + SHARES.replace("  external leavePool", """  external send(dst : address, n : uint256) => do
+MOVES = "import Hence.DSL.Fixed.Transfer\n" + SHARES.replace("  external leavePool", """  external send(dst : address, n : uint256) => do
     let moved ← transferUnits s.balance msg.sender dst n
     update s { balance = moved }
   external leavePool""")

@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 from pool_workspace import ROOT, SOURCE, stage
 
-CODE = Path("FormalEVM/ThreePool/Code.lean")
+CODE = Path("Hence/ThreePool/Code.lean")
 # Keccak-256 of NAME(address,uint256[3],uint256[3],uint256,uint256).
 OLD_TOPIC = bytes.fromhex("423f6495a08fc652425cf4ed0d1f9e37e571d9b9529b1c1c23cce780b2e7df0d")
 NEW_TOPIC = bytes.fromhex("6e06e14d8b28c7c96fa15c545ccbb432e97d65e179ab15f57a6a7efdc615254d")
@@ -41,7 +41,7 @@ def mutate(root, rename, reorder=False, extend=False):
             raise AssertionError(f"expected one {old!r} in {name}")
         path.write_text(text.replace(old, new))
 
-    replace("ThreePool.fem", "fee * 3 / 8", "fee * 301 / 800")
+    replace("ThreePool.hence", "fee * 3 / 8", "fee * 301 / 800")
     replace("State.lean", '"AddLiquidity"', '"Contributed"')
     if rename:
         replace("Contract.lean", "external add_liquidity(", "external contribute(")
@@ -114,18 +114,18 @@ def check_change(before, after, rename, extend=False):
 
 def check_linked_trust(proof, native_images):
     report = json.loads(proof.with_suffix(".lean.trust.json").read_text())
-    assert report["theorem"] == "FormalEVM.Request.delivered" and report["policy"] == "native"
+    assert report["theorem"] == "Hence.Request.delivered" and report["policy"] == "native"
     assert report["sourceProofSHA256"] == digest(proof.read_bytes())
     expected = {
-        "decide (FormalEVM.IR.Auto.FrameProof.Remote.networkChecks FormalEVM.ThreePool.code "
-        "FormalEVM.ThreePool.roles "
-        "[FormalEVM.CurveLP.code, FormalEVM.Token.code, FormalEVM.Token.code, FormalEVM.Token.code] "
+        "decide (Hence.IR.Auto.FrameProof.Remote.networkChecks Hence.ThreePool.code "
+        "Hence.ThreePool.roles "
+        "[Hence.CurveLP.code, Hence.Token.code, Hence.Token.code, Hence.Token.code] "
         "= true) = true"
     }
     if native_images:
         for image, target in (("boot", "ThreePool.init"), ("body", "ThreePool.code"),
                               ("lpImage", "CurveLP.code"), ("coinImage", "Token.code")):
-            expected.add(f"decide (FormalEVM.Request.{image} = FormalEVM.{target}) = true")
+            expected.add(f"decide (Hence.Request.{image} = Hence.{target}) = true")
     extra = report["additional"]
     assert [a["provider"] for a in extra] == ["native_decide"] * len(expected)
     claims = {" ".join(a["claim"].split()) for a in extra}
@@ -135,7 +135,7 @@ def check_linked_trust(proof, native_images):
 def check_export(root, package, proof, after, rename, order=None, *, native_images=False):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
-    for name in ("ThreePool.fem", "State.lean", "Contract.lean"):
+    for name in ("ThreePool.hence", "State.lean", "Contract.lean"):
         assert (package / name).read_bytes() == (root / SOURCE / name).read_bytes(), name
     abi = json.loads((package / "abi.json").read_text())
     events = [row["name"] for row in abi if row["type"] == "event"]

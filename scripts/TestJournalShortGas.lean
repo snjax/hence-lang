@@ -1,10 +1,10 @@
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Text
-import FormalEVM.IR.Auto.Batch.JournalPartition
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Text
+import Hence.IR.Auto.Batch.JournalPartition
 
 /-! Actual LP bytecode. Each row starts from the same freshly deployed state.
     Gas here is the frame budget after transaction intrinsic costs. -/
-namespace FormalEVM.TestJournalShortGas
+namespace Hence.TestJournalShortGas
 open World World.Execution IR.Auto IR.Auto.Batch ServiceReplay
 
 private def lp : Address := 303
@@ -52,4 +52,4 @@ private def exercise : Bool := Id.run do
 
 example : exercise = true := by native_decide
 
-end FormalEVM.TestJournalShortGas
+end Hence.TestJournalShortGas

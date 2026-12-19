@@ -1,8 +1,8 @@
-import FormalEVM.EVM.Keccak
+import Hence.EVM.Keccak
 
 /- Concrete vectors cross-checked against web3_sha3 on Anvil. The proofs
    here reduce the complete function in Lean's kernel with no RPC calls. -/
-namespace FormalEVM.EVM.Keccak.Tests
+namespace Hence.EVM.Keccak.Tests
 
 theorem add_digest : keccak "add(uint256,uint256)".toUTF8.toList =
     0x771602f7f25ce61b0d4f2430f7e4789bfd9e6e4029613fda01b7f2c89fbf44ad := by
@@ -53,4 +53,4 @@ example : keccak "Approval(address,address,uint256)".toUTF8.toList =
 
 #print axioms add_digest
 #print axioms add_selector
-end FormalEVM.EVM.Keccak.Tests
+end Hence.EVM.Keccak.Tests

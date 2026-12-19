@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.Lifetime
+import Hence.ThreePool.Lifetime
 
 namespace TestLifetime
-open FormalEVM EVM IR.Auto IR.Auto.Batch.Timed DSL.ThreePool World.Execution
+open Hence EVM IR.Auto IR.Auto.Batch.Timed DSL.ThreePool World.Execution
 
 example : Certified ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
     ThreePool.storage ThreePool.Bounds ThreePool.plan Events.all methods ThreePool.groups

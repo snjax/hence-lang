@@ -1,14 +1,14 @@
-import FormalEVM.V1.Commit
+import Hence.V1.Commit
 
 /-! Settlement paths with no assumptions on the transferred amounts.
     The shifts, OR and modular operations match the physical writes even
     for unsound entry balances. In the protocol domain the two lemmas
     below identify them with ordinary packed natural reserves. -/
-namespace FormalEVM.Bridge.ERC20.Pool
-open FormalEVM.EVM
-open FormalEVM.V1 (code arg seedLog swapLog packedReserves)
-open FormalEVM.V1.Commit
-open FormalEVM.DSL.Examples.V1 (Direction)
+namespace Hence.Bridge.ERC20.Pool
+open Hence.EVM
+open Hence.V1 (code arg seedLog swapLog packedReserves)
+open Hence.V1.Commit
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 900000
 
@@ -80,4 +80,4 @@ theorem tradePath (w : e.static = false) (d : Direction) (buy : Bool) (x y dx dy
   have write := k.trans (Storage.writeStep rfl w (by simp))
   exact write.trans (tradeUnlock i e _ _ _ _)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -33,16 +33,16 @@ def emit(image, *, reject="reject", label="proportion"):
 
 def binding(namespace, labels, *, reject="reject", label="proportion"):
     """Bind the checker to the final image. Callers prove their own return JUMPDESTs."""
-    if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
-        raise ValueError("expected a FormalEVM module namespace")
+    if not re.fullmatch(r"Hence(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
+        raise ValueError("expected a Hence module namespace")
     pc, bad = labels[label], labels[reject]
     if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, bad)):
         raise ValueError("invalid proportion block location")
-    return f"""import FormalEVM.Exchange.Proportion
+    return f"""import Hence.Exchange.Proportion
 import {namespace}.Code
 
 namespace {namespace}
-open FormalEVM
+open Hence
 set_option maxRecDepth 48000
 set_option maxHeartbeats 8000000
 

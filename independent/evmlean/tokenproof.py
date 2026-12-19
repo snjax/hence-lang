@@ -60,9 +60,9 @@ class Token:
                     emit("have index : w41 < 32 := small (i.data.drop 0)")
                     constant = int.from_bytes(self.code[6:38], "big")
                     self.lines.extend([
-                        "private theorem small (d : Bytes) : FormalEVM.EVM.read 32 d >>> 224 >>> 27 < 32 := by",
+                        "private theorem small (d : Bytes) : Hence.EVM.read 32 d >>> 224 >>> 27 < 32 := by",
                         "  rw [selector,Nat.shiftRight_eq_div_pow,Nat.div_lt_iff_lt_mul (by decide)]",
-                        "  exact FormalEVM.EVM.read_lt 4 d", "",
+                        "  exact Hence.EVM.read_lt 4 d", "",
                         f"private def dispatch (j : Nat) := if 1 < 256 then (byteAt j {constant} <<< 1) % modulus else 0",
                         f"private theorem finiteTable : ∀ j ∈ List.range 32, {alternatives('dispatch j')}"
                         " := by decide +kernel", ""])
@@ -117,7 +117,7 @@ class Token:
                 name, expr = {0x34: ("value", "i.value"), 0x36: ("size", "i.data.length"),
                               0x35: ("load", "")}[op]
                 if op == 0x35:
-                    expr = f"FormalEVM.EVM.read 32 (i.data.drop {stack.pop(0)})"
+                    expr = f"Hence.EVM.read 32 (i.data.drop {stack.pop(0)})"
                 emit(f"let w{loc} : Nat := {expr}")
                 stack.insert(0, f"w{loc}")
             elif op == 0x5F:
@@ -161,8 +161,8 @@ class Token:
         targets = "\n".join(f"private theorem target{n} : Pure.Destination rt {n} := "
                             "⟨by rw [localJumps]; decide +kernel,by rw [table]; decide +kernel⟩"
                             for n in sorted(self.targets))
-        return f"""namespace FormalEVM.Bridge.Slots.{name}
-open FormalEVM.EVM
+        return f"""namespace Hence.Bridge.Slots.{name}
+open Hence.EVM
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 32000
 set_option linter.unusedVariables false
@@ -177,9 +177,9 @@ private theorem table : Ethereum.EVM.D_J ⟨rt.toArray⟩ 0 =
 
 {chr(10).join(self.lines)}
 theorem equivalent : Equivalent rt :=
-  checked (by decide +kernel) (node0 FormalEVM.Bridge.Keccak.verified)
+  checked (by decide +kernel) (node0 Hence.Bridge.Keccak.verified)
 
-end FormalEVM.Bridge.Slots.{name}
+end Hence.Bridge.Slots.{name}
 """
 
 
@@ -215,8 +215,8 @@ import Logs
 import StoragePath
 import PoolEntry
 
-namespace FormalEVM.Bridge.Slots.Pool
-open FormalEVM.EVM
+namespace Hence.Bridge.Slots.Pool
+open Hence.EVM
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 32000
 set_option linter.unusedVariables false
@@ -229,5 +229,5 @@ local notation "rt" => V1.code
 
 {chr(10).join(entries)}
 
-end FormalEVM.Bridge.Slots.Pool
+end Hence.Bridge.Slots.Pool
 """

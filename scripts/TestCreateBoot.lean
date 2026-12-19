@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.CreateBoot
-import FormalEVM.Market.Boot
+import Hence.IR.Auto.CreateBoot
+import Hence.Market.Boot
 
 namespace TestCreateBoot
-open FormalEVM World World.Execution IR.Auto.CreateBoot Proof.Inventory
+open Hence World World.Execution IR.Auto.CreateBoot Proof.Inventory
 
 -- The same runtime can use a self-contained constructor or branch into
 -- its embedded empty revert arm. Prices include creation tx and code deposit.

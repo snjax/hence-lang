@@ -1,6 +1,6 @@
-import FormalEVM.ThreePool.Linked
+import Hence.ThreePool.Linked
 
-namespace FormalEVM.TestRoleAssets
+namespace Hence.TestRoleAssets
 open DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof World.Execution
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
@@ -96,9 +96,9 @@ example {v : Calls.Visit} (effect : Calls.Movement CurveLP.External.profile live
     have diff : CurveLP.code ≠ Token.code := by decide +kernel
     exact False.elim (diff (code.symm.trans erc))
 
-end FormalEVM.TestRoleAssets
+end Hence.TestRoleAssets
 
-namespace FormalEVM.TestRoleAssets
+namespace Hence.TestRoleAssets
 open IR.Auto.Dynamic
 
 -- Each slot must come from the layout. The inferred effect alone could
@@ -113,4 +113,4 @@ example : True := by
 
 example : ({CurveLP.textLayout with first := CurveLP.extraKey}).apart = false := by decide +kernel
 
-end FormalEVM.TestRoleAssets
+end Hence.TestRoleAssets

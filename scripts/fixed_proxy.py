@@ -76,8 +76,8 @@ class _Wrapper:
         driver = "\n".join(line for line in views.fixed.CONSTRUCTOR.read_text().splitlines()
                            if not line.startswith("import "))
         request = views._prelude(ns, source) + "\n" + driver + f"""
-#eval FormalEVM.IR.Auto.Batch.Timed.printPlan _root_.{ns}.init
-  FormalEVM.FixedRequest.scalarSlots (some FormalEVM.FixedRequest.accountBase)
+#eval Hence.IR.Auto.Batch.Timed.printPlan _root_.{ns}.init
+  Hence.FixedRequest.scalarSlots (some Hence.FixedRequest.accountBase)
 """
         raw = views.fixed._lake("env", "lean", "--stdin", source=request)
         plan = json.loads(raw.splitlines()[-1])

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.RoleEffects
-import FormalEVM.CurveLP.External
-import FormalEVM.ThreePool.Roles
+import Hence.IR.Auto.Batch.RoleEffects
+import Hence.CurveLP.External
+import Hence.ThreePool.Roles
 
-namespace FormalEVM.TestRoleEffects
+namespace Hence.TestRoleEffects
 open DSL.Fixed DSL.ThreePool IR.Auto IR.Auto.Batch FrameProof World.Execution
 set_option maxRecDepth 16000
 
@@ -68,4 +68,4 @@ example {images caller x obs} (h : Remote.Delivered effects images caller [] (x 
     Remote.Delivered.firstChild (front := []) (x := x) (xs := obs) h
   exact ⟨req,j,o,child,ran,response,exit,gas⟩
 
-end FormalEVM.TestRoleEffects
+end Hence.TestRoleEffects

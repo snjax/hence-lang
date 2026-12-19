@@ -86,8 +86,8 @@ Anvil на Cancun. Целевая версия компилятора Lithe — 
 В [окружении сравнения](../README.md) выполните из корня проекта
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/MarketSized.json .work/MarketSized --engine project --trust native
 python3 -B bench/project_auto.py MarketSized .work/MarketSized --check
 base=bench/results/project_market/sized
 python3 -B bench/project_methods.py --sized | diff "$base/by_method.tsv" -

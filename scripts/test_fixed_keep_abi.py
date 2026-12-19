@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 import fixed_upgrade as up
 
 
-HEADERS = """import FormalEVM.IR.Auto.Batch.Extension
-open FormalEVM DSL.Fixed IR.Auto.Batch
+HEADERS = """import Hence.IR.Auto.Batch.Extension
+open Hence DSL.Fixed IR.Auto.Batch
 
 def readAt : Header := ⟨"readAt", [.scalar .address], [.scalar .uint], true⟩
 def setPair : Header := ⟨"setPair", [.vector .uint 2], [], false⟩
@@ -64,8 +64,8 @@ def check_headers():
     print("Fixed ABI inclusion passed and all method, event and duplicate mutations failed")
 
 
-LEGACY = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+LEGACY = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Legacy (s, _msg) {
   state value : Nat
   event Set(indexed uint256)
@@ -112,7 +112,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
-    up.views.fixed._lake("build", *("FormalEVM." + m for m in up.MODULES))
+    up.views.fixed._lake("build", *("Hence." + m for m in up.MODULES))
     check_headers()
     if args.linked:
         with TemporaryDirectory() as tmp:

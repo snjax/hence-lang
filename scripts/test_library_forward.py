@@ -6,15 +6,15 @@ from tempfile import TemporaryDirectory
 import subprocess
 import sys
 
-from test_fem import ROOT, run
+from test_hence import ROOT, run
 
 FIRST = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
 
 
 def exercise(work, *, anvil=False):
-    peer, client = work / "external.fem", work / "client.fem"
-    peer.write_bytes((ROOT / "examples/libraries/PoolMath.fem").read_bytes())
-    client.write_bytes((ROOT / "examples/static/SelectedMath.fem").read_bytes())
+    peer, client = work / "external.hence", work / "client.hence"
+    peer.write_bytes((ROOT / "examples/libraries/PoolMath.hence").read_bytes())
+    client.write_bytes((ROOT / "examples/static/SelectedMath.hence").read_bytes())
     approved, out = work / "approved", work / "linked"
     options = ["--at", FIRST, "--peer", peer.name, "--peer-package", approved.name]
     run(work, "explain", client, contains="binary pure library")
@@ -72,7 +72,7 @@ def linear(work, *, anvil=False):
     """Exercise the non-hash dispatcher and previous certificate format."""
     import library
 
-    peer, client = work / "limits.fem", work / "public.fem"
+    peer, client = work / "limits.hence", work / "public.hence"
     peer.write_text("""contract Limits {
   external pure move(p: Nat, t: Nat) = p - t
   external pure increase(p: Nat, t: Nat) = p + t

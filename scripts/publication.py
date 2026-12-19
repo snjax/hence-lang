@@ -38,7 +38,7 @@ def catalog(path):
 
 
 def obligations(source, ns, boot, code, peers, writes, *, selective=False):
-    imports = "".join(f"import FormalEVM.{name}\n" for name in MODULES)
+    imports = "".join(f"import Hence.{name}\n" for name in MODULES)
     declarations, images = v.image_literals(boot, code, False)
     dsl = "_root_." + ns
     rows = ", ".join(f"(⟨{k}, by decide⟩, {list(v)})" for k, v in sorted(peers.items()))
@@ -68,8 +68,8 @@ def obligations(source, ns, boot, code, peers, writes, *, selective=False):
       (Eventful.Ready (fun a => Words slots a ∧ inv a) slots) d)"""
             for group, link in (("remoteIds", "Linked"), ("sendIds", "SendLinked")))
     expected = imports + source + f"""
-def FormalEVM.FixedRequest.peers : FormalEVM.IR.Auto.FrameProof.Remote.Publication.Peers := [{rows}]
-namespace FormalEVM.Request
+def Hence.FixedRequest.peers : Hence.IR.Auto.FrameProof.Remote.Publication.Peers := [{rows}]
+namespace Hence.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof FixedRequest
 set_option maxRecDepth 64000
 {declarations}def Delivery : Prop :=
@@ -90,11 +90,11 @@ set_option maxRecDepth 64000
     DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods ∧
     {links}
 #eval IO.println ("ABI " ++ abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
@@ -103,7 +103,7 @@ theorem delivered : Delivery :=
     FixedRequest.partition, FixedRequest.queries, FixedRequest.layoutProjection, rfl,
     FixedRequest.preserved, FixedRequest.bounded, FixedRequest.calls⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     checked = ("""FixedRequest.graphChecked, fun _ _ _ _ =>
       World.Execution.Coverage.Direct.graph.sound FixedRequest.graphChecked""" if peers else
@@ -146,9 +146,9 @@ def prefix_certificate(files, ns, writes, getters, methods, trust, *, guarded):
     names = [getters.rows[i].name for i in stable]
     methods_expr = f"(pick _root_.{ns}.methods {ids})"
     if guarded:
-        files["Expected.lean"] = "import FormalEVM.IR.Auto.Remote.Publication\n" + files["Expected.lean"]
+        files["Expected.lean"] = "import Hence.IR.Auto.Remote.Publication\n" + files["Expected.lean"]
     files["Expected.lean"] += f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto IR.Auto.FrameProof FixedRequest
 def PrefixDelivery : Prop :=
   World.Execution.WriteSet.PrefixConfined pinnedRuntime {writes} ∧
@@ -158,12 +158,12 @@ def PrefixDelivery : Prop :=
     Surface.Projection layout slots ∧
     (pick layout {stable}).map Surface.FieldRead.name = {json.dumps(names)} ∧
     Surface.StableReads pinnedRuntime (pick layout {stable})
-end FormalEVM.Request
+end Hence.Request
 """
     projection = ("theorem layoutProjection : Surface.Projection fields slots := by verify_projection fields"
                   if guarded else "")
     files["Certificate.lean"] += f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -173,7 +173,7 @@ theorem prefixFrame : World.Execution.WriteSet.PrefixConfined code {writes} :=
     (plan := ⟨{writes}, {generate.jumpdests(code)}, {len(code)*2}⟩) (by {check})
 theorem stableFields : Surface.StableReads code (pick fields {stable}) :=
   Surface.stableReads prefixFrame (by {check})
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     attach(files, "PrefixDelivery", """FixedRequest.prefixFrame, _, _, FixedRequest.queries, rfl,
    FixedRequest.layoutProjection, rfl, FixedRequest.stableFields""")
@@ -183,8 +183,8 @@ end FormalEVM.FixedRequest
 
 
 def local_pair(action, path, directory, trust, files):
-    files["Expected.lean"] = "import FormalEVM.World.Reentry\n" + files["Expected.lean"] + """
-namespace FormalEVM.Request
+    files["Expected.lean"] = "import Hence.World.Reentry\n" + files["Expected.lean"] + """
+namespace Hence.Request
 open World.Execution.Coverage
 def LocalDelivery : Prop :=
   localOnly pinnedRuntime = true ∧
@@ -192,19 +192,19 @@ def LocalDelivery : Prop :=
   Direct.clearOnly pinnedRuntime = true ∧
   (∀ (j : World.Execution.State) (f : World.Frame) k g, j.ledger.code f.codeAt = pinnedRuntime →
     ¬Reenters j f k g)
-end FormalEVM.Request
+end Hence.Request
 """
     check = "native_decide" if trust else "decide +kernel"
     files["Certificate.lean"] += f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open World.Execution.Coverage
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
-theorem localEntry : FormalEVM.Request.LocalDelivery := by
+theorem localEntry : Hence.Request.LocalDelivery := by
   refine ⟨by {check}, by {check}, by {check}, ?_⟩
   exact fun _ _ _ _ h => Direct.graph.sound (table := []) (client := code) (by {check})
     h (by simp [Direct.Installed]) (by simp)
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     attach(files, "LocalDelivery", "FixedRequest.localEntry")
     report = json.loads(files["assumptions.json"])
@@ -303,20 +303,20 @@ def run(action, path, directory, trust, closed_peers=None, *, optimize=False):
   IR.Auto.Surface.stableReads prefixFrame (by {check})""" if selective else f"""theorem unlocked : World.Execution.Coverage.scan
     (fun op => op != 0x5c && op != 0x5d) 0 code = true := by {check}""")
     proof += f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem supported : World.Execution.Coverage.accepts code = true := by {check}
 theorem confined : World.Execution.WriteSet.Confined code {writes} :=
   World.Execution.WriteSet.sound (plan := ⟨{writes}, {generate.jumpdests(out.code)}, {len(out.code)*2}⟩)
     (by {check})
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     if peers:
         proof += f"""
-theorem FormalEVM.FixedRequest.graphChecked :
-    FormalEVM.World.Execution.Coverage.Direct.graph FormalEVM.FixedRequest.code
-      FormalEVM.FixedRequest.peers = true := by {check}
+theorem Hence.FixedRequest.graphChecked :
+    Hence.World.Execution.Coverage.Direct.graph Hence.FixedRequest.code
+      Hence.FixedRequest.peers = true := by {check}
 """
     assumptions = {"profile": "publication", "peer": "abi-only", "calls": calls, "writableSlots": writes,
                    "acknowledgement": "true-only", "history": "local linearization before CALL"}
@@ -333,11 +333,11 @@ theorem FormalEVM.FixedRequest.graphChecked :
         network_certificate.attach(files, peers, writes, trust)
     prefix_certificate(files, path.stem, writes, getters, methods, trust, guarded=False)
     files["Certificate.lean"] += f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 {lock}
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     if selective:
         report = json.loads(files["assumptions.json"])

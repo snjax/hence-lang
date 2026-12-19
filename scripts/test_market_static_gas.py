@@ -4,7 +4,7 @@ import subprocess
 import market_replay as replay
 import test_market_route_settlement as route
 
-MODULE = "FormalEVM.IR.Auto.ServiceStaticGas"
+MODULE = "Hence.IR.Auto.ServiceStaticGas"
 
 
 CHECKS = """
@@ -54,7 +54,7 @@ def consistent (lookup : Bool) : Bool := Id.run do
     ok.exit == .returned (EVM.write 32 1)
 #guard consistent true
 #guard consistent false
-end FormalEVM.TestRouteSettlement
+end Hence.TestRouteSettlement
 """
 
 

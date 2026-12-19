@@ -16,7 +16,7 @@ PRICES = {"V1": (237510, 852), "Liquidity": (380119, 1512), "Stable": (457779, 1
 class Projects(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.plans = {key: project.resolve((EXAMPLES / (key + ".fem")).read_bytes())
+        cls.plans = {key: project.resolve((EXAMPLES / (key + ".hence")).read_bytes())
                      for key in (*PRICES, "Explicit")}
         cls.images = {key: project.compile_images(plan) for key, plan in cls.plans.items()}
 
@@ -39,7 +39,7 @@ class Projects(unittest.TestCase):
     def test_full_sources(self):
         for name in PRICES:
             with self.subTest(profile=name), TemporaryDirectory(dir=lp.WORK) as directory:
-                source = (EXAMPLES / ("Full" + name + ".fem")).read_bytes()
+                source = (EXAMPLES / ("Full" + name + ".hence")).read_bytes()
                 plan = project.resolve(source)
                 self.assertTrue(plan.full)
                 self.assertEqual(plan.addresses, self.plans[name].addresses)
@@ -48,7 +48,7 @@ class Projects(unittest.TestCase):
                 folder = Path(directory)
                 project.write(folder, plan, images)
                 top = (folder / (plan.module + ".lean")).read_text()
-                self.assertEqual((folder / "project.fem").read_bytes(), source)
+                self.assertEqual((folder / "project.hence").read_bytes(), source)
                 self.assertIn(f"projectSource : List Nat := {lp.literal(source)}", top)
                 self.assertIn("PoolPlan.accepts (DSL.PoolSource.deployment projectSource)", top)
                 self.assertIn(f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
@@ -65,7 +65,7 @@ class Projects(unittest.TestCase):
                 self.check_fee_source(name)
 
     def check_fee_source(self, name):
-        source = (EXAMPLES / f"Fee{name}.fem").read_bytes()
+        source = (EXAMPLES / f"Fee{name}.hence").read_bytes()
         plan = project.resolve(source)
         self.assertEqual(plan.addresses, self.plans[name].addresses)
         self.assertEqual(plan.net_permille, 995)
@@ -118,8 +118,8 @@ class Projects(unittest.TestCase):
                 self.check_fee_grammar(name)
 
     def check_fee_grammar(self, name):
-        source = (EXAMPLES / f"Fee{name}.fem").read_bytes()
-        fixed = (EXAMPLES / f"Full{name}.fem").read_bytes()
+        source = (EXAMPLES / f"Fee{name}.hence").read_bytes()
+        fixed = (EXAMPLES / f"Full{name}.hence").read_bytes()
         valid = [343, 995, 997, 999]
         new = [source.replace(b"995", str(n).encode()) for n in valid]
         bad = [
@@ -182,7 +182,7 @@ class Projects(unittest.TestCase):
 
     def test_changed_contract(self):
         plan = self.plans["Explicit"]
-        text = (EXAMPLES / "FullV1.fem").read_bytes().partition(b"contract V1")[2]
+        text = (EXAMPLES / "FullV1.hence").read_bytes().partition(b"contract V1")[2]
         source = plan.source + b"contract V1" + text
         with self.assertRaisesRegex(ValueError, "swapA, swapB"):
             project.resolve(source.replace(b"997 * dx", b"998 * dx"))
@@ -254,7 +254,7 @@ class Projects(unittest.TestCase):
         ]
         commands = ["set_option maxRecDepth 32000", "set_option maxHeartbeats 12000000",
                     f"def src : List Nat := {lp.literal(source)}"]
-        commands += [f"example : FormalEVM.PoolPlan.accepts src {args} = {yes} := by decide +kernel"
+        commands += [f"example : Hence.PoolPlan.accepts src {args} = {yes} := by decide +kernel"
                      for args, yes in checks]
         with TemporaryDirectory(dir=lp.WORK) as tmp:
             test = Path(tmp) / "CheckPlan.lean"
@@ -269,12 +269,12 @@ class Projects(unittest.TestCase):
                 project.write(folder, plan, images)
                 top = plan.module + ".lean"
                 generated = (folder / top).read_text()
-                self.assertIn(f"#print axioms FormalEVM.{plan.profile}.requested", generated)
+                self.assertIn(f"#print axioms Hence.{plan.profile}.requested", generated)
                 self.assertIn(f"projectSource : List Nat := {lp.literal(plan.source)}", generated)
                 self.assertNotIn(plan.source.decode(), generated)
                 with patch.object(project, "audit", side_effect=AssertionError("ran altered code")), \
                         patch.object(project, "compile_images", side_effect=AssertionError("assembled in check")):
-                    for filename in ("project.fem", "link.fem", "lakefile.toml", top, plan.names[1] + ".hex"):
+                    for filename in ("project.hence", "link.hence", "lakefile.toml", top, plan.names[1] + ".hex"):
                         path = folder / filename
                         data = path.read_bytes()
                         path.write_bytes(data + b"\n")

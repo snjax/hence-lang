@@ -4,12 +4,12 @@ import subprocess
 
 import market_replay as replay
 
-MODULE = "FormalEVM.IR.Auto.ServiceReceipt"
+MODULE = "Hence.IR.Auto.ServiceReceipt"
 
 
 def exercise(source, code, at):
     return f"""import {MODULE}
-namespace FormalEVM.TestReceipts
+namespace Hence.TestReceipts
 open World World.Execution IR.Auto
 
 set_option maxRecDepth 32000
@@ -76,7 +76,7 @@ def verify (step : Step) : Bool :=
 #guard verify .purchase
 #guard verify .refund
 #guard verify .issue
-end FormalEVM.TestReceipts
+end Hence.TestReceipts
 """
 
 

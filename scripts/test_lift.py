@@ -131,9 +131,9 @@ def main():
         except ValueError:
             continue
         raise AssertionError(f"unexpected partial lift of {raw}")
-    src = """import FormalEVM.ThreePool.Writes
-import FormalEVM.ThreePool.Reads
-namespace FormalEVM.ThreePool
+    src = """import Hence.ThreePool.Writes
+import Hence.ThreePool.Reads
+namespace Hence.ThreePool
 open EVM IR.Auto.WP IR.Auto.Surface DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 340000
@@ -147,7 +147,7 @@ set_option maxHeartbeats 340000
                        "WrongDeadline", (14, 23, 0))
     src += check_write(code, labels["kill_me.body"], 22, 0, 22,
                        "WrongBit", (19, 0, 1))
-    src += "end FormalEVM.ThreePool\n"
+    src += "end Hence.ThreePool\n"
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         f = Path(tmp) / "Changed.lean"
         f.write_text(src)

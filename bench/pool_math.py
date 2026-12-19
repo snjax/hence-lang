@@ -184,7 +184,7 @@ def main():
         raise SystemExit("Run without -O to enable the checks")
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
-    cli.add_argument("--source", type=Path, default=toolchain.ROOT / "examples/libraries/PoolMath.fem")
+    cli.add_argument("--source", type=Path, default=toolchain.ROOT / "examples/libraries/PoolMath.hence")
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--write", type=Path)
     mode.add_argument("--check", type=Path)

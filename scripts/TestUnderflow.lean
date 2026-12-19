@@ -1,8 +1,8 @@
-import FormalEVM.EVM.InstructionSet
+import Hence.EVM.InstructionSet
 
 /- Every insufficient depth must fault, including the case where the first
    operand is present. Extensions must still reach their own dispatchers. -/
-open FormalEVM.EVM
+open Hence.EVM
 
 private def testDepth (arity : Nat) (op : UInt8) : Bool :=
   (List.range arity).all fun n =>

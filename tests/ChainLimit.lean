@@ -1,8 +1,8 @@
-import FormalEVM.ThreePool.Quotes
-import FormalEVM.ThreePool.TradeKernel
+import Hence.ThreePool.Quotes
+import Hence.ThreePool.TradeKernel
 
 namespace ChainLimit
-open FormalEVM IR.Auto.FrameProof IR.Checked ThreePool
+open Hence IR.Auto.FrameProof IR.Checked ThreePool
 
 -- Prices must be exposed by the packaged kernels, not just their source plans.
 #guard [dyKernel,underlyingKernel,tradeKernel].all fun k =>

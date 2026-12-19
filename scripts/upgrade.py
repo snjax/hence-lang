@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-HERE = Path(__file__).resolve().parents[1] / "FormalEVM" / "Upgrade"
+HERE = Path(__file__).resolve().parents[1] / "Hence" / "Upgrade"
 PROFILES = {
     "quota": "Upgrade",
     "quota2": "Upgrade.Second",
@@ -66,8 +66,8 @@ def linked(first: int, second: int, data: bytes) -> str:
         raise ValueError("Expected distinct non-precompile implementation addresses")
     if len(data) != 93:
         raise ValueError("Expected 93 bytes of Quota proxy creation code")
-    return f"""import FormalEVM.Upgrade.Proxy.Migration
-open FormalEVM.Upgrade.Proxy
+    return f"""import Hence.Upgrade.Proxy.Migration
+open Hence.Upgrade.Proxy
 def targets : Addresses := ⟨{first}, {second}⟩
 example : targets.creation = {list(data)} := by decide +kernel
 example : targets.runtime = {list(data[25:])} := by decide +kernel
@@ -92,7 +92,7 @@ def main():
         ))
     source = linked(first, second, data)
     root = HERE.parents[1]
-    subprocess.run(["lake", "build", "FormalEVM.Upgrade.Proxy.Migration"],
+    subprocess.run(["lake", "build", "Hence.Upgrade.Proxy.Migration"],
                    check=True, cwd=root, stdout=sys.stderr)
     with TemporaryDirectory(dir=root / ".lake") as scratch:
         path = Path(scratch) / "LinkedQuota.lean"

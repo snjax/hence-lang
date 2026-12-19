@@ -4,7 +4,7 @@ from itertools import product
 
 from test_market_trade import live_market, market, ROOT
 
-DEFAULT = ROOT / "examples/historical/ExchangeActions.fem"
+DEFAULT = ROOT / "examples/historical/ExchangeActions.hence"
 CHANGES = {
     "ethInput": ("require tokens >= minTokens", "require tokens > minTokens"),
     "ethOutput": ("let refund =", "require sold < msg.value\n    let refund ="),

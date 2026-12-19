@@ -19,7 +19,7 @@ class Tactics:
         if trust is not None and trust not in POLICIES:
             raise ValueError("unknown verifier trust policy")
         self.closed = "decide +kernel" if trust is None else "native_decide"
-        self.solver = {"z3": "fem_z3", "cvc5": "fem_cvc5"}.get(trust)
+        self.solver = {"z3": "hence_z3", "cvc5": "hence_cvc5"}.get(trust)
         # Keep existing linear arithmetic and reserve SMT for residual goals.
         self.arithmetic = f"(first | omega | {self.solver})" if self.solver else "omega"
 
@@ -27,10 +27,10 @@ class Tactics:
 REPORT = """
 open Lean
 run_cmd do
-  for ax in ← Lean.collectAxioms `FormalEVM.Request.delivered do
+  for ax in ← Lean.collectAxioms `Hence.Request.delivered do
     let ci ← Lean.getConstInfo ax
     let ty ← Lean.Elab.Command.liftTermElabM <| Lean.Meta.ppExpr ci.type
-    IO.println ("FEM_AXIOM " ++ (Lean.Json.mkObj [("name", toJson ax.toString),
+    IO.println ("HENCE_AXIOM " ++ (Lean.Json.mkObj [("name", toJson ax.toString),
       ("claim", toJson ty.pretty)]).compress)
 """
 
@@ -57,20 +57,20 @@ class Audit:
         self.report = None
 
     def collect(self, used, certificate, binding):
-        queries = _rows(certificate, "FEM_QUERY ")
-        facts = _rows(binding, "FEM_AXIOM ")
+        queries = _rows(certificate, "HENCE_QUERY ")
+        facts = _rows(binding, "HENCE_AXIOM ")
         if set(facts) != used:
             raise ValueError(f"inconsistent Lean axiom reports: {sorted(set(facts) ^ used)}")
         entries = []
         for name in sorted(used - ALLOWED):
             parts = name.split(".")
-            if len(parts) < 3 or parts[0] != "FormalEVM" or parts[1] not in self.namespaces:
+            if len(parts) < 3 or parts[0] != "Hence" or parts[1] not in self.namespaces:
                 raise ValueError(f"unapproved assumption {name}")
             entry = dict(name=name, claim=facts[name]["claim"])
-            if re.fullmatch(r"FormalEVM\.\w+\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
+            if re.fullmatch(r"Hence\.\w+\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
                 entry["provider"] = "native_decide"
             elif (self.policy != "native" and name in queries
-                  and re.fullmatch(rf"FormalEVM\.\w+\.\w+\._fem_{self.policy}(?:_\d+)+", name)
+                  and re.fullmatch(rf"Hence\.\w+\.\w+\._hence_{self.policy}(?:_\d+)+", name)
                   and queries[name]["solver"] == self.policy):
                 query = queries[name]["query"]
                 if not isinstance(query, str) or not query:
@@ -80,7 +80,7 @@ class Audit:
             else:
                 raise ValueError(f"unapproved assumption {name}")
             entries.append(entry)
-        self.report = dict(policy=self.policy, theorem="FormalEVM.Request.delivered",
+        self.report = dict(policy=self.policy, theorem="Hence.Request.delivered",
                            standard=sorted(used & ALLOWED), additional=entries)
 
 
@@ -90,7 +90,7 @@ def instrument(binding, trust, namespaces):
         audit = Audit(trust, namespaces)
         binding = ("import Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms\n" +
                    binding.replace("#print axioms delivered", "") +
-                   "#print axioms FormalEVM.Request.delivered\n" + REPORT)
+                   "#print axioms Hence.Request.delivered\n" + REPORT)
     return binding, audit
 
 

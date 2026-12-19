@@ -48,11 +48,11 @@ theorem controls : controlsOK = true := by native_decide
 def check(source, plan, code, labels, other, fees):
     parts = [f"import {completion.MODULE}", replay.prelude(source, plan, code, labels),
              completion.generate(plan, code, labels), controls(code, labels, other, fees)]
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {completion.claim(labels)} ∧ controlsOK = true := ⟨completion, controls⟩
-end FormalEVM.Request
+end Hence.Request
 """)
     text = auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:

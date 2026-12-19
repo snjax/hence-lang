@@ -13,11 +13,11 @@ from test_fixed_proxy import ROOT, SOURCE
 
 def mutations(program):
     # Recheck the constructor binding independently of the package proofs.
-    expected, marker, proof = program.partition("\nend FormalEVM.Request\n")
+    expected, marker, proof = program.partition("\nend Hence.Request\n")
     assert marker
     plan = proof.split("def creationPlan : ", 1)[1].split("def router :", 1)[0]
     cases = expected + marker + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.Batch World.Execution
 def creationPlan : {plan}
 def accepts (d : Proof.Account.Proxy.Config) (wrapper : EVM.Bytes) :=
@@ -53,7 +53,7 @@ def balance (sender : World.Address) (arguments : EVM.Bytes) : Option Nat :=
 example : balance 101 (EVM.write 32 0) = some 0 := by native_decide
 example : balance 105 (EVM.write 32 777) = some 777 := by native_decide
 example : balance 106 [] = none := by native_decide
-end FormalEVM.Request
+end Hence.Request
 """
     checked = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], input=cases,
                              cwd=ROOT, text=True, stdout=subprocess.PIPE)
@@ -74,7 +74,7 @@ def run(folder, first, second):
             raise AssertionError("malformed template accepted")
 
     out, deploy = folder / "Template.lean", folder / "init.hex"
-    cmd = [sys.executable, "-B", "scripts/fem.py", "upgrade", SOURCE, first.resolve(), SOURCE,
+    cmd = [sys.executable, "-B", "scripts/hence.py", "upgrade", SOURCE, first.resolve(), SOURCE,
            second.resolve(), "--engine", "fixed", "--trust", "native", "--keep-behavior",
            "--proxy-config", *roles, "--proxy-init", deploy, "--out", out]
     conflict = subprocess.run([*cmd, "--proxy", folder / "history.json"], cwd=ROOT, text=True,
@@ -82,7 +82,7 @@ def run(folder, first, second):
     assert conflict.returncode and "--proxy-config" in conflict.stderr and not out.exists()
     subprocess.run(cmd, cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
-    assert any(r["name"].startswith("FormalEVM.FixedUpgrade.templateChecked.") for r in audit["additional"])
+    assert any(r["name"].startswith("Hence.FixedUpgrade.templateChecked.") for r in audit["additional"])
     program = out.read_text()
     assert "PairProxy.Template proxyConfig proxyInit pE" in program
     assert "PairProxy.Scenario" not in program and "proxyScenario" not in program

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _locked(command, mode, *, cwd, dependency=None, **kwargs):
-    # A temporary Lake project can also rebuild its local FormalEVM dependency.
+    # A temporary Lake project can also rebuild its local Hence dependency.
     # Deduplicate aliases and always take both locks in the same order.
     # Replays never wait for other tasks or run generators inside this scope.
     caches = {(Path(folder) / ".lake").resolve() for folder in (cwd, dependency) if folder is not None}
@@ -22,7 +22,7 @@ def _locked(command, mode, *, cwd, dependency=None, **kwargs):
             cache.mkdir(exist_ok=True)
             # A fresh descriptor protects threads too. Close on all exits and
             # never unlink a lock with waiters. Only hold it for this process.
-            lock = stack.enter_context((cache / "fem-build.lock").open("a"))
+            lock = stack.enter_context((cache / "hence-build.lock").open("a"))
             fcntl.flock(lock, mode)
         return subprocess.run(command, cwd=cwd, **kwargs)
 
@@ -60,7 +60,7 @@ def prebuilt_imports():
     """Only for independent test processes inside check.replay's frozen build."""
     env = lean_environment(ROOT)
     if env.get("LEAN_PATH", "").split(os.pathsep, 1)[0] != str(ROOT / ".lake/build/lib/lean"):
-        raise ValueError("Lake environment does not use the frozen FormalEVM build")
+        raise ValueError("Lake environment does not use the frozen Hence build")
     token = _imports.set((ROOT, env))
     try:
         yield
@@ -111,7 +111,7 @@ def build(*modules, **kwargs):
             raise ValueError("Expected explicit module imports inside the test suite")
         for name in modules:
             parts = name.split(".")
-            if parts[0] != "FormalEVM" or not all(p.isidentifier() for p in parts):
+            if parts[0] != "Hence" or not all(p.isidentifier() for p in parts):
                 raise ValueError(f"Unexpected import in frozen build {name!r}")
             path = (ROOT / ".lake/build/lib/lean").joinpath(*parts).with_suffix(".olean")
             if not path.is_file():

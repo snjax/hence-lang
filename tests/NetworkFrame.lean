@@ -1,6 +1,6 @@
-import FormalEVM.World.NetworkFrame
+import Hence.World.NetworkFrame
 
-namespace FormalEVM.World.Execution.NetworkFrame.Tests
+namespace Hence.World.Execution.NetworkFrame.Tests
 
 private def a : Address := ⟨1024,by decide⟩
 private def b : Address := ⟨1025,by decide⟩
@@ -32,4 +32,4 @@ example : valid client (peers (toPeer 0xf1 2)) [] slots [a,b] = false := by nati
 example : valid client (peers [0x5f,0x33,0x55,0]) [] slots [a,b] = false := by native_decide
 example : valid client (peers [0x62,0xf4,0xfa,0xf1,0]) [] slots [a,b] = true := by native_decide
 
-end FormalEVM.World.Execution.NetworkFrame.Tests
+end Hence.World.Execution.NetworkFrame.Tests

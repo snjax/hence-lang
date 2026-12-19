@@ -17,7 +17,7 @@ DENIED = "Token: --direct-entry requires a local --peer provider in a mixed-tabl
 
 
 def reject(*args, expected=DENIED):
-    proc = subprocess.run([sys.executable, "-B", "scripts/fem.py", *args, "--trust", "native"],
+    proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", *args, "--trust", "native"],
                           cwd=ROOT, capture_output=True, text=True)
     if proc.returncode != 1 or expected not in proc.stderr:
         raise AssertionError((args, proc.returncode, proc.stdout, proc.stderr))
@@ -31,7 +31,7 @@ def check(pool, guarded, direct):
     assert (guarded / "assumptions.json").read_bytes() == (direct / "assumptions.json").read_bytes()
     with TemporaryDirectory() as tmp:
         out = Path(tmp) / "Linked.lean"
-        subprocess.run([sys.executable, "-B", "scripts/fem.py", "link-roles", POOL, pool,
+        subprocess.run([sys.executable, "-B", "scripts/hence.py", "link-roles", POOL, pool,
                         "--peer", "coinX", TOKEN, guarded, "--peer", "coinY", TOKEN, direct,
                         "--pair-scope", POOL.with_suffix(".scope.json"),
                         "--peer-scope", TOKEN.with_suffix(".scope.json"),
@@ -58,7 +58,7 @@ def check(pool, guarded, direct):
             assert f"Batch.Asset.Complete (provider{i} rd{i} wr{i})" in statement
         assert "Provider2.certified.localTotal" in proof and "PairHistory.fromActivation" in proof
         audit = json.loads(out.with_name(out.name + ".trust.json").read_text())
-        assert audit["theorem"] == "FormalEVM.Request.delivered" and audit["policy"] == "native"
+        assert audit["theorem"] == "Hence.Request.delivered" and audit["policy"] == "native"
         assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     reject("link-roles", TOKEN, direct, "--peer", "coinX", TOKEN, guarded)
     reject("link-roles", TOKEN, direct, "--token", "coinX")

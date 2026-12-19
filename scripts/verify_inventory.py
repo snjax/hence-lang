@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from verify_fixed import ALLOWED, ROOT, run, unique
 
 WORK = ROOT / ".work"
-FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "InventoryBundle.lean")
+FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex", "InventoryBundle.lean")
 
 
 def obj(x):
@@ -20,9 +20,9 @@ def obj(x):
 
 def parse(raw):
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.Proof.Inventory.Json")
+    run(ROOT, "build", "Hence.Proof.Inventory.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
-        path = Path(tmp) / "source.fem"
+        path = Path(tmp) / "source.hence"
         path.write_bytes(raw)
         plan = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Inventory.lean", str(path)))
     if "error" in plan:
@@ -97,12 +97,12 @@ def certificate(raw, plan, creation, runtime):
             rep = f"Derived.rep scheme ⟨{name(plan['derived'])}, slot⟩"
     else:
         raise ValueError("Unsupported router")
-    return f"""import FormalEVM.Proof.Inventory.{module}
+    return f"""import Hence.Proof.Inventory.{module}
 set_option maxRecDepth 60000
 set_option maxHeartbeats 30000000
 
 namespace InventoryBundle
-open FormalEVM EVM DSL.Inventory Proof.Inventory
+open Hence EVM DSL.Inventory Proof.Inventory
 
 def sourceBytes : List Nat := {list(raw)}
 def scheme : Scheme :=
@@ -162,7 +162,7 @@ defaultTargets = ["InventoryBundle"]
 name = "InventoryBundle"
 
 [[require]]
-name = "formal-evm"
+name = "hence"
 path = {json.dumps(os.path.relpath(ROOT, folder))}
 """)
 
@@ -173,7 +173,7 @@ def verify(package, raw, parsed=None, create=False):
                        != {*FILES, "manifest.json"} or
                        any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
         raise ValueError("Unexpected package contents")
-    if (package / "source.fem").read_bytes() != raw:
+    if (package / "source.hence").read_bytes() != raw:
         raise ValueError("Source mismatch")
     plan = check_plan(package, parse(raw) if parsed is None else parsed)
     rt = literal(package, "runtime.hex", 24576)

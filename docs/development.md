@@ -10,9 +10,9 @@
 
 ```sh
 export LEAN_NUM_THREADS=3
-python3 -B scripts/fem.py explain examples/checked/Square.fem
-python3 -B scripts/fem.py build examples/checked/Square.fem .work/Square
-python3 -B scripts/fem.py verify examples/checked/Square.fem .work/Square
+python3 -B scripts/hence.py explain examples/checked/Square.hence
+python3 -B scripts/hence.py build examples/checked/Square.hence .work/Square
+python3 -B scripts/hence.py verify examples/checked/Square.hence .work/Square
 ```
 
 `explain` показывает профиль и методы после разбора исходника. `build` создаёт пакет с проверенным сертификатом. Для независимой проверки передавайте в `verify` утверждённый исходник из своей ветки и те же настройки. Не запускайте Lean-файлы из полученного пакета вручную.
@@ -22,8 +22,8 @@ python3 -B scripts/fem.py verify examples/checked/Square.fem .work/Square
 Для [контрактов Fixed](../examples/fixed/README.md) укажите движок и режим доверия явно.
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
-python3 -B scripts/fem.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
+python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
+python3 -B scripts/hence.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
 ```
 
 Сверьте `creation.hex`, `runtime.hex`, `abi.json`, хеши и условия сертификата. Если есть `assumptions.json`, проверьте каждое допущение. Для релиза разрешены нативные вычисления Lean и доверие к результатам Z3 и cvc5. Фиксируйте фактически использованные механизмы по отчёту проверки.
@@ -37,17 +37,17 @@ src=examples/fixed/SpendingLimit.lean
 mkdir -p .work/v2
 next=.work/v2/SpendingLimit.lean
 sed 's/n ≤ 10/n ≤ 9/' "$src" > "$next"
-python3 -B scripts/fem.py build "$src" .work/Limit10 --engine fixed --trust native
-python3 -B scripts/fem.py verify "$src" .work/Limit10 --engine fixed --trust native
+python3 -B scripts/hence.py build "$src" .work/Limit10 --engine fixed --trust native
+python3 -B scripts/hence.py verify "$src" .work/Limit10 --engine fixed --trust native
 # Следующая команда должна завершиться с ошибкой.
-python3 -B scripts/fem.py verify "$next" .work/Limit10 --engine fixed --trust native
+python3 -B scripts/hence.py verify "$next" .work/Limit10 --engine fixed --trust native
 ```
 
 Соберите и проверьте обновлённую версию в том же сеансе.
 
 ```sh
-python3 -B scripts/fem.py build "$next" .work/Limit9 --engine fixed --trust native
-python3 -B scripts/fem.py verify "$next" .work/Limit9 --engine fixed --trust native
+python3 -B scripts/hence.py build "$next" .work/Limit9 --engine fixed --trust native
+python3 -B scripts/hence.py verify "$next" .work/Limit9 --engine fixed --trust native
 ```
 
 В тесте поведения начните обе версии с одинакового остатка 12. При `spend(10)` первая версия оставит 2, вторая вернёт `AboveLimit(10)` и сохранит остаток 12. Повторите на свежем состоянии с остатком 3. Оба ограничения нарушены, первым обязан сработать `Insufficient(sender, 3, 10)`. Сравнивайте полные байты ошибки, сохранность состояния и отсутствие логов при откате.
@@ -77,5 +77,5 @@ FIXED_ANVIL=1 python3 -B scripts/compiler_regressions.py --linked
 
 - Для `--gas` поле `frame` задаёт достаточный бюджет кадра при условиях отчёта. Развёртывание и базовую стоимость транзакции с её calldata учитывайте отдельно. `unknown` означает отсутствие подтверждённой оценки.
 - Успешное воспроизведение журнала подтверждает конкретную историю. Для произвольных входов найдите общую теорему и проверьте её предпосылки, включая допустимые вызовы, состояние после создания и разделение ключей хранилища.
-- Внешний ABI задаёт форму вызовов. Для вывода о фактических балансах нужны связанная реализация провайдера и проверка её свойств. Уточните охват выбранного профиля в [справочнике CLI](../scripts/fem.md).
+- Внешний ABI задаёт форму вызовов. Для вывода о фактических балансах нужны связанная реализация провайдера и проверка её свойств. Уточните охват выбранного профиля в [справочнике CLI](../scripts/hence.md).
 - При сбое сохраните ревизию Git, команду, версию инструментов, исходник и первую ошибку Lean. Сначала повторите целевой тест в чистом выходном каталоге. Не снимайте проверку ради прохождения сборки.

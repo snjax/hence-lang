@@ -19,7 +19,7 @@ on success. This is a local comparison of two hand-assembled blocks with
 identical products and quotients. It excludes deployment and the remaining
 checks and effects of addLiquidity and removeLiquidity.
 
-The Lean theorem `FormalEVM.Exchange.Proportion.run` checks the shared layout
+The Lean theorem `Hence.Exchange.Proportion.run` checks the shared layout
 for every input word and every continuation at a valid jump destination,
 subject to the stated stack space. The products and the first quotient plus
 the adjustment must fit in one word. The multiplier and divisor must be positive.
@@ -28,7 +28,7 @@ measurements. An address above 255 costs one extra byte in the shared block.
 The other layout is a measurement control only.
 
 ```sh
-lake build FormalEVM.Exchange.Proportion
+lake build Hence.Exchange.Proportion
 lake env lean tests/ExchangeProportion.lean
-lake env leanchecker -v FormalEVM.Exchange.ProportionMath FormalEVM.Exchange.ProportionBlocks FormalEVM.Exchange.Proportion
+lake env leanchecker -v Hence.Exchange.ProportionMath Hence.Exchange.ProportionBlocks Hence.Exchange.Proportion
 ```

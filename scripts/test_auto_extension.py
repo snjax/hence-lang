@@ -22,7 +22,7 @@ def replay(folder, raw, data, image, *, reject=False):
     image.replay = None
     closed = "decide +kernel"
     parts = [*auto_proof.header(raw, data, image, closed),
-             *auto_extension.certificate(data, image, closed), "end FormalEVM.Generated"]
+             *auto_extension.certificate(data, image, closed), "end Hence.Generated"]
     path = folder / "CheckSuffix.lean"
     path.write_text("\n".join(parts) + "\n")
     proc = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(path),

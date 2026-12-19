@@ -23,8 +23,8 @@ def _selectors(lookup, create, setup):
     if (lookup, create, setup) == ("getExchange", "createExchange", "setup"):
         return 0x06f2bf62, 0x1648f38e, 0x66d38203
     signatures = json.dumps([f"{name}(address)" for name in (lookup, create, setup)])
-    source = f"import FormalEVM.EVM.Keccak\n#eval {signatures}.map FormalEVM.EVM.methodID\n"
-    lake_build.build("FormalEVM.EVM.Keccak", stdout=subprocess.DEVNULL)
+    source = f"import Hence.EVM.Keccak\n#eval {signatures}.map Hence.EVM.methodID\n"
+    lake_build.build("Hence.EVM.Keccak", stdout=subprocess.DEVNULL)
     result = lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                             input=source, text=True, stdout=subprocess.PIPE, check=True)
     return tuple(json.loads(result.stdout))

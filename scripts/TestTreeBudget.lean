@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.ServiceTrace
+import Hence.IR.Auto.Batch.ServiceTrace
 
-namespace FormalEVM.TestTreeBudget
+namespace Hence.TestTreeBudget
 open World World.Execution IR.Auto.Batch
 
 private def pay (dest : UInt8) : Bytes :=
@@ -82,4 +82,4 @@ private def paid : Except String Unit := do
 #guard (model 1).valid
 #guard paid.toOption.isSome
 #guard exercise.toOption.isSome
-end FormalEVM.TestTreeBudget
+end Hence.TestTreeBudget

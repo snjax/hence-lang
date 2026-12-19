@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.ServiceEquiv
+import Hence.IR.Auto.ServiceEquiv
 
 namespace TestServiceEquiv
-open FormalEVM DSL DSL.Service
+open Hence DSL DSL.Service
 
 private def a : Action := .rule ⟨[],.require (.ne .sender (.addr 0)) none⟩
 private def b : Action := .rule ⟨[],.check (.div (.lit 1) (.scalar "units"))⟩
@@ -43,5 +43,5 @@ private def differs (p : Program) := p.valid && !Service.Equivalence.check base 
 #guard differs {base with methods := [{entry [a,b] with body := .finish [a,b] [.sender], outputs := [.address]}]}
 private def invalid := service [.rule ⟨[],.require (.lit 1) none⟩]
 #guard !Service.Equivalence.check invalid invalid
-#print axioms FormalEVM.DSL.Service.Equivalence.accepted
+#print axioms Hence.DSL.Service.Equivalence.accepted
 end TestServiceEquiv

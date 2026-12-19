@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.ServiceReserveFailure
+import Hence.IR.Auto.ServiceReserveFailure
 
 namespace TestServiceReserve
-open FormalEVM IR.Auto.ServiceReserve World World.Execution
+open Hence IR.Auto.ServiceReserve World World.Execution
 
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1500000

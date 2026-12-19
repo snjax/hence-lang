@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ServiceTrace
-import FormalEVM.Market.Code
-import FormalEVM.Exchange.State
-import FormalEVM.DSL.Exchange.Program
+import Hence.IR.Auto.Batch.ServiceTrace
+import Hence.Market.Code
+import Hence.Exchange.State
+import Hence.DSL.Exchange.Program
 
-namespace FormalEVM.TestServiceBudget
+namespace Hence.TestServiceBudget
 open World World.Execution IR.Auto.Batch
 
 private def frame (sig : String) (gas : Nat) (readOnly := false) : Frame :=
@@ -117,4 +117,4 @@ private def fault (code : Bytes) (static : Bool) : Bool := Id.run do
 #guard !fault [0x5f,0x5f,0x5d] true
 #guard !fault [0x50] false
 #guard !fault [0xfe] false
-end FormalEVM.TestServiceBudget
+end Hence.TestServiceBudget

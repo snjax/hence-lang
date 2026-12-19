@@ -46,7 +46,7 @@ def obligation(name, files, trust, fields, token, suffix, *, requests=None, dist
     isolated = ("IR.Auto.Batch.PairHistory.WithRoles.reentry (FixedRequest.certified.withRoles fixed routed providers),\n    "
                 if callbacks else "")
     dependencies = modules(distinct, products, liquidity, funded=table is not None)
-    imports = "".join(f"import FormalEVM.{module}\n" for module in dependencies)
+    imports = "".join(f"import Hence.{module}\n" for module in dependencies)
     claims, witnesses, lemmas = [], [], []
     funding = ""
     if table is not None:
@@ -74,7 +74,7 @@ theorem schedule : funded FixedRequest.code FixedRequest.router FixedRequest.Saf
     scope_decl = scope_claim = scope_proof = scope_witness = ""
     if requests is not None:
         import fixed_pair_scope
-        imports += "import FormalEVM.IR.Auto.Batch.PairScope\n"
+        imports += "import Hence.IR.Auto.Batch.PairScope\n"
         scope_decl = f"""def scopeInputs : List PairScope.Request := [
   {fixed_pair_scope.literals(requests)}]
 """
@@ -86,7 +86,7 @@ theorem schedule : funded FixedRequest.code FixedRequest.router FixedRequest.Saf
 """
         scope_witness = "covered, "
     spec = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -117,7 +117,7 @@ def images := [{images}]
     Batch.PairHistory.DialogueSeries {inputs} targets images ∧
     {isolation}Batch.PairHistory.WithRoles {inputs} targets images
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     actions = fixed_roles.ACTIONS
     proofs = "\n".join(f"""theorem effects{i} : TokenPeer.Effects role{i} tokenBody :=
@@ -128,7 +128,7 @@ end FormalEVM.Request
     for _ in roles:
         providers = f"And.intro (Remote.Local.servesAll scanned) ({providers})"
     proof = f"""
-namespace FormalEVM.RoleLink
+namespace Hence.RoleLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -153,13 +153,13 @@ theorem ordered : ∀ d ∈ {dsl}.methods, Dialogue.Ordered d := by
     {evidence}, providers, {apart_witness}{scope_witness}{"".join(witnesses)}ordered,
     FixedRequest.certified.dialogueSeries fixed routed providers catalog,
     {isolated}FixedRequest.certified.withRoles fixed routed providers⟩
-end FormalEVM.RoleLink
+end Hence.RoleLink
 """
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : RoleDelivery := RoleLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return imports, spec, proof, binding

@@ -30,7 +30,7 @@ python3 bench/accounts.py --offline --artifacts artifacts --require-win
 
 ```sh
 python3 bench/toolchain.py
-for file in examples/accounts/*.fem
+for file in examples/accounts/*.hence
 do
     python3 scripts/cell.py "$file"
 done
@@ -81,7 +81,7 @@ python3 bench/accounts.py --check --require-win
 
 ## Ранний отказ в MixedAccount
 
-[Общая теорема](../FormalEVM/Proof/Account/Early/Backend.lean) позволяет исключить чтение
+[Общая теорема](../Hence/Proof/Account/Early/Backend.lean) позволяет исключить чтение
 хранилища при нулевом аргументе. Для этого оптимизатор доказывает, что именно этот аргумент
 полностью определяет область допустимости арифметического выражения над `Nat`. Проверка
 представимости результата в `uint256` по-прежнему выполняется в конце.
@@ -98,5 +98,5 @@ python3 bench/accounts.py --check --require-win
 Выигрыш измеряется в газе относительно лучшей конфигурации сравнения на том же вызове.
 Оба варианта проверены на Anvil. Таблицы результатов содержат вариант по умолчанию.
 Чтобы отдельно повторить замеры второго варианта, замените пакет `MixedAccount` в `.work`
-командой `python3 scripts/cell.py examples/accounts/MixedAccount.fem --standard --controls`
+командой `python3 scripts/cell.py examples/accounts/MixedAccount.hence --standard --controls`
 и запустите `python3 bench/accounts.py --require-win` без `--check`.

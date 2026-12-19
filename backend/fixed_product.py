@@ -12,7 +12,7 @@ if __package__:
 else:
     import fixed, fixed_mixed_queries as mixed, fixed_queries as pure
 
-INFERENCE = "FormalEVM.IR.Auto.InferProduct"
+INFERENCE = "Hence.IR.Auto.InferProduct"
 
 
 def load(module, fn, kernels):

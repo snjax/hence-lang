@@ -1,6 +1,6 @@
 import Stateful
-import FormalEVM.Token.Certified
-import FormalEVM.Token.Creation
+import Hence.Token.Certified
+import Hence.Token.Creation
 
 /-!
 Transport from the two independently checked frame certificates to ERC-20
@@ -8,10 +8,10 @@ semantics. All conclusions below use EVMLean's reference interpreter. No
 premise on `Storage.run` is needed in the final runtime and initcode results.
 -/
 
-namespace FormalEVM.Bridge.ERC20
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.Bridge.Slots
+namespace Hence.Bridge.ERC20
+open Hence.EVM
+open Hence.Token
+open Hence.Bridge.Slots
 
 /-- One schedule for every budget on the same input and pre-state. -/
 def Executes (image : Bytes) (i : Input) (e : Storage.Env) (st : Storage.State)
@@ -94,4 +94,4 @@ theorem creation {image : Bytes} (equiv : Equivalent image) (identity : image = 
       liftRun equiv (fun _ => rfl)⟩
   · exact .inl ⟨paid,liftRun equiv (Creation.attached i sender addr st paid)⟩
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

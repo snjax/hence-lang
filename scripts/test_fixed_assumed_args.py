@@ -11,9 +11,9 @@ import fixed_assumed as check
 
 # The caller's first parameter is the peer's third. The other uint256 is
 # unconstrained, so accidentally picking that one must fail the proof.
-SOURCE = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+SOURCE = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Oracle {
   view quote(address, uint256, uint256) : uint256
@@ -32,7 +32,7 @@ contract Quota (s, msg) {
 SIGNATURE = "quote(address,uint256,uint256)"
 LAW = SIGNATURE + "<=arg[2]"
 ENGINE = ["--engine", "fixed"]
-CLI = [sys.executable, "-B", str(check.fixed.ROOT / "scripts/fem.py")]
+CLI = [sys.executable, "-B", str(check.fixed.ROOT / "scripts/hence.py")]
 
 
 def validate():

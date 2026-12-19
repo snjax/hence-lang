@@ -11,21 +11,21 @@ def main():
         "Liquidity": (b"shares - 1", b"shares - 2"),
         "Stable": (b"dy / 2500", b"dy / 2501"),
     }
-    imports = ["FormalEVM.DSL.PoolSource", *("FormalEVM.DSL.Examples." + k for k in variants)]
+    imports = ["Hence.DSL.PoolSource", *("Hence.DSL.Examples." + k for k in variants)]
     lp.run(lp.ROOT, "build", *imports)
     lp.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=lp.WORK) as folder:
         for name, (before, after) in variants.items():
-            source = (lp.ROOT / f"examples/pools/projects/Full{name}.fem").read_bytes()
+            source = (lp.ROOT / f"examples/pools/projects/Full{name}.hence").read_bytes()
             if before not in source:
                 raise ValueError(f"missing mutation site for {name}")
             # Only closed names and arrays of naturals enter Lean. Verifying
             # the AST of an edited source does not require writing EVM code.
             module = Path(folder) / (name + ".lean")
-            module.write_text(f"""import FormalEVM.DSL.PoolSource
-import FormalEVM.DSL.Examples.{name}
+            module.write_text(f"""import Hence.DSL.PoolSource
+import Hence.DSL.Examples.{name}
 
-open FormalEVM.DSL
+open Hence.DSL
 set_option maxRecDepth 96000
 set_option maxHeartbeats 48000000
 
@@ -39,7 +39,7 @@ example : (PoolSource.parse edited links).toOption ≠ some Examples.{name} := b
   decide +kernel
 """)
             if name in ("V1", "Liquidity"):
-                priced = (lp.ROOT / f"examples/pools/projects/Fee{name}.fem").read_bytes()
+                priced = (lp.ROOT / f"examples/pools/projects/Fee{name}.hence").read_bytes()
                 with module.open("a") as out:
                     out.write(f"""
 def fee : List Nat := {lp.literal(priced)}

@@ -9,7 +9,7 @@ import market_reserve as reserve
 from test_market_boundaries import check_rules, split_prices
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceTradeResult"
+MODULE = "Hence.IR.Auto.ServiceTradeResult"
 
 
 def exercise(source, plan, code, at, *, strict_transfers=False, warm=True):
@@ -25,7 +25,7 @@ def exercise(source, plan, code, at, *, strict_transfers=False, warm=True):
         transfer = "true" if row["recipient"] is not None else "false"
         tags.append(f"  | .{direction}, .{exact}, {transfer} => {entries[row['name']][0]}")
     return f"""import {MODULE}
-namespace FormalEVM.TestSettlement
+namespace Hence.TestSettlement
 open World World.Execution IR.Auto DSL.Exchange
 
 set_option maxRecDepth 32000
@@ -189,7 +189,7 @@ def boundary (c : Sale) (sold bought : Nat) : Bool :=
 #guard rejected ⟨.ethToToken,.output,1,1,600,false⟩
 #guard rejected ⟨.tokenToEth,.input,0,2,600,false⟩
 #guard rejected ⟨.tokenToEth,.output,0,20,600,false⟩
-end FormalEVM.TestSettlement
+end Hence.TestSettlement
 """
 
 

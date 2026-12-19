@@ -8,7 +8,7 @@
   "hardfork": "Cancun",
   "Allocation": {
     "source_sha256": {
-      "examples/auto/Allocation.fem": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+      "examples/auto/Allocation.hence": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
       "bench/Allocation.sol": "1755f8e88bcd1b7c86eb518bd431c1e7611ee3d4ea6f74eb1517f91773e87790",
       "bench/Allocation.lithe": "14141781f1fc5345e639ed3e44584415cc591fa9a42dba58c86bad287a371338"
     },
@@ -779,7 +779,7 @@
   },
   "Reserve": {
     "source_sha256": {
-      "examples/auto/Reserve.fem": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
+      "examples/auto/Reserve.hence": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
       "bench/Reserve.sol": "11f1fb0ed5cd5405e4d72ecde060c3196e9798ae5c646e4efce52edb2253f1ab",
       "bench/Reserve.lithe": "6fa33b99c7fc7a1df30928ee3e32338d53758b82521c634879cad00fcb66a215"
     },

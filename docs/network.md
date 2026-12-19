@@ -14,9 +14,9 @@
 в слоте 0, адрес 512 увеличивает счётчик в слоте 2.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/PublishBatch.lean /tmp/publish-network \
+python3 scripts/hence.py build examples/fixed/PublishBatch.lean /tmp/publish-network \
   --closed-peers examples/fixed/PublishBatch.network.json --trust native
-python3 scripts/fem.py verify examples/fixed/PublishBatch.lean /tmp/publish-network \
+python3 scripts/hence.py verify examples/fixed/PublishBatch.lean /tmp/publish-network \
   --closed-peers examples/fixed/PublishBatch.network.json --trust native
 ```
 
@@ -30,7 +30,7 @@ python3 scripts/fem.py verify examples/fixed/PublishBatch.lean /tmp/publish-netw
 
 ## Что гарантирует проверка
 
-[NetworkFrame.Guarantee](../FormalEVM/World/NetworkFrame.lean) входит в
+[NetworkFrame.Guarantee](../Hence/World/NetworkFrame.lean) входит в
 `Request.delivered`. Утверждение рассматривает вход в клиент и независимый
 вход в любой контракт из каталога. В обоих случаях кадр должен исполнять
 собственный код. Модель использует общий журнал EVM. Свойства проверяются

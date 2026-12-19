@@ -75,7 +75,7 @@ def prepare(folder, raw, parsed, order, router, kept, derived=None, *, profile=N
             raise ValueError("--profile chooses storage and routing. Omit all layout and order flags.")
         (plan, init, rt), report = inventory_profile.choose(parsed, profile, assemble)
         print(json.dumps(report, sort_keys=True), flush=True)
-    (folder / "source.fem").write_bytes(raw)
+    (folder / "source.hence").write_bytes(raw)
     (folder / "plan.json").write_bytes(checker.obj(plan))
     (folder / "abi.json").write_bytes(checker.obj(plan["abi"]))
     for key, data in [("creation", init), ("runtime", rt)]:

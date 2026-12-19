@@ -19,11 +19,11 @@ def check(source, plan, code, labels):
     parts.extend(module.generate(plan, code, labels)
                  for module in (market_quotes, market_reserve, market_price_inputs,
                                 market_price_limits, payout))
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {payout.claim(labels)} := payout
-end FormalEVM.Request
+end Hence.Request
 """)
     text = auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:
@@ -50,7 +50,7 @@ variable (locks : IR.Auto.ServiceReserve.Sites)
   (priceLimits : {market_price_limits.claim(labels)})""",
                       payout.generate(plan, code, labels).replace("theorem payout :",
                                                                  "include priceLimits in\ntheorem payout :"),
-                      "end FormalEVM.Candidate"])
+                      "end Hence.Candidate"])
     try:
         replay.check(text)
     except subprocess.CalledProcessError as err:

@@ -212,7 +212,7 @@ def candidates(ref, profile, e, right, terms):
     for term in terms:
         if term.startswith("internal."):
             name = term.split(".")[1]
-            src = ROOT / "FormalEVM/DSL/Contracts" / (profile + ".lean")
+            src = ROOT / "Hence/DSL/Contracts" / (profile + ".lean")
             assert re.search(r"^\s*transition " + re.escape(name) + r"\(", src.read_text(), re.M), term
             assert all(o.name != name or o.kind != "function" for o in right.values()), term
             result[term] = None

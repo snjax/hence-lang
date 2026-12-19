@@ -179,7 +179,7 @@ def replay(tmp, src, package, rows, costs, changed, reason):
     gas.write_text("index\tgas\n" + "".join(f"{i}\t{g}\n" for i, g in enumerate(costs, 1)))
     trace = fixed_project_replay.Replay(fixed_project_history.read(history, "client", [], []), gas, "gas")
     modules = ("IR.Auto.Batch.JournalReplay", "IR.Auto.Batch.ProjectExecution")
-    compiler.fixed._lake("build", *("FormalEVM." + name for name in modules))
+    compiler.fixed._lake("build", *("Hence." + name for name in modules))
     files = {name: (package / name).read_text() for name in ("abi.json", "creation.hex", "runtime.hex")}
     items = [(src.read_text(), src.stem, {**files, "Certificate.lean": ""})]
     imports, parts, _, specs, names, abi = fixed_upgrade.scope(items, ["Client"], modules)
@@ -218,7 +218,7 @@ def rejected (image : Bytes × Bytes) : Bool :=
     (firstDivergence [image] checkedModel ts).any (fun f => f.2 == "{reason}") &&
     journal [image] checkedModel ts == some "{reason}"
 example : ({changed} : Images).all rejected = true := by native_decide
-end FormalEVM.Request"""])
+end Hence.Request"""])
     out = compiler.fixed._lake("env", "lean", "--trust=0", "--stdin", source=program)
     assert json.loads(next(line[4:] for line in out.splitlines() if line.startswith("ABI "))) == abi
     print("Verified scoped error ABI, receipt and journal replay", flush=True)
@@ -233,7 +233,7 @@ def check(tmp, *, ack=False):
     package = tmp / ("ack" if ack else "replay")
     methods = {"remaining()", "spend(uint256)"}
     report = priced("build", src, package, methods, "native")
-    assert "FormalEVM.FixedGas.localSequences" in report["basis"]["tables"]
+    assert "Hence.FixedGas.localSequences" in report["basis"]["tables"]
     assert priced("verify", src, package, methods, "native") == report
     assert not (package / "assumptions.json").exists()
     expected = (package / "Expected.lean").read_text()

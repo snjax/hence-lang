@@ -1,8 +1,8 @@
 import LandedFlash.Flash.Allowance.Anvil
 import LandedFlash.Flash.Implements
-import FormalEVM.EVM.CreateAddress
+import Hence.EVM.CreateAddress
 
-namespace FormalEVM.Flash.Allowance
+namespace Hence.Flash.Allowance
 open World World.Execution EVM.Create
 open Anvil (sender borrower)
 set_option maxRecDepth 28000
@@ -58,4 +58,4 @@ theorem dependencies :
   · exact ⟨_,(Token.Creation.ready sender.val @TOKEN@ 231713 [] (fun _ => False)
         (by decide) sender.isLt (by decide)).1⟩
 
-end FormalEVM.Flash.Allowance
+end Hence.Flash.Allowance

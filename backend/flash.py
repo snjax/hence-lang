@@ -78,7 +78,7 @@ def artifacts():
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")
     init = loader.link() + raw
-    return {"../FormalEVM/Flash/Code.lean": lean_module("Flash", raw, init, labels["reject"]),
+    return {"../Hence/Flash/Code.lean": lean_module("Flash", raw, init, labels["reject"]),
             "flash.creation.hex": "0x" + init.hex() + "\n",
             "flash.runtime.hex": "0x" + raw.hex() + "\n",
             "flash.json": json.dumps(labels, indent=2) + "\n"}

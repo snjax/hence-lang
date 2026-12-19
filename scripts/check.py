@@ -709,7 +709,7 @@ def literal(path):
 
 def audit(tmp):
     src = tmp / "Audit.lean"
-    lines = ["import FormalEVM", "open FormalEVM",
+    lines = ["import Hence", "open Hence",
              "set_option maxRecDepth 16000"]
     lines.append(upgrade.audit())
     lines.append("example : IR.Auto.Batch.Isolation ThreePool.init ThreePool.code "
@@ -732,7 +732,7 @@ def audit(tmp):
                          ("singleWriteSet", "singleRemoved"), ("imbalanceSet", "unbalanced")):
         lines.append(f"example : ThreePool.{claim} ThreePool.code ThreePool.plan := ThreePool.{proof}")
     for ns, source in (("CurveLP","CurveLP"), ("LP","LiquidityToken"), ("Exchange","Exchange"), ("Exchange.Full","ExchangeActions")):
-        data = list((ROOT / f"examples/historical/{source}.fem").read_bytes())
+        data = list((ROOT / f"examples/historical/{source}.hence").read_bytes())
         lines.append(f"set_option maxHeartbeats 16000000 in set_option maxRecDepth 96000 in example : DSL.{ns}.raw = {data} := by rfl")
     for op, (selector, init_cost, yes, no) in OPS.items():
         key = op.lower()
@@ -781,7 +781,7 @@ def audit(tmp):
         if profile != "Flash":
             lines.append(f"example : {profile}.Implements {rt} := {profile}.certified")
     for name in ROOTS:
-        lines.append(f"#print axioms FormalEVM.{name}")
+        lines.append(f"#print axioms Hence.{name}")
     src.write_text("\n".join(lines) + "\n")
     proc = subprocess.run(["lake", "env", "lean", src], text=True, capture_output=True)
     print(proc.stdout, proc.stderr, sep="")
@@ -791,7 +791,7 @@ def audit(tmp):
 
 def check_axioms(output, names):
     for name in names:
-        pattern = rf"^'FormalEVM\.{re.escape(name)}' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$"
+        pattern = rf"^'Hence\.{re.escape(name)}' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])$"
         rows = re.findall(pattern, output, flags=re.MULTILINE)
         if len(rows) != 1:
             raise SystemExit(f"Expected one axiom report for {name}, found {len(rows)}")
@@ -857,10 +857,10 @@ def mutation(tmp):
 
     def changed_model(case):
         name, before, after = case
-        model = ROOT / f"FormalEVM/DSL/Examples/{name}.lean"
-        spec = ROOT / f"examples/cells/{name}.fem"
+        model = ROOT / f"Hence/DSL/Examples/{name}.lean"
+        spec = ROOT / f"examples/cells/{name}.hence"
         path = tmp / f"{name}.lean"
-        path.write_text(model.read_text().replace(f"../../../examples/cells/{name}.fem", spec.name))
+        path.write_text(model.read_text().replace(f"../../../examples/cells/{name}.hence", spec.name))
         source = spec.read_text()
         (tmp / spec.name).write_text(source)
         print("+ lake env lean", path, flush=True)
@@ -873,14 +873,14 @@ def mutation(tmp):
             raise SystemExit(f"Unexpected {name} mutation result: {test.stdout} {test.stderr}")
         print(f"{name} rejects a changed arithmetic specification", flush=True)
 
-    # Each pair has private .lean and .fem files. Require the unmodified
+    # Each pair has private .lean and .hence files. Require the unmodified
     # specification to pass before changing the file at the same path.
     cases = [("Sample", "/ 2", "/ 3"), ("CheckedSum", "256 - 1", "256 - 2")]
     with ThreadPoolExecutor(max_workers=lean_workers()) as pool:
         list(pool.map(changed_model, cases))
     # Keep the original path theorem but change the ADD opcode to STOP.
     # Remove the compiler-equality test so it cannot mask a vacuous path proof.
-    lines = (ROOT / "FormalEVM/Certificates/Add.lean").read_text().splitlines()
+    lines = (ROOT / "Hence/Certificates/Add.lean").read_text().splitlines()
     index = next(j for j, line in enumerate(lines) if line.startswith("def rt :"))
     prefix = lines[index].split("[")[0]
     data = list(bytes.fromhex((WORK / "add.runtime.hex").read_text().strip().removeprefix("0x")))
@@ -891,7 +891,7 @@ def mutation(tmp):
     lines = [line for line in lines if not line.startswith("theorem emitted ")]
     cut = next(j for j, line in enumerate(lines) if line.startswith("theorem branch "))
     mutated = tmp / "Mutation.lean"
-    mutated.write_text("\n".join(lines[:cut] + ["end FormalEVM.Certificates.Add"]) + "\n")
+    mutated.write_text("\n".join(lines[:cut] + ["end Hence.Certificates.Add"]) + "\n")
     test = lake_build.read(["lean", mutated], cwd=ROOT, env=env, text=True, capture_output=True)
     if test.returncode == 0 or "Tactic `rfl` failed" not in test.stdout or "pc := 7" not in test.stdout:
         raise SystemExit(f"Unexpected mutation result: {test.stdout}\n{test.stderr}")
@@ -899,10 +899,10 @@ def mutation(tmp):
 
 
 def replay_threads():
-    value = os.environ.get("FORMAL_EVM_REPLAY_THREADS")
+    value = os.environ.get("HENCE_REPLAY_THREADS")
     if value is not None:
         if not value.isdecimal() or not 0 < int(value) <= 64:
-            raise SystemExit("Expected FORMAL_EVM_REPLAY_THREADS in [1, 64]")
+            raise SystemExit("Expected HENCE_REPLAY_THREADS in [1, 64]")
         return value
     try:
         available = int(Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0])
@@ -964,7 +964,7 @@ def replay(tmp, sources):
     print(f"Starting leanchecker for {len(wanted)} modules on {env['LEAN_NUM_THREADS']} threads", flush=True)
     # Direct to disk so output can never fill a pipe while checks are in progress.
     with (tmp / "replay.log").open("w+") as log, subprocess.Popen(
-            [Path(prefix) / "bin/leanchecker", "-v", "FormalEVM"], text=True,
+            [Path(prefix) / "bin/leanchecker", "-v", "Hence"], text=True,
             env=env, cwd=snapshot, stdout=log, stderr=subprocess.STDOUT) as proc:
         try:
             yield
@@ -985,18 +985,18 @@ def replay(tmp, sources):
 def check_imports(sources):
     # A stray olean from a previous build can otherwise enter replay.
     paths = {".".join(p.relative_to(ROOT).with_suffix("").parts): p for p in sources}
-    pending, seen = ["FormalEVM"], set()
+    pending, seen = ["Hence"], set()
     while pending:
         name = pending.pop()
         if name in seen:
             continue
         seen.add(name)
-        for dep in re.findall(r"^\s*(?:public\s+)?import\s+(FormalEVM[.\w]*)", paths[name].read_text(), re.M):
-            if name.startswith("FormalEVM.DSL.") and not (dep == "FormalEVM.DSL" or dep.startswith("FormalEVM.DSL.")):
+        for dep in re.findall(r"^\s*(?:public\s+)?import\s+(Hence[.\w]*)", paths[name].read_text(), re.M):
+            if name.startswith("Hence.DSL.") and not (dep == "Hence.DSL" or dep.startswith("Hence.DSL.")):
                 raise SystemExit(f"Specification imports a backend: {name} -> {dep}")
             pending.append(dep)
     if missing := sorted(paths.keys() - seen):
-        raise SystemExit(f"Not imported by FormalEVM.lean: {missing}")
+        raise SystemExit(f"Not imported by Hence.lean: {missing}")
 
 
 def cell_suite():
@@ -1021,7 +1021,7 @@ def formula_suite(tmp):
             for name, data in package.items():
                 (out / name).write_text(data)
 
-    sources = sorted((ROOT / "examples").glob("*.fem")) + sorted((ROOT / "tests/formula").glob("*.fem"))
+    sources = sorted((ROOT / "examples").glob("*.hence")) + sorted((ROOT / "tests/formula").glob("*.hence"))
     with ThreadPoolExecutor(max_workers=3) as workers:
         list(workers.map(one, sources))
 
@@ -1033,7 +1033,7 @@ def main():
     os.chdir(ROOT)
     WORK.mkdir(exist_ok=True)
     run(sys.executable, "-B", "scripts/test_audit_output.py")
-    sources = [ROOT / "FormalEVM.lean", *sorted((ROOT / "FormalEVM").rglob("*.lean"))]
+    sources = [ROOT / "Hence.lean", *sorted((ROOT / "Hence").rglob("*.lean"))]
     inputs = build_inputs(sources)
     check_imports(sources)
     check_batch_imports.check()
@@ -1170,9 +1170,9 @@ def checks(args):
     run(sys.executable, "backend/bucket.py", "--check")
     run(sys.executable, "-B", "backend/three_pool.py", "--check")
     protocol_args = ["--round-trip", "market-slices"] if args.bundle else []
-    run(sys.executable, "-B", "scripts/test_fem_protocol.py", *protocol_args)
+    run(sys.executable, "-B", "scripts/test_hence_protocol.py", *protocol_args)
     run(sys.executable, "-B", "scripts/test_example_market_token.py")
-    run(sys.executable, "-B", "scripts/test_fem_market.py", "--explain-only")
+    run(sys.executable, "-B", "scripts/test_hence_market.py", "--explain-only")
     run(sys.executable, "-B", "scripts/test_lift.py")
     run(sys.executable, "-B", "scripts/test_lift_kernel.py")
     run(sys.executable, "-B", "scripts/test_lift_chain.py")
@@ -1239,7 +1239,7 @@ def checks(args):
     }
     for spec, output in segments.items():
         run(sys.executable, "scripts/segments.py", "--spec", spec + ".json",
-            "--output", f"FormalEVM/{output}.lean", "--check")
+            "--output", f"Hence/{output}.lean", "--check")
     inference_suite()
     lean_suite((file,) for file in sorted((ROOT / "tests").glob("*.lean")))
     with TemporaryDirectory(dir=WORK) as folder:
@@ -1250,7 +1250,7 @@ def checks(args):
             trace = jobs.submit(run, sys.executable, "scripts/liquidity_trace.py",
                                 "examples/liquidity/traders.json", "--receipts",
                                 "--output", WORK / "LiquidityTrace") if args.bundle else None
-            bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.fem",
+            bundle = jobs.submit(run, sys.executable, "scripts/fixed.py", "examples/tokens/StableB.hence",
                                  "--stable") if args.bundle else None
             formula_suite(tmp)
             run(sys.executable, "bench/report.py", "--offline")
@@ -1264,28 +1264,28 @@ def checks(args):
                 run(sys.executable, "scripts/verify_market.py", "examples/historical", market,
                     *([] if market.exists() else ["--export"]))
                 pool = WORK / "ThreePool"
-                run(sys.executable, "-B", "scripts/verify_three_pool.py", "FormalEVM/DSL/ThreePool", pool,
+                run(sys.executable, "-B", "scripts/verify_three_pool.py", "Hence/DSL/ThreePool", pool,
                     *([] if pool.exists() else ["--export"]))
                 run(sys.executable, "-B", "scripts/three_pool_gas.py", "--runtime", pool / "runtime.hex",
                     "--export", WORK / "ThreePoolGas")
                 run(sys.executable, "-B", "scripts/test_three_pool_limits.py")
                 run(sys.executable, "scripts/test_inventory.py", "--output", WORK)
                 run(sys.executable, "scripts/test_allowance.py")
-                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.hence",
                     "--controls", "--output", WORK / "PoolMath")
-                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.fem",
+                run(sys.executable, "scripts/library.py", "examples/libraries/PoolMath.hence",
                     "--relative", "--controls", "--output", WORK / "RelativeMath")
                 run(sys.executable, "scripts/test_binary_source.py")
                 run(sys.executable, "scripts/test_library_fast.py")
                 run(sys.executable, "scripts/test_pool_project.py")
                 for label in ("Quote", "Proportional"):
-                    run(sys.executable, "scripts/oracle.py", f"examples/oracle/{label}.fem",
+                    run(sys.executable, "scripts/oracle.py", f"examples/oracle/{label}.hence",
                         "--at", "0x" + "22"*20, "--controls", "--output", WORK / label)
-                run(sys.executable, "scripts/oracle.py", "examples/oracle/Pricing.fem",
-                    "--library", "examples/libraries/PoolMath.fem",
+                run(sys.executable, "scripts/oracle.py", "examples/oracle/Pricing.hence",
+                    "--library", "examples/libraries/PoolMath.hence",
                     "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Pricing")
-                run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.fem",
+                run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.hence",
                     "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Ratio")
                 bundle.result()

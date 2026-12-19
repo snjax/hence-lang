@@ -27,8 +27,8 @@ def initial(name):
 
 def package(name, path, verify):
     """Both routes check evidence for the supplied source and exact code before Anvil."""
-    subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
-                    SOURCES / (name + ".fem"), path, "--engine", "auto"], check=True, cwd=ROOT)
+    subprocess.run([sys.executable, ROOT / "scripts/hence.py", "verify" if verify else "build",
+                    SOURCES / (name + ".hence"), path, "--engine", "auto"], check=True, cwd=ROOT)
     methods = METHODS[name]
     check = scalar_abi({m: (n, 1) for m, n in methods.items()}, methods.keys() - {"credit"})
     check(json.loads((path / "abi.json").read_bytes()))
@@ -119,7 +119,7 @@ def compare(rpc, name, package):
                 return {"units": state["accrued"] // UNIT} if state else {}
             result = measure(rpc, creation, runtime, slots, {}, initial(name), tags, cases, views=views)
         rows.append(dict(labels=labels, **result))
-    hashes = {ext: digest((SOURCES / (name + "." + ext)).read_bytes()) for ext in ("fem", "sol", "lithe")}
+    hashes = {ext: digest((SOURCES / (name + "." + ext)).read_bytes()) for ext in ("hence", "sol", "lithe")}
     return dict(source_sha256=hashes, cases=cases, measurements=rows)
 
 

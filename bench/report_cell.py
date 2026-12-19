@@ -79,14 +79,14 @@ def audit(name, report, artifacts):
     fragment = hexfile(folder / "inline.hex")
     if artifacts:
         manifest = json.loads((artifacts / "manifest.json").read_text())["images"][name]
-        assert manifest["source"] == f"examples/cells/{name}.fem"
+        assert manifest["source"] == f"examples/cells/{name}.hence"
         for label in ("meter", "abi"):
             assert manifest[label] == f"{name}/{label}.json"
         for label, code in (("creation", init), ("runtime", runtime), ("inline", fragment)):
             assert manifest[label] == {"bytes": len(code), "file": f"{name}/{label}.hex",
                                        "sha256": hashlib.sha256(code).hexdigest()}
     proof = (folder / "Certificate.lean").read_text()
-    source = (ROOT / "examples/cells" / (name + ".fem")).read_bytes()
+    source = (ROOT / "examples/cells" / (name + ".hence")).read_bytes()
     check_source(name, proof, source)
     meter = json.loads((folder / "meter.json").read_text())
     for label, code in (("init", init), ("rt", runtime), ("fragment", fragment)):

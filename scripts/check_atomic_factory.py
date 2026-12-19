@@ -38,7 +38,7 @@ def exercise(folder, files, compact):
     subprocess.run([*command, history, proof], cwd=ROOT, check=True)
     audit = json.loads(proof.with_suffix(".lean.trust.json").read_bytes())
     test = TestCase()
-    test.assertEqual(audit["theorem"], "FormalEVM.Request.delivered")
+    test.assertEqual(audit["theorem"], "Hence.Request.delivered")
     test.assertEqual(audit["policy"], "native")
     test.assertEqual(audit["sourceProofSHA256"], hashlib.sha256(proof.read_bytes()).hexdigest())
     test.assertEqual({entry["provider"] for entry in audit["additional"]}, {"native_decide"})
@@ -73,5 +73,5 @@ if __name__ == "__main__":
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         for compact in (False, True):
             exercise(Path(tmp), files, compact)
-        subprocess.run([*PYTHON, "scripts/test_fem_factory.py", "--history", Path(tmp) / "Compact.json"],
+        subprocess.run([*PYTHON, "scripts/test_hence_factory.py", "--history", Path(tmp) / "Compact.json"],
                        cwd=ROOT, check=True)

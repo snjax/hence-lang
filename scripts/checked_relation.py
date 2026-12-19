@@ -8,10 +8,10 @@ import lake_build
 
 NAME = r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*"
 BINDING = """
-namespace FormalEVM.Request
+namespace Hence.Request
 theorem delivered : Required := Generated.relation
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -22,28 +22,28 @@ def prove(source, name, out, trust):
         raise ValueError("expected a trusted local Lean file")
     model = source.read_text()
     # These are build hints. Lean itself elaborates the complete local model.
-    modules = re.findall(rf"^import[ \t]+(FormalEVM\.{NAME})\b", model, re.MULTILINE | re.ASCII)
+    modules = re.findall(rf"^import[ \t]+(Hence\.{NAME})\b", model, re.MULTILINE | re.ASCII)
     tactic = auto_trust.Tactics(trust)
-    imports = ["FormalEVM.Automation.Checked"]
+    imports = ["Hence.Automation.Checked"]
     if tactic.solver:
-        imports.append("FormalEVM.Automation.Solver")
+        imports.append("Hence.Automation.Solver")
     auto_trust.check_output(out, trust)
     lake_build.build(*dict.fromkeys(imports + modules))
     expected = "".join(f"import {mod}\n" for mod in imports) + model + f"""
 
-namespace FormalEVM.Request
+namespace Hence.Request
 def Required : Prop := _root_.{name}
-end FormalEVM.Request
+end Hence.Request
 """
     proof = f"""
-namespace FormalEVM.Generated
+namespace Hence.Generated
 
 theorem relation : Request.Required := by
   unfold Request.Required _root_.{name}
   checked_relation
   all_goals {tactic.arithmetic}
 
-end FormalEVM.Generated
+end Hence.Generated
 """
     with TemporaryDirectory() as tmp:
         report = auto_trust.check(

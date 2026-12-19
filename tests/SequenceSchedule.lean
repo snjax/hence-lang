@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Remote.Sequence.Staged
+import Hence.IR.Auto.Remote.Sequence.Staged
 
-namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+namespace Hence.IR.Auto.FrameProof.Remote.Sequence
 open DSL.Fixed
 
 example {α : Type} {P : Prop} (k : Nat → DSL.Fixed.Flow α → Prop) (x y z : Nat)
@@ -95,4 +95,4 @@ example : ¬ asks (.jump 72) [42,28,4,0,32,71,99] (encoded feed)
     (fun n _ p => p = .done {state := n}) (.call feed readBack) := by
   simp [asks, argsFor, World.Execution.StaticRead.Resume.rest]
 
-end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+end Hence.IR.Auto.FrameProof.Remote.Sequence

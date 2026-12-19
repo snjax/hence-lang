@@ -1,8 +1,8 @@
 import TokenPrepare
 
-namespace FormalEVM.Bridge.ERC20.Pool
-open FormalEVM.EVM
-open FormalEVM.V1.Prepare (appendWord)
+namespace Hence.Bridge.ERC20.Pool
+open Hence.EVM
+open Hence.V1.Prepare (appendWord)
 open Pure.Client (Span)
 set_option maxRecDepth 15000
 set_option maxHeartbeats 1400000
@@ -63,4 +63,4 @@ theorem bodyTrade (i : Input) (sender pool dx dy x y asset mode : Nat) :
     (Pure.simple .dup10 rfl (by simp) rfl (by simp)) (by decide) ?_
   exact .refl _
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

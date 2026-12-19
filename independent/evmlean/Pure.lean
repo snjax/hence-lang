@@ -1,9 +1,9 @@
 import Block
 import Encoding
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- All bytes are preserved, even malformed inputs and trailing data. -/
 def input (s : State) : Input := ⟨s.executionEnv.calldata.data.toList, s.executionEnv.weiValue.toNat⟩
@@ -140,4 +140,4 @@ theorem simple {op : UInt8} {arity : Nat} (ok : Supported op arity)
     project external
 
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

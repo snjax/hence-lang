@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 from test_fixed_pair_certificate import GRANTS
 
 ROOT = Path(__file__).resolve().parents[1]
-WINDOW = """import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+WINDOW = """import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Window (s, msg) {
   state lo, hi, supply : Nat
   state holdings : Nat[address]
@@ -24,7 +24,7 @@ contract Window (s, msg) {
 
 def check(folder, name, earlier, later, incompatible, trust, *options):
     def command(action, *args):
-        return [sys.executable, "-B", "scripts/fem.py", action, *args,
+        return [sys.executable, "-B", "scripts/hence.py", action, *args,
                 "--engine", "fixed", "--trust", trust]
 
     def build(version, program):
@@ -61,8 +61,8 @@ def check(folder, name, earlier, later, incompatible, trust, *options):
         else:
             assert "Timed.AddressMigration previous current" in delivery
         audit = json.loads(sidecar.read_text())
-        assert audit["policy"] == trust and audit["theorem"] == "FormalEVM.Request.delivered"
-        facts = [x for x in audit["additional"] if x["name"].startswith("FormalEVM.FixedUpgrade.compatible.")]
+        assert audit["policy"] == trust and audit["theorem"] == "Hence.Request.delivered"
+        facts = [x for x in audit["additional"] if x["name"].startswith("Hence.FixedUpgrade.compatible.")]
         if trust == "native":
             assert not facts
         else:

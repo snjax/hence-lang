@@ -8,16 +8,16 @@ from backend import fixed_update_image, fixed_updates, three_math
 
 # A local source import selects the library. No input from the package controls
 # imports or executes code. Each library supplies both a replay and a width rule.
-RAMP = "FormalEVM.DSL.Fixed.Ramp"
-MODULES = (*image.IMPORTS, "FormalEVM.IR.Auto.GroupReady", RAMP, "FormalEVM.ThreePool.Math.Ramp",
-           "FormalEVM.ThreePool.Math.RampBounds", "FormalEVM.IR.Auto.InferKernel",
-           "FormalEVM.EVM.Keccak")
+RAMP = "Hence.DSL.Fixed.Ramp"
+MODULES = (*image.IMPORTS, "Hence.IR.Auto.GroupReady", RAMP, "Hence.ThreePool.Math.Ramp",
+           "Hence.ThreePool.Math.RampBounds", "Hence.IR.Auto.InferKernel",
+           "Hence.EVM.Keccak")
 
 
-ARITHMETIC = "FormalEVM.DSL.Fixed.Arithmetic"
-ARITHMETIC_MODULES = (*image.IMPORTS, "FormalEVM.IR.Auto.GroupReady", ARITHMETIC,
-                      "FormalEVM.IR.Auto.InferArithmetic", "FormalEVM.IR.Auto.ViewReplay",
-                      "FormalEVM.EVM.Keccak")
+ARITHMETIC = "Hence.DSL.Fixed.Arithmetic"
+ARITHMETIC_MODULES = (*image.IMPORTS, "Hence.IR.Auto.GroupReady", ARITHMETIC,
+                      "Hence.IR.Auto.InferArithmetic", "Hence.IR.Auto.ViewReplay",
+                      "Hence.EVM.Keccak")
 
 
 def propose(source, ns, *, arithmetic=False):
@@ -38,7 +38,7 @@ def used := shared.queries ++ shared.actions.map Prod.fst"""
         for text in (fixed.CONSTRUCTOR.read_text(), fixed.DRIVER.read_text(),
                      fixed.GETTERS.read_text(), driver))
     request = source + helpers + f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 {probe}
 def locals := _root_.{ns}.methods.zipIdx.filterMap fun (d, i) =>
   if used.contains i then none else some d
@@ -51,7 +51,7 @@ def plans := infer_updates (locals.filter fun d => !d.header.view) using slots
 #eval abi.catalogue
 #eval IO.println abi.json.compress
 #eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     result = fixed._lake("env", "lean", "--stdin", source=request)
     group, plan, reads, actions, catalogue, abi, order = map(json.loads, result.splitlines()[-7:])
@@ -92,7 +92,7 @@ def history(ns, plan, boot, trust, *, code, has_reads, arithmetic=False):
     read = """
       | exact (projection.represents_iff h.1 h.2.1 (addressable _)).mpr h.2.2.1""" if has_reads else ""
     return f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR IR.Auto IR.Auto.FrameProof IR.Auto.Batch
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -124,7 +124,7 @@ theorem certified : Timed.Certified boot code creationPlan _root_.{ns}.init slot
     fun h eq ok => ⟨eq,ok,h⟩, fun _ _ => rfl⟩
 theorem total : Timed.Total boot code creationPlan _root_.{ns}.init slots Safe table
     {ds} groups ready := certified.total (by decide +kernel)
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
 
 
@@ -181,7 +181,7 @@ def package(action, path, directory, trust, source, *, expected_calls, call_weig
                                           archive=directory if match is not None else None,
                                           allow_constructor_suffix=allow_constructor_suffix)
     proof = "import Expected\n"
-    proof += image.certificate(out, group, None if arithmetic else image.ramp, namespace="FormalEVM.FixedRequest.Image",
+    proof += image.certificate(out, group, None if arithmetic else image.ramp, namespace="Hence.FixedRequest.Image",
                                methods=f"_root_.{ns}.methods", storage="slots", events="events")
     proof += history(ns, plan, boot, trust, code=out.code, has_reads=getters is not None, arithmetic=arithmetic)
     files = {"creation.hex": boot.hex()+"\n", "runtime.hex": out.code.hex()+"\n",

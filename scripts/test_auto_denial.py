@@ -39,7 +39,7 @@ def trial(folder, raw, suffix, *, change=None, invalid=False):
         assert result.returncode == 1 and "warmFailure" in report and "rfl" in report, report
     else:
         assert not result.returncode, report
-        assert report.startswith("'FormalEVM.Generated.verified' depends on axioms: ["), report
+        assert report.startswith("'Hence.Generated.verified' depends on axioms: ["), report
         assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
     print(folder.name, "rejected by Lean" if invalid else "verified", flush=True)
 

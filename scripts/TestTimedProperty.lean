@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.Property
+import Hence.IR.Auto.Batch.Property
 
 /-! Run with `lake env lean --trust=0 scripts/TestTimedProperty.lean`.
 No test supplies a proof for an individual endpoint. -/
 namespace TestTimedProperty
-open FormalEVM EVM World.Execution IR IR.Auto IR.Auto.Batch Coverage DSL.Fixed
+open Hence EVM World.Execution IR IR.Auto IR.Auto.Batch Coverage DSL.Fixed
 
 variable {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
     {encode : σ → List Nat} {inv P : σ → Prop} {ready : σ → Storage.State → Prop}
@@ -79,5 +79,5 @@ example {a : σ} {j : State} {o : Outcome} {f : World.Frame}
     P a ∧ ord.holds (measure a) (measure a) :=
   (Step.abort (ds := ds) (encode := encode) (a := a) (f := f) bad undo).measured methods pre
 
-#print axioms FormalEVM.IR.Auto.Batch.Timed.Certified.property
+#print axioms Hence.IR.Auto.Batch.Timed.Certified.property
 end TestTimedProperty

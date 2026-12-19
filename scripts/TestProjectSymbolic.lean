@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ProjectTemplate
+import Hence.IR.Auto.Batch.ProjectTemplate
 
 /-! Two instances of the same bytecode with different creators, plus a
     client deployed from index zero. Only constructor inputs enter the replay. -/
 namespace TestProjectSymbolic
-open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay ProjectSymbolic
+open Hence DSL.Fixed IR.Auto.Batch ProjectReplay ProjectSymbolic
 open World World.Execution
 
 private def code := EVM.write 8 0x6024356004355500

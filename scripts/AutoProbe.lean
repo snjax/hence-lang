@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Export
+import Hence.IR.Auto.Export
 
 /- A successful diagnostic checks a concrete discrepancy on the original
    source and the proposed runtime. Neither the producer's expression tree
    nor its predicted answers are supplied to Lean. Gas exhaustion or an
    unsupported effect is inconclusive. This never proves conformance. -/
-namespace FormalEVM.Diagnostic
+namespace Hence.Diagnostic
 open EVM IR IR.Auto DSL
 
 def differs (raw : List Nat) (code : Bytes) (idx : Nat) (args : List Nat) : Bool := Id.run do
@@ -24,4 +24,4 @@ def differs (raw : List Nat) (code : Bytes) (idx : Nat) (args : List Nat) : Bool
   | some {result := .failure .empty, ..}, .done reverted bs _ => !reverted || !bs.isEmpty
   | _, _ => false
 
-end FormalEVM.Diagnostic
+end Hence.Diagnostic

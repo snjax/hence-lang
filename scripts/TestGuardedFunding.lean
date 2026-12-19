@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.GuardedFunding
-import FormalEVM.IR.Auto.Batch.GuardedUniversal
+import Hence.IR.Auto.Batch.GuardedFunding
+import Hence.IR.Auto.Batch.GuardedUniversal
 
-namespace FormalEVM.TestGuardedFunding
+namespace Hence.TestGuardedFunding
 open World World.Execution IR.Auto IR.Auto.Batch IR.Auto.ServiceReplay PairProxy Proof.Account.Proxy
 
 -- Concrete funding checks supply the same admission rule as the symbolic
@@ -66,4 +66,4 @@ private def check (wide : Bool) : Bool := Id.run do
 #guard check false
 #guard check true
 
-end FormalEVM.TestGuardedFunding
+end Hence.TestGuardedFunding

@@ -8,8 +8,8 @@ from backend import fixed, fixed_product as fp, generate, checked, three_pool
 
 
 SOURCE = """
-import FormalEVM.IR.Auto.InferProduct
-open FormalEVM DSL.Checked IR.Auto
+import Hence.IR.Auto.InferProduct
+open Hence DSL.Checked IR.Auto
 
 structure Pair where
   x : Nat
@@ -108,8 +108,8 @@ def main():
         assert original.sizes == (3, 3, 1, 1, 1, 1, 1) and len(original.results) == 7
         code, labels, _ = three_pool.runtime()
         anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-        assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
-        fixed._lake("build", "FormalEVM.ThreePool.Deposit", "FormalEVM.ThreePool.Imbalance")
+        assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
+        fixed._lake("build", "Hence.ThreePool.Deposit", "Hence.ThreePool.Imbalance")
     print("Inferred nested product results and refused lost operations and inconsistent layouts")
 
 

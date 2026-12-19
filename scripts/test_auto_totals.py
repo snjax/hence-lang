@@ -54,7 +54,7 @@ def reject_at(checked, broken, data, obligation, context, following):
 def untouched(base):
     # The second sum starts empty. A view and a withdrawal from another
     # bank must preserve it for every owner, including absent addresses.
-    source = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
+    source = (check.ROOT / "examples/auto/Reservations.hence").read_bytes()
     header = source.split(b"  external reserve(")[0]
     header = header.replace(b"  invariant reserved + available == 100\n", b"")
     raw = header + b"""  external view heldOf(who: Member) = who.held
@@ -119,7 +119,7 @@ def main(anvil):
     check.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=check.WORK) as tmp:
         base = Path(tmp)
-        source = check.ROOT / "examples/auto/Shares.fem"
+        source = check.ROOT / "examples/auto/Shares.hence"
         raw = source.read_bytes()
         assert raw.count(TOTAL) == 1
         package = auto.build(source, base / "Shares")

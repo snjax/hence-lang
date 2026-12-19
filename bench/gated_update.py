@@ -65,7 +65,7 @@ def replay(raw,package):
         if budget < fee then some ⟨j,.exception,0,[]⟩
         else some ⟨j,.reverted [],budget-fee,[]⟩ : Option World.Execution.Outcome)"""
     lean_check("PoolView",raw,{"plan.json":checked.dumps(field["plan"])},vectors,
-               prefix="import FormalEVM.IR.Checked.Update.Gated\n",bill=bill)
+               prefix="import Hence.IR.Checked.Update.Gated\n",bill=bill)
     rows = [["init_B","runtime_B","deploy","input_index","mode","frame_limit","frame_gas","output_or_exit"]]
     for (index,mode), (*_,limit,fee,out,_) in zip(modes,vectors,strict=True):
         rows.append([*deploy,index,mode,limit,fee,out])
@@ -84,7 +84,7 @@ def main():
         parser.error("assertions must be enabled")
     toolchain.activate()
     linked_update.build()
-    src = toolchain.ROOT / "examples/checked/update/PoolView.fem"
+    src = toolchain.ROOT / "examples/checked/update/PoolView.hence"
     raw,layout = src.read_bytes(),checked.loads(src.with_suffix(".layout.json").read_text())
     pkg = {k:(args.package/k).read_bytes().decode() for k in linked_update.FILES}
     proposal = linked_update.propose(checked_update.describe(raw),layout)

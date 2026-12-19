@@ -231,15 +231,15 @@ def _evaluate(module, declaration, driver, action, *dependencies):
 def infer_constructor(module, ctor, encode):
     """Propose writes and width. The certificate rechecks both on symbolic inputs."""
     validate_names(ctor)
-    data = _evaluate(module, encode, CONSTRUCTOR, f"FormalEVM.IR.Auto.Batch.Timed.printPlan {ctor}",
-                     "FormalEVM.IR.Auto.Batch.Infer")
+    data = _evaluate(module, encode, CONSTRUCTOR, f"Hence.IR.Auto.Batch.Timed.printPlan {ctor}",
+                     "Hence.IR.Auto.Batch.Infer")
     return data.pop("width"), data
 
 
 def load(module, interface):
     """Build the DSL module and evaluate only the named interface in Lean."""
-    return catalogue(_evaluate(module, interface, DRIVER, "FormalEVM.DSL.Fixed.Interface.catalogue",
-                               "FormalEVM.DSL.Fixed.Core", "FormalEVM.EVM.Keccak"))
+    return catalogue(_evaluate(module, interface, DRIVER, "Hence.DSL.Fixed.Interface.catalogue",
+                               "Hence.DSL.Fixed.Core", "Hence.EVM.Keccak"))
 
 
 def address_checks(types, reject, *, retained=(), fuse=False):
@@ -404,5 +404,5 @@ class PairGetters(Getters):
 
 
 def load_getters(module, fields):
-    return Getters.parse(_evaluate(module, fields, GETTERS, "FormalEVM.IR.Auto.Surface.getters",
-                                   "FormalEVM.IR.Auto.FieldRead"))
+    return Getters.parse(_evaluate(module, fields, GETTERS, "Hence.IR.Auto.Surface.getters",
+                                   "Hence.IR.Auto.FieldRead"))

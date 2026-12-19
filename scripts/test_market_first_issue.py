@@ -7,7 +7,7 @@ import market_replay as replay
 import market_seed
 from test_market_liquidity_entry import variant
 
-MODULE = "FormalEVM.IR.Auto.ServiceFirstIssue"
+MODULE = "Hence.IR.Auto.ServiceFirstIssue"
 
 
 def exercise(at):
@@ -86,11 +86,11 @@ def executionOK : Bool :=
 
 theorem checkedExecution : executionOK = true := by native_decide
 end
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : Issued ∧ executionOK = true := ⟨issued,checkedExecution⟩
-end FormalEVM.Request
+end Hence.Request
 """
 
 

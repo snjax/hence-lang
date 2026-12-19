@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceTradeRefusal
+import Hence.IR.Auto.ServiceTradeRefusal
 
-open FormalEVM World World.Execution IR IR.Auto
+open Hence World World.Execution IR IR.Auto
 open ServicePriceDenial ServicePriceLimits ServiceTradeEntry
 
 #print axioms ServiceTradeRefusal.certify

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.PairStorageFrame
+import Hence.IR.Auto.Batch.PairStorageFrame
 
 /-! These checks consume the same frame predicates exposed by the generator.
 Run with lake env lean --trust=0 tests/FixedStorageFrame.lean. -/
-namespace FormalEVM.Tests.FixedStorageFrame
+namespace Hence.Tests.FixedStorageFrame
 open EVM IR.Auto.Batch StorageFrame
 
 variable {σ : Type} {s t : Storage.State} {slots : σ → List Nat} {a b : σ}
@@ -45,4 +45,4 @@ example (h : Preserved (paired live slots pairs) a b s t)
   · rw [List.getElem?_eq_none (Nat.le_trans size (LP.limit_ge _ _))] at before; contradiction
   · rw [keep]
 
-end FormalEVM.Tests.FixedStorageFrame
+end Hence.Tests.FixedStorageFrame

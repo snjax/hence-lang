@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def describe(source, *, solver=False):
     with TemporaryDirectory() as folder:
-        f = Path(folder) / "source.fem"
+        f = Path(folder) / "source.hence"
         f.write_bytes(source)
         command = ["lean", "--run", "scripts/CheckedSource.lean", f]
         if solver:

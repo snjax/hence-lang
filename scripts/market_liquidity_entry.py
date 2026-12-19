@@ -4,8 +4,8 @@ from textwrap import indent
 
 from market_trades import guards
 
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityEntry"
-RESOLUTION = "FormalEVM.IR.Auto.ServiceLiquidityResolution"
+MODULE = "Hence.IR.Auto.ServiceLiquidityEntry"
+RESOLUTION = "Hence.IR.Auto.ServiceLiquidityResolution"
 LOCKS = ("acquireFirst", "acquireAdd", "acquireRemove")
 
 
@@ -65,7 +65,7 @@ def _tree(name, checks, block, yes=("exact WarmPath.done", 0), no=("exact WarmPa
                       "simp only [IR.Region.sees, Bool.and_eq_true, decide_eq_true_eq] at facts",
                       *steps, "refine WarmPath.fork ?_ ?_ ?_",
                       "· simp [Proof.flag_zero, Nat.or_eq_zero_iff, passes, Guard.holds, "
-                      "IR.Auto.ServiceReplay.arg, Storage.State.touch, FormalEVM.Exchange.factorySlot, EVM.modulus, "
+                      "IR.Auto.ServiceReplay.arg, Storage.State.touch, Hence.Exchange.factorySlot, EVM.modulus, "
                       "gt_iff_lt] <;> omega",
                       "· " + yes[0].replace("\n", "\n  "), "· " + no[0].replace("\n", "\n  ")]), gas + max(yes[1], no[1])
 

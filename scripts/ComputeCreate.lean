@@ -1,6 +1,6 @@
-import FormalEVM.EVM.CreateAddress
+import Hence.EVM.CreateAddress
 
-open FormalEVM.EVM
+open Hence.EVM
 
 def main (args : List String) : IO Unit := do
   let (account, start, count) ← match args with

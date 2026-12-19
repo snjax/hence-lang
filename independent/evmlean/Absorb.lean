@@ -5,23 +5,23 @@ The frame proof only needs 64-byte hashes. ABI selectors, error selectors
 and log topics have other lengths. Prove the entire variable-length sponge
 against EVMLean, including the 0x81 case and empty final rate blocks.
 -/
-open private FormalEVM.EVM.Keccak.little
-  FormalEVM.EVM.Keccak.permute
-  from FormalEVM.EVM.Keccak
+open private Hence.EVM.Keccak.little
+  Hence.EVM.Keccak.permute
+  from Hence.EVM.Keccak
 open private Ethereum.Crypto.Keccak256.ofBytes
   Ethereum.Crypto.Keccak256.testBit_ofBytes
   Ethereum.Crypto.Keccak256.padded
   Ethereum.Crypto.Keccak256.absorbBlocks
   from Ethereum.Crypto.Keccak256
 
-namespace FormalEVM.Bridge.Keccak
+namespace Hence.Bridge.Keccak
 open Ethereum.Crypto.Keccak256 (Lanes)
-open FormalEVM.EVM
+open Hence.EVM
 
 set_option exponentiation.threshold 1200
 
-private theorem little (data : Bytes) : FormalEVM.EVM.Keccak.little data = Ethereum.Crypto.Keccak256.ofBytes data := by
-  unfold FormalEVM.EVM.Keccak.little
+private theorem little (data : Bytes) : Hence.EVM.Keccak.little data = Ethereum.Crypto.Keccak256.ofBytes data := by
+  unfold Hence.EVM.Keccak.little
   induction data with
   | nil => rfl
   | cons b bs ih => rw [List.foldr_cons,ih]; rfl
@@ -69,7 +69,7 @@ private theorem tail (bs : Bytes) (k : Nat) (len : 136 ≤ bs.length) :
     by simp only [decide_eq_decide]; omega]
 
 private theorem chunk (bs : Bytes) (k j : Nat) (len : 136 ≤ bs.length) (small : j < 17) :
-    cut (FormalEVM.EVM.Keccak.little (bs.take 136)) j = cut (pad bs (k+1)) j := by
+    cut (Hence.EVM.Keccak.little (bs.take 136)) j = cut (pad bs (k+1)) j := by
   rw [little]
   apply Nat.eq_of_testBit_eq
   intro i
@@ -83,7 +83,7 @@ private theorem chunk (bs : Bytes) (k j : Nat) (len : 136 ≤ bs.length) (small 
 
 private theorem mix (s a b : Nat) (h : a < 2^1088)
     (same : ∀ j, j < 17 → cut a j = cut b j) :
-    project (FormalEVM.EVM.Keccak.permute (s ^^^ a)) = (project s).absorb b := by
+    project (Hence.EVM.Keccak.permute (s ^^^ a)) = (project s).absorb b := by
   rw [projectPermute]
   unfold Lanes.absorb
   congr 1
@@ -128,18 +128,18 @@ private theorem suffix (bs : Bytes) (len : bs.length < 136) :
   exact ⟨bits,bound,Nat.or_lt_two_pow (Nat.lt_trans bound (by decide)) (by decide)⟩
 
 theorem blocks (bs : Bytes) (k s : Nat) (len : bs.length / 136 = k) :
-    project (FormalEVM.EVM.Keccak.absorb k bs s) =
+    project (Hence.EVM.Keccak.absorb k bs s) =
       Ethereum.Crypto.Keccak256.absorbBlocks (project s) (pad bs k) (k+1) := by
   induction k generalizing s bs with
   | zero =>
     obtain ⟨bits,bound,lim⟩ := suffix bs (by omega)
-    rw [FormalEVM.EVM.Keccak.absorb,little,Nat.one_shiftLeft,
+    rw [Hence.EVM.Keccak.absorb,little,Nat.one_shiftLeft,
       Nat.one_shiftLeft,Nat.xor_assoc s,Nat.xor_assoc s,
       nonoverlap bits,nonoverlap bound]
     exact mix s (pad bs 0) (pad bs 0) lim (fun _ _ => rfl)
   | succ k ih =>
     have length : 136 ≤ bs.length := by omega
-    rw [FormalEVM.EVM.Keccak.absorb,ih _ _ (by rw [List.length_drop]; omega),
+    rw [Hence.EVM.Keccak.absorb,ih _ _ (by rw [List.length_drop]; omega),
       mix _ _ _ _ (chunk bs k · length),Ethereum.Crypto.Keccak256.absorbBlocks,
       ←tail bs k length]
     · rfl
@@ -148,4 +148,4 @@ theorem blocks (bs : Bytes) (k s : Nat) (len : bs.length / 136 = k) :
       rw [List.length_take,Nat.min_eq_left length] at limit
       exact limit
 
-end FormalEVM.Bridge.Keccak
+end Hence.Bridge.Keccak

@@ -43,8 +43,8 @@ def explain(engine, files):
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
         if files.keys() == {pool.RATE}:
             files = pool.approved(pool.APPROVED)
-        modules = ("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.Fixed.Json",
-                   "FormalEVM.ThreePool.Solvers")
+        modules = ("Hence.DSL.ThreePool.Contract", "Hence.DSL.Fixed.Json",
+                   "Hence.ThreePool.Solvers")
         program = pool.formula_sources(files) + """
 open IR.Checked.Loop
 def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Unit := do
@@ -52,12 +52,12 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
   unless some key = Update.key reference.source do
     throw (IO.userError s!"Different iteration in {name}")
 #eval show IO Unit from do
-  checkUpdate "Invariant.fem" invSource ThreePool.invUpdate
-  checkUpdate "Reserve.fem" reserveSource ThreePool.outUpdate
+  checkUpdate "Invariant.hence" invSource ThreePool.invUpdate
+  checkUpdate "Reserve.hence" reserveSource ThreePool.outUpdate
   IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
 """
     else:
-        modules = ("FormalEVM.DSL.Exchange.Sources", "FormalEVM.DSL.Service.Json")
+        modules = ("Hence.DSL.Exchange.Sources", "Hence.DSL.Service.Json")
         program = market.source_literals(files) + """
 #eval show IO Unit from do
   match DSL.Exchange.Full.elaborateSources shares base actions with
@@ -68,7 +68,7 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
             import verify_atomic_factory as factory
             config, _ = factory.schema(files)
         if engine in ("market", "market-factory"):
-            modules += ("FormalEVM.DSL.Exchange.Full", "FormalEVM.IR.Auto.ServiceEquiv")
+            modules += ("Hence.DSL.Exchange.Full", "Hence.IR.Auto.ServiceEquiv")
             program += """
 #eval show IO Unit from do
   let deps := DSL.Exchange.Full.dependencies shares base
@@ -77,7 +77,7 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
 """
     lake_build.build(*modules, stdout=subprocess.DEVNULL)
     imports = "".join(f"import {mod}\n" for mod in modules)
-    query = imports + "open FormalEVM\nset_option maxRecDepth 160000\n" + program + "\n"
+    query = imports + "open Hence\nset_option maxRecDepth 160000\n" + program + "\n"
     result = lake_build.run(ROOT, "env", "lean", "--stdin", text=True, input=query, capture_output=True)
     if result.returncode:
         raise ValueError((result.stdout + result.stderr).strip())

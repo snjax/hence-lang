@@ -11,7 +11,7 @@ SPECS = {"query": "Quote", "route": "Route", "route_entry": "RouteEntry", "liqui
 
 def specs():
     for key, stem in SPECS.items():
-        yield ROOT / "scripts" / f"market_{key}.json", ROOT / "FormalEVM/Market" / f"{stem}Paths.lean"
+        yield ROOT / "scripts" / f"market_{key}.json", ROOT / "Hence/Market" / f"{stem}Paths.lean"
 
 
 def reference():
@@ -25,11 +25,11 @@ def reference():
     queries = [(start.removesuffix(".body"), start, end, stack)
                for _, start, end, stack in rows[:-1]]
     queries += [("amount", rows[-1][1], rows[-1][2], "r"), ("selector", "query", "identity", "n r")]
-    text = segments.render("FormalEVM.Exchange.QueryPaths", queries,
+    text = segments.render("Hence.Exchange.QueryPaths", queries,
                            code=segments.read_code(ROOT / "backend/exchange.runtime.hex"),
                            labels=json.loads((ROOT / "backend/exchange.json").read_text()),
-                           imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
-    assert text.encode() == (ROOT / "FormalEVM/Exchange/QueryPaths.lean").read_bytes()
+                           imports=["Hence.Exchange.Code", "Hence.Proof.Blocks"])
+    assert text.encode() == (ROOT / "Hence/Exchange/QueryPaths.lean").read_bytes()
 
 
 def boundaries():
@@ -67,7 +67,7 @@ def shifted():
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     original = json.loads((ROOT / "backend/market.json").read_text())
     plans = market.trade_plans([changed, empty])
-    lake_build.build("FormalEVM.Proof.Blocks", "FormalEVM.Proof.MemOps", stdout=subprocess.DEVNULL)
+    lake_build.build("Hence.Proof.Blocks", "Hence.Proof.MemOps", stdout=subprocess.DEVNULL)
     for plan, bare in zip(plans, [False, True], strict=True):
         code, labels, _ = market.link_runtime(plan)
         assert all(labels[k] != original[k] for k in ("issued", "refundShares", "routeOutput"))
@@ -77,7 +77,7 @@ def shifted():
         header = market.lean_module("Market", code, init, labels["reject"])
         header = header.replace("maxRecDepth 12000", "maxRecDepth 64000")
         header = header.replace("maxHeartbeats 3000000", "maxHeartbeats 16000000")
-        parts = ["import FormalEVM.Proof.Blocks\nimport FormalEVM.Proof.MemOps", header]
+        parts = ["import Hence.Proof.Blocks\nimport Hence.Proof.MemOps", header]
         # Render all certificates. Keep the linked regression small by replaying
         # both modified guards, their successors and one later route in Lean.
         replay = {"addLimit", "addFits", "removeLimit", "removeOwner", "maxima", "queryInput"}

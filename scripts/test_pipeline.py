@@ -28,8 +28,8 @@ def cases():
 
 
 def claims():
-    yield """import FormalEVM.IR.Checked.Pipeline.Contract
-open FormalEVM FormalEVM.IR.Checked
+    yield """import Hence.IR.Checked.Pipeline.Contract
+open Hence Hence.IR.Checked
 def test (raw : List Nat) (c : EVM.Bytes) (pc fail : Nat) (p : Pipeline.Plan) : Bool :=
   match DSL.Source.Pipeline.parse raw with
   | .error _ => false

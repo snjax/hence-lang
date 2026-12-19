@@ -10,10 +10,10 @@ MODULES = ("Query", "QueryReturn", "QuoteBody", "QuoteFinish", "Direct.Lock")
 
 # Expected references are marked explicitly so the assertion checks *every*
 # other byte, including comments, gas, ABI words and literal stack data.
-SAMPLE = """import FormalEVM.Market.Code
-import FormalEVM.Market.Guards
+SAMPLE = """import Hence.Market.Code
+import Hence.Market.Guards
 
-namespace FormalEVM.Market.Sample
+namespace Hence.Market.Sample
 open World.Execution
 -- ⟨1203,[571],[]⟩ and f.pc = 1203
 def text := "code[1214]? and 63 ∈ EVM.jumpdests code"
@@ -42,7 +42,7 @@ def cont (p : Process) (cost : Nat) (xs : List Nat) := (p.cpu,cost,xs)
 def returned (p : Process) := cont p 571 [571,!reply]
 def named (p : Process) := cont p 571 (xs := [!reply])
 
-end FormalEVM.Market.Sample
+end Hence.Market.Sample
 """
 
 
@@ -58,7 +58,7 @@ def sample(labels, *, migrate=False, returns=False):
 
 def check_layout(tmp):
     (tmp / "backend").mkdir()
-    lean = tmp / "FormalEVM/Market"
+    lean = tmp / "Hence/Market"
     lean.mkdir(parents=True)
     (tmp / "backend/market.json").write_text(json.dumps({"site": 0}))
     (tmp / "backend/market.runtime.hex").write_text("5b00")
@@ -76,13 +76,13 @@ def check_layout(tmp):
 
 def check_repair(f, env, labels, code):
     # The old literal is definitionally equal but `rw` needs the same syntax.
-    source = f"""import FormalEVM.Market.Layout
-import FormalEVM.EVM.Machine
+    source = f"""import Hence.Market.Layout
+import Hence.EVM.Machine
 
-namespace FormalEVM.Market.Sites
+namespace Hence.Market.Sites
 example (p : EVM.Frame) (h : p = ⟨{labels['query']},[],[]⟩) :
     p.pc = Layout.query := by rw [h]
-end FormalEVM.Market.Sites
+end Hence.Market.Sites
 """.encode()
     refs = references(labels, code, only=["query"])
     assert ("pc", labels["identity"]) not in refs
@@ -132,7 +132,7 @@ def main():
     # Unlabelled JUMPDEST and control flow changes terminate offsets.
     assert set(references({"start": 0}, bytes.fromhex("5b6001565f5b5f"))) == {
         ("pc", 0), ("jump", 0), ("pc", 1), ("pc", 3)}
-    lake_build.build(*("FormalEVM.Market." + m for m in MODULES))
+    lake_build.build(*("Hence.Market." + m for m in MODULES))
     with TemporaryDirectory() as tmp:
         check_layout(Path(tmp))
         f = Path(tmp) / "Sites.lean"

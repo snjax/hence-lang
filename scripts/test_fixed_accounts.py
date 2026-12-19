@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 
 import fixed_accounts as accounts
 
-SHARES = """import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed
+SHARES = """import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed
 namespace Shares
 structure State where
   balance : Nat → Nat := fun _ => 0
@@ -42,7 +42,7 @@ def anvil(runtime):
 
     toolchain.activate()
     raw = accounts.fixed._lake("env", "lean", "--run", "scripts/Ledger.lean",
-                               str(root / "examples/ledgers/Credits.fem"))
+                               str(root / "examples/ledgers/Credits.hence"))
     plan, book = ledger.assemble(json.loads(raw))
     with chain.anvil() as rpc:
         alice, bob = rpc.call("eth_accounts")[:2]
@@ -77,7 +77,7 @@ def anvil(runtime):
 
 def run(folder, prebuilt, live):
     if not prebuilt:
-        modules = ("FormalEVM.Proof.Ledger.Json",) if live else ()
+        modules = ("Hence.Proof.Ledger.Json",) if live else ()
         accounts.fixed._lake("build", *accounts.MODULES, *modules)
     path = folder / "Shares.lean"
     path.write_text(SHARES)
@@ -97,8 +97,8 @@ def run(folder, prebuilt, live):
     rejects(accounts.source(path), files, "Accounts.endpoint columns")
 
     # Method names, order, column names and State layout are not hard-coded.
-    path.write_text("""import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed
+    path.write_text("""import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed
 namespace Shares
 structure State where
   supply : Nat

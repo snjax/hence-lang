@@ -1,7 +1,7 @@
 """Replay the token and refund continuations of a linked price certificate."""
 import segments
 
-MODULE = "FormalEVM.IR.Auto.ServicePayout"
+MODULE = "Hence.IR.Auto.ServicePayout"
 
 
 def claim(labels):

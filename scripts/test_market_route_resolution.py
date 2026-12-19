@@ -6,7 +6,7 @@ import market_replay as replay
 import market_routes as routes
 from test_market_routes import variant
 
-MODULE = "FormalEVM.IR.Auto.ServiceRouteHistory"
+MODULE = "Hence.IR.Auto.ServiceRouteHistory"
 
 
 def certificate(source, plan, code, labels):
@@ -16,8 +16,8 @@ def certificate(source, plan, code, labels):
              replay.admission(plan, labels), replay.decoding(plan, code, labels),
              routes.generate(plan, code, labels, replay.OPS, replay.entry_steps),
              registry.generate(plan, code, labels),
-             f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+             f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 open IR.Auto.ServiceRouteSource
 #guard hops.all fun h => !(bounded {{h with shared := [.input (.positive h.endpoint.types.length)]}})
@@ -41,7 +41,7 @@ open IR.Auto.ServiceRouteSource
 theorem delivered : {claim} {gas} := by
   fail_if_success exact ((routed.execution.resolve (gas := {gas+1}) factoryLookup).source.pricing (by decide +kernel)).history
   exact ((routed.execution.resolve factoryLookup).source.pricing (by decide +kernel)).history
-end FormalEVM.Request
+end Hence.Request
 """]
     return replay.auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
 

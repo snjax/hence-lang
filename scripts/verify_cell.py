@@ -52,21 +52,21 @@ def obligation(source, init, runtime, fragment, meter, *, namespace="Request", p
     model, module, wire = interface(root)
     if model == "Account":
         state, target = "fields", f"Proof.Account.Refines {name} key {list(runtime)}"
-        exits = "FormalEVM.Proof.Account.Package.exits certified"
+        exits = "Hence.Proof.Account.Package.exits certified"
     else:
         state, target = "scalars", f"Proof.Cell.Strict {name} {list(runtime)} key"
-        exits = """FormalEVM.Proof.Cell.Package.exits certified (by
+        exits = """Hence.Proof.Cell.Package.exits certified (by
     first
     | exact .inr rfl
-    | exact .inl (FormalEVM.DSL.Cell.guardedPrecise shape)
-    | exact .inl (FormalEVM.Proof.Cell.plainPrecise (m := method) shape inlined)
+    | exact .inl (Hence.DSL.Cell.guardedPrecise shape)
+    | exact .inl (Hence.Proof.Cell.plainPrecise (m := method) shape inlined)
     | exact .inl precision)"""
-    expected = f"""import FormalEVM.DSL.CellSource
-import FormalEVM.DSL.Json
-import FormalEVM.{root}.{module}
-import FormalEVM.Proof.Cell.Automatic
+    expected = f"""import Hence.DSL.CellSource
+import Hence.DSL.Json
+import Hence.{root}.{module}
+import Hence.Proof.Cell.Automatic
 
-namespace FormalEVM.{namespace}
+namespace Hence.{namespace}
 {binary_source.model(source, name, "CellSource")}
 
 set_option maxRecDepth 8000
@@ -86,16 +86,16 @@ def Delivery : Prop :=
     {root}.runtime{flag} {read} {update} {list(fragment)} = {list(runtime)}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson {name}.abi).compress)
-end FormalEVM.{namespace}
+end Hence.{namespace}
 """
     binding = f"""import Expected
 import Certificate
-open FormalEVM.{proofs}.{name}
+open Hence.{proofs}.{name}
 set_option maxRecDepth 8000
 
-theorem FormalEVM.{namespace}.delivered : FormalEVM.{namespace}.Delivery := by
-  refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.{namespace}.{name}.sourceBytes
-    FormalEVM.{models}.{name}.translated ?_ ?_
+theorem Hence.{namespace}.delivered : Hence.{namespace}.Delivery := by
+  refine Hence.DSL.BinarySource.exactSource Hence.{namespace}.{name}.sourceBytes
+    Hence.{models}.{name}.translated ?_ ?_
   decide +kernel
   intro translated
   have exits := {exits}
@@ -103,7 +103,7 @@ theorem FormalEVM.{namespace}.delivered : FormalEVM.{namespace}.Delivery := by
     method, guarded, shape, inlined,
     readID, updateID, by decide +kernel⟩
 
-#print axioms FormalEVM.{namespace}.delivered
+#print axioms Hence.{namespace}.delivered
 """
     return expected, binding
 

@@ -1,13 +1,13 @@
 import PoolAssets
 import PoolClosed
-import FormalEVM.V1.Restore
+import Hence.V1.Restore
 
 /-! Successful returns require two validated calls. The two token states
     and the state's chronological log are recovered in the same account map. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet Asset StorageRep)
+open Hence.EVM
+open Hence.V1 (Packet Asset StorageRep)
 set_option maxHeartbeats 1500000
 set_option maxRecDepth 17000
 
@@ -105,4 +105,4 @@ theorem Settled.result {d : Bytes}
   have diff : c ≠ u.executionEnv.codeOwner := by rw [same.env];exact ne
   rw [hu.other c diff,markedOther _ _ c diff,same.other c ne]
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

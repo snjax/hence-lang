@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Bounded.Source
-import FormalEVM.DSL.Service.Source
+import Hence.DSL.Bounded.Source
+import Hence.DSL.Service.Source
 
-open FormalEVM.DSL
+open Hence.DSL
 
 private def bytes (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
 

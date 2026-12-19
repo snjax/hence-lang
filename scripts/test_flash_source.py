@@ -4,15 +4,15 @@ from tempfile import TemporaryDirectory
 
 import land_flash as flash
 
-SOURCE = flash.ROOT / "examples/flash/FullFlash.fem"
+SOURCE = flash.ROOT / "examples/flash/FullFlash.hence"
 
 
 def kernel(raw, changes):
     # All variable inputs in the test statements are arrays of natural numbers.
-    lines = [f"""import FormalEVM.DSL.FlashSource
-import FormalEVM.Flash.ClientSpec
+    lines = [f"""import Hence.DSL.FlashSource
+import Hence.Flash.ClientSpec
 
-open FormalEVM.DSL
+open Hence.DSL
 set_option maxRecDepth 28000
 set_option maxHeartbeats 8000000
 
@@ -67,7 +67,7 @@ def main():
     case, none = flash.request(SOURCE.with_name("allowance.json"))
     files = flash.artifacts(p, case, raw)
     legacy = flash.artifacts(p, case, none)
-    if (set(files) != set(legacy) | {"project.fem"} or files["project.fem"].encode() != raw or
+    if (set(files) != set(legacy) | {"project.hence"} or files["project.hence"].encode() != raw or
             any(files[k] != v for k, v in legacy.items() if k != "LandedFlash.lean")):
         raise ValueError("Full declaration changed the bytecode or the forecast")
     if "PolicySpec Flash.code DSL.Examples.Flash.windows" not in legacy["LandedFlash.lean"]:

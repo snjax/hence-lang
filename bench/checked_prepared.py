@@ -77,7 +77,7 @@ def main():
     compiler.build()
     rows = [["name","objective","init_B","runtime_B","deploy_gas","case","updates","exit","output","frame"]]
     for name, vectors in sorted(CASES.items()):
-        path = toolchain.ROOT / "examples/checked/prepared" / (name + ".fem")
+        path = toolchain.ROOT / "examples/checked/prepared" / (name + ".hence")
         source = path.read_bytes()
         details = compiler.describe(source)
         cache = {}

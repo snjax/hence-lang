@@ -1,14 +1,14 @@
 import Pure
-import FormalEVM.EVM.Storage
+import Hence.EVM.Storage
 
 /-!
 Projection of EVMLean's Cancun state onto a single storage owner's frame.
 The original storage lookup, including newly-created accounts, is delegated to
 the reference machine. A negative local refund is compared modulo 2^256.
 -/
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 def env (s : State) : Storage.Env where
   original k := (s.originalStorage s.executionEnv.codeOwner (.ofNat k)).toNat
@@ -115,4 +115,4 @@ theorem Refund.adjusted {w : UInt256} {n : Int} (h : Refund w n) (d : Int) :
     show ∀ a, (UInt256.ofNat a).toNat = a % modulus from fun _ => rfl,
     show (⟨1⟩ : UInt256).toNat = 1 from rfl,modulus] <;> omega
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

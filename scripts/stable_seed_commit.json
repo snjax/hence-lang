@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/stable.runtime.hex",
-  "namespace": "FormalEVM.Stable.SeedCommit",
-  "imports": ["FormalEVM.Stable.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Stable.SeedCommit",
+  "imports": ["Hence.Stable.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["firstKey",460,464,"v",["*"]],
     ["secondKey",465,468,"v",["*"]],

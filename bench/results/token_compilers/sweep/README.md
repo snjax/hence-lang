@@ -52,7 +52,7 @@
 ## Повторение
 
 [Скрипт](../../../token_profiles.py) находит десять различных пар байткода
-создания и исполнения. Для каждой он независимо запускает `fem.py certify`
+создания и исполнения. Для каждой он независимо запускает `hence.py certify`
 с одним из эквивалентных прогнозов, сверяет все байты и проверяет совпадение
 хеша истории ответов, событий и состояний. Применяются
 [ограничения основной серии](../README.md), включая область пар адресов
@@ -71,7 +71,7 @@ python3 -B bench/token_profiles.py --check --jobs 3
 достаточно следующей команды со свободным каталогом назначения.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/Token.lean .work/TokenP03 \
+python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/TokenP03 \
   --engine fixed --trust native --allow-constructor-suffix --expected-calls 47 \
   --pair-scope bench/results/token_compilers/strict/requests.json \
   --zero-transfer-percent 20 --call-weight totalSupply=1 --call-weight balanceOf=3 \

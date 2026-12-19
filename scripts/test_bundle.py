@@ -64,7 +64,7 @@ def rejection_controls(config, folder):
             ("unsupported opcode", "[{part0 with image := [0x00,0xf0]}]")]:
         expected[len(lines)+1] = label
         lines.append(f"example : Proof.Bundle.Closed {parts} = true := by decide +kernel")
-    lines.append("end FormalEVM.GeneratedBundle")
+    lines.append("end Hence.GeneratedBundle")
     path = folder / "Wrong.lean"
     path.write_text("\n".join(lines) + "\n")
     proc = subprocess.run(["lean", "--trust=0", "-j1", path], cwd=bundle.ROOT,

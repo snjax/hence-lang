@@ -12,7 +12,7 @@ import auto_workload
 from verify_auto import ROOT, WORK, audit, obj, parse
 
 EXAMPLES = ROOT / "examples/auto"
-SOURCE = EXAMPLES / "Redemption.fem"
+SOURCE = EXAMPLES / "Redemption.hence"
 PROFILE = EXAMPLES / "Redemption.workload.json"
 BENCH = ROOT / "bench/results"
 
@@ -151,7 +151,7 @@ def scenarios():
 
     # A report must account for both the extra deployment bytes and the
     # guard on successful calls. Keep the identical trace for both profiles.
-    cap = (EXAMPLES / "affine/Batches.fem").read_bytes().replace(b"10000", b"4093")
+    cap = (EXAMPLES / "affine/Batches.hence").read_bytes().replace(b"10000", b"4093")
     cap_ast = parse(cap)
     calls = [dict(name="accepted", method="deliver", args=[4093], expect="success"),
              dict(name="over", method="deliver", args=[4094], expect="revert"),
@@ -177,7 +177,7 @@ def scenarios():
     # input and a sum that would wrap without the first guard.
     limit = 2**112 - 1
     for name, method in (("Boundary", "increase"), ("ProductBand", "sell")):
-        curve = (EXAMPLES / "curves" / (name + ".fem")).read_bytes()
+        curve = (EXAMPLES / "curves" / (name + ".hence")).read_bytes()
         cases = [dict(name=label, method=method, args=[amount], expect=expected)
                  for label, amount, expected in (
                      ("fill", limit - 1_000_000, "success"), ("sum", 1, "revert"),
@@ -212,7 +212,7 @@ def scenarios():
     scalar_bench = (BENCH / "auto.json").read_bytes()
     for name in ("Allocation", "Reserve"):
         recorded = auto_workload.imported(scalar_bench, name)
-        other = (EXAMPLES / f"{name}.fem").read_bytes()
+        other = (EXAMPLES / f"{name}.hence").read_bytes()
         result, _ = profile(recorded, other, parse(other))
         default = result["candidates"]["default"]
         history = json.loads(scalar_bench)[name]["measurements"]
@@ -237,11 +237,11 @@ def scenarios():
         dict(name="denied", method="redirect", args=[user(4)], sender=3, expect="revert"),
         dict(name="ok", method="redirect(address)", args=[user(4)], sender=1, expect="success"),
         dict(name="read", method="treasury", output="0x"+"00"*12+report["accounts"][4][2:])]))
-    raw = (EXAMPLES / "Treasury.fem").read_bytes()
+    raw = (EXAMPLES / "Treasury.hence").read_bytes()
     treasury, _ = profile(data, raw, parse(raw))
     values = treasury["observed"]["initial"]["fields"]
     assert values["founder"] == int(report["accounts"][3], 16) and values["funds"] == 314
-    raw = (EXAMPLES / "Authority.fem").read_bytes()
+    raw = (EXAMPLES / "Authority.hence").read_bytes()
     authority, _ = profile(obj(dict(version=1, calls=[
         dict(name="claim", method="claim", expect="success"),
         dict(name="denied", method="rotate", args=[user(1), False], expect="revert"),
@@ -255,7 +255,7 @@ def replay():
         report = target.with_suffix(".gas.json")
 
         def cli(action, *more, reject=None):
-            proc = subprocess.run([sys.executable, "scripts/fem.py", action, SOURCE, target,
+            proc = subprocess.run([sys.executable, "scripts/hence.py", action, SOURCE, target,
                                    "--engine", "auto", "--workload", PROFILE, *more],
                                   cwd=ROOT, capture_output=True, text=True)
             if reject:

@@ -4,9 +4,9 @@ import subprocess
 import lake_build
 
 
-MODULE = "FormalEVM.IR.Auto.Batch.ForecastSeries"
+MODULE = "Hence.IR.Auto.Batch.ForecastSeries"
 PROGRAM = """
-namespace FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast.Transcripts
+namespace Hence.IR.Auto.Batch.Timed.Calls.Forecast.Transcripts
 open EVM World.Execution DSL.Fixed FrameProof
 
 -- 300 pulls four tokens from 400. In the next transaction it reads the
@@ -153,7 +153,7 @@ def regression():
             obs = [f"{{{name} with {patch}}}" if name == child else name
                    for name in ("beforeSend", "sent", "afterSend")]
             lines.append(f"#guard !agreesWith [{','.join(obs)}]")
-    lines.append("end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast.Transcripts")
+    lines.append("end Hence.IR.Auto.Batch.Timed.Calls.Forecast.Transcripts")
     return "\n".join(lines) + "\n"
 
 

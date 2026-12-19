@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.PairProxyReturns
+import Hence.IR.Auto.Batch.PairProxyReturns
 
-open FormalEVM DSL.Fixed IR.Auto.Batch.PairProxy
+open Hence DSL.Fixed IR.Auto.Batch.PairProxy
 
 namespace ProxyReturnTest
 

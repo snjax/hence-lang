@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Send
-import FormalEVM.IR.Auto.InferIndexedPayout
+import Hence.DSL.Fixed.Send
+import Hence.IR.Auto.InferIndexedPayout
 
 namespace TestLocatePair
-open FormalEVM DSL.Fixed
+open Hence DSL.Fixed
 open scoped DSL.Fixed
 
 structure State where

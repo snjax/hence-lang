@@ -1,7 +1,7 @@
-import FormalEVM.Market.RootPolicy
-import FormalEVM.IR.Auto.ServiceVisits
+import Hence.Market.RootPolicy
+import Hence.IR.Auto.ServiceVisits
 
-namespace FormalEVM.TestServiceRootAudits
+namespace Hence.TestServiceRootAudits
 open World World.Execution Proof IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 open Market.Replay DSL.Exchange.Full
 
@@ -58,4 +58,4 @@ private def probe (xs : List Request) :=
 #guard probe [call 203,call 100 [1]] == some (true,false,1,[2,0,0])
 #guard probe [call 203 [] false,call 100 [1]] == some (true,true,1,[1,0,0])
 
-end FormalEVM.TestServiceRootAudits
+end Hence.TestServiceRootAudits

@@ -2,9 +2,9 @@ import PoolPath
 
 /-! Cancun TSTORE at both guard entries and both releases, including
     insufficient gas, static mode, and a separate code owner's account. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State Account UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1100000
 
@@ -77,4 +77,4 @@ theorem tstore (ready : Slots.Ready V1.code i pc (0::v::stack) m s)
   · simp only [t,advance,mark,Word.add,show (⟨1⟩ : UInt256).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (ready.small hit)]; rw [ready.pos]
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

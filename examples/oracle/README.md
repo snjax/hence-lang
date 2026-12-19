@@ -1,13 +1,13 @@
 # Внешняя котировка
 
-[Quote.fem](Quote.fem) запрашивает `quote(uint256,uint256)` по адресу `Market`.
+[Quote.hence](Quote.hence) запрашивает `quote(uint256,uint256)` по адресу `Market`.
 Публичный метод и импорт используют одну сигнатуру. Успех означает, что
 внешний вызов завершился успешно и вернул хотя бы 32 байта. Клиент возвращает
 первое слово. Неверный селектор, короткий запрос, присланный ETH, отказ вызова,
 откат и короткий ответ приводят к откату клиента при достаточном газе.
 Хвост запроса разрешён и отсекается. Хвост ответа игнорируется.
 
-[Proportional.fem](Proportional.fem) вводит дополнительную гипотезу.
+[Proportional.hence](Proportional.hence) вводит дополнительную гипотезу.
 
 ```text
 contract Proportional {
@@ -30,9 +30,9 @@ contract Proportional {
 остатке газа. Правильность значения гарантируется при успехе.
 
 ```sh
-lake build FormalEVM.Proof.OracleProgram FormalEVM.DSL.Json
+lake build Hence.Proof.OracleProgram Hence.DSL.Json
 for label in Quote Proportional; do
-  python3 scripts/oracle.py "examples/oracle/$label.fem" \
+  python3 scripts/oracle.py "examples/oracle/$label.hence" \
     --at 0x2222222222222222222222222222222222222222 \
     --output ".work/$label" --controls
 done
@@ -44,8 +44,8 @@ done
 
 ## Доказанная зависимость
 
-В [Pricing.fem](Pricing.fem) имя после `via` должно совпасть с именем контракта
-в [PoolMath.fem](../libraries/PoolMath.fem). Выражение `x / y` написано только
+В [Pricing.hence](Pricing.hence) имя после `via` должно совпасть с именем контракта
+в [PoolMath.hence](../libraries/PoolMath.hence). Выражение `x / y` написано только
 в библиотеке. В этом режиме `assume` запрещён.
 
 ```text
@@ -55,13 +55,13 @@ contract Pricing {
 ```
 
 ```sh
-python3 scripts/oracle.py examples/oracle/Pricing.fem \
-  --library examples/libraries/PoolMath.fem \
+python3 scripts/oracle.py examples/oracle/Pricing.hence \
+  --library examples/libraries/PoolMath.hence \
   --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 --nonce 0 \
   --output .work/Pricing --controls
 ```
 
-При `--sender` [Program](../../FormalEVM/Proof/OracleProgram.lean) проверяет
+При `--sender` [Program](../../Hence/Proof/OracleProgram.lean) проверяет
 адреса и два последовательных создания из указанных байтов. Для начального
 состояния нужны свободные адреса и газ на обе установки. Учёт комиссии и
 nonce отправителя выполняется за пределами модели создания. После этого
@@ -72,22 +72,22 @@ nonce и код сохраняются. При делении на ноль ус
 
 Для уже установленной библиотеки замените `--sender … --nonce 0` на
 `--at 0x5fbdb2315678afecb367f032d93f642f64180aa3`.
-[Bound](../../FormalEVM/Proof/OracleBinding.lean) требует, чтобы в текущем
+[Bound](../../Hence/Proof/OracleBinding.lean) требует, чтобы в текущем
 состоянии присутствовал точный runtime клиента и библиотеки. Сеть при сборке
 не опрашивается. Если внешний адрес указывает на другой код, теорема
 неприменима. Сам клиент проверяет лишь ABI и успешность вызова.
 
 ## Что проверять при аудите
 
-- [Delivery и Refines](../../FormalEVM/Proof/OracleABI.lean) связывают точные
+- [Delivery и Refines](../../Hence/Proof/OracleABI.lean) связывают точные
   байты исходника с адресом, режимом доверия, ABI, созданием, ценой и
   исполнением клиента. Вычисление каждого дочернего кадра должно быть
   определено в поддержанном фрагменте машины (`Total`). В варианте `abi`
   дополнительное условие `Assumptions` сводится к `True`.
-- [model](../../FormalEVM/Proof/OracleRun.lean) задаёт остаток газа, прогрев,
+- [model](../../Hence/Proof/OracleRun.lean) задаёт остаток газа, прогрев,
   отказы до вызова, возврат, сохранение наблюдений и откат. Кадр использует
   адрес текущего владельца как `msg.sender` и нулевой `msg.value`.
-- [Свойства результата](../../FormalEVM/Proof/OracleProperties.lean) охватывают
+- [Свойства результата](../../Hence/Proof/OracleProperties.lean) охватывают
   сохранность состояния и статический режим всего дерева вызовов. Источник
   может выполнить обратный вызов. Сам адаптер не имеет промежуточного
   изменяемого состояния. В протоколе с другими контрактами согласованность

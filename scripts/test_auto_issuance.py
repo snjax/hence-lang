@@ -43,7 +43,7 @@ def main():
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
-        source = check.ROOT / "examples/auto/Issuance.fem"
+        source = check.ROOT / "examples/auto/Issuance.hence"
         package = auto.build(source, base / "issuance")
         check.verify(source, package)
         trial(base / "mixed", "Two nonzero banks, a zero and scalar initializers", MIXED)

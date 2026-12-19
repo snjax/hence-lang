@@ -28,7 +28,7 @@ READ, UPDATE = "57de26a4", "82ab890a"
 
 def package(name, artifacts, examples):
     folder = artifacts / name
-    source = examples / ("cells" if name == "CheckedSum" else "deferred") / f"{name}.fem"
+    source = examples / ("cells" if name == "CheckedSum" else "deferred") / f"{name}.hence"
     proof = (folder / "Certificate.lean").read_text()
     check_source(name, proof, source.read_bytes())
     init, rt, fragment = [hexfile(folder / f"{stem}.hex") for stem in ("creation", "runtime", "inline")]

@@ -1,7 +1,7 @@
-import FormalEVM.Market.Funded
-import FormalEVM.IR.Auto.Batch.FrameReplay
+import Hence.Market.Funded
+import Hence.IR.Auto.Batch.FrameReplay
 
-namespace FormalEVM.TestServiceFunds
+namespace Hence.TestServiceFunds
 open World World.Execution IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.Funds
 
 -- Reject opcodes, not immediate data. Truncated PUSH is safe here too.
@@ -84,4 +84,4 @@ example {xs qs k} (played : driveJournal (initial self) xs = some (qs,k)) :
   exact (history small (by intro a; show noDelegate (if a = 100 then self else []) = true
                            split <;> decide) played).2
 
-end FormalEVM.TestServiceFunds
+end Hence.TestServiceFunds

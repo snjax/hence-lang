@@ -19,13 +19,13 @@ START = {"Allocation": dict(free=LIMIT, reserved=0, fees=0), "Reserve": dict(hel
 
 
 def source(name):
-    return ROOT / f"examples/auto/{name}.fem"
+    return ROOT / f"examples/auto/{name}.hence"
 
 
 def package(name, folder, verify):
     """Always run the certificate checker for the exact source and images used here."""
     path = folder / name
-    subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
+    subprocess.run([sys.executable, ROOT / "scripts/hence.py", "verify" if verify else "build",
                     source(name), path, "--engine", "auto"], check=True)
     uint = [{"name": "", "type": "uint256"}]
     expected = [dict(type="function", name=m, inputs=count*uint, outputs=uint if returns else [],

@@ -36,7 +36,7 @@ def constructor_probe(infer):
     ]
     if any(len(b) != len(init) for b in controls[1:]) or len(set([init, *controls])) != 1 + len(controls):
         raise AssertionError("constructor controls did not create distinct mutations")
-    ns = "FormalEVM.ConstructorProbe"
+    ns = "Hence.ConstructorProbe"
     source = lean_plan(ns, types, writes, **options)
     # Omit default pair guards even in generated certificates for old archives.
     assert emit(distinct=[]) == init
@@ -59,7 +59,7 @@ def constructor_probe(infer):
     # Keep the fixed-DSL inference pass out of the small release. It depends
     # on FrameLink and its full symbolic execution machinery.
     if infer:
-        source = "import FormalEVM.IR.Auto.Batch.Infer\nimport FormalEVM.IR.Auto.Batch.Replay\n" + source
+        source = "import Hence.IR.Auto.Batch.Infer\nimport Hence.IR.Auto.Batch.Replay\n" + source
     source += f"""
 namespace {ns}
 open IR.Auto.Batch
@@ -111,14 +111,14 @@ def run(*cmd):
 
 
 def initial_balance_controls():
-    lake_build.build("FormalEVM.DSL.Fixed.Balances")
+    lake_build.build("Hence.DSL.Fixed.Balances")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/FixedSingleBalance.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/TestStaticEffect.lean", check=True)
     run(sys.executable, "-B", "scripts/test_fixed_constructor_credit.py")
     run(sys.executable, "-B", "scripts/test_fixed_points.py")
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         package = Path(tmp) / "Token"
-        run(sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/Token.lean",
+        run(sys.executable, "-B", "scripts/hence.py", "build", "examples/fixed/Token.lean",
             package, "--engine", "fixed", "--trust", "native",
             "--expected-calls", "100", "--zero-transfer-percent", "20")
         run(sys.executable, "-B", "scripts/test_fixed_credit_replay.py", package)
@@ -189,7 +189,7 @@ def controls(linked):
                         "IR.Auto.Batch.SequenceGas"])
         probes.extend(["FixedErrors", "ScannedTotal"])
         probes.extend(check.LINKED_PROBES)
-    lake_build.build(*("FormalEVM." + mod for mod in modules))
+    lake_build.build(*("Hence." + mod for mod in modules))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "tests/SourceStorage.lean", check=True)
     if linked:
         lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/PairScopedProvider.lean", check=True)
@@ -201,7 +201,7 @@ def typed_error_suite():
 
     # This entry point also runs directly, outside check.py's frozen build.
     # Resolve all imports once before starting independent read-only workers.
-    lake_build.build("FormalEVM")
+    lake_build.build("Hence")
     check.fixed_suite(check.FIXED_TYPED_TESTS)
 
 
@@ -220,7 +220,7 @@ def main():
         probe = Path(tmp) / "ConstructorProbe.lean"
         probe.write_text(constructor_probe(args.linked))
         modules = ["Infer", "Replay"] if args.linked else ["Timed"]
-        lake_build.build(*("FormalEVM.IR.Auto.Batch." + mod for mod in modules))
+        lake_build.build(*("Hence.IR.Auto.Batch." + mod for mod in modules))
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     controls(args.linked)

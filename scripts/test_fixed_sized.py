@@ -11,8 +11,8 @@ from backend import bucket, constructor, fixed, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
 
 # Both number292() and submit25(uint256) have a zero final selector byte.
-PROGRAM = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+PROGRAM = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Feed (s, _msg) {
   state latest, prior : Nat
   view number292() : uint256 => s.latest
@@ -88,7 +88,7 @@ class Sized(unittest.TestCase):
         pos = out.code.index(branch)
         forged = out.code[:pos] + bucket.branch(0, nullary) + out.code[pos + len(branch):]
         source = [
-            "import FormalEVM.IR.FixedEntry", "open FormalEVM IR",
+            "import Hence.IR.FixedEntry", "open Hence IR",
             f"def p : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
             f"def c : EVM.Bytes := {list(out.code)}",
             "#guard GatedBucket.check c p true",

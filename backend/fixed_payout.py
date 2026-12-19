@@ -12,7 +12,7 @@ if __package__:
 else:
     import fixed, fixed_calls, fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferPayout"
+INFERENCE = "Hence.IR.Auto.InferPayout"
 DRIVER = fixed.ROOT / "scripts/FixedPayout.lean"
 OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 3400000"
 
@@ -26,18 +26,18 @@ def load(module, methods, index, storage, helpers):
     fixed.validate_names(module, methods, storage)
     if type(index) is not int or index < 0:
         raise ValueError("expected a static method index")
-    expr = (f"FormalEVM.IR.Auto.Payout.exportPlan (infer_payout {methods} "
+    expr = (f"Hence.IR.Auto.Payout.exportPlan (infer_payout {methods} "
             f"selecting [{index}] using {storage})")
     return _load(module, expr, helpers)
 
 
 def load_plan(module, name, helpers):
     fixed.validate_names(module, name)
-    return _load(module, f"FormalEVM.IR.Auto.Payout.exportPlan {name}", helpers)
+    return _load(module, f"Hence.IR.Auto.Payout.exportPlan {name}", helpers)
 
 
 def _load(module, expr, helpers):
-    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+    data = fixed.query(module, expr, INFERENCE, "Hence.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, DRIVER),
                        options=OPTIONS)
     return Payout.parse(data, helpers)

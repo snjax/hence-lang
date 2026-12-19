@@ -121,7 +121,7 @@ class Dispatch(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for kernel checks")
     def test_router_bytes(self):
-        source = ["import FormalEVM.IR.GatedBucket", "open FormalEVM IR",
+        source = ["import Hence.IR.GatedBucket", "open Hence IR",
                   "set_option maxRecDepth 16000", "set_option maxHeartbeats 4000000"]
         for slot in (255, 256):
             out = boundary(slot)
@@ -219,7 +219,7 @@ class Dispatch(unittest.TestCase):
                               .replace(" increase(", " increase68("))
             package = Path(tmp) / "Package"
             for action in ("build", "verify"):
-                subprocess.run([sys.executable, "scripts/fem.py", action, source, package,
+                subprocess.run([sys.executable, "scripts/hence.py", action, source, package,
                                 "--engine", "fixed"], cwd=ROOT, check=True)
             code = bytes.fromhex((package / "runtime.hex").read_text())
             for tag in (0x7477f700, 0x557efb00):

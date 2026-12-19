@@ -3,10 +3,10 @@ import PoolComplete
 /-! Extract the observable boundary of a classified pool call. Both token
     images remain installed on success. A failed transfer or an exhausted
     parent frame cannot result in a committed partial update. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 set_option maxHeartbeats 1300000
 set_option maxRecDepth 17000
 
@@ -110,4 +110,4 @@ theorem Classified.closed (h : Classified s st z out) (mirror : Slots.Mirror s s
   · exact r.closed
   all_goals first | exact (show Answer _ _ _ _ _ _ from r).closed m mirror free | exact r.closed
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

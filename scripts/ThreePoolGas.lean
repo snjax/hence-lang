@@ -1,17 +1,17 @@
-import FormalEVM.IR.Auto.Progress
-import FormalEVM.ThreePool.Ready
-import FormalEVM.ThreePool.MoveGas
-import FormalEVM.ThreePool.ReadGas
-import FormalEVM.ThreePool.GetterGas
-import FormalEVM.ThreePool.QueryGas
-import FormalEVM.ThreePool.LocalGas
-import FormalEVM.ThreePool.LiquidityGas
+import Hence.IR.Auto.Progress
+import Hence.ThreePool.Ready
+import Hence.ThreePool.MoveGas
+import Hence.ThreePool.ReadGas
+import Hence.ThreePool.GetterGas
+import Hence.ThreePool.QueryGas
+import Hence.ThreePool.LocalGas
+import Hence.ThreePool.LiquidityGas
 
 /-! Only computed results leave Lean. Keep the indices and ordered calls
     paired with the original checked tables. See three_pool_gas.py for
     the read-only CLI and the conditions attached to each entry. -/
 namespace ThreePoolGas
-open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed
+open Hence EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed
 open DSL.ThreePool ThreePool ThreePool.ReadGas Lean
 
 -- Bind the rule to the same code, initial-state invariant, program and

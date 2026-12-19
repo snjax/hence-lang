@@ -1,4 +1,4 @@
-"""Fast link-variants tests. Set FEM_LIQUIDITY_PACKAGE and FEM_TOKEN_PACKAGE for Lean replay."""
+"""Fast link-variants tests. Set HENCE_LIQUIDITY_PACKAGE and HENCE_TOKEN_PACKAGE for Lean replay."""
 import json
 import os
 from pathlib import Path
@@ -113,9 +113,9 @@ class Variants(unittest.TestCase):
                 self.assertIn("import Expected", expected)
                 self.assertIn(f"import {name}Expected\nimport Certificate", proof)
                 self.assertIn(f"import {name}Certificate", request)
-                self.assertIn("collectAxioms `FormalEVM.Request.delivered", request)
+                self.assertIn("collectAxioms `Hence.Request.delivered", request)
                 with self.assertRaisesRegex(ValueError, "unapproved assumption"):
-                    audit.collect({"Other.fact"}, "", 'FEM_AXIOM {"name":"Other.fact","claim":"False"}')
+                    audit.collect({"Other.fact"}, "", 'HENCE_AXIOM {"name":"Other.fact","claim":"False"}')
 
     def test_invalid_outputs_or_late_package_failure_publish_nothing(self):
         peers = [(f, TOKEN, "provider") for f in FIELDS]
@@ -148,10 +148,10 @@ class Variants(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [second])
             self.assertEqual(second.read_text(), "other writer")
 
-    @unittest.skipUnless(os.getenv("FEM_LIQUIDITY_PACKAGE") and os.getenv("FEM_TOKEN_PACKAGE"),
+    @unittest.skipUnless(os.getenv("HENCE_LIQUIDITY_PACKAGE") and os.getenv("HENCE_TOKEN_PACKAGE"),
                          "requires native LiquidityMarket and Token packages")
     def test_two_live_scopes_and_invalid_rate(self):
-        market, token = (Path(os.environ[k]) for k in ("FEM_LIQUIDITY_PACKAGE", "FEM_TOKEN_PACKAGE"))
+        market, token = (Path(os.environ[k]) for k in ("HENCE_LIQUIDITY_PACKAGE", "HENCE_TOKEN_PACKAGE"))
         args = (MARKET, market, [(field, TOKEN, token) for field in FIELDS])
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -142,7 +142,7 @@ def certify(source, directory, query, *, order="nondecreasing", trust=None, link
         parts = token.obligation("_root_." + source.stem, boot, code, init, peer, trust,
                                  source=program, scope="FixedRequest", delivery="TokenDelivery", table=table,
                                  grouped=fuel.grouped_reads(files), address=bool(views.address_modules(program)))
-        imports = "".join(f"import FormalEVM.{m}\n" for m in token_modules)
+        imports = "".join(f"import Hence.{m}\n" for m in token_modules)
         jobs.append(extension("TokenLink", imports, *parts, files, trust, "TokenLink"))
     with TemporaryDirectory() as workspace:
         report = auto_trust.check(files, Path(workspace), files["Expected.lean"], files["Request.lean"],

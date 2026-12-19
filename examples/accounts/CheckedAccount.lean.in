@@ -1,8 +1,8 @@
-import FormalEVM.Proof.Account.Reachable
+import Hence.Proof.Account.Reachable
 import Expected
 import Certificate
 
-namespace FormalEVM.Certificates.CheckedAccount
+namespace Hence.Certificates.CheckedAccount
 open Proof.Account World World.Execution DSL.Account EVM.Deployment
 set_option maxRecDepth 10000
 
@@ -60,4 +60,4 @@ theorem reachable {gas : Nat} (native : Calls.precompile target = false) (free :
   simpa [DSL.empty] using DSL.Account.reachableSum (ys := ys) (start := DSL.empty)
     sourceShape (fun _ _ => by change 0 < 2^256; decide)
 
-end FormalEVM.Certificates.CheckedAccount
+end Hence.Certificates.CheckedAccount

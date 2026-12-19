@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ServiceLeaves
-import FormalEVM.Token.Metadata
-import FormalEVM.Token.Creation
+import Hence.IR.Auto.Batch.ServiceLeaves
+import Hence.Token.Metadata
+import Hence.Token.Creation
 
 namespace TestServiceLeaves
-open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+open Hence World World.Execution IR.Auto.Batch LeafReplay
 
 private def model := ServiceTrace.token 1 [101,102,303,404]
 
@@ -50,7 +50,7 @@ private def exercise : Except String Unit := do
 example : exercise.toOption.isSome = true := by native_decide
 end TestServiceLeaves
 
-namespace FormalEVM.TestServiceLeaves
+namespace Hence.TestServiceLeaves
 open World IR.Auto.Batch ProjectReplay
 
 private def input (sig : String) (args : List Nat) :=
@@ -77,4 +77,4 @@ private def trace := [
 #guard (ServiceTrace.projectToken 0 trace).observed == [.field "balance" 999]
 #guard (ServiceTrace.projectToken 2 trace).observed.isEmpty
 
-end FormalEVM.TestServiceLeaves
+end Hence.TestServiceLeaves

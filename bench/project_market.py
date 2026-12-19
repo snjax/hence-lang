@@ -16,7 +16,7 @@ from run import chain, check_gas_schedule, hexfile, toolchain
 from scenario import signature
 from token_scope_fixture import ScopeTrace
 
-# fixed_project imports scripts/fem.py, which shares a name with bench/fem.py.
+# fixed_project imports scripts/hence.py, which shares a name with bench/hence.py.
 sys.path.insert(0, str(liq.ROOT / "scripts"))
 import fixed_project
 import fixed_pair_scope
@@ -53,7 +53,7 @@ def checked_images(path, plan, profile):
     expected = fixed_project.obligations(plan.rules, plan.requests, plan.peer_requests)
     assert {key: info[key] for key in expected} == json.loads(json.dumps(expected))
     report = json.loads((path / "Linked.lean.trust.json").read_bytes())
-    assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
+    assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
     assert all(row["provider"] == "native_decide" for row in report["additional"])
     assert report["sourceProofSHA256"] == digest((path / "Linked.lean").read_bytes())
     paths = tuple(path / part for part in PARTS)

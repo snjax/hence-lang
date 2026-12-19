@@ -12,9 +12,9 @@ from test_auto_word import MAX, measure
 from verify_auto import audit
 from backend.auto_word import checks, quotient
 
-WAD = (ROOT / "examples/rates/Wide.fem").read_bytes()
+WAD = (ROOT / "examples/rates/Wide.hence").read_bytes()
 Q128 = WAD.replace(b"wad", b"scale").replace(b"10^18", b"2^128")
-DYNAMIC = (ROOT / "examples/rates/Price.fem").read_bytes()
+DYNAMIC = (ROOT / "examples/rates/Price.hence").read_bytes()
 ONE = WAD.replace(b"10^18", b"1")
 TWO = WAD.replace(b"10^18", b"2")
 BOOK = b"""contract Basket {

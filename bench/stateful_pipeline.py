@@ -77,11 +77,11 @@ def lean_check(name, raw, package, vectors, *, prefix="", bill="IR.Checked.Updat
       unless actual == price.map (fun n => [n]) do
         throw (IO.userError ("historical pricing disagrees " ++ toString args))
 """
-    script = f"""{prefix}import FormalEVM.IR.Checked.Update.Contract
-import FormalEVM.DSL.ThreePool.Math
+    script = f"""{prefix}import Hence.IR.Checked.Update.Contract
+import Hence.DSL.ThreePool.Math
 set_option maxRecDepth 65536
 set_option maxHeartbeats 20000000
-open FormalEVM
+open Hence
 def cases : List (List Nat × Nat × Bool × EVM.Bytes × Nat) := [{rows}]
 #eval show IO Unit from do
   let .ok s := DSL.Source.CheckedUpdate.parse {list(raw)} | throw (IO.userError "source")
@@ -241,12 +241,12 @@ def main():
         parser.error("assertions must be enabled")
     toolchain.activate()
     checked_update.build()
-    subprocess.run(["lake","build","FormalEVM.DSL.ThreePool.Math"],cwd=checked.ROOT,check=True)
+    subprocess.run(["lake","build","Hence.DSL.ThreePool.Math"],cwd=checked.ROOT,check=True)
     rows = [["contract","init_B","runtime_B","deploy","input_index","mode","frame_limit","frame_gas","output_or_exit","post"]]
     for name in ("Pair","Clock","PoolView"):
         if args.only and args.only != name:
             continue
-        source = checked.ROOT / "examples/checked/update" / (name + ".fem")
+        source = checked.ROOT / "examples/checked/update" / (name + ".hence")
         raw = source.read_bytes()
         path = source.with_suffix(".layout.json")
         layout = checked.loads(path.read_text()) if path.exists() else None

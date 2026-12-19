@@ -14,9 +14,9 @@ from verify_fixed import ALLOWED, ROOT, run, unique
 
 SITES = ("first", "second", "proxy")
 IMAGES = tuple(f"{s}.{k}.hex" for s in SITES for k in ("creation", "runtime"))
-ROOTS = {"FormalEVM.Token.Fixed.Proxy.Lifetime.checked", "FormalEVM.Token.Fixed.Proxy.Lifetime.collision",
-         "FormalEVM.ProxyDelivery.delivered", "FormalEVM.Token.Fixed.Proxy.Step.activation",
-         "FormalEVM.Token.Fixed.Proxy.Step.changes", "FormalEVM.Token.Fixed.Proxy.separate"}
+ROOTS = {"Hence.Token.Fixed.Proxy.Lifetime.checked", "Hence.Token.Fixed.Proxy.Lifetime.collision",
+         "Hence.ProxyDelivery.delivered", "Hence.Token.Fixed.Proxy.Step.activation",
+         "Hence.Token.Fixed.Proxy.Step.changes", "Hence.Token.Fixed.Proxy.separate"}
 
 
 def address(s):
@@ -39,7 +39,7 @@ defaultTargets = ["TokenUpgrade"]
 name = "TokenUpgrade"
 
 [[require]]
-name = "formal-evm"
+name = "hence"
 path = {json.dumps(os.path.relpath(ROOT, folder))}
 """)
 
@@ -54,7 +54,7 @@ def literal(folder, key):
 def expected(package, sources, sender, nonce, admin):
     one, two = sources
     for site, source in zip(SITES, sources):
-        if len(source) > 4096 or (package / (site + ".fem")).read_bytes() != source:
+        if len(source) > 4096 or (package / (site + ".hence")).read_bytes() != source:
             raise ValueError(f"Wrong {site} source")
     plan = json.loads((package / "plan.json").read_bytes(), object_pairs_hook=unique)
     fixed = {"sender": address_text(sender), "admin": address_text(admin), "nonce": nonce}
@@ -69,10 +69,10 @@ def expected(package, sources, sender, nonce, admin):
     if any(type(g) is not int or not 0 < g < 2**64 for g in gas):
         raise ValueError("Wrong deployment fee")
     ai, ar, bi, br, pi, pr = [literal(package, k) for k in IMAGES]
-    return f"""import FormalEVM.Token.ProxyScope
-import FormalEVM.DSL.Json
+    return f"""import Hence.Token.ProxyScope
+import Hence.DSL.Json
 
-namespace FormalEVM.ProxyDelivery
+namespace Hence.ProxyDelivery
 open Token.Fixed Token.Fixed.Proxy
 set_option maxRecDepth 64000
 set_option maxHeartbeats 24000000
@@ -93,7 +93,7 @@ def Required : Prop :=
     match DSL.TokenSource.parse raw with
     | .ok c => IO.println ("ABI " ++ (DSL.abiJson c.abi).compress)
     | .error reason => throw (IO.userError reason)
-end FormalEVM.ProxyDelivery
+end Hence.ProxyDelivery
 """
 
 
@@ -101,7 +101,7 @@ def binding():
     return """import TokenUpgrade.Expected
 import TokenUpgrade.Constructor
 
-namespace FormalEVM.ProxyDelivery
+namespace Hence.ProxyDelivery
 set_option maxRecDepth 64000
 set_option maxHeartbeats 24000000
 
@@ -115,7 +115,7 @@ theorem delivered : Required := by
   all_goals try unfold EVM.Create.Sequence
   all_goals decide +kernel
 
-end FormalEVM.ProxyDelivery
+end Hence.ProxyDelivery
 """ + "".join(f"#print axioms {r}\n" for r in sorted(ROOTS))
 
 
@@ -125,13 +125,13 @@ def version(p, alias):
 
 
 def implementation(p, alias, init, paid):
-    path = (ROOT / "FormalEVM/V1/Deployment.lean").read_text()
+    path = (ROOT / "Hence/V1/Deployment.lean").read_text()
     proof = path[path.index("theorem creation"):path.index("theorem deployment")]
     proof = proof.replace("176", "170").replace("161", "155")
     return f"""import TokenUpgrade.Fixed{alias}.Bridge
-import FormalEVM.Token.Boot
+import Hence.Token.Boot
 
-namespace FormalEVM.{alias}.Implementation
+namespace Hence.{alias}.Implementation
 open EVM
 set_option maxRecDepth 18000
 set_option maxHeartbeats 2500000
@@ -146,19 +146,19 @@ theorem bare : Token.Fixed.Bare v init {paid} :=
 theorem parsed : DSL.TokenSource.Translation DSL.Examples.{alias}.sourceBytes v.spec :=
   DSL.Examples.{alias}.translated
 
-end FormalEVM.{alias}.Implementation
+end Hence.{alias}.Implementation
 """
 
 
 def constructor(init, code):
-    path = (ROOT / "FormalEVM/Token/Creation.lean").read_text()
+    path = (ROOT / "Hence/Token/Creation.lean").read_text()
     body = path[path.index("set_option maxRecDepth"):path.index("/-- Every representable cell")]
     costs = {"709": "123", "136": "21", "149": "34", "22021": "21906", "24121": "24006"}
     body = re.sub(r"\b(" + "|".join(costs) + r")\b", lambda m: costs[m[1]], body)
     return f"""import TokenUpgrade.UpgradeFirst
 import TokenUpgrade.UpgradeSecond
 
-namespace FormalEVM.UpgradeFirst.Promotion
+namespace Hence.UpgradeFirst.Promotion
 open EVM DSL.Examples.UpgradeFirst
 def code : Bytes := {list(code)}
 def init : Bytes := {list(init[:97])} ++ code
@@ -195,7 +195,7 @@ theorem migration :
   ⟨⟨rfl,rfl,by decide +kernel,by decide +kernel⟩,
     UpgradeFirst.conforms, UpgradeSecond.conforms⟩
 
-end FormalEVM.UpgradeFirst.Promotion
+end Hence.UpgradeFirst.Promotion
 """
 
 
@@ -239,14 +239,14 @@ def controls(folder, request, sender, nonce):
     mutants["nonce"] = base.replace(f"{sender}, {nonce},", f"{sender}, {nonce ^ 1},")
     if base in mutants.values():
         raise ValueError("Missing substitution")
-    lines = ["import TokenUpgrade", "namespace FormalEVM.ProxyDelivery", "open Token.Fixed Token.Fixed.Proxy",
+    lines = ["import TokenUpgrade", "namespace Hence.ProxyDelivery", "open Token.Fixed Token.Fixed.Proxy",
              "set_option maxRecDepth 64000", "set_option maxHeartbeats 24000000", "example : Required := delivered"]
     wanted = {}
     for idx, (name, spec) in enumerate(mutants.items()):
         lines.extend(spec.replace("shipment", f"variant{idx}").replace("Required", f"Test{idx}").splitlines())
         lines.append(f"example : Test{idx} := delivered")
         wanted[len(lines)] = name
-    lines.append("end FormalEVM.ProxyDelivery")
+    lines.append("end Hence.ProxyDelivery")
     path = folder / "TestRejected.lean"
     path.write_text("\n".join(lines)+"\n")
     try:
@@ -301,7 +301,7 @@ def verify(package, folder, sources, sender, nonce, admin, create=False):
     receipt = {"axioms": {k: v.split(", ") for k, v in axioms.items()}, "modules": sorted(modules),
                "toolchain": (ROOT / "lean-toolchain").read_text().strip(),
                "sha256": {key: hashlib.sha256((package / key).read_bytes()).hexdigest()
-                          for key in (*IMAGES, "plan.json", "first.fem", "second.fem", "abi.json")}}
+                          for key in (*IMAGES, "plan.json", "first.hence", "second.hence", "abi.json")}}
     text = json.dumps(receipt, sort_keys=True, indent=2) + "\n"
     if create:
         (package / "manifest.json").write_text(text)

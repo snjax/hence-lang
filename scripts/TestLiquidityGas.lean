@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.LiquidityGas
+import Hence.ThreePool.LiquidityGas
 
 namespace TestLiquidityGas
-open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
+open Hence EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
 open ThreePool ThreePool.LiquidityGas DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000

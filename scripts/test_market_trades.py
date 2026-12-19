@@ -12,15 +12,15 @@ def guarded(source, plan, code, at):
                       replay.admission(plan, at), replay.decoding(plan, code, at),
                       replay.market_quotes.generate(plan, code, at),
                       replay.market_reserve.generate(plan, code, at), generated,
-                      "end FormalEVM.Candidate"])
+                      "end Hence.Candidate"])
 
 
 def certificate(source, plan, code, at):
     text = guarded(source, plan, code, at) + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open Candidate
 theorem delivered : {replay.market_trades.claim(at, execution=True)} := direct.execution
-end FormalEVM.Request
+end Hence.Request
 """
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 

@@ -18,7 +18,7 @@ def main():
     template = (ROOT / "trusted/AlphaClosure.lean.in").read_text()
     source = (ROOT / "examples/fixed/Count.lean").read_text()
     probe = template.replace("-- COUNT_SOURCE", source)
-    imports = {s.split()[1] for s in probe.splitlines() if s.startswith("import FormalEVM.")}
+    imports = {s.split()[1] for s in probe.splitlines() if s.startswith("import Hence.")}
     lake_build.build(*sorted(imports))
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as work:
         path = Path(work) / "AlphaClosure.lean"
@@ -28,7 +28,7 @@ def main():
         if proc.returncode:
             raise SystemExit(proc.stdout)
     rows = [line.split(" ", 3) for line in proc.stdout.splitlines() if line.startswith("DEF ")]
-    modules = sorted({mod.removeprefix("FormalEVM.").replace(".", "/") for _, mod, _, _ in rows})
+    modules = sorted({mod.removeprefix("Hence.").replace(".", "/") for _, mod, _, _ in rows})
     expected = (ROOT / "trusted/roots.txt").read_text().splitlines()
     if not rows or modules != expected:
         raise SystemExit(f"changed alpha definitions: {sorted(set(modules) ^ set(expected))}")

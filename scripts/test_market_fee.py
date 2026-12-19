@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import verify_market as market
-from test_fem_market import fem
+from test_hence_market import hence
 from test_atomic_factory import child_address, raw
 from backend.atomic_factory import build as factory
 from run import chain, check_gas_schedule, hexfile, isolated, word
@@ -20,16 +20,16 @@ NET, SCALE = 998, 1000
 def rebuild(work):
     source, folder = work / "sources", work / "package"
     files = market.read(market.ROOT / "examples/historical", market.SOURCES)
-    assert b"997" in files["Exchange.fem"]
-    files["Exchange.fem"] = files["Exchange.fem"].replace(b"997", str(NET).encode())
+    assert b"997" in files["Exchange.hence"]
+    files["Exchange.hence"] = files["Exchange.hence"].replace(b"997", str(NET).encode())
     market.write(files, source)
-    description = fem(work, "explain", source, *FLAGS[:-2])
-    standard = fem(work, "explain", market.ROOT / "examples/historical", *FLAGS[:-2])
+    description = hence(work, "explain", source, *FLAGS[:-2])
+    standard = hence(work, "explain", market.ROOT / "examples/historical", *FLAGS[:-2])
     assert "Swap fee  1 - 998/1000" in description and "PARTIAL" in description
     assert description.split("Methods  ")[1] == standard.split("Methods  ")[1]
     checked = None
     for action in ("build", "verify"):
-        report = json.loads(fem(work, action, source, folder, *FLAGS).splitlines()[-1])
+        report = json.loads(hence(work, action, source, folder, *FLAGS).splitlines()[-1])
         assert report["scope"] == "market-linked-slices"
         assert report["trust"]["policy"] == "native"
         assert report["swapFee"] == {"net": NET, "scale": SCALE}
@@ -47,7 +47,7 @@ def rebuild(work):
         previous = hexfile(market.ROOT / "backend" / ("market." + name))
         assert previous != current, name
         (folder / name).write_text(raw(previous) + "\n")
-    out = fem(work, "verify", source, folder, *FLAGS, reject=True)
+    out = hence(work, "verify", source, folder, *FLAGS, reject=True)
     assert "Market images differ from recompilation" in out, out
     return images
 

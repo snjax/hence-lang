@@ -1,5 +1,5 @@
-import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Points (s, msg) {
   state supply : Nat

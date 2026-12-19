@@ -12,9 +12,9 @@ from fixed_forecast_receipts import validate
 import fixed_gas
 
 
-BASE = "FormalEVM.FixedRequest.entries._native.native_decide.ax_1_4"
-NATIVE = "FormalEVM.FixedGas.verifiedForecast._native.native_decide.ax_1_2"
-CLAIM = "decide (FormalEVM.FixedGas.forecastRows.isSome = true) = true"
+BASE = "Hence.FixedRequest.entries._native.native_decide.ax_1_4"
+NATIVE = "Hence.FixedGas.verifiedForecast._native.native_decide.ax_1_2"
+CLAIM = "decide (Hence.FixedGas.forecastRows.isSome = true) = true"
 
 
 def word(n):
@@ -60,9 +60,9 @@ class ForecastAudit(unittest.TestCase):
 
     def output(self):
         lines = ["FIXED_GAS " + json.dumps(self.data)]
-        lines.extend(f"'FormalEVM.FixedGas.{name}' depends on axioms: [{', '.join(facts)}]"
+        lines.extend(f"'Hence.FixedGas.{name}' depends on axioms: [{', '.join(facts)}]"
                      for name, facts in self.roots.items())
-        lines.extend("FEM_AXIOM " + json.dumps(dict(name=name, claim=claim))
+        lines.extend("HENCE_AXIOM " + json.dumps(dict(name=name, claim=claim))
                      for name, claim in self.facts.items())
         return "\n".join(lines)
 
@@ -72,7 +72,7 @@ class ForecastAudit(unittest.TestCase):
     def test_export(self):
         report = self.parse()["token"]["requests"]
         self.assertEqual(report["calls"], [self.call])
-        self.assertEqual(report["trust"]["theorem"], "FormalEVM.FixedGas.verifiedForecast")
+        self.assertEqual(report["trust"]["theorem"], "Hence.FixedGas.verifiedForecast")
 
     def test_stale_forecast(self):
         saved = self.output()
@@ -93,7 +93,7 @@ class ForecastAudit(unittest.TestCase):
     def test_missing_axiom_reports(self):
         for root in self.roots:
             with self.subTest(root=root), self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
-                self.parse(self.output().replace(f"'FormalEVM.FixedGas.{root}'", "'absent'"))
+                self.parse(self.output().replace(f"'Hence.FixedGas.{root}'", "'absent'"))
         del self.facts[NATIVE]
         with self.assertRaisesRegex(ValueError, "inconsistent"):
             self.parse()

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import fixed_supply as fixed
 import verify_fixed
 
-SAMPLE = (fixed.ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")
+SAMPLE = (fixed.ROOT / "examples/tokens/StableB.hence").read_bytes().decode("utf-8")
 
 
 def fast():
@@ -61,7 +61,7 @@ def rejected_lean(text, *messages):
 
 def sources():
     """Test the ordinary declaration, byte fidelity and the two inert input paths."""
-    example = fixed.ROOT / "examples/tokens/OpenToken.fem"
+    example = fixed.ROOT / "examples/tokens/OpenToken.hence"
     full = example.read_bytes().decode("ascii")
     p = fixed.parse(full)
     assert p == fixed.Parameters("OpenToken", "Open Token", "OPN", 18, 10**24)
@@ -137,7 +137,7 @@ def negative(folder):
         event["inputs"][0]["indexed"] = 1
         (temp / "abi.json").write_text(json.dumps(abi))
         proc = subprocess.run(["python3", fixed.ROOT / "scripts/verify_fixed.py",
-                               fixed.ROOT / "examples/tokens/StableB.fem", temp],
+                               fixed.ROOT / "examples/tokens/StableB.hence", temp],
                               text=True, capture_output=True)
         assert proc.returncode != 0 and "ABI differs" in proc.stderr, proc.stdout + proc.stderr
     print("Verified binding and rejected mutated creation, runtime, supply, decimals, source spelling and ABI")

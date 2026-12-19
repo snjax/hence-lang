@@ -1,11 +1,11 @@
-import FormalEVM.IR.Auto.Stitch
-import FormalEVM.CurveLP.IssueBlocks
-import FormalEVM.CurveLP.Dispatch
-import FormalEVM.CurveLP.RejectAddress
-import FormalEVM.LP.Segments
+import Hence.IR.Auto.Stitch
+import Hence.CurveLP.IssueBlocks
+import Hence.CurveLP.Dispatch
+import Hence.CurveLP.RejectAddress
+import Hence.LP.Segments
 
-open FormalEVM FormalEVM.EVM FormalEVM.IR
-open FormalEVM.CurveLP (enter Accepts price)
+open Hence Hence.EVM Hence.IR
+open Hence.CurveLP (enter Accepts price)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
 
@@ -26,15 +26,15 @@ example (key dst : Nat) :
 -- Enter at a non-numeric expression and take both branches of both guards.
 example (ok : Accepts .set_minter i) :
     ∃ cap pc xs t, (pc = 48 ∨ pc = 785) ∧
-      Reached FormalEVM.CurveLP.code i e st cap ⟨pc,xs,[]⟩ t := by
+      Reached Hence.CurveLP.code i e st cap ⟨pc,xs,[]⟩ t := by
   have h := ReachedFrom.start (enter ok e st) (by decide +kernel : price .set_minter ≤ 512)
-  stitch_storage h using [FormalEVM.CurveLP.IssueBlocks] to [48,785]
+  stitch_storage h using [Hence.CurveLP.IssueBlocks] to [48,785]
   all_goals exact ⟨_,_,_,_,by decide,h⟩
 
 -- An entry PC alone is insufficient. A different image cannot inherit a block.
 example (h : Reached [0] i e st 0 ⟨205,[],[]⟩ st) :
     Reached [0] i e st 0 ⟨205,[],[]⟩ st := by
-  fail_if_success stitch_storage h using [FormalEVM.CurveLP.IssueBlocks] to [653]
+  fail_if_success stitch_storage h using [Hence.CurveLP.IssueBlocks] to [653]
   exact h
 
 -- Stack underflow cannot yield a successful path, even at a real SSTORE.
@@ -46,7 +46,7 @@ example (h : Reached [0x55] i e st 0 ⟨0,[0],[]⟩ st) :
 -- Reuse from another macro on the independent LP image. No theorem names
 -- or intermediate frames are supplied, and SLOAD is charged at its upper bound.
 local macro "test_lp_route " path:ident : tactic =>
-  `(tactic| stitch_storage $path using [FormalEVM.LP.Segments] to [52])
+  `(tactic| stitch_storage $path using [Hence.LP.Segments] to [52])
 
 example :
     ReachedFrom ⟨146,[],[]⟩ LP.code i e st 2114 ⟨52,[st.current 1],[]⟩ (st.touch 1) := by
@@ -72,7 +72,7 @@ example (ok : Accepts .mint i) (_other : ¬ (read 32 (i.data.drop 36) < 2^160)) 
   have h := enter ok e st
   fail_if_success
     have wrong : ∃ fee, ∀ gas, Storage.run CurveLP.code i e gas st = Region.denied st fee gas := by
-      reject_width h using [FormalEVM.CurveLP.IssueBlocks] invalid _other via CurveLP.rejectValid
+      reject_width h using [Hence.CurveLP.IssueBlocks] invalid _other via CurveLP.rejectValid
   trivial
 
 -- Replay real bytecode with unused calldata past the header. The minimum

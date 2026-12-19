@@ -263,7 +263,7 @@ def inputs():
     deps += [BACKEND / name for name in ["flash.creation.hex", "flash.runtime.hex",
                                           "flash_client.runtime.hex", "token.runtime.hex",
                                           "token.creation.hex", "generate.py", "flash.py"]]
-    deps += [toolchain.ROOT / "FormalEVM/Flash" / name for name in [
+    deps += [toolchain.ROOT / "Hence/Flash" / name for name in [
         "AnvilHistory.lean", "GrantCode.lean", "GrantAddress.lean", "GrantDemo.lean",
         "GrantPlay.lean", "GrantFunding.lean", "GrantSetup.lean", "Live.lean",
         "ClientCode.lean", "Code.lean", "LoanPaths.lean"]]

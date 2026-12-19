@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceUnlocked
+import Hence.IR.Auto.ServiceUnlocked
 
-namespace FormalEVM.TestServiceUnlocked
+namespace Hence.TestServiceUnlocked
 open World World.Execution IR.Auto.ServiceReplay
 
 private def site (addr : Address) (code : Bytes) : Proof.Bundle.Item where
@@ -77,4 +77,4 @@ example {xs : List Request} (installed : Proof.Bundle.Installed network (init 0)
   Unlocked.inputs (roots := roots) (guarded := false) installed
     (fun _ m => by simp [roots] at m; simp [network,m]) (by intro; decide) fit
 
-end FormalEVM.TestServiceUnlocked
+end Hence.TestServiceUnlocked

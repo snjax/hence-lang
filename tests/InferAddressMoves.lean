@@ -1,10 +1,10 @@
-import FormalEVM.DSL.Fixed.Balances
-import FormalEVM.DSL.Fixed.Peer
-import FormalEVM.IR.Auto.ActionTable
-import FormalEVM.IR.Auto.Batch.AddressMoves
-import FormalEVM.IR.Auto.InferSends
+import Hence.DSL.Fixed.Balances
+import Hence.DSL.Fixed.Peer
+import Hence.IR.Auto.ActionTable
+import Hence.IR.Auto.Batch.AddressMoves
+import Hence.IR.Auto.InferSends
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto Batch FrameProof
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto Batch FrameProof
 
 interface Collateral {
   external transferFrom(address, address, uint256) : bool

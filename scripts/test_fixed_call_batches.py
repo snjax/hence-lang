@@ -23,9 +23,9 @@ SPLIT = "split(address,address,uint256,uint256)"
 ABI = {"stored()": ("view", ["uint256"]), SPLIT: ("nonpayable", [])}
 # User-defined interface, different storage slot, repeated destination and
 # amount. The third call must still see the token effects of both earlier ones.
-PAYROLL = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+PAYROLL = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Asset {
   external transferFrom(address, address, uint256) : bool

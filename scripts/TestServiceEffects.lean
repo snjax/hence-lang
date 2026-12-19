@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.ServiceEffects
+import Hence.IR.Auto.Batch.ServiceEffects
 
 namespace TestServiceEffects
-open FormalEVM FormalEVM.IR.Auto.Batch FormalEVM.IR.Auto.Batch.ServiceEffects
-open FormalEVM.DSL.Service (Plan Invocation Program)
+open Hence Hence.IR.Auto.Batch Hence.IR.Auto.Batch.ServiceEffects
+open Hence.DSL.Service (Plan Invocation Program)
 
 private def p : Program := {
   base := {contract := {name := "Example", methods := [], errors := [⟨"Denied",[.address,.bool]⟩]}}

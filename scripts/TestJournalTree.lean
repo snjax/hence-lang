@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.JournalTree
+import Hence.IR.Auto.JournalTree
 
-namespace FormalEVM.TestJournalTree
+namespace Hence.TestJournalTree
 open World World.Execution IR.Auto.ServiceReplay IR.Auto.Batch
 
 -- The policy can be chosen after execution, using the whole receipt list.
@@ -40,4 +40,4 @@ private def probe (xs : List Request) :=
 #guard probe [call 101,call 103] == none
 #guard probe [call 101,{call 100 with fee := some 1}] == none
 
-end FormalEVM.TestJournalTree
+end Hence.TestJournalTree

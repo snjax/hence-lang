@@ -1,11 +1,11 @@
 import PoolLive
 
 /-! A single sufficient entry budget, including cold slots, for all calls. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (Method)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (Method)
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 18000
 
@@ -58,4 +58,4 @@ theorem required_le (s : State) (m : Method) (z : DSL.State) :
   | buyA => exact trade_le s (Slots.project s) .bToA true (z (.scalar "reserveB")) (z (.scalar "reserveA"))
   | buyB => exact trade_le s (Slots.project s) .aToB true (z (.scalar "reserveA")) (z (.scalar "reserveB"))
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

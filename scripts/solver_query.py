@@ -47,7 +47,7 @@ def solve(name, query):
         solver.setLogic("QF_NIA")
         solver.setOption("tlimit-per", str(LIMIT_MS))
         parser = cvc5.InputParser(solver)
-        parser.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, query, "fem")
+        parser.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, query, "hence")
         count = 0
         while True:
             cmd = parser.nextCommand()

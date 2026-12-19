@@ -1,9 +1,9 @@
 import Frame
 import Ethereum.Theory.OpcodeLemmas
 
-namespace FormalEVM.Bridge
+namespace Hence.Bridge
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- Opcode and number of required stack words. -/
 inductive Supported : UInt8 → Nat → Prop where
@@ -384,4 +384,4 @@ theorem aligned (s : State) (i : Input) (ok : Eligible (image s) (frame s)) :
     · rw [refStep, Ethereum.EVM.step_swap3 s (by unfold Ethereum.EVM.decode; rw [decode]; rfl), stack]
       rfl
 
-end FormalEVM.Bridge
+end Hence.Bridge

@@ -75,7 +75,7 @@ def main():
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         for name in sorted(CASES):
-            path = toolchain.ROOT / "examples/checked/solvers" / (name + ".fem")
+            path = toolchain.ROOT / "examples/checked/solvers" / (name + ".hence")
             limit, _, vectors = CASES[name]
             for mode in ("base", "opt"):
                 pkg = prepare(path, mode, args.packages, solver=True)

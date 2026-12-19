@@ -101,9 +101,9 @@ def controls():
 
     # These concrete mutation checks exercise full 8KiB byte arrays. The
     # published theorems use the verified region checks in ThreePool.Solvers.
-    return f"""import FormalEVM.ThreePool.Kernels
-import FormalEVM.ThreePool.Math.Kernel
-namespace FormalEVM.ThreePool
+    return f"""import Hence.ThreePool.Kernels
+import Hence.ThreePool.Math.Kernel
+namespace Hence.ThreePool
 open EVM IR.Auto.FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 6500000
@@ -146,7 +146,7 @@ example : ¬ amplifier.eval {up} [modulus,2,3,4,5,{up}] True (fun _ => True) := 
 
 #print axioms amplification
 #print axioms freeze
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
 
 

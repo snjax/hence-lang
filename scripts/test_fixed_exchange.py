@@ -11,7 +11,7 @@ from backend import checked, fixed, fixed_exchange, generate, lift_graph, three_
 
 # Same selector, different calldata positions, charge operands and event.
 VARIANT = """
-open FormalEVM DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
+open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
 def adjusted : Event := {Events.swap with name := "Adjusted"}
 def trades : List (Endpoint Pool) := api (s,msg) {
@@ -35,7 +35,7 @@ INFER = """
 #eval IR.Auto.Exchange.exportPlan (infer_exchange trades selecting [0] using ThreePool.storage
     with_kernels Math.ramp, Math.norm, Math.gross)
 """
-MODULE = "FormalEVM.ThreePool.Storage"
+MODULE = "Hence.ThreePool.Storage"
 
 
 def proposals(helpers, ramp):
@@ -97,11 +97,11 @@ def assemble(code, labels, plan):
 
 def replay(trace):
     """Check model alignment on the measured-input branch of the altered trace."""
-    fixed._lake("build", "FormalEVM.ThreePool.Exchange")
+    fixed._lake("build", "Hence.ThreePool.Exchange")
     source = f"""
-import FormalEVM.ThreePool.Exchange
+import Hence.ThreePool.Exchange
 {VARIANT}
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open EVM IR IR.Auto IR.Auto.FrameProof IR.Auto.FrameProof.Remote.Sequence
 set_option maxHeartbeats 30000000
 set_option maxRecDepth 64000
@@ -117,7 +117,7 @@ example : obligations
     arith_rules exchange [exchangeBlocks,Math.mulDiv,Math.unit,Math.rate,Math.precision,
       Math.Triple.get,Math.charge,Math.payout,Math.feeDenominator]
     post_rules [Pool.pay,Assets.move,Assets.transfer,emit,adjusted,Events.swap,Math.Triple.set,Math.Triple.get]
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
 
@@ -170,8 +170,8 @@ def main():
                         help="deploy the variant and check settlement and slippage for all six pairs")
     args = parser.parse_args()
     helpers, ramp = three_pool.external(), three_pool.amplification()
-    plan = fixed_exchange.load(MODULE, "FormalEVM.DSL.ThreePool.methods", 6, "FormalEVM.ThreePool.storage",
-                               helpers, ramp, kernels=["FormalEVM.DSL.ThreePool.Math." + k
+    plan = fixed_exchange.load(MODULE, "Hence.DSL.ThreePool.methods", 6, "Hence.ThreePool.storage",
+                               helpers, ramp, kernels=["Hence.DSL.ThreePool.Math." + k
                                                        for k in ("ramp", "norm", "gross")])
     other = proposals(helpers, ramp)
     assert plan.name == other.name and plan.selector == other.selector
@@ -180,7 +180,7 @@ def main():
     code, labels, _ = three_pool.runtime()
     raw, trace = assemble(code, labels, plan)
     assert code == raw
-    assert f"  {trace}\n" in (ROOT / "FormalEVM/ThreePool/TradeHints.lean").read_text()
+    assert f"  {trace}\n" in (ROOT / "Hence/ThreePool/TradeHints.lean").read_text()
     alternate, changed = assemble(code, labels, other)
     assert code != alternate and trace != changed
     if args.linked:

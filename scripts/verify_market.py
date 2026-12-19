@@ -1,4 +1,4 @@
-"""Replay the full Exchange certificate against external .fem sources and two literal images."""
+"""Replay the full Exchange certificate against external .hence sources and two literal images."""
 import argparse
 import hashlib
 import json
@@ -11,10 +11,10 @@ import verify
 import auto_trust
 
 ROOT = verify.ROOT
-SOURCES = ("LiquidityToken.fem", "Exchange.fem", "ExchangeActions.fem")
+SOURCES = ("LiquidityToken.hence", "Exchange.hence", "ExchangeActions.hence")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
-MODEL = "FormalEVM.Market.Equivalent"
+MODEL = "Hence.Market.Equivalent"
 MODEL_PROOF = "Market.modelDelivery ⟨by native_decide⟩ ⟨by native_decide⟩ (by native_decide)"
 
 
@@ -63,25 +63,25 @@ def literals(files):
 
 def request(files, *, model=False):
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
-    module = MODEL if model else "FormalEVM.Market.Delivery"
+    module = MODEL if model else "Hence.Market.Delivery"
     expected = f"""import {module}
-import FormalEVM.DSL.Service.Json
-namespace FormalEVM.Request
+import Hence.DSL.Service.Json
+namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {literals(files)}
 def Required : Prop := {claim} shares base actions boot body
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required := {MODEL_PROOF if model else "Market.delivery"}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, binding
 
@@ -138,7 +138,7 @@ def emit(source):
 
 def model_delivery(source, folder, create):
     files = emit(source) if create else load(source, folder)
-    lake_build.build(MODEL, "FormalEVM.DSL.Service.Json")
+    lake_build.build(MODEL, "Hence.DSL.Service.Json")
     abi, trust = check(files, model=True)
     if create:
         files["abi.json"] = abi
@@ -163,7 +163,7 @@ def run(source, folder, *, create=False):
     if folder.is_symlink() or (create and folder.exists()):
         raise ValueError(f"Expected {'a new' if create else 'a regular'} package directory")
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json")
+    lake_build.build("Hence.Market.Delivery", "Hence.DSL.Service.Json")
     if create:
         files = export(source, folder)
     else:

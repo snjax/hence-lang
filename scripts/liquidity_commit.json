@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/liquidity.runtime.hex",
-  "namespace": "FormalEVM.Liquidity.Commit",
-  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Liquidity.Commit",
+  "imports": ["Hence.Liquidity.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["tradeData",688,731,"dx dy x y asset mode",["1","sender","dy","dx"]],
     ["changeReserves",732,745,"dx dy x y asset mode",["*"]],

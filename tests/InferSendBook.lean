@@ -1,8 +1,8 @@
 import tests.FixedMintAfterCall
-import FormalEVM.IR.Auto.Batch.AddressLayout
-import FormalEVM.IR.Auto.InferSends
+import Hence.IR.Auto.Batch.AddressLayout
+import Hence.IR.Auto.InferSends
 
-open FormalEVM DSL.Fixed IR.Auto Batch FixedMintAfterCall
+open Hence DSL.Fixed IR.Auto Batch FixedMintAfterCall
 open scoped DSL.Fixed
 
 namespace TestInferSendBook

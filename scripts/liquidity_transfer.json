@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/liquidity.runtime.hex",
-  "namespace": "FormalEVM.Liquidity.LP",
-  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Liquidity.LP",
+  "imports": ["Hence.Liquidity.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["start",349,352,"dst"],
     ["valid",353,361,"pool dst z dst"],

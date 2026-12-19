@@ -1,7 +1,7 @@
-import FormalEVM.World.CodeReceipts
-import FormalEVM.Flash.History
+import Hence.World.CodeReceipts
+import Hence.Flash.History
 
-namespace FormalEVM.TestCodeReceipts
+namespace Hence.TestCodeReceipts
 open World World.Execution World.Execution.Coverage
 
 -- No run hypothesis on the lender, borrower, token, or any subcall.
@@ -38,4 +38,4 @@ example {j : State} {f : Frame} {post : Outcome → Prop}
   fail_if_success have _ : Receipts j f post := Receipts.of_spec _conditional
   trivial
 
-end FormalEVM.TestCodeReceipts
+end Hence.TestCodeReceipts

@@ -35,7 +35,7 @@ def certify(folder, source, fields, *, scope=None, suffix=False, distinct=()):
     facts = report["additional"]
     assert {f["provider"] for f in facts} == {"native_decide"}
     assert {f["name"].split(".")[1] for f in facts} == {"FixedRequest", "RoleLink"}
-    role_facts = {f["name"].split(".")[2] for f in facts if f["name"].startswith("FormalEVM.RoleLink.")}
+    role_facts = {f["name"].split(".")[2] for f in facts if f["name"].startswith("Hence.RoleLink.")}
     expected = {"scanned", "catalog", *(f"effects{i}" for i in range(len(fields)))}
     if scope is not None:
         expected.add("covered")

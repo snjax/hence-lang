@@ -4,10 +4,10 @@ import Message
 /-! Wrap the whole pool in EVMLean's Ξ and Θ. This is the zero-value,
     non-precompile message boundary. Depth checks and value transfer of a
     calling opcode, and transaction intrinsic gas, happen outside it. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
-open FormalEVM.V1 (code StorageRep)
+open Hence.EVM
+open Hence.V1 (code StorageRep)
 open Slots.Message (Request Exit Reply)
 set_option maxRecDepth 17000
 set_option maxHeartbeats 1200000
@@ -63,4 +63,4 @@ theorem message (installed : Pure.Installed q.accounts q.target code)
   refine ⟨classified,closed,xi q,?_⟩
   rw [Slots.Message.send_eq installed,xi,closed.response]
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

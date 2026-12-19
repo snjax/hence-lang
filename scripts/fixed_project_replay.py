@@ -425,8 +425,8 @@ class InputReplay(Replay):
                 raise ValueError(f"missing or incomplete project execution report {marker}")
             return rows[0]
 
-        result = output("FEM_PROJECT ", len(self.steps))
-        scopes = output("FEM_DOMAINS ", 1 + max(self.workload.roles.values()))
+        result = output("HENCE_PROJECT ", len(self.steps))
+        scopes = output("HENCE_DOMAINS ", 1 + max(self.workload.roles.values()))
         domains = {}
         for i, entries in enumerate(scopes):
             name = f"provider{i}" if i else "client"

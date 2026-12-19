@@ -6,8 +6,8 @@ from unittest.mock import patch
 from allowance_fixture import chain, execute, hexfile, word
 import fixed_views as compiler
 
-SOURCE = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+SOURCE = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Narrow (s, msg) {
   state remaining : Nat

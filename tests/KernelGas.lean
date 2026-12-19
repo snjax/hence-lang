@@ -1,10 +1,10 @@
-import FormalEVM.ThreePool.VirtualHints
-import FormalEVM.IR.Auto.Remote.Sequence.LocalBound
+import Hence.ThreePool.VirtualHints
+import Hence.IR.Auto.Remote.Sequence.LocalBound
 
 /-! Actual lifted solver calls and the two trace interpreters. The prices
 are regression expectations. No price is an input to the verifier. -/
 namespace TestKernelGas
-open FormalEVM IR.Checked IR.Auto.FrameProof ThreePool
+open Hence IR.Checked IR.Auto.FrameProof ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 

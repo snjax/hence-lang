@@ -233,7 +233,7 @@ def measure(rpc, plan, layout, history, init, runtime):
 
 def check_manifest(pkg, source, init, runtime):
     """Bind benchmark inputs to the package without compiling or running its Lean text."""
-    names = {"InventoryBundle.lean", "abi.json", "plan.json", "creation.hex", "runtime.hex", "source.fem"}
+    names = {"InventoryBundle.lean", "abi.json", "plan.json", "creation.hex", "runtime.hex", "source.hence"}
     assert not pkg.is_symlink()
     assert {f.name for f in pkg.iterdir()} == names | {"manifest.json"}
     assert all(not f.is_symlink() and f.is_file() for f in pkg.iterdir())
@@ -254,7 +254,7 @@ def run(pkg, omit, only, *, draft=False):
     plan = json.loads((pkg/"plan.json").read_bytes())
     abi = json.loads((pkg/"abi.json").read_bytes())
     init, runtime = (hexfile(pkg/f"{k}.hex") for k in ("creation", "runtime"))
-    source = (pkg / "source.fem").read_bytes()
+    source = (pkg / "source.hence").read_bytes()
     if not draft:
         check_manifest(pkg, source, init, runtime)
     layout = plan["layout"]

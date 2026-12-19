@@ -11,9 +11,9 @@ import service_receipts as receipts
 from service_receipts import ROLES
 from verify_market import MODEL, MODEL_PROOF, literals, load
 
-MODULES = ("FormalEVM.Market.Delivery", "FormalEVM.DSL.Service.Json", *receipts.MODULES,
-           "FormalEVM.Market.StateHistory", *service_network.MODULES)
-OPTIONS = """namespace FormalEVM.Request
+MODULES = ("Hence.Market.Delivery", "Hence.DSL.Service.Json", *receipts.MODULES,
+           "Hence.Market.StateHistory", *service_network.MODULES)
+OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -61,7 +61,7 @@ def Required : Prop :=
   ServiceTrace.withLeaves images DSL.Exchange.Full.program layout initial trace [tokenModel] = none{extra}
 
 #eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = "import Expected\n" + OPTIONS + f"""
 {link}
@@ -81,7 +81,7 @@ theorem delivered : Required := by
     native_decide
   · {proof}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, binding
 

@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.Measure
+import Hence.DSL.Fixed.Measure
 
 namespace CheckMeasure
 

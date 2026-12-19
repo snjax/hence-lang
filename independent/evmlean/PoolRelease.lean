@@ -1,8 +1,8 @@
 import PoolLock
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1050000
 
@@ -74,4 +74,4 @@ theorem Access.release {d : Bytes} {extra : Nat}
       exact ⟨u,v,data,ok,bytes,by omega,post,
         (sameLock last ⟨_,markOwner _ _⟩ post.existsOwner).trans (markedLock _ _),same,last⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

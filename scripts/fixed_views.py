@@ -41,8 +41,8 @@ def certificate_parts(program):
         offset = end
     # Local reverts use Mixed dispatch but have no peer assumptions. Restore
     # its dependencies when a property supplies its own Expected module.
-    if "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" in header:
-        header.extend(f"import FormalEVM.{m}\n" for m in MIXED)
+    if "import Hence.IR.Auto.Remote.Sequence.ErrorReplay\n" in header:
+        header.extend(f"import Hence.{m}\n" for m in MIXED)
     return "".join(header), program[offset:]
 
 
@@ -75,7 +75,7 @@ def inference_layout(scope, address):
 
 def _prelude(ns, program):
     fixed.validate_names(ns)
-    imports = "".join(f"import FormalEVM.{m}\n" for m in (*MODULES, *shared_modules(program), *address_modules(program)))
+    imports = "".join(f"import Hence.{m}\n" for m in (*MODULES, *shared_modules(program), *address_modules(program)))
     return imports + program + declarations(ns, address=bool(address_modules(program)), pairs=pair_layout(program))
 
 
@@ -106,13 +106,13 @@ noncomputable def slots (a : _root_.{ns}.State) := AddressTail.encode (scalarSlo
                   if address else f"def slots := flat_slots _root_.{ns}.State")
     return f"""
 
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 
 {layout}
-{interface(ns)}end FormalEVM.FixedRequest
+{interface(ns)}end Hence.FixedRequest
 """
 
 
@@ -128,7 +128,7 @@ def propose(source, ns, *, flow_names=False):
     moves = ""
     views = "def ordinaryReads := locals.filter fun d => d.header.view"
     if address:
-        source = "import FormalEVM.IR.Auto.Batch.AddressMoves\n" + source
+        source = "import Hence.IR.Auto.Batch.AddressMoves\n" + source
         recognized = "moveIds"
         extra = ""
         if pairs:
@@ -152,8 +152,8 @@ def plans := infer_book_updates ordinary using {layout}"""
         # Query the elaborated State. Table fields need not be declared last.
         from fixed_infer_flows import layout_query
         helpers += layout_query(ns, address, pairs)
-    request = "import FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends\n" + source + helpers + f"""
-namespace FormalEVM.FixedRequest
+    request = "import Hence.IR.Auto.InferRemote\nimport Hence.IR.Auto.InferSends\n" + source + helpers + f"""
+namespace Hence.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}
 def headers := infer_interfaces _root_.{ns}.methods using {prefix}
 def sends := infer_sends _root_.{ns}.methods using {layout}
@@ -176,7 +176,7 @@ def localActions := locals.filter fun d => !d.header.view
 #eval abi.catalogue
 #eval IO.println {abi_expression(ns)}.compress
 #eval IO.println (Lean.toJson (abi.methods.map DSL.Fixed.Header.name)).compress
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     out = fixed._lake("env", "lean", "--stdin", source=request)
     headers, remotes, sends, effects, signatures, plan, reads, actions, rows, abi, names = map(
@@ -235,7 +235,7 @@ end FormalEVM.FixedRequest
     result = (plan, getters, fixed_updates.Updates(actions),
               {name: methods[name] for name in names}, abi, remotes, sends, calls)
     if flow_names:
-        info, = (json.loads(line[10:]) for line in out.splitlines() if line.startswith("FEM_SLOTS "))
+        info, = (json.loads(line.removeprefix("HENCE_SLOTS ")) for line in out.splitlines() if line.startswith("HENCE_SLOTS "))
         return result, info
     return result
 
@@ -601,7 +601,7 @@ def ready := Batch.Views.ready slots Safe
     rfl (by verify_guard_paths) {update_witness}
 """
     proof = f"""import Expected
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
@@ -631,28 +631,28 @@ def Safe (s : {dsl}.State) := Surface.Narrow fields s ∧ condition s
 theorem bounded : DSL.Fixed.Stable (FrameProof.Words slots) {dsl}.methods := by
   {bounds}
 {completion}
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     if pairs is not None:
         # A standalone coverage check may start from prelude alone, without
         # the imports which the public delivery proposition normally adds.
-        proof = ("import FormalEVM.IR.Auto.Batch.PairCertificate\n"
-                 "import FormalEVM.IR.Auto.Remote.Replay\n"
-                 "import FormalEVM.IR.Auto.Remote.Sequence.EventReplay\n" + proof)
+        proof = ("import Hence.IR.Auto.Batch.PairCertificate\n"
+                 "import Hence.IR.Auto.Remote.Replay\n"
+                 "import Hence.IR.Auto.Remote.Sequence.EventReplay\n" + proof)
     if failures:
-        proof = "import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay\n" + proof
+        proof = "import Hence.IR.Auto.Remote.Sequence.ErrorReplay\n" + proof
         if any("moveBase" in row for row in failures):
             # A guarded transfer can have only plain requirements, without
             # any error declaration or external call in the public spec.
-            proof = "import FormalEVM.IR.Auto.Batch.Mixed\n" + proof
+            proof = "import Hence.IR.Auto.Batch.Mixed\n" + proof
     if out.round_up:
-        proof = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n" + proof
+        proof = "import Hence.IR.Auto.Remote.Sequence.RoundUp\n" + proof
     if address and (writes or failures):
         if not remote:
-            proof = "import FormalEVM.IR.Auto.Remote.Replay\n" + proof
-        proof = "import FormalEVM.IR.Auto.Batch.AddressLocal\n" + proof
+            proof = "import Hence.IR.Auto.Remote.Replay\n" + proof
+        proof = "import Hence.IR.Auto.Batch.AddressLocal\n" + proof
     elif typed:
-        proof = "import FormalEVM.IR.Auto.HeaderUpdates\n" + proof
+        proof = "import Hence.IR.Auto.HeaderUpdates\n" + proof
     return boot, proof.replace("decide +kernel", tactics.closed)
 
 
@@ -690,13 +690,13 @@ def obligations(source, ns, boot, code, *, remote=False, allow_constructor_suffi
     witness = " rfl," if allow_constructor_suffix else ""
     dsl = "_root_." + ns
     goal = "TotalWithPeers" if remote else "Total"
-    imports = ("".join(f"import FormalEVM.{m}\n" for m in MIXED)
+    imports = ("".join(f"import Hence.{m}\n" for m in MIXED)
                if remote or re.search(r"\berror\b", source) else "")
     declarations, images = image_literals(boot, code, inline_images)
     runtime = str(list(code)) if inline_images else "pinnedRuntime"
     abi_json = abi_expression(ns) if re.search(r"\berror\b", source) else "abi.json"
     expected = imports + source + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 {declarations}def Delivery : Prop :=
@@ -713,11 +713,11 @@ set_option maxRecDepth 64000
 {mode}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ {abi_json}.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
@@ -726,7 +726,7 @@ theorem delivered : Delivery :=
     FixedRequest.interactions, FixedRequest.tails, FixedRequest.certified.frame,{witness}
     fun _ h => h.2, fun _ _ h => h.2.2.2⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, binding
 
@@ -759,14 +759,14 @@ def workers():
 
 
 def shared_modules(program):
-    profiles = set(re.findall(r"(?m)^\s*import\s+FormalEVM\.DSL\.Fixed\.(Ramp|Arithmetic)(?=\s|$)", program))
+    profiles = set(re.findall(r"(?m)^\s*import\s+Hence\.DSL\.Fixed\.(Ramp|Arithmetic)(?=\s|$)", program))
     if not profiles:
         return ()
     if len(profiles) != 1:
         raise ValueError("Select either the Ramp or Arithmetic profile")
     import fixed_shared
     modules = fixed_shared.ARITHMETIC_MODULES if "Arithmetic" in profiles else fixed_shared.MODULES
-    return tuple(m.removeprefix("FormalEVM.") for m in modules)
+    return tuple(m.removeprefix("Hence.") for m in modules)
 
 
 def build_modules(*extra, gas=False):
@@ -783,7 +783,7 @@ def build_modules(*extra, gas=False):
     modules = dict.fromkeys(("IR.Auto.InferRemote", "IR.Auto.InferSends", "IR.Auto.HeaderUpdates", *local,
                              "DSL.Fixed.CheckedMax", "IR.Auto.Remote.Sequence.RoundUp",
                              "IR.Auto.Remote.Sequence.ErrorReplay", *MODULES, *extra))
-    fixed._lake("build", *("FormalEVM." + m for m in modules))
+    fixed._lake("build", *("Hence." + m for m in modules))
 
 
 def validate(action, path, directory, trust):
@@ -1032,8 +1032,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         extra = ("IR.Auto.Batch.PairHistory",) if paired else ()
         if failures:
             extra += ("IR.Auto.Remote.Sequence.ErrorReplay",)
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.RoundUp",
-                    *("FormalEVM." + m for m in (*MIXED, *extra)))
+        fixed._lake("build", "Hence.IR.Auto.Remote.Sequence.RoundUp",
+                    *("Hence." + m for m in (*MIXED, *extra)))
     plan = dict(plan, allow_suffix=allow_constructor_suffix)
     reads = list(fixed_remote.plans(remotes))
     match_code = None

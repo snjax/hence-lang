@@ -13,7 +13,7 @@ import link_proof as lp
 
 
 def regression(folder, target, boundary, caller, join):
-    source = (lp.ROOT / "examples/pools/V1.fem").read_text()
+    source = (lp.ROOT / "examples/pools/V1.hence").read_text()
     link = lp.Link.parse(source)
     if link.mask != 1 or not (link.a & link.b & 2):
         raise ValueError("expected a unique low bit and a shared next bit")

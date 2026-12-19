@@ -42,7 +42,7 @@ from unittest.mock import patch
 
 import auto
 import auto_trust
-import fem
+import hence
 import solver_query
 import verify_auto as checker
 
@@ -307,11 +307,11 @@ def build(source, package, record):
         # The build must reuse discovery exactly once. Independent verification
         # still parses fresh source via verify_auto.parse.
         fresh = stack.enter_context(patch.object(checker, "parse", wraps=checker.parse))
-        for owner, attr, name in [(fem, "discover", "discover"), (auto, "frontend", "bind"),
+        for owner, attr, name in [(hence, "discover", "discover"), (auto, "frontend", "bind"),
                                   (auto, "prepare", "compile"), (checker, "evidence", "lift"),
                                   (checker, "certify", "replay")]:
             stack.enter_context(patch.object(owner, attr, timed(getattr(owner, attr), name)))
-        fem.perform(args, source)
+        hence.perform(args, source)
         fresh.assert_not_called()
     if parsed is None or "replay" not in record["seconds"]:
         raise AssertionError("the auto build did not replay the generated proof")
@@ -326,7 +326,7 @@ def audit_trust(package, record, cross_check):
         if manifest["trust.json"] != hashlib.sha256(encoded).hexdigest():
             raise AssertionError("trust report differs from the delivered manifest")
         report = json.loads(encoded)
-        if report["policy"] != policy or report["theorem"] != "FormalEVM.Request.delivered":
+        if report["policy"] != policy or report["theorem"] != "Hence.Request.delivered":
             raise AssertionError("wrong policy or theorem in the trust report")
         used = report["additional"]
         counts = Counter(row["provider"] for row in used)
@@ -376,7 +376,7 @@ def negative(case, parsed, good, bad, record):
     raw = case.source.encode()
     with stage(record, "mutate"):
         bad.mkdir()
-        for f in ("source.fem", "abi.json", "plan.json"):
+        for f in ("source.hence", "abi.json", "plan.json"):
             (bad / f).write_bytes((good / f).read_bytes())
         image = checker.checked_image(good, parsed)
         rt, pc = corrupt(image.runtime, min(image.starts), case.change)
@@ -428,7 +428,7 @@ def negative(case, parsed, good, bad, record):
 def trial(case, seed, folder, trust=None, cross_check=False):
     print(f"Seed {seed}   {case.family}", flush=True)
     folder.mkdir()
-    source = folder / "source.fem"
+    source = folder / "source.hence"
     source.write_text(case.source)
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     record = dict(seed=seed, family=case.family, trust=trust, source_sha256=digest,

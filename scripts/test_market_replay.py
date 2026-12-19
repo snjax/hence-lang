@@ -14,7 +14,7 @@ from market_replay import (BOOT, DEFAULT, MODULE, ROOT, ROUTER, admission, audit
 # Use actual read-only child frames and classify the ABI independently of
 # the roles in the proposed witness. Reuse each already generated image.
 STATIC_FRAMES = """
-namespace FormalEVM.StaticFrames
+namespace Hence.StaticFrames
 open Candidate World World.Execution
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
@@ -176,7 +176,7 @@ def activation (base total : Nat) : Bool := Id.run do
 #guard activation __BASE__ __TOTAL__
 #guard frames
 #guard inputChecks
-end FormalEVM.StaticFrames
+end Hence.StaticFrames
 """
 
 
@@ -268,7 +268,7 @@ def main():
             assert labels["issued"] != at["issued"] and labels["refundShares"] != at["refundShares"]
         init = market.lp.creation({"slots": [], "initial": []}, {}, runtime)
         text = certificate(model, plan, runtime, labels, init=init)
-        assert "import FormalEVM.Market.StateHistory" in text
+        assert "import Hence.Market.StateHistory" in text
         assert "opcodes := by native_decide" in text
         assert "Market.Replay.Certified DSL.LP.raw" in text
         assert "stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)" in text
@@ -276,18 +276,18 @@ def main():
         # cannot pass by providing an unrelated private history proof.
         intrinsic, deployment = pricing(init, runtime)
         text += f"""
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 example : ∃ standalone w, DSL.Exchange.Full.Sources DSL.LP.raw DSL.Exchange.raw raw standalone ∧
     Market.Replay.Checked standalone init code {intrinsic} {deployment} w ∧
     IR.Auto.ServiceReplay.Early.Failures raw DSL.Exchange.Full.imports code w.early ∧
     Market.Replay.StateHistory standalone init code {intrinsic} {deployment} w DSL.Exchange.Full.imports raw :=
   Request.delivered.checked
-end FormalEVM.Candidate
+end Hence.Candidate
 """
         assert "ReadPath.block" in text and "ReadPath.arg " in text
         # Strictness is checked against the selected source on every path.
         text += """
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 example : IR.Auto.ServiceTradeHistory.linked raw DSL.Exchange.Full.imports
     (trades.map fun r => {r with strict := !r.strict}) witness.limits = false := by native_decide
 def otherReceive : IR.Auto.ServicePriceLimits.Targets :=
@@ -296,14 +296,14 @@ def otherReceive : IR.Auto.ServicePriceLimits.Targets :=
       if empty then !(directRules d k).select tag empty else (directRules d k).select tag empty}}
 example : IR.Auto.ServiceTradeHistory.linked raw DSL.Exchange.Full.imports
     trades otherReceive = false := by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
         # Consume the result from this generated certificate, including
         # renamed routes, changed guards and the layout without price limits.
         # Flipping both exact modes preserves all eight roles, ABI names and
         # gate addresses. The arithmetic must still match each DSL method.
         text += """
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 example {p : DSL.Service.Program} {live : LP.Scope} {qs s t} {q : IR.Auto.ServiceReplay.RecordedCall}
     (history : IR.Auto.ServiceReplay.Audit p (Market.Replay.StateAt p live)
       (Market.Replay.Applied raw witness p live) s qs t)
@@ -351,13 +351,13 @@ example : stages.verify.toStages.RoutedResult := stages.verify.routedResult
 example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with exact := if h.exact == .input then .output else .input}) = false :=
   by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
         if model == changed:
             # Both predicates imply the same effective minimum. Preserve which
             # predicate the source actually contains in the certificate.
             text += """
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 example : Market.Liquidity.Replay.Source raw witness.adds witness.removes
     witness.issueName witness.burnName ⟨false,256⟩ = false := by native_decide
 -- The ABI and all argument bounds are still valid. Losing either the
@@ -366,20 +366,20 @@ example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with limits := h.limits.filter (·.literal != some 2)}) = false := by native_decide
 example : IR.Auto.ServiceRoutes.linked raw DSL.Exchange.Full.imports gates
     (hops.map fun h => {h with limits := h.limits.filter (·.literal != some 256)}) = false := by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
         # Independent role checks. Keep the ABI table and code unchanged when
         # dropping a route or duplicating a role, then alter a signature without changing any names.
         if model == source:
             text += """
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 example : ({witness with hops := witness.hops.drop 1} : Market.Replay.Witness).covered raw = false := by native_decide
 example : ({witness with issueName := witness.burnName} : Market.Replay.Witness).covered raw = false := by native_decide
 def flipped : Market.Replay.Witness :=
   {witness with trades := witness.trades.map fun r => {r with transfer := !r.transfer}}
 example : flipped.trades.map (·.name) = witness.trades.map (·.name) := by native_decide
 example : flipped.covered raw = false := by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
         verify(text + STATIC_FRAMES.replace("__BASE__", str(intrinsic)).replace("__TOTAL__", str(deployment)))
 
@@ -391,7 +391,7 @@ end FormalEVM.Candidate
     for model, sites, obligation in [(reordered, at, "parsed"), (source, mixed, "checked")]:
         text = prelude(model, base, code, sites)
         try:
-            check(text + "\nend FormalEVM.Candidate\n")
+            check(text + "\nend Hence.Candidate\n")
         except subprocess.CalledProcessError as err:
             out = err.stdout + err.stderr
             errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", out)
@@ -419,7 +419,7 @@ end FormalEVM.Candidate
     # Replay the intended instructions against the modified image.
     text = prelude(no_self, base, bytes(bad), at) + admission(base, at) + decoding(base, code, at)
     try:
-        check(text + "\nend FormalEVM.Candidate\n")
+        check(text + "\nend Hence.Candidate\n")
     except subprocess.CalledProcessError as err:
         output = err.stdout + err.stderr
         errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)

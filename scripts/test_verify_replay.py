@@ -59,7 +59,7 @@ class Replay(TestCase):
                     (obj.parent / target).write_bytes(b"other")
                 reject = fault == "axiom" and (last if target is None else obj.stem == target)
                 axiom = "sorryAx" if reject else "propext"
-                output = f"'FormalEVM.Request.delivered' depends on axioms: [{axiom}]\n"
+                output = f"'Hence.Request.delivered' depends on axioms: [{axiom}]\n"
             return CompletedProcess(cmd, 0, output, "")
 
         with TemporaryDirectory() as tmp, patch.object(verify.lake_build, "read", run):

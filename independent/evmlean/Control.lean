@@ -1,12 +1,12 @@
 import Stateful
 import Inputs
 
-open private FormalEVM.Bridge.Pure.alignedRead from Inputs
-open private FormalEVM.Bridge.Pure.accepts FormalEVM.Bridge.Pure.test from Branches
+open private Hence.Bridge.Pure.alignedRead from Inputs
+open private Hence.Bridge.Pure.accepts Hence.Bridge.Pure.test from Branches
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
   {k : Scheme code i}
@@ -67,7 +67,7 @@ theorem context (ok : Pure.Reads op arity) (hit : code[pc]? = some op)
     Proves k pc stack := by
   apply proceed
   intro m s st ready h
-  have agree := FormalEVM.Bridge.Pure.alignedRead ok (ready.hit hit)
+  have agree := Hence.Bridge.Pure.alignedRead ok (ready.hit hit)
     (by unfold frame; rw [ready.stackEq]; exact args)
     (by rw [ready.args]; exact ready.bound) (by rw [ready.installed]; exact ready.size)
   rw [ready.args] at agree
@@ -97,9 +97,9 @@ theorem push (byte : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     (arg : Ethereum.EVM.argOnNBytesOfInstr (.Push p) = n)
     (nz : p ≠ .PUSH0) (len : 0 < n ∧ n ≤ 32) (fits : pc+1+n ≤ code.length)
     (edge : ∀ mem, step code i ⟨pc,stack,mem⟩ =
-      .next 3 ⟨pc+1+n,FormalEVM.EVM.read n (code.drop (pc+1))::stack,mem⟩)
+      .next 3 ⟨pc+1+n,Hence.EVM.read n (code.drop (pc+1))::stack,mem⟩)
     (height : stack.length+1 ≤ 1024)
-    (tail : Proves k (pc+1+n) (FormalEVM.EVM.read n (code.drop (pc+1))::stack)) :
+    (tail : Proves k (pc+1+n) (Hence.EVM.read n (code.drop (pc+1))::stack)) :
     Proves k pc stack := by
   apply proceed
   intro m s st ready h
@@ -110,7 +110,7 @@ theorem push (byte : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     rw [lookup (ready.hit hit)]
     simp only [bind,Option.bind,parse,arg,ready.pos,beq_eq_false_iff_ne.mpr (Nat.ne_of_gt len.1)]
     rfl
-  have word : x.toNat = FormalEVM.EVM.read n (code.drop (pc+1)) := by
+  have word : x.toNat = Hence.EVM.read n (code.drop (pc+1)) := by
     rw [← ready.installed]; exact Pure.decoded len.2 (Pure.padded _ _ _)
   let t := {advance s 3 (x::s.machineState.stack) with
     machineState.pc := s.machineState.pc + UInt256.ofNat (n+1)}
@@ -151,10 +151,10 @@ theorem branch {c : Nat} (hit : code[pc]? = some 0x57) (valid : Pure.Destination
     have len : ¬ (x::y::t).length - 2 + 0 > 1024 := by
       rw [← rest, List.length_map] at height; simp only [List.length_cons]; omega
     dsimp only
-    rw [ite_eq_right (not_and.mpr (fun _ hn => hn (FormalEVM.Bridge.Pure.accepts ready.installed valid addr))),
+    rw [ite_eq_right (not_and.mpr (fun _ hn => hn (Hence.Bridge.Pure.accepts ready.installed valid addr))),
       ite_eq_right len]
     rfl
-  · simp only [out,FormalEVM.Bridge.Pure.test,cond]
+  · simp only [out,Hence.Bridge.Pure.test,cond]
     by_cases zero : c = 0
     · rw [ite_eq_left zero,ite_eq_right (not_not.mpr zero),Word.add,
         show (⟨1⟩ : UInt256).toNat = 1 from rfl,Nat.mod_eq_of_lt (ready.small hit)]; rw [ready.pos]
@@ -176,7 +176,7 @@ theorem jump (hit : code[pc]? = some 0x56) (valid : Pure.Destination code dest)
     have len : ¬ (x::t).length - 1 + 0 > 1024 := by
       rw [← rest, List.length_map] at height; simp only [List.length_cons]; omega
     dsimp only
-    rw [ite_eq_right (not_not.mpr (FormalEVM.Bridge.Pure.accepts ready.installed valid addr)),ite_eq_right len]
+    rw [ite_eq_right (not_not.mpr (Hence.Bridge.Pure.accepts ready.installed valid addr)),ite_eq_right len]
     rfl
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

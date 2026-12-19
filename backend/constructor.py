@@ -164,7 +164,7 @@ def plan_decl(types, bindings, *, nonzero=(), distinct=(), deadline=None, allow_
 
 def lean_plan(namespace, types, bindings, **options):
     return f"""-- Generated from the DSL constructor. Checked against both source and bytecode.
-import FormalEVM.IR.Auto.Batch.Timed
+import Hence.IR.Auto.Batch.Timed
 
 namespace {namespace}
 

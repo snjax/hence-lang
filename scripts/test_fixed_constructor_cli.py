@@ -11,8 +11,8 @@ FIXED = ("--engine", "fixed")
 SUFFIX = "--allow-constructor-suffix"
 
 
-def fem(*args, reject=None):
-    p = subprocess.run([sys.executable, "-B", "scripts/fem.py", *args], cwd=ROOT, text=True,
+def hence(*args, reject=None):
+    p = subprocess.run([sys.executable, "-B", "scripts/hence.py", *args], cwd=ROOT, text=True,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if reject:
         assert p.returncode and reject in p.stdout and '"gas":' not in p.stdout, p.stdout
@@ -22,7 +22,7 @@ def fem(*args, reject=None):
 
 
 def price(action, src, folder, *options, suffix=True):
-    result = fem(action, src, folder, *FIXED, "--gas", *options)
+    result = hence(action, src, folder, *FIXED, "--gas", *options)
     mode = "allow suffix" if suffix else "exact length"
     assert f"{src.stem} constructor arguments: {mode}" in result
     report = json.loads(result.splitlines()[-1])
@@ -33,8 +33,8 @@ def price(action, src, folder, *options, suffix=True):
 def local(tmp):
     source = ROOT / "examples/fixed/Limits.lean"
     exact, relaxed = tmp / "exact", tmp / "suffix"
-    fem("build", source, relaxed, "--engine", "accounts", SUFFIX, reject="requires --engine fixed")
-    fem("verify", source, exact, *FIXED, SUFFIX, reject="unrecognized arguments")
+    hence("build", source, relaxed, "--engine", "accounts", SUFFIX, reject="requires --engine fixed")
+    hence("verify", source, exact, *FIXED, SUFFIX, reject="unrecognized arguments")
     gas = price("build", source, exact, suffix=False)
     assert price("verify", source, exact, suffix=False) == gas
     assert price("build", source, relaxed, SUFFIX) == price("verify", source, relaxed) == gas
@@ -57,7 +57,7 @@ def local(tmp):
         original = target.read_bytes()
         target.write_text(contents)
         try:
-            fem("verify", source, folder, *FIXED, "--gas", reject=reason + " differs from local compilation")
+            hence("verify", source, folder, *FIXED, "--gas", reject=reason + " differs from local compilation")
         finally:
             target.write_bytes(original)
     print("Exact and prefix Fixed packages replayed with identical runtime gas, mixed packages rejected", flush=True)
@@ -70,9 +70,9 @@ def linked(tmp):
     source = ROOT / "examples/fixed/Collection.lean"
     bundle, out = tmp / "bundle", tmp / "linked.lean"
     native = ("--trust", "native")
-    fem("certify", source, bundle, *FIXED, SUFFIX, *native, "--expected-calls", "100", "--link-token", "--funded")
+    hence("certify", source, bundle, *FIXED, SUFFIX, *native, "--expected-calls", "100", "--link-token", "--funded")
     gas = price("verify", source, bundle / "package", *native)
-    text = fem("link-token", source, bundle / "package", *native, "--funded", "--out", out)
+    text = hence("link-token", source, bundle / "package", *native, "--funded", "--out", out)
     assert "constructor arguments: allow suffix" in text
     predictions = {m["signature"]: m["frame"] for m in gas["methods"] if "prediction" in m}
     assert set(predictions) == {"balance()", "collect(uint256)"}

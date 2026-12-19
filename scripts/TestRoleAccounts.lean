@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.RoleAccounts
+import Hence.IR.Auto.Batch.RoleAccounts
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestRoleAccounts
+namespace Hence.IR.Auto.Batch.Timed.TestRoleAccounts
 open EVM DSL.Fixed World.Execution FrameProof
 
 variable {σ : Type} {cols : Accounts.Columns σ} {ds : List (Endpoint σ)} {rt : Bytes}
@@ -56,4 +56,4 @@ example (history : Calls.StatementsBy (Calls.SupportedBooks rt cols access image
     exact ⟨rfl,restored.1.1.physicalSum restored.1.2,restored.2,
       (post.1 coin ⟨token,coinImage⟩).2.2⟩
 
-end FormalEVM.IR.Auto.Batch.Timed.TestRoleAccounts
+end Hence.IR.Auto.Batch.Timed.TestRoleAccounts

@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/flash_client.runtime.hex",
-  "namespace": "FormalEVM.Flash.Client.Block",
-  "imports": ["FormalEVM.Flash.ClientCode","FormalEVM.Flash.Memory"],
+  "namespace": "Hence.Flash.Client.Block",
+  "imports": ["Hence.Flash.ClientCode","Hence.Flash.Memory"],
   "scratch_store": true,
   "fragments": [
     ["auth",0,27,""],

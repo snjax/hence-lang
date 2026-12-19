@@ -11,7 +11,7 @@ if __package__:
 else:
     import fixed, fixed_calls, fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferExchange"
+INFERENCE = "Hence.IR.Auto.InferExchange"
 DRIVER = fixed.ROOT / "scripts/FixedExchange.lean"
 OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 8000000"
 
@@ -26,18 +26,18 @@ def load(module, methods, index, storage, helpers, amplification, *, kernels):
     fixed.validate_names(module, methods, storage, ramp, norm, gross)
     if type(index) is not int or index < 0:
         raise ValueError("expected a static method index")
-    expr = (f"FormalEVM.IR.Auto.Exchange.exportPlan (infer_exchange {methods} "
+    expr = (f"Hence.IR.Auto.Exchange.exportPlan (infer_exchange {methods} "
             f"selecting [{index}] using {storage} with_kernels {ramp}, {norm}, {gross})")
     return _load(module, expr, helpers, amplification)
 
 
 def load_plan(module, name, helpers, amplification):
     fixed.validate_names(module, name)
-    return _load(module, f"FormalEVM.IR.Auto.Exchange.exportPlan {name}", helpers, amplification)
+    return _load(module, f"Hence.IR.Auto.Exchange.exportPlan {name}", helpers, amplification)
 
 
 def _load(module, expr, helpers, amplification):
-    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+    data = fixed.query(module, expr, INFERENCE, "Hence.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, DRIVER),
                        options=OPTIONS)
     return Exchange.parse(data, helpers, amplification)

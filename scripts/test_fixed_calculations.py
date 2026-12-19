@@ -12,8 +12,8 @@ import fixed_views as views
 from gas_meter import intrinsic
 from test_fixed_ramp_gas import ROOT, schedule
 
-SINGLE = """import FormalEVM.DSL.Fixed.Arithmetic
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+SINGLE = """import Hence.DSL.Fixed.Arithmetic
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Scale (s, msg) {
   state unit : Nat
@@ -27,8 +27,8 @@ contract Scale (s, msg) {
 }
 """
 
-REPEATED = """import FormalEVM.DSL.Fixed.Arithmetic
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+REPEATED = """import Hence.DSL.Fixed.Arithmetic
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Repeat (s, _msg) {
   state a, b : Nat
@@ -45,7 +45,7 @@ contract Repeat (s, _msg) {
 
 def package(path, out):
     def run(command):
-        text = subprocess.check_output([sys.executable, "-B", "scripts/fem.py", command,
+        text = subprocess.check_output([sys.executable, "-B", "scripts/hence.py", command,
                                         path, out, "--engine", "fixed", "--gas"], cwd=ROOT)
         result = json.loads(text.splitlines()[-1])
         assert result["trust"]["policy"] == "kernel"

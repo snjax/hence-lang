@@ -1,12 +1,12 @@
-import FormalEVM.CurveLP.Replay
-import FormalEVM.CurveLP.Bootstrap
-import FormalEVM.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.CurveLP.Bootstrap
+import Hence.CurveLP.Catalog
 
 /-! Exercise the actual specialized LP image against the Bounded source.
     Include two different instances and a successful child in a reverted
     parent. Reusing the pending state on rollback must be detected. -/
 namespace TestLeafReplay
-open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+open Hence World World.Execution IR.Auto.Batch LeafReplay
 
 private def lp := CurveLP.Replay.model 2 []
   "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0

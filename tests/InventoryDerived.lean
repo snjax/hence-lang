@@ -1,9 +1,9 @@
-import FormalEVM.Proof.Inventory.Derived
+import Hence.Proof.Inventory.Derived
 
 /- Separate fixtures for a non-dense layout, the maximum total and one
    coordinate with no physical slot. No generator or compiler is invoked. -/
-open FormalEVM FormalEVM.EVM FormalEVM.Proof.Inventory
-open FormalEVM.DSL.Inventory (Scheme Entry)
+open Hence Hence.EVM Hence.Proof.Inventory
+open Hence.DSL.Inventory (Scheme Entry)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 4000000
 

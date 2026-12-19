@@ -76,11 +76,11 @@ def module(namespace, code, kernels, *, imports, queries, actions):
     table = {k.pc: (k.name, k.arity) for k in kernels}
     if len(table) != len(kernels):
         raise ValueError("ambiguous subroutine")
-    dependencies = ["FormalEVM.ThreePool.Math.Kernel"] if any(isinstance(k, SolverKernel) for k in kernels) else []
+    dependencies = ["Hence.ThreePool.Math.Kernel"] if any(isinstance(k, SolverKernel) for k in kernels) else []
     if any(isinstance(k, SolverKernel) and k.updates for k in kernels):
-        dependencies.append("FormalEVM.ThreePool.Math.Limits")
+        dependencies.append("Hence.ThreePool.Math.Limits")
     parts = ["-- Generated from linked subroutines by backend/lift_kernel.py.",
-             "import FormalEVM.IR.Auto.QueryLink", "import FormalEVM.IR.Auto.ActionTable",
+             "import Hence.IR.Auto.QueryLink", "import Hence.IR.Auto.ActionTable",
              *(f"import {_name(name)}" for name in [*dependencies, *imports]),
              "", f"namespace {_name(namespace)}", "open IR.Auto.FrameProof", ""]
     for k in kernels:
@@ -165,7 +165,7 @@ class SolverKernel:
         labels = [self.pc, self.reject] + ([self.start] if inv else [])
         if any(type(n) is not int or not 0 <= n < 24576 for n in labels):
             raise ValueError("invalid solver offset")
-        ns = "FormalEVM.ThreePool.Math"
+        ns = "Hence.ThreePool.Math"
         adapter = "invariantKernel" if inv else "reserveKernel"
         check = "checkInv" if inv else "checkOut"
         source = "invUpdate" if inv else "outUpdate"

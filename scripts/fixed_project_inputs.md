@@ -59,10 +59,10 @@ scopes and input journal.
 
 ```sh
 python3 -B scripts/test_fixed_project_inputs.py --write .work/requests
-python3 -B scripts/fem.py build .work/requests/Pool.json .work/requestPool --engine project --trust native
-python3 -B scripts/fem.py verify .work/requests/Pool.json .work/requestPool --engine project --trust native
-python3 -B scripts/fem.py build .work/requests/Market.json .work/requestMarket --engine project --trust native
-python3 -B scripts/fem.py verify .work/requests/Market.json .work/requestMarket --engine project --trust native
+python3 -B scripts/hence.py build .work/requests/Pool.json .work/requestPool --engine project --trust native
+python3 -B scripts/hence.py verify .work/requests/Pool.json .work/requestPool --engine project --trust native
+python3 -B scripts/hence.py build .work/requests/Market.json .work/requestMarket --engine project --trust native
+python3 -B scripts/hence.py verify .work/requests/Market.json .work/requestMarket --engine project --trust native
 ```
 
 The `history.execution` array in `project.json` reports each transaction in
@@ -80,14 +80,14 @@ under `--trust native`.
 ## Arbitrary future calls
 
 `Linked.lean` delivers
-[`ProjectSymbolic.Automatic`](../FormalEVM/IR/Auto/Batch/ProjectDirect.lean)
+[`ProjectSymbolic.Automatic`](../Hence/IR/Auto/Batch/ProjectDirect.lean)
 for every finite sequence of direct calls after a fresh deployment. The
 constructors must succeed at distinct ordinary addresses with external
 creators and the client must select the declared provider addresses in
 order. This symbolic deployment prefix contains no intervening calls.
 
 For each checked history the compiler also produces
-[`ProjectSymbolic.AutomaticAfter`](../FormalEVM/IR/Auto/Batch/ProjectAfter.lean).
+[`ProjectSymbolic.AutomaticAfter`](../Hence/IR/Auto/Batch/ProjectAfter.lean).
 It starts immediately after the first successful client CREATE. Token
 balances and allowances already include the verified setup prefix, such as
 Market's inventory transfers and approvals. The theorem replaces the
@@ -115,7 +115,7 @@ at one address with the same physical `LP.limit` slot. The latter case
 gives no DSL guarantee. Slot equality includes the table prefix, so it
 can occur even for different hash outputs. The concrete replay rejects
 such collisions. `ProjectSymbolic.Family` and
-[`StaticAdmission.journal`](../FormalEVM/IR/Auto/Batch/ProjectAdmission.lean)
+[`StaticAdmission.journal`](../Hence/IR/Auto/Batch/ProjectAdmission.lean)
 remain available for callers using the lower-level admission checks.
 
 This mode shares the Fixed replay envelope. Assume valid transactions,
@@ -128,7 +128,7 @@ rejects the certificate.
 ## Regression checks
 
 ```sh
-lake build FormalEVM.IR.Auto.Batch.ProjectExecution FormalEVM.IR.Auto.Batch.ProjectAfter
+lake build Hence.IR.Auto.Batch.ProjectExecution Hence.IR.Auto.Batch.ProjectAfter
 lake env lean --trust=0 scripts/TestProjectAdmission.lean
 lake env lean --trust=0 scripts/TestProjectDirect.lean
 lake env lean --trust=0 scripts/TestProjectExecution.lean

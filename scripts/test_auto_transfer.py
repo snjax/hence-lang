@@ -72,7 +72,7 @@ def main(anvil):
     check.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=check.WORK) as tmp:
         base = Path(tmp)
-        source = check.ROOT / "examples/auto/Rewards.fem"
+        source = check.ROOT / "examples/auto/Rewards.hence"
         package = auto.build(source, base / "Rewards")
         check.verify(source, package)
         bad = trial(base / "mutant", "credit sender", source.read_bytes(), fault=credit_sender, reject=True)

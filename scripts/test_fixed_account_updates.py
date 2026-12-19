@@ -8,8 +8,8 @@ from unittest.mock import patch
 import fixed_accounts as accounts
 from test_fixed_accounts import rejects
 
-SHARES = """import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed
+SHARES = """import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed
 namespace Shares
 structure State where
   balance : Nat → Nat := fun _ => 0
@@ -34,8 +34,8 @@ def anvil(creation, runtime):
     from run import chain, word, toolchain
     toolchain.activate()
     # Use exactly the budget of Package.progress with an empty access list.
-    cost = f"""import FormalEVM.IR.Auto.Batch.AccountDeploy
-open FormalEVM.IR.Auto.Batch
+    cost = f"""import Hence.IR.Auto.Batch.AccountDeploy
+open Hence.IR.Auto.Batch
 #eval Timed.required {list(creation)} {list(runtime)} Accounts.fresh [] ⟨0,0,0,0,0,[]⟩
 """
     required = int(accounts.fixed._lake("env", "lean", "--stdin", source=cost).splitlines()[-1])

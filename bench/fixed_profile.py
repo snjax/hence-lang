@@ -19,7 +19,7 @@ TOTAL = 1_000_000
 
 def package(name, path, verify, engine, *, expected_calls=None, call_weights=None, allow_constructor_suffix=False,
             optimize=False):
-    extension = "lean" if engine == "fixed" else "fem"
+    extension = "lean" if engine == "fixed" else "hence"
     src = ROOT / f"examples/{engine}/{name}.{extension}"
     options = [] if expected_calls is None else ["--expected-calls", str(expected_calls)]
     if allow_constructor_suffix and not verify:
@@ -28,14 +28,14 @@ def package(name, path, verify, engine, *, expected_calls=None, call_weights=Non
         options.append("--optimize")
     for method, count in (call_weights or {}).items():
         options.extend(["--call-weight", f"{method}={count}"])
-    subprocess.run([sys.executable, ROOT / "scripts/fem.py", "verify" if verify else "build",
+    subprocess.run([sys.executable, ROOT / "scripts/hence.py", "verify" if verify else "build",
                     src, path, "--engine", engine, "--trust", "native", *options], check=True, cwd=ROOT)
     if engine == "auto":
-        assert (path / "source.fem").read_bytes() == src.read_bytes()
+        assert (path / "source.hence").read_bytes() == src.read_bytes()
         plan = json.loads((path / "plan.json").read_bytes())
         assert plan["slots"] == {"total": 0} and not plan["derived"]
     trust = json.loads((path / "trust.json").read_bytes())
-    assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
+    assert trust["policy"] == "native" and trust["theorem"] == "Hence.Request.delivered"
     assert all(item["provider"] == "native_decide" for item in trust["additional"])
     return (digest(src.read_bytes()), len(trust["additional"]), json.loads((path / "abi.json").read_bytes()),
             hexfile(path / "creation.hex"), hexfile(path / "runtime.hex"))

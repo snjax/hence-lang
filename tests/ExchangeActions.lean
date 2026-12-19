@@ -1,12 +1,12 @@
-import FormalEVM.DSL.Exchange.Extended
-import FormalEVM.DSL.Exchange.Setup
-import FormalEVM.DSL.LP.Issue
-import FormalEVM.DSL.Service.Isolation
-import FormalEVM.DSL.Service.Json
+import Hence.DSL.Exchange.Extended
+import Hence.DSL.Exchange.Setup
+import Hence.DSL.LP.Issue
+import Hence.DSL.Service.Isolation
+import Hence.DSL.Service.Json
 
-open FormalEVM.DSL
-open FormalEVM.DSL.Exchange.Full
-open FormalEVM.DSL.Service
+open Hence.DSL
+open Hence.DSL.Exchange.Full
+open Hence.DSL.Service
 
 #print axioms translated
 #print axioms valid
@@ -29,7 +29,7 @@ private def ensure (b : Bool) (msg : String) : IO Unit := do
 private def bytes (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 
 private def sources : IO Unit := do
-  let text ← IO.FS.readFile "examples/historical/ExchangeActions.fem"
+  let text ← IO.FS.readFile "examples/historical/ExchangeActions.hence"
   ensure (bytes text == raw) "service source changed"
   ensure ((Service.parse raw imports).toOption == some program) "program changed"
   ensure (program.abiJson.getArr?.toOption.map (·.size) == some 41) "34 methods + receive + 6 events"
@@ -58,7 +58,7 @@ private def sources : IO Unit := do
       ("external payable addLiquidity","external addLiquidity")] do
     let alt := (Service.parse (bytes (text.replace before after)) imports).toOption
     ensure (alt.isSome && alt != some program) ("undetected or ill-typed mutation " ++ before)
-  let base ← IO.FS.readFile "examples/historical/Exchange.fem"
+  let base ← IO.FS.readFile "examples/historical/Exchange.hence"
   let alt := (Service.parse raw {imports with source := bytes (base.replace "997" "995")}).toOption
   ensure (alt.isSome && alt.map (·.methods) != some program.methods) "base transition not inlined"
 

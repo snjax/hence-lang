@@ -1,13 +1,13 @@
-import FormalEVM.IR.Auto.Batch.RoleNetwork
-import FormalEVM.World.CodeDirect
-import FormalEVM.ThreePool.Code
-import FormalEVM.ThreePool.Roles
-import FormalEVM.IR.Auto.Batch.RoleABI
-import FormalEVM.CurveLP.Code
-import FormalEVM.DSL.CurveLP
-import FormalEVM.Token.Image
+import Hence.IR.Auto.Batch.RoleNetwork
+import Hence.World.CodeDirect
+import Hence.ThreePool.Code
+import Hence.ThreePool.Roles
+import Hence.IR.Auto.Batch.RoleABI
+import Hence.CurveLP.Code
+import Hence.DSL.CurveLP
+import Hence.Token.Image
 
-namespace FormalEVM.TestRoles
+namespace Hence.TestRoles
 open DSL.Fixed DSL.ThreePool IR.Auto.FrameProof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 3500000
@@ -84,4 +84,4 @@ example : Remote.networkChecks (ThreePool.code ++ [0x5b,0xaa]) ThreePool.roles p
 example : Remote.networkChecks ThreePool.code ThreePool.roles
     (peers.set 0 (CurveLP.code ++ [0x5b,0xaa])) = false := by native_decide
 example : Remote.networkChecks [0] good [cycle,cycle] = true := by decide +kernel
-end FormalEVM.TestRoles
+end Hence.TestRoles

@@ -2,10 +2,10 @@ import TokenGate
 
 /-! Composition of GAS, the nested ERC-20 call and validation of the
     returned bytes in the pool's EVMLean execution. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Pure.Static (price grant)
 open Slots.Message
 set_option maxHeartbeats 1000000
@@ -175,4 +175,4 @@ theorem Ready.validate (h : Ready s p coin other tail) (small : (Pure.input s).d
       have height : (tail.map UInt256.toNat).length ≤ 6 := by simpa using h.height
       exact h.check.run ready height width f (by have := h.budget; omega)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

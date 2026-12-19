@@ -1,9 +1,9 @@
 import Transport
-import FormalEVM.Proof.Binary
-import FormalEVM.World.Surface
+import Hence.Proof.Binary
+import Hence.World.Surface
 
-namespace FormalEVM.Bridge.Pure
-open FormalEVM.EVM
+namespace Hence.Bridge.Pure
+open Hence.EVM
 
 variable {c : DSL.Contract} {name : String} {sig cost yes no : Nat}
     {init rt : Bytes} {m : DSL.Method}
@@ -62,4 +62,4 @@ theorem Single.classified {cert : Proof.Binary c name sig init rt cost yes no m}
     rw [(member t).mp mem] at ok
     exact bad (decodes.mp ok)
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

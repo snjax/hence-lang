@@ -4,10 +4,10 @@ import TokenIntervals
 /-! Consecutive token calls in the literal seed and both swap routes.
     The second precondition is a conclusion of successful execution of
     the first frame and the checked interval immediately after it. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Pure.Static (price)
 set_option maxHeartbeats 850000
 set_option maxRecDepth 12000
@@ -105,4 +105,4 @@ theorem Ready.pair (h : Ready s p coin other tail) (small : (Pure.input s).data.
     · rw [ite_eq_left ok]
       simpa only [low,false_or,reject] using! ready.rejected limit k bound ok
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

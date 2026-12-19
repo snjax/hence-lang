@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from gas_meter import intrinsic
-from test_fem_replay import ROOT, THREE, fem
+from test_hence_replay import ROOT, THREE, hence
 from test_three_pool_limits import curve, hexcode, toolchain
 from test_three_pool_queries import rename
 from anvil_history import record
@@ -130,7 +130,7 @@ def check_inputs(work, package, deployments, calls, gas, keeps):
 
     def check(xs, reject=None):
         path.write_text(json.dumps(dict(deployments=creates, requests=xs)))
-        return fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
+        return hence(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
                    "--requests", path, reject=reject)
 
     delivery = check(requests)

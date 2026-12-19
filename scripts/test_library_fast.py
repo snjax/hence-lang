@@ -28,7 +28,7 @@ def witnesses(folder):
              (70, 0x03, 0x01, "surplus", 3, 0, 4), # SUB arithmetic
              (88, 0x15, 0x19, "factor", 3, 0, 2),  # ISZERO divisor check
              (91, 0x17, 0x18, "factor", 0, 1, None)]  # both refusal flags set
-    lines = ["import FormalEVM.EVM.Machine", "open FormalEVM.EVM",
+    lines = ["import Hence.EVM.Machine", "open Hence.EVM",
              "set_option maxRecDepth 9000", "set_option maxHeartbeats 5000000",
              f"def original : Bytes := {list(rt)}"]
     for pc, before, after, name, y, value, result in edits:
@@ -54,7 +54,7 @@ def main():
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         folder = Path(tmp)
-        source = folder / "Accounting.fem"
+        source = folder / "Accounting.hence"
         source.write_text(SOURCE)
         subprocess.run([sys.executable, "scripts/library.py", source, "--fast", "--output", folder],
                        cwd=verify.ROOT, check=True)

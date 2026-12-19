@@ -1,10 +1,10 @@
 import PoolPrepare
 import PoolTemp
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1.Prepare (appendWord)
+open Hence.EVM
+open Hence.V1.Prepare (appendWord)
 open Pure.Client (Span)
 set_option maxRecDepth 15000
 set_option maxHeartbeats 1250000
@@ -101,4 +101,4 @@ theorem fill (r : Resume s i 0 ⟨pc,stack,[]⟩ out)
   have c := b.more (initSource i _ ok height)
   exact fetch c true (by rcases ok with rfl|rfl <;> rfl) (by omega)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

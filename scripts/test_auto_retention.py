@@ -45,7 +45,7 @@ def test_versions(base):
 
 
 def main():
-    lake_build.build("FormalEVM.IR.Auto.Retention", "FormalEVM.DSL.Conservation")
+    lake_build.build("Hence.IR.Auto.Retention", "Hence.DSL.Conservation")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/TestRetention.lean", check=True)
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:

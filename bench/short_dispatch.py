@@ -1,6 +1,6 @@
 """Cancun experiment on short Fixed routers. Never writes packages or snapshots.
 
-Two controls come from fem.py with native trust. Every other image is an
+Two controls come from hence.py with native trust. Every other image is an
 unverified experiment. In particular, testing lock behavior under callbacks
 does not prove the gas or call behavior of arbitrary external contracts.
 """

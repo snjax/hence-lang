@@ -63,7 +63,7 @@ def replay(folder, raw, *, change=None):
         assert check.returncode == 1 and reason in report, report
     else:
         assert check.returncode == 0, report
-        assert report.startswith("'FormalEVM.Generated.verified' depends on axioms: ["), report
+        assert report.startswith("'Hence.Generated.verified' depends on axioms: ["), report
         assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
     print(folder.name, "rejected by Lean" if change else "verified", flush=True)
 
@@ -81,7 +81,7 @@ if __name__ == "__main__":
         replay(base / "registration", sample("Registration"))
         pkg = None
         if linked:
-            source = base / "Auction.fem"
+            source = base / "Auction.hence"
             source.write_bytes(WIDE)
             pkg = auto.build(source, base / "wide")
         else:

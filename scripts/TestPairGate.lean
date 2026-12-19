@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.PairGate
+import Hence.IR.Auto.Batch.PairGate
 
 namespace TestPairGate
-open FormalEVM EVM IR.Auto IR.Auto.Batch FrameProof Coverage PairHistory PairProxy
+open Hence EVM IR.Auto IR.Auto.Batch FrameProof Coverage PairHistory PairProxy
 open World.Execution Proof.Account.Proxy
 
 -- PUSH0 TLOAD PUSH1 6 JUMPI STOP JUMPDEST PUSH0 PUSH0 REVERT.

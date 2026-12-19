@@ -10,7 +10,7 @@ from backend import generate, lift_kernel, three_math, three_pool
 
 
 EXAMPLES = checked.ROOT / "examples/checked/solvers"
-SCOPE = "FormalEVM.ThreePool.Relinked"
+SCOPE = "Hence.ThreePool.Relinked"
 
 
 def compile_updates(paths, *, optimize=True):
@@ -30,7 +30,7 @@ def certificate(code, labels, updates):
     inv, out = lift_kernel.solvers(code, updates=True)
     assert (inv.pc, inv.start, out.pc, inv.reject) == tuple(
         labels[k] for k in ("getD", "getD.init", "solveY", "reject"))
-    return "import FormalEVM.ThreePool.Math.Kernel\n" + source + f"""
+    return "import Hence.ThreePool.Math.Kernel\n" + source + f"""
 namespace {SCOPE}
 open IR.Auto.FrameProof
 
@@ -52,7 +52,7 @@ end {SCOPE}
 def controls():
     # A valid compiler run for a *different* formula must pass standalone
     # validation, yet fail linkage to the original mathematical recurrence.
-    original = (EXAMPLES / "Invariant.fem").read_bytes()
+    original = (EXAMPLES / "Invariant.hence").read_bytes()
     raw = original.replace(b"u + 3 *", b"u + 2 *")
     altered = three_math.Update.compile(raw, checked.describe(raw, solver=True), invariant=True)
     image = generate.Image()
@@ -80,8 +80,8 @@ end {SCOPE}
 
 def replay(text):
     root = checked.ROOT
-    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math.Auto",
-                    "FormalEVM.ThreePool.Math.Kernel"], cwd=root, check=True)
+    subprocess.run(["lake", "build", "Hence.ThreePool.Math.Auto",
+                    "Hence.ThreePool.Math.Kernel"], cwd=root, check=True)
     with TemporaryDirectory(dir=checked.WORK) as folder:
         src = Path(folder) / "Relinked.lean"
         src.write_text(text)
@@ -107,8 +107,8 @@ def replay(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--invariant", type=Path, default=EXAMPLES/"Invariant.fem")
-    parser.add_argument("--reserve", type=Path, default=EXAMPLES/"Reserve.fem")
+    parser.add_argument("--invariant", type=Path, default=EXAMPLES/"Invariant.hence")
+    parser.add_argument("--reserve", type=Path, default=EXAMPLES/"Reserve.hence")
     parser.add_argument("--baseline", action="store_true", help="disable search for cheaper schedules")
     parser.add_argument("--out", type=Path, help="keep the solver certificate and candidate runtime")
     args = parser.parse_args()

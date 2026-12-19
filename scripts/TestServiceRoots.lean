@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceRoots
+import Hence.IR.Auto.ServiceRoots
 
-namespace FormalEVM.TestServiceRoots
+namespace Hence.TestServiceRoots
 open World World.Execution IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots Proof
 
 -- A closed graph needs only a frame-level check on the direct inputs.
@@ -78,4 +78,4 @@ example {ds qs k owner} {permit : Frame → Bool} (seen : ServiceNetwork.Observe
   fail_if_success exact static_stable seen pass
   exact safe_stable seen pass rule
 
-end FormalEVM.TestServiceRoots
+end Hence.TestServiceRoots

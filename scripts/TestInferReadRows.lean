@@ -1,10 +1,10 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.DSL.Fixed.Read
-import FormalEVM.IR.Auto.InferReads
-import FormalEVM.IR.Auto.ActionTable
+import Hence.DSL.Fixed.Syntax
+import Hence.DSL.Fixed.Read
+import Hence.IR.Auto.InferReads
+import Hence.IR.Auto.ActionTable
 
 namespace TestInferReadRows
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure State where

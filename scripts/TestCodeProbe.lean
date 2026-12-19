@@ -1,6 +1,6 @@
-import FormalEVM.World.CodeProbe
+import Hence.World.CodeProbe
 
-namespace FormalEVM.TestCodeProbe
+namespace Hence.TestCodeProbe
 open World World.Execution World.Execution.Coverage
 
 private def host : Address := 123
@@ -48,4 +48,4 @@ private def recursive : Bytes := args 0xf1 ++ [0x30,0x5a,0xf1]
 #guard !Probe.checks 8 (world recursive) {f with gas := 128}
 #guard Probe.checks 18 (world recursive) {f with gas := 128}
 example {j f n} (h : Probe.checks n j f = true) : Children j f := Probe.children h
-end FormalEVM.TestCodeProbe
+end Hence.TestCodeProbe

@@ -7,13 +7,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_fem import ROOT, run
+from test_hence import ROOT, run
 from test_library_forward import FIRST
 
 
 def wide(work):
     """A distinct peer, the upper arity boundary and shared selector profiles."""
-    peer, client = work / "counter.fem", work / "reader.fem"
+    peer, client = work / "counter.hence", work / "reader.hence"
     peer.write_text("""contract Counter {
   state count: Nat
   external view take(x: Nat, y: Nat) = count - y
@@ -69,9 +69,9 @@ def bad_binding(source, client, package, *, kind=None):
 
 
 def exercise(work, *, anvil=False, controls=False):
-    client, peer = work / "client.fem", work / "source.fem"
-    original = (ROOT / "examples/static/LimitsView.fem").read_bytes()
-    source = (ROOT / "examples/static/Limits.fem").read_bytes()
+    client, peer = work / "client.hence", work / "source.hence"
+    original = (ROOT / "examples/static/LimitsView.hence").read_bytes()
+    source = (ROOT / "examples/static/Limits.hence").read_bytes()
     client.write_bytes(original)
     peer.write_bytes(source)
     out, approved = work / "linked", work / "peer"

@@ -8,28 +8,28 @@ from verify import ALLOWED
 from test_market_imports import imports
 
 
-FIRST = "FormalEVM.IR.Auto.ServiceFirstIssue"
-PATH = "FormalEVM.IR.Auto.ServiceLiquidityPath"
-WRITES = "FormalEVM.Market.Liquidity.Seed"
-FEE = "FormalEVM.DSL.Exchange.Fee"
-BASE = "FormalEVM.DSL.Exchange.Source"
-TOKENS = "FormalEVM.DSL.Exchange.ActionTokens"
-FULL = "FormalEVM.DSL.Exchange.Full"
-ACTIONS = m.market_fee.TEMPLATE.with_name("ExchangeActions.fem")
+FIRST = "Hence.IR.Auto.ServiceFirstIssue"
+PATH = "Hence.IR.Auto.ServiceLiquidityPath"
+WRITES = "Hence.Market.Liquidity.Seed"
+FEE = "Hence.DSL.Exchange.Fee"
+BASE = "Hence.DSL.Exchange.Source"
+TOKENS = "Hence.DSL.Exchange.ActionTokens"
+FULL = "Hence.DSL.Exchange.Full"
+ACTIONS = m.market_fee.TEMPLATE.with_name("ExchangeActions.hence")
 
 
 def graph():
     targets = m.dependencies(m.DEFAULT)
-    assert set(targets) == {"FormalEVM." + name for target in m.DEFAULT
-                            for name in imports(target.removeprefix("FormalEVM."))}
+    assert set(targets) == {"Hence." + name for target in m.DEFAULT
+                            for name in imports(target.removeprefix("Hence."))}
     roots = m.consumers(m.market_fee.TEMPLATE)
     assert roots == {FEE, BASE}
-    assert m.consumers(m.market_fee.TEMPLATE.with_name("LiquidityToken.fem")) == {"FormalEVM.DSL.LP.Source"}
+    assert m.consumers(m.market_fee.TEMPLATE.with_name("LiquidityToken.hence")) == {"Hence.DSL.LP.Source"}
     assert m.consumers(ACTIONS) == {TOKENS}
     assert TOKENS in m.dependencies((FULL,))
     assert not roots.intersection(m.dependencies((TOKENS,)))
     leaf = m.dependencies((FIRST,))
-    assert {PATH, WRITES, "FormalEVM.LP.Layout", "FormalEVM.IR.Auto.ServiceCollector"} <= leaf.keys()
+    assert {PATH, WRITES, "Hence.LP.Layout", "Hence.IR.Auto.ServiceCollector"} <= leaf.keys()
     assert not m.impact(leaf, roots, {}, 5)["affected"]
     assert FIRST in targets and roots <= targets.keys()
     assert m.impact(targets, {WRITES}, {FIRST: 1}, 1)["sampled"] == 1
@@ -83,13 +83,13 @@ def stages():
         assert {FEE, BASE, FULL} <= built.keys() and TOKENS not in built, built
         print(f"998/1000 in {elapsed} ms. Built {built}.")
         proof = """
-import FormalEVM.DSL.Exchange.Full
-open FormalEVM.DSL
+import Hence.DSL.Exchange.Full
+open Hence.DSL
 example : Source.Translation Exchange.raw Exchange.program Exchange.imports := Exchange.translated
 example : Service.Translation Exchange.Full.raw Exchange.Full.imports Exchange.Full.program :=
   Exchange.Full.translated
-#print axioms FormalEVM.DSL.Exchange.Full.translated
-#print axioms FormalEVM.DSL.Exchange.translated
+#print axioms Hence.DSL.Exchange.Full.translated
+#print axioms Hence.DSL.Exchange.translated
 #guard decide ((Source.tokenize Exchange.Full.raw).toOption ≠ some (Exchange.Full.tokens.drop 1))
 def detached : Source.Expansion := (Exchange.expansion.1, Exchange.expansion.2.1, [])
 #guard decide ((Source.elaborate Exchange.raw Exchange.imports).toOption ≠ some detached)

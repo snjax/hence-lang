@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.TokenValues
+import Hence.IR.Auto.Batch.TokenValues
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestTokenValues
+namespace Hence.IR.Auto.Batch.Timed.TestTokenValues
 open EVM DSL.Fixed Coverage FrameProof
 set_option maxHeartbeats 1000000
 
@@ -76,4 +76,4 @@ example (s : DSL.State) : Calls.readValue (PostExpr.payment 30 8 1) s = none := 
 
 #print axioms Calls.readOutcome
 #print axioms Certified.tokenValues
-end FormalEVM.IR.Auto.Batch.Timed.TestTokenValues
+end Hence.IR.Auto.Batch.Timed.TestTokenValues

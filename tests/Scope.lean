@@ -1,6 +1,6 @@
-import FormalEVM.Token.Scope
+import Hence.Token.Scope
 
-namespace FormalEVM.Token.Tests
+namespace Hence.Token.Tests
 open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1500000
@@ -26,4 +26,4 @@ example : (calls.map (fun b => b.message.touched.map Cell.key)) =
 
 example : separated (cells 7 calls) = true := by decide +kernel
 
-end FormalEVM.Token.Tests
+end Hence.Token.Tests

@@ -6,14 +6,14 @@ import market_replay as replay
 import market_reserve as reserve
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceReserveHistory"
+MODULE = "Hence.IR.Auto.ServiceReserveHistory"
 
 
 def exercise(plan, code, at):
     locks = reserve.generate(plan, code, at).split("theorem reserves")[0]
     prices = price.generate(plan, code, at).split("theorem priceInputs")[0]
     return f"""import {MODULE}
-namespace FormalEVM.TestQuoteResult
+namespace Hence.TestQuoteResult
 open World World.Execution IR.Auto DSL.Exchange
 
 set_option maxRecDepth 24000
@@ -93,7 +93,7 @@ def check (dir : Direction) (e : Exact) (expected : Nat) : Bool := Id.run do
 #guard check .ethToToken .output 2
 #guard check .tokenToEth .input 1
 #guard check .tokenToEth .output 21
-end FormalEVM.TestQuoteResult
+end Hence.TestQuoteResult
 """
 
 

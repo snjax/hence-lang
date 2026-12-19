@@ -1,10 +1,10 @@
-import FormalEVM.ThreePool.Ready
-import FormalEVM.ThreePool.CreationBytes
+import Hence.ThreePool.Ready
+import Hence.ThreePool.CreationBytes
 
 /-! The proof steps refer to the actual method predicates. Changes in a
 method's assumptions must be visible at these regression checks. -/
 namespace TestProjection
-open FormalEVM EVM IR.Auto IR.Auto.FrameProof ThreePool DSL.ThreePool
+open Hence EVM IR.Auto IR.Auto.FrameProof ThreePool DSL.ThreePool
 variable {a : Pool} {s : Storage.State}
 
 example : Batch.Timed.checked init code creationPlan = true ∧
@@ -59,7 +59,7 @@ end TestProjection
 /-! A different layout exercises non-uint widths, a reordered projection,
 a zero-length array and a slot mismatch. -/
 namespace TestProjection.Mixed
-open FormalEVM IR.Auto IR.Auto.FrameProof IR.Auto.Surface EVM
+open Hence IR.Auto IR.Auto.FrameProof IR.Auto.Surface EVM
 structure Other where
   x : Nat
   y : Nat

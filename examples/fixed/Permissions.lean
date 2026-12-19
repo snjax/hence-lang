@@ -1,6 +1,6 @@
-import FormalEVM.DSL.Fixed.Balances
+import Hence.DSL.Fixed.Balances
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Permissions (s, msg) {
   state balance : Nat[address]

@@ -1,6 +1,6 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Read
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Read
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract AllowanceQuery (s, msg) {
   state token, cached : Nat

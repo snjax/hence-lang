@@ -11,10 +11,10 @@ FIXED = f"0x{20:040x}"
 
 def images():
     """Read bytecode and actual CREATE transaction inputs from Lean."""
-    module = "FormalEVM.Flash.AnvilHistory"
+    module = "Hence.Flash.AnvilHistory"
     subprocess.run(["lake", "build", module], cwd=toolchain.ROOT, check=True)
     program = f"""import {module}
-open FormalEVM
+open Hence
 #eval IO.println (toString ([Flash.init, Flash.code, Token.init, Token.code,
   Flash.Grant.init, Flash.Client.code, EVM.write 20 Flash.Anvil.sender.val,
   EVM.write 20 (Flash.Anvil.third Flash.Anvil.sender).val].map (List.map UInt8.toNat)))

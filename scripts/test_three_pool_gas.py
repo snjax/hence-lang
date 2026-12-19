@@ -14,7 +14,7 @@ def main():
     data, axioms = gas.evaluate()
     with TemporaryDirectory() as temp, patch.object(gas, "evaluate", return_value=(data, axioms)):
         report = gas.report()
-        assert report["format"] == "fem-three-pool-gas-v3"
+        assert report["format"] == "hence-three-pool-gas-v3"
         assert report["basis"]["axioms"] == axioms
         assert report["basis"]["entryRule"] == gas.ENTRY_RULE
         assert report["profiles"]["local"]["rule"] == gas.LOCAL["rule"]

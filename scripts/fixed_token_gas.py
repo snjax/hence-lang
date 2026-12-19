@@ -20,7 +20,7 @@ def enabled(files):
 
 
 def build():
-    fixed._lake("build", "FormalEVM." + MODULE)
+    fixed._lake("build", "Hence." + MODULE)
 
 
 def groups(files):
@@ -90,7 +90,7 @@ def describe(report, data, files):
         "Methods with prediction also require token.conditions and a successful DSL path.")
     report["token"] = {
         "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
-        "effects": "FormalEVM.FixedGas.tokenEffects",
+        "effects": "Hence.FixedGas.tokenEffects",
         "scope": "Only methods with prediction. Sufficient for a successful model path with "
                  "the listed requests in order. No guarantee for arbitrary ABI peers or failure paths.",
         "conditions": [
@@ -108,7 +108,7 @@ def describe(report, data, files):
 
 FORECAST = "IR.Auto.Batch.ForecastReceipt"
 SERIES = "IR.Auto.Batch.ForecastSeries"
-THEOREM = "FormalEVM.FixedGas.verifiedForecast"
+THEOREM = "Hence.FixedGas.verifiedForecast"
 
 
 def _independent(ns, address):

@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.WorldProperty
+import Hence.IR.Auto.WorldProperty
 
 namespace TestAutoWorldProperty
-open FormalEVM IR.Auto World.Execution DSL.Property
+open Hence IR.Auto World.Execution DSL.Property
 
 variable {d : DSL.Contract} {l : Layout} {c init : EVM.Bytes}
     {raw query : List Nat} {measure : DSL.Expr} {ord : DSL.Property.Order}
@@ -77,5 +77,5 @@ example (op : Opening) : ¬WorldProperty.Follows fragile f ⟨f,some op⟩ := by
   have bad := (show Durable fragile from yes.2.2 rfl).1 {} {refund := 1} rfl
   contradiction
 
-#print axioms FormalEVM.IR.Auto.Verified.worldHistories
+#print axioms Hence.IR.Auto.Verified.worldHistories
 end TestAutoWorldProperty

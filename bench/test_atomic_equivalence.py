@@ -1,4 +1,4 @@
-"""Exercise the same stateful ABI corpus on both FEM linkers and the fastest published solc/Solar builds."""
+"""Exercise the same stateful ABI corpus on both Hence linkers and the fastest published solc/Solar builds."""
 import csv
 import gzip
 import json
@@ -23,11 +23,11 @@ def variants(init):
         best = min((r for r in rows if r["build"].startswith(compiler + "/")), key=gas)
         winners[best["build"]] = best["initSHA256"], best["runtimeSHA256"]
     profiles = {tuple(label.split("/")[-2:]) for label in winners}
-    yield "FEM/default", build(init)
+    yield "Hence/default", build(init)
     for label, pair in images(init, profiles=profiles):
         if label in winners:
             assert tuple(sha256(b).hexdigest() for b in pair) == winners.pop(label), label
-        elif label != "FEM/compact":
+        elif label != "Hence/compact":
             continue
         yield label, pair
         if not winners:

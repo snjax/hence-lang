@@ -34,17 +34,17 @@ optimizer.
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-python3 scripts/fem.py explain examples/static/Weighted.fem
-python3 scripts/fem.py build examples/static/Supply.fem .work/Supply --at "$at"
-python3 scripts/fem.py build examples/static/Estimated.fem .work/Estimated --at "$at"
-python3 scripts/fem.py build examples/static/Weighted.fem .work/Weighted --at "$at" \
-    --peer examples/checked/Ratio.fem
-python3 scripts/fem.py verify examples/static/Weighted.fem .work/Weighted --at "$at" \
-    --peer examples/checked/Ratio.fem
+python3 scripts/hence.py explain examples/static/Weighted.hence
+python3 scripts/hence.py build examples/static/Supply.hence .work/Supply --at "$at"
+python3 scripts/hence.py build examples/static/Estimated.hence .work/Estimated --at "$at"
+python3 scripts/hence.py build examples/static/Weighted.hence .work/Weighted --at "$at" \
+    --peer examples/checked/Ratio.hence
+python3 scripts/hence.py verify examples/static/Weighted.hence .work/Weighted --at "$at" \
+    --peer examples/checked/Ratio.hence
 
 # Optional negative controls against the same delivery
-python3 scripts/static_forward.py examples/static/Weighted.fem --at "$at" \
-    --peer examples/checked/Ratio.fem --verify .work/Weighted --controls
+python3 scripts/static_forward.py examples/static/Weighted.hence --at "$at" \
+    --peer examples/checked/Ratio.hence --verify .work/Weighted --controls
 ```
 
 `Certificate.lean` contains a reconstructed proof of both images for a
@@ -70,11 +70,11 @@ both options when verifying the linked package.
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-python3 scripts/fem.py build examples/checked/Ratio.fem .work/Ratio
-python3 scripts/fem.py build examples/static/Weighted.fem .work/Pinned --at "$at" \
-    --peer examples/checked/Ratio.fem --peer-package .work/Ratio
-python3 scripts/fem.py verify examples/static/Weighted.fem .work/Pinned --at "$at" \
-    --peer examples/checked/Ratio.fem --peer-package .work/Ratio
+python3 scripts/hence.py build examples/checked/Ratio.hence .work/Ratio
+python3 scripts/hence.py build examples/static/Weighted.hence .work/Pinned --at "$at" \
+    --peer examples/checked/Ratio.hence --peer-package .work/Ratio
+python3 scripts/hence.py verify examples/static/Weighted.hence .work/Pinned --at "$at" \
+    --peer examples/checked/Ratio.hence --peer-package .work/Ratio
 ```
 
 The linker reads the peer's creation bytes, runtime, plan and meter directly.
@@ -108,10 +108,10 @@ contract Quotes {
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-client=examples/static/Quotes.fem
-python3 scripts/fem.py explain "$client"
-python3 scripts/fem.py build "$client" .work/Quotes --at "$at"
-python3 scripts/fem.py verify "$client" .work/Quotes --at "$at"
+client=examples/static/Quotes.hence
+python3 scripts/hence.py explain "$client"
+python3 scripts/hence.py build "$client" .work/Quotes --at "$at"
+python3 scripts/hence.py verify "$client" .work/Quotes --at "$at"
 cat .work/Quotes/assumptions.json
 ```
 
@@ -163,12 +163,12 @@ contract LimitsView {
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-peer=examples/static/Limits.fem
-client=examples/static/LimitsView.fem
-python3 scripts/fem.py build "$peer" .work/Limits
-python3 scripts/fem.py build "$client" .work/LimitsView --at "$at" \
+peer=examples/static/Limits.hence
+client=examples/static/LimitsView.hence
+python3 scripts/hence.py build "$peer" .work/Limits
+python3 scripts/hence.py build "$client" .work/LimitsView --at "$at" \
     --peer "$peer" --peer-package .work/Limits
-python3 scripts/fem.py verify "$client" .work/LimitsView --at "$at" \
+python3 scripts/hence.py verify "$client" .work/LimitsView --at "$at" \
     --peer "$peer" --peer-package .work/Limits
 cat .work/LimitsView/assumptions.json
 ```
@@ -209,13 +209,13 @@ The peer creation theorem establishes `Good` on successful initialization.
 The client does no on-chain code hash check. Replacing the target code or
 using an incompatible storage layout invalidates the linked result claim.
 
-The [compiler-only release](../../scripts/fem.md#воспроизведение-проверки-компилятора)
+The [compiler-only release](../../scripts/hence.md#воспроизведение-проверки-компилятора)
 also checks a generated `Matching` peer with two getters and a `Quotes`
 client using them in reverse order. This test checks that removing a used
 Z3 dependency from the linked `trust.json` causes rejection.
 
 To exercise both peer and client trust records independently, run
-the following with the [pinned solver packages](../../scripts/fem.md#доверие-к-солверам).
+the following with the [pinned solver packages](../../scripts/hence.md#доверие-к-солверам).
 
 ```sh
 python3 scripts/test_view_trust.py --trust z3 --controls
@@ -225,16 +225,16 @@ python3 scripts/test_view_trust.py --trust z3 --controls
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-peer=examples/auto/Initial.fem
-python3 scripts/fem.py build "$peer" .work/Initial
-cat > .work/Reader.fem <<'EOF'
+peer=examples/auto/Initial.hence
+python3 scripts/hence.py build "$peer" .work/Initial
+cat > .work/Reader.hence <<'EOF'
 contract Reader {
   external view heldNow() via Initial certified
 }
 EOF
-python3 scripts/fem.py build .work/Reader.fem .work/Reader --at "$at" \
+python3 scripts/hence.py build .work/Reader.hence .work/Reader --at "$at" \
     --peer "$peer" --peer-package .work/Initial
-python3 scripts/fem.py verify .work/Reader.fem .work/Reader --at "$at" \
+python3 scripts/hence.py verify .work/Reader.hence .work/Reader --at "$at" \
     --peer "$peer" --peer-package .work/Initial
 ```
 
@@ -271,13 +271,13 @@ contract SelectedMath {
 
 ```sh
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
-peer=examples/libraries/PoolMath.fem
-client=examples/static/SelectedMath.fem
+peer=examples/libraries/PoolMath.hence
+client=examples/static/SelectedMath.hence
 python3 scripts/library.py "$peer" --output .work/MathLibrary
-python3 scripts/fem.py explain "$client"
-python3 scripts/fem.py build "$client" .work/Selected --at "$at" \
+python3 scripts/hence.py explain "$client"
+python3 scripts/hence.py build "$client" .work/Selected --at "$at" \
     --peer "$peer" --peer-package .work/MathLibrary
-python3 scripts/fem.py verify "$client" .work/Selected --at "$at" \
+python3 scripts/hence.py verify "$client" .work/Selected --at "$at" \
     --peer "$peer" --peer-package .work/MathLibrary
 ```
 

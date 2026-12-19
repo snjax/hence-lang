@@ -1,8 +1,8 @@
-import FormalEVM.Flash.GrantCode
-import FormalEVM.Examples.Binary
-import FormalEVM.IR
+import Hence.Flash.GrantCode
+import Hence.Examples.Binary
+import Hence.IR
 
-open FormalEVM FormalEVM.Examples
+open Hence Hence.Examples
 
 def hex (bs : EVM.Bytes) : String :=
   String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++

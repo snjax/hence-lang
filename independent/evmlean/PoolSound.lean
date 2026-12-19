@@ -5,10 +5,10 @@ import PoolSwap
 /-! Whole-call agreement for the literal V1 and both ERC-20 runtimes.
     The only assumptions on token storage are the observable books, the
     reserves' backing and coverage of this sender's balance and approval. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (code Decodes)
+open Hence.EVM
+open Hence.V1 (code Decodes)
 open Slots.Message (Request)
 set_option maxHeartbeats 1300000
 set_option maxRecDepth 18000
@@ -72,4 +72,4 @@ theorem ensemble (installed : Pure.Installed q.accounts q.target code)
       subst data
       exact send
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -9,7 +9,7 @@
   "contracts": {
     "FractionalMeter": {
       "source_sha256": {
-        "fem": "920c3267fdde8a6ddd47a9e01ac6f3beaa04895dec2914e059595692ebac4f5e",
+        "hence": "920c3267fdde8a6ddd47a9e01ac6f3beaa04895dec2914e059595692ebac4f5e",
         "sol": "bb3d1b63a68d6d1c383b29948f7b05e599f338227468a12c8b764e2da5921e89",
         "lithe": "4c44daa09e44f8b3215f2f10c983ace8f99669dfd13717213e1ba8c90a576cbb"
       },
@@ -431,7 +431,7 @@
     },
     "ParcelIndex": {
       "source_sha256": {
-        "fem": "4aa2e2a128a817d4fca04f1ce32fde818037f074006cd3c9067f962532baacdf",
+        "hence": "4aa2e2a128a817d4fca04f1ce32fde818037f074006cd3c9067f962532baacdf",
         "sol": "3170e24b8767ff3fbc2e5ac6c65c9eb6e76b6f4f7e7b56b4a229508dbc9e8427",
         "lithe": "2def6c8c9863efb378ea991752da27378a3d312dcbffa8c883534c65f5a110fd"
       },
@@ -876,7 +876,7 @@
     },
     "SpotValue": {
       "source_sha256": {
-        "fem": "324f9b574850fddbc2bf06bf0281e560d92481c1f5060a3b4cd1aa7f30d76711",
+        "hence": "324f9b574850fddbc2bf06bf0281e560d92481c1f5060a3b4cd1aa7f30d76711",
         "sol": "f9b8127d4a276a79c7847397eb9a65ae829200651f9471fa207cf3333ae41626",
         "lithe": "51bc9e620ffa5caaf43bd6e90a910b9eb5662ec4de6121fc34f386abc14bf981"
       },

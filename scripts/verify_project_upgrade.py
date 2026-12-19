@@ -368,15 +368,15 @@ def migration(plans, groups, trust, requests, *, proxy=None):
     expected += """
 def ProjectDelivery : Prop :=
   Delivery ∧ ∀ a, EarlierPeers.assigned a = LaterPeers.assigned (migrate a)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem delivered : ProjectDelivery := ⟨FixedUpgrade.verified, fun _ => rfl⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     files = {"Certificate.lean": "import Expected\n" + proof, "abi.json": abi}
     providers = [f"Provider{i}" for i in range(1, len(extra.providers) + 1)]

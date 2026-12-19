@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import token_unlimited as previous
 import fixed_pair_scope
 
-# Resolve scripts/fem.py before bench/fem.py, as in project_market.
+# Resolve scripts/hence.py before bench/hence.py, as in project_market.
 sys.path.insert(0, str(previous.profiles.ROOT / "scripts"))
 import fixed_project
 sys.path.pop(0)
@@ -46,7 +46,7 @@ def certify(root, strict, baseline, requests):
         _, _, info = previous.certify(root / name, hints, scope, strict)
         assert info == baseline["images"][name], name
         folder = root / (name + "_not")
-        args = [sys.executable, "-B", profiles.ROOT / "scripts/fem.py", "certify", profiles.SOURCE, folder,
+        args = [sys.executable, "-B", profiles.ROOT / "scripts/hence.py", "certify", profiles.SOURCE, folder,
                 "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
                 "--expected-calls", str(hints["expected_calls"]), "--optimize", "--pair-scope", requests,
                 "--zero-transfer-percent", str(hints["zero_transfer_percent"])]

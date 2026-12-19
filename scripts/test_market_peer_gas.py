@@ -4,7 +4,7 @@ import subprocess
 import market_replay as replay
 import test_market_route_settlement as route
 
-MODULE = "FormalEVM.IR.Auto.ServicePeerGas"
+MODULE = "Hence.IR.Auto.ServicePeerGas"
 
 
 CHECKS = """
@@ -83,7 +83,7 @@ def atSite (j : State) (p : Process) (r : Hop) (price quote fee : Nat) (peer : A
 #guard consistent {ro} 6 0 {go}
 #eval IO.println s!"Peer gas {{[({gi} + budget limits priced suffix, {go} + budget limits priced suffix),
     ({gi} + budget limits none suffix, {go} + budget limits none suffix)]}}"
-end FormalEVM.TestRouteSettlement
+end Hence.TestRouteSettlement
 """
 
 

@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceTotalHistory
+import Hence.IR.Auto.ServiceTotalHistory
 
-namespace FormalEVM.TestServiceTotal
+namespace Hence.TestServiceTotal
 open World World.Execution IR.Auto.ServiceReplay
 
 private def owner : Address := 123
@@ -63,4 +63,4 @@ example {allowed : Domain} {st inputs} (fit : Admissible parent owner allowed st
   obtain ⟨qs, last, ran, record⟩ := play_total (by decide +kernel : Coverage.accepts parent = true) fit
   exact ⟨qs, last, ran, record, play_length ran⟩
 
-end FormalEVM.TestServiceTotal
+end Hence.TestServiceTotal

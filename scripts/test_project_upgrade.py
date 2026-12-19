@@ -268,11 +268,11 @@ def check_roles(proof):
     swapped = later.replace('"coinX", s.coinX', '"coinX", s.coinY').replace('"coinY", s.coinY', '"coinY", s.coinX')
     assert swapped.count("[s.coinX, s.coinY]") == 1
     swapped = swapped.replace("[s.coinX, s.coinY]", "[s.coinY, s.coinX]")
-    obligation = proof.split("Delivery ∧ ", 1)[1].split("end FormalEVM.Request", 1)[0].strip()
+    obligation = proof.split("Delivery ∧ ", 1)[1].split("end Hence.Request", 1)[0].strip()
     mutated = head + "namespace LaterPeers\n" + swapped + f"""
 example : {obligation} := fun _ => rfl
 example : ∀ a, LaterPeers.targets (migrate a) = EarlierPeers.targets a := fun _ => rfl
-end FormalEVM.Request
+end Hence.Request
 """
     with unittest.TestCase().assertRaisesRegex(RuntimeError, r"(?i)type mismatch") as raised:
         up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=mutated)
@@ -285,7 +285,7 @@ def check_missing_reserve(proof):
     # original reservation, adding a scalar would silently shift balances.
     prefix = proof.split("def previous := pair_names ", 1)[0]
     assert prefix.count("  reserve 2\n") == 1
-    mutated = prefix.replace("  reserve 2\n", "") + "end FormalEVM.Request\n"
+    mutated = prefix.replace("  reserve 2\n", "") + "end Hence.Request\n"
     reason = "the pair layout must retain the same scalar prefix length"
     with unittest.TestCase().assertRaisesRegex(RuntimeError, reason) as raised:
         up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=mutated)
@@ -350,7 +350,7 @@ private def journals : Option Bool := do
   guard (rs.map (fun q => q.receipt.exit) == [0,100,1,1,6,200,300].map (fun n => .returned (write 32 n)))
   return z.ledger.state.current pool 4 == 0
 #guard journals == some true
-end FormalEVM.Request
+end Hence.Request
 """
     up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
 
@@ -421,7 +421,7 @@ private def journals : Option Bool := do
   return keys.length == 8 && keys.all (· == (author.val,pool.val)) &&
     PairScope.check (fun key => LP.limit key.1 key.2) keys
 #guard journals == some true
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -486,7 +486,7 @@ def check_network(text, indices):
 def check_artifacts(folder, proof, first, second, *, reserve):
     text = proof.read_text()
     audit = json.loads(proof.with_suffix(".lean.trust.json").read_bytes())
-    assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
+    assert audit["policy"] == "native" and audit["theorem"] == "Hence.Request.delivered"
     assert audit["sourceProofSHA256"] == sha256(proof.read_bytes()).hexdigest()
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     for name in ("PairHistory.Migration", "PairHistory.Upgrade", "PairScope.Both", "Timed.KeepsBehavior",
@@ -555,7 +555,7 @@ def multiple_tokens(folder, *, scoped=True):
     plans = [plan for plan, _ in sources]
     groups = [result.items for result in generated]
     proof, report = up.migration(plans, groups, "native", requests)
-    assert report["theorem"] == "FormalEVM.Request.delivered"
+    assert report["theorem"] == "Hence.Request.delivered"
     check_network(proof, [1, 2])
     if not scoped:
         assert all(tag not in proof for tag in ("PairScope.Both", "TokenAccounts", "Asset.MixedUpgrade"))

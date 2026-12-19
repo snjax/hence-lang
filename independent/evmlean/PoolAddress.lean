@@ -1,8 +1,8 @@
 import PoolPath
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
 
@@ -75,4 +75,4 @@ theorem Access.denied (h : Access s i charge charge ⟨58,stack,[]⟩ st out)
     obtain ⟨g,e,hg⟩ := stop
     exact ⟨g,e,by omega⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

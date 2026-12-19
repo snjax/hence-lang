@@ -3,10 +3,10 @@ import Static
 /-! The concrete STATICCALL convention used by library clients. EVMLean runs
     the nested bytecode, debits gas, updates memory, warms the account and
     pushes the status flag. No premise about the child's success is needed. -/
-namespace FormalEVM.Bridge.Pure.Static
+namespace Hence.Bridge.Pure.Static
 open Ethereum (UInt256 State AccountAddress)
 open Ethereum.EVM (Ccall Ccallgas Cgascap Cextra Caccess memoryExpansionCost)
-open FormalEVM.EVM
+open Hence.EVM
 
 structure Ready (s : State) (w : UInt256) : Prop where
   op : (image s)[(frame s).pc]? = some 0xfa
@@ -162,4 +162,4 @@ theorem step (lib : Implements code quote) (installed : Installed s.accountMap a
       refund, Nat.add_zero]
     rfl
 
-end FormalEVM.Bridge.Pure.Static
+end Hence.Bridge.Pure.Static

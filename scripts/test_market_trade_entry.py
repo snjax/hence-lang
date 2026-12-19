@@ -6,7 +6,7 @@ import market_replay as replay
 from test_market_reserve import accepted
 from test_market_trades import certificate as interaction
 
-MODULE = "FormalEVM.IR.Auto.ServiceTradeSource"
+MODULE = "Hence.IR.Auto.ServiceTradeSource"
 
 
 # Keep the compared suffix, outputs and names identical, varying only the

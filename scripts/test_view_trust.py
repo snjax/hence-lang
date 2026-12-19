@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem import run
+from test_hence import run
 from trust_peer import FIRST, inputs, receipt, tamper
 
 
@@ -53,7 +53,7 @@ def check(work, mode, peer, client, server, out, *, controls):
             path.write_bytes(data)
     if mode != "native":
         # left=right=50 disproves this bound.
-        bad = work / "false-bound.fem"
+        bad = work / "false-bound.hence"
         bad.write_text(peer.read_text().replace("score <= 2500", "score <= 2499"))
         invalid = work / "invalid"
         run(work, "build", bad, invalid, "--trust", mode, success=False,

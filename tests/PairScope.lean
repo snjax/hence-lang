@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.PairScope
-import FormalEVM.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.PairScope
+import Hence.DSL.Fixed.Balances
 
-open FormalEVM EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch FrameProof World.Execution
+open Hence EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch FrameProof World.Execution
 set_option linter.unusedVariables false
 
 contract Tickets (s, msg) {

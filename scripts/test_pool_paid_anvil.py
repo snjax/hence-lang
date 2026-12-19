@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 
-from test_pool_scenario import EXAMPLE, FLAGS, THREE, fem
+from test_pool_scenario import EXAMPLE, FLAGS, THREE, hence
 from test_three_pool_limits import ROOT, curve, hexcode, toolchain
 
 
@@ -280,7 +280,7 @@ def check(work, package, source, short, measured):
     path = work / "scenario.json"
     path.write_text(json.dumps(source))
     options = ("verify", THREE, package, *FLAGS, path)
-    report = fem(work, *options)
+    report = hence(work, *options)
     scenario = report["scenario"]
     assert report["sha256"] == {p.name: sha256(p.read_bytes()).hexdigest() for p in package.iterdir()}
     assert scenario["sha256"] == sha256(path.read_bytes()).hexdigest()
@@ -300,11 +300,11 @@ def check(work, package, source, short, measured):
         assert proved == mined, (i, proved, mined)
     bad = dict(source, requests=source["requests"] + [short])
     path.write_text(json.dumps(bad))
-    fem(work, *options, reject=f"Unpayable request index {len(source['requests'])} (zero-based)")
+    hence(work, *options, reject=f"Unpayable request index {len(source['requests'])} (zero-based)")
     creator = source["deployments"][0]["from"]
     short_deploy = dict(source, balances=source["balances"] | {creator: measured["rejectedOpening"]})
     path.write_text(json.dumps(short_deploy))
-    fem(work, *options, reject="Unpayable deployment index 2 (zero-based)")
+    hence(work, *options, reject="Unpayable deployment index 2 (zero-based)")
     return dict(certificateSHA256=scenario["certificateSHA256"], requests=source,
                 anvil=measured, lean=execution)
 

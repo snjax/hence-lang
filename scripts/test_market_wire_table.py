@@ -5,14 +5,14 @@ import subprocess
 import market_impact as m
 
 
-WIRE = "FormalEVM.Exchange.WireTable"
-TABLE = "FormalEVM.Exchange.Table"
+WIRE = "Hence.Exchange.WireTable"
+TABLE = "Hence.Exchange.Table"
 
 
 def graph():
     wire = m.dependencies((WIRE,))
-    assert {"FormalEVM.Exchange.Code", "FormalEVM.IR.StaticABI",
-            "FormalEVM.EVM.Keccak"} <= wire.keys()
+    assert {"Hence.Exchange.Code", "Hence.IR.StaticABI",
+            "Hence.EVM.Keccak"} <= wire.keys()
     roots = m.consumers(m.market_fee.TEMPLATE)
     assert not roots & wire.keys()
     assert roots | {WIRE} <= m.dependencies((TABLE,)).keys()
@@ -24,7 +24,7 @@ def bind(root, edit, valid):
     # Use exactly the linkage obligation emitted by the compiler. Only the
     # dispatcher is reusable with a new body. Body replay is still required.
     source = f"""import {TABLE}
-open FormalEVM FormalEVM.Exchange
+open Hence Hence.Exchange
 set_option maxRecDepth 48000
 set_option maxHeartbeats 12000000
 def candidate : Method → DSL.Method

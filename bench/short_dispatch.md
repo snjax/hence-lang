@@ -11,7 +11,7 @@ LEAN_NUM_THREADS=2 python3 -B bench/short_dispatch.py --collection
 ```
 
 Both commands build temporary default and weighted controls via
-`fem.py build --engine fixed --trust native`. The trust policy permits
+`hence.py build --engine fixed --trust native`. The trust policy permits
 `native_decide`. The ABI-only proof assumes supported child execution.
 The weights count every matching selector in the history, even on a
 failed invocation. No estimate of future traffic is implied. To recheck

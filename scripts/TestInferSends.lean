@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.InferSends
+import Hence.DSL.Fixed.Syntax
+import Hence.IR.Auto.InferSends
 
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 namespace TestInferSends

@@ -33,14 +33,14 @@ The ABI uses `uint256` inputs and output. A successful call returns one 32-byte 
 From the repository root, with the pinned Lean toolchain installed, run
 
 ```sh
-python3 scripts/checked.py examples/checked/NextD.fem --out .work/NextD
-python3 scripts/checked.py examples/checked/NextD.fem --verify .work/NextD --controls
+python3 scripts/checked.py examples/checked/NextD.hence --out .work/NextD
+python3 scripts/checked.py examples/checked/NextD.hence --verify .work/NextD --controls
 python3 scripts/test_checked.py
 ```
 
 The package contains creation and runtime hex, ABI, meter, a stack plan and a Lean certificate. Verification reconstructs the proof from the supplied source bytes, code bytes, prices and a closed set of plan instructions. It compares the supplied certificate and ABI to the reconstructed deliverables. It compiles fresh modules with `--trust=0`, checks the axioms of the requested statement and replays the proof with `leanchecker`. Code from the supplied certificate file is never executed.
 
-[`IR.Checked.Certified`](../../FormalEVM/IR/Checked/Contract.lean) covers the constructor, deployment accounting and runtime on every calldata, call value and gas budget in the model. `meter.json` gives the successful frame price. `IR.Checked.bill` describes each refusal price, including the first failing arithmetic check in the selected schedule. Less gas than that price produces an exception. The control tests exercise changes to the source, bytes, schedule and meter.
+[`IR.Checked.Certified`](../../Hence/IR/Checked/Contract.lean) covers the constructor, deployment accounting and runtime on every calldata, call value and gas budget in the model. `meter.json` gives the successful frame price. `IR.Checked.bill` describes each refusal price, including the first failing arithmetic check in the selected schedule. Less gas than that price produces an exception. The control tests exercise changes to the source, bytes, schedule and meter.
 
 ## Embed a block
 
@@ -60,9 +60,9 @@ plan = block.plan_lean()
 
 Tuple and JSON array ASTs use zero-based arguments. In addition to the four operators, nodes may be `("arg", i)` or `("lit", n)`. Check `IR.Checked.check runtime pc reject arity expr plan = true` by `decide +kernel` against the original expression and the **final linked image**. [The relocation tests](../../scripts/test_checked.py) generate this obligation at three offsets.
 
-[`IR.Checked.sound`](../../FormalEVM/IR/Checked/Validate.lean) applies with arbitrary memory, word arguments on the stack followed by a valid return PC and a tail of at most 999 words. Success jumps to that PC with the result above the unchanged tail. Failure reaches the rejection label. `IR.Checked.execute` lifts the path to the world interpreter when the label points at a verified rejection block. The enclosing program still has to establish entry, arguments, the continuation and rejection handler.
+[`IR.Checked.sound`](../../Hence/IR/Checked/Validate.lean) applies with arbitrary memory, word arguments on the stack followed by a valid return PC and a tail of at most 999 words. Success jumps to that PC with the result above the unchanged tail. Failure reaches the rejection label. `IR.Checked.execute` lifts the path to the world interpreter when the label points at a verified rejection block. The enclosing program still has to establish entry, arguments, the continuation and rejection handler.
 
-The generator explores stack schedules, reuses shared terms and specializes division by a positive constant. It may commute addition and multiplication. [The symbolic checker](../../FormalEVM/IR/Checked/Symbolic.lean) requires each possibly failing operation to occur in the source and requires exactly the source expression on the final stack. This also protects against a discarded speculative result causing a new failure.
+The generator explores stack schedules, reuses shared terms and specializes division by a positive constant. It may commute addition and multiplication. [The symbolic checker](../../Hence/IR/Checked/Symbolic.lean) requires each possibly failing operation to occur in the source and requires exactly the source expression on the final stack. This also protects against a discarded speculative result causing a new failure.
 
 The search is bounded and may fail for complex expressions. It prefers lower successful gas then fewer bytes for a nonzero one-byte rejection address. The checker supports other offsets. Search optimality is unproved. `--budget` bounds the A* expansion count. `--baseline` uses the direct tree schedule, including all division guards.
 
@@ -77,6 +77,6 @@ python3 bench/checked_expr.py --check
 
 The benchmark replays every package, deploys from scratch, compares an independent integer implementation and Lean's exact bill against call data, receipts and traces, and probes the first success with exactly enough gas and with one less. It includes an unsuccessful nonpayable constructor, positive call value, truncated and unknown selectors, trailing bytes and arithmetic boundaries. `--packages DIR` is a faster measurement-only mode for previously replayed `DIR/{base,opt}/NAME` directories.
 
-`NextD` and `NextY` describe individual integer updates in the [historical three-coin model](../../FormalEVM/DSL/ThreePool/Math.lean). For `NextD`, the first three arguments are three times the normalized reserves. With amplification `A` and normalized sum `S`, `u = 3*A*S` and `v = 3*A - 1`. Each of the three divisions rounds separately. The optimizer computes the repeated product once, reducing runtime from 315 to 231 bytes, deployment from 121357 to 103179 gas and a successful call from 986 to 698 frame gas. `NextY` takes the already computed coefficients of its quadratic update. These certificates cover a single update per call. Loop termination, coefficient preparation, pool state transitions and token effects are outside the example contracts.
+`NextD` and `NextY` describe individual integer updates in the [historical three-coin model](../../Hence/DSL/ThreePool/Math.lean). For `NextD`, the first three arguments are three times the normalized reserves. With amplification `A` and normalized sum `S`, `u = 3*A*S` and `v = 3*A - 1`. Each of the three divisions rounds separately. The optimizer computes the repeated product once, reducing runtime from 315 to 231 bytes, deployment from 121357 to 103179 gas and a successful call from 986 to 698 frame gas. `NextY` takes the already computed coefficients of its quadratic update. These certificates cover a single update per call. Loop termination, coefficient preparation, pool state transitions and token effects are outside the example contracts.
 
 For complete bounded iterations, see [the solver examples](solvers/README.md). They use the same arithmetic profile and include the D and y loops with arbitrary supplied coefficients.

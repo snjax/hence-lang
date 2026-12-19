@@ -1,8 +1,8 @@
 import Stable
 import Transport
 
-#print axioms FormalEVM.Bridge.aligned
-#print axioms FormalEVM.Bridge.Block.path
-#print axioms FormalEVM.Bridge.Block.transfer
-#print axioms FormalEVM.Bridge.stableProduct
-#print axioms FormalEVM.Bridge.Pure.Equivalent.certifies
+#print axioms Hence.Bridge.aligned
+#print axioms Hence.Bridge.Block.path
+#print axioms Hence.Bridge.Block.transfer
+#print axioms Hence.Bridge.stableProduct
+#print axioms Hence.Bridge.Pure.Equivalent.certifies

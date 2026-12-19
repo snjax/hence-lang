@@ -179,7 +179,7 @@ def artifacts(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
     init = loader.link() + raw
     metadata.update(constructor=loader.labels, runtime_sha256=hashlib.sha256(raw).hexdigest(),
                     creation_sha256=hashlib.sha256(init).hexdigest())
-    return {"../FormalEVM/V1/Code.lean": lean_module("V1", raw, init, metadata["labels"]["reject"]),
+    return {"../Hence/V1/Code.lean": lean_module("V1", raw, init, metadata["labels"]["reject"]),
             "v1.creation.hex": "0x" + init.hex() + "\n", "v1.runtime.hex": "0x" + raw.hex() + "\n",
             "v1.json": json.dumps(metadata, indent=2) + "\n"}
 

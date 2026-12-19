@@ -288,7 +288,7 @@ def run(source: Path, folder: Path, workload: Path | None, *, verify, trust=None
         if verify:
             if record.read_bytes() != data:
                 raise ValueError("workload report differs from fresh replay")
-            for name in ("creation.hex", "runtime.hex", "plan.json", "source.fem", "abi.json"):
+            for name in ("creation.hex", "runtime.hex", "plan.json", "source.hence", "abi.json"):
                 if (folder / name).read_bytes() != (winner / name).read_bytes():
                     raise ValueError(f"selection does not match delivered {name}")
             checker.audit(folder, raw, parsed, trust=trust, gas=gas)

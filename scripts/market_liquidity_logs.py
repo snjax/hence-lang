@@ -1,5 +1,5 @@
 """Certify the LP receipts and returns against the supplied DSL and deployed bytes."""
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityLogs"
+MODULE = "Hence.IR.Auto.ServiceLiquidityLogs"
 
 
 def claim(labels):

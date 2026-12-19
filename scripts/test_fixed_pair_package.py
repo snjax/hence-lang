@@ -79,13 +79,13 @@ def exercise(folder, name, program, *, remote, cancun):
         result = json.loads(stream.getvalue().splitlines()[-1])
         assert result.get("allowConstructorSuffix", False) is remote
         gas = result["gas"]
-        assert "FormalEVM.FixedGas.pairActions" in gas["basis"]["tables"]
+        assert "Hence.FixedGas.pairActions" in gas["basis"]["tables"]
         assert any("LP.Separate" in line and "PairHistory.Covers" in line for line in gas["conditions"])
         methods = {m["signature"].partition("(")[0]: m for m in gas["methods"]}
         if remote:
             assert list(methods) == ["spend", "budget", "deposit", "grant"]
             assert methods["deposit"]["prediction"] == "PredictedMoves"
-            assert "FormalEVM.FixedGas.pairReads" in gas["basis"]["tables"]
+            assert "Hence.FixedGas.pairReads" in gas["basis"]["tables"]
             assert methods["budget"]["view"] and methods["budget"]["body"] > 2100
             # A one-unit understatement of the checked frame must not survive export.
             output, inputs, trust = parse.call_args.args

@@ -1,6 +1,6 @@
 """Replay Token's zero-transfer branches against its unchanged DSL.
 
-    python3 -B scripts/fem.py build examples/fixed/Token.lean .work/Zero \
+    python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Zero \
         --engine fixed --trust native --zero-transfer-percent 20 --expected-calls 100
     python3 -B scripts/test_fixed_zero_replay.py .work/Zero
 """
@@ -49,7 +49,7 @@ def check(package):
     good = regenerate(original)
     for name, contents in good.items():
         assert contents == (package / name).read_text(), name
-    assert views.replay(good, "native")["theorem"] == "FormalEVM.Request.delivered"
+    assert views.replay(good, "native")["theorem"] == "Hence.Request.delivered"
     print("Token zero-transfer branches verified", flush=True)
 
     for method, offset, tactic in (("transfer", 36, "replay_address_updates"),

@@ -1,8 +1,8 @@
-import FormalEVM.CurveLP.External
-import FormalEVM.DSL.ThreePool.Assets
+import Hence.CurveLP.External
+import Hence.DSL.ThreePool.Assets
 
 namespace TestLPExternal
-open FormalEVM DSL.ThreePool IR.Auto.Batch DSL.Fixed World.Execution
+open Hence DSL.ThreePool IR.Auto.Batch DSL.Fixed World.Execution
 open CurveLP.External
 
 -- Same headers as the requests emitted by the pool, also reusable by subset.

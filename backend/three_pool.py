@@ -15,14 +15,14 @@ _plans = fixed.Batch()
 
 @_plans.plan
 def _interface():
-    return fixed.load("FormalEVM.DSL.ThreePool.Contract", "FormalEVM.DSL.ThreePool.abi")
+    return fixed.load("Hence.DSL.ThreePool.Contract", "Hence.DSL.ThreePool.abi")
 
 
 @_plans.plan
 def _declarations():
     """Method names and canonical signatures in source order, independent of router order."""
-    return dict(fixed.query("FormalEVM.DSL.ThreePool.Contract",
-                            "IO.println (Lean.toJson (FormalEVM.DSL.ThreePool.abi.methods.map "
+    return dict(fixed.query("Hence.DSL.ThreePool.Contract",
+                            "IO.println (Lean.toJson (Hence.DSL.ThreePool.abi.methods.map "
                             "fun h => (h.name, h.canonical))).compress",
                             drivers=(fixed.DRIVER,)))
 
@@ -34,22 +34,22 @@ def catalogue():
 
 @_plans.plan
 def getters():
-    return fixed.load_getters("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.fields")
+    return fixed.load_getters("Hence.ThreePool.Storage", "Hence.ThreePool.fields")
 
 
 @_plans.plan
 def updates():
-    return fixed_updates.load_local("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.localRows")
+    return fixed_updates.load_local("Hence.ThreePool.Storage", "Hence.ThreePool.localRows")
 
 
 @_plans.plan
 def series():
-    return fixed_series.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.seriesPlans")
+    return fixed_series.load_plans("Hence.ThreePool.Storage", "Hence.ThreePool.seriesPlans")
 
 
 @_plans.plan
 def external():
-    group = fixed_calls.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.externalCalls",
+    group = fixed_calls.load("Hence.ThreePool.Storage", "Hence.ThreePool.externalCalls",
                              reader="supply", writes=("issue", "redeem"))
     group.check_series(series())
     return group
@@ -57,78 +57,78 @@ def external():
 
 @_plans.plan
 def amplification():
-    return fixed_kernel.load("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.ampPlan")
+    return fixed_kernel.load("Hence.ThreePool.Storage", "Hence.ThreePool.ampPlan")
 
 
 @_plans.plan
 def exchange():
-    return fixed_exchange.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.tradePlan",
+    return fixed_exchange.load_plan("Hence.ThreePool.Storage", "Hence.ThreePool.tradePlan",
                                 external(), amplification())
 
 
 @_plans.plan
 def removal():
-    return fixed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.payoutPlan",
+    return fixed_payout.load_plan("Hence.ThreePool.Storage", "Hence.ThreePool.payoutPlan",
                                 external())
 
 
 def invariant_kernels():
-    ns = "FormalEVM.DSL.ThreePool.Math."
+    ns = "Hence.DSL.ThreePool.Math."
     return {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
 
 
 @_plans.plan
 def virtual_price():
-    return fixed_mixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.virtualPlans",
+    return fixed_mixed_queries.load_plans("Hence.ThreePool.Storage", "Hence.ThreePool.virtualPlans",
                                           invariant_kernels())
 
 
 @_plans.plan
 def estimate():
-    return fixed_choice_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.estimatePlans",
+    return fixed_choice_queries.load_plans("Hence.ThreePool.Storage", "Hence.ThreePool.estimatePlans",
                                            invariant_kernels())
 
 
 @_plans.plan
 def single():
-    kernels = invariant_kernels() | {("FormalEVM.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
-    return fixed_indexed_payout.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.singlePlan",
+    kernels = invariant_kernels() | {("Hence.DSL.ThreePool.Math.solveY", None): ("solveY", 4)}
+    return fixed_indexed_payout.load_plan("Hence.ThreePool.Storage", "Hence.ThreePool.singlePlan",
                                           kernels, external())
 
 
 @_plans.plan
 def deposit():
-    return fixed_deposit.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.depositPlan",
+    return fixed_deposit.load_plan("Hence.ThreePool.Storage", "Hence.ThreePool.depositPlan",
                                 external(), amplification())
 
 
 @_plans.plan
 def imbalance():
-    return fixed_imbalance.load_plan("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.unbalancedPlan",
+    return fixed_imbalance.load_plan("Hence.ThreePool.Storage", "Hence.ThreePool.unbalancedPlan",
                                      external(), amplification())
 
 
 @_plans.plan
 def liquidity():
-    ns = "FormalEVM.DSL.ThreePool.Math."
-    return fixed_liquidity.load("FormalEVM.DSL.ThreePool.Liquidity", normalize=ns+"getD_mem",
+    ns = "Hence.DSL.ThreePool.Math."
+    return fixed_liquidity.load("Hence.DSL.ThreePool.Liquidity", normalize=ns+"getD_mem",
                                 price=ns+"getD", settle=ns+"settle", mint=ns+"mint", burn=ns+"burn")
 
 
 @_plans.plan
 def settlement():
-    name = "FormalEVM.DSL.ThreePool.Math."
-    return fixed_product.load("FormalEVM.DSL.ThreePool.Liquidity", name + "settle",
+    name = "Hence.DSL.ThreePool.Math."
+    return fixed_product.load("Hence.DSL.ThreePool.Liquidity", name + "settle",
                               {(name + "getD", None): ("getD", 4)})
 
 
 @_plans.plan
 def quotes():
-    ns = "FormalEVM.DSL.ThreePool.Math."
+    ns = "Hence.DSL.ThreePool.Math."
     kernels = {(ns + "ramp", None): ("ramp", 5),
                (ns + "getDy", False): ("getDy", 8),
                (ns + "getDy", True): ("getDyUnderlying", 8)}
-    return fixed_queries.load_plans("FormalEVM.ThreePool.Storage", "FormalEVM.ThreePool.quotePlan", kernels)
+    return fixed_queries.load_plans("Hence.ThreePool.Storage", "Hence.ThreePool.quotePlan", kernels)
 
 
 def __getattr__(name):
@@ -152,8 +152,8 @@ def call(name, site, *args):
 @_plans.plan
 def creation_plan():
     """Obtain hints from the source constructor and storage projection."""
-    _, plan = fixed.infer_constructor("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.init",
-                                      "FormalEVM.ThreePool.storage")
+    _, plan = fixed.infer_constructor("Hence.ThreePool.Storage", "Hence.DSL.ThreePool.init",
+                                      "Hence.ThreePool.storage")
     return plan
 
 
@@ -294,8 +294,8 @@ def _solver(name, invariant):
     raw = (SOLVERS / name).read_bytes() if selected is None else selected[name]
     if len(raw) > 4096:
         raise ValueError(f"{name} exceeds 4096 bytes")
-    plan = fixed.query("FormalEVM.IR.Checked.Contract", f'describeBytes {list(raw)} ["solver"]',
-                       "FormalEVM.DSL.Checked.Solver", drivers=(fixed.ROOT / "scripts/CheckedSource.lean",))
+    plan = fixed.query("Hence.IR.Checked.Contract", f'describeBytes {list(raw)} ["solver"]',
+                       "Hence.DSL.Checked.Solver", drivers=(fixed.ROOT / "scripts/CheckedSource.lean",))
     return _schedule(raw, json.dumps(plan), invariant)
 
 
@@ -307,12 +307,12 @@ def _schedule(raw, plan, invariant):
 
 @_plans.plan
 def _invariant():
-    return _solver("Invariant.fem", True)
+    return _solver("Invariant.hence", True)
 
 
 @_plans.plan
 def _reserve():
-    return _solver("Reserve.fem", False)
+    return _solver("Reserve.hence", False)
 
 
 @_plans.compile
@@ -370,7 +370,7 @@ def _artifacts(build, plans):
     first, last = code.index("def code"), code.index("def init")
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
     code = code[:first] + regions.image(runtime_code, anchor) + code[last:]
-    ns = "FormalEVM.ThreePool"
+    ns = "Hence.ThreePool"
     ramp, live, up, reject = lift_kernel.amplification(runtime_code)
     solvers = (f"import {ns}.Math.Ramp\n" +
                three_math.binding(ns, labels, window=True, updates=plans))
@@ -382,17 +382,17 @@ def _artifacts(build, plans):
 end {ns}""")
     bindings = bucket.fixed_entry(methods, pcs, "ThreePool", route="plan", router="checked", prove_route=False)
     entry = f"""-- Generated by backend/three_pool.py.
-import FormalEVM.ThreePool.Table
-import FormalEVM.IR.Checked.Gates
+import Hence.ThreePool.Table
+import Hence.IR.Checked.Gates
 
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open EVM IR DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 
 {bindings}
 
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
     # The order is the DSL interface order. The independent binding to each
     # storage field and the required coverage live in ThreePool/Reads.lean.
@@ -432,7 +432,7 @@ end FormalEVM.ThreePool
         body = lift_graph.lift(runtime_code, bodies[method],
                                kernels=entries, effects=effects).lean(profile)
         return f"""-- Generated by backend/lift_graph.py from the final bytes.
-import FormalEVM.IR.Auto.{profile}.Trace
+import Hence.IR.Auto.{profile}.Trace
 import {ns}.{imported}
 
 namespace {ns}
@@ -454,7 +454,7 @@ end {ns}
                                  ("ImbalanceHints", imbalance().name, "imbalanceBody")):
         remote_hints[module] = remote_trace(method, body, effects=True)
     chains = f"""-- Generated from the final bytes by backend/lift_chain.py.
-import FormalEVM.IR.Auto.Chain
+import Hence.IR.Auto.Chain
 import {ns}.KernelHints
 
 namespace {ns}
@@ -488,7 +488,7 @@ end {ns}
     # Only the canonical strings and tags belong in the expensive Keccak proof.
     # Recheck the source's actual headers cheaply on every change to the DSL.
     hashes = f"""-- Generated from the Fixed ABI, in declaration order.
-import FormalEVM.EVM.Keccak
+import Hence.EVM.Keccak
 
 namespace {ns}
 set_option maxRecDepth 64000
@@ -503,8 +503,8 @@ theorem signatureTags : signatures.map EVM.methodID = tags := by decide +kernel
 end {ns}
 """
     selectors = f"""-- Generated by backend/three_pool.py.
-import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.IR.FixedEntry
+import Hence.DSL.ThreePool.Contract
+import Hence.IR.FixedEntry
 import {ns}.SignatureTags
 
 namespace {ns}
@@ -524,12 +524,12 @@ theorem allTags : methods.map (fun d => FixedEntry.tag d.header) = tags := by
 end {ns}
 """
     return {"SignatureTags": hashes, "Selectors": selectors, "CreationPlan": constructor.lean_plan(ns, **creation_plan()), **remote_hints,"RemoveHints":remove,"SequenceHints":sequence,"QuoteHints":quote_hints,"ChainHints":chains,"RemoteHints":remote,"KernelHints":calls,"ProposalHints":proposals,"EventHints":events,"FlowHints":writes,"ReadHints":hints,"Code":code,"Solvers":solvers,"Entry":entry,"Table":f"""-- Generated by backend/three_pool.py.
-import FormalEVM.ThreePool.Code
-import FormalEVM.IR.Checked.Dispatch
-import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.ThreePool.Selectors
+import Hence.ThreePool.Code
+import Hence.IR.Checked.Dispatch
+import Hence.DSL.ThreePool.Contract
+import Hence.ThreePool.Selectors
 
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open EVM IR DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
@@ -553,7 +553,7 @@ theorem installed : World.Execution.Gate.Installed code reject :=
 
 theorem bounded : Bucket.bounded plan {bound} = true := by decide +kernel
 
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """}
 
 
@@ -570,7 +570,7 @@ def main():
 
 
 def sync(generated, *, write):
-    folder = bucket.ROOT / "FormalEVM/ThreePool"
+    folder = bucket.ROOT / "Hence/ThreePool"
     for name, text in generated.items():
         path = folder / f"{name}.lean"
         if path.is_symlink():
@@ -596,7 +596,7 @@ def candidate(*, write=False, check=False, compact_tail=True):
 
 def from_sources(invariant, reserve):
     """Freeze both formulas for discovery and replay of the Lean query batch."""
-    token = _sources.set({"Invariant.fem": invariant, "Reserve.fem": reserve})
+    token = _sources.set({"Invariant.hence": invariant, "Reserve.hence": reserve})
     try:
         return candidate()
     finally:

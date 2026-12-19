@@ -88,7 +88,7 @@ def benchmark(folder, raw, *, switch="leaves"):
         manifest = {f: hashlib.sha256((folder / f).read_bytes()).hexdigest() for f in check.FILES}
         (folder / "manifest.json").write_bytes(check.obj(manifest))
         start, children = time.monotonic(), cpu()
-        check.verify(folder / "source.fem", folder)
+        check.verify(folder / "source.hence", folder)
         print(f"{folder.name} {switch}={enabled} proof={len(proof.encode())} bytes "
               f"wall={time.monotonic()-start:.2f}s child CPU={cpu()-children:.2f}s", flush=True)
 

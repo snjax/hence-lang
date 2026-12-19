@@ -135,7 +135,7 @@ def plan(path):
 
 def source(config):
     lines = [
-        "import FormalEVM.Proof.Bundle", "", "namespace FormalEVM.GeneratedBundle",
+        "import Hence.Proof.Bundle", "", "namespace Hence.GeneratedBundle",
         "open Proof.Bundle World World.Execution", "",
         "set_option maxRecDepth 32000", "set_option maxHeartbeats 8000000", "",
         f"def sender : Address := ⟨{config['sender']}, by decide⟩",
@@ -176,7 +176,7 @@ def source(config):
         ])
         roots.extend([f"site{n}", f"invoke{n}"])
     lines.extend(["", *(f"#print axioms {root}" for root in roots), "",
-                  "end FormalEVM.GeneratedBundle", ""])
+                  "end Hence.GeneratedBundle", ""])
     return "\n".join(lines), roots
 
 
@@ -195,7 +195,7 @@ def replay(code, roots):
             scope = (" (including all runtime opcodes and fixed call targets)"
                      if "closed" in roots else "")
             raise ValueError(f"Lean rejected deployment plan{scope}\n" + proc.stdout + proc.stderr)
-        results = re.findall(r"^'FormalEVM\.GeneratedBundle\.(\w+)' "
+        results = re.findall(r"^'Hence\.GeneratedBundle\.(\w+)' "
                              r"(?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)$",
                              proc.stdout, re.M)
         if ([name for name, _ in results] != roots or
@@ -230,7 +230,7 @@ def generate(path, output, check=False):
 
 
 def build():
-    lake_build.build("FormalEVM.Proof.Bundle")
+    lake_build.build("Hence.Proof.Bundle")
 
 
 def scope(config):

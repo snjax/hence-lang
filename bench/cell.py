@@ -149,7 +149,7 @@ def benchmark(name, package):
 
 
 def digests(name, package):
-    paths = [ROOT / "examples/cells" / (name + ".fem"),
+    paths = [ROOT / "examples/cells" / (name + ".hence"),
              *(ROOT / "bench" / f"{name}.{suffix}" for suffix in ("sol", "lithe")),
              *(package / file for file in ("abi.json", "Certificate.lean", "inline.hex", "meter.json"))]
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
@@ -164,7 +164,7 @@ def main():
     args = cli.parse_args()
     reports = {}
     for name in FORMULAS:
-        source = ROOT / "examples/cells" / f"{name}.fem"
+        source = ROOT / "examples/cells" / f"{name}.hence"
         cmd = [sys.executable, ROOT / "scripts/cell.py", source] + (["--check"] if args.check else [])
         subprocess.run(cmd, cwd=ROOT, check=True)
         reports[name] = benchmark(name, ROOT / ".work" / name)

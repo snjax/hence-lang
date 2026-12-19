@@ -1,9 +1,9 @@
 import Client
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256 ExecutionEnv Substate AccountMap)
-open FormalEVM.EVM FormalEVM.Proof LibraryClient
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof LibraryClient
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 
 variable {lib : DSL.Contract} {init rt : Bytes} {base total : Nat} {early unknown : Input → Nat}
@@ -184,4 +184,4 @@ theorem publicFrames (cert : LibraryABI.Certified lib init rt base total early u
   · rintro ⟨⟨_,sig⟩,_,⟨n,h,data⟩,paid⟩
     exact ⟨(row.decodes i).mp sig,⟨n,(admitted cert mem sig s n).mp h,data⟩,paid⟩
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

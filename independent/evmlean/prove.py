@@ -146,7 +146,7 @@ class Proof:
                 val = int.from_bytes(self.code[pc:pc + size], "big")
                 pc += size
                 if val >= 256 and self.code[pc:pc + 1] not in (b"\x56", b"\x57"):
-                    emit(f"let w{loc} : Nat := FormalEVM.EVM.read {size} (rt.drop {loc+1})")
+                    emit(f"let w{loc} : Nat := Hence.EVM.read {size} (rt.drop {loc+1})")
                     stack.insert(0, f"w{loc}")
                 else:
                     stack.insert(0, str(val))
@@ -157,7 +157,7 @@ class Proof:
                               0x38: ("codeSize", "rt.length"), 0x58: ("location", str(loc)),
                               0x35: ("load", "")}[op]
                 if op == 0x35:
-                    expr = f"FormalEVM.EVM.read 32 (i.data.drop {stack.pop(0)})"
+                    expr = f"Hence.EVM.read 32 (i.data.drop {stack.pop(0)})"
                 emit(f"let w{loc} : Nat := {expr}")
                 stack.insert(0, f"w{loc}")
                 rule = f"context .{name} rfl (by simp)"
@@ -215,8 +215,8 @@ class Proof:
         imports = "" if constructor else (
             "-- Untrusted producer: independent/evmlean/prove.py\n"
             "import Inputs\nimport Copy\nimport Table\n")
-        return f"""{imports}namespace FormalEVM.Bridge.Pure.{name}
-open FormalEVM.EVM
+        return f"""{imports}namespace Hence.Bridge.Pure.{name}
+open Hence.EVM
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 16000
 
@@ -229,7 +229,7 @@ theorem runtime : Equivalent rt := by
   intro i
 {chr(10).join(self.lines)}
 
-end FormalEVM.Bridge.Pure.{name}
+end Hence.Bridge.Pure.{name}
 """
 
 

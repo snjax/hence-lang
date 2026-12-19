@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_project as project
 import fixed_views as views
 from backend import fixed_update_image, fixed_updates
@@ -26,7 +26,7 @@ TOKEN = EXAMPLES / "Token.lean"
 
 
 def token_cli(action, folder, *args):
-    return subprocess.check_output([sys.executable, "-B", "scripts/fem.py", action, TOKEN, folder,
+    return subprocess.check_output([sys.executable, "-B", "scripts/hence.py", action, TOKEN, folder,
                                     "--engine", "fixed", "--trust", "native", *args], cwd=ROOT, text=True)
 
 
@@ -89,17 +89,17 @@ class Latest(unittest.TestCase):
                     self.assertEqual(image, fixed_update_image.compile_runtime(updates, guarded=locked, match_code=image.code))
 
     def test_flags(self):
-        base = ["fem.py", "build", str(TOKEN), "output", "--optimize", "--engine"]
+        base = ["hence.py", "build", str(TOKEN), "output", "--optimize", "--engine"]
         for args, diagnostic in ((["project"], "requires --engine fixed"),
                                  (["fixed", "--direct-entry"], "cannot be combined"),
                                  (["fixed", "--compact-pairs"], "cannot be combined")):
             with patch.object(sys, "argv", base + args), redirect_stderr(StringIO()) as errors:
                 with self.assertRaises(SystemExit):
-                    fem.main()
+                    hence.main()
                 self.assertIn(diagnostic, errors.getvalue())
         with patch.object(sys, "argv", base + ["fixed", "--skip-unlimited", "--expected-calls", "100"]):
             with patch.object(views, "run") as run:
-                fem.main()
+                hence.main()
             self.assertTrue(run.call_args.kwargs["optimize"])
             self.assertTrue(run.call_args.kwargs["skip_unlimited"])
             self.assertEqual(run.call_args.kwargs["expected_calls"], 100)

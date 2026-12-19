@@ -71,8 +71,8 @@ def ledger(emit, method, *, before_approval="", before_spend="", after_limit="")
 def binding(namespace, labels, *, shared=False):
     """Instantiate reusable ledger proofs at the linked program counters."""
     schema = "Shared" if shared else "Fragment"
-    lines = ["import FormalEVM.LP.Fragment", f"import {namespace}.Segments", "",
-             f"namespace {namespace}", "open FormalEVM", "set_option maxRecDepth 48000",
+    lines = ["import Hence.LP.Fragment", f"import {namespace}.Segments", "",
+             f"namespace {namespace}", "open Hence", "set_option maxRecDepth 48000",
              "set_option maxHeartbeats 4000000", "", f"def fragment : LP.{schema} code where"]
     lines.extend(binding_fields(labels, shared=shared))
     return "\n".join(lines + ["", f"end {namespace}", ""])
@@ -106,9 +106,9 @@ def artifacts():
     yield "backend/lp.runtime.hex", rt.hex() + "\n"
     yield "backend/lp.creation.hex", init.hex() + "\n"
     yield "backend/lp.json", json.dumps(labels, indent=2) + "\n"
-    yield "FormalEVM/LP/Code.lean", lean_module("LP", rt, init, labels["reject"])
+    yield "Hence/LP/Code.lean", lean_module("LP", rt, init, labels["reject"])
 
-    yield "FormalEVM/LP/Binding.lean", binding("FormalEVM.LP", labels)
+    yield "Hence/LP/Binding.lean", binding("Hence.LP", labels)
     def path(name, start, end, stack="", memory=()):
         return name, labels[start], labels[end], stack, memory
 
@@ -117,9 +117,9 @@ def artifacts():
         path("readSymbol", "symbol.body", "endSymbol"),
         path("readDecimals", "decimals.body", "endDecimals"),
     ] + ledger_paths(labels)
-    yield "FormalEVM/LP/Segments.lean", render(
-        "FormalEVM.LP.Paths", fragments, code=rt,
-        imports=["FormalEVM.LP.Code", "FormalEVM.Proof.Blocks"])
+    yield "Hence/LP/Segments.lean", render(
+        "Hence.LP.Paths", fragments, code=rt,
+        imports=["Hence.LP.Code", "Hence.Proof.Blocks"])
 
 
 def ledger_paths(labels, *, guarded=False):

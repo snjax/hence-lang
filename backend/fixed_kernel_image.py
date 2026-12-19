@@ -6,9 +6,9 @@ original endpoints including the query, every action and the selector table.
 from . import checked, constructor, fixed, fixed_arithmetic, fixed_kernel, fixed_updates, generate, lift, lift_kernel
 from . import fixed_update_image as image
 
-IMPORTS = ("FormalEVM.IR.Auto.Collect", "FormalEVM.IR.Auto.Batch.Local", "FormalEVM.IR.Auto.Calculations",
-           "FormalEVM.IR.Auto.ProjectionWidths", "FormalEVM.IR.Checked.Dispatch",
-           "FormalEVM.IR.Auto.Batch.Replay")
+IMPORTS = ("Hence.IR.Auto.Collect", "Hence.IR.Auto.Batch.Local", "Hence.IR.Auto.Calculations",
+           "Hence.IR.Auto.ProjectionWidths", "Hence.IR.Checked.Dispatch",
+           "Hence.IR.Auto.Batch.Replay")
 
 
 def _catalogue(group, getters, updates, methods, order):
@@ -313,7 +313,7 @@ def certificate(runtime, group, library, *, methods, storage, events, rules=(), 
     pre = f"(Eventful.Ready {inv} {storage})"
     text = [f"""
 namespace {namespace}
-open FormalEVM IR IR.Auto IR.Auto.FrameProof EVM
+open Hence IR IR.Auto IR.Auto.FrameProof EVM
 set_option maxRecDepth 32000
 set_option maxHeartbeats 24000000
 

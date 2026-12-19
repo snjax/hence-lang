@@ -55,6 +55,6 @@ python3 bench/linked_compare.py .work/PoolLink --check bench/results/linked
 В ревизии `7682ce0cce9d7d05c428398c704c0a36e5cc96fc` генератор повторял 20-байтовые адреса токенов в разных методах. V1 занимал 938 байт, Liquidity 1 611 байт. Создание стоило 256 096 и 401 516 газа соответственно, на 11 414 и 18 455 больше минимума Solar. Для повторения замера откройте эту ревизию в отдельном рабочем дереве и выполните команды из раздела выше в нём. В этой ревизии сохранены и исходные JSON с данными всех компиляторов.
 
 ```sh
-git worktree add --detach ../formal-evm-initial-linked 7682ce0cce9d7d05c428398c704c0a36e5cc96fc
-cd ../formal-evm-initial-linked
+git worktree add --detach ../hence-initial-linked 7682ce0cce9d7d05c428398c704c0a36e5cc96fc
+cd ../hence-initial-linked
 ```

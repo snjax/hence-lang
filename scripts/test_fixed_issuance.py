@@ -13,8 +13,8 @@ SOURCE = ROOT / "examples/fixed/Shares.lean"
 METHODS = {"totalSupply()", "balanceOf(address)", "joinPool(uint256)", "leavePool(uint256)", "send(address,uint256)"}
 
 
-MANAGED = """import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+MANAGED = """import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Managed (s, msg) {
   state manager : address
   state units : Nat[address]
@@ -40,8 +40,8 @@ contract Managed (s, msg) {
 }
 """
 
-QUOTAS = """import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+QUOTAS = """import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Quotas (s, msg) {
   state manager : address

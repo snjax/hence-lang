@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import auto
-import fem
+import hence
 import verify_auto
 import verify_fixed
 
@@ -17,7 +17,7 @@ ROOT = verify_auto.ROOT
 
 
 def imports(path):
-    return set(re.findall(r"^import (FormalEVM[.\w]+)", path.read_text(), re.MULTILINE))
+    return set(re.findall(r"^import (Hence[.\w]+)", path.read_text(), re.MULTILINE))
 
 
 @contextmanager
@@ -51,10 +51,10 @@ def built_by(driver):
 
 class Export(unittest.TestCase):
     def check_export(self, name, engine, parameters):
-        path = ROOT / f"examples/auto/{name}.fem"
+        path = ROOT / f"examples/auto/{name}.hence"
         raw = path.read_bytes()
         with built_by(verify_fixed) as discovery:
-            info = fem.discover(path, candidate=True, engine=engine)
+            info = hence.discover(path, candidate=True, engine=engine)
         self.assertEqual(info["engine"], "auto")
         parsed = auto.frontend(raw, info["candidate"])
         self.assertEqual("constructor" in parsed, bool(parameters))
@@ -93,7 +93,7 @@ class Export(unittest.TestCase):
     def test_specialized(self):
         # This is ordinary DSL syntax but has a more specific engine.
         with built_by(verify_fixed):
-            info = fem.discover(ROOT / "examples/ledgers/Credits.fem", candidate=True)
+            info = hence.discover(ROOT / "examples/ledgers/Credits.hence", candidate=True)
         self.assertEqual(info["engine"], "ledger")
         self.assertNotIn("candidate", info)
 

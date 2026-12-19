@@ -90,7 +90,7 @@ def check_split(baseline, candidate):
 
 
 def certified_split(folder, *, fast_guards):
-    source = ROOT / "examples/auto/SplitPay.fem"
+    source = ROOT / "examples/auto/SplitPay.hence"
     auto.build(source, folder, fast_guards=fast_guards)
     return literal(folder, "creation.hex", 49152), literal(folder, "runtime.hex", 24576)
 

@@ -6,13 +6,13 @@ import json
 from test_fixed_mixed_queries import ROOT, rejected
 from backend import checked, fixed, fixed_indexed_pair, fixed_indexed_payout as payout, generate, lift_graph, three_pool
 
-MODULE = "FormalEVM.ThreePool.Storage"
+MODULE = "Hence.ThreePool.Storage"
 
 
 def integrated(helpers, linked):
-    ns = "FormalEVM.DSL.ThreePool.Math."
+    ns = "Hence.DSL.ThreePool.Math."
     kernels = {(ns+name, None): (name, n) for name, n in (("ramp", 5), ("getD", 4), ("solveY", 4))}
-    plan = payout.load(MODULE, "FormalEVM.DSL.ThreePool.methods", [9, 10], "FormalEVM.ThreePool.storage",
+    plan = payout.load(MODULE, "Hence.DSL.ThreePool.methods", [9, 10], "Hence.ThreePool.storage",
                        kernels, helpers)
     assert plan.reason == "Not enough coins removed" and plan.base == 3
     assert [target for target, _ in plan.sends] == ["redeem", None]
@@ -20,20 +20,20 @@ def integrated(helpers, linked):
     assert plan == three_pool.single()
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4),
                labels["solveY"]: ("solveY", 4)}
     for method, module, effects in ((pair.query, "SingleHints", False), (pair.action, "SingleWriteHints", True)):
         graph = lift_graph.lift(code, labels[method+".body"], kernels=targets, effects=effects)
         trace = graph.lean("Remote.Sequence" if effects else "Remote")
-        assert trace in (ROOT / f"FormalEVM/ThreePool/{module}.lean").read_text()
+        assert trace in (ROOT / f"Hence/ThreePool/{module}.lean").read_text()
     if linked:
-        fixed._lake("build", "FormalEVM.ThreePool.SingleExit")
+        fixed._lake("build", "Hence.ThreePool.SingleExit")
     print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and both complete traces")
 
 
 SOURCE = """
-open FormalEVM DSL.Fixed DSL.ThreePool
+open Hence DSL.Fixed DSL.ThreePool
 open scoped DSL.Fixed
 def slots (s : Pool) :=
   [s.coins.x,s.coins.y,s.coins.z,s.balances.x,s.balances.y,s.balances.z,
@@ -96,8 +96,8 @@ def variant(data, helpers, linked):
     if linked:
         first = pc + len(lift.ACQUIRE)
         source = f"""
-import FormalEVM.IR.Auto.Remote.Sequence.Replay
-open FormalEVM EVM IR.Auto IR.Auto.FrameProof
+import Hence.IR.Auto.Remote.Sequence.Replay
+open Hence EVM IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 12000000
 def rt : Bytes := {list(code)}

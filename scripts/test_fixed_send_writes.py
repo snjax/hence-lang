@@ -9,9 +9,9 @@ from fixed_fixture import fixed_builds
 from test_fixed_sends import check_direct, reject
 
 # One direct call, a gap in the storage layout, and two copies of one input.
-RECORD = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Send
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+RECORD = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Send
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract RecordPayment (s, msg) {
   state ticket, token, amount, copyOfAmount : Nat
@@ -24,9 +24,9 @@ contract RecordPayment (s, msg) {
 """
 
 # The guarded transfer sequence must publish its values only after both replies.
-SPLIT = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Send
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+SPLIT = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Send
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract RecordSplit (s, msg) {
   state token, recipient, manager, amount : Nat

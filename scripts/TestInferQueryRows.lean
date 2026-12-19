@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.InferChoiceQueries
-import FormalEVM.DSL.Fixed.Read
+import Hence.IR.Auto.InferChoiceQueries
+import Hence.DSL.Fixed.Read
 
 namespace TestInferQueryRows
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 set_option maxHeartbeats 2000000
 
@@ -86,13 +86,13 @@ def reordered := infer_queries methods.reverse using moved kernels [adjust] prep
 #guard (infer_query_rows (methods.take 1) using slots kernels [adjust]).isEmpty
 #guard (infer_mixed_query_rows (methods.take 1) using slots kernels [scale]).isEmpty
 #guard (infer_choice_query_rows (methods.take 1) using slots kernels [scale]).isEmpty
-/-- error: no compatible query for FormalEVM.IR.Auto.PureQuery.Plan with the supplied kernels -/
+/-- error: no compatible query for Hence.IR.Auto.PureQuery.Plan with the supplied kernels -/
 #guard_msgs in
 #check (infer_queries (methods.take 1) using slots kernels [adjust])
-/-- error: no compatible query for FormalEVM.IR.Auto.MixedQuery.Plan with the supplied kernels -/
+/-- error: no compatible query for Hence.IR.Auto.MixedQuery.Plan with the supplied kernels -/
 #guard_msgs in
 #check (infer_mixed_queries (methods.take 1) using slots kernels [scale])
-/-- error: no compatible query for FormalEVM.IR.Auto.ChoiceQuery.Plan with the supplied kernels -/
+/-- error: no compatible query for Hence.IR.Auto.ChoiceQuery.Plan with the supplied kernels -/
 #guard_msgs in
 #check (infer_choice_queries (methods.take 1) using slots kernels [scale])
 

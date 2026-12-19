@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.CopyInit
+import Hence.IR.Auto.CopyInit
 
 namespace TestCopyInit
-open FormalEVM World World.Execution IR.Auto
+open Hence World World.Execution IR.Auto
 
 private def boot : Bytes :=
   [0x34,0x15,0x60,8,0x57,0x5f,0x5f,0xfd,0x5b,0x60,1,0x80,0x60,18,0x5f,0x39,0x5f,0xf3,0]

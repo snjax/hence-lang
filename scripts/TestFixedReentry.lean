@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.Reentry
+import Hence.IR.Auto.Batch.Reentry
 
 namespace TestFixedReentry
-open FormalEVM IR.Auto IR.Auto.Coverage IR.Auto.Batch DSL.Fixed World World.Execution
+open Hence IR.Auto IR.Auto.Coverage IR.Auto.Batch DSL.Fixed World World.Execution
 
 def modes : List (Mode Unit) :=
   [.getter [],.query (fun _ => True) (fun _ _ => []),.write,.emit (fun _ => True),

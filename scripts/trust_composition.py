@@ -34,7 +34,7 @@ def rejected(fn, path):
 
 
 def histories(tmp, solver):
-    src = tmp / "Peak.fem"
+    src = tmp / "Peak.hence"
     src.write_text("""contract Peak {
   state high: Nat
   external record(n: Nat, active: bool) {
@@ -48,7 +48,7 @@ def histories(tmp, solver):
     raw = src.read_bytes()
     model = tmp / "Peak.lean"
     prove(raw, query, model, trust=solver)
-    if "FormalEVM.IR" in model.read_text() or model.read_text().count("intro guards h") != 3:
+    if "Hence.IR" in model.read_text() or model.read_text().count("intro guards h") != 3:
         raise ValueError("expected three model-only branches")
     tasks = facts(model, solver)
     if len(tasks) != 1:
@@ -67,7 +67,7 @@ def histories(tmp, solver):
 
 
 def replacements(tmp, solver):
-    before = tmp / "Bounds.fem"
+    before = tmp / "Bounds.hence"
     before.write_text("""contract Bounds {
   state x, y: Nat
   invariant x + y <= 100
@@ -86,7 +86,7 @@ def replacements(tmp, solver):
 def check_bounds(tmp, before, first, solver, controls):
     for bound in (2499, 2500):
         dest = tmp if bound == 2500 else controls
-        after = dest / f"After{bound}.fem"
+        after = dest / f"After{bound}.hence"
         after.write_text(f"""contract After{bound} {{
   state x, y, fee: Nat
   invariant x * y <= {bound}

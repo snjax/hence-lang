@@ -45,7 +45,7 @@ def snapshot(bundle):
 
     visit(bundle)
     checksum = files.pop("SHA256SUMS", None)
-    # release.inventory sorts Path objects. FormalEVM/x precedes FormalEVM.lean.
+    # release.inventory sorts Path objects. Hence/x precedes Hence.lean.
     table = "".join(f"{files[k]}  {k}\n" for k in sorted(files, key=Path))
     if checksum != release.sha(table.encode()):
         raise ValueError("SHA256SUMS does not cover the exact set of unpacked files")
@@ -177,7 +177,7 @@ def trusted_profile(bundle, files, pinned):
     indexed = {name[len(base):]: digest for name, digest in files.items() if name.startswith(base + peer)}
     if not isinstance(case, dict) or case.get("files") != indexed:
         raise ValueError("Missing or mismatched certified peer file inventory")
-    for name in ("Matching.fem", "Quotes.fem", "linked/assumptions.json", "linked/Certificate.lean",
+    for name in ("Matching.hence", "Quotes.hence", "linked/assumptions.json", "linked/Certificate.lean",
                  "approved/AutoProof.lean", "linked/trust.json", "approved/trust.json",
                  "approved/runtime.hex", "linked/runtime.hex", "approved/creation.hex", "linked/creation.hex"):
         if peer + name not in indexed:
@@ -200,7 +200,7 @@ def trusted_profile(bundle, files, pinned):
                 required.add("assumptions.json")
             if (not isinstance(record, dict) or record.get("files") != indexed or
                     record.get("policy") != label.split("-")[1] or
-                    record.get("theorem") != "FormalEVM.Request.delivered" or set(indexed) != required):
+                    record.get("theorem") != "Hence.Request.delivered" or set(indexed) != required):
                 raise ValueError(f"Invalid Fixed inventory for {label}")
         if version == 3:
             return "trusted v3 including Fixed histories, certified peer and explicit dependencies"
@@ -331,7 +331,7 @@ def verify(bundle, ref, *, linked=False, trusted=False, compiler_only=False):
     release.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=release.WORK) as folder:
         temp = Path(folder)
-        source = temp / ("formal-evm-" + revision[:12])
+        source = temp / ("hence-" + revision[:12])
         source.mkdir()
         # Only extract a local, explicitly selected commit in a fresh directory.
         subprocess.run(["git", "archive", "-o", temp / "src.tar", revision], cwd=root, check=True)

@@ -16,8 +16,8 @@ ROOT = lp.ROOT
 def surface(source=None):
     """Elaborate the source and derive ABI and quote roles in one request."""
     if source is None:
-        source = (ROOT / "examples/historical/Exchange.fem").read_text()
-    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.IR.Auto.MarketSurface",
+        source = (ROOT / "examples/historical/Exchange.hence").read_text()
+    lake_build.build("Hence.DSL.Exchange.Actions", "Hence.IR.Auto.MarketSurface",
                      stdout=subprocess.DEVNULL)
     proc = lake_build.run(ROOT, "env", "lean", "--run", "scripts/MarketSurface.lean", "exchange",
                           input=source, text=True, capture_output=True)
@@ -138,10 +138,10 @@ def wire_table(labels, mode, plan):
     entries_lean = "\n".join(f"  | .{name} => ⟨0x{tags[name][0]:08x},{labels[name]}⟩" for name in tags)
     wire = "\n".join(
         f'  | .{r["name"]} => ({json.dumps(r["canonical"])}, {r["size"]})' for r in plan["abi"])
-    return f"""import FormalEVM.Exchange.Code
-import FormalEVM.IR.StaticABI
+    return f"""import Hence.Exchange.Code
+import Hence.IR.StaticABI
 
-namespace FormalEVM.Exchange
+namespace Hence.Exchange
 open EVM IR
 set_option maxRecDepth 48000
 set_option maxHeartbeats 12000000
@@ -189,15 +189,15 @@ def routerFor (method : Method → DSL.Method)
     rw [show StaticABI.size (method m) = (wireRow m).2 from congrArg Prod.snd (linked m)]
     cases m <;> decide +kernel
 
-end FormalEVM.Exchange
+end Hence.Exchange
 """
 
 
 def table():
-    return """import FormalEVM.Exchange.WireTable
-import FormalEVM.DSL.Exchange.Source
+    return """import Hence.Exchange.WireTable
+import Hence.DSL.Exchange.Source
 
-namespace FormalEVM.Exchange
+namespace Hence.Exchange
 open EVM IR
 set_option maxRecDepth 48000
 set_option maxHeartbeats 12000000
@@ -213,7 +213,7 @@ def router : StaticABI.Table Method code :=
 theorem selectors (m : Method) :
     methodID (method m).toSignature.canonical = (entry m).tag := router.selectors m
 
-end FormalEVM.Exchange
+end Hence.Exchange
 """
 
 
@@ -224,21 +224,21 @@ def artifacts():
     yield "backend/exchange.runtime.hex", rt.hex() + "\n"
     yield "backend/exchange.creation.hex", init.hex() + "\n"
     yield "backend/exchange.json", json.dumps(labels, indent=2) + "\n"
-    yield "FormalEVM/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
-    yield "FormalEVM/Exchange/Prices.lean", price.binding("FormalEVM.Exchange", labels)
-    yield "FormalEVM/Exchange/WireTable.lean", wire_table(labels, mode, plan)
-    yield "FormalEVM/Exchange/Table.lean", table()
-    yield "FormalEVM/Exchange/Binding.lean", lp.binding("FormalEVM.Exchange", labels)
+    yield "Hence/Exchange/Code.lean", lean_module("Exchange", rt, init, labels["reject"])
+    yield "Hence/Exchange/Prices.lean", price.binding("Hence.Exchange", labels)
+    yield "Hence/Exchange/WireTable.lean", wire_table(labels, mode, plan)
+    yield "Hence/Exchange/Table.lean", table()
+    yield "Hence/Exchange/Binding.lean", lp.binding("Hence.Exchange", labels)
     queries = [(name, labels[name + ".body"], labels[name + ".price"], "", ())
                for name in (row["name"] for row in plan["quotes"])]
     queries.extend([("amount", labels["reserve"], labels["query"], "r", ()),
                     ("selector", labels["query"], labels["identity"], "n r", ())])
-    yield "FormalEVM/Exchange/QueryPaths.lean", lp.render(
-        "FormalEVM.Exchange.QueryPaths", queries, code=rt,
-        imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
-    yield "FormalEVM/Exchange/Segments.lean", lp.render(
-        "FormalEVM.Exchange.Paths", sections(labels), code=rt,
-        imports=["FormalEVM.Exchange.Code", "FormalEVM.Proof.Blocks"])
+    yield "Hence/Exchange/QueryPaths.lean", lp.render(
+        "Hence.Exchange.QueryPaths", queries, code=rt,
+        imports=["Hence.Exchange.Code", "Hence.Proof.Blocks"])
+    yield "Hence/Exchange/Segments.lean", lp.render(
+        "Hence.Exchange.Paths", sections(labels), code=rt,
+        imports=["Hence.Exchange.Code", "Hence.Proof.Blocks"])
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ def measure(root):
         assert direct(rt) == local and init.endswith(rt)
         facts[name] = profiles.check_package(folder, init, rt, baseline)
         paths.append(path)
-    # compare_profiles runs fem.py verify independently on both packages,
+    # compare_profiles runs hence.py verify independently on both packages,
     # checks constructor tails, STATICCALL, logs, returns and state after calls.
     output = bench.compare_profiles(*paths)
     report = json.loads(output["inputs.json"])

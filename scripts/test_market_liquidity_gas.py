@@ -9,7 +9,7 @@ import market_seed
 from test_market_liquidity_entry import variant
 from test_market_liquidity_pay import controls
 
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityGas"
+MODULE = "Hence.IR.Auto.ServiceLiquidityGas"
 
 
 def exercise(at):
@@ -108,12 +108,12 @@ def executionOK := paths.all fun m => [true,false].all (checks m)
 theorem tested : executionOK = true := by native_decide
 #eval IO.println s!"LP budgets {{paths.map fun m => (budget m metered,budget m {{}})}}"
 end
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {market_seed.claim(at)} ∧ {charge} ∧ {pay} ∧
     executionOK = true ∧ controlsOK = true := ⟨seed,charge,payment,tested,controls⟩
-end FormalEVM.Request
+end Hence.Request
 """
 
 

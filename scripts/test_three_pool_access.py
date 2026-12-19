@@ -3,12 +3,12 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-from test_fem_replay import POOL, THREE, fem
+from test_hence_replay import POOL, THREE, hence
 
 
 def main(package):
     with TemporaryDirectory() as tmp:
-        report = fem(Path(tmp), "verify", THREE, package.resolve(), "--engine", "three-pool-linked",
+        report = hence(Path(tmp), "verify", THREE, package.resolve(), "--engine", "three-pool-linked",
                      "--trust", "native", "--replay", POOL / "access")
     replay = report["replay"]
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (64, 47, 6143985)

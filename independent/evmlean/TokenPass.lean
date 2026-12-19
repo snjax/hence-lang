@@ -2,11 +2,11 @@ import TokenAfter
 
 /-! A checked ERC-20 reply satisfies all three V1 conditions exactly for
     a successful, sufficiently funded transfer at a permitted depth. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
-open FormalEVM.Token
+open Hence.EVM
+open Hence.V1 (Packet)
+open Hence.Token
 open Slots.Message
 open Slots.Token.Runtime (rt)
 open Pure.Static (price)
@@ -180,4 +180,4 @@ theorem Ready.accepted (h : Ready s p coin other tail)
   next => exact exec
   next invalid => exact False.elim (invalid ok)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

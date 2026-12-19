@@ -21,7 +21,7 @@ def fixture(name, *, bits=512, branch=32, header=255, expected=True):
     image.emit("wide: DEST DUP2 LOAD 31 SSTORE")
     image.emit(f"8 MUL {bits} SUB SWAP1 32 ADD LOAD DUP2 SHR SWAP1 SHL 92 SSTORE STOP")
     code = image.link()
-    ns = "FormalEVM." + name
+    ns = "Hence." + name
     module = storage_suffix.render(ns, code, image.labels["write"], 4)
     setup = f"""
 namespace {ns}
@@ -40,12 +40,12 @@ theorem destinations : EVM.jumpdests code = {jumpdests(code)} := by decide +kern
 
 
 def main():
-    source = "import FormalEVM.IR.Auto.TextLayout\nimport FormalEVM.Proof.Blocks\n"
+    source = "import Hence.IR.Auto.TextLayout\nimport Hence.Proof.Blocks\n"
     source += fixture("BoundedStorage")
     source += fixture("ShiftOff", bits=504, expected=False)
     source += fixture("OffByOne", branch=33, expected=False)
     source += fixture("LoseDecimals", header=252, expected=False)
-    lake_build.build("FormalEVM.IR.Auto.TextLayout", "FormalEVM.Proof.Blocks")
+    lake_build.build("Hence.IR.Auto.TextLayout", "Hence.Proof.Blocks")
     with TemporaryDirectory() as directory:
         probe = Path(directory) / "Text.lean"
         probe.write_text(source)

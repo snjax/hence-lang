@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.JournalDirect
+import Hence.IR.Auto.Batch.JournalDirect
 
 /-! Request admission does not consume responses. The local-only exception
     for a tagged peer must not extend to that peer's external methods. -/
-namespace FormalEVM.TestJournalDirect
+namespace Hence.TestJournalDirect
 open World World.Execution IR.Auto IR.Auto.Batch ServiceReplay JournalReplay
 open ProjectReplay (Root Book)
 
@@ -39,4 +39,4 @@ example (qs : List RecordedCall) (lp : List Address) (coins : List Book) :
 example (k : Keys) (xs : List Request) (ok : Eligible none k xs) : False := by
   cases ok.installed
 
-end FormalEVM.TestJournalDirect
+end Hence.TestJournalDirect

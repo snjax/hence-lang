@@ -1,8 +1,8 @@
 import Stateful
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {xs ys : Bytes}
 
@@ -39,8 +39,8 @@ theorem SameBytes.extend (h : SameBytes xs ys) (o n : Nat) :
     split <;> rfl
 
 theorem SameBytes.put (h : SameBytes xs ys) (o : Nat) (d : Bytes) :
-    SameBytes (FormalEVM.EVM.put xs o d) (FormalEVM.EVM.put ys o d) := by
-  unfold FormalEVM.EVM.put
+    SameBytes (Hence.EVM.put xs o d) (Hence.EVM.put ys o d) := by
+  unfold Hence.EVM.put
   split
   · exact h
   intro k
@@ -122,4 +122,4 @@ theorem expansion {m : Bytes} {a : UInt256}
     exact (Nat.sub_eq_zero_of_le (Nat.add_le_add (Nat.mul_le_mul_left _ lt)
       (Nat.div_le_div_right (Nat.mul_self_le_mul_self lt)))).symm
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

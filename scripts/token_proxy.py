@@ -41,7 +41,7 @@ def prepare(folder, sources, config):
             (folder / f"{site}.{kind}.hex").write_text("0x" + data.hex() + "\n")
     (folder / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     for site, source in zip(SITES, sources):
-        (folder / (site + ".fem")).write_bytes(source.encode("ascii"))
+        (folder / (site + ".hence")).write_bytes(source.encode("ascii"))
     return plan
 
 
@@ -57,7 +57,7 @@ def main():
         raise SystemExit("Missing package")
     target.parent.mkdir(parents=True, exist_ok=True)
     admin = args.admin or args.sender
-    fixed.run(ROOT, "build", "FormalEVM.Token.ProxyScope")
+    fixed.run(ROOT, "build", "Hence.Token.ProxyScope")
     config = Config.derive(args.sender, args.nonce, admin)
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)

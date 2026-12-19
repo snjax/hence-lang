@@ -29,9 +29,9 @@ def parse(raw, query):
     if not 0 < len(raw) <= 16384 or not 0 < len(query) <= 4096:
         raise ValueError("expected 1..16384 source and 1..4096 query bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.DSL.FactoryProperty")
+    run(ROOT, "build", "Hence.DSL.FactoryProperty")
     with TemporaryDirectory(dir=WORK) as tmp:
-        src = Path(tmp) / "source.fem"
+        src = Path(tmp) / "source.hence"
         prop = Path(tmp) / "query.txt"
         src.write_bytes(raw)
         prop.write_bytes(query)
@@ -226,15 +226,15 @@ def branch(j, method, fields, tactics, known, branches):
 def generate(raw, query, parsed, *, trust=None, order="nondecreasing"):
     tactics = Tactics(trust)
     if tactics.solver:
-        yield "import FormalEVM.Automation.Solver"
+        yield "import Hence.Automation.Solver"
     d = parsed["ast"]["contract"]
     if not d["methods"] or not d["scalars"]:
         raise ValueError("expected at least one scalar and one method")
     ctor = parsed.get("constructor")
     module, claim, target = (("FactoryProperty", "Factory.Claim", "⟨⟨spec,[]⟩,ctor⟩")
                              if ctor else ("Property", "Claim", "⟨spec,[]⟩"))
-    yield f"""import FormalEVM.DSL.{module}
-namespace FormalEVM.ModelCertificate
+    yield f"""import Hence.DSL.{module}
+namespace Hence.ModelCertificate
 open DSL DSL.Property
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
@@ -258,18 +258,18 @@ def measure : Expr := {term(expr(parsed["measure"]))}"""
   rcases hm with {cases}"""
     for j in range(len(d["methods"])):
         yield f"  · exact check{j}"
-    yield "end FormalEVM.ModelCertificate"
+    yield "end Hence.ModelCertificate"
 
 
 def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecreasing"):
     scopes = ["ModelCertificate"]
     if Tactics(trust).solver:
-        run(ROOT, "build", "FormalEVM.Automation.Solver")
+        run(ROOT, "build", "Hence.Automation.Solver")
     # Submit the requested formula independently of AST recovery and proof search.
     factory = any(x["type"] == "constructor" for x in abi)
     prop = "DSL.Property.Factory" if factory else "DSL.Property"
     parser = "DSL.Source.Factory.parse" if factory else "DSL.Source.parse"
-    imports = "import FormalEVM.DSL." + ("FactoryProperty" if factory else "Property")
+    imports = "import Hence.DSL." + ("FactoryProperty" if factory else "Property")
     statement = f"{prop}.Claim raw {list(query)} {direction(order)}"
     witness = "ModelCertificate.certified"
     if package is not None:
@@ -281,8 +281,8 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
             raise ValueError("property and bytecode parsers disagree on ABI")
         init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
         dependency, parser, deployment, fields = verify_auto.deployment(json.dumps(abi), auto_parameter.batch(data))
-        run(ROOT, "build", "FormalEVM.IR.Auto.WorldProperty")
-        imports += f"\nimport FormalEVM.IR.Auto.{dependency}\nimport FormalEVM.IR.Auto.WorldProperty"
+        run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
+        imports += f"\nimport Hence.IR.Auto.{dependency}\nimport Hence.IR.Auto.WorldProperty"
         statement += f""" ∧
   {deployment} {list(init)} {list(runtime)} ∧
   ∃ e, ({prop}.parse raw {list(query)}).toOption = some e ∧
@@ -302,28 +302,28 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
   exact ⟨ModelCertificate.certified, Generated.spec, {fields}, Generated.verified,
     ModelCertificate.measure, parsed, stable, rt.worldHistories total steps,
     fun _ _ => rt.histories total steps⟩"""
-        preamble, body = proof.split("namespace FormalEVM.ModelCertificate", 1)
+        preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
-                 "namespace FormalEVM.ModelCertificate" + body)
+                 "namespace Hence.ModelCertificate" + body)
     expected = f"""{imports}
-import FormalEVM.DSL.Source.Json
-namespace FormalEVM.Request
+import Hence.DSL.Source.Json
+namespace Hence.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def Delivery : Prop := {statement}
 #eval match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery := {witness}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     with TemporaryDirectory(dir=WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(abi)},

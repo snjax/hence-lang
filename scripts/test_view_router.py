@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_fem import ROOT, run
+from test_hence import ROOT, run
 from test_library_forward import FIRST
 
 
@@ -38,9 +38,9 @@ def bad_guard(source, folder):
 
 
 def exercise(work, *, anvil=False, controls=False):
-    source = work / "client.fem"
+    source = work / "client.hence"
     out, plain = work / "router", work / "abi"
-    original = (ROOT / "examples/static/Quotes.fem").read_text()
+    original = (ROOT / "examples/static/Quotes.hence").read_text()
     claim = "result = amount + fee"
     options = ["--at", FIRST]
     source.write_text(original)
@@ -103,7 +103,7 @@ def exercise(work, *, anvil=False, controls=False):
 
 
 def wide(work, *, anvil=False):
-    source, out = work / "wide.fem", work / "wide"
+    source, out = work / "wide.hence", work / "wide"
     rows = [f"external view v{n}({', '.join(f'x{i}: Nat' for i in range(n))}) via Data" for n in range(8)]
     source.write_text("contract Wide {\n  " + "\n  ".join(rows) + "\n}\n")
     run(work, "build", source, out, "--at", FIRST, contains="Kernel replay completed")

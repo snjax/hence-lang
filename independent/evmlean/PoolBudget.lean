@@ -1,13 +1,13 @@
 import PoolAssets
-import FormalEVM.Token.MoveBound
+import Hence.Token.MoveBound
 
 /-! A cold CALL and the maximum ERC-20 transfer cost, including the 63/64
     gas cap. Every statement is about a child in the actual parent frame. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.V1 (Packet Asset Child)
+open Hence.EVM
+open Hence.Token
+open Hence.V1 (Packet Asset Child)
 open Slots.Message (Request Settles)
 open Slots.Token.Runtime (rt)
 open Pure.Static (grant price)
@@ -133,4 +133,4 @@ theorem Ready.funded (h : Ready s p coin other tail)
     rfl
   exact ⟨afford,(h.accepts (hr.trans send) rfl rfl).1,consumed h (hr.trans send) paid le⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -25,7 +25,7 @@ def frequencies():
 
 
 def certify(folder, expected, weights, *, skip_unlimited=False):
-    args = [sys.executable, "-B", bench.ROOT / "scripts/fem.py", "certify", SOURCE, folder,
+    args = [sys.executable, "-B", bench.ROOT / "scripts/hence.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix", "--optimize",
             "--expected-calls", str(expected), "--pair-scope", REQUESTS]
     if skip_unlimited:
@@ -42,7 +42,7 @@ def replay(folder, baseline):
     trust, scope = (json.loads(path.read_bytes()) for path in
                     (package / "trust.json", folder / "PairScope.lean.trust.json"))
     for report in (trust, scope):
-        assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
+        assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in report["additional"])
     assert len(trust["additional"]) == baseline["native_obligations"]
     assert len(scope["additional"]) == len(trust["additional"]) + 1

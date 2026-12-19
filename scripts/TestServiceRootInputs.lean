@@ -1,6 +1,6 @@
-import FormalEVM.Market.RootInputs
+import Hence.Market.RootInputs
 
-namespace FormalEVM.TestServiceRootInputs
+namespace Hence.TestServiceRootInputs
 open World World.Execution IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 
 private def site (addr : Address) (code : Bytes) : Proof.Bundle.Item where
@@ -76,4 +76,4 @@ private def charged : Request := {request 101 with frame.value := 5}
 #guard check (direct ++ revert) [] [charged,charged]
 #guard !check direct [] [{charged with opening := some {}, fee := some 1}]
 
-end FormalEVM.TestServiceRootInputs
+end Hence.TestServiceRootInputs

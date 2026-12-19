@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_roles
 import fixed_rules
 from fixed_property import fixed
@@ -85,7 +85,7 @@ class Rules(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "interleaved"):
             fixed_roles.obligation(item(add, remove, reads=False), fields, TOKEN, None, liquidity=rows)
         imports, spec, proof, _ = fixed_roles.obligation(item(remove, add), fields, TOKEN, None, liquidity=rows)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleLiquidity", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.RoleLiquidity", imports)
         self.assertEqual(spec.count("Timed.LiquidityHistory [96, 2] [96, 1] pc "), 2)
         self.assertIn('Routing.methods[2] "join" .add ', spec)
         self.assertIn('Routing.methods[1] "exit" .remove ', spec)
@@ -111,8 +111,8 @@ class Rules(unittest.TestCase):
                                        liquidity=rules.liquidity)
         imports, spec, proof, _ = fixed_roles.obligation(item(*methods), rules.tokens, TOKEN, None,
                                                          liquidity=rules.liquidity)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleShares", imports)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleSeed", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.RoleShares", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.RoleSeed", imports)
         self.assertIn("Timed.SeedHistory [96, 2] [96, 1] pc ", spec)
         self.assertIn('Routing.methods[3] "seed" _root_.Routing.State.coinX ', spec)
         self.assertIn("verify_seed _root_.Routing.methods", proof)
@@ -139,8 +139,8 @@ class Rules(unittest.TestCase):
         imports, spec, proof, _ = fixed_pair_roles.obligation(
             name, files, "native", rules.tokens, TOKEN, False, distinct=rules.distinct,
             products=rules.products, liquidity=rules.liquidity)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.PairProduct", imports)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.PairLiquidity", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.PairProduct", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.PairLiquidity", imports)
         self.assertIn("def clientBoot : Bytes := [96, 2]", spec)
         self.assertIn("def clientRuntime : Bytes := [96, 1]", spec)
         for key, count in (("Product", 2), ("Shares", 2), ("Seed", 1)):
@@ -161,7 +161,7 @@ class Rules(unittest.TestCase):
         imports, spec, proof, _ = fixed_pair_roles.obligation(
             name, files, "native", rules.tokens, TOKEN, False,
             products=rules.products, liquidity=rules.liquidity, table=table)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.Funded", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.Funded", imports)
         self.assertIn("funded clientRuntime router FixedRequest.condition ∧", spec)
         self.assertIn("= some [12000]", spec)
         self.assertIn("= some [51234]", spec)
@@ -195,8 +195,8 @@ class Rules(unittest.TestCase):
         client = item(method("initial", "uint256", "uint256"), reads=False)
         imports, spec, proof, _ = fixed_roles.obligation(client, rules.tokens, TOKEN, None,
                                                         liquidity=rules.liquidity)
-        self.assertIn("import FormalEVM.IR.Auto.Batch.RoleSeed", imports)
-        self.assertNotIn("import FormalEVM.IR.Auto.Batch.RoleShares", imports)
+        self.assertIn("import Hence.IR.Auto.Batch.RoleSeed", imports)
+        self.assertNotIn("import Hence.IR.Auto.Batch.RoleShares", imports)
         for claim in ("BoundTokenEffects", "DialogueHistory", "SeedHistory"):
             self.assertIn("Timed." + claim, spec)
         self.assertIn("verify_dialogues _root_.Routing.methods", proof)
@@ -233,7 +233,7 @@ class Rules(unittest.TestCase):
             self.assertIn(f'"{name}" from "{expr}"', spec)
 
     def cli(self, *args):
-        return subprocess.run([sys.executable, "-B", "scripts/fem.py", *args, "--rules", self.doc],
+        return subprocess.run([sys.executable, "-B", "scripts/hence.py", *args, "--rules", self.doc],
                               cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def test_ambiguous(self):
@@ -248,7 +248,7 @@ class Rules(unittest.TestCase):
             self.assertFalse(self.out.exists())
 
     def test_compile_all_clauses(self):
-        argv = ["fem", "certify", str(EXAMPLES / "Product.lean"), str(self.out), "--engine", "fixed",
+        argv = ["hence", "certify", str(EXAMPLES / "Product.lean"), str(self.out), "--engine", "fixed",
                 "--rules", str(self.doc)]
         model = (EXAMPLES / "Product.rules").read_text()
         for extra, roles in ((["--link-token"], ""), ([], (EXAMPLES / "QuotedMarket.rules").read_text()),
@@ -256,7 +256,7 @@ class Rules(unittest.TestCase):
             self.doc.write_text(model + "\n" + roles)
             rules = fixed_rules.read(self.doc)
             with patch.object(sys, "argv", argv + extra), patch("fixed_certify.certify") as certify:
-                fem.main()
+                hence.main()
             certify.assert_called_once()
             args, opts = certify.call_args
             self.assertEqual(args[2], rules.query)
@@ -394,7 +394,7 @@ class Rules(unittest.TestCase):
         good = self.check(text, "Product", policy)
         self.assertEqual(good.returncode, 0, good.stdout)
         report = json.loads(sidecar.read_text())
-        self.assertEqual(report["theorem"], "FormalEVM.Request.delivered")
+        self.assertEqual(report["theorem"], "Hence.Request.delivered")
         self.assertTrue(any(row["provider"] == policy for row in report["additional"]))
 
 

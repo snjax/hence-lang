@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.EmptyReply
+import Hence.IR.Auto.EmptyReply
 
 namespace TestEmptyReply
-open FormalEVM World World.Execution IR.Auto.EmptyReply
+open Hence World World.Execution IR.Auto.EmptyReply
 
 private def deny : Bytes := [0x5b,0x5f,0x5f,0xfd]
 private def short (dst : UInt8) : Bytes := [0x15,0x3d,0x17,0x60,dst,0x57]

@@ -1,5 +1,5 @@
 """Bind the two purchase receipts, release and replies to a DSL and runtime."""
-MODULE = "FormalEVM.IR.Auto.ServiceCompletion"
+MODULE = "Hence.IR.Auto.ServiceCompletion"
 
 
 def claim(labels):

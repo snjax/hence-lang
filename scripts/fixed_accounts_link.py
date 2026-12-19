@@ -40,7 +40,7 @@ def assemble(item, peer, trust):
     proofs.append(peer["Request.lean"].removeprefix("import Expected\nimport Certificate\n")
                   .replace("theorem delivered :", "theorem provider :").replace("#print axioms delivered", ""))
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxRecDepth 64000
 def targets (s : {client}.State) :=
@@ -62,11 +62,11 @@ def Joint : Prop :=
     Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
       {client}.methods groups (Views.ready Client.slots inv) targets [code]
 #eval IO.println ("ABI " ++ (Lean.toJson [{scoped_abi(item[0], client, "Client")}, publicABI]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     closed = auto_trust.Tactics(trust).closed
     glue = f"""
-namespace FormalEVM.AccountLink
+namespace Hence.AccountLink
 open EVM DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 30000000
@@ -91,13 +91,13 @@ theorem verified : Joint := by
   intro other mem
   rcases List.mem_singleton.mp mem with rfl
   exact serves
-end FormalEVM.AccountLink
+end Hence.AccountLink
 """
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 theorem delivered : Joint := AccountLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return json.dumps(abi), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 

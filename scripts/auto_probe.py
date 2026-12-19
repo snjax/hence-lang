@@ -99,7 +99,7 @@ def replay(raw, code, index, inputs):
 set_option maxRecDepth 8000
 set_option maxHeartbeats 1200000
 theorem discrepancy :
-    FormalEVM.Diagnostic.differs {list(raw)} {list(code)} {index} {list(inputs)} = true :=
+    Hence.Diagnostic.differs {list(raw)} {list(code)} {index} {list(inputs)} = true :=
   by decide +kernel
 #print axioms discrepancy
 """

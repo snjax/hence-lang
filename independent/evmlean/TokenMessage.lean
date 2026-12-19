@@ -3,10 +3,10 @@ import TokenState
 
 /-! ERC-20 messages in a multi-account world. Selection and thresholds are
     fixed before choosing gas. Failure restores the message-entry journal. -/
-namespace FormalEVM.Bridge.ERC20
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.Bridge.Slots
+namespace Hence.Bridge.ERC20
+open Hence.EVM
+open Hence.Token
+open Hence.Bridge.Slots
 open Slots.Token.Runtime (rt)
 open Slots.Message
 open Ethereum (UInt256 State)
@@ -79,4 +79,4 @@ theorem message (h : Pure.Installed q.accounts q.target rt)
       exact .readonly (by simpa [env,Request.start,Request.environment] using static)
         (liftSchedule h small run)
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

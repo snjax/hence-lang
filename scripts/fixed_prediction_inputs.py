@@ -36,7 +36,7 @@ def parse(data: bytes) -> tuple[str, bool]:
         previous = time
     if not requests:
         raise ValueError("Expected at least one Fixed forecast request")
-    return f"""namespace FormalEVM.FixedGas
+    return f"""namespace Hence.FixedGas
 open IR.Auto.Batch.Timed
 def forecast : Calls.Forecast.Batch := {{
   client := {nat(batch['client'], 160)}
@@ -46,7 +46,7 @@ def forecast : Calls.Forecast.Batch := {{
   certifiedTokens := [{', '.join(seeds.values())}]
   requests := [{', '.join(requests)}]
 }}
-end FormalEVM.FixedGas
+end Hence.FixedGas
 """, sequential
 
 

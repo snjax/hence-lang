@@ -1,5 +1,5 @@
-import FormalEVM.ThreePool.All
-open FormalEVM IR IR.Auto DSL.ThreePool ThreePool
+import Hence.ThreePool.All
+open Hence IR IR.Auto DSL.ThreePool ThreePool
 
 set_option maxRecDepth 64000
 set_option maxHeartbeats 5000000

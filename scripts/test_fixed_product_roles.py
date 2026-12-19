@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_roles as roles
 
 FIELDS = ["alpha", "beta"]
@@ -39,9 +39,9 @@ CLIENT = item(method("right", "uint256", "uint256"), LEFT)
 class ProductRoles(unittest.TestCase):
     def test_imports_in_standalone_and_scoped_proofs(self):
         import fixed_certify
-        extra = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n"
+        extra = "import Hence.IR.Auto.Remote.Sequence.RoundUp\n"
         base = "import Expected\n"
-        body = "namespace FormalEVM.FixedRequest\nend FormalEVM.FixedRequest\n"
+        body = "namespace Hence.FixedRequest\nend Hence.FixedRequest\n"
         program, name, files = CLIENT
         for header in (base, extra + base, base + extra):
             with self.subTest(header=header):
@@ -61,14 +61,14 @@ class ProductRoles(unittest.TestCase):
             self.assertIn(MODULE, modules)
             replay([CLIENT], trust)
 
-        args = ["fem", "link-roles", "contract", "package", "--token", "alpha", "--token", "beta",
+        args = ["hence", "link-roles", "contract", "package", "--token", "alpha", "--token", "beta",
                 "--product", *RULE, "--product", *OTHER]
         with patch.object(sys, "argv", args), patch.object(roles, "join", join), \
                 patch.object(roles.auto_trust, "check") as checker, contextlib.redirect_stdout(io.StringIO()):
-            fem.main()
+            hence.main()
         (files, _, expected, *_), _ = checker.call_args
         proof = files["Certificate.lean"]
-        self.assertIn("import FormalEVM." + MODULE, expected)
+        self.assertIn("import Hence." + MODULE, expected)
         self.assertIn("Timed.DialogueHistory", expected)
         self.assertEqual(expected.count("Timed.ProductHistory "), 2)
         self.assertEqual(proof.count("Timed.ProductRule "), 2)
@@ -91,14 +91,14 @@ class ProductRoles(unittest.TestCase):
             source, out = Path(tmp) / "Routing.lean", Path(tmp) / "certified"
             source.write_text(CLIENT[0])
             files = CLIENT[2] | {"Expected.lean": "base statement", "Request.lean": "base binding"}
-            args = ["fem", "certify", str(source), str(out), "--engine", "fixed", "--trust", "native",
+            args = ["hence", "certify", str(source), str(out), "--engine", "fixed", "--trust", "native",
                     "--post", "left", "alpha == result.alpha", "--token", FIELDS[0], "--token", FIELDS[1],
                     "--distinct", *FIELDS, "--product", *RULE, "--product", *OTHER]
             with (patch.object(sys, "argv", args), patch.object(roles.views, "build_modules"),
                   patch.object(roles.views, "generate_package", return_value=files) as generate,
                   patch.object(roles.auto_trust, "check", side_effect=RuntimeError("audit failed")) as checker,
                   contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
-                fem.main()
+                hence.main()
             generate.assert_called_once()
             checker.assert_called_once()
             self.assertIs(checker.call_args.args[0], files)
@@ -108,7 +108,7 @@ class ProductRoles(unittest.TestCase):
             self.assertIn("import Expected\n", spec)
             self.assertNotIn("import Certificate", spec)
             self.assertIn("import Certificate\n", proof)
-            self.assertNotIn("namespace FormalEVM.FixedRequest", proof)
+            self.assertNotIn("namespace Hence.FixedRequest", proof)
             self.assertIn("FixedRequest.certified.productHistory", proof)
             self.assertIn("RoleDelivery := RoleLink.verified", request)
             self.assertEqual(audit.namespaces, {"RoleLink", "FixedRequest"})
@@ -119,10 +119,10 @@ class ProductRoles(unittest.TestCase):
                                (["--token", "alpha", "--link-token"], "--link-token"),
                                (["--token", "alpha", "--runtime", "bad.hex"], "--runtime"),
                                (["--token", "alpha", "--product", *RULE], "--product")):
-            args = ["fem", "certify", "Routing.lean", "invalid-output", "--engine", "fixed", *options]
+            args = ["hence", "certify", "Routing.lean", "invalid-output", "--engine", "fixed", *options]
             with (self.subTest(options=options), patch.object(sys, "argv", args),
                   contextlib.redirect_stderr(io.StringIO()) as log, self.assertRaises(SystemExit)):
-                fem.main()
+                hence.main()
             self.assertIn(error, log.getvalue())
 
     def test_optional(self):
@@ -162,9 +162,9 @@ class ProductRoles(unittest.TestCase):
 
 
 class FundedRoles(unittest.TestCase):
-    args = ["fem", "link-roles", "contract", "package"]
-    output = ('FEM_READ [["rate()"],[8192]]\n'
-              'FEM_MOVE [["right(uint256,uint256)","left(uint256,uint256)"],[100001,100002]]\n')
+    args = ["hence", "link-roles", "contract", "package"]
+    output = ('HENCE_READ [["rate()"],[8192]]\n'
+              'HENCE_MOVE [["right(uint256,uint256)","left(uint256,uint256)"],[100001,100002]]\n')
     data = {"staticcalls": [{"name": "rate"}], "calls": [
         {"name": name, "reads": [0, 1, 3]} for name in ("right", "left")]}
 
@@ -181,10 +181,10 @@ class FundedRoles(unittest.TestCase):
         with (patch.object(sys, "argv", args), patch.object(roles, "join", join),
               patch.object(roles.views.fixed, "_lake", return_value=self.output) as proposal,
               patch.object(roles.auto_trust, "check") as checker, contextlib.redirect_stdout(io.StringIO()) as out):
-            fem.main()
+            hence.main()
         self.assertIn("infer_call_groups _root_.Routing.methods using slots", proposal.call_args.kwargs["source"])
         (files, _, expected, *_), _ = checker.call_args
-        self.assertIn("import FormalEVM.IR.Auto.Batch.Funded", expected)
+        self.assertIn("import Hence.IR.Auto.Batch.Funded", expected)
         self.assertIn("infer_call_groups _root_.ClientDSL.Routing.methods using Client.slots", expected)
         self.assertIn("= some [100001, 100002]", expected)
         self.assertIn("= some [8192]", expected)
@@ -212,7 +212,7 @@ class FundedRoles(unittest.TestCase):
             with (self.subTest(extra=extra), patch.object(sys, "argv", self.args + ["--funded", *extra]),
                   patch.object(roles, "join") as join, contextlib.redirect_stderr(io.StringIO()) as error,
                   self.assertRaises(SystemExit) as raised):
-                fem.main()
+                hence.main()
             self.assertNotEqual(raised.exception.code, 0)
             self.assertIn("--funded", error.getvalue())
             join.assert_not_called()
@@ -242,7 +242,7 @@ class DistinctRoles(unittest.TestCase):
         # No token-only restriction. Clause order follows the user's pairs,
         # independently of how providers are sorted during linking.
         peer = {k: v for k, v in CLIENT[2].items() if k != "assumptions.json"}
-        book = {**peer, "Expected.lean": "\nnamespace FormalEVM.Request\n", "Request.lean": ""}
+        book = {**peer, "Expected.lean": "\nnamespace Hence.Request\n", "Request.lean": ""}
         client = ("", "Routing", {**peer, "assumptions.json": "{}"})
         pairs = [("asset", "oracle"), ("oracle", "book"), ("book", "asset")]
 
@@ -250,16 +250,16 @@ class DistinctRoles(unittest.TestCase):
             self.assertIn(self.module, modules)
             replay([client, ("", "Oracle", peer)], trust)
 
-        args = ["fem", "link-roles", "contract", "package", "--token", "asset",
+        args = ["hence", "link-roles", "contract", "package", "--token", "asset",
                 "--account", "book", "Book.lean", "b", "--peer", "oracle", "Oracle.lean", "p"]
         for pair in pairs:
             args.extend(["--distinct", *pair])
         with (patch.object(sys, "argv", args), patch.object(roles, "join", join),
               patch.object(roles.account_package, "run", return_value=book),
               patch.object(roles.auto_trust, "check") as checker, contextlib.redirect_stdout(io.StringIO())):
-            fem.main()
+            hence.main()
         (files, _, expected, *_), _ = checker.call_args
-        self.assertIn(f"import FormalEVM.{self.module}", expected)
+        self.assertIn(f"import Hence.{self.module}", expected)
         delivery = expected.split("def Delivery : Prop :=")[-1]
         c = self.client
         claims = [f"Timed.DeployedApart [96, 2] [96, 1] pc {c}.init {c}.State.{a} {c}.State.{b}"
@@ -287,11 +287,11 @@ class DistinctRoles(unittest.TestCase):
             with self.subTest(pairs=pairs), self.assertRaisesRegex(ValueError, "--distinct"):
                 roles.assemble([CLIENT], FIELDS, TOKEN, None, distinct=pairs)
         for tail in (["alpha"], ["alpha", "missing"], ["beta", "beta"]):
-            args = ["fem", "link-roles", "source", "pkg", "--token", "alpha", "--token", "beta",
+            args = ["hence", "link-roles", "source", "pkg", "--token", "alpha", "--token", "beta",
                     "--distinct", *tail]
             with (self.subTest(tail=tail), patch.object(sys, "argv", args), patch.object(roles, "join") as join,
                   contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as raised):
-                fem.main()
+                hence.main()
             self.assertNotEqual(raised.exception.code, 0)
             self.assertIn("--distinct", error.getvalue())
             join.assert_not_called()

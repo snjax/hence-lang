@@ -110,11 +110,11 @@ class TestPairPreflight(unittest.TestCase):
     def test_collision_witness(self):
         # Only this synthetic probe substitutes a constant digest. Neither the
         # CLI nor the proof generator takes a user-selected digest.
-        preflight.views.fixed._lake("build", "FormalEVM.IR.Auto.Batch.PairProxy")
+        preflight.views.fixed._lake("build", "Hence.IR.Auto.Batch.PairProxy")
         probe = preflight.DRIVER.replace("LP.limit k.1 k.2", "0")
-        lean = "import FormalEVM.IR.Auto.Batch.PairProxy\n" + preflight.HEADER + probe + """
+        lean = "import Hence.IR.Auto.Batch.PairProxy\n" + preflight.HEADER + probe + """
 #eval IO.println (showDomain [(1,2),(1,2),(2,1)] [] [[[(1,2)],[(1,2)],[(2,1)]]] []).compress
-end FormalEVM.PairPreflight
+end Hence.PairPreflight
 """
         out = preflight.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=lean)
         result = json.loads(out.splitlines()[-1])

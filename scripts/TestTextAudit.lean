@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.TextAudit
-import FormalEVM.CurveLP.Text
+import Hence.IR.Auto.TextAudit
+import Hence.CurveLP.Text
 
-namespace FormalEVM.TestTextAudit
+namespace Hence.TestTextAudit
 open World World.Execution IR.Auto
 
 -- Use the emitted certificate for arbitrary inputs. No address, holder,
@@ -59,4 +59,4 @@ example : (check 100 [] 50).any (fun o =>
     skipped (check 1 [] 50 (data := rename.dropLast)) &&
     skipped (check 1 [] 50 (depth := 1024)) := by native_decide
 
-end FormalEVM.TestTextAudit
+end Hence.TestTextAudit

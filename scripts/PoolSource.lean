@@ -1,9 +1,9 @@
-import FormalEVM.DSL.PoolSource
-import FormalEVM.DSL.Contracts.V1
-import FormalEVM.DSL.Contracts.Liquidity
-import FormalEVM.DSL.Contracts.Stable
+import Hence.DSL.PoolSource
+import Hence.DSL.Contracts.V1
+import Hence.DSL.Contracts.Liquidity
+import Hence.DSL.Contracts.Stable
 
-open FormalEVM.DSL
+open Hence.DSL
 
 /-- Preflight only. The delivered request rechecks the equality at the
     deployment's addresses using the Lean kernel and the literal source. -/

@@ -1,10 +1,10 @@
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Replay
-import FormalEVM.IR.Auto.Batch.JournalPartition
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.IR.Auto.Batch.JournalPartition
 
 /-! Actual token execution, no assumed responses. The partition only admits
     direct static ABI failures. Dynamic calls still need their writer proof. -/
-namespace FormalEVM.TestJournalPartition
+namespace Hence.TestJournalPartition
 open World World.Execution IR.Auto IR.Auto.Batch ServiceReplay
 
 private def selector (s : String) := EVM.write 4 (EVM.methodID s)
@@ -88,4 +88,4 @@ private def widths (b u : Nat) :=
 
 example : !widths 1 255 && widths 2 255 && widths 1 256 := by native_decide
 example : test.toOption.isSome = true := by native_decide
-end FormalEVM.TestJournalPartition
+end Hence.TestJournalPartition

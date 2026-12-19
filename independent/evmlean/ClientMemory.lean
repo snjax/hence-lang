@@ -1,12 +1,12 @@
 import Inputs
-import FormalEVM.Proof.MemOps
+import Hence.Proof.MemOps
 import Output
 import StaticMemory
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256)
-open FormalEVM.EVM FormalEVM.Proof
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 9000
 
@@ -87,4 +87,4 @@ theorem request {s : State} (hit : code[pc]? = some 0x5a) (height : st.length < 
     simp only [Nat.sub_zero,List.length_cons]
     rfl
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

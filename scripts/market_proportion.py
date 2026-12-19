@@ -1,7 +1,7 @@
 """Replay the actual post-reserve blocks into the common LP math routine."""
 from market_trades import block
 
-MODULE = "FormalEVM.IR.Auto.ServiceProportion"
+MODULE = "Hence.IR.Auto.ServiceProportion"
 
 
 def site(labels, add):

@@ -1,15 +1,15 @@
-import FormalEVM.Exchange.Route
-import FormalEVM.DSL.Exchange.Setup
+import Hence.Exchange.Route
+import Hence.DSL.Exchange.Setup
 
-open FormalEVM.DSL Exchange.Full Exchange.Full.Route
+open Hence.DSL Exchange.Full Exchange.Full.Route
 open Service (Answer)
 
 #print axioms admits_iff
 #print axioms afterReads
 #print axioms quotedFill
-#print axioms FormalEVM.Exchange.Route.routed
-#print axioms FormalEVM.Exchange.Route.quoteDispatch
-#print axioms FormalEVM.Exchange.Route.paidDispatch
+#print axioms Hence.Exchange.Route.routed
+#print axioms Hence.Exchange.Route.quoteDispatch
+#print axioms Hence.Exchange.Route.paidDispatch
 
 private def ret (n : Nat) : Answer := .abi (.returned n)
 

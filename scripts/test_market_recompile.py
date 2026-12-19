@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import service_receipts
 import verify_market as market
 from protocol_package import ROOT
-from test_fem_gas import fem
-from test_fem_market import edits
+from test_hence_gas import hence
+from test_hence_market import edits
 
 
 def main():
@@ -35,7 +35,7 @@ def main():
         subprocess.run([sys.executable, "-B", ROOT / "bench/v1_market_history.py",
                         "--package", work, "--minimum-initial", "7000000001",
                         "--output", history], check=True, cwd=work)
-        report = fem(work, "build", source, package, "--engine", "market-slices", "--trust", "native",
+        report = hence(work, "build", source, package, "--engine", "market-slices", "--trust", "native",
                      "--replay", history, "--compare")
         for name in market.IMAGES:
             assert (package / name).read_bytes() == files[name]

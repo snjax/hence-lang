@@ -32,10 +32,10 @@ class Method:
 
 def plan(name, source, folder, *, compact=False):
     search = folder / "Proposal.lean"
-    search.write_text(f"""import FormalEVM.DSL.BinarySource
-import FormalEVM.IR.Formula
+    search.write_text(f"""import Hence.DSL.BinarySource
+import Hence.IR.Formula
 
-open FormalEVM
+open Hence
 {formula.BYTES}
 
 def main : IO Unit := do
@@ -60,9 +60,9 @@ def main : IO Unit := do
         ns = f"{name}.F{index}"
         fragment, fee, peak, proof = inline.render(ns, bytes.fromhex(ops), plain, hint,
                                                    tight=True, optimize=True, compact_sub=compact)
-        header = f"""namespace FormalEVM.Certificates.{ns}
+        header = f"""namespace Hence.Certificates.{ns}
 def method := Examples.{name}.methods[{index}]'(by decide +kernel)
-end FormalEVM.Certificates.{ns}
+end Hence.Certificates.{ns}
 """
         rows.append(Method(key, int(selector), plain, fragment, fee, peak, header+proof))
     if not rows or len({m.selector for m in rows}) != len(rows):
@@ -240,16 +240,16 @@ def render(name, source, rows, rt, init, reject, meter, *, fast=False, relative=
         runtime = dispatch(rows, reject, meter['unknown'], legacy=legacy)
         refusal = f"(fun _ => {meter['invalid']}) (fun _ => {meter['unknown']})"
     module = "LibraryBranch" if branch else "LibraryFast" if fast else "LibraryHash"
-    return f"""import FormalEVM.Proof.{module}
-import FormalEVM.Proof.Relocate
-import FormalEVM.Proof.Guarded
-import FormalEVM.Proof.Average
-import FormalEVM.DSL.BinarySource
+    return f"""import Hence.Proof.{module}
+import Hence.Proof.Relocate
+import Hence.Proof.Guarded
+import Hence.Proof.Average
+import Hence.DSL.BinarySource
 
 {source}
 {''.join(m.proof for m in rows)}
 
-namespace FormalEVM.Certificates.{name}
+namespace Hence.Certificates.{name}
 open EVM Proof Proof.LibraryABI
 set_option maxHeartbeats 6000000
 set_option maxRecDepth 12000
@@ -279,7 +279,7 @@ theorem certified : Certified Examples.{name} init rt {meter['creationIntrinsic'
 {chr(10).join(f'    · exact entry{j}' for j in range(len(rows)))}
   actual := fun i gas => (current i).runtime gas
 
-end FormalEVM.Certificates.{name}
+end Hence.Certificates.{name}
 """
 
 
@@ -365,15 +365,15 @@ def controls(source, files, folder):
 
     # Include a successful application in the same import environment. Every
     # negative test then checks a well-typed alternative goal with the same proof.
-    header = "import Certificate\nimport FormalEVM.DSL.Json\nset_option maxRecDepth 12000\n"
+    header = "import Certificate\nimport Hence.DSL.Json\nset_option maxRecDepth 12000\n"
     blocks = []
     for j,(label,src,package) in enumerate([("original",source,files), *cases]):
         spec, request = obligation(src,package)
-        goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("#eval")]
+        goal = spec[spec.index("namespace Hence.Request"):spec.index("#eval")]
         proof = request.split("Delivery :=",1)[1].split("#print",1)[0].strip()
-        ns = f"FormalEVM.TestLibrary{j}"
-        goal = goal.replace("FormalEVM.Request",ns)
-        proof = proof.replace("FormalEVM.Request",ns)
+        ns = f"Hence.TestLibrary{j}"
+        goal = goal.replace("Hence.Request",ns)
+        proof = proof.replace("Hence.Request",ns)
         assertion = f"example : Delivery := {proof}" if j == 0 else (
             f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
         blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
@@ -385,12 +385,12 @@ def controls(source, files, folder):
 
 
 if __name__ == "__main__":
-    modules = ("FormalEVM.Proof.LibraryHash",)
-    conditional = (lambda s, f: checked(s, f, branch=True), "FormalEVM.Proof.LibraryBranch")
+    modules = ("Hence.Proof.LibraryHash",)
+    conditional = (lambda s, f: checked(s, f, branch=True), "Hence.Proof.LibraryBranch")
     formula.cli(__doc__, *conditional, controls=controls, branch=conditional,
                 previous_certificate=previous_certificate,
-                relative=(lambda s, f: checked(s, f, relative=True), "FormalEVM.Proof.LibraryBranch"),
-                fast=(checked, "FormalEVM.Proof.LibraryFast"),
+                relative=(lambda s, f: checked(s, f, relative=True), "Hence.Proof.LibraryBranch"),
+                fast=(checked, "Hence.Proof.LibraryFast"),
                 standard=(lambda s, f: checked(s,f,compact=False), *modules),
                 shift=(lambda s, f: checked(s,f,fast=False), *modules))
 

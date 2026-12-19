@@ -91,11 +91,11 @@ def certificate(source, plan, code, labels, *, changed=None):
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       lp.generate(plan, code, labels, replay.OPS, replay.entry_steps),
                       exercise(plan, changed) if changed is not None else "",
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {goal} := {witness}
-end FormalEVM.Request
+end Hence.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 

@@ -4,9 +4,9 @@ from backend import generate, lift_remote
 from test_pair_replay import MODULE, SMALL, TACTIC
 
 PROOF = """
-import FormalEVM.IR.Auto.Remote.Sequence.PairGuard
-import FormalEVM.IR.Auto.Remote.Sequence.LocalBound
-namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+import Hence.IR.Auto.Remote.Sequence.PairGuard
+import Hence.IR.Auto.Remote.Sequence.LocalBound
+namespace Hence.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed
 set_option maxRecDepth 20000
 set_option maxHeartbeats 200000
@@ -72,9 +72,9 @@ def compile_guard(ns, source, book, pairs, first_write, debit):
     hashes = " nativeHashes" if debit == "subFinite" else ""
     replay = f"{TACTIC} errors pairErrors{hashes}"
     prop = f"obligations (PairWrites.ImplementsTrace events slots pairBase) (pick _root_.{ns}.methods [{idx}])"
-    request = f"""import FormalEVM.{MODULE}
+    request = f"""import Hence.{MODULE}
 {pre}
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 64000

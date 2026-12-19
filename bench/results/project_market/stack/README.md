@@ -90,7 +90,7 @@ Lean проверяет байты и точную стоимость двух �
 ```sh
 for image in MarketPacked MarketStack MarketStackTopic
 do
-  python3 -B scripts/fem.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
+  python3 -B scripts/hence.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
   python3 -B bench/project_auto.py "$image" ".work/$image" --check
 done
 base=bench/results/project_market/stack

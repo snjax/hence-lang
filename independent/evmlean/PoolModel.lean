@@ -3,12 +3,12 @@ import PoolPayments
 /-! Joint interpretation of the pool and its two assets in one EVMLean
     account map. Account scopes are only needed for a spec-level claim.
     Pool.complete and Pool.message run the bytecode without them. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (StorageRep Custody Method Decodes Committed PoolLogs held)
-open FormalEVM.V1.View (Query)
-open FormalEVM.DSL.Examples.V1 (replies)
+open Hence.EVM
+open Hence.V1 (StorageRep Custody Method Decodes Committed PoolLogs held)
+open Hence.V1.View (Query)
+open Hence.DSL.Examples.V1 (replies)
 set_option maxHeartbeats 900000
 set_option maxRecDepth 16000
 
@@ -104,4 +104,4 @@ theorem readOnly.sound (h : readOnly s (Slots.project s) z q (.ok (.success t da
   · exact model.first.same (same.other 30 (by rw [mounted.self];decide))
   · exact model.second.same (same.other 40 (by rw [mounted.self];decide))
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

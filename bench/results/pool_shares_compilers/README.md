@@ -79,7 +79,7 @@ Fixed экономит 4 909 газа на развёртывании и 3 129 �
 переполнение при вычислении обоих взносов и некорректные входы ABI.
 Все сборки отклоняют укороченные аргументы конструктора и ненулевые
 старшие биты адресов. Есть отличие в обработке дополнительных данных.
-[Спецификация конструктора Fixed](../../../FormalEVM/IR/Auto/Batch/Timed.lean)
+[Спецификация конструктора Fixed](../../../Hence/IR/Auto/Batch/Timed.lean)
 требует ровно 64 байта на два адреса. [Генератор](../../../backend/constructor.py)
 сравнивает `CODESIZE` с длиной кода создания плюс 64. Если приписать
 нулевой байт, Fixed отклоняет создание, остальные сборки принимают его.
@@ -107,7 +107,7 @@ python3 -B bench/liquidity_compilers.py --pool-shares --check
 можно сначала получить сертификат, затем сверить его базовый пакет.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/PoolShares.lean .work/PoolLinked \
+python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolLinked \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
 python3 -B bench/liquidity_compilers.py --pool-shares --package .work/PoolLinked/package --check
 ```
@@ -115,7 +115,7 @@ python3 -B bench/liquidity_compilers.py --pool-shares --package .work/PoolLinked
 Стенд проверяет базовый пакет Fixed с семью фактами Lean Native и допущением
 `Coverage.SupportedSeries`. Команда `certify` проверяет отдельный сертификат
 `RoleLink.lean` с 16 фактами Lean Native. В частности, для успешного
-[`seed`](../../../FormalEVM/IR/Auto/Batch/RoleSeed.lean) он связывает два
+[`seed`](../../../Hence/IR/Auto/Batch/RoleSeed.lean) он связывает два
 подтверждённых вызова `transferFrom` с выпуском долей на счёт вызывающего.
 Нулевой выпуск до `seed` допускает ненулевые резервы. Для интерпретации
 переводов нужны заданный байткод обоих токенов, соответствие их хранилищ

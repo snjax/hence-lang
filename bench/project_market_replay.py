@@ -22,7 +22,7 @@ MARKET = pm.EXAMPLES / "LiquidityMarket.lean"
 FIELDS = pm.ROLES[:-1]
 INDICES = [1] * len(FIELDS)
 TOOLS = ("solc", "solar", "lithe")
-MODULES = ("FormalEVM.IR.Auto.Batch.Layout", "FormalEVM.IR.Auto.Batch.ModelReplay")
+MODULES = ("Hence.IR.Auto.Batch.Layout", "Hence.IR.Auto.Batch.ModelReplay")
 COSTS = ("deploy", "calls", "total")
 
 
@@ -130,7 +130,7 @@ def model : Model LiquidityMarket.State where
                          imports=imports + MARKET.read_text(), model=model, guards=guards)
 
 
-def receipt_proof(rows, select, *, imports="import FormalEVM.IR.Auto.Batch.ProjectReplay\n",
+def receipt_proof(rows, select, *, imports="import Hence.IR.Auto.Batch.ProjectReplay\n",
                   model="", guards="guard ((firstFailure v.code txs).isNone)"):
     """Use one set of transactions for every pair, including constructor arguments."""
     base = rows[0]
@@ -145,7 +145,7 @@ def receipt_proof(rows, select, *, imports="import FormalEVM.IR.Auto.Batch.Proje
     programs = ",\n  ".join(variants)
     totals = ",\n  ".join(expected)
     return f"""{imports}
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.Batch.ProjectReplay
 set_option maxHeartbeats 80000000
 set_option maxRecDepth 50000
@@ -182,7 +182,7 @@ def compareGas : Option (List (String × Gas × Savings)) := do
 
 theorem delivered : compareGas = some [
   {totals}] := by native_decide
-end FormalEVM.Request
+end Hence.Request
 set_option pp.fullNames true
 """
 

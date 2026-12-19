@@ -7,8 +7,8 @@ import subprocess
 from market_replay import ROOT, check, lake_build, market, segments
 
 exchange = market.exchange
-DEFAULT = ROOT / "examples/historical/Exchange.fem"
-MODULE = "FormalEVM.IR.Auto.QuoteReplay"
+DEFAULT = ROOT / "examples/historical/Exchange.hence"
+MODULE = "Hence.IR.Auto.QuoteReplay"
 
 
 def certificate(source, surface, code, labels, mode):
@@ -16,9 +16,9 @@ def certificate(source, surface, code, labels, mode):
     init = exchange.lp.creation({"slots": [], "initial": []}, {}, code)
     header = exchange.lean_module("Quoted", code, init, labels["reject"])
     header = header.replace("backend/quoted.py", "scripts/quote_replay.py")
-    header = header.replace("import FormalEVM.EVM.Machine", f"import {MODULE}")
+    header = header.replace("import Hence.EVM.Machine", f"import {MODULE}")
     header = header.replace("by decide +kernel", "by native_decide")
-    header = header.replace("end FormalEVM.Quoted", "")
+    header = header.replace("end Hence.Quoted", "")
     pick = "." + mode if isinstance(mode, str) else f".divisor {mode}"
     rows = exchange.entries(surface)
     entries = ", ".join(f"⟨{tag},{labels[name]}⟩" for name, (tag, _) in rows.items())
@@ -63,7 +63,7 @@ theorem replay : Certificate raw code plan quotes {query} {reply} where
     · exact route2
     · exact route3
 
-end FormalEVM.Quoted
+end Hence.Quoted
 """
     return "\n".join([header, spec, *descriptors, guard, *proofs, result])
 

@@ -34,7 +34,7 @@ Anvil. Один и тот же байткод Token развёрнут дваж�
 
 ```sh
 python3 -B bench/toolchain.py
-python3 -B scripts/fem.py build examples/fixed/Pool.json .work/Pool --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/Pool.json .work/Pool --engine project --trust native
 python3 -B bench/project_pool.py .work/Pool --check
 ```
 
@@ -101,7 +101,7 @@ python3 -B bench/project_pool.py .work/Pool --check
   Дополнительно Anvil подтвердил [866 проверок состояния](compilers/inputs.json)
   вне замера. Вложенный газ отдельно не суммируется. Число единиц газа,
   переданное дочернему вызову, может различаться.
-- Флаг `--lean` проверяет через [ProjectReplay.firstFailure](../../../FormalEVM/IR/Auto/Batch/ProjectReplay.lean)
+- Флаг `--lean` проверяет через [ProjectReplay.firstFailure](../../../Hence/IR/Auto/Batch/ProjectReplay.lean)
   все 66 квитанций каждой сборки с одной последовательностью входов, включая
   конструкторы, код результата, эффекты, вложенные вызовы и расход газа.
   Сравнение доверяет `native_decide`. Адреса развёртываний заданы, подписи,
@@ -115,7 +115,7 @@ python3 -B bench/project_pool.py .work/Pool --check
 
 ```sh
 for name in PoolAuto PoolMinimax PoolLeanOps; do
-  python3 -B scripts/fem.py build examples/fixed/$name.json .work/$name --engine project --trust native
+  python3 -B scripts/hence.py build examples/fixed/$name.json .work/$name --engine project --trust native
   python3 -B bench/project_auto.py $name .work/$name --check
 done
 python3 -B bench/project_pool_compilers.py .work --check --lean .work/PoolReceipt.lean

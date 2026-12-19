@@ -19,7 +19,7 @@ else:
     import fixed_queries as pure
     import fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferIndexedPayout"
+INFERENCE = "Hence.IR.Auto.InferIndexedPayout"
 DRIVER = fixed.ROOT / "scripts/FixedIndexedPayout.lean"
 
 
@@ -28,8 +28,8 @@ def driver(module):
 
 
 def _load(module, expr, kernels, helpers):
-    data = fixed.query(module, f"FormalEVM.IR.Auto.IndexedPayout.exportPlan ({expr})",
-                       INFERENCE, fixed_payout.INFERENCE, "FormalEVM.EVM.Keccak",
+    data = fixed.query(module, f"Hence.IR.Auto.IndexedPayout.exportPlan ({expr})",
+                       INFERENCE, fixed_payout.INFERENCE, "Hence.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, fixed_payout.DRIVER, DRIVER),
                        options=fixed_payout.OPTIONS)
     return Plan.parse(data, kernels, helpers)

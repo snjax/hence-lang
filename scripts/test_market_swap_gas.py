@@ -6,7 +6,7 @@ import test_market_settlement as settlement
 from test_market_boundaries import split_prices
 from test_market_trades import guarded
 
-MODULE = "FormalEVM.IR.Auto.ServiceTradeFrame"
+MODULE = "Hence.IR.Auto.ServiceTradeFrame"
 
 
 CHECKS = """
@@ -109,18 +109,18 @@ def entryChecks (c : Sale) : Bool := Id.run do
 #guard ([⟨.ethToToken,.input,3,8,600,false⟩,⟨.ethToToken,.output,1,1,600,false⟩,
          ⟨.tokenToEth,.input,0,2,600,false⟩,⟨.tokenToEth,.output,0,20,600,false⟩] :
         List Sale).all fun c => reverts c yes [0] (threshold c metered)
-end FormalEVM.TestSettlement
+end Hence.TestSettlement
 """
 
 
 def exercise(source, plan, code, at):
     prefix, marker, _ = settlement.exercise(source, plan, code, at, warm=False).partition("abbrev Request")
-    imports, namespace, body = prefix.partition("namespace FormalEVM.TestSettlement")
+    imports, namespace, body = prefix.partition("namespace Hence.TestSettlement")
     assert marker and namespace
     tight, = (r["strict"] for r in plan["direct"]
               if r["path"] == "tokenInput" and r["recipient"] is not None)
     return f"""import {MODULE}
-import FormalEVM.World.CodeProbe
+import Hence.World.CodeProbe
 {imports}
 {guarded(source, plan, code, at)}
 {namespace}
@@ -149,7 +149,7 @@ def frame (c : Sale) (limits : Limits) :=
 
 
 def main():
-    replay.lake_build.build("FormalEVM.World.CodeProbe", MODULE, settlement.MODULE, replay.BOOT, replay.MODULE)
+    replay.lake_build.build("Hence.World.CodeProbe", MODULE, settlement.MODULE, replay.BOOT, replay.MODULE)
     source = replay.DEFAULT.read_text()
     variants = [source, source.replace("indexed address, indexed Nat, indexed Nat", "address, Nat, Nat"),
                 split_prices(source)]

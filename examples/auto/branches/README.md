@@ -1,11 +1,11 @@
 # Shared branch operands in scalar contracts
 
-`Partial.fem` tests and subtracts from the same entry balance. When the
+`Partial.hence` tests and subtracts from the same entry balance. When the
 comparison succeeds there is already a proof that the debit fits. The
 generated code reads the balance and argument once, preserves them below
 the branch flag and subtracts directly. The failing side returns normally.
 
-`Reservoir.fem` also exercises nested tests, an error, an event and two
+`Reservoir.hence` also exercises nested tests, an error, an event and two
 complementary conditions. `stored` in the event expression is the entry
 balance. `drain` uses that same entry balance for both conditions.
 

@@ -2,9 +2,9 @@ import StoragePath
 import PoolEntry
 import Terminal
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
+open Hence.EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
 
@@ -98,4 +98,4 @@ theorem Access.finish {pc off len : Nat} {m d : Bytes}
     obtain ⟨v,data,eq,bytes,gasEq,hv,hist'⟩ := fin
     exact ⟨v,data,r.trans eq,bytes,by omega,same.trans hist.existsOwner hv,hist'⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -14,7 +14,7 @@ BASE = ROOT / "examples/fixed"
 
 
 def prove(path, expression, *, trust=None, order="constant", method=None, out=None, package=None, reject=None):
-    cmd = [sys.executable, "-B", "scripts/fem.py", "prove", path, "--engine", "fixed",
+    cmd = [sys.executable, "-B", "scripts/hence.py", "prove", path, "--engine", "fixed",
            *(["--post", method] if method else ["--" + order]), expression]
     for opt, arg in [("--package", package), ("--out", out), ("--trust", trust)]:
         if arg is not None:
@@ -31,12 +31,12 @@ def prove(path, expression, *, trust=None, order="constant", method=None, out=No
     body = out.read_text()
     theorem = "Timed.Postcondition" if method else "Timed.ExactProperty"
     assert (theorem in body) == (package is not None)
-    assert ("import FormalEVM.IR." in body) == (package is not None)
+    assert ("import Hence.IR." in body) == (package is not None)
     assert ("DSL.Fixed.Post.Claim" if method else "DSL.Fixed.Property.Claim") in body
     sidecar = out.with_suffix(".lean.trust.json")
     assert sidecar.exists() == bool(trust)
     subprocess.run(["lake", "env", "lean", "--trust=0", out], cwd=ROOT, check=True,
-                   stdout=subprocess.DEVNULL, env=dict(os.environ, FEM_SOLVER_PYTHON=sys.executable))
+                   stdout=subprocess.DEVNULL, env=dict(os.environ, HENCE_SOLVER_PYTHON=sys.executable))
     if trust:
         return json.loads(sidecar.read_text())["additional"]
 
@@ -72,7 +72,7 @@ def test(folder, linked, solver):
         facts = prove(count, "total * total", order="nondecreasing", trust=solver,
                       out=folder / "Square.lean")
         assert facts and all(x["provider"] == solver and x["result"] == "unsat" and
-                             x["query"] and x["name"].startswith("FormalEVM.FixedModel.") for x in facts)
+                             x["query"] and x["name"].startswith("Hence.FixedModel.") for x in facts)
     if linked:
         from fixed_views import run
         package = folder / "Checked"

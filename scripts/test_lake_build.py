@@ -71,7 +71,7 @@ def frozen_controls(root):
     typed = "errors error_bounds indexed_errors move_guards send_errors send_error_links".split()
     with patch.object(check, "run") as run, patch.object(compiler_regressions.lake_build, "build") as build:
         compiler_regressions.typed_error_suite()
-    build.assert_called_once_with("FormalEVM")
+    build.assert_called_once_with("Hence")
     case.assertCountEqual([c.args for c in run.call_args_list],
                           [(sys.executable, "-B", "scripts/check_fixed.py", n) for n in typed])
     with patch.object(check, "run") as run, \
@@ -81,7 +81,7 @@ def frozen_controls(root):
     run.assert_not_called()
 
     lib = root / ".lake/build/lib/lean"
-    mod = lib / "FormalEVM/Pool.olean"
+    mod = lib / "Hence/Pool.olean"
     mod.parent.mkdir(parents=True)
     lake = fixed.lake_build
 
@@ -92,7 +92,7 @@ def frozen_controls(root):
             flags = ["--liquidity"]
         assert sys.argv == [path, *flags]
         assert Path(path).name == f"test_fixed_{name}.py"
-        assert fixed._lake("build", "FormalEVM.Pool") == ""
+        assert fixed._lake("build", "Hence.Pool") == ""
 
     with patch.object(lake, "ROOT", root), \
             patch.object(lake, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
@@ -103,12 +103,12 @@ def frozen_controls(root):
             with lake.prebuilt_imports():
                 assert not lake_build.using_prebuilt_imports()  # another ROOT
                 with patch.object(lake_build, "ROOT", root), case.assertRaises(FileNotFoundError):
-                    pool.submit(lake_build.build, "FormalEVM.Pool").result()
+                    pool.submit(lake_build.build, "Hence.Pool").result()
             assert not pool.submit(lake.using_prebuilt_imports).result()
             with patch.object(lake_build, "ROOT", root), \
                     patch.object(lake_build, "lean_environment", return_value={"LEAN_PATH": str(lib)}), \
                     lake_build.prebuilt_imports(), case.assertRaises(FileNotFoundError):
-                pool.submit(fixed._lake, "build", "FormalEVM.Pool").result()
+                pool.submit(fixed._lake, "build", "Hence.Pool").result()
             assert not pool.submit(lake.using_prebuilt_imports).result()
         name = names[0]
         with patch.object(sys, "argv", ["check_fixed.py", name]), case.assertRaises(FileNotFoundError):
@@ -118,11 +118,11 @@ def frozen_controls(root):
             with patch.object(sys, "argv", ["check_fixed.py", name]):
                 check_fixed.main()
         # A standalone build after the worker must still invoke Lake.
-        assert fixed._lake("build", "FormalEVM.Pool") == "writer writer\n"
+        assert fixed._lake("build", "Hence.Pool") == "writer writer\n"
 
     source = root / "Pool.lean"
-    (root / "lakefile.toml").write_text('[[input_file]]\nname = "spec"\npath = "Pool.fem"\n')
-    inputs = [source, root / "Pool.fem", root / "lean-toolchain", root / "lake-manifest.json"]
+    (root / "lakefile.toml").write_text('[[input_file]]\nname = "spec"\npath = "Pool.hence"\n')
+    inputs = [source, root / "Pool.hence", root / "lean-toolchain", root / "lake-manifest.json"]
     for path in inputs:
         path.touch()
     with patch.object(check, "ROOT", root):
@@ -145,7 +145,7 @@ def main():
 import fcntl, sys
 from pathlib import Path
 def status(directory):
-    with (directory / ".lake/fem-build.lock").open("a") as handle:
+    with (directory / ".lake/hence-build.lock").open("a") as handle:
         for mode, state in [(fcntl.LOCK_SH, "writer"), (fcntl.LOCK_EX, "reader")]:
             try:
                 fcntl.flock(handle, mode | fcntl.LOCK_NB)

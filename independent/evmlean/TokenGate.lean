@@ -1,9 +1,9 @@
 import TokenCheck
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Pure.Client (Span)
 set_option maxHeartbeats 1400000
 set_option maxRecDepth 12000
@@ -160,4 +160,4 @@ theorem Check.run (c : Check pc) (ready : Pure.Ready V1.code i ⟨pc,status::st,
       rw [q,e,empty]
       exact ⟨g,rfl,by omega⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

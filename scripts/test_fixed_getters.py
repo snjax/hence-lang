@@ -16,7 +16,7 @@ from backend import fixed, generate, lift, three_pool
 # The private field moves. Neither ABI label is a slot name, and two getters
 # alias the same location. The index is not hardcoded to the pool's width.
 SAMPLE = """
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 structure Vault where
   manager : Nat
@@ -40,10 +40,10 @@ def first := infer_reads views using store
 def second := infer_reads views.reverse using moved
 """
 REPLAY = """
-import FormalEVM.IR.Auto.Projection
-import FormalEVM.IR.Auto.ReadTable
-import FormalEVM.IR.Auto.InferReads
-import FormalEVM.DSL.Fixed.Syntax
+import Hence.IR.Auto.Projection
+import Hence.IR.Auto.ReadTable
+import Hence.IR.Auto.InferReads
+import Hence.DSL.Fixed.Syntax
 """ + SAMPLE + """
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 16000
@@ -55,7 +55,7 @@ example : second.map Surface.FieldRead.endpoint = views.reverse := rfl
 
 
 def plans():
-    source = "import FormalEVM.IR.Auto.InferReads\nimport FormalEVM.DSL.Fixed.Syntax\n"
+    source = "import Hence.IR.Auto.InferReads\nimport Hence.DSL.Fixed.Syntax\n"
     source += fixed.GETTERS.read_text() + SAMPLE
     source += "\n#eval Surface.getters first\n#eval Surface.getters second\n"
     out = fixed._lake("env", "lean", "--stdin", source=source)
@@ -123,17 +123,17 @@ def clean_runtime():
         files = {p for pattern in (
             "lakefile.toml", "lean-toolchain", "backend/*.py", "scripts/lake_build.py",
             "experiment/dispatch/erc20.selectors.json", "scripts/Fixed*.lean",
-            "scripts/CheckedSource.lean", "examples/checked/solvers/*.fem",
-            "FormalEVM/DSL/ThreePool/ThreePool.fem", "FormalEVM/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
+            "scripts/CheckedSource.lean", "examples/checked/solvers/*.hence",
+            "Hence/DSL/ThreePool/ThreePool.hence", "Hence/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
         pending = [path for path in files if path.suffix == ".lean"]
         while pending:
-            imports = re.findall(r"^import (FormalEVM[.\w]*)", pending.pop().read_text(), re.M)
+            imports = re.findall(r"^import (Hence[.\w]*)", pending.pop().read_text(), re.M)
             for name in imports:
                 src = ROOT.joinpath(*name.split(".")).with_suffix(".lean")
                 if src not in files:
                     files.add(src)
                     pending.append(src)
-        assert not any(p.parent == ROOT / "FormalEVM/ThreePool" and p.stem != "Storage"
+        assert not any(p.parent == ROOT / "Hence/ThreePool" and p.stem != "Storage"
                        for p in files)
         for path in files:
             dst = Path(folder) / path.relative_to(ROOT)
@@ -153,7 +153,7 @@ def main():
     parser.add_argument("--clean", action="store_true", help="also bootstrap in a new directory")
     if parser.parse_args().clean:
         clean_runtime()
-    fixed._lake("build", "FormalEVM.ThreePool.Projection", "FormalEVM.ThreePool.Reads")
+    fixed._lake("build", "Hence.ThreePool.Projection", "Hence.ThreePool.Reads")
     old, new = plans()
     assert old.names == ("managerAddress", "funds", "operatorAddress")
     assert old.scalars == {"managerAddress": 3, "operatorAddress": 3}
@@ -175,7 +175,7 @@ def main():
     reject(REPLAY + replay("first", tampered, pa), "error: Type mismatch", "Surface.semantics first firstReads")
     files = three_pool.artifacts()
     for name in ("Code", "ReadHints", "CreationPlan"):
-        assert files[name] == (ROOT / "FormalEVM/ThreePool" / f"{name}.lean").read_text()
+        assert files[name] == (ROOT / "Hence/ThreePool" / f"{name}.lean").read_text()
     assert list(three_pool.SCALARS.items()) == list(three_pool.getters().scalars.items())
     print(f"Fixed getters: {len(three_pool.getters().rows)} unchanged pool views, "
           f"Vault {len(a)} and {len(b)} bytes, both replayed, negative controls passed")

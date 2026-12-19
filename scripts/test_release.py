@@ -75,7 +75,7 @@ def build_artifacts(source, revision, **opts):
             release.main()
             archive, = (self.work / "releases").glob("*.tar.gz")
             subprocess.run(["tar", "-xzf", archive, "-C", self.root], check=True)
-            bundle, = self.root.glob("formal-evm-*")
+            bundle, = self.root.glob("hence-*")
             self.assertFalse((bundle / ".work").exists())
             verifier.verify(bundle, "HEAD", trusted=True)
             (self.cache / "anvil").write_bytes(b"changed")
@@ -112,17 +112,17 @@ class Bundle(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.files = {
-            "FormalEVM.lean": "import FormalEVM.Token\n",
-            "FormalEVM/Token.lean": "namespace Token\nend Token\n",
+            "Hence.lean": "import Hence.Token\n",
+            "Hence/Token.lean": "namespace Token\nend Token\n",
             "scripts/check.py": "print('check')\n",
             "examples/liquidity/traders.json": '{"calls":[{"expect":58}]}\n',
-            "artifacts/LiquidityTrace/LiquidityTrace.lean": "import FormalEVM.Liquidity.HistoryWorld\n",
+            "artifacts/LiquidityTrace/LiquidityTrace.lean": "import Hence.Liquidity.HistoryWorld\n",
             "artifacts/LiquidityTrace/LiquidityReceipts.lean": "import LiquidityTrace\n",
             "artifacts/LiquidityTrace/receipts.json": '[{"data":"0x3a"}]\n',
             "artifacts/Token.abi.json": '[{"name":"transfer"}]\n',
             "artifacts/token.runtime.hex": "0x6001\n",
             "artifacts/token.creation.hex": "0x6002\n",
-            "artifacts/Weighted/Certificate.lean": "import FormalEVM\n",
+            "artifacts/Weighted/Certificate.lean": "import Hence\n",
             "artifacts/manifest.json": json.dumps({"commit": self.revision}),
         }
         for name, data in self.files.items():
@@ -162,7 +162,7 @@ class Bundle(unittest.TestCase):
             self.check()
 
     def test_source_and_script_substitution(self):
-        for name in ("FormalEVM.lean", "scripts/check.py", "examples/liquidity/traders.json"):
+        for name in ("Hence.lean", "scripts/check.py", "examples/liquidity/traders.json"):
             with self.subTest(name=name):
                 self.write(name, "")
                 self.rehash()
@@ -201,7 +201,7 @@ class Bundle(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
                 if name is None:
                     info = release.export_trace(self.root, Path(tmp), evidence)
-                    self.assertEqual(info["theorem"], "FormalEVM.Liquidity.Trace.receipts")
+                    self.assertEqual(info["theorem"], "Hence.Liquidity.Trace.receipts")
                     self.assertEqual((Path(tmp) / info["receiptProof"]).read_text(), files["LiquidityReceipts.lean"])
                 else:
                     key = ".work/LiquidityTrace/" + name
@@ -219,7 +219,7 @@ class Bundle(unittest.TestCase):
         self.write("scripts/engine_suite.py", Path(engine_suite.__file__).read_text() +
                    f"\nEXAMPLES = {{{label!r}: ({engine!r}, {src!r})}}\n")
         files = {"LedgerBundle.lean": "#print axioms delivered\n#print axioms observed\n",
-                 "source.fem": text, "abi.json": "[]", "plan.json": "{}",
+                 "source.hence": text, "abi.json": "[]", "plan.json": "{}",
                  "creation.hex": "0x01", "runtime.hex": "0x02", "manifest.json": "{}"}
         hashes = {n: release.sha(content.encode()) for n, content in files.items()}
         evidence = [f"Replayed {label}. SHA256 " + json.dumps(hashes, sort_keys=True)]
@@ -227,7 +227,7 @@ class Bundle(unittest.TestCase):
             self.write(f".work/{label}/{n}", content)
         with tempfile.TemporaryDirectory() as tmp:
             info = release.export_engines(self.root, Path(tmp), evidence)[label]
-            self.assertEqual(info["source_sha256"], hashes["source.fem"])
+            self.assertEqual(info["source_sha256"], hashes["source.hence"])
             self.assertEqual(info["theorem"], "LedgerBundle.delivered")
             self.assertEqual(info["journal"], "LedgerBundle.observed")
             self.assertEqual((Path(tmp) / info["proof"]).read_text(), files["LedgerBundle.lean"])
@@ -264,7 +264,7 @@ class Bundle(unittest.TestCase):
             self.write(src, name)
             abi = [{"type": "constructor", "inputs": [{"type": "address"}, {"type": "uint256"}]}]
             files = {"AutoProof.lean": "-- " + name, "abi.json": json.dumps(abi),
-                     "source.fem": name, "plan.json": "{}", "creation.hex": "0x01", "runtime.hex": "0x02"}
+                     "source.hence": name, "plan.json": "{}", "creation.hex": "0x01", "runtime.hex": "0x02"}
             files["manifest.json"] = json.dumps({k: release.sha(v.encode()) for k, v in files.items()})
             inputs[name] = release.sha(files["manifest.json"].encode())
             record(name, files)
@@ -281,7 +281,7 @@ class Bundle(unittest.TestCase):
                     (target / first / "manifest.json").write_text("{}")
                 info = release.export_engine_upgrades(self.root, target, evidence)[label]
                 self.assertEqual((info["before"], info["after"]), (first, second))
-                self.assertEqual(info["theorem"], "FormalEVM.AutoUpgrade.verified")
+                self.assertEqual(info["theorem"], "Hence.AutoUpgrade.verified")
                 self.assertEqual((target / info["proof"]).read_text(), joint["Upgrade.lean"])
         export()
         with self.assertRaisesRegex(ValueError, "does not bind"):
@@ -345,7 +345,7 @@ class Bundle(unittest.TestCase):
         work = self.root / ".work"
         roots = examples.keys() - parents.keys()
         self.assertEqual((len(roots), len(parents)), (23, 4))
-        self.assertEqual(examples["Grant"], ("auto", "examples/auto/Grant.fem"))
+        self.assertEqual(examples["Grant"], ("auto", "examples/auto/Grant.hence"))
         initial = [name for name in examples if name in roots][:2]
         rendezvous = Barrier(2, timeout=10)
         fresh = {}
@@ -390,7 +390,7 @@ class Bundle(unittest.TestCase):
     def test_engine_parallelism_limits(self):
         for lean, replay, allowed in (("1", "5", 2), ("3", "1", 2), ("3", "5", 1)):
             with self.subTest(lean=lean, replay=replay, allowed=allowed), \
-                    patch.dict(os.environ, LEAN_NUM_THREADS=lean, FORMAL_EVM_REPLAY_THREADS=replay), \
+                    patch.dict(os.environ, LEAN_NUM_THREADS=lean, HENCE_REPLAY_THREADS=replay), \
                     patch("fixed_views.workers", return_value=allowed), \
                     patch.object(engine_suite, "WORK", self.root), patch.object(engine_suite, "run"), \
                     patch.object(engine_suite, "ThreadPoolExecutor", wraps=engine_suite.ThreadPoolExecutor) as pool:
@@ -408,7 +408,7 @@ class Bundle(unittest.TestCase):
             with self.subTest(name=n), tempfile.TemporaryDirectory() as tmp:
                 if n is None:
                     info = release.export_upgrade(self.root, Path(tmp), evidence)
-                    self.assertEqual(info["theorem"], "FormalEVM.upgradeChecked")
+                    self.assertEqual(info["theorem"], "Hence.upgradeChecked")
                     self.assertEqual((Path(tmp) / info["proof"]).read_text(), files["Upgrade.lean"])
                 else:
                     key = ".work/SumUpgrade/" + n
@@ -460,7 +460,7 @@ class Bundle(unittest.TestCase):
             image = release.export_oracle(self.root, Path(tmp), evidence, "Pricing")
             self.assertEqual(image["mode"], "certified")
             self.assertEqual(image["library"]["runtime"]["bytes"], 1)
-            self.assertEqual(image["theorem"], "FormalEVM.Certificates.Adapter.program")
+            self.assertEqual(image["theorem"], "Hence.Certificates.Adapter.program")
         for n,text in files.items():
             self.write(".work/Pricing/"+n,text+" ")
             with self.subTest(name=n), self.assertRaisesRegex(ValueError,"Unexpected Pricing proof"):
@@ -475,7 +475,7 @@ class Bundle(unittest.TestCase):
         pool = {"runtime": dict(images["client"], file="ThreePool/runtime.hex"), "abi": "abi.json"}
         abi = [{"name": f"f{i}", "type": "function", "inputs": [{"type": "uint256"}]} for i in range(38)]
         rows = [{"signature": m["name"] + "(uint256)", "status": "conditional", "frame": 2000} for m in abi]
-        report = {"images": images, "format": "fem-three-pool-gas-v3", "methods": rows,
+        report = {"images": images, "format": "hence-three-pool-gas-v3", "methods": rows,
                   "basis": {"entryRule": "ThreePoolGas.entryFee_eq"}}
 
         def export(data, tamper=False):
@@ -502,8 +502,8 @@ class Bundle(unittest.TestCase):
                 export(dict(report, methods=bad))
 
     def three_pool_fixture(self):
-        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
-        loops = ("Invariant.fem", "Reserve.fem")
+        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.hence")
+        loops = ("Invariant.hence", "Reserve.hence")
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
                  **{k: "model " + k for k in (*texts, *loops)}}
         for key, text in files.items():
@@ -511,7 +511,7 @@ class Bundle(unittest.TestCase):
             if key in loops:
                 self.write("examples/checked/solvers/" + key, text)
             if key in texts:
-                self.write("FormalEVM/DSL/ThreePool/" + key, text)
+                self.write("Hence/DSL/ThreePool/" + key, text)
         hashes = {k: release.sha(v.encode()) for k, v in files.items()}
         evidence = ["Replayed ThreePool. SHA256 " + json.dumps(hashes, sort_keys=True)]
         return texts, loops, files, evidence
@@ -570,19 +570,19 @@ class Bundle(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Unexpected ThreePool proof"):
                 release.export_three_pool(self.root, self.root / "artifacts", evidence)
             self.write(".work/ThreePool/" + key, text)
-        self.write("examples/checked/solvers/Reserve.fem", "changed")
+        self.write("examples/checked/solvers/Reserve.hence", "changed")
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "ThreePool recurrence changed"):
             release.export_three_pool(self.root, Path(tmp), evidence)
-        self.write("FormalEVM/DSL/ThreePool/Math.lean", "changed")
+        self.write("Hence/DSL/ThreePool/Math.lean", "changed")
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "ThreePool source changed"):
             release.export_three_pool(self.root, Path(tmp), evidence)
 
     def test_market_export(self):
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
-                 "LiquidityToken.fem": "LP", "Exchange.fem": "Base", "ExchangeActions.fem": "Full"}
+                 "LiquidityToken.hence": "LP", "Exchange.hence": "Base", "ExchangeActions.hence": "Full"}
         for key, text in files.items():
             self.write(".work/Market/" + key, text)
-            if key.endswith(".fem"):
+            if key.endswith(".hence"):
                 self.write("examples/historical/" + key, text)
             elif key.endswith(".hex"):
                 self.write("backend/market." + key, text[2:])
@@ -597,7 +597,7 @@ class Bundle(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Unexpected Market proof"):
                 release.export_market(self.root, self.root / "artifacts", evidence)
             self.write(".work/Market/" + key, text)
-        for key, msg in [("examples/historical/Exchange.fem", "source"), ("backend/market.runtime.hex", "image")]:
+        for key, msg in [("examples/historical/Exchange.hence", "source"), ("backend/market.runtime.hex", "image")]:
             old = (self.root / key).read_text()
             self.write(key, "ff")
             with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, f"Market {msg} changed"):
@@ -646,7 +646,7 @@ class Bundle(unittest.TestCase):
             self.write(".work/SumProxy/" + n, text)
         with tempfile.TemporaryDirectory() as tmp:
             info = release.export_proxy(self.root, Path(tmp), evidence)
-            self.assertEqual(info["theorem"], "FormalEVM.AccountBundle.prepared")
+            self.assertEqual(info["theorem"], "Hence.AccountBundle.prepared")
             for n, text in files.items():
                 self.assertEqual((Path(tmp) / "SumProxy" / n).read_text(), text)
         for n in files:
@@ -664,7 +664,7 @@ class Bundle(unittest.TestCase):
             self.write(".work/FlashAllowance/" + n, text)
         with tempfile.TemporaryDirectory() as tmp:
             info = release.export_allowance(self.root, Path(tmp), evidence)
-            self.assertEqual(info["theorem"], "FormalEVM.Flash.Allowance.delivered")
+            self.assertEqual(info["theorem"], "Hence.Flash.Allowance.delivered")
             self.assertEqual(info["creation"]["sha256"], release.sha(bytes.fromhex("6001")))
             self.assertEqual(info["runtime"]["bytes"], 1)
         for name in files:
@@ -680,7 +680,7 @@ class Bundle(unittest.TestCase):
             verify, _ = check_linked.commands(name, target, True)
             if name in ("V1", "Liquidity", "Stable"):
                 self.assertEqual(generate[:2], ["scripts/pool_project.py",
-                                 f"examples/pools/projects/Full{name}.fem"])
+                                 f"examples/pools/projects/Full{name}.hence"])
                 self.assertEqual(verify[:2], generate[:2])
             self.assertIn(target, generate)
             self.assertIn(target, smoke)
@@ -971,7 +971,7 @@ class Bundle(unittest.TestCase):
                 for i in range(2):
                     tags += "".join(f" trace{i}{suffix}" for suffix in
                                     ("Checked", "Executed", "Ready", "Start0", "Start1", "Start2"))
-            facts = [f"FormalEVM.{ns}.{tag}._native.native_decide.ax_1_{n}"
+            facts = [f"Hence.{ns}.{tag}._native.native_decide.ax_1_{n}"
                      for ns, tags in [
                          ("Client", "certified destinations entries entries entries selector0 wired"),
                          ("PairLink", tags),
@@ -986,14 +986,14 @@ class Bundle(unittest.TestCase):
             head = fixed_pair_link.PROOF_HEAD
             proof = statement.replace(head, "\n" + "\n".join(proofs[:2]) + head, 1).encode()
         (folder / "Linked.lean").write_bytes(proof)
-        audit = dict(theorem="FormalEVM.Request.delivered", policy="native",
+        audit = dict(theorem="Hence.Request.delivered", policy="native",
                      standard=["Classical.choice", "Quot.sound", "propext"], sourceProofSHA256=release.sha(proof),
                      additional=[dict(name=name, claim="claim", provider="native_decide") for name in facts])
         release.dump(folder / "Linked.lean.trust.json", audit)
 
         with patch.object(release.subprocess, "run") as run:
             record = release.build_market_project(self.root, folder, version)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "build",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "build",
                                          release.MARKET_PROJECT_SOURCES[version], folder, "--engine", "project",
                                          "--trust", "native"], cwd=self.root, check=True)
         self.assertEqual(record["format"], version)
@@ -1108,7 +1108,7 @@ class Bundle(unittest.TestCase):
         with patch.object(release.subprocess, "run") as run, patch.object(release, "share_pool_record") as record:
             self.assertIs(release.build_share_pool(self.root, package, 1), record.return_value)
             self.assertEqual(run.call_args_list, [
-                call([release.sys.executable, "-B", "scripts/fem.py", "build", "examples/fixed/SharePool.lean",
+                call([release.sys.executable, "-B", "scripts/hence.py", "build", "examples/fixed/SharePool.lean",
                       package, "--engine", "fixed", "--trust", "native", "--expected-calls", "100"],
                      cwd=self.root, check=True),
                 call([release.sys.executable, "-B", "scripts/test_release_share_pool.py", package],
@@ -1152,7 +1152,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         with patch.dict(release.sys.modules, share_pool_bundle=linked), patch.object(release.subprocess, "run") as run:
             self.assertIs(release.build_share_pool(self.root, bundle), linked.record.return_value)
             self.assertEqual(run.call_args_list, [
-                call([release.sys.executable, "-B", "scripts/fem.py", "certify", "examples/fixed/SharePool.lean",
+                call([release.sys.executable, "-B", "scripts/hence.py", "certify", "examples/fixed/SharePool.lean",
                       bundle, "--engine", "fixed", "--trust", "native", "--optimize", "--rules", "examples/fixed/SharePool.rules",
                       "--pair-scope", "bench/results/share_pool_compilers/strict/requests.json",
                       "--expected-calls", "100"], cwd=self.root, check=True),
@@ -1213,7 +1213,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
                     patch("liquidity_bundle.record") as record:
                 self.assertIs(trust_suite.liquidity_market(root, name), record.return_value)
                 self.assertEqual(run.call_args_list, [
-                    call([release.sys.executable, "-B", "scripts/fem.py", "certify",
+                    call([release.sys.executable, "-B", "scripts/hence.py", "certify",
                           f"examples/fixed/{name}.lean", root / name, "--engine", "fixed", "--trust", "native",
                           "--rules", f"examples/fixed/{name}.rules", "--expected-calls", "100"],
                          cwd=trust_suite.ROOT, check=True),
@@ -1248,7 +1248,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
 
     def peer_case(self):
         case = {"conditions": {"assumptions": ["installed peer"], "runtimeCodeCheck": False}, "files": {}}
-        for name in ("Matching.fem", "Quotes.fem", "approved/AutoProof.lean", "linked/Certificate.lean"):
+        for name in ("Matching.hence", "Quotes.hence", "approved/AutoProof.lean", "linked/Certificate.lean"):
             self.peer_file(case, name, "")
         for folder in ("approved", "linked"):
             for name in ("runtime.hex", "creation.hex", "trust.json", "abi.json"):
@@ -1267,7 +1267,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
                      "runtime.hex", "creation.hex", "trust.json"):
             self.write(f"artifacts/Trusted/{label}/{name}", "00")
             data[name] = release.sha(b"00")
-        return dict(files=data, policy=label.split("-")[1], theorem="FormalEVM.Request.delivered")
+        return dict(files=data, policy=label.split("-")[1], theorem="Hence.Request.delivered")
 
     def test_peer_version_and_rehashed_tampering(self):
         pinned = {"TRUSTED_FORMAT": 2}
@@ -1319,9 +1319,9 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         proof.parent.mkdir()
         proof.write_text("linked proof")
         report = proof.with_suffix(".lean.trust.json")
-        audit = dict(policy="native", theorem="FormalEVM.Request.delivered",
+        audit = dict(policy="native", theorem="Hence.Request.delivered",
                      sourceProofSHA256=verifier.digest(proof),
-                     additional=[dict(name=f"FormalEVM.{scope}._native.native_decide.ax_1_1",
+                     additional=[dict(name=f"Hence.{scope}._native.native_decide.ax_1_1",
                                       provider="native_decide")
                                  for scope in ("Client.certified", "Provider.certified",
                                                "FixedLink.serves", "FixedLink.values")])
@@ -1375,7 +1375,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         proof, report, audit = self.fixed_link_proof(trusted)
         with patch.object(trust_suite.subprocess, "run") as run:
             link = cases["FixedLink"] = trust_suite.fixed_link(trusted)
-        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link",
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link",
                                      "examples/fixed/CountCache.lean", client,
                                      "examples/fixed/Count.lean", peer, "--trust", "native", "--out", proof],
                                     cwd=release.ROOT, check=True)
@@ -1414,7 +1414,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         client = trusted / "CountCache-native"
         receipt = fixed[client.name]
         audit = dict(policy="native", theorem=receipt["theorem"], additional=[
-            dict(name="FormalEVM.FixedRequest.certified._native.native_decide.ax_1_1", provider="native_decide")])
+            dict(name="Hence.FixedRequest.certified._native.native_decide.ax_1_1", provider="native_decide")])
         abi = dict(profile="abi-only", requires="Coverage.SupportedSeries",
                    totality="Timed.TotalWithPeers", staticcalls=[dict(method="count", args=[])])
         for name, record in (("trust.json", audit), ("assumptions.json", abi)):
@@ -1446,7 +1446,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         release.dump(report, facts)
         with patch.object(trust_suite.subprocess, "run") as run:
             bound = cases["FixedAssumed"] = trust_suite.fixed_assumed(trusted)
-        run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "prove",
+        run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "prove",
                                      "examples/fixed/CountCache.lean", "--engine", "fixed",
                                      "--bound", "saved <= 100", "--assume", "count() <= 100",
                                      "--package", client, "--trust", "native", "--out", proof],
@@ -1540,7 +1540,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
                                  args=["sender", "self", "arg0"], writes=[[1, "arg0"]])])
 
         def fact(name):
-            return dict(name=f"FormalEVM.{name}._native.native_decide.ax_1_1",
+            return dict(name=f"Hence.{name}._native.native_decide.ax_1_1",
                         provider="native_decide", claim="decide ... = true")
 
         receipt["facts"] = {"native_decide": 1}
@@ -1557,7 +1557,7 @@ def build_artifacts(root, revision, *, linked, trusted, compiler_only):
         proof.parent.mkdir()
         proof.write_text("def boot : Bytes := [0]\ndef code : Bytes := [0]\n" + text)
         report = proof.with_suffix(".lean.trust.json")
-        facts = [dict(audit["additional"][0], name=f"FormalEVM.{name}._native.native_decide.ax_1_1")
+        facts = [dict(audit["additional"][0], name=f"Hence.{name}._native.native_decide.ax_1_1")
                  for name in ("Client.certified", "TokenLink.effects", "TokenLink.serves")]
         joint = dict(audit, sourceProofSHA256=verifier.digest(proof), additional=facts)
         release.dump(report, joint)
@@ -1695,7 +1695,7 @@ theorem delivered : {delivery} := TokenLink.verified
             release.dump(path.with_suffix(".lean.trust.json"), dict(
                 audit, sourceProofSHA256=verifier.digest(path), additional=[*audit["additional"], *extra]))
 
-        solver = [dict(name="FormalEVM.FixedModel.check", provider="z3", result="unsat",
+        solver = [dict(name="Hence.FixedModel.check", provider="z3", result="unsat",
                        query="q", sha256=release.sha(b"q"))]
         proof("Property", 'fixed_measure _root_.Product.State from "x*y"\n'
               'measure .nondecreasing\nTimed.ExactPeerProperty ...', solver)
@@ -1704,7 +1704,7 @@ theorem delivered : {delivery} := TokenLink.verified
                   f'_root_.Product.methods "{method}" from "{expr}"\n'
                   f'Timed.Postcondition Product.methods "{method}" relation', solver)
         proof("TokenLink", self.token_declaration("TokenDelivery", "_root_.Product", "FixedRequest"),
-              [dict(name="FormalEVM.TokenLink." + n, provider="native_decide") for n in ("effects", "serves")])
+              [dict(name="Hence.TokenLink." + n, provider="native_decide") for n in ("effects", "serves")])
         for i, (method, expr) in enumerate(release.PRODUCT_SENDS, 1):
             proof(f"Sends{i}", f'def relation := fixed_sends _root_.Product.State using '
                   f'_root_.Product.methods "{method}" from "{expr}"\nTimed.Outgoing ...\n'
@@ -1738,7 +1738,7 @@ theorem delivered : {delivery} := TokenLink.verified
                                       claim.format(code=[0]) + "    Timed.TotalWithCatalog ")
             src.write_text(payload)
             data = json.loads(report.read_text())
-            data["additional"].extend(dict(name=f"FormalEVM.TokenLink.verified._native.native_decide.ax_1_{i}",
+            data["additional"].extend(dict(name=f"Hence.TokenLink.verified._native.native_decide.ax_1_{i}",
                                            provider="native_decide", claim="decide ... = true") for i in range(4))
             release.dump(report, dict(data, sourceProofSHA256=verifier.digest(src)))
         with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
@@ -1751,10 +1751,10 @@ theorem delivered : {delivery} := TokenLink.verified
 
     @staticmethod
     def role_report(names):
-        rows = [dict(name=f"FormalEVM.{name}._native.native_decide.ax_1_{i}",
+        rows = [dict(name=f"Hence.{name}._native.native_decide.ax_1_{i}",
                      provider="native_decide", claim="decide ... = true")
                 for i, name in enumerate(names, 1)]
-        return dict(theorem="FormalEVM.Request.delivered", policy="native", additional=rows,
+        return dict(theorem="Hence.Request.delivered", policy="native", additional=rows,
                     standard=["Classical.choice", "Quot.sound", "propext"])
 
     def fixed_v15(self):
@@ -1886,7 +1886,7 @@ theorem delivered : {delivery} := TokenLink.verified
             proof.write_text(expected + body + binding)
             release.dump(report, dict(audit, sourceProofSHA256=verifier.digest(proof)))
             market = cases[contract] = trust_suite.measured_market(root, current)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-roles",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link-roles",
                 client["source"], package, "--token", "coinX", "--token", "coinY",
                 "--product", *rules[0], "--product", *rules[1],
                 *(["--distinct", "coinX", "coinY"] if distinct else []),
@@ -2136,7 +2136,7 @@ theorem delivered : {delivery} := TokenLink.verified
         self.product_fixture(trusted, audit)
         with patch.object(trust_suite, "ROOT", self.root), patch.object(trust_suite.subprocess, "run") as run:
             cases["TokenLink"] = trust_suite.fixed_token(trusted)
-            run.assert_called_once_with([release.sys.executable, "-B", "scripts/fem.py", "link-token",
+            run.assert_called_once_with([release.sys.executable, "-B", "scripts/hence.py", "link-token",
                                         receipt["source"], client, "--creation", "backend/token.creation.hex",
                                         "--runtime", "backend/token.runtime.hex", "--trust", "native",
                                         "--out", proof], cwd=self.root, check=True)
@@ -2246,7 +2246,7 @@ theorem delivered : {delivery} := TokenLink.verified
         release.write_linked(delivered, files)
 
         def change(*argv):
-            self.assertEqual(argv[:3], ("scripts/pool_project.py", "examples/pools/projects/FullV1.fem", "--check"))
+            self.assertEqual(argv[:3], ("scripts/pool_project.py", "examples/pools/projects/FullV1.hence", "--check"))
             snapshot = argv[-1]
             self.assertEqual(snapshot.parent, release.WORK)
             self.assertEqual(release.linked_package(snapshot), files)
@@ -2260,7 +2260,7 @@ theorem delivered : {delivery} := TokenLink.verified
             self.assertEqual(list(release.WORK.iterdir()), [])
 
     def test_flash_uses_full_project(self):
-        source = "examples/flash/FullFlash.fem"
+        source = "examples/flash/FullFlash.hence"
         for check in (True,False):
             task, smoke = check_linked.commands("Flash", self.root, check)
             self.assertEqual(task[1], source)
@@ -2325,13 +2325,13 @@ theorem delivered : {delivery} := TokenLink.verified
             release.verify_linkers(self.root, False)
 
     def test_example_templates(self):
-        self.write("examples/Price.fem", "")
-        self.write("examples/tokens/Token.fem", "")
+        self.write("examples/Price.hence", "")
+        self.write("examples/tokens/Token.hence", "")
         for category in ("cells", "deferred"):
-            for suffix in ("fem", "lean.in"):
+            for suffix in ("hence", "lean.in"):
                 self.write(f"examples/{category}/{category.title()}.{suffix}", "")
         self.assertEqual({p.stem for p in release.example_sources(self.root)}, {"Price", "Cells", "Deferred"})
-        self.write("examples/Deferred.fem", "")
+        self.write("examples/Deferred.hence", "")
         with self.assertRaisesRegex(ValueError, "duplicate"):
             release.example_sources(self.root)
 
@@ -2355,13 +2355,13 @@ theorem delivered : {delivery} := TokenLink.verified
             self.check()
 
     def test_cache(self):
-        self.write(".lake/build/FormalEVM.olean", "")
+        self.write(".lake/build/Hence.olean", "")
         self.rehash()
         with self.assertRaisesRegex(ValueError, "unexpected .lake"):
             self.check()
 
     def test_link(self):
-        (self.root / "artifacts/link").symlink_to("../FormalEVM.lean")
+        (self.root / "artifacts/link").symlink_to("../Hence.lean")
         with self.assertRaisesRegex(ValueError, "Link or special"):
             self.check()
 

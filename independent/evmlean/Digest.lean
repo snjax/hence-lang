@@ -3,9 +3,9 @@ import Permute
 open private Ethereum.Crypto.Keccak256.laneBytes
   from Ethereum.Crypto.Keccak256
 
-namespace FormalEVM.Bridge.Keccak
+namespace Hence.Bridge.Keccak
 open Ethereum.Crypto.Keccak256 (Lanes)
-open FormalEVM.EVM
+open Hence.EVM
 
 private theorem dropHigh (s k : Nat) (h : k < 8) :
     (s % 2^64) / 2^(8*k) % 256 = s / 2^(8*k) % 256 := by
@@ -55,4 +55,4 @@ theorem digestEq (s : Nat) :
   simp only [digest,project,bytes]
   rfl
 
-end FormalEVM.Bridge.Keccak
+end Hence.Bridge.Keccak

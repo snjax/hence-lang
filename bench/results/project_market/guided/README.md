@@ -55,7 +55,7 @@
 
 Газ берётся из квитанций Anvil Cancun верхнего уровня. Вложенные обращения
 уже оплачены. Вызовы view в составе транзакций учитываются, 1 018 контрольных
-чтений через `eth_call` исключены. [Проверка в Lean](../../../../FormalEVM/IR/Auto/Batch/PairObserved.lean)
+чтений через `eth_call` исключены. [Проверка в Lean](../../../../Hence/IR/Auto/Batch/PairObserved.lean)
 подтверждает, что обращения к разрешениям из истории укладываются в
 [заданную область ключей](../../../../examples/fixed/LiquidityInterleave.scope.json).
 Результаты транзакций и стоимость газа проверяются при воспроизведении.
@@ -70,7 +70,7 @@
 python3 -B bench/toolchain.py
 for name in Market MarketProfiled MarketCompact MarketShared MarketGuided
 do
-    python3 -B scripts/fem.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact \
     --shared .work/MarketShared --guided .work/MarketGuided --check

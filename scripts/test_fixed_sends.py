@@ -45,9 +45,9 @@ def check_direct(files):
 def typed_write(folder):
     # Reordered ABI addresses + caller check + recording an argument after success.
     source = folder / "Payout.lean"
-    source.write_text("""import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Send
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+    source.write_text("""import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Send
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Payout (s, msg) {
   state asset, manager, last : Nat

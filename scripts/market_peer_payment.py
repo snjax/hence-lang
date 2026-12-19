@@ -1,6 +1,6 @@
 """Link both collected-token routes to a checked payment and ETH settlement."""
 
-MODULE = "FormalEVM.IR.Auto.ServicePeerPayment"
+MODULE = "Hence.IR.Auto.ServicePeerPayment"
 
 
 def sites(labels):

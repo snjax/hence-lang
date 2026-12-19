@@ -12,10 +12,10 @@ FIRST = "0x5fbdb2315678afecb367f032d93f642f64180aa3"
 
 def inputs(work, mode):
     if mode == "native":
-        return ROOT / "examples/static/Limits.fem", ROOT / "examples/static/LimitsView.fem"
-    peer, client = work / "Matching.fem", work / "Quotes.fem"
+        return ROOT / "examples/static/Limits.hence", ROOT / "examples/static/LimitsView.hence"
+    peer, client = work / "Matching.hence", work / "Quotes.hence"
     # Keep the non-linear allocation update even though only the views are exposed.
-    source = (ROOT / "examples/auto/Matching.fem").read_text().rstrip()
+    source = (ROOT / "examples/auto/Matching.hence").read_text().rstrip()
     peer.write_text(source.removesuffix("}") + """  external view current() = score
   external view room() = 2500 - score
 }
@@ -32,11 +32,11 @@ def receipt(mode, server, out):
     report = json.loads((out / "trust.json").read_text())
     rows = report["additional"]
     providers = {"native_decide"} if mode == "native" else {"native_decide", mode}
-    if (report["policy"] != mode or report["theorem"] != "FormalEVM.Request.delivered"
+    if (report["policy"] != mode or report["theorem"] != "Hence.Request.delivered"
             or json.loads((out / "assumptions.json").read_text())["verification"] != mode
             or report["sourceProofSHA256"] != hashlib.sha256((out / "Certificate.lean").read_bytes()).hexdigest()
             or {r["provider"] for r in rows} != providers
-            or any(not r["name"].startswith("FormalEVM.Generated.") for r in rows)):
+            or any(not r["name"].startswith("Hence.Generated.") for r in rows)):
         raise ValueError("inconsistent linked theorem or trust policy")
     # Elaboration changes internal numeric suffixes. Check actual theorem
     # statements and SMT inputs, including multiplicity.
@@ -71,7 +71,7 @@ def certified(work, mode):
     work = work.absolute()
     peer, client = inputs(work, mode)
     server, out = work / "approved", work / "linked"
-    tool = [sys.executable, "-B", ROOT / "scripts/fem.py"]
+    tool = [sys.executable, "-B", ROOT / "scripts/hence.py"]
     subprocess.run([*tool, "build", peer, server, "--trust", mode], cwd=work, check=True)
     args = [client, out, "--at", FIRST, "--peer", peer, "--peer-package", server, "--trust", mode]
     for action in ("build", "verify"):

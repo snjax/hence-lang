@@ -79,7 +79,7 @@ Lithe дороже только approve на 14 газа, против solc бо
 ```sh
 for image in MarketMemory MarketMemoryTopic
 do
-  python3 -B scripts/fem.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
+  python3 -B scripts/hence.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
   python3 -B bench/project_auto.py "$image" ".work/$image" --check
 done
 python3 -B bench/project_methods.py --memory | diff bench/results/project_market/memory/by_method.tsv -

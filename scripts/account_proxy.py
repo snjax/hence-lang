@@ -86,10 +86,10 @@ def cost(init, runtime):
 def placement(config, init, runtime, gas):
     s, a, b, c, admin = map(text_address, (config.sender, config.first, config.second,
                                            config.proxy, config.admin))
-    return f"""import FormalEVM.EVM.CreateAddress
-import FormalEVM.Proof.Account.Proxy.Code
+    return f"""import Hence.EVM.CreateAddress
+import Hence.Proof.Account.Proxy.Code
 
-namespace FormalEVM.AccountBundle
+namespace Hence.AccountBundle
 open World Proof.Account.Proxy
 
 set_option maxRecDepth 24000
@@ -110,8 +110,8 @@ theorem placement : Placed := by
   unfold Placed EVM.Create.Sequence
   decide +kernel
 
-#print axioms FormalEVM.AccountBundle.placement
-end FormalEVM.AccountBundle
+#print axioms Hence.AccountBundle.placement
+end Hence.AccountBundle
 """
 
 
@@ -125,7 +125,7 @@ def compile_proof(folder, module, theorem, source):
     if proc.returncode:
         raise pair.Rejected(module, proc.stdout + proc.stderr)
     roots = re.findall(r"^'(\S+)' depends on axioms: \[([^\]]*)\]$", proc.stdout, re.M)
-    if len(roots) != 1 or roots[0][0] != "FormalEVM.AccountBundle." + theorem or set(
+    if len(roots) != 1 or roots[0][0] != "Hence.AccountBundle." + theorem or set(
             roots[0][1].split(", ")) - verify.ALLOWED:
         raise SystemExit("Missing root or unexpected axioms\n" + proc.stdout)
     check = subprocess.run(["leanchecker", "-v", module], env=env, cwd=verify.ROOT,
@@ -168,9 +168,9 @@ def plan(first, second, gas):
     b = "Proofs2." + verify_cell.contract(second.source)
     return f"""import Placement
 import Upgrade
-import FormalEVM.Proof.Account.Proxy.Certified
+import Hence.Proof.Account.Proxy.Certified
 
-namespace FormalEVM.AccountBundle
+namespace Hence.AccountBundle
 open Proof.Account World
 set_option maxRecDepth 24000
 set_option maxHeartbeats 3000000
@@ -217,8 +217,8 @@ theorem prepared :
       (by unfold Proxy.Setup.enough; decide +kernel) (by decide +kernel)
     exact ⟨j,flights,empty,cert.sound ready⟩
 
-#print axioms FormalEVM.AccountBundle.prepared
-end FormalEVM.AccountBundle
+#print axioms Hence.AccountBundle.prepared
+end Hence.AccountBundle
 """
 
 

@@ -1,9 +1,9 @@
 import ClientGate
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256)
-open FormalEVM.EVM FormalEVM.Proof LibraryClient
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof LibraryClient
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 9000
 
@@ -112,4 +112,4 @@ theorem returned (raw data : Bytes)
   rw [sliceTaken (by omega),List.drop_zero]
   exact output
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.ServiceTrace
+import Hence.IR.Auto.Batch.ServiceTrace
 
 namespace TestServiceTrace
-open FormalEVM FormalEVM.IR.Auto.Batch ServiceState
+open Hence Hence.IR.Auto.Batch ServiceState
 
 private def ctx : DSL.Ambient := ⟨21,0,1,0⟩
 private def c : DSL.Contract :=

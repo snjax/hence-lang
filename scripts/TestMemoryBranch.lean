@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.FlowBound
-import FormalEVM.IR.Auto.OffsetFlow
+import Hence.IR.Auto.FlowBound
+import Hence.IR.Auto.OffsetFlow
 
 /-! JUMPI after a write to memory. LOG0 and LOG1 must both see the
 original word. Byte 7 looks like JUMPDEST but belongs to PUSH1. -/
 namespace TestMemoryBranch
-open FormalEVM EVM IR.Auto FrameProof
+open Hence EVM IR.Auto FrameProof
 
 private def code : Bytes :=
   [0x52,0x57,0x59,0x5f,0xa0,0x00,0x60,0x5b,0x5b,0x59,0x5f,0xa1,0x00]

@@ -1,6 +1,6 @@
-import FormalEVM.ThreePool.Owner
+import Hence.ThreePool.Owner
 
-namespace FormalEVM.ThreePool.TestGetter
+namespace Hence.ThreePool.TestGetter
 open EVM IR IR.Auto DSL.ThreePool Batch.Timed.Calls World.Execution
 set_option maxRecDepth 64000
 set_option maxHeartbeats 1500000
@@ -96,4 +96,4 @@ example (j : State) (f : World.Frame) (s : Pool)
           else ⟨patch j f.owner t,.returned (write 32 s.owner),gas-cost,[]⟩) :=
   Owner.tariff j f s img native hit allow free rep
 
-end FormalEVM.ThreePool.TestGetter
+end Hence.ThreePool.TestGetter

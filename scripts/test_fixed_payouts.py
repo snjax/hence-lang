@@ -12,16 +12,16 @@ from backend import checked, fixed, fixed_remote, fixed_series, generate, lift, 
 def integrated():
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
-    lifted = lift_remote.module("FormalEVM.ThreePool", code, {
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
+    lifted = lift_remote.module("Hence.ThreePool", code, {
         "withdrawBody": (labels["withdraw_admin_fees.body"], True)}, mixed=True)
-    assert lifted == (ROOT / "FormalEVM/ThreePool/SequenceHints.lean").read_text()
+    assert lifted == (ROOT / "Hence/ThreePool/SequenceHints.lean").read_text()
     print(f"Matched {len(code)} linked bytes and full payment trace")
 
 
 PREFIX = """
-import FormalEVM.IR.Auto.InferSeries
-open FormalEVM DSL.Fixed IR.Auto
+import Hence.IR.Auto.InferSeries
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 structure Ledger where
   left : Nat
@@ -80,10 +80,10 @@ def synthetic(linked):
     trace = lift_remote.trace(code, start, effects=True, mixed=True)
     assert ".move (.shared" in trace and ".invoke" in trace
     if linked:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.Trace")
+        fixed._lake("build", "Hence.IR.Auto.Remote.Sequence.Trace")
         fixed._lake("env", "lean", "--trust=0", "--stdin", source=f"""
-import FormalEVM.IR.Auto.Remote.Sequence.Trace
-open FormalEVM EVM IR.Auto.FrameProof.Remote.Sequence
+import Hence.IR.Auto.Remote.Sequence.Trace
+open Hence EVM IR.Auto.FrameProof.Remote.Sequence
 set_option maxRecDepth 32000
 def rt : Bytes := {list(code)}
 #guard Trace.check rt (jumpdests rt) {trace} {start + len(lift.ACQUIRE)}

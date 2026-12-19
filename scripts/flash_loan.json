@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/flash.runtime.hex",
-  "namespace": "FormalEVM.Flash.Block",
-  "imports": ["FormalEVM.Flash.Memory"],
+  "namespace": "Hence.Flash.Block",
+  "imports": ["Hence.Flash.Memory"],
   "scratch_store": true,
   "fragments": [
     ["denyOne",72,75,"v",["*"]],

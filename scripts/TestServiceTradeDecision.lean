@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceTradeDecision
+import Hence.IR.Auto.ServiceTradeDecision
 
-namespace FormalEVM.TestServiceTradeDecision
+namespace Hence.TestServiceTradeDecision
 open EVM IR.Auto.ServicePriceLimits DSL.Exchange.Full
 open DSL.Service (Answer Outcome Effect)
 open Liquidity (transfer)
@@ -46,4 +46,4 @@ def orders : List Trade.Order := .receive :: [none,some 600].flatMap fun recipie
 #guard (outcomes buy 10 [paid,ok] false 42).1 == none
 #guard (outcomes .receive 7 [ok] false 42).1.map (·.result) == some (.success [])
 
-end FormalEVM.TestServiceTradeDecision
+end Hence.TestServiceTradeDecision

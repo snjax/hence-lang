@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.FrameLink
+import Hence.IR.Auto.FrameLink
 
-namespace FormalEVM.TestStaticEffect
+namespace Hence.TestStaticEffect
 open IR.Auto.FrameProof EVM
 
 private def direct (tr : Flow) (code : Bytes) (ack := false) :=
@@ -61,4 +61,4 @@ private def observe (code : Bytes) (gas : Nat) (ro : Bool) :=
 #guard observe raw 10000 false == some (.returned [],9892)
 #guard observe ([95,95,93] ++ raw) 10000 false == some (.returned [],9788)
 
-end FormalEVM.TestStaticEffect
+end Hence.TestStaticEffect

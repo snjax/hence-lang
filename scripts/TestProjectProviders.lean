@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.ProjectProviders
-import FormalEVM.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.ProjectProviders
+import Hence.DSL.Fixed.Balances
 
 namespace TestProjectProviders
-open FormalEVM EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch ProjectReplay ProjectNetwork
+open Hence EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch ProjectReplay ProjectNetwork
 open World.Execution ServiceReplay
 
 set_option linter.unusedVariables false in

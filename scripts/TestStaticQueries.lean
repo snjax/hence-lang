@@ -1,14 +1,14 @@
-import FormalEVM.CurveLP.Code
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Replay
-import FormalEVM.ThreePool.Code
-import FormalEVM.IR.Auto.Batch.QueryNetwork
-import FormalEVM.IR.Auto.Batch.JournalDialogue
+import Hence.CurveLP.Code
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.ThreePool.Code
+import Hence.IR.Auto.Batch.QueryNetwork
+import Hence.IR.Auto.Batch.JournalDialogue
 
 /-! Exercise the real LP and pool images. Only concrete frame replay opts
 into bounded writers. The local selector profile remains unchanged. -/
 namespace TestStaticQueries
-open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+open Hence World World.Execution IR.Auto.Batch LeafReplay
 
 -- Both computed jumps and skipped PUSH data use the interpreter's instruction scanner.
 #guard Query.only CurveLP.code && !World.Execution.Coverage.localOnly CurveLP.code

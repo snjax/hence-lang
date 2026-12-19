@@ -85,8 +85,8 @@ def lean_bills(source, plan, requests, *, solver=False, prepared=False, pipeline
     if pipeline:
         module, profile = "Pipeline.Contract", "Checked.Pipeline"
         parser, typ, hint = "Source.Pipeline", "IR.Checked.Pipeline.Plan", checked.pipeline_hint
-    code = f"""import FormalEVM.IR.Checked.{module}
-open FormalEVM
+    code = f"""import Hence.IR.Checked.{module}
+open Hence
 {checked.SETTINGS}
 def inputs : List EVM.Input := [{cases}]
 #eval show IO Unit from do
@@ -183,7 +183,7 @@ def main():
     with chain.anvil() as rpc:
         check_gas_schedule(rpc)
         for name in sorted(CASES):
-            path = toolchain.ROOT / "examples/checked" / (name + ".fem")
+            path = toolchain.ROOT / "examples/checked" / (name + ".hence")
             for mode in ("base", "opt"):
                 pkg = prepare(path, mode, args.packages)
                 with isolated(rpc):

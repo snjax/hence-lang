@@ -49,13 +49,13 @@ ISSUE = b"""contract Issuer {
 }
 """
 
-MIXED = (check.ROOT / "examples/auto/Funded.fem").read_bytes()
+MIXED = (check.ROOT / "examples/auto/Funded.hence").read_bytes()
 
 
 def reordered(base):
     """A reordered entity with two constructor writers has identical bytes."""
     first = base / "Funded"
-    source = base / "Reordered.fem"
+    source = base / "Reordered.hence"
     source.write_bytes(MIXED.replace(b"points: Nat", b"held: Nat").replace(
         b"locked: Nat", b"points: Nat").replace(b"held: Nat", b"locked: Nat"))
     second = auto.build(source, base / "Reordered", pinned=auto.previous(first))
@@ -66,7 +66,7 @@ def reordered(base):
 
 
 def distinct_owners(base):
-    raw = (check.ROOT / "examples/auto/Grant.fem").read_bytes()
+    raw = (check.ROOT / "examples/auto/Grant.hence").read_bytes()
     trial(base / "grant", "Two grants sharing a field", raw)
     creator = raw.replace(b"first: address, ", b"").replace(b"first", b"msg.sender")
     trial(base / "creator", "Grant to creator and ABI recipient", creator)
@@ -99,7 +99,7 @@ def distinct_owners(base):
 
 
 def shared_owners(base):
-    raw = (check.ROOT / "examples/auto/SharedGrant.fem").read_bytes()
+    raw = (check.ROOT / "examples/auto/SharedGrant.hence").read_bytes()
     # Lean checks both address cases, the unread owners and the global sum.
     trial(base / "credits", "Credits with possibly overlapping addresses", raw)
     creator = raw.replace(b"first: address, ", b"").replace(b"first", b"msg.sender")
@@ -125,7 +125,7 @@ def guarded_credits(base):
     # A single key can receive either of the first two amounts, never both.
     # The total is wider than a word but every account fits, even on equality.
     maximum = 2**256 - 1
-    raw = (check.ROOT / "examples/auto/SharedGrant.fem").read_bytes()
+    raw = (check.ROOT / "examples/auto/SharedGrant.hence").read_bytes()
     guarded = (raw.replace(b"= 100", f"= {maximum+12}".encode())
                .replace(b"second: address", b"second: address, third: address")
                .replace(b"let a =", b"require first != second\n    let a =")
@@ -164,7 +164,7 @@ def main():
             ("Issuer", ISSUE, ["uint256"], {"supply": 0}),
             ("Funded", MIXED, ["uint256", "address"], {"admin": 0, "funds": 1}),
         ):
-            source = base / f"{name}.fem"
+            source = base / f"{name}.hence"
             source.write_bytes(raw)
             package = auto.build(source, base / name)
             check.verify(source, package)
@@ -175,7 +175,7 @@ def main():
         distinct_owners(base)
         shared_owners(base)
         guarded_credits(base)
-        two = (check.ROOT / "examples/auto/Reservations.fem").read_bytes()
+        two = (check.ROOT / "examples/auto/Reservations.hence").read_bytes()
         dynamic = (two.replace(b"constructor()", b"constructor(initial: Nat)")
                    .replace(b" = 100", b" = initial")
                    .replace(b"reserved + available == 100", b"reserved + available <= 2^256 - 1"))

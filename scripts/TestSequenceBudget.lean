@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Progress
+import Hence.IR.Auto.Progress
 
 namespace TestSequenceBudget
-open FormalEVM IR.Auto IR.Auto.Coverage DSL.Fixed World World.Execution
+open Hence IR.Auto IR.Auto.Coverage DSL.Fixed World World.Execution
 open FrameProof.Remote
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1500000

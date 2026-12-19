@@ -68,13 +68,13 @@ def Delivery : Prop :=
   World.Execution.NetworkFrame.Guarantee pinnedRuntime peers {writes} peerWrites ∧
   World.Execution.NetworkFrame.History pinnedRuntime peers {writes} peerWrites ∧""")
     files["Certificate.lean"] += f"""
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open World.Execution.NetworkFrame
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
-theorem network : Guarantee code peers {writes} FormalEVM.Request.peerWrites :=
+theorem network : Guarantee code peers {writes} Hence.Request.peerWrites :=
   sound (order := [{ranks}]) (by {check})
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     # Place the new conjunct outside the existing existential witnesses.
     _replace(files, "Request.lean", "theorem delivered : Delivery :=",

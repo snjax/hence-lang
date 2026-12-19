@@ -1,14 +1,14 @@
-import FormalEVM.CurveLP.Code
-import FormalEVM.CurveLP.Replay
-import FormalEVM.ThreePool.Code
-import FormalEVM.ThreePool.Storage
-import FormalEVM.IR.Auto.Batch.ProjectInputs
-import FormalEVM.IR.Auto.Batch.JournalDialogue
-import FormalEVM.IR.Auto.Batch.ServiceLeaves
+import Hence.CurveLP.Code
+import Hence.CurveLP.Replay
+import Hence.ThreePool.Code
+import Hence.ThreePool.Storage
+import Hence.IR.Auto.Batch.ProjectInputs
+import Hence.IR.Auto.Batch.JournalDialogue
+import Hence.IR.Auto.Batch.ServiceLeaves
 
 /-! An ordinary transfer creates a surplus. The pool pays it out, then
     exhausts its own gas while still processing the other coins. -/
-namespace FormalEVM.TestJournalPaymentGas
+namespace Hence.TestJournalPaymentGas
 open World World.Execution IR.Auto.Batch JournalReplay
 
 private def coins : List Address := [401,402,403]
@@ -98,4 +98,4 @@ private def exercise : Except String Unit := do
 
 example : exercise.toOption.isSome = true := by native_decide
 
-end FormalEVM.TestJournalPaymentGas
+end Hence.TestJournalPaymentGas

@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.CompareReplay
+import Hence.IR.Auto.Batch.CompareReplay
 
 /-! Synthetic observations exercise the comparison policy in isolation.
     Individual receipt validity is checked separately by ValueReplay. -/
 namespace TestCompareReplay
-open FormalEVM.World FormalEVM.IR.Auto.Batch.ValueReplay FormalEVM.IR.Auto.Batch.CompareReplay
+open Hence.World Hence.IR.Auto.Batch.ValueReplay Hence.IR.Auto.Batch.CompareReplay
 
 def budgets : Balances := [(20,2000000),(21,0)]
 def pay : Transaction := ⟨none, 20, 21, [], 50000, 21000, 2100000000, .returned [],

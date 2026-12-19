@@ -10,8 +10,8 @@ sys.path.insert(0, str(ROOT))
 from backend import fixed, fixed_updates, lift, three_pool
 from backend.fixed_update_image import checked, compile_runtime, infer
 
-MODULE = "FormalEVM.Examples.FixedVault"
-SOURCE = (ROOT / "FormalEVM/Examples/FixedVault.lean").read_text()
+MODULE = "Hence.Examples.FixedVault"
+SOURCE = (ROOT / "Hence/Examples/FixedVault.lean").read_text()
 IMPORTS, BODY = SOURCE.split("/-!", 1)
 SAMPLE = f"/-!{BODY}\nopen {MODULE}\n"
 
@@ -24,7 +24,7 @@ def compile_sample(sample):
 
 
 def replay(sample, runtime):
-    source = IMPORTS + "import FormalEVM.IR.Auto.UpdateReplay\n" + sample
+    source = IMPORTS + "import Hence.IR.Auto.UpdateReplay\n" + sample
     return source + runtime.certificate(methods="methods", storage="store", events="events")
 
 
@@ -69,14 +69,14 @@ def mutations(runtime):
 
 def mixed(first):
     catalogue, _ = fixed.load(MODULE, MODULE+".abi")
-    source = (f"import {MODULE}\nimport FormalEVM.IR.Auto.InferReads\n" + fixed.GETTERS.read_text()
-              + f"\n#eval FormalEVM.IR.Auto.Surface.getters (infer_reads {MODULE}.reads using {MODULE}.store)\n")
+    source = (f"import {MODULE}\nimport Hence.IR.Auto.InferReads\n" + fixed.GETTERS.read_text()
+              + f"\n#eval Hence.IR.Auto.Surface.getters (infer_reads {MODULE}.reads using {MODULE}.store)\n")
     getters = fixed.Getters.parse(json.loads(fixed._lake("env", "lean", "--stdin", source=source)))
     order = first.names[:2] + getters.names + first.names[2:]
     runtime = compile_runtime(first, getters=getters, methods=catalogue, order=order)
     assert runtime.action_indices == (0, 1, 3, 4)
     assert ".word" in lift.trace(runtime.code, runtime.body_pc[2])
-    cert = f"import {MODULE}\nimport FormalEVM.IR.Auto.UpdateReplay\n"
+    cert = f"import {MODULE}\nimport Hence.IR.Auto.UpdateReplay\n"
     cert += runtime.certificate(methods=MODULE+".mixed", storage=MODULE+".store", events=MODULE+".events")
     assert "theorem selected" in cert and "theorem certified" not in cert
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=cert)
@@ -91,9 +91,9 @@ def mixed(first):
 
 
 def main():
-    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay", "FormalEVM.IR.Auto.InferUpdates",
-                "FormalEVM.IR.Auto.InferReads", MODULE,
-                "FormalEVM.ThreePool.Events", "FormalEVM.ThreePool.Proposals")
+    fixed._lake("build", "Hence.IR.Auto.UpdateReplay", "Hence.IR.Auto.InferUpdates",
+                "Hence.IR.Auto.InferReads", MODULE,
+                "Hence.ThreePool.Events", "Hence.ThreePool.Proposals")
     a, cert = checked(MODULE, MODULE+".methods", MODULE+".store", MODULE+".events")
     assert "infer_updates" not in cert
     print(f"Replayed {len(a.arms)} local actions in {len(a.code)} bytes", flush=True)
@@ -111,7 +111,7 @@ def main():
     assert a.code != b.code
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=replay(MOVED, b))
     print(f"Replayed {len(b.arms)} modified actions in {len(b.code)} bytes", flush=True)
-    reject(IMPORTS + "import FormalEVM.IR.Auto.InferUpdates\n" +
+    reject(IMPORTS + "import Hence.IR.Auto.InferUpdates\n" +
            SAMPLE.replace("right := b", "right := a+b") + """
 def arithmetic := infer_updates methods using store
 def missing := infer_updates methods selecting [4] using store
@@ -125,7 +125,7 @@ def ambiguous := infer_updates methods selecting [0] using duplicate
     assert list(map(len, groups)) == [4, 2, 2]
     assert sorted(sum(groups, [])) == sorted(local.names)
     for name in ("Code", "FlowHints", "EventHints", "ProposalHints"):
-        assert files[name] == (ROOT / "FormalEVM/ThreePool" / f"{name}.lean").read_text()
+        assert files[name] == (ROOT / "Hence/ThreePool" / f"{name}.lean").read_text()
     print(f"Fixed updates: {len(three_pool.updates().names)} unchanged pool actions, negative controls passed")
 
 

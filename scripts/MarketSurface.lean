@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Exchange.Actions
-import FormalEVM.IR.Auto.MarketSurface
+import Hence.DSL.Exchange.Actions
+import Hence.IR.Auto.MarketSurface
 
-open FormalEVM DSL IR.Auto.MarketSurface
+open Hence DSL IR.Auto.MarketSurface
 
 def main (args : List String) : IO Unit := do
   let raw := (← (← IO.getStdin).readToEnd).toUTF8.data.toList.map UInt8.toNat

@@ -88,7 +88,7 @@ def compile_updates():
     folder = toolchain.ROOT / "examples/checked/solvers"
     updates = []
     for name in ("Invariant", "Reserve"):
-        raw = (folder / f"{name}.fem").read_bytes()
+        raw = (folder / f"{name}.hence").read_bytes()
         desc = checked.describe(raw, solver=True)
         updates.append(image.Update.compile(raw, desc, invariant=name == "Invariant"))
     return updates
@@ -97,7 +97,7 @@ def compile_updates():
 def lean(code, labels, vectors, updates=None):
     # The same binding helper also works when these blocks are part of a
     # larger contract. The kernel checks the bytes before the meter is read.
-    scope = "FormalEVM.ThreePool.Smoke"
+    scope = "Hence.ThreePool.Smoke"
     source = image.binding(scope, labels, updates=updates, runtime=code)
     d_bill = y_bill = ""
     if updates:
@@ -106,7 +106,7 @@ def lean(code, labels, vectors, updates=None):
         source += f"\n#print axioms {scope}.compiled\nopen {scope}\n"
     args = ",\n  ".join(f"({x},{y},{z},{a},{mode})" for x, y, z, a, mode in vectors)
     source += f"""
-open FormalEVM.ThreePool.Math FormalEVM.DSL.ThreePool.Math
+open Hence.ThreePool.Math Hence.DSL.ThreePool.Math
 def vectors : List (Nat × Nat × Nat × Nat × Nat) := [{args}]
 #eval show IO Unit from do
   for (x,y,z,a,mode) in vectors do
@@ -117,8 +117,8 @@ def vectors : List (Nat × Nat × Nat × Nat × Nat) := [{args}]
     IO.println ("result " ++ (value.map toString).getD "-" ++ " " ++ toString gas)
 """
     root = toolchain.ROOT
-    target = "FormalEVM.ThreePool.Math.Auto" if updates else "FormalEVM.ThreePool.Math"
-    subprocess.run(["lake", "build", target, "FormalEVM.IR.Checked.Cursor"], cwd=root, check=True)
+    target = "Hence.ThreePool.Math.Auto" if updates else "Hence.ThreePool.Math"
+    subprocess.run(["lake", "build", target, "Hence.IR.Checked.Cursor"], cwd=root, check=True)
     (root/".work").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root/".work") as temp:
         file = Path(temp)/"Smoke.lean"
@@ -129,7 +129,7 @@ def vectors : List (Nat × Nat × Nat × Nat × Nat) := [{args}]
         if run.returncode:
             raise RuntimeError(run.stdout + run.stderr)
         if updates:
-            found = re.findall(r"^'FormalEVM.ThreePool.Smoke.compiled' depends on axioms: \[([^\]]*)\]$",
+            found = re.findall(r"^'Hence.ThreePool.Smoke.compiled' depends on axioms: \[([^\]]*)\]$",
                                run.stdout, re.M)
             if len(found) != 1 or set(found[0].split(", ")) - verify.ALLOWED:
                 raise RuntimeError("Unexpected dependencies in the linked certificate\n" + run.stdout[:1000])
@@ -186,7 +186,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("run without Python -O")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--auto", action="store_true", help="replay and compare the .fem replacements")
+    parser.add_argument("--auto", action="store_true", help="replay and compare the .hence replacements")
     if parser.parse_args().auto:
         compare()
     else:

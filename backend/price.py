@@ -36,16 +36,16 @@ def emit(image, *, reject="reject", reply="reply", net=997, scale=1000,
 def binding(namespace, labels, *, reject="reject", reply="reply",
             input_label="priceInput", output_label="priceOutput"):
     """Prove both blocks against the final image in <namespace>.Code."""
-    if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
-        raise ValueError("expected a FormalEVM module namespace")
+    if not re.fullmatch(r"Hence(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
+        raise ValueError("expected a Hence module namespace")
     a, b, r, v = [labels[k] for k in (input_label, output_label, reject, reply)]
     if any(type(n) is not int or n < 0 or n >= 24576 for n in [a, b, r, v]):
         raise ValueError("invalid price block location")
-    return f"""import FormalEVM.Exchange.Price
+    return f"""import Hence.Exchange.Price
 import {namespace}.Code
 
 namespace {namespace}
-open FormalEVM
+open Hence
 set_option maxRecDepth 48000
 set_option maxHeartbeats 8000000
 

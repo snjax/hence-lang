@@ -1,6 +1,6 @@
 """Replay reserve-to-price handoffs using the certified quote kernels."""
 
-MODULE = "FormalEVM.IR.Auto.ServiceRoutedPrice"
+MODULE = "Hence.IR.Auto.ServiceRoutedPrice"
 
 
 def params(labels):

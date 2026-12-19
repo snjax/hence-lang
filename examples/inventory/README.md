@@ -1,6 +1,6 @@
 # Перемещение запаса между полями
 
-В [Inventory](Inventory.fem) есть два остатка и четыре метода. [Warehouse](Warehouse.fem) добавляет третий остаток, меняет разрешённые направления и публикует шесть методов. Оба исходника используют один компилятор и одну теорему о последовательности вызовов. Любой адрес может вызывать методы из этих учебных примеров. Для токенов с владельцами есть [отдельная спецификация](../tokens).
+В [Inventory](Inventory.hence) есть два остатка и четыре метода. [Warehouse](Warehouse.hence) добавляет третий остаток, меняет разрешённые направления и публикует шесть методов. Оба исходника используют один компилятор и одну теорему о последовательности вызовов. Любой адрес может вызывать методы из этих учебных примеров. Для токенов с владельцами есть [отдельная спецификация](../tokens).
 
 ```
 state left, right: Nat
@@ -24,13 +24,13 @@ external toRight(amount: Nat) = shift(left, right, amount)
 Команды запускаются из корня репозитория с новыми выходными каталогами.
 
 ```sh
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/Two \
+python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/Two \
     --order toLeft toRight leftBalance rightBalance
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/One \
+python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/One \
     --order toLeft toRight leftBalance rightBalance --kept right
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Three \
+python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/Three \
     --order refund stock restock inbound onHand returned
-python3 scripts/verify_inventory.py examples/inventory/Inventory.fem .work/One
+python3 scripts/verify_inventory.py examples/inventory/Inventory.hence .work/One
 python3 scripts/test_inventory.py --controls-only
 ```
 
@@ -40,11 +40,11 @@ python3 scripts/test_inventory.py --controls-only
 
 ## Что удостоверяет пакет
 
-[Certified](../../FormalEVM/Proof/Inventory/Certificate.lean) связывает буквальные байты исходника, initcode и runtime. Проверяющий строит требуемое утверждение заново, сверяет ABI и манифест, запускает Lean с `--trust=0` и повторяет проверку модуля через `leanchecker`. Для полного повтора зависимостей служит `python3 scripts/check.py --bundle`.
+[Certified](../../Hence/Proof/Inventory/Certificate.lean) связывает буквальные байты исходника, initcode и runtime. Проверяющий строит требуемое утверждение заново, сверяет ABI и манифест, запускает Lean с `--trust=0` и повторяет проверку модуля через `leanchecker`. Для полного повтора зависимостей служит `python3 scripts/check.py --bundle`.
 
 - Конструктор проверяется при произвольном бюджете газа, сумме и списке доступа. Есть явное доказательство достижимости успешного развёртывания.
 - Для каждого ввода доказана принадлежность ровно одному методу ABI либо откат. Для метода проверяются результат, переход, расход газа, прогрев слотов и откат, включая недостаток газа и статический вызов.
-- [История](../../FormalEVM/Proof/Inventory/History.lean) допускает любое конечное число вызовов, смену транзакции и отбрасывание результата вызова родителем. На каждом префиксе сохраняется соответствие между хранимыми словами и математическими остатками.
+- [История](../../Hence/Proof/Inventory/History.lean) допускает любое конечное число вызовов, смену транзакции и отбрасывание результата вызова родителем. На каждом префиксе сохраняется соответствие между хранимыми словами и математическими остатками.
 - Доказательство использует локальную семантику `Storage.run` и `Deployment.run` для подмножества Cancun. Профиль допускает чтения и перемещения фиксированных скаляров, максимум 256 непосредственно хранимых полей. Внешние вызовы, произвольные формулы и владение адресами в этом профиле отсутствуют.
 
 [Измерения на Anvil](../../bench/results/inventory/README.md) учитывают и отклонённые вызовы. Порядок сравнений влияет на газ. Сравнивать разные варианты хранения следует с учётом выбранной нагрузки и издержек чтения вычисляемого остатка.
@@ -52,13 +52,13 @@ python3 scripts/test_inventory.py --controls-only
 ## Автоматический выбор по нагрузке
 
 ```sh
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Tuned \
+python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/Tuned \
     --profile examples/inventory/operations.json
-python3 scripts/verify_inventory.py examples/inventory/Warehouse.fem .work/Tuned
+python3 scripts/verify_inventory.py examples/inventory/Warehouse.hence .work/Tuned
 ```
 
 Профиль содержит одно развёртывание и упорядоченный массив `calls`. Каждый элемент задаёт новую транзакцию, например `{"method":"stock","amount":20}` или `{"method":"inbound"}`. Сырые данные `{"data":"0x00"}` позволяют учесть отклонённые входы. Поле `value` по умолчанию равно нулю. Компилятор оценивает газ Cancun при достаточном бюджете, без списков доступа, с учётом исходных остатков, изменений и возврата газа. В оценку входят стоимость кода и транзакций. При равных суммах приоритет получает меньшая стоимость развёртывания, затем меньший runtime.
 
-Опция `--profile` самостоятельно выбирает схему хранения, слот с индексом 0, тип диспетчера и порядок методов. Её используют без `--order`, `--kept`, `--derive` и фиксированного диспетчера. Для одного поля с одним методом чтения доступен `--router constant`. Его [доказательство](../../FormalEVM/Proof/Inventory/Constant.lean) выводит ответ из закона сохранения суммы. Для остальных случаев `--derive shelf` позволяет явно вычислять `shelf` вычитанием остальных остатков из общей суммы.
+Опция `--profile` самостоятельно выбирает схему хранения, слот с индексом 0, тип диспетчера и порядок методов. Её используют без `--order`, `--kept`, `--derive` и фиксированного диспетчера. Для одного поля с одним методом чтения доступен `--router constant`. Его [доказательство](../../Hence/Proof/Inventory/Constant.lean) выводит ответ из закона сохранения суммы. Для остальных случаев `--derive shelf` позволяет явно вычислять `shelf` вычитанием остальных остатков из общей суммы.
 
 При числе методов до 6, полей до 5 и вызовов до 100 перебираются все порядки методов в выбранных шаблонах, с группировкой по типам у `sized`. На больших примерах вместо полного перебора используются порядок объявления, частоты вызовов и перестановки последнего чтения. Если полей больше 5, на слот 0 претендуют первое и наиболее востребованное хранимые поля. Поиск рассматривает плотные раскладки. Остальные поля следуют в порядке объявления. Оценка служит только для выбора. Перед выдачей пакета проверяется обычный сертификат для всех допустимых историй. Профиль и Python-оценщик в доказательстве не участвуют. Оптимальность цены не доказывается.

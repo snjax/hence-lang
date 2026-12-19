@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.InferDeposit
-import FormalEVM.IR.Auto.InferImbalance
+import Hence.DSL.Fixed.Syntax
+import Hence.IR.Auto.InferDeposit
+import Hence.IR.Auto.InferImbalance
 
 namespace TestInferUintAction
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure State where

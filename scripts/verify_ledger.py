@@ -10,17 +10,17 @@ from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, name, nat, obj, pairs, seq
 
 ROOTS = ("LedgerBundle.delivered", "LedgerBundle.observed")
-FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "LedgerBundle.lean")
+FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex", "LedgerBundle.lean")
 
 
 def parse(raw):
-    """Lean only reads the .fem as a binary file. Source text is never a Lean command."""
+    """Lean only reads the .hence as a binary file. Source text is never a Lean command."""
     if not 0 < len(raw) <= 16384:
         raise ValueError("expected 1..16384 bytes of ledger source")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.Proof.Ledger.Json")
+    run(ROOT, "build", "Hence.Proof.Ledger.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
-        path = Path(tmp) / "source.fem"
+        path = Path(tmp) / "source.hence"
         path.write_bytes(raw)
         data = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Ledger.lean", str(path)))
     if "error" in data:
@@ -111,12 +111,12 @@ def client := runtime.drop {nat(plan["start"])}"""
 
 
 def certificate(raw, plan, init, rt):
-    return f"""import FormalEVM.Proof.Ledger.History
+    return f"""import Hence.Proof.Ledger.History
 set_option maxRecDepth 60000
 set_option maxHeartbeats 30000000
 
 namespace LedgerBundle
-open FormalEVM EVM DSL.Ledger Proof.Ledger
+open Hence EVM DSL.Ledger Proof.Ledger
 
 {definitions(raw, plan, init, rt)}
 
@@ -154,7 +154,7 @@ def audit(package, raw, parsed, *, create=False):
                        != {*FILES, "manifest.json"} or
                        any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
         raise ValueError("unexpected package contents")
-    if (package / "source.fem").read_bytes() != raw:
+    if (package / "source.hence").read_bytes() != raw:
         raise ValueError("source mismatch")
     plan = checked_plan(package, parsed)
     rt = literal(package, "runtime.hex", 24576)

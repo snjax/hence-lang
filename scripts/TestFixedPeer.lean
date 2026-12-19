@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.InferRemote
-import FormalEVM.IR.Auto.InferSends
+import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.InferRemote
+import Hence.IR.Auto.InferSends
 
-open FormalEVM DSL.Fixed DSL.Fixed.Peer IR.Auto
+open Hence DSL.Fixed DSL.Fixed.Peer IR.Auto
 
 namespace TestFixedPeer
 interface Clearing {

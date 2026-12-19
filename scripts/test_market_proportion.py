@@ -11,11 +11,11 @@ def proof(source, plan, code, labels):
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       market_quotes.generate(plan, code, labels),
                       lp.generate(plan, code, labels, replay.OPS, replay.entry_steps),
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {lp.claim(labels)} := lpPrice
-end FormalEVM.Request
+end Hence.Request
 """])
 
 

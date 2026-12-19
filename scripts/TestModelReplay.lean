@@ -1,12 +1,12 @@
-import FormalEVM.IR.Auto.Batch.ModelReplay
-import FormalEVM.IR.Auto.Batch.PairObserved
-import FormalEVM.IR.Auto.Batch.PairUpgradeBooks
+import Hence.IR.Auto.Batch.ModelReplay
+import Hence.IR.Auto.Batch.PairObserved
+import Hence.IR.Auto.Batch.PairUpgradeBooks
 
 /-! Cheap release check. Compare the same Cancun receipts to two different
 DSL transitions. The runtime saves TIMESTAMP in slot zero. Gas includes the
 transaction envelope and was measured with an empty access list on Anvil. -/
 namespace TestModelReplay
-open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
+open Hence DSL.Fixed IR.Auto.Batch ProjectReplay
 
 def code : EVM.Bytes := [0x42, 0x5f, 0x55, 0x00]
 def images : Images :=

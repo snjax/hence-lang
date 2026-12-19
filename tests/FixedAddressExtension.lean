@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.AddressExtension
-import FormalEVM.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.AddressExtension
+import Hence.DSL.Fixed.Contract
 
 namespace FixedAddressExtension
-open FormalEVM DSL.Fixed DSL.Fixed.Concise IR.Auto.Batch
+open Hence DSL.Fixed DSL.Fixed.Concise IR.Auto.Batch
 
 contract Old (s, _msg) {
   state manager : address

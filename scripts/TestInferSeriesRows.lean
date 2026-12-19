@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.InferSeries
+import Hence.IR.Auto.InferSeries
 
 namespace TestInferSeriesRows
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure Book where

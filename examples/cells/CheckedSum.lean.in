@@ -1,10 +1,10 @@
-import FormalEVM.Proof.Cell.Committed
-import FormalEVM.DSL.Examples.CheckedSumCommitted
-import FormalEVM.Proof.Cell.Strict
-import FormalEVM.DSL.Examples.CheckedSum
+import Hence.Proof.Cell.Committed
+import Hence.DSL.Examples.CheckedSumCommitted
+import Hence.Proof.Cell.Strict
+import Hence.DSL.Examples.CheckedSum
 import Certificate
 
-namespace FormalEVM.Certificates.CheckedSum
+namespace Hence.Certificates.CheckedSum
 open EVM Proof.Cell
 set_option maxRecDepth 10000
 
@@ -48,4 +48,4 @@ theorem boundaryExit :
     boundary true 1 = .done true [] 27790 ∧
     boundary false 1 = .done true [] 27790 := by decide +kernel
 
-end FormalEVM.Certificates.CheckedSum
+end Hence.Certificates.CheckedSum

@@ -1,7 +1,7 @@
 import PoolLink.@MODULE@
-import FormalEVM.DSL.Json
+import Hence.DSL.Json
 
-namespace FormalEVM.@PROFILE@
+namespace Hence.@PROFILE@
 open World World.Execution@HISTORY@
 set_option maxRecDepth 24000
 set_option maxHeartbeats 8000000
@@ -56,4 +56,4 @@ theorem delivered :
 #eval IO.println ("POOLABI " ++ (DSL.abiJson DSL.Examples.@PROFILE@.abi).compress)
 #eval IO.println ("TOKENABI " ++ (DSL.abiJson DSL.Examples.Token.abi).compress)
 
-end FormalEVM.@PROFILE@
+end Hence.@PROFILE@

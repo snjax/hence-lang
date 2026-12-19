@@ -12,7 +12,7 @@ else:
     import fixed
     import fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferQueries"
+INFERENCE = "Hence.IR.Auto.InferQueries"
 
 
 def evaluate(module, expr, inference=INFERENCE):

@@ -1,9 +1,9 @@
-import FormalEVM.Proof.Cell.Committed
-import FormalEVM.DSL.Cell.Fold
+import Hence.Proof.Cell.Committed
+import Hence.DSL.Cell.Fold
 import Expected
 import Certificate
 
-namespace FormalEVM.Certificates.Mixed
+namespace Hence.Certificates.Mixed
 open EVM Proof.Cell
 set_option maxRecDepth 10000
 
@@ -53,4 +53,4 @@ theorem boundaryExit :
     boundary false (modulus-1) = .done true [] 24852 ∧
     boundary true 0 = .done true [] 27770 := by decide +kernel
 
-end FormalEVM.Certificates.Mixed
+end Hence.Certificates.Mixed

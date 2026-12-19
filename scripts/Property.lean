@@ -1,10 +1,10 @@
-import FormalEVM.DSL.FactoryProperty
+import Hence.DSL.FactoryProperty
 
-open Lean FormalEVM
-namespace FormalEVM.DSL
+open Lean Hence
+namespace Hence.DSL
 deriving instance ToJson for Ty, Mutability, Expr, Dependency, Policy, Signature, Interaction,
   Notice, Change, Clause, Rule, Method, Invariant, Event, ErrorDef, Contract, Source.Program
-end FormalEVM.DSL
+end Hence.DSL
 
 def main (paths : List String) : IO Unit := do
   let query :: inputs := paths | throw (IO.userError "missing query file")

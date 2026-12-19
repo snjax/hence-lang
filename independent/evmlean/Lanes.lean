@@ -1,28 +1,28 @@
 import HashStep
 
-open private FormalEVM.EVM.Keccak.laneMask
-  FormalEVM.EVM.Keccak.lane
-  FormalEVM.EVM.Keccak.rotate
-  FormalEVM.EVM.Keccak.pack
-  from FormalEVM.EVM.Keccak
+open private Hence.EVM.Keccak.laneMask
+  Hence.EVM.Keccak.lane
+  Hence.EVM.Keccak.rotate
+  Hence.EVM.Keccak.pack
+  from Hence.EVM.Keccak
 open private Ethereum.Crypto.Keccak256.rotl
   from Ethereum.Crypto.Keccak256
 
-namespace FormalEVM.Bridge.Keccak
+namespace Hence.Bridge.Keccak
 open Ethereum.Crypto.Keccak256 (Lanes)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- Projection of the packed Keccak state to one 64-bit lane. -/
 def cut (s j : Nat) := (s >>> (64*j)) % 2^64
 
 theorem limit (s j : Nat) : cut s j < 2^64 := Nat.mod_lt _ (by decide)
 
-theorem lane (s x y : Nat) : FormalEVM.EVM.Keccak.lane s x y = cut s (5*y+x) :=
+theorem lane (s x y : Nat) : Hence.EVM.Keccak.lane s x y = cut s (5*y+x) :=
   Nat.and_two_pow_sub_one_eq_mod _ 64
 
-theorem rotate (s r : Nat) : FormalEVM.EVM.Keccak.rotate s r = Ethereum.Crypto.Keccak256.rotl s r := by
-  unfold FormalEVM.EVM.Keccak.rotate
-  rw [show FormalEVM.EVM.Keccak.laneMask = 2^64 - 1 from rfl,Nat.and_two_pow_sub_one_eq_mod]
+theorem rotate (s r : Nat) : Hence.EVM.Keccak.rotate s r = Ethereum.Crypto.Keccak256.rotl s r := by
+  unfold Hence.EVM.Keccak.rotate
+  rw [show Hence.EVM.Keccak.laneMask = 2^64 - 1 from rfl,Nat.and_two_pow_sub_one_eq_mod]
   rfl
 
 theorem bound {s : Nat} (h : s < 2^64) (r : Nat) : Ethereum.Crypto.Keccak256.rotl s r < 2^64 :=
@@ -71,8 +71,8 @@ theorem single {s : Nat} (h : s < 2^64) (i j : Nat) :
   rw [up,small h]; split_ifs <;> (first | rfl | omega)
 
 theorem pack (f : Nat → Nat) (h : ∀ i, f i < 2^64) (n j : Nat) :
-    cut (FormalEVM.EVM.Keccak.pack n f) j = if j < n then f j else 0 := by
-  unfold FormalEVM.EVM.Keccak.pack
+    cut (Hence.EVM.Keccak.pack n f) j = if j < n then f j else 0 := by
+  unfold Hence.EVM.Keccak.pack
   induction n with
   | zero => simp [cut]
   | succ n ih =>
@@ -83,4 +83,4 @@ theorem pack (f : Nat → Nat) (h : ∀ i, f i < 2^64) (n j : Nat) :
     · rw [ite_eq_right eq,Nat.or_zero]
       split_ifs <;> first | rfl | omega
 
-end FormalEVM.Bridge.Keccak
+end Hence.Bridge.Keccak

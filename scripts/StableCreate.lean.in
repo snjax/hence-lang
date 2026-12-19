@@ -1,4 +1,4 @@
-namespace FormalEVM.Stable
+namespace Hence.Stable
 open World World.Execution
 set_option maxRecDepth 24000
 set_option maxHeartbeats 12000000
@@ -32,4 +32,4 @@ theorem sequential (pool a b c : Creation.Request) (calls : List Invocation)
   rw [first,second,third,fourth,aa,ab,ac,ap]
   exact deliveryHistory pool a b c calls ok
 
-end FormalEVM.Stable
+end Hence.Stable

@@ -2,7 +2,7 @@
 import segments
 from market_reserve import PATHS
 
-MODULE = "FormalEVM.IR.Auto.ServicePriceLimits"
+MODULE = "Hence.IR.Auto.ServicePriceLimits"
 
 
 def claim(labels):

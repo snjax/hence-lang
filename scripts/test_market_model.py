@@ -2,8 +2,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem_gas import fem
-from test_fem_market import edits, move_transitions, divergent_transition
+from test_hence_gas import hence
+from test_hence_market import edits, move_transitions, divergent_transition
 from test_market import rejected
 import verify_market as market
 
@@ -29,13 +29,13 @@ def main():
         for name, data in variant(raw).items():
             (source / name).write_bytes(data)
         args = source, package, "--engine", "market", "--trust", "native"
-        report = fem(work, "build", *args)
+        report = hence(work, "build", *args)
         assert report["scope"] == "Market.ModelDelivery"
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])
         assert any("Equivalence.accepts" in x["claim"] for x in trust["additional"])
-        assert fem(work, "verify", *args) == report
+        assert hence(work, "verify", *args) == report
         files = market.load(source, package)
         for name in market.IMAGES:
             assert files[name] == b"0x" + (market.ROOT / "backend" / f"market.{name}").read_bytes()
@@ -48,8 +48,8 @@ def main():
         rejected(lambda: market.check(bad, model=True), "native_decide")
         for name in market.SOURCES:
             (source / name).write_bytes(bad[name])
-        fem(work, "explain", source, "--engine", "market", reject=f"reference {base}")
-        fem(work, "explain", source, "--engine", "market", "--trust", "native", reject="Different Exchange model")
+        hence(work, "explain", source, "--engine", "market", reject=f"reference {base}")
+        hence(work, "explain", source, "--engine", "market", "--trust", "native", reject="Different Exchange model")
         rejected(lambda: market.check({**files, "runtime.hex": b"0x00\n"}, model=True),
                  "Type mismatch")
         print("Lean rejected a divergent linked formula and a different runtime")

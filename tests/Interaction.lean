@@ -1,6 +1,6 @@
-import FormalEVM.IR.Interaction
+import Hence.IR.Interaction
 
-namespace FormalEVM.IR.FixedEntry.Interaction.Tests
+namespace Hence.IR.FixedEntry.Interaction.Tests
 open EVM
 
 def guarded (body : Bytes) (gate := true) := check body 36 gate 96 0 [] {}
@@ -31,4 +31,4 @@ example : guarded [0x5f,0x5c] = false := by decide
 example : guarded (acquire ++ [0x5f,0x5f,0xf3]) = false := by decide
 -- Only the taken branch leaks the lock.
 example : guarded (acquire ++ [0x33,0x60,12,0x57] ++ release ++ [0,0x5b,0]) = false := by decide
-end FormalEVM.IR.FixedEntry.Interaction.Tests
+end Hence.IR.FixedEntry.Interaction.Tests

@@ -58,7 +58,7 @@ Solar `v91` при прогнозе 100 экономия на двух неог�
 python3 -B bench/share_pool_unlimited.py --check
 ```
 
-[Скрипт](../../../share_pool_unlimited.py) запускает `fem.py certify` для
+[Скрипт](../../../share_pool_unlimited.py) запускает `hence.py certify` для
 двух новых сборок с `--engine fixed --trust native --optimize --skip-unlimited
 --allow-constructor-suffix --pair-scope` и равными весами методов.
 На Anvil Cancun он проверяет те же запросы, хеш наблюдаемой истории,

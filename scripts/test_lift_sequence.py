@@ -13,8 +13,8 @@ from backend import lift_remote, three_pool
 def controls():
     code, labels, _ = three_pool.runtime()
     starts = {"withdrawBody": (labels["withdraw_admin_fees.body"], True)}
-    hint = lift_remote.module("FormalEVM.ThreePool", code, starts, mixed=True)
-    path = ROOT / "FormalEVM/ThreePool/SequenceHints.lean"
+    hint = lift_remote.module("Hence.ThreePool", code, starts, mixed=True)
+    path = ROOT / "Hence/ThreePool/SequenceHints.lean"
     if hint != path.read_text():
         raise AssertionError(f"stale generated path in {path}")
     if ".move " not in hint or ".invoke " not in hint:
@@ -38,12 +38,12 @@ def controls():
         raise AssertionError(f"invalid policy accepted {options}")
     # A second image path exercises checked arithmetic, remote scratch, ABI
     # Error(string) and actual LOG2 bytes. This checks the instruction trace.
-    # FormalEVM.ThreePool.Remove separately replays its semantic obligations.
+    # Hence.ThreePool.Remove separately replays its semantic obligations.
     entry = labels["remove_liquidity.body"]
     route = lift_remote.trace(code, entry, effects=True, mixed=True, arithmetic=True)
-    remove = lift_remote.module("FormalEVM.ThreePool", code, {"removeBody": (entry, True)},
+    remove = lift_remote.module("Hence.ThreePool", code, {"removeBody": (entry, True)},
                                 mixed=True, arithmetic=True)
-    if remove != (ROOT / "FormalEVM/ThreePool/RemoveHints.lean").read_text():
+    if remove != (ROOT / "Hence/ThreePool/RemoveHints.lean").read_text():
         raise AssertionError("stale checked arithmetic path in RemoveHints.lean")
     for part, count in {".invoke ": 1, ".move ": 4, ".reason": 3, ".log 2 ": 1, ".calc ": 10}.items():
         if route.count(part) != count:
@@ -56,10 +56,10 @@ def controls():
             continue
         raise AssertionError(f"accepted stack underflow or invalid LOG in {tail}")
 
-    return f"""import FormalEVM.IR.Auto.Remote.Sequence.Replay
-import FormalEVM.ThreePool.Code
+    return f"""import Hence.IR.Auto.Remote.Sequence.Replay
+import Hence.ThreePool.Code
 
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open IR.Auto.FrameProof.Remote.Sequence
 set_option maxRecDepth 64000
 set_option maxHeartbeats 10000000
@@ -67,10 +67,10 @@ def mixedOps : Trace := {route}
 example : mixedOps.check code (EVM.jumpdests code) {entry+4} = true := by
   rw [destinations,fast_eq]
   decide +kernel
-end FormalEVM.ThreePool
+end Hence.ThreePool
 
 """ + """
-namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+namespace Hence.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed World.Execution
 set_option maxRecDepth 8000
 set_option maxHeartbeats 1400000
@@ -223,7 +223,7 @@ example : ¬ Trace.eval (fun _ => 0) ⟨[],0⟩ {} 0 [] (fun (_ : Result Unit) _
 #print axioms Handles.rollback
 #print axioms Handles.missing
 #print axioms Handles.result
-end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+end Hence.IR.Auto.FrameProof.Remote.Sequence
 """
 
 

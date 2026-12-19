@@ -1,11 +1,11 @@
-import FormalEVM.Exchange.Trade
-import FormalEVM.DSL.Exchange.Setup
+import Hence.Exchange.Trade
+import Hence.DSL.Exchange.Setup
 
-open FormalEVM.DSL Exchange.Full Exchange.Full.Trade
+open Hence.DSL Exchange.Full Exchange.Full.Trade
 open Service (Answer)
 
 #print axioms admits_iff
-#print axioms FormalEVM.Exchange.Trade.direct
+#print axioms Hence.Exchange.Trade.direct
 
 private def ret (n : Nat) : Answer := .abi (.returned n)
 

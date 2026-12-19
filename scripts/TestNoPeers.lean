@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.LocalSeries
-import FormalEVM.DSL.Fixed.Peer
-import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.IR.Auto.Batch.LocalSeries
+import Hence.DSL.Fixed.Peer
+import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Token (s, msg) {
   state supply : Nat

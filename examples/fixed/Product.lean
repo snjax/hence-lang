@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-import FormalEVM.DSL.Fixed.CheckedMax
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+import Hence.DSL.Fixed.CheckedMax
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Asset {
   external transferFrom(address, address, uint256) : bool

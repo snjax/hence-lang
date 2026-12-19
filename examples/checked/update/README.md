@@ -1,12 +1,12 @@
 # Checked expressions over named storage
 
-`Pair.fem` updates two slots in parallel. Each right hand side reads the incoming
+`Pair.hence` updates two slots in parallel. Each right hand side reads the incoming
 state. In `y = x`, the identifier `x` denotes its value at entry. The return
 expression sees committed fields. A local such as `sum` keeps the value it
 captured before the writes.
 
-`Clock.fem` uses the actual block timestamp and a bounded iteration.
-`PoolView.fem` chains two iterations to price a three-asset trade using eight
+`Clock.hence` uses the actual block timestamp and a bounded iteration.
+`PoolView.hence` chains two iterations to price a three-asset trade using eight
 slots and a changing amplification factor. The helper `let r = less(x, y)`
 produces 1 for x < y and 0 otherwise. The checked arithmetic and convergence
 rules are the same as for [pure pipelines](../pipeline/README.md).
@@ -23,14 +23,14 @@ The public signature is `get_dy(int128,int128,uint256)`, selector `0x5e0d443f`.
 Run in a checkout with the pinned Lean toolchain. Each build needs a new output directory.
 
 ```sh
-python3 scripts/fem.py explain examples/checked/update/Clock.fem
-python3 scripts/fem.py build examples/checked/update/Pair.fem .work/Pair
-python3 scripts/fem.py verify examples/checked/update/Pair.fem .work/Pair
-python3 scripts/fem.py build examples/checked/update/Clock.fem .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
-python3 scripts/fem.py verify examples/checked/update/Clock.fem .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
-python3 scripts/fem.py build examples/checked/update/PoolView.fem .work/PoolView --layout examples/checked/update/PoolView.layout.json
-python3 scripts/fem.py verify examples/checked/update/PoolView.fem .work/PoolView --layout examples/checked/update/PoolView.layout.json
-python3 scripts/test_fem.py --engine update
+python3 scripts/hence.py explain examples/checked/update/Clock.hence
+python3 scripts/hence.py build examples/checked/update/Pair.hence .work/Pair
+python3 scripts/hence.py verify examples/checked/update/Pair.hence .work/Pair
+python3 scripts/hence.py build examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
+python3 scripts/hence.py verify examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
+python3 scripts/hence.py build examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
+python3 scripts/hence.py verify examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
+python3 scripts/test_hence.py --engine update
 ```
 
 By default the field keys are 0, 1, … in declaration order. The optional JSON
@@ -83,16 +83,16 @@ initialization procedure nor swaps or a complete historical deployment.
 
 ## A source method in a 38-method runtime
 
-The separate linker embeds `PoolView.fem` into the three-asset candidate.
-The [named storage declaration](../../../FormalEVM/ThreePool/Bindings.lean)
+The separate linker embeds `PoolView.hence` into the three-asset candidate.
+The [named storage declaration](../../../Hence/ThreePool/Bindings.lean)
 defines each field and its value in physical order. The linker looks up the
 fields read by the source method in that order. An optional `--layout`
 asserts a second, independently supplied slot map. A mismatch stops the build.
 
 ```sh
 lake env lean --trust=0 scripts/TestUpdateFilters.lean
-python3 scripts/linked_update.py examples/checked/update/PoolView.fem --out .work/LinkedUpdate
-python3 scripts/linked_update.py examples/checked/update/PoolView.fem --layout examples/checked/update/PoolView.layout.json --verify .work/LinkedUpdate --controls
+python3 scripts/linked_update.py examples/checked/update/PoolView.hence --out .work/LinkedUpdate
+python3 scripts/linked_update.py examples/checked/update/PoolView.hence --layout examples/checked/update/PoolView.layout.json --verify .work/LinkedUpdate --controls
 python3 bench/gated_update.py .work/LinkedUpdate --check
 python3 bench/three_pool_runtime.py --view .work/LinkedUpdate --check
 ```
@@ -115,7 +115,7 @@ values in the word range. Unknown selectors are handled by
 ### Checks before reading storage
 
 The linker can reject some calldata before touching storage. The
-[filter](../../../FormalEVM/IR/Checked/Update/Filter.lean) inspects strict
+[filter](../../../Hence/IR/Checked/Update/Filter.lean) inspects strict
 operands in all stages. It preserves known inputs and constant lower bounds
 between iterations and treats solver results as unknown. Repeated checks
 are emitted once. It leaves the full calculation and its checks in place.

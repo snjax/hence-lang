@@ -37,11 +37,11 @@ def check(source, plan, code, labels, *, mutations=False):
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       market_quotes.generate(plan, code, labels), price.generate(plan, code, labels),
                       controls(code, labels) if mutations else "",
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {price.claim(labels)} := routedPrice
-end FormalEVM.Request
+end Hence.Request
 """])
     proof = auto_trust.instrument(text, "native", ("Candidate",))[0]
     try:

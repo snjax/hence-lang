@@ -37,7 +37,7 @@ def load(rpc, folder):
 def deploy(rpc, folder, sender, meter, *, addresses=ADDRESSES, client=None):
     records = []
     cert = (folder / "Certificate.lean").read_text()
-    check_source("PoolMath", cert, (toolchain.ROOT / "examples/libraries/PoolMath.fem").read_bytes())
+    check_source("PoolMath", cert, (toolchain.ROOT / "examples/libraries/PoolMath.hence").read_bytes())
     for nonce, (kind, addr) in enumerate(addresses.items()):
         prefix = "" if kind == client else kind + "-"
         init, rt = (hexfile(folder / f"{prefix}{suffix}.hex") for suffix in ("creation", "runtime"))

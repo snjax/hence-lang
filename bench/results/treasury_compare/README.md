@@ -8,7 +8,7 @@ LEAN_NUM_THREADS=2 python3 -B bench/treasury_compare.py --check
 ```
 
 The check builds [Treasury](../../../examples/fixed/Treasury.lean) twice through
-`scripts/fem.py build --engine fixed --trust native`. To verify an existing
+`scripts/hence.py build --engine fixed --trust native`. To verify an existing
 default package instead of rebuilding that variant, add `--package .work/Treasury`.
 Use `--write` to regenerate this directory. The [original Fixed-only
 series](../treasury) and [100-call forecast](../dispatch_volume) retain
@@ -92,7 +92,7 @@ on each of the two successful `fund` calls. No other call cost changes.
   validating the address and reports `StateChangeDuringStaticCall`.
   The references revert in the ABI decoder. Both paths refuse the input
   and return no data. These probes are outside the 23-call score.
-* The verified claim is `FormalEVM.Request.delivered` under the recorded
+* The verified claim is `Hence.Request.delivered` under the recorded
   native trust policy with six `native_decide` facts for each profile.
   The external interface is ABI-only with `Coverage.SupportedSeries` as
   a precondition. The checks against an actual token and the comparisons to other compilers are empirical.

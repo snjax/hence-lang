@@ -1,9 +1,9 @@
-import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.DSL.ThreePool.Composition
+import Hence.DSL.ThreePool.Contract
+import Hence.DSL.ThreePool.Composition
 
-open FormalEVM
+open Hence
 
-open Lean FormalEVM.DSL.Fixed FormalEVM.DSL.ThreePool
+open Lean Hence.DSL.Fixed Hence.DSL.ThreePool
 
 structure ExternalCall where
   target : Nat

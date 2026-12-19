@@ -110,7 +110,7 @@ def main(args):
         if args.stress:
             # Also replay the generated proof against an independent request
             # over the source and actual code images via leanchecker.
-            path = root/"Catalogue.fem"
+            path = root/"Catalogue.hence"
             path.write_bytes(source(count))
             auto.build(path, folder)
             image = checked_image(folder, parse(source(count)))

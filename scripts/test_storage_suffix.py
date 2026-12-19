@@ -16,7 +16,7 @@ def fixture(name, asm, width, shift, corrupt=None):
     image.emit("STOP " * shift + "entry: " + asm)
     code = image.link()
     start = image.labels["entry"]
-    stem = "FormalEVM." + name
+    stem = "Hence." + name
     text = storage_suffix.render(stem, code, start, width)
     if corrupt:
         # Independently change one slot in the proposed effect. The local
@@ -40,7 +40,7 @@ end {stem}
 
 
 def main():
-    source = "import FormalEVM.IR.Auto.Writer\nimport FormalEVM.Proof.Blocks\n"
+    source = "import Hence.IR.Auto.Writer\nimport Hence.Proof.Blocks\n"
     source += fixture("RootWrite", "4 LOAD 12 SSTORE STOP", 0, 0)
     source += fixture("WriteAlias", "DUP2 SLOAD ADD DUP2 SSTORE DUP1 SLOAD 31 SSTORE STOP", 2, 10)
     branch = "DUP1 @wide JUMPI 12 SSTORE STOP wide: DEST 4 SSTORE 7 8 SSTORE STOP"
@@ -61,7 +61,7 @@ def main():
             assert reason in str(error), error
         else:
             raise AssertionError(f"unexpected writer for {asm}")
-    lake_build.build("FormalEVM.Proof.Blocks", "FormalEVM.IR.Auto.Writer")
+    lake_build.build("Hence.Proof.Blocks", "Hence.IR.Auto.Writer")
     with TemporaryDirectory() as directory:
         probe = Path(directory) / "Writer.lean"
         probe.write_text(source)

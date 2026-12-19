@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.SetupPayload
-import FormalEVM.Market.Code
+import Hence.IR.Auto.SetupPayload
+import Hence.Market.Code
 
 namespace TestSetupPayload
-open FormalEVM.EVM FormalEVM.IR.Auto.SetupPayload
+open Hence.EVM Hence.IR.Auto.SetupPayload
 
 private def sig : Nat := 0x66d38203
 private def boot (off : Nat) : Bytes := List.replicate off 7 ++ write 4 sig ++ List.replicate 32 0xaa
@@ -25,7 +25,7 @@ private def exercise (ops template : Bytes) (off gas : Nat) : Bool :=
   let f := frame code 5 template sig 37 key
   checked code 5 template sig && fee code 5 template sig == gas &&
     f.pc + 2 == code.length && f.stack == [37,0,off,36,0,0,37,key] &&
-    slice f.memory off 36 == FormalEVM.IR.FactoryABI.setupData .market key
+    slice f.memory off 36 == Hence.IR.FactoryABI.setupData .market key
 
 -- The literal version may need a second word of memory, the aliased version
 -- uses the whole preloaded region. PUSH widths can differ on either side.
@@ -38,9 +38,9 @@ private def exercise (ops template : Bytes) (off gas : Nat) : Bool :=
 
 -- Both emitted sequences with the actual Market constructor image.
 private def compact : Bytes := store [0x61,2,0x1e] [0x61,2,0x1a]
-#guard exercise literal FormalEVM.Market.init 28 32
-#guard exercise compact FormalEVM.Market.init 538 24
-#guard !checked compact 0 (FormalEVM.Market.init.set 538 0) sig
+#guard exercise literal Hence.Market.init 28 32
+#guard exercise compact Hence.Market.init 538 24
+#guard !checked compact 0 (Hence.Market.init.set 538 0) sig
 
 -- A different ABI name can have a selector with a leading zero byte.
 #guard checked ([0x62,0xd3,0x82,3,0x5f,0x52] ++ literal.drop 7) 0 [0] 0xd38203

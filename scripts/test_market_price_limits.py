@@ -17,11 +17,11 @@ def certificate(source, plan, code, labels):
              replay.admission(plan, labels), replay.decoding(plan, code, labels)]
     parts.extend(module.generate(plan, code, labels)
                  for module in (market_quotes, market_reserve, inputs, limits))
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {limits.claim(labels)} := priceLimits
-end FormalEVM.Request
+end Hence.Request
 """)
     return auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
 

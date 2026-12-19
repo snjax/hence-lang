@@ -1,9 +1,9 @@
-import FormalEVM.ThreePool.ReadGas
+import Hence.ThreePool.ReadGas
 
 /-! Re-run the generated Fixed proofs with the trace-preserving schedule,
 then compute the numerical inputs to Calls.ReadEstimate.runs. -/
 namespace TestReadEstimates
-open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.ThreePool ThreePool
+open Hence EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.ThreePool ThreePool
 
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 64000

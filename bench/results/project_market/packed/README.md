@@ -83,7 +83,7 @@ Lean проверяет код перехода, все адреса назна�
 ```sh
 for image in MarketPacked MarketPackedTopic
 do
-  python3 -B scripts/fem.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
+  python3 -B scripts/hence.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
   python3 -B bench/project_auto.py "$image" ".work/$image" --check
 done
 python3 -B bench/project_methods.py --packed | diff bench/results/project_market/packed/by_method.tsv -

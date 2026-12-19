@@ -11,33 +11,33 @@ from threading import Lock
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 EXAMPLES = {
-    "AutoReserve": ("auto", "examples/auto/Reserve.fem"),
-    "AutoReserveV2": ("auto", "examples/auto/ReserveV2.fem"),
-    "AutoExtendedReserve": ("auto", "examples/auto/ExtendedReserve.fem"),
-    "AutoDistribution": ("auto", "examples/auto/Distribution.fem"),
-    "AutoBooking": ("auto", "examples/auto/Booking.fem"),
-    "AutoGuardian": ("auto", "examples/auto/Guardian.fem"),
-    "AutoGuardianV2": ("auto", "examples/auto/GuardianV2.fem"),
-    "AutoTreasury": ("auto", "examples/auto/Treasury.fem"),
-    "AutoTreasuryV2": ("auto", "examples/auto/TreasuryV2.fem"),
-    "AutoOwner": ("auto", "examples/auto/Owner.fem"),
-    "AutoAuthority": ("auto", "examples/auto/Authority.fem"),
-    "AutoRegistration": ("auto", "examples/auto/Registration.fem"),
-    "AutoSettlement": ("auto", "examples/auto/Settlement.fem"),
-    "AutoPayout": ("auto", "examples/auto/Payout.fem"),
-    "AutoProduct": ("auto", "examples/auto/Product.fem"),
-    "AutoAllocation": ("auto", "examples/auto/Allocation.fem"),
-    "Grant": ("auto", "examples/auto/Grant.fem"),
-    "CheckedNextD": ("checked", "examples/checked/NextD.fem"),
-    "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.fem"),
-    "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.fem"),
-    "UpdatePair": ("update", "examples/checked/update/Pair.fem"),
-    "UpdatePoolView": ("update", "examples/checked/update/PoolView.fem"),
-    "PipelineQuote": ("pipeline", "examples/checked/pipeline/Quote.fem"),
-    "LedgerSplit": ("ledger", "examples/ledgers/Split.fem"),
-    "LedgerCredits": ("ledger", "examples/ledgers/Credits.fem"),
-    "LedgerRestricted": ("ledger", "examples/ledgers/Restricted.fem"),
-    "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.fem"),
+    "AutoReserve": ("auto", "examples/auto/Reserve.hence"),
+    "AutoReserveV2": ("auto", "examples/auto/ReserveV2.hence"),
+    "AutoExtendedReserve": ("auto", "examples/auto/ExtendedReserve.hence"),
+    "AutoDistribution": ("auto", "examples/auto/Distribution.hence"),
+    "AutoBooking": ("auto", "examples/auto/Booking.hence"),
+    "AutoGuardian": ("auto", "examples/auto/Guardian.hence"),
+    "AutoGuardianV2": ("auto", "examples/auto/GuardianV2.hence"),
+    "AutoTreasury": ("auto", "examples/auto/Treasury.hence"),
+    "AutoTreasuryV2": ("auto", "examples/auto/TreasuryV2.hence"),
+    "AutoOwner": ("auto", "examples/auto/Owner.hence"),
+    "AutoAuthority": ("auto", "examples/auto/Authority.hence"),
+    "AutoRegistration": ("auto", "examples/auto/Registration.hence"),
+    "AutoSettlement": ("auto", "examples/auto/Settlement.hence"),
+    "AutoPayout": ("auto", "examples/auto/Payout.hence"),
+    "AutoProduct": ("auto", "examples/auto/Product.hence"),
+    "AutoAllocation": ("auto", "examples/auto/Allocation.hence"),
+    "Grant": ("auto", "examples/auto/Grant.hence"),
+    "CheckedNextD": ("checked", "examples/checked/NextD.hence"),
+    "SolverInvariant": ("solver", "examples/checked/solvers/Invariant.hence"),
+    "PreparedReserve": ("prepared", "examples/checked/prepared/Reserve.hence"),
+    "UpdatePair": ("update", "examples/checked/update/Pair.hence"),
+    "UpdatePoolView": ("update", "examples/checked/update/PoolView.hence"),
+    "PipelineQuote": ("pipeline", "examples/checked/pipeline/Quote.hence"),
+    "LedgerSplit": ("ledger", "examples/ledgers/Split.hence"),
+    "LedgerCredits": ("ledger", "examples/ledgers/Credits.hence"),
+    "LedgerRestricted": ("ledger", "examples/ledgers/Restricted.hence"),
+    "LedgerLiquidity": ("ledger", "examples/historical/LiquidityToken.hence"),
 }
 MIGRATIONS = {
     "AutoReserveUpgrade": ("AutoReserve", "AutoReserveV2"),
@@ -51,13 +51,13 @@ RETENTION = {
     "AutoGuardianUpgrade": "abi",
 }
 PROOFS = {
-    "auto": ("AutoProof.lean", "FormalEVM.Generated.verified"),
+    "auto": ("AutoProof.lean", "Hence.Generated.verified"),
     "ledger": ("LedgerBundle.lean", "LedgerBundle.delivered"),
-    "checked": ("Certificate.lean", "FormalEVM.Certificate.certified"),
-    "update": ("Certificate.lean", "FormalEVM.Certificate.certified"),
-    "pipeline": ("Certificate.lean", "FormalEVM.Certificate.certified"),
-    "prepared": ("Certificate.lean", "FormalEVM.Certificate.certified"),
-    "solver": ("Certificate.lean", "FormalEVM.Certificate.certified"),
+    "checked": ("Certificate.lean", "Hence.Certificate.certified"),
+    "update": ("Certificate.lean", "Hence.Certificate.certified"),
+    "pipeline": ("Certificate.lean", "Hence.Certificate.certified"),
+    "prepared": ("Certificate.lean", "Hence.Certificate.certified"),
+    "solver": ("Certificate.lean", "Hence.Certificate.certified"),
 }
 
 
@@ -65,7 +65,7 @@ def files(profile):
     common = {"creation.hex", "runtime.hex", "abi.json", "plan.json", PROOFS[profile][0]}
     if profile in ("solver", "checked", "prepared", "pipeline", "update"):
         return common | {"meter.json"}
-    return common | {"source.fem", "manifest.json"}
+    return common | {"source.hence", "manifest.json"}
 
 
 _report = Lock()
@@ -77,7 +77,7 @@ def run(label, profile, src, parent=None):
         if profile == "solver":
             args = ["scripts/checked.py", src, "--solver", "--controls", "--out", fresh]
         else:
-            args = ["scripts/fem.py", "build", src, fresh, "--engine", profile]
+            args = ["scripts/hence.py", "build", src, fresh, "--engine", profile]
         if label == "UpdatePoolView":
             args.extend(["--layout", Path(src).with_suffix(".layout.json")])
         if parent is not None:
@@ -121,7 +121,7 @@ def migration(label, first, second):
         if label == "AutoTreasuryUpgrade":
             args = ["scripts/test_auto_batch.py", "--packages", WORK / first, WORK / second]
         else:
-            args = ["scripts/fem.py", "upgrade", EXAMPLES[first][1], WORK / first,
+            args = ["scripts/hence.py", "upgrade", EXAMPLES[first][1], WORK / first,
                     EXAMPLES[second][1], WORK / second]
             if label in RETENTION:
                 args.append("--keep-" + RETENTION[label])
@@ -154,7 +154,7 @@ def packages():
 
 if __name__ == "__main__":
     packages()
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "prove", EXAMPLES["AutoProduct"][1],
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", "prove", EXAMPLES["AutoProduct"][1],
                     "--nondecreasing", "x * y", "--package", WORK / "AutoProduct"], cwd=ROOT, check=True)
     for label, (first, second) in MIGRATIONS.items():
         migration(label, first, second)

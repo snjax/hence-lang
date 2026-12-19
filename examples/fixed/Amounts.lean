@@ -1,5 +1,5 @@
-import FormalEVM.DSL.Fixed.Arithmetic
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Arithmetic
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Amounts (s, _msg) {
   state base, rate : Nat

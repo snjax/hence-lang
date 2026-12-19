@@ -18,14 +18,14 @@ from verify_market import IMAGES, bounded, images, read
 
 ROOT = verify.ROOT
 LABEL = "ThreePool"
-APPROVED = ROOT / "FormalEVM/DSL" / LABEL
+APPROVED = ROOT / "Hence/DSL" / LABEL
 SOURCES = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
-RECURRENCES = ("Invariant.fem", "Reserve.fem")
+RECURRENCES = ("Invariant.hence", "Reserve.hence")
 FORMULAS = ROOT / "examples/checked/solvers"
-MODULE = "FormalEVM.ThreePool.External"
-RATE = "ThreePool.fem"
+MODULE = "Hence.ThreePool.External"
+RATE = "ThreePool.hence"
 FILES = {*SOURCES, *RECURRENCES, RATE, *IMAGES, "abi.json"}
-RATE_MODULE = "FormalEVM.DSL.Checked.Scale"
+RATE_MODULE = "Hence.DSL.Checked.Scale"
 
 
 @lru_cache(maxsize=8)
@@ -35,7 +35,7 @@ def parse_rate(raw):
         raise ValueError(f"Oversized {RATE}")
     lake_build.build(RATE_MODULE, stdout=subprocess.DEVNULL)
     query = f'''import {RATE_MODULE}
-open FormalEVM
+open Hence
 set_option maxRecDepth 64000
 #eval show IO Unit from do
   match DSL.Checked.Scale.parse {list(raw)} "ThreePool" "lpRate" with
@@ -70,8 +70,8 @@ def literal(name, bs):
 
 
 def formula_sources(files):
-    return (f'def invSource : List Nat := {list(files["Invariant.fem"])}\n'
-            f'def reserveSource : List Nat := {list(files["Reserve.fem"])}\n')
+    return (f'def invSource : List Nat := {list(files["Invariant.hence"])}\n'
+            f'def reserveSource : List Nat := {list(files["Reserve.hence"])}\n')
 
 
 ROLES = ("lp", "coin0", "coin1", "coin2")
@@ -88,11 +88,11 @@ def receipts(folder):
 
 
 def build_replay():
-    lake_build.build("FormalEVM.CurveLP.Replay", "FormalEVM.CurveLP.Bootstrap", "FormalEVM.CurveLP.Catalog",
-                     "FormalEVM.IR.Auto.Batch.JournalCheck", "FormalEVM.CurveLP.Text",
-                     "FormalEVM.IR.Auto.Batch.ProjectInputs", "FormalEVM.IR.Auto.Batch.JournalReport",
-                     "FormalEVM.IR.Auto.Batch.ServiceLeaves", "FormalEVM.IR.Auto.Batch.JournalWhole",
-                     "FormalEVM.CurveLP.Wire")
+    lake_build.build("Hence.CurveLP.Replay", "Hence.CurveLP.Bootstrap", "Hence.CurveLP.Catalog",
+                     "Hence.IR.Auto.Batch.JournalCheck", "Hence.CurveLP.Text",
+                     "Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalReport",
+                     "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
+                     "Hence.CurveLP.Wire")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -694,14 +694,14 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
 """
     proof += initialized("writable", "d.live", "    ")
     from fixed_project_replay import CreationReplay
-    materialize = "import FormalEVM.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
-    report = "import FormalEVM.IR.Auto.Batch.JournalReport\n"
-    return (materialize + report + "import FormalEVM.CurveLP.Replay\nimport FormalEVM.CurveLP.Text\n"
-            "import FormalEVM.IR.Auto.Batch.ServiceLeaves\n"
-            "import FormalEVM.IR.Auto.Batch.JournalWhole\n"
-            "import FormalEVM.CurveLP.Wire\n"
-            "import FormalEVM.IR.Auto.Batch.JournalCheck\n"
-            "import FormalEVM.CurveLP.Bootstrap\nimport FormalEVM.CurveLP.Catalog\n", defs, statement, proof)
+    materialize = "import Hence.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
+    report = "import Hence.IR.Auto.Batch.JournalReport\n"
+    return (materialize + report + "import Hence.CurveLP.Replay\nimport Hence.CurveLP.Text\n"
+            "import Hence.IR.Auto.Batch.ServiceLeaves\n"
+            "import Hence.IR.Auto.Batch.JournalWhole\n"
+            "import Hence.CurveLP.Wire\n"
+            "import Hence.IR.Auto.Batch.JournalCheck\n"
+            "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
 def request(files, *, peers=None, native_images=False, history=None, requests=None):
@@ -727,7 +727,7 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     imports = defs = claim = proof = ""
     if peers is not None:
         lp, coin = peers
-        imports = "import FormalEVM.ThreePool.Linked\n"
+        imports = "import Hence.ThreePool.Linked\n"
         defs = image("lpImage", lp) + image("coinImage", coin)
         claim = "  ThreePool.Linked boot body lpImage coinImage ∧\n"
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
@@ -749,10 +749,10 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     proof += binding
 
     expected = f"""import {MODULE}
-import FormalEVM.ThreePool.Solvers
-import FormalEVM.IR.Auto.Batch.FixedNetwork
-import FormalEVM.DSL.Fixed.Json
-{imports}namespace FormalEVM.Request
+import Hence.ThreePool.Solvers
+import Hence.IR.Auto.Batch.FixedNetwork
+import Hence.DSL.Fixed.Json
+{imports}namespace Hence.Request
 open ThreePool IR.Auto.Batch.Timed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
@@ -775,10 +775,10 @@ set_option maxHeartbeats 80000000
     ThreePool.Math.Auto.Certified body pc start out reject inv res
 
 #eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
 theorem delivered : Required := by
@@ -796,55 +796,55 @@ theorem delivered : Required := by
     ThreePool.totalWithInterfaces, DSL.ThreePool.valid, _, _, _, _,
     _, _, rfl, rfl, ThreePool.Math.Auto.certify d y⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     if history is not None:
-        binding += """namespace FormalEVM.Request
+        binding += """namespace Hence.Request
 #eval show IO Unit from do
 """
         if getattr(history, "priced", False):
             binding += """  if let .error i := trace0Paid then
-    IO.println ("FEM_DEPLOY_FUNDS " ++ toString i)
+    IO.println ("HENCE_DEPLOY_FUNDS " ++ toString i)
     return ()
 """
         if requests is not None:
             binding += """  if let some i := journalEnvelopes.findIdx? Option.isNone then
-    IO.println ("FEM_INVALID_ENVELOPE " ++ toString i)
+    IO.println ("HENCE_INVALID_ENVELOPE " ++ toString i)
     return ()
 """
         binding += """  let some a := deployment | return ()
   if !IR.Auto.Batch.JournalReplay.direct a journalInputs then
-    IO.println "FEM_PROBE envelope"
+    IO.println "HENCE_PROBE envelope"
     return ()
   let some (samples,last) := IR.Auto.Batch.JournalReplay.play a.entry journalInputs | do
     let (qs,k) := IR.Auto.Batch.JournalReplay.inspect a.entry journalInputs
     if let some i := journalInputs[qs.length]? then
       if ¬ i.payable k then
-        IO.println ("FEM_FUNDS " ++ toString qs.length)
+        IO.println ("HENCE_FUNDS " ++ toString qs.length)
         return ()
     if let some (idx,owner,selector,issuer) := IR.Auto.Batch.JournalReplay.obstruction a journalInputs
         lpAddress CurveLP.textSource.key then
-      IO.println ("FEM_PROBE " ++ toString [idx,owner.val,selector,issuer])
+      IO.println ("HENCE_PROBE " ++ toString [idx,owner.val,selector,issuer])
     return ()
   let accounts := (trace0.head?.map (·.initialFunds) |>.getD [])
   let afterDeployment := accounts.map fun b => a.entry.ledger.balance b.1
-  IO.println ("FEM_ACTIVATED " ++ (Lean.toJson afterDeployment).compress)
+  IO.println ("HENCE_ACTIVATED " ++ (Lean.toJson afterDeployment).compress)
   let finalBalances := accounts.map fun b => last.ledger.balance b.1
-  IO.println ("FEM_BALANCES " ++ (Lean.toJson finalBalances).compress)
+  IO.println ("HENCE_BALANCES " ++ (Lean.toJson finalBalances).compress)
   let writer := EVM.methodID "set_name(string,string)"
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
-  IO.println ("FEM_SETUP_SCOPE " ++ toString inScope)
+  IO.println ("HENCE_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
     CurveLP.External.withKeys DSL.CurveLP.program writer
-  IO.println ("FEM_PARTITION " ++ toString (counts.getD []))
+  IO.println ("HENCE_PARTITION " ++ toString (counts.getD []))
   if let .error reason := IR.Auto.Batch.JournalReplay.collect journalClient journalModels a samples
       lpAddress writer (EVM.methodID "owner()") then
-    IO.println ("FEM_JOURNAL_ERROR " ++ reason)
+    IO.println ("HENCE_JOURNAL_ERROR " ++ reason)
 """
         if requests is not None:
-            binding += """  IO.println ("FEM_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.reportSamples a samples).compress)
+            binding += """  IO.println ("HENCE_JOURNAL " ++ (IR.Auto.Batch.JournalReplay.reportSamples a samples).compress)
 """
-        binding += "end FormalEVM.Request\n"
+        binding += "end Hence.Request\n"
     return expected, binding
 
 
@@ -901,12 +901,12 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     else:
         checked = binding
     def computed(report):
-        scoped, = (x for x in report.splitlines() if x.startswith("FEM_SETUP_SCOPE "))
-        if scoped not in {"FEM_SETUP_SCOPE true", "FEM_SETUP_SCOPE false"}:
+        scoped, = (x for x in report.splitlines() if x.startswith("HENCE_SETUP_SCOPE "))
+        if scoped not in {"HENCE_SETUP_SCOPE true", "HENCE_SETUP_SCOPE false"}:
             raise ValueError("invalid setup scope result")
-        history.setup_scope = scoped == "FEM_SETUP_SCOPE true"
-        part, = (x for x in report.splitlines() if x.startswith("FEM_PARTITION "))
-        counts = json.loads(part.removeprefix("FEM_PARTITION "))
+        history.setup_scope = scoped == "HENCE_SETUP_SCOPE true"
+        part, = (x for x in report.splitlines() if x.startswith("HENCE_PARTITION "))
+        counts = json.loads(part.removeprefix("HENCE_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or
                 any(type(n) is not int or n < 0 for n in counts) or counts[0] != journal_queries(history, requests)
                 or sum(counts[2:5]) + counts[7] > counts[0] or sum(counts[2:6]) > counts[0]
@@ -917,8 +917,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
          history.denied_peer, history.denied_self) = counts[1:]
         if requests is None:
             return
-        line, = (x for x in report.splitlines() if x.startswith("FEM_JOURNAL "))
-        data = json.loads(line.removeprefix("FEM_JOURNAL "), object_pairs_hook=verify.unique)
+        line, = (x for x in report.splitlines() if x.startswith("HENCE_JOURNAL "))
+        data = json.loads(line.removeprefix("HENCE_JOURNAL "), object_pairs_hook=verify.unique)
         if (not isinstance(data, dict) or not isinstance(data.get("calls"), list)
                 or not isinstance(data.get("receipts"), list)
                 or len(data["calls"]) != len(requests[0]) or len(data["receipts"]) != len(requests[0])):
@@ -937,8 +937,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                         any(type(v) is not int or not 0 <= v < 2**256 for v in values)):
                     raise ValueError("missing ETH balances")
                 return dict(zip(balances, values, strict=True))
-            data["funding"] = dict(initial=balances, afterDeployment=ledger("FEM_ACTIVATED "),
-                                   final=ledger("FEM_BALANCES "), unit="wei",
+            data["funding"] = dict(initial=balances, afterDeployment=ledger("HENCE_ACTIVATED "),
+                                   final=ledger("HENCE_BALANCES "), unit="wei",
                                    fees="priced deployments and requests" if getattr(history, "priced", False)
                                    else "priced requests after activation only")
         history.execution = data
@@ -950,22 +950,22 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.
-            for prefix, reason in (("FEM_DEPLOY_FUNDS ", "Unpayable deployment"),
-                                   ("FEM_INVALID_ENVELOPE ", "Invalid request envelope")):
+            for prefix, reason in (("HENCE_DEPLOY_FUNDS ", "Unpayable deployment"),
+                                   ("HENCE_INVALID_ENVELOPE ", "Invalid request envelope")):
                 indices = [line.removeprefix(prefix) for line in str(failure).splitlines() if line.startswith(prefix)]
                 if history is not None and len(indices) == 1 and indices[0].isdigit():
                     raise ValueError(f"{reason} index {indices[0]} (zero-based)") from None
-            unpaid = [line.removeprefix("FEM_FUNDS ") for line in str(failure).splitlines()
-                      if line.startswith("FEM_FUNDS ")]
+            unpaid = [line.removeprefix("HENCE_FUNDS ") for line in str(failure).splitlines()
+                      if line.startswith("HENCE_FUNDS ")]
             if history is not None and len(unpaid) == 1 and unpaid[0].isdigit():
                 raise ValueError(f"Unpayable request index {unpaid[0]} (zero-based). "
                                  "Check sender eligibility and balance for gas limit plus value.") from None
-            reasons = [line.removeprefix("FEM_JOURNAL_ERROR ") for line in str(failure).splitlines()
-                       if line.startswith("FEM_JOURNAL_ERROR ")]
+            reasons = [line.removeprefix("HENCE_JOURNAL_ERROR ") for line in str(failure).splitlines()
+                       if line.startswith("HENCE_JOURNAL_ERROR ")]
             if history is not None and len(reasons) == 1:
                 raise ValueError(f"Journal rejected by DSL replay ({reasons[0]})") from None
-            markers = [line.removeprefix("FEM_PROBE ") for line in str(failure).splitlines()
-                       if line.startswith("FEM_PROBE ")]
+            markers = [line.removeprefix("HENCE_PROBE ") for line in str(failure).splitlines()
+                       if line.startswith("HENCE_PROBE ")]
             if history is None or len(markers) != 1:
                 raise
             if markers[0] == "envelope":
@@ -994,9 +994,9 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
 
 def build(*, linked=False):
     verify.WORK.mkdir(exist_ok=True)
-    modules = [MODULE, "FormalEVM.DSL.Fixed.Json", "FormalEVM.ThreePool.Solvers", "FormalEVM.IR.Auto.Batch.FixedNetwork"]
+    modules = [MODULE, "Hence.DSL.Fixed.Json", "Hence.ThreePool.Solvers", "Hence.IR.Auto.Batch.FixedNetwork"]
     if linked:
-        modules.append("FormalEVM.ThreePool.Linked")
+        modules.append("Hence.ThreePool.Linked")
     lake_build.build(*modules)
 
 

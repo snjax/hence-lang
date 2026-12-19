@@ -2,14 +2,14 @@
 
 Run `python3 scripts/segments.py` to regenerate the checked-in Token move and
 approval fragments, V1 quotes and the reusable opcode proofs in
-[Region.Steps](../FormalEVM/IR/Region/Steps.lean). Use `--check` to compare without writing. The CLI accepts a
+[Region.Steps](../Hence/IR/Region/Steps.lean). Use `--check` to compare without writing. The CLI accepts a
 custom JSON specification. For example, save the following as `.work/demo.json`.
 
 ```json
 {
   "runtime": "../backend/token.runtime.hex",
-  "namespace": "FormalEVM.Token.Example",
-  "imports": ["FormalEVM.Token.Address", "FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Token.Example",
+  "imports": ["Hence.Token.Address", "Hence.Proof.Blocks"],
   "fragments": [
     ["checkCaller", 517, 522, "dst", []],
     ["prepare", 527, 556, "dst", []]
@@ -18,7 +18,7 @@ custom JSON specification. For example, save the following as `.work/demo.json`.
 ```
 
 ```sh
-lake build FormalEVM.Token.Address FormalEVM.Proof.Blocks
+lake build Hence.Token.Address Hence.Proof.Blocks
 python3 scripts/segments.py --spec .work/demo.json --output .work/demo.lean
 lake env lean .work/demo.lean
 ```
@@ -31,9 +31,9 @@ untouched memory. End the fragment after a jump, before effects that change
 storage or before a terminal instruction. Generate alternatives for different
 memory sizes at the same PC when expansion gas varies.
 
-Import `FormalEVM.Proof.Blocks` and the contract module defining `code : Bytes`
+Import `Hence.Proof.Blocks` and the contract module defining `code : Bytes`
 and `destinations : jumpdests code = ...` for jumps. Use a namespace nested in
-`FormalEVM` where these are in scope. The Python API is `render(namespace,
+`Hence` where these are in scope. The Python API is `render(namespace,
 fragments, code=bytes_value, imports=modules)`. The default emits direct EVM
 expressions for calldata and hashes. The built-in Token entries use the
 definitionally equivalent `arg` and `mapSlot` abbreviations.
@@ -42,12 +42,12 @@ The untrusted generator computes concrete PCs, stack expressions, memory
 updates and gas, and emits a `Storage.Plain` theorem. Lean checks each step
 against the imported bytecode. Regeneration by itself proves nothing. Compose
 the checked theorem with other paths using `Storage.join` and the terminal
-rules in `FormalEVM.Proof.Segments`. See `FormalEVM/Token/Approve.lean` for the
+rules in `Hence.Proof.Segments`. See `Hence/Token/Approve.lean` for the
 separate obligations at writes, branch exits, logs and return.
 
 For the Stable profile an initial memory list beginning with `"scratch"` contains the
 machine's allocated words in ascending address order after this marker. Import
-`FormalEVM.Stable.Scratch` and `FormalEVM.Proof.Memory` and open the Stable namespace.
+`Hence.Stable.Scratch` and `Hence.Proof.Memory` and open the Stable namespace.
 An aligned MSTORE can skip unallocated words. Their bytes are zero and the path
 includes the quadratic memory expansion cost. An aligned MLOAD from this memory
 reuses the symbolic word and requires a proof that it fits in 256 bits. Use
@@ -91,7 +91,7 @@ Exchange query paths. The second also recompiles changed LP guards from DSL
 and a variant with no post-quote limits. It regenerates all local paths and
 replays the two guard paths, their successors and a later route in Lean.
 
-For `native_region=True`, import `FormalEVM.IR.Region.Steps` together with the
+For `native_region=True`, import `Hence.IR.Region.Steps` together with the
 usual dispatch and storage lemmas. Lean checks each reusable stack transformer
 against `Storage.step` at arbitrary program counters, with arbitrary memory,
 state and stack tail. A generated certificate supplies the opcode and PUSH data

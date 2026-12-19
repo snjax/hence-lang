@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.Batch.Invariant
-import FormalEVM.IR.Auto.Batch.Layout
+import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.Invariant
+import Hence.IR.Auto.Batch.Layout
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 -- Both declarations must elaborate to the same slot order, constructor
 -- arguments and predicate, including the order of conjuncts.

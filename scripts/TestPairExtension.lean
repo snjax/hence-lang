@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.Batch.PairExtension
+import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.PairExtension
 
 /-! Run with lake env lean --trust=0 scripts/TestPairExtension.lean. -/
 namespace TestPairExtension
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 -- The table declarations can occur anywhere and in either order.
 contract Earlier (s, _msg) {
@@ -139,7 +139,7 @@ example (a : Padded.State) : (upgrade a).permits = a.permits := rfl
 example (b : WithFee.State) : (pair_prefix WithFee.State) b = [b.asset, b.issued, b.fee, 0] := rfl
 example (a : Padded.State) : (project_pair_record (upgrade a) to Padded.State) = a := rfl
 
-open FormalEVM.IR.Auto.Batch
+open Hence.IR.Auto.Batch
 noncomputable def paddedSlots (a : Padded.State) :=
   AddressTail.encode ((pair_prefix Padded.State) a) a.tickets
 

@@ -5,8 +5,8 @@ the service interface. Only numeric data is interpolated from the workload.
 """
 from value_replay import account, uint, transaction_access
 
-MODULES = ("FormalEVM.Proof.Bundle", "FormalEVM.IR.Auto.ServiceNetwork",
-           "FormalEVM.IR.Auto.ServiceRoots")
+MODULES = ("Hence.Proof.Bundle", "Hence.IR.Auto.ServiceNetwork",
+           "Hence.IR.Auto.ServiceRoots")
 OPEN = "open Proof IR.Auto.ServiceReplay\n"
 
 

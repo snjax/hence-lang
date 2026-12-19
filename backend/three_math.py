@@ -126,8 +126,8 @@ def emit_quote(image, *, reject="reject", d="getD", y="solveY"):
 def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=False,
             updates=None, runtime=None):
     """Bind both checkers to the final byte array under namespace.code."""
-    if not re.fullmatch(r"FormalEVM(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
-        raise ValueError("expected a FormalEVM module namespace")
+    if not re.fullmatch(r"Hence(?:\.[A-Za-z][A-Za-z0-9_]*)+", namespace):
+        raise ValueError("expected a Hence module namespace")
     pc, start, out, bad = (labels[k] for k in (d, d+".init", y, reject))
     if any(type(n) is not int or not 0 <= n < 24576 for n in (pc, start, out, bad)):
         raise ValueError("invalid solver location")
@@ -145,11 +145,11 @@ def binding(namespace, labels, *, reject="reject", d="getD", y="solveY", window=
         inv, new_y = updates
         defs = ("Auto.test, IR.Checked.Loop.check, IR.Checked.label, IR.Checked.Within.advance, "
                 "IR.Checked.Within.check, IR.Checked.finish")
-        return f"""import FormalEVM.ThreePool.Math.Auto
+        return f"""import Hence.ThreePool.Math.Auto
 {code_import}
 
 namespace {namespace}
-open FormalEVM.ThreePool.Math
+open Hence.ThreePool.Math
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 
@@ -166,12 +166,12 @@ theorem compiled : Auto.Certified code {pc} {start} {out} {bad} invUpdate outUpd
 
 end {namespace}
 """
-    return f"""import FormalEVM.IR.Checked.Cursor
-import FormalEVM.ThreePool.Math
+    return f"""import Hence.IR.Checked.Cursor
+import Hence.ThreePool.Math
 {code_import}
 
 namespace {namespace}
-open FormalEVM.ThreePool.Math
+open Hence.ThreePool.Math
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 

@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.1.0-alpha.1"
-NAME = "formal-evm-" + VERSION
+NAME = "hence-" + VERSION
 
 
 def digest(data):
@@ -38,12 +38,12 @@ def source():
     for role, paths in policy.items():
         for path in paths:
             if role in ("execution", "specification", "statements"):
-                path = "FormalEVM/" + path + ".lean"
+                path = "Hence/" + path + ".lean"
             if path not in tree or path in roles:
                 raise ValueError("missing or repeated module " + path)
             roles[path] = "trusted/" + role
     for name in tree["trusted/roots.txt"][0].decode().splitlines():
-        path = "FormalEVM/" + name + ".lean"
+        path = "Hence/" + name + ".lean"
         if path not in tree:
             raise ValueError("missing dependency " + path)
         roles.setdefault(path, "trusted/definitions")
@@ -66,7 +66,7 @@ def fixtures(folder):
                 raise ValueError(base / required)
     result = {}
     for p in sorted(paths):
-        if not p.is_file() or p.is_symlink() or p.suffix not in (".lean", ".hex", ".json", ".fem"):
+        if not p.is_file() or p.is_symlink() or p.suffix not in (".lean", ".hex", ".json", ".hence"):
             raise ValueError(p)
         result["artifacts/" + p.relative_to(folder).as_posix()] = (p.read_bytes(), False)
     return result

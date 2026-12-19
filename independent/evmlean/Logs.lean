@@ -1,8 +1,8 @@
 import MemoryStep
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
   {k : Scheme code i}
@@ -154,4 +154,4 @@ theorem log2 {off n topic x : Nat} (hit : code[pc]? = some 0xa2)
     rw [extendLength positive,List.length_nil] at len
     omega
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

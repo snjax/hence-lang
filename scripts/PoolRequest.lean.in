@@ -1,4 +1,4 @@
-namespace FormalEVM.@PROFILE@
+namespace Hence.@PROFILE@
 set_option maxRecDepth @DEPTH@
 set_option maxHeartbeats @BUDGET@
 
@@ -16,5 +16,5 @@ theorem requested :
     Implements suppliedRuntime@CREATED@ := by
   exact ⟨by decide +kernel,@PARSED@ delivered.1, rfl, deployment, certified@EVIDENCE@⟩
 
-end FormalEVM.@PROFILE@
-#print axioms FormalEVM.@PROFILE@.requested
+end Hence.@PROFILE@
+#print axioms Hence.@PROFILE@.requested

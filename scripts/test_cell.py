@@ -90,17 +90,17 @@ def reject(source, package, folder):
         # Use precisely the constructor checked by verify_cell, in fresh namespaces.
         # Reject unrelated diagnostics, including timeouts and ill-formed controls.
         claims.add(key)
-        namespace = f"FormalEVM.Rejection{idx}"
+        namespace = f"Hence.Rejection{idx}"
         for line in expected.splitlines():
             if line.startswith("import "):
                 imports.add(line)
             elif not line.startswith("#eval "):
-                lines.append(line.replace("FormalEVM.Request", namespace))
+                lines.append(line.replace("Hence.Request", namespace))
         lines.append("section")
         for line in binding.splitlines():
             if line.startswith(("import ", "#print ")):
                 continue
-            lines.append(line.replace("FormalEVM.Request", namespace))
+            lines.append(line.replace("Hence.Request", namespace))
             if line.startswith("  "):
                 cases[len(lines)] = key
         lines.append("end")

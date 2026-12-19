@@ -13,7 +13,7 @@ import market_replay as replay
 import market_seed
 from test_market_more_issue import source_claim
 
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityHistory"
+MODULE = "Hence.IR.Auto.ServiceLiquidityHistory"
 
 
 def exercise(plan, at, strict_add):
@@ -138,12 +138,12 @@ def executionOK : Bool :=
 
 theorem checkedExecution : executionOK = true := by native_decide
 end
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : Priced lpCosts ∧ Closed ∧ Settlements ∧ History ∧ executionOK = true :=
   ⟨priced,closed,settlements,history,checkedExecution⟩
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -172,7 +172,7 @@ def check(source, plan, code, at, strict_add):
     if strict_add:
         # Keep the same valid bytecode, reduce each write allowance by one
         # in the storage proof itself. Both calls must fail at their own cap.
-        trial = "\n".join([header, *fragments, "end FormalEVM.Candidate"])
+        trial = "\n".join([header, *fragments, "end Hence.Candidate"])
         for side in ("addWrite", "removeWrite"):
             cap = costs[side]
             old = f"reject (some {cap}) := by"

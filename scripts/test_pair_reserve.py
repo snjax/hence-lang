@@ -10,9 +10,9 @@ import test_fixed_pair_flows as flows
 # Bind the two providers to the offsets of Token and FixedCredits. Swapping
 # even one offset or the direction of a trade must invalidate the result.
 LAYOUTS = """
-import FormalEVM.IR.Auto.Batch.PairExchange
-import FormalEVM.IR.Auto.Batch.PairReserve
-namespace FormalEVM.IR.Auto.Batch.Asset
+import Hence.IR.Auto.Batch.PairExchange
+import Hence.IR.Auto.Batch.PairReserve
+namespace Hence.IR.Auto.Batch.Asset
 open World.Execution DSL.Fixed Timed
 variable {σ : Type} {s b : σ} {x y supply : σ → Nat} {book : σ → Nat → Nat}
     {f : World.Frame} {tr : Transcript} {opening closing : State} {X Y : World.Address}
@@ -44,13 +44,13 @@ example {side : LiquiditySide} (rule : SharesFlow side x y book supply s f tr b)
   fail_if_success
     have wrong : SharesResult side x y book supply s f tr b X Y 1 1 opening closing := result
   exact ⟨used.1,used.2,result⟩
-end FormalEVM.IR.Auto.Batch.Asset
+end Hence.IR.Auto.Batch.Asset
 """
 
 
 class PairReserve(unittest.TestCase):
     def test_layouts(self):
-        lake_build.build("FormalEVM.IR.Auto.Batch.PairExchange", "FormalEVM.IR.Auto.Batch.PairReserve")
+        lake_build.build("Hence.IR.Auto.Batch.PairExchange", "Hence.IR.Auto.Batch.PairReserve")
         proc = lake_build.run(lake_build.ROOT, *flows.LEAN, input=LAYOUTS, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 

@@ -1,8 +1,8 @@
 {
   "runtime":"../backend/market.runtime.hex",
   "labels":"../backend/market.json",
-  "namespace":"FormalEVM.Market.Quote.Paths",
-  "imports":["FormalEVM.Market.Code","FormalEVM.Proof.Blocks"],
+  "namespace":"Hence.Market.Quote.Paths",
+  "imports":["Hence.Market.Code","Hence.Proof.Blocks"],
   "fragments":[
     ["buyInput","getEthToTokenInputPrice.body","getEthToTokenInputPrice.price",""],
     ["buyOutput","getEthToTokenOutputPrice.body","getEthToTokenOutputPrice.price",""],

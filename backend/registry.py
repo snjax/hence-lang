@@ -42,16 +42,16 @@ def emit(path, tokens, pools):
     (path / "runtime.hex").write_text(rt.hex() + "\n")
     (path / "creation.hex").write_text(init.hex() + "\n")
     links = ",".join(str(integer(v)) for v in (*tokens, *pools))
-    (path / "RegistryProof.lean").write_text(f"""import FormalEVM.Registry.Certified
+    (path / "RegistryProof.lean").write_text(f"""import Hence.Registry.Certified
 
-namespace FormalEVM.Registry.Linked
+namespace Hence.Registry.Linked
 set_option maxRecDepth 10000
 def links : Config := ⟨{links}⟩
 def init : EVM.Bytes := {list(init)}
 def runtime : EVM.Bytes := {list(rt)}
 theorem certified : Certified links init runtime :=
   certify (by decide +kernel) rfl rfl
-end FormalEVM.Registry.Linked
+end Hence.Registry.Linked
 """)
 
 

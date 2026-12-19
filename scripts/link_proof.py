@@ -14,8 +14,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
 PACKAGE = "PoolLink"
-LP = "FormalEVM.Liquidity."
-V1 = "FormalEVM.V1."
+LP = "Hence.Liquidity."
+V1 = "Hence.V1."
 NUMBER = r"(0x[0-9a-fA-F]{1,40}|[1-9][0-9]{0,48})"
 DECLARATION = re.compile(
     r"\s*link\s+(Liquidity|V1)\s+nonzero\s+outsideCancunPrecompiles\s*\{\s*"
@@ -46,7 +46,7 @@ class Link:
     def parse(cls, source):
         m = DECLARATION.fullmatch(source)
         if not m:
-            raise ValueError("expected a closed Liquidity or V1 link, see examples/pools/Linked.fem")
+            raise ValueError("expected a closed Liquidity or V1 link, see examples/pools/Linked.hence")
         addresses = tuple(int(x, 0) for x in m.groups()[1:])
         if len(set(addresses)) != 3 or not all(10 < n < 2**160 for n in addresses):
             raise ValueError("expected three distinct addresses outside Cancun precompiles")
@@ -208,42 +208,42 @@ def common(part, src):
     if part in ("QuoteMath", "Reject"):
         return src
     if part == "Quote":
-        return finish(segment("import FormalEVM.V1.QuoteMath", "def reserves") +
+        return finish(segment("import Hence.V1.QuoteMath", "def reserves") +
                       "\n\n".join(re.findall(r"^def [\s\S]*?(?=\n\n)", src, re.M)))
     if part == "QuoteWorld":
         return finish(src[:src.index("variable {p")])
     if part == "QuoteDSL":
         return finish(src[:src.index("theorem accepted_iff")])
     if part == "QuoteEntry":
-        return finish("""import FormalEVM.V1.QuoteWorld
-import FormalEVM.V1.QuoteDSL
-import FormalEVM.Proof.Independent
+        return finish("""import Hence.V1.QuoteWorld
+import Hence.V1.QuoteDSL
+import Hence.Proof.Independent
 
-namespace FormalEVM.V1
+namespace Hence.V1
 open EVM
 def arg (i : Input) (off : Nat) := read 32 (i.data.drop off)
-end FormalEVM.V1
+end Hence.V1
 
-""" + segment("namespace FormalEVM.V1.Quote", "def trade ") + block("selectCost") + block("Allowed"))
+""" + segment("namespace Hence.V1.Quote", "def trade ") + block("selectCost") + block("Allowed"))
     if part == "Request":
-        return ("import FormalEVM.V1.QuoteEntry\n\n" + segment("namespace FormalEVM.V1", "def message")
+        return ("import Hence.V1.QuoteEntry\n\n" + segment("namespace Hence.V1", "def message")
                 + segment("def amount", "def orderFor") + src[src.index("private theorem lengths"):])
     if part == "Publish":
-        return finish("import FormalEVM.V1.Request\n\n" + segment("namespace FormalEVM.V1", "namespace Job"))
+        return finish("import Hence.V1.Request\n\n" + segment("namespace Hence.V1", "namespace Job"))
     if part == "Creation":
-        return finish("import FormalEVM.Token.Deployment\nimport FormalEVM.World.ExecutionOps\n\n"
-                      + segment("namespace FormalEVM.V1.Creation", "def deployGas")
+        return finish("import Hence.Token.Deployment\nimport Hence.World.ExecutionOps\n\n"
+                      + segment("namespace Hence.V1.Creation", "def deployGas")
                       + segment("structure Request", "def model"))
     if part == "CommitMath":
-        return finish(segment("import FormalEVM.V1.Quote", "variable {x") +
+        return finish(segment("import Hence.V1.Quote", "variable {x") +
                       segment("def tradeMem", "theorem chooseReturn"))
     if part == "Commit":
-        return finish(src[:src.index("theorem seedBinding")].replace("import FormalEVM.V1.Dispatch\n", "")
+        return finish(src[:src.index("theorem seedBinding")].replace("import Hence.V1.Dispatch\n", "")
                       + segment("def appendLog", "variable (")
                       + "variable (e : Storage.Env) (s : Storage.State)\nopen Storage (Meter)\n\n"
                       + segment("def traded", "variable {x"))
     if part == "CommitWorld":
-        return finish(src[:src.index("variable {p")].replace("import FormalEVM.V1.Restore\n", "")
+        return finish(src[:src.index("variable {p")].replace("import Hence.V1.Restore\n", "")
                       + segment("def tradeReceipt", "variable {x"))
     if part == "CommitLive":
         return finish(src[:src.index("theorem seedBound")] +
@@ -258,12 +258,12 @@ def specialize(module, src, link, init, runtime):
     if link.v1 and part == "Scope":
         # V1 already proves checkedLifetime. Reuse the executable preflight
         # that packages its budget, target and key checks for developers.
-        scope = (ROOT / "FormalEVM/Liquidity/HistoryWorld/Scope.lean").read_text()
+        scope = (ROOT / "Hence/Liquidity/HistoryWorld/Scope.lean").read_text()
         checks = (scope[scope.index("/-- Calls to the tokens"):]
                   .replace("preflightOf {P : PoolStep} (cert : Preserves P)", "preflight_sound")
                   .replace("Step P k", "Step k").replace("checkedLifetimeOf cert", "checkedLifetime")
-                  .replace("end FormalEVM.Liquidity.Creation", "end FormalEVM.V1.Creation"))
-        src = src[:src.index("end FormalEVM.V1.Creation")] + checks
+                  .replace("end Hence.Liquidity.Creation", "end Hence.V1.Creation"))
+        src = src[:src.index("end Hence.V1.Creation")] + checks
     boot, base, cost = gas(init, runtime)
     prices = ({176: boot, 161: boot - 15, 65538: base, 219114: cost} if link.v1 else
               {298: boot, 283: boot - 15, 75618: base, 356316: cost})
@@ -322,11 +322,11 @@ def literal(code):
 def code_source(link, init, runtime):
     if len(runtime) != link.pc(767 if link.v1 else 1402) or len(init) != 18 + len(runtime) or not init.endswith(runtime):
         raise ValueError("unexpected pool image lengths or init suffix")
-    src = (ROOT / "FormalEVM" / link.profile / "Code.lean").read_text()
+    src = (ROOT / "Hence" / link.profile / "Code.lean").read_text()
     dest = re.search(r"jumpdests code = (\[[0-9, ]+\])", src)[1]
     labels = [link.pc(n) for n in json.loads(dest)] + list(link.extra_destinations().values())
     src = src.replace(dest, str(sorted(labels, reverse=True)))
-    return (f"import FormalEVM.EVM.Machine\n\nnamespace FormalEVM.{link.profile}\n\n"
+    return (f"import Hence.EVM.Machine\n\nnamespace Hence.{link.profile}\n\n"
             f"def code : EVM.Bytes := {literal(runtime)}\n"
             f"def init : EVM.Bytes := {literal(init[:18])} ++ code\n\n"
             + src[src.index("def reject"):])
@@ -342,10 +342,10 @@ def roots(link, origin):
                       "Creation.reconcile", "Creation.growth", "Creation.donations", "Creation.rate",
                       "Creation.attribution"])
     names.extend(["applicable_iff", "delivered"])
-    result = [f"FormalEVM.{link.profile}.{name}" for name in names] + [
-        "FormalEVM.Token." + name for name in ("Creation.deployment", "certified", "External.certificate")]
+    result = [f"Hence.{link.profile}.{name}" for name in names] + [
+        "Hence.Token." + name for name in ("Creation.deployment", "certified", "External.certificate")]
     if origin is not None:
-        result.extend([f"FormalEVM.{link.profile}.{name}" for name in ("createdAt", "sequential")])
+        result.extend([f"Hence.{link.profile}.{name}" for name in ("createdAt", "sequential")])
     return result
 
 
@@ -362,7 +362,7 @@ def delivery(link, init, runtime, token_init, token_runtime, origin, *, net_perm
     }
     template = (ROOT / "scripts/PoolLink.lean.in").read_text() + "\n"
     if origin is not None:
-        template = "import FormalEVM.EVM.CreateAddress\n" + template
+        template = "import Hence.EVM.CreateAddress\n" + template
         template += (ROOT / "scripts/PoolCreate.lean.in").read_text() + "\n"
         bindings.update(SENDER=origin.sender, NONCE=origin.nonce)
     src = re.sub(r"@([A-Z_]+)@", lambda m: str(bindings[m[1]]), template)
@@ -395,18 +395,18 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
     built = set()
 
     def emit(module):
-        if not module.startswith((LP, V1, "FormalEVM.DSL.Examples.Liquidity", "FormalEVM.DSL.Examples.V1")):
+        if not module.startswith((LP, V1, "Hence.DSL.Examples.Liquidity", "Hence.DSL.Examples.V1")):
             return module
         if module in (V1 + "Events", V1 + "Packet") or (not link.v1 and module == V1 + "Memory"):
             return module
-        out = module.replace("FormalEVM.", PACKAGE + ".")
+        out = module.replace("Hence.", PACKAGE + ".")
         if out in built:
             return out
         built.add(out)
         src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
-        if module == f"FormalEVM.{link.profile}.Code":
+        if module == f"Hence.{link.profile}.Code":
             src = code_source(link, init, runtime)
-        elif module in (f"FormalEVM.DSL.Examples.{link.profile}", "FormalEVM.DSL.Examples.V1"):
+        elif module in (f"Hence.DSL.Examples.{link.profile}", "Hence.DSL.Examples.V1"):
             # Liquidity reuses the V1 swap semantics. Both contracts use
             # precisely the same addresses and the same price coefficient.
             name = module.rsplit(".", 1)[1]
@@ -415,14 +415,14 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
         else:
             src = specialize(module, src, link, init, runtime)
             if net_permille is not None:
-                if module == "FormalEVM.DSL.Examples.V1Math":
+                if module == "Hence.DSL.Examples.V1Math":
                     declaration = 'scoped notation "v1NetPermille" => (997 : Nat)'
                     if src.splitlines().count(declaration) != 1:
                         raise ValueError("missing V1 pricing parameter")
                     src = src.replace(declaration, f'scoped notation "v1NetPermille" => ({net_permille} : Nat)')
-                elif module == f"FormalEVM.{link.profile}.QuotePaths":
+                elif module == f"Hence.{link.profile}.QuotePaths":
                     src = quote_paths(src, link, runtime)
-        src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
+        src = re.sub(r"^import (Hence[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
         dst = folder / (out.replace(".", "/") + ".lean")
         dst.parent.mkdir(exist_ok=True, parents=True)
         dst.write_text(src)
@@ -433,7 +433,7 @@ def project(folder, source, init, runtime, token_init, token_runtime, origin=Non
     (folder / "PoolLink.lean").write_text(top)
     (folder / "lakefile.toml").write_text(
         f'name = "linked"\ndefaultTargets = ["{PACKAGE}"]\n\n[[lean_lib]]\nname = "{PACKAGE}"\n'
-        f'\n[[require]]\nname = "formal-evm"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
+        f'\n[[require]]\nname = "hence"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
     (folder / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
     return built | {PACKAGE}
 
@@ -464,7 +464,7 @@ class Origin:
     def link(self, profile="Liquidity"):
         if not (10 < self.sender < 2**160 and 0 <= self.nonce <= 2**64 - 4):
             raise ValueError("expected an ordinary sender and room for three consecutive CREATEs")
-        run(ROOT, "build", "FormalEVM.EVM.CreateAddress")
+        run(ROOT, "build", "Hence.EVM.CreateAddress")
         addresses = run(ROOT, "env", "lean", "--run", "scripts/ComputeCreate.lean",
                         str(self.sender), str(self.nonce))
         a, b, pool = map(int, addresses.splitlines())
@@ -507,7 +507,7 @@ def proof(folder, source, images, origin=None, *, net_permille=None):
     if [len(images[k]) for k in link.images[2:]] != [806, 709]:
         raise ValueError("expected a 709-byte fixed supply token with 806-byte init")
     modules = project(folder, source, *(images[k] for k in link.images), origin=origin, net_permille=net_permille)
-    (folder / "link.fem").write_bytes(source.encode("ascii"))
+    (folder / "link.hence").write_bytes(source.encode("ascii"))
     for name in link.images:
         (folder / (name + ".hex")).write_text("0x" + images[name].hex() + "\n")
     return link, modules
@@ -539,7 +539,7 @@ def audit(folder, source, images, link, modules, origin=None, *, extra_roots=())
         "pool_deploy_gas_empty_access_list": deploy,
         "modules": sorted(modules), "toolchain": (folder / "lean-toolchain").read_text().strip(),
         "axioms": {k: ax.split(", ") if ax else [] for k, ax in axioms.items()},
-        "sha256": {"link.fem": hashlib.sha256(source.encode("ascii")).hexdigest(),
+        "sha256": {"link.hence": hashlib.sha256(source.encode("ascii")).hexdigest(),
                    **{k: hashlib.sha256(images[k]).hexdigest() for k in link.images}},
     }
     if origin is not None:

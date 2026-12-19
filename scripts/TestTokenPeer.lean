@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.TokenPeer
+import Hence.IR.Auto.Batch.TokenPeer
 
-open FormalEVM DSL.Fixed IR.Auto.Batch.TokenPeer
+open Hence DSL.Fixed IR.Auto.Batch.TokenPeer
 
 namespace TestTokenPeer
 def sendTo : Header := ⟨"transfer", [.scalar .address, .scalar .uint], [.scalar .bool], false⟩

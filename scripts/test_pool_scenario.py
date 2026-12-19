@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem_replay import ROOT, THREE, fem
+from test_hence_replay import ROOT, THREE, hence
 from verify_three_pool import scenario
 
 EXAMPLE = ROOT / "examples/pools/ThreePool.requests.json"
@@ -132,7 +132,7 @@ def paid(work, package):
     data["requests"] = priced
     path.write_text(json.dumps(data))
     args = ("verify", THREE, package, *FLAGS, path)
-    inputs = fem(work, *args)["scenario"]["journals"]["inputs"]
+    inputs = hence(work, *args)["scenario"]["journals"]["inputs"]
     assert inputs["balances"]["theorem"] == "JournalReplay.Balanced"
     assert inputs["afterSetup"]["appliesToInputs"] and inputs["lp"]["malformed"] == 3
     execution = inputs["execution"]
@@ -152,20 +152,20 @@ def paid(work, package):
         second["frameGas"] + intrinsic(bytes.fromhex(second["input"][2:])))
     data.update(requests=[first, second], balances={account: available})
     path.write_text(json.dumps(data))
-    fem(work, *args, reject="Unpayable request index 1 (zero-based)")
+    hence(work, *args, reject="Unpayable request index 1 (zero-based)")
 
 
 def verify(work, package):
-    check(fem(work, "verify", THREE, package, *FLAGS, EXAMPLE))
+    check(hence(work, "verify", THREE, package, *FLAGS, EXAMPLE))
     paid(work, package)
     data = json.loads(EXAMPLE.read_bytes())
     data["requests"] = [dict(data["requests"][0], gasPrice=0, **{"from": "0x" + "00"*19 + "0a"})]
     invalid = work / "invalid.json"
     invalid.write_text(json.dumps(data))
-    fem(work, "verify", THREE, package, *FLAGS, invalid, reject="Invalid request envelope index 0 (zero-based)")
+    hence(work, "verify", THREE, package, *FLAGS, invalid, reject="Invalid request envelope index 0 (zero-based)")
     path = work / "constructors.json"
     constructors(path)
-    only = fem(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
+    only = hence(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
     assert only["execution"]["receipts"] == []
     assert only["execution"]["calls"] == [] and only["count"] == 0
     assert only["afterSetup"]["appliesToInputs"] is False
@@ -185,7 +185,7 @@ def verify(work, package):
             rows[0]["from"] = rows[4]["to"]
         path.write_text(json.dumps(data))
         scenario(None, path)
-        fem(work, "verify", THREE, package, *FLAGS, path, reject="native_decide")
+        hence(work, "verify", THREE, package, *FLAGS, path, reject="native_decide")
 
 
 if __name__ == "__main__":
@@ -199,7 +199,7 @@ if __name__ == "__main__":
         if args.linked or args.package is not None:
             package = args.package.resolve() if args.package else work / "pool"
             if args.package is None:
-                check(fem(work, "build", THREE, package, *FLAGS, EXAMPLE))
+                check(hence(work, "build", THREE, package, *FLAGS, EXAMPLE))
             verify(work, package)
             if args.linked and os.environ.get("FIXED_ANVIL") == "1":
                 import subprocess

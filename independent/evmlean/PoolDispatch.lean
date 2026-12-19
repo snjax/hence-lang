@@ -1,9 +1,9 @@
 import PoolRouter
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (router Method sig arg body fee Decodes clean)
+open Hence.EVM
+open Hence.V1 (router Method sig arg body fee Decodes clean)
 open Pure.Client (Span)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
@@ -120,4 +120,4 @@ theorem dispatch (initial : Pure.Entry V1.code s) (budget : gas s < n) :
     exact Or.inr ⟨m,ok,fun _ p => V1.unambiguous p ok,decoded initial budget free ok⟩
   exact Or.inl ⟨not_exists.mp h, malformed initial budget free zero (not_exists.mp h)⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

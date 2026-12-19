@@ -108,7 +108,7 @@ def imported(raw, name):
         raise ValueError("expected Cancun scalar benchmark")
     try:
         table = bench[name]
-        digest = table["source_sha256"][f"examples/auto/{name}.fem"]
+        digest = table["source_sha256"][f"examples/auto/{name}.hence"]
         cases = []
         for i, (label, tx) in enumerate(table["cases"].items()):
             if "accessList" in tx:

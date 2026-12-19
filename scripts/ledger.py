@@ -132,7 +132,7 @@ def creation(plan, runtime):
 def prepare(folder, raw, parsed):
     plan, rt = assemble(parsed)
     init = creation(plan, rt)
-    (folder / "source.fem").write_bytes(raw)
+    (folder / "source.hence").write_bytes(raw)
     (folder / "plan.json").write_bytes(checker.obj(plan))
     (folder / "abi.json").write_bytes(checker.obj(plan["abi"]))
     (folder / "runtime.hex").write_bytes(f"0x{rt.hex()}\n".encode())

@@ -17,18 +17,18 @@ def rejected(action, expected):
 
 
 def directions(tmp, linked):
-    raw = (ROOT / "examples/auto/Claim.fem").read_bytes()
+    raw = (ROOT / "examples/auto/Claim.hence").read_bytes()
     query = b"reserve"
     package = None
     if linked:
         import auto
-        package = auto.build(ROOT / "examples/auto/Claim.fem", tmp / "claim")
+        package = auto.build(ROOT / "examples/auto/Claim.hence", tmp / "claim")
     output = tmp / "reserve.lean"
     prove(raw, query, output, package, order="nonincreasing")
     abi = parse(raw, query)["abi"]
     rejected(lambda: certify(raw, query, abi, output.read_text(), order="constant"), "type mismatch")
     rejected(lambda: prove(raw, query), "omega could not prove")
-    total = (ROOT / "examples/auto/formulas/Seats.fem").read_bytes()
+    total = (ROOT / "examples/auto/formulas/Seats.hence").read_bytes()
     # Establish conservation independently of the redundant invariant.
     total = total.replace(b"invariant total() == capacity", b"")
     assert b"invariant" not in total
@@ -49,7 +49,7 @@ def directions(tmp, linked):
 
 
 def main(linked, only_orders=False):
-    product = (ROOT / "examples/auto/Product.fem").read_bytes()
+    product = (ROOT / "examples/auto/Product.hence").read_bytes()
     # The product bound must not be assumed when proving that it cannot drop.
     raw = product.replace(b"invariant 5000000000000 <= x * y", b"")
     assert b"x * y" not in raw and b"997" in raw
@@ -63,13 +63,13 @@ def main(linked, only_orders=False):
         package = None
         if linked:
             import auto
-            (path / "pool.fem").write_bytes(raw)
-            package = auto.build(path / "pool.fem", path / "pool")
+            (path / "pool.hence").write_bytes(raw)
+            package = auto.build(path / "pool.hence", path / "pool")
         proof = path / "pool.lean"
         prove(raw, query, proof, package)
         data = parse(raw, query)
         assert proof.read_text() == "\n".join(generate(raw, query, data)) + "\n"
-        assert "import FormalEVM.IR" not in proof.read_text()
+        assert "import Hence.IR" not in proof.read_text()
         rejected(lambda: certify(raw, b"y", data["abi"], proof.read_text()), "type mismatch")
         print("Rejected a valid certificate submitted for another formula")
         for src, expr in [(raw, b"y"), (raw.replace(b"997", b"1001"), query)]:
@@ -77,7 +77,7 @@ def main(linked, only_orders=False):
             rejected(lambda: prove(src, expr, out), "omega could not prove")
             assert not out.exists()
         print("Rejected a decreasing reserve and an invalid rate")
-        allocation = (ROOT / "examples/auto/Allocation.fem").read_bytes()
+        allocation = (ROOT / "examples/auto/Allocation.hence").read_bytes()
         prove(allocation, b"fees")
         prove(allocation, b"reserved + fees")
         ordered = b"""contract Index {

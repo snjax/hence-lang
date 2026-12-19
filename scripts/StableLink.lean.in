@@ -1,9 +1,9 @@
 import StableLink.Stable.CycleVolume
 import FixedStableB
-import FormalEVM.DSL.Json
-import FormalEVM.EVM.CreateAddress
+import Hence.DSL.Json
+import Hence.EVM.CreateAddress
 
-namespace FormalEVM.Stable
+namespace Hence.Stable
 open World World.Execution
 set_option maxRecDepth 24000
 set_option maxHeartbeats 8000000
@@ -78,4 +78,4 @@ theorem deliveryHistory (pool a b c : Creation.Request) (calls : List Invocation
 #eval IO.println ("TOKENABI " ++ (DSL.abiJson DSL.Examples.Token.abi).compress)
 #eval IO.println ("SIXABI " ++ (DSL.abiJson Request.StableB.abi).compress)
 
-end FormalEVM.Stable
+end Hence.Stable

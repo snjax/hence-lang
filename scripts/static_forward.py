@@ -18,12 +18,12 @@ MODES = ("abi", "assumed", "certified")
 FIELDS = ("selector", "arity", "creationIntrinsic", "deployment")
 CLIENT = ("creation.hex", "runtime.hex", "abi.json", "meter.json", "Certificate.lean")
 PEER = ("creation.hex", "runtime.hex", "meter.json", "plan.json")
-MODULE = "FormalEVM.Proof.StaticForward.Certified"
+MODULE = "Hence.Proof.StaticForward.Certified"
 
 
 def build_modules():
     WORK.mkdir(exist_ok=True)
-    lake_build.build(MODULE, "FormalEVM.DSL.Json", "FormalEVM.DSL.Checked.Solver")
+    lake_build.build(MODULE, "Hence.DSL.Json", "Hence.DSL.Checked.Solver")
 
 
 def target(address):
@@ -36,7 +36,7 @@ def describe(raw):
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "Describe.lean"
         path.write_text(f"""import {MODULE}
-open FormalEVM
+open Hence
 def main : IO Unit := do
   match DSL.StaticForward.parse {list(raw)} with
   | .error msg => throw (IO.userError msg)
@@ -131,7 +131,7 @@ def documents(raw, address, peer, package, *, approved=None):
     (by decide +kernel) (by constructor <;> decide +kernel)"""
     cert = f"""import {MODULE}
 {decls}
-namespace FormalEVM.StaticAdapter
+namespace Hence.StaticAdapter
 open EVM Proof
 {checked.SETTINGS}
 
@@ -152,24 +152,24 @@ theorem client : StaticForward.Delivery source dest init rt {fields} {mode} :=
 
 {proof}
 
-end FormalEVM.StaticAdapter
+end Hence.StaticAdapter
 """
     expected = f"""import {MODULE}
-import FormalEVM.DSL.Json
-namespace FormalEVM.Request
+import Hence.DSL.Json
+namespace Hence.Request
 open Proof.StaticForward
 {checked.SETTINGS}
 def Delivery : Prop := {claim}
 #eval IO.println ("ABI " ++ ({abi}).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Certificate
 import Expected
-namespace FormalEVM.Request
+namespace Hence.Request
 {checked.SETTINGS}
-theorem delivered : Delivery := FormalEVM.StaticAdapter.certified
+theorem delivered : Delivery := Hence.StaticAdapter.certified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return cert, expected, binding
 
@@ -225,7 +225,7 @@ def mutations(raw, address, peer, package, folder):
         b = bytearray.fromhex(package[key])
         b[pc] ^= 1
         cases.append((raw, address, peer, {**package, key:b.hex()}))
-    lines = ["import Request", "namespace FormalEVM", "open Proof.StaticForward", checked.SETTINGS]
+    lines = ["import Request", "namespace Hence", "open Proof.StaticForward", checked.SETTINGS]
     for i, entry in enumerate(cases):
         expected = documents(*entry)[1]
         goal = expected.split("def Delivery : Prop := ", 1)[1].split("\n", 1)[0]
@@ -236,7 +236,7 @@ def mutations(raw, address, peer, package, folder):
             lines.append(f"example : True := by\n"
                          f"  fail_if_success have bad : Test{i} := Request.delivered\n  trivial")
     path = folder / "Changes.lean"
-    path.write_text("\n".join(lines)+"\nend FormalEVM\n")
+    path.write_text("\n".join(lines)+"\nend Hence\n")
     lake_build.read(["lean", "--trust=0", f"--root={folder}", path], cwd=ROOT, check=True,
                     env=verify.environment(folder))
     print(f"Lean rejected {len(cases)-1} altered deliveries.")

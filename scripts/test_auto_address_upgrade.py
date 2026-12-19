@@ -43,14 +43,14 @@ contract Original {
 def verify(base, label, before, after, expected=None):
     text = auto_upgrade.assemble(before, after)
     proof = base / f"{label}.lean"
-    proof.write_text(text + "\n#print axioms FormalEVM.AutoUpgrade.verified\n")
+    proof.write_text(text + "\n#print axioms Hence.AutoUpgrade.verified\n")
     p = subprocess.run(["lake", "env", "lean", "--trust=0", str(proof)],
                        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     report = p.stdout.strip()
     if not expected:
         assert not p.returncode, report
         report = report.splitlines()[-1]
-        assert report.startswith("'FormalEVM.AutoUpgrade.verified' depends on axioms: ["), report
+        assert report.startswith("'Hence.AutoUpgrade.verified' depends on axioms: ["), report
         assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
     else:
         start = text[:text.index("theorem compatible")].count("\n") + 1
@@ -62,6 +62,6 @@ def verify(base, label, before, after, expected=None):
 
 if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
-    auto_upgrade.checker.run(ROOT, "build", "FormalEVM.IR.Auto.Version")
+    auto_upgrade.checker.run(ROOT, "build", "Hence.IR.Auto.Version")
     with TemporaryDirectory(dir=WORK) as tmp:
         exercise(Path(tmp))

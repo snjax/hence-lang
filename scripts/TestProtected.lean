@@ -1,10 +1,10 @@
-import FormalEVM.DSL.Protected
-import FormalEVM.DSL.CurveLP
-import FormalEVM.IR.Auto.Batch.ProtectedEntry
-import FormalEVM.IR.Auto.Batch.LedgerClosure
-import FormalEVM.CurveLP.Catalog
+import Hence.DSL.Protected
+import Hence.DSL.CurveLP
+import Hence.IR.Auto.Batch.ProtectedEntry
+import Hence.IR.Auto.Batch.LedgerClosure
+import Hence.CurveLP.Catalog
 
-open FormalEVM.DSL
+open Hence.DSL
 
 -- Test the whole interface, including the two string getters handled by Bounded.
 #guard CurveLP.program.abi.functions.length == 14
@@ -39,10 +39,10 @@ private def book (guardField : String) (guards : List Expr := []) : Contract :=
 #guard !((book "curator" [.boolean false]).protects "curator" "rotate" true)
 
 namespace TestProtected
-open FormalEVM World IR.Auto.Batch JournalReplay
+open Hence World IR.Auto.Batch JournalReplay
 
-private def direct := Leaf.Ledger.headers FormalEVM.CurveLP.External.withKeys
-private def nested := FormalEVM.CurveLP.External.entries
+private def direct := Leaf.Ledger.headers Hence.CurveLP.External.withKeys
+private def nested := Hence.CurveLP.External.entries
 private def safe := protectedHeaders DSL.CurveLP.contract "issuer" direct
 
 #guard direct.length == 13
@@ -55,15 +55,15 @@ variable {d : Leaf.Ledger.Domain} {j : World.Execution.State} {f : World.Frame}
     {o : World.Execution.Outcome} {s t : DSL.State}
 
 example (hit : allows direct f) (sender : f.sender.val ≠ s (.scalar "issuer"))
-    (step : (FormalEVM.CurveLP.External.withKeys d).applied () j f o s t) :
+    (step : (Hence.CurveLP.External.withKeys d).applied () j f o s t) :
     t (.scalar "issuer") = s (.scalar "issuer") :=
-  protectedEntry (c := FormalEVM.CurveLP.External.withKeys d) (auth := true)
+  protectedEntry (c := Hence.CurveLP.External.withKeys d) (auth := true)
     (show safe direct true = true by native_decide) hit (fun _ => sender) step
 
 example (hit : allows nested f)
-    (step : (FormalEVM.CurveLP.External.withKeys d).applied () j f o s t) :
+    (step : (Hence.CurveLP.External.withKeys d).applied () j f o s t) :
     t (.scalar "issuer") = s (.scalar "issuer") :=
-  protectedEntry (c := FormalEVM.CurveLP.External.withKeys d) (auth := false)
+  protectedEntry (c := Hence.CurveLP.External.withKeys d) (auth := false)
     (show safe nested false = true by native_decide) hit (by simp) step
 
 -- Two distinct names share the selector 0xca3b9186. Even when the writer

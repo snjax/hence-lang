@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import upgrade
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE = "FormalEVM.Upgrade.Template"
+MODULE = "Hence.Upgrade.Template"
 ROLES = ("first", "second", "proxy")
 PROOFS = ("addresses", "certificate", "imageMatch", "deployment", "functions", "phases", "storage")
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}

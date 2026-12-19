@@ -11,11 +11,11 @@ from test_market_liquidity_entry import variant
 def certificate(source, plan, code, at):
     text = "\n".join([f"import {seed.MODULE}", replay.prelude(source, plan, code, at),
                       market_find.generate(plan, code, at), seed.generate(plan, code, at),
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {seed.claim(at)} := seed
-end FormalEVM.Request
+end Hence.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.PairRelay
-import FormalEVM.IR.Auto.ProxyGate
+import Hence.IR.Auto.Batch.PairRelay
+import Hence.IR.Auto.ProxyGate
 
 namespace TestPairRelay
-open FormalEVM EVM IR.Auto IR.Auto.Batch PairProxy World.Execution Proof.Account.Proxy
+open Hence EVM IR.Auto IR.Auto.Batch PairProxy World.Execution Proof.Account.Proxy
 variable {α β : Type} {left : Model α} {right : Model β} {d : Config}
   {j : State} {f : World.Frame} {entries : List PairScope.Key} {z : Sum α β}
   {live : LP.Scope}

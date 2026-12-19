@@ -17,7 +17,7 @@ def priced(action, src, folder, wanted, trust=None):
         compiler.run(action, src, folder, trust, gas=True)
     result = json.loads(stream.getvalue().splitlines()[-1])
     gas = result["gas"]
-    assert gas["format"] == "fem-fixed-gas-v1"
+    assert gas["format"] == "hence-fixed-gas-v1"
     code = bytes.fromhex((folder / "runtime.hex").read_text())
     assert gas["runtime"] == {"bytes": len(code), "sha256": sha256(code).hexdigest()}
     abi = json.loads((folder / "abi.json").read_text())
@@ -25,7 +25,7 @@ def priced(action, src, folder, wanted, trust=None):
     assert [m["signature"].split("(")[0] for m in methods] == [
         d["name"] for d in abi if d["type"] == "function"]
     assert {m["signature"] for m in methods if m["status"] == "conditional"} == wanted
-    assert "FormalEVM.FixedGas.actions" in gas["basis"]["tables"]
+    assert "Hence.FixedGas.actions" in gas["basis"]["tables"]
     for m in methods:
         assert m["entryFee"] > 0
         if m["signature"] in wanted:

@@ -1,7 +1,7 @@
-import FormalEVM.DSL.FlashSource
-import FormalEVM.Flash.ClientSpec
+import Hence.DSL.FlashSource
+import Hence.Flash.ClientSpec
 
-open FormalEVM.DSL
+open Hence.DSL
 
 /-- Preflight checks only. Delivery proves the corresponding equality on
     the very same bytes against contracts in the specialized package. -/

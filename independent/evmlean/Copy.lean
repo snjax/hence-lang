@@ -1,8 +1,8 @@
 import Output
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-! The constructors copy the full runtime suffix to empty memory. The copy
     and expansion fees are proved for any positive suffix length. -/
@@ -89,4 +89,4 @@ theorem copy (hit : code[pc]? = some 0x39) (height : st.length ≤ 1024)
   · simp only [out,UInt256.toNat_ofNat_of_lt bound,List.length_drop,len]
 
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

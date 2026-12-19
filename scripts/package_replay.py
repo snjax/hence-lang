@@ -33,7 +33,7 @@ defaultTargets = ["{module}"]
 name = "{module}"
 
 [[require]]
-name = "formal-evm"
+name = "hence"
 path = {json.dumps(os.path.relpath(ROOT, path))}
 """)
         main = path / f"{module}.lean"

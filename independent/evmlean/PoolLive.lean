@@ -4,11 +4,11 @@ import PoolSound
 
 /-! Progress for the nine entry points using only the successful plans of
     the mathematical pool and its two token books. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (code Decodes Method)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (code Decodes Method)
+open Hence.DSL.Examples.V1 (Direction)
 open Slots.Message (Request)
 set_option maxHeartbeats 1500000
 set_option maxRecDepth 18000
@@ -124,4 +124,4 @@ theorem progress {q : Request} (installed : Pure.Installed q.accounts q.target c
   subst k
   exact ⟨t,data,ok,xi,sent,closed,receipt⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

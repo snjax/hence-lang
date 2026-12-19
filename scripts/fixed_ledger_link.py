@@ -7,7 +7,7 @@ for the physical read. Its interpretation as a DSL balance requires LP.Represent
 For a client using readWord s.ledger "balanceOf" [msg.sender] or a declared
 alias, run this command after building each package with its normal compiler.
 
-    python3 scripts/fixed_ledger_link.py Units.lean units-dir Credits.fem credits-dir --out Joint.lean --trust native
+    python3 scripts/fixed_ledger_link.py Units.lean units-dir Credits.hence credits-dir --out Joint.lean --trust native
 
 Omit --trust for a strict client. The Ledger package always undergoes its own
 strict verification. All client targets must carry the same Ledger runtime.
@@ -32,7 +32,7 @@ def assemble(item, ledger, trust):
         raise ValueError("expected a Fixed client using only external balance reads")
     client = "_root_." + names[0]
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxRecDepth 64000
 namespace Provider
@@ -53,11 +53,11 @@ def Delivery : Prop :=
     Timed.TotalWithCatalog {boot} {code} p {client}.init Client.slots inv router
       {client}.methods groups (Views.ready Client.slots inv) targets [Provider.runtime]
 #eval IO.println ("ABI " ++ {scoped_abi(item[0], client, "Client")}.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     closed = auto_trust.Tactics(trust).closed
     glue = f"""
-namespace FormalEVM.LedgerLink
+namespace Hence.LedgerLink
 open EVM DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof Request Request.Provider
 set_option maxRecDepth 64000
 set_option maxHeartbeats 30000000
@@ -83,13 +83,13 @@ theorem verified : Delivery := by
   intro other mem
   rcases List.mem_singleton.mp mem with rfl
   exact serves
-end FormalEVM.LedgerLink
+end Hence.LedgerLink
 """
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 theorem delivered : Delivery := LedgerLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return json.dumps(abi[0]), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 

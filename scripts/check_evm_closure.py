@@ -19,7 +19,7 @@ PROBE = ROOT / "scripts/EVMClosure.lean"
 
 def closure():
     modules = [line.split()[1] for line in PROBE.read_text().splitlines()
-               if line.startswith("import FormalEVM.")]
+               if line.startswith("import Hence.")]
     lake_build.build(*modules, stdout=sys.stderr)
     result = lake_build.run(ROOT, "env", "lean", str(PROBE), stdout=subprocess.PIPE, text=True)
     if result.returncode:

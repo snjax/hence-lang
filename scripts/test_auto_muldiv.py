@@ -14,12 +14,12 @@ from backend.auto import lower_tests
 from backend.auto_word import checks, quotient
 from scripts.auto_ast import Notice
 
-PRORATA = (ROOT / "examples/ProRata.fem").read_bytes()
-RATES = (ROOT / "examples/rates/Rates.fem").read_bytes()
-FRACTION = (ROOT / "examples/rates/Fraction.fem").read_bytes()
-POLICY = (ROOT / "examples/rates/Policy.fem").read_bytes()
-GUARDED = (ROOT / "examples/rates/Guarded.fem").read_bytes()
-WEIGHTS = (ROOT / "examples/rates/Weights.fem").read_bytes()
+PRORATA = (ROOT / "examples/ProRata.hence").read_bytes()
+RATES = (ROOT / "examples/rates/Rates.hence").read_bytes()
+FRACTION = (ROOT / "examples/rates/Fraction.hence").read_bytes()
+POLICY = (ROOT / "examples/rates/Policy.hence").read_bytes()
+GUARDED = (ROOT / "examples/rates/Guarded.hence").read_bytes()
+WEIGHTS = (ROOT / "examples/rates/Weights.hence").read_bytes()
 BATCH = b"""contract Batch {
   state gross: Nat
   error Denied(Nat)

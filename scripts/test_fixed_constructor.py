@@ -9,8 +9,8 @@ sys.path.insert(0, str(ROOT))
 from backend import constructor, fixed
 
 MODEL = """
-open FormalEVM DSL.Fixed
-open scoped FormalEVM.DSL.Fixed
+open Hence DSL.Fixed
+open scoped Hence.DSL.Fixed
 
 def slots (xs : List Nat) := xs
 def validState (_ : List Nat) := True
@@ -50,9 +50,9 @@ RUNTIME = bytes.fromhex("602a5f5260205ff3") + bytes(8)
 
 
 def proposals():
-    source = "import FormalEVM.DSL.Fixed.Syntax\n" + fixed.CONSTRUCTOR.read_text() + MODEL
+    source = "import Hence.DSL.Fixed.Syntax\n" + fixed.CONSTRUCTOR.read_text() + MODEL
     for name in CASES:
-        source += f"\n#eval FormalEVM.IR.Auto.Batch.Timed.printPlan {name} slots\n"
+        source += f"\n#eval Hence.IR.Auto.Batch.Timed.printPlan {name} slots\n"
     lines = fixed._lake("env", "lean", "--stdin", source=source).splitlines()
     if len(lines) != len(CASES):
         raise AssertionError(lines)
@@ -123,15 +123,15 @@ def check_cancun(plan):
 
 
 def main():
-    fixed._lake("build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.IR.Auto.Batch.Replay",
-                "FormalEVM.DSL.Fixed.Syntax")
+    fixed._lake("build", "Hence.IR.Auto.Batch.Infer", "Hence.IR.Auto.Batch.Replay",
+                "Hence.DSL.Fixed.Syntax")
     plans = proposals()
     if plans["base"] != plans.pop("conditional"):
         raise AssertionError("control failed to agree on all sampled runs")
-    imports = "import FormalEVM.DSL.Fixed.Syntax\nimport FormalEVM.IR.Auto.Batch.Replay\n"
+    imports = "import Hence.DSL.Fixed.Syntax\nimport Hence.IR.Auto.Batch.Replay\n"
     request = [imports, MODEL, "set_option maxHeartbeats 2000000\nset_option maxRecDepth 16000",
-               "#print axioms FormalEVM.IR.Auto.Batch.Timed.run",
-               "#print axioms FormalEVM.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
+               "#print axioms Hence.IR.Auto.Batch.Timed.run",
+               "#print axioms Hence.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
     for name, plan in plans.items():
         width = plan.pop("width")
         code = constructor.creation(RUNTIME, **plan)
@@ -144,7 +144,7 @@ def main():
             raise AssertionError("wrong deadline")
         ns = "Probe_" + name
         request.append(f"namespace {ns}\n" + constructor.plan_decl(**plan))
-        request.append(f"""open FormalEVM IR.Auto.Batch
+        request.append(f"""open Hence IR.Auto.Batch
 def body : EVM.Bytes := {list(RUNTIME)}
 def init : EVM.Bytes := {list(code)}
 theorem checked : Timed.Verified init body creationPlan {name} slots validState := by
@@ -202,7 +202,7 @@ example : True := by
         request.append(f"end {ns}\n")
         print(f"{name}  {len(code)} init bytes  {width} slots", flush=True)
     report = fixed._lake("env", "lean", "--trust=0", "--stdin", source="\n".join(request))
-    proofs = ["FormalEVM.IR.Auto.Batch.Timed.run", "FormalEVM.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
+    proofs = ["Hence.IR.Auto.Batch.Timed.run", "Hence.IR.Auto.Batch.Timed.Verified.progressWithSuffix"]
     proofs.extend(f"Probe_{name}.{proof}" for name in plans for proof in ("checked", "prefixChecked"))
     for proof in proofs:
         if f"'{proof}' depends on axioms: [propext, Classical.choice, Quot.sound]" not in report:

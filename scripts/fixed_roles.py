@@ -65,7 +65,7 @@ def scope_book(index, name, files, imports, parts, proofs, abi):
     # The proof belongs to a regenerated local package. Only qualify its
     # references to the source so two fields can even use the same book.
     book = f"Book{index}"
-    program, declarations = files["Expected.lean"].split("\nnamespace FormalEVM.Request\n", 1)
+    program, declarations = files["Expected.lean"].split("\nnamespace Hence.Request\n", 1)
     parts.append(f"namespace {book}DSL")
     for line in program.splitlines():
         if re.fullmatch(r"import [a-zA-Z_][a-zA-Z_0-9.]*", line):
@@ -74,16 +74,16 @@ def scope_book(index, name, files, imports, parts, proofs, abi):
             parts.append(line)
     parts.append(f"end {book}DSL")
     ns = f"{book}DSL.{name}"
-    declarations = "namespace FormalEVM.Request\n" + declarations
+    declarations = "namespace Hence.Request\n" + declarations
     declarations = (declarations.replace(f"_root_.{name}", f"_root_.{ns}")
                     .replace(f"declared_events {name}", f"declared_events {ns}")
                     .replace(f"declared_invariant {name}", f"declared_invariant {ns}")
                     .replace('#eval IO.println ("ABI " ++ publicABI.compress)', ''))
-    parts.append(declarations.replace("FormalEVM.Request", "FormalEVM." + book))
+    parts.append(declarations.replace("Hence.Request", "Hence." + book))
     proof = files["Certificate.lean"].removeprefix("import Expected\n")
     binding = files["Request.lean"].removeprefix("import Expected\nimport Certificate\n")
     proofs.append((proof + "\n" + binding.replace("#print axioms delivered", ""))
-                  .replace("FormalEVM.Request", "FormalEVM." + book))
+                  .replace("Hence.Request", "Hence." + book))
     abi.append(json.loads(files["abi.json"]))
 
 
@@ -94,7 +94,7 @@ def writes_to_accounts(item, fields):
     calls = json.loads(files["assumptions.json"]).get("calls", [])
     if not calls:
         return False
-    query = ("import FormalEVM.IR.Auto.Batch.Extension\n" + views._prelude(name, program) +
+    query = ("import Hence.IR.Auto.Batch.Extension\n" + views._prelude(name, program) +
              f"\n#eval IO.println (Lean.toJson (field_names _root_.{name}.State)).compress\n")
     slots = json.loads(views.fixed._lake("env", "lean", "--stdin", source=query).splitlines()[-1])
     return any(i not in call.get("reads", []) and slots[step["target"]] in fields
@@ -184,7 +184,7 @@ def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=()
         if "assumptions.json" not in files:
             raise ValueError("token roles require a Fixed client with external requests")
         versions, names = ["FixedRequest"], [name]
-        imports = dict.fromkeys("import FormalEVM." + m for m in dependencies)
+        imports = dict.fromkeys("import Hence." + m for m in dependencies)
         parts, proofs, abi = [], [], [json.loads(files["abi.json"])]
         boot, code = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation", "runtime"))
         specs = [(versions[0], name, boot, code, "TotalWithPeers")]
@@ -207,7 +207,7 @@ def _parts(items, fields, token, trust, *, accounts=(), products=(), distinct=()
     targets = ", ".join("s." + f for f in fields)
     roles = [f"role{i}" for i in range(len(fields))]
     decls = [f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -231,7 +231,7 @@ def requests :=
       {client}.methods gc (Views.ready {base}.slots ic)""")
     witnesses.append(f"Timed.FixedNetwork.deployments {base}.certified")
     glue = [f"""
-namespace FormalEVM.RoleLink
+namespace Hence.RoleLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -410,7 +410,7 @@ theorem schedule : funded {base}.code {base}.router {base}.Safe := by{proof}
   ∃ {" ".join(variables)},
     {statement}
 #eval IO.println ("ABI " ++ {abi_expr}.compress)
-end FormalEVM.Request
+end Hence.Request
 """)
     providers = "True.intro"
     for i in reversed(range(len(roles))):
@@ -418,14 +418,14 @@ end FormalEVM.Request
     glue.append(f"""theorem providers : Remote.Supplies roles images := {providers}
 theorem verified : {delivery} :=
   ⟨{"_, " * (4 * len(items))}{", ".join(witnesses)}⟩
-end FormalEVM.RoleLink
+end Hence.RoleLink
 """)
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : {delivery} := RoleLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     texts = ("\n".join(imports) + "\n", "\n".join([*parts, *decls]), "\n".join([*proofs, *glue]), binding)
     return texts, abi, (*versions, "RoleLink")

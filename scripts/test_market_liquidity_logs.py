@@ -32,7 +32,7 @@ def controls(code, labels, other, fees):
         wrong += [first(issued, 0x52), first(removed, 0x91)]
     assert len(set(wrong)) == len(wrong)
     pairs = ", ".join(f"({pc}, {code[pc] ^ 1})" for pc in wrong)
-    lp = replay.DEFAULT.with_name("LiquidityToken.fem").read_text().replace(
+    lp = replay.DEFAULT.with_name("LiquidityToken.hence").read_text().replace(
         "event Transfer(indexed address,", "event Transfer(address,")
     args = f"{issued} {removed} {done} {reply}"
     return f"""open IR.Auto.ServiceLiquidityLogs
@@ -58,11 +58,11 @@ def check(source, plan, code, labels, other, fees):
     control, count = controls(code, labels, other, fees)
     parts = [f"import {logs.MODULE}", replay.prelude(source, plan, code, labels),
              logs.generate(plan, code, labels), control]
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {logs.claim(labels)} ∧ controlsOK = true := ⟨liquidityLogs, controls⟩
-end FormalEVM.Request
+end Hence.Request
 """)
     text = auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:

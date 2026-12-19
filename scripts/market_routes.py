@@ -4,8 +4,8 @@ from textwrap import indent
 import market_trades
 from market_trades import bounds
 
-MODULE = "FormalEVM.IR.Auto.ServiceRouteEntry"
-TIMED = "FormalEVM.IR.Auto.ServiceRouteTiming"
+MODULE = "Hence.IR.Auto.ServiceRouteEntry"
+TIMED = "Hence.IR.Auto.ServiceRouteTiming"
 
 
 def claim(labels, *, execution=False):

@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 from gas_meter import intrinsic
-from test_fem_replay import THREE, fem
+from test_hence_replay import THREE, hence
 from test_three_pool_empty import deploy_pool
 from test_three_pool_exhaustion import frame_gas
 from test_three_pool_limits import curve, toolchain
@@ -89,7 +89,7 @@ def test(work, package):
                 dict(frameGas=frame_gas(t), keep=frame_gas(t) != 5021) for t in calls]
     path = work / "inputs.json"
     path.write_text(json.dumps(dict(deployments=creates, requests=requests)))
-    delivery = fem(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
+    delivery = hence(work, "verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
                    "--requests", path)
     scenario = delivery["scenario"]
     assert scenario["certificateSHA256"] == delivery["trust"]["sourceProofSHA256"]

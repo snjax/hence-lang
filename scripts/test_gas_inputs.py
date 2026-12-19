@@ -126,8 +126,8 @@ def main():
     fixed_views.build_modules("IR.Auto.Batch.MovePlan")
     for test in ("TestRemoteLocal.lean", "TestMoveLocal.lean"):
         fixed._lake("env", "lean", "--trust=0", f"scripts/{test}")
-    source = """import FormalEVM.IR.Auto.Batch.MovePlan
-open FormalEVM IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
+    source = """import Hence.IR.Auto.Batch.MovePlan
+open Hence IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 -- Checked ADD, SUB, MUL, DIV include PUSH1 and JUMPI. The rejected arm

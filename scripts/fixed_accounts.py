@@ -12,7 +12,7 @@ ABI arguments, msg.sender and msg.time. Replay verifies the complete journal.
 Annotate a local action with : bool to acknowledge success with ABI true.
 A rejected update still reverts. An unannotated action returns no bytes.
 A transfer takes (address, uint256) and preserves total. Import
-FormalEVM.DSL.Fixed.Transfer to write its body as follows.
+Hence.DSL.Fixed.Transfer to write its body as follows.
 
     let moved ← transferUnits s.balance msg.sender to n
     update s { balance = moved }
@@ -65,7 +65,7 @@ import verify
 sys.path.insert(0, str(verify.ROOT))
 from backend import checked, constructor, fixed, fixed_update_image, fixed_updates, generate, lift
 
-MODULES = ("FormalEVM.IR.Auto.Batch.AccountLayout", "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.DSL.Fixed.Json")
+MODULES = ("Hence.IR.Auto.Batch.AccountLayout", "Hence.DSL.Fixed.Syntax", "Hence.DSL.Fixed.Json")
 FILES = ("runtime.hex", "Certificate.lean", "abi.json")
 
 
@@ -83,7 +83,7 @@ def source(path, total="total", balance="balance", *, deploy=False):
     imports = "".join(f"import {m}\n" for m in MODULES)
     initializer = f"abbrev ctor := _root_.{ns}.init" if deploy else ""
     return imports + path.read_text() + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 export _root_.{ns} (methods)
@@ -92,7 +92,7 @@ def columns : Accounts.Columns _root_.{ns}.State :=
   ⟨_root_.{ns}.State.{total}, _root_.{ns}.State.{balance}, declared_events {ns}, fun _ _ _ => 0⟩
 def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
 {PUBLIC_ABI}
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -117,12 +117,12 @@ def infer(model):
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     request = model + helpers + """
-namespace FormalEVM.Request
+namespace Hence.Request
 #eval abi.catalogue
 #eval IR.Auto.Surface.getters fields
 #eval IO.println publicABI.compress
 #eval IR.Auto.Update.exportPlans (infer_accounts methods using columns)
-end FormalEVM.Request
+end Hence.Request
 """
     raw = fixed._lake("env", "lean", "--stdin", source=request)
     catalogue, rows, abi, plans = map(json.loads, raw.splitlines()[-4:])
@@ -184,7 +184,7 @@ theorem certified : Delivery := ⟨issued, issued.histories⟩"""
         else:
             proof += "\ntheorem certified : Delivery := deployed"
     return f"""import Expected
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 set_option maxHeartbeats 16000000
@@ -198,7 +198,7 @@ theorem entries : FixedEntry.Checked code router (methods.map Endpoint.header) r
   refine ⟨by verify_gated_router destinations, rfl, by decide +kernel, ?_, by decide +kernel⟩
   exact Batch.Views.wireSizes wired (by decide +kernel)
 {proof}
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -379,11 +379,11 @@ def Delivery : Prop := {predicate}"""
 def Checked : Prop :=
   IR.Auto.Batch.Accounts.Checked columns initCode code ctor methods invariantOfSource"""
     expected = model + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 def code : EVM.Bytes := {list(code)}
 {delivery}
 #eval IO.println ("ABI " ++ publicABI.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     result = """Checked :=
   ⟨certified.1, certified.2, by
@@ -391,10 +391,10 @@ end FormalEVM.Request
     first | exact sum | exact True.intro⟩""" if condition else "Delivery := certified"
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 theorem delivered : {result}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return {"Expected.lean": expected, "Request.lean": binding}
 

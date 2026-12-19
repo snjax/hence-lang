@@ -1,7 +1,7 @@
-import FormalEVM.World.WriteSet
-import FormalEVM.World.TailLoop
+import Hence.World.WriteSet
+import Hence.World.TailLoop
 
-namespace FormalEVM.World.Execution.WriteSet.Tests
+namespace Hence.World.Execution.WriteSet.Tests
 open EVM
 
 def allows (code : Bytes) (slots := [0]) (cuts : List Nat := []) :=
@@ -30,4 +30,4 @@ def loopOK (code : Bytes) :=
 example : loopOK (branch ++ [0x60,4,0x35,0x60,5,0x56]) = true := by decide
 example : loopOK (branch ++ [0x60,5,0x35,0x60,5,0x56]) = false := by decide
 example : loopOK (branch ++ [0x36,0x60,5,0x56]) = false := by decide
-end FormalEVM.World.Execution.WriteSet.Tests
+end Hence.World.Execution.WriteSet.Tests

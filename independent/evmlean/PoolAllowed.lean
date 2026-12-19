@@ -1,12 +1,12 @@
 import PoolSwap
-import FormalEVM.V1.Reject
+import Hence.V1.Reject
 
 /-! Recover the admission guards directly from a successful DSL plan,
     with the two token replies used by the pool. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.DSL.Examples.V1 (Direction replies seedMethod seed_lookup)
-open FormalEVM.V1 (Method Committed)
+open Hence.DSL.Examples.V1 (Direction replies seedMethod seed_lookup)
+open Hence.V1 (Method Committed)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 950000
 
@@ -107,4 +107,4 @@ theorem Realizable.tradeAllowed (h : Realizable s (V1.Quote.trade d buy) z a b)
   simp only [acceptsTrade,Slots.env,mounted.self]
   exact ⟨good,by simpa using rw⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

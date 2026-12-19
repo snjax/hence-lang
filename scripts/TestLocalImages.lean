@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Remote.Local.Deployment
-import FormalEVM.ThreePool.Peers
-import FormalEVM.ThreePool.Code
-import FormalEVM.Token.Certified
-import FormalEVM.Certificates.Add
+import Hence.IR.Auto.Remote.Local.Deployment
+import Hence.ThreePool.Peers
+import Hence.ThreePool.Code
+import Hence.Token.Certified
+import Hence.Certificates.Add
 
-namespace FormalEVM.TestLocalImages
+namespace Hence.TestLocalImages
 open IR.Auto.FrameProof.Remote Local
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
@@ -112,4 +112,4 @@ example : Local.check [0x30,0x42,0x5d,0x3d,0x5c,0x47,0x5a] = true := by decide +
 #print axioms fixedCountSupported
 #print axioms actualToken
 #print axioms validate
-end FormalEVM.TestLocalImages
+end Hence.TestLocalImages

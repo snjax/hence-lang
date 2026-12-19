@@ -3,16 +3,16 @@ import TokenSite
 import Inputs
 import Output
 import Scan
-import FormalEVM.Proof.Arithmetic
+import Hence.Proof.Arithmetic
 
 /-! Validation of a token's response. The EVMLean continuation checks
     status, RETURNDATASIZE and the first word of memory before resuming. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
 open Ethereum.EVM (memoryExpansionCost)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
-open FormalEVM.Bridge.Pure (Transition)
+open Hence.EVM
+open Hence.V1 (Packet)
+open Hence.Bridge.Pure (Transition)
 open Pure.Client (Span)
 set_option maxHeartbeats 1200000
 set_option maxRecDepth 10000
@@ -138,4 +138,4 @@ theorem Check.suffix (c : Check pc) (width : m.length = 128) (height : st.length
   simp only [← eq]
   exact .first (fee:=10) (Pure.branchTransition c.branch valid (by omega)) (by decide) (.refl _)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

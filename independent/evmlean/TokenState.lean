@@ -5,10 +5,10 @@ Apply the classified theorem to the actual input and owner storage of
 EVMLean. A statement about every possible budget uses the same account
 map, original storage, access list, logs, caller, static mode and input.
 -/
-namespace FormalEVM.Bridge.ERC20
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.Bridge.Slots
+namespace Hence.Bridge.ERC20
+open Hence.EVM
+open Hence.Token
+open Hence.Bridge.Slots
 open Ethereum (State UInt256 Sat256)
 
 def fund (s : State) (n : Sat256) : State := {s with machineState.gasAvailable := n}
@@ -155,4 +155,4 @@ theorem effective (entry : Pure.Entry Slots.Token.Runtime.rt s)
   · have step := (spec out next).mpr ⟨rfl,rfl⟩
     exact .inr ⟨m,dec,unique,out,next,spec,.call valid step,report entry state.1 r⟩
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

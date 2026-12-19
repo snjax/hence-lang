@@ -6,7 +6,7 @@ from test_market_routes import split_limits, split_routes
 
 
 CHECKS = """
-namespace FormalEVM.TestRouteGas
+namespace Hence.TestRouteGas
 open Candidate World World.Execution IR.Auto ServiceRoutes
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
@@ -154,12 +154,12 @@ def prices (r : Hop) :=
 #eval IO.println s!"Route gas (metered, unmetered, used) {hops.map prices}"
 #guard (hops.map (fun r => (r.lookup,r.exact,r.transfer))).eraseDups.length == 8 &&
        hops.length == 8 && hops.all checkBudget
-end FormalEVM.TestRouteGas
+end Hence.TestRouteGas
 """
 
 
 def main():
-    replay.lake_build.build("FormalEVM.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
+    replay.lake_build.build("Hence.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
     source = replay.DEFAULT.read_text()
     alternative = (split_limits(split_routes(source))
                    .replace("EthPurchase(indexed address, indexed Nat, indexed Nat)",
@@ -169,7 +169,7 @@ def main():
     reports = set()
     for raw, plan in zip(sources, replay.market.trade_plans(sources), strict=True):
         code, labels, _ = replay.market.link_runtime(plan)
-        text = "import FormalEVM.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + CHECKS
+        text = "import Hence.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + CHECKS
         try:
             report = replay.check(text)
         except subprocess.CalledProcessError as err:

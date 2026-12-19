@@ -1,10 +1,10 @@
-import FormalEVM.LP.Catalog
-import FormalEVM.CurveLP.Catalog
+import Hence.LP.Catalog
+import Hence.CurveLP.Catalog
 
 /-! Both providers use the same generator and different storage-level proofs.
 Regenerate the rows in different orders, both from scratch and incrementally. -/
 namespace TestLedgerCatalog
-open FormalEVM IR.Auto.Batch
+open Hence IR.Auto.Batch
 set_option maxRecDepth 16000
 set_option maxHeartbeats 500000
 
@@ -41,9 +41,9 @@ private def wireOK (bs : EVM.Bytes) :=
 example : True := by
   fail_if_success have a : List (Leaf.Special lp) := bytes32_rows LP DSL.LP [decimals]
   fail_if_success have a : Leaf.Special curve.profile :=
-    bounded_view CurveLP DSL.CurveLP name packed [symbol,name] using [FormalEVM.CurveLP.ReadBlocks]
+    bounded_view CurveLP DSL.CurveLP name packed [symbol,name] using [Hence.CurveLP.ReadBlocks]
   fail_if_success have a : Leaf.Special curve.profile :=
-    bounded_view CurveLP DSL.CurveLP name packed [name,name] using [FormalEVM.CurveLP.ReadBlocks]
+    bounded_view CurveLP DSL.CurveLP name packed [name,name] using [Hence.CurveLP.ReadBlocks]
   fail_if_success have a : List (Leaf.Binding lp) := ledger_rows LP DSL.LP [name]
   fail_if_success have a : List (Leaf.Binding lp) := ledger_rows LP DSL.LP [approve]
   fail_if_success have a : List (Leaf.Binding curve.profile) :=

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem_replay import THREE, fem
+from test_hence_replay import THREE, hence
 from test_three_pool_empty import check_inputs, deploy_pool
 from test_three_pool_limits import curve, toolchain
 from test_three_pool_queries import rename, write
@@ -146,14 +146,14 @@ def test(work, package):
     costs = [g for g, keep in zip(gas, retained, strict=True) if keep]
     write(work, rows, costs)
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native", "--replay", work)
-    replay = fem(work, *cmd)["replay"]
+    replay = hence(work, *cmd)["replay"]
     lp = replay["journals"]["inputs"]["lp"]
     assert lp["combined"]["authorization"] == policy and lp["dialogues"]["count"] == 4
     replies = [r["children"][0] for r in rows if r["method"] == "set_name"]
     assert replies[-1]["output"] != replies[0]["output"]
     replies[-1]["output"] = replies[0]["output"]
     write(work, rows, costs)
-    fem(work, *cmd, reject="native_decide")
+    hence(work, *cmd, reject="native_decide")
 
 
 if __name__ == "__main__":

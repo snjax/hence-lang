@@ -1,8 +1,8 @@
-import FormalEVM.IR.Checked.Contract
-import FormalEVM.DSL.Checked.Solver
+import Hence.IR.Checked.Contract
+import Hence.DSL.Checked.Solver
 import Lean.Data.Json
 
-open FormalEVM.DSL.Checked
+open Hence.DSL.Checked
 
 private def operation : Bin → String
   | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"

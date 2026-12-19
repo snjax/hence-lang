@@ -11,7 +11,7 @@ if __package__:
 else:
     import fixed, fixed_calls, fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferDeposit"
+INFERENCE = "Hence.IR.Auto.InferDeposit"
 DRIVER = fixed.ROOT / "scripts/FixedDeposit.lean"
 OPTIONS = "set_option maxRecDepth 64000\nset_option maxHeartbeats 5000000"
 
@@ -37,7 +37,7 @@ def load_plan(module, name, helpers, amplification):
 
 
 def _load(module, expr, helpers, amplification):
-    data = fixed.query(module, expr, INFERENCE, "FormalEVM.EVM.Keccak",
+    data = fixed.query(module, expr, INFERENCE, "Hence.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, DRIVER), options=OPTIONS)
     return Deposit.parse(data, helpers, amplification)
 

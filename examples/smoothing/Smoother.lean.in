@@ -1,8 +1,8 @@
-import FormalEVM.Proof.Cell.Smoother
-import FormalEVM.Proof.Cell.Strict
+import Hence.Proof.Cell.Smoother
+import Hence.Proof.Cell.Strict
 import Certificate
 
-namespace FormalEVM.Certificates.Smoother
+namespace Hence.Certificates.Smoother
 open EVM Proof.Cell
 set_option maxRecDepth 10000
 
@@ -39,4 +39,4 @@ theorem extremal (sender account k : Nat) (valid : sender < 2^160) :
   Package.smoothExtremal certified valid (budget := 70825) (by decide)
     (gas := 22249) (by decide) account k
 
-end FormalEVM.Certificates.Smoother
+end Hence.Certificates.Smoother

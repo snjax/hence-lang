@@ -16,7 +16,7 @@ from test_auto_word import MAX
 from verify_auto import audit, obj
 from backend import auto_stack
 
-Q96 = (ROOT / "examples/rates/FixedPoint.fem").read_bytes()
+Q96 = (ROOT / "examples/rates/FixedPoint.hence").read_bytes()
 Q128 = (Q96.replace(b"2^96", b"2^128")
         .replace(b"k < radix", b"k <= radix - 1")
         .replace(b"x * k", b"k * x"))

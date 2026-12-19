@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/liquidity.runtime.hex",
-  "namespace": "FormalEVM.Liquidity.Change",
-  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Liquidity.Change",
+  "imports": ["Hence.Liquidity.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["addStart",299,303,""],["addSlot",940,943,""],
     ["active",944,954,"total"],["capacity",954,979,"total"],["provider",979,982,"total"],

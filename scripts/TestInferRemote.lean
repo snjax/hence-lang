@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.DSL.Fixed.CheckedMath
-import FormalEVM.IR.Auto.InferRemote
-import FormalEVM.IR.Auto.Interfaces
+import Hence.DSL.Fixed.Syntax
+import Hence.DSL.Fixed.CheckedMath
+import Hence.IR.Auto.InferRemote
+import Hence.IR.Auto.Interfaces
 
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed DSL.Fixed.Peer
 
 namespace TestInferRemote

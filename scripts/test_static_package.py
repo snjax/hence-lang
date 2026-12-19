@@ -4,16 +4,16 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_fem import ROOT, run
+from test_hence import ROOT, run
 
 
 def exercise(work):
-    peer = work / "math.fem"
+    peer = work / "math.hence"
     peer.write_text("""contract Quote {
   external checked cost(base: Nat, rate: Nat) = (base + rate) * (base + rate)
 }
 """)
-    client = work / "caller.fem"
+    client = work / "caller.hence"
     client.write_text("""contract Order {
   external view cost(x: Nat, y: Nat) via Quote certified
 }

@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Remote.Sequence.Indexed
+import Hence.IR.Auto.Remote.Sequence.Indexed
 
-open FormalEVM FormalEVM.IR.Auto.FrameProof.Remote
-open FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+open Hence Hence.IR.Auto.FrameProof.Remote
+open Hence.IR.Auto.FrameProof.Remote.Sequence
 
 example : ∀ i j, distinct 3 i j → i + j ≤ 3 := by
   split_pairs
@@ -22,7 +22,7 @@ example (x y : Nat) (k : Nat × Nat → DSL.Fixed.Flow Nat)
   subst program
   exact h _
 
-namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+namespace Hence.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed
 variable {σ : Type} {data : Nat → Nat} {i : EVM.Input} {e : Storage.Env}
     {clock : Nat} {logs : List Storage.Log} {Q : Postcondition σ} {tail : Trace}
@@ -62,4 +62,4 @@ example {d ret : Nat} : Trace.eval data i e clock logs Q (.invoke d ret tail) xs
       tail.eval data i e clock logs Q (n::xs.drop 6) {t with warm} (n::ws.tail) k) prog) := by
   sequence_machine []
 
-end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+end Hence.IR.Auto.FrameProof.Remote.Sequence

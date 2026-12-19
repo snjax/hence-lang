@@ -126,12 +126,12 @@ Fixed с прогнозом 100 вызовов и равными весами. �
 ## Сертификат и повторение
 
 Проверяется сертификат Fixed с шестью дополнительными фактами Lean Native.
-[PairHistory.Total](../../../FormalEVM/IR/Auto/Batch/PairHistory.lean)
+[PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean)
 связывает исполнение после успешного создания с моделью для конечных
 последовательностей прямых вызовов. Для таблицы разрешений требуются
 различные ключи хранения разных пар адресов (`LP.Separate`) и покрытие
 всех обращений одной областью (`PairHistory.Covers`). Дополнительный
-[PairScope](../../../FormalEVM/IR/Auto/Batch/PairScope.lean) проверяет эти
+[PairScope](../../../Hence/IR/Auto/Batch/PairScope.lean) проверяет эти
 условия для пар из [47 запросов](strict/requests.json) седьмым фактом
 Lean Native. Область не включает
 автоматически все адреса и дополнительные проверки стенда. Сопоставление
@@ -144,12 +144,12 @@ Lean Native. Область не включает
 ```sh
 python3 -B bench/toolchain.py
 python3 -B bench/test_token_compilers.py
-python3 -B scripts/fem.py certify examples/fixed/Token.lean .work/Token47 \
+python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/Token47 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix \
   --pair-scope bench/results/token_compilers/strict/requests.json
 python3 -B bench/token_compilers.py --package .work/Token47/package --check
 python3 -B bench/token_compilers.py --package .work/Token47/package --call-only --check
-python3 -B scripts/fem.py certify examples/fixed/Token.lean .work/TokenZero47 \
+python3 -B scripts/hence.py certify examples/fixed/Token.lean .work/TokenZero47 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix \
   --zero-transfer-percent 20 --pair-scope bench/results/token_compilers/strict/requests.json
 PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_fixed_token.py \
@@ -158,8 +158,8 @@ python3 -B bench/token_compilers.py --package .work/Token47/package \
   --compare-package .work/TokenZero47/package --check
 ```
 
-Без `--package` стенд сам вызывает `fem.py build` без дополнительного PairScope.
-С готовыми пакетами он вызывает `fem.py verify` для каждого.
+Без `--package` стенд сам вызывает `hence.py build` без дополнительного PairScope.
+С готовыми пакетами он вызывает `hence.py verify` для каждого.
 Режим `--compare-package` повторяет строгий сценарий на двух сборках Fixed
 и проверяет совпадение запросов, ответов, событий и проверяемых состояний.
 Прогноз задаётся при сборке. Стенд сравнивает фактические байты и расход газа.

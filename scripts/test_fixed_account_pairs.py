@@ -140,8 +140,8 @@ def run(folder, prebuilt, live):
 
     # Different field order, names, no event, no return word.
     other = folder / "Grants.lean"
-    other.write_text("""import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+    other.write_text("""import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Grants (s, msg) {
   state permissions : Nat[address, address]
   state issued : Nat

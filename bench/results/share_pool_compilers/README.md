@@ -118,7 +118,7 @@
 
 ## Проверка и границы результата
 
-Базовый пакет содержит сертификат методов и [PairHistory.Total](../../../FormalEVM/IR/Auto/Batch/PairHistory.lean).
+Базовый пакет содержит сертификат методов и [PairHistory.Total](../../../Hence/IR/Auto/Batch/PairHistory.lean).
 После успешного создания он связывает исполнение байткода с моделью
 для конечных последовательностей прямых вызовов. Семь дополнительных
 фактов проверяются через Lean Native. Условие `LP.Separate` требует
@@ -151,7 +151,7 @@ python3 -B bench/liquidity_compilers.py --share-pool --call-only --check
 в обеих сериях выполните следующие команды со свободным каталогом вывода.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/SharePool.lean .work/Scope57 \
+python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/Scope57 \
   --engine fixed --trust native --allow-constructor-suffix --optimize --expected-calls 100 \
   --pair-scope bench/results/share_pool_compilers/strict/requests.json
 python3 -B bench/liquidity_compilers.py --share-pool --package .work/Scope57/package --check

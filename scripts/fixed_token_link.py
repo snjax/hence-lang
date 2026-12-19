@@ -65,7 +65,7 @@ def obligation(client, boot, code, init, runtime, trust, *, source, scope="Clien
     defs, claim, goals, extra = fuel.statements(client, scope, table, closed, grouped=grouped, address=address)
     claim = claim.format(code=code)
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 def targets (s : {client}.State) :=
@@ -90,10 +90,10 @@ def peer : Bytes := {runtime}
 {claim}    Timed.TotalWithCatalog {boot} {code} p {client}.init {scope}.slots inv router
       {client}.methods groups (Views.ready {scope}.slots inv) targets [peer]
 #eval IO.println ("ABI " ++ {scoped_abi(source, client, scope)}.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     glue = f"""
-namespace FormalEVM.TokenLink
+namespace Hence.TokenLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -120,14 +120,14 @@ theorem verified : {delivery} := by
   intro code mem
   rcases List.mem_singleton.mp mem with rfl
   exact serves
-end FormalEVM.TokenLink
+end Hence.TokenLink
 """
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : {delivery} := TokenLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return inputs, glue, binding
 

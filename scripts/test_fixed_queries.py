@@ -11,30 +11,30 @@ from backend import fixed, fixed_queries, generate, lift, three_pool
 
 
 def integrated(linked):
-    ns = "FormalEVM.DSL.ThreePool.Math."
+    ns = "Hence.DSL.ThreePool.Math."
     kernels = {(ns + "ramp", None): ("ramp", 5),
                (ns + "getDy", False): ("getDy", 8),
                (ns + "getDy", True): ("getDyUnderlying", 8)}
-    plan = fixed_queries.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                              [4, 5], "FormalEVM.ThreePool.storage", kernels)
+    plan = fixed_queries.load("Hence.ThreePool.Storage", "Hence.DSL.ThreePool.methods",
+                              [4, 5], "Hence.ThreePool.storage", kernels)
     assert plan == three_pool.quotes(), "named plan differs from selected DSL endpoints"
     quotes = plan.rows
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getDy"]: ("dyKernel", 8),
                labels["getDyUnderlying"]: ("underlyingKernel", 8)}
     paths = ",\n".join(lift.trace(code, labels[r.name+".body"], query=True, kernels=targets) for r in quotes)
-    assert f"[\n{paths}]" in (ROOT / "FormalEVM/ThreePool/QuoteHints.lean").read_text()
+    assert f"[\n{paths}]" in (ROOT / "Hence/ThreePool/QuoteHints.lean").read_text()
     if linked:
-        fixed._lake("build", "FormalEVM.ThreePool.Prices")
+        fixed._lake("build", "Hence.ThreePool.Prices")
     print(f"Matched {len(code)} linked bytes and both quote traces")
 
 
 SOURCE = """
-import FormalEVM.IR.Auto.InferQueries
-import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed IR.Auto
+import Hence.IR.Auto.InferQueries
+import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure Inventory where

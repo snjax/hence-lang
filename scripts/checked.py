@@ -31,7 +31,7 @@ def fees(solver):
 
 def build():
     WORK.mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.IR.Checked.Solver", "FormalEVM.DSL.Json")
+    lake_build.build("Hence.IR.Checked.Solver", "Hence.DSL.Json")
 
 
 def runtime(tag, block, *, labels=None):
@@ -179,9 +179,9 @@ def documents(source, package, *, solver=False, prepared=False, pipeline=False, 
     numbers = " ".join(str(meter[k]) for k in names)
     encode = update_hint if update else pipeline_hint if pipeline else prepared_hint if prepared else hint
     plan = encode(package["plan.json"])
-    cert = f"""import FormalEVM.IR.Checked.{module}
+    cert = f"""import Hence.IR.Checked.{module}
 
-namespace FormalEVM.Certificate
+namespace Hence.Certificate
 open EVM Proof
 {SETTINGS}
 
@@ -195,27 +195,27 @@ def plan : {plan_type} := {plan}
 theorem certified : IR.{profile}.Certified source init rt {numbers} plan :=
   IR.{profile}.certify creation (by decide +kernel) (by decide +kernel)
 
-end FormalEVM.Certificate
+end Hence.Certificate
 """
-    json_module = "FormalEVM.DSL.Fixed.Json" if update else "FormalEVM.DSL.Json"
+    json_module = "Hence.DSL.Fixed.Json" if update else "Hence.DSL.Json"
     export = "Lean.toJson [s.signature.json]" if update else "DSL.abiJson s.abi"
-    expected = f"""import FormalEVM.IR.Checked.{module}
+    expected = f"""import Hence.IR.Checked.{module}
 import {json_module}
-namespace FormalEVM.Request
+namespace Hence.Request
 {SETTINGS}
 def raw : List Nat := {list(source)}
 def Delivery : Prop := IR.{profile}.Certified raw {list(init)} {list(rt)} {numbers} {plan}
 #eval match DSL.{parser}.parse raw with
   | .error e => throw (IO.userError e)
   | .ok s => IO.println ("ABI " ++ ({export}).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """import Expected
 import Certificate
-namespace FormalEVM.Request
-theorem delivered : Delivery := FormalEVM.Certificate.certified
+namespace Hence.Request
+theorem delivered : Delivery := Hence.Certificate.certified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return cert, expected, binding
 
@@ -267,7 +267,7 @@ def controls(source, package, *, solver=False):
               (source, rt, tag, frame+1, plan), (source, rt, tag, frame, "[.pop]")]
     module = "Solver" if solver else "Contract"
     profile = "Checked.Solver" if solver else "Checked"
-    lines = [f"import FormalEVM.IR.Checked.{module}", SETTINGS, f"open FormalEVM.IR.{profile}"]
+    lines = [f"import Hence.IR.Checked.{module}", SETTINGS, f"open Hence.IR.{profile}"]
     for raw, code, t, f, p in tests:
         lines.append(f"example : validates {list(raw)} {list(code)} {t} {f} {p} = false := by decide +kernel")
     with TemporaryDirectory(dir=WORK) as tmp:

@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.ServiceNetwork
-import FormalEVM.Proof.Bundle
-import FormalEVM.Market.Delivery
-import FormalEVM.Market.StateHistory
+import Hence.IR.Auto.ServiceNetwork
+import Hence.Proof.Bundle
+import Hence.Market.Delivery
+import Hence.Market.StateHistory
 
-namespace FormalEVM.TestServiceNetwork
+namespace Hence.TestServiceNetwork
 open World World.Execution IR.Auto.ServiceReplay Proof
 
 set_option maxRecDepth 32000
@@ -91,4 +91,4 @@ example {scope : LP.Scope} {st qs last}
       by repack_service _full
   trivial
 
-end FormalEVM.TestServiceNetwork
+end Hence.TestServiceNetwork

@@ -1,5 +1,5 @@
 """Link the direct ETH send and token charge to the purchase receipt."""
-MODULE = "FormalEVM.IR.Auto.ServiceDirectEth"
+MODULE = "Hence.IR.Auto.ServiceDirectEth"
 
 
 def claim(labels):

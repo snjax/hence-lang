@@ -4,9 +4,9 @@ import re
 import lake_build
 from verify_market import literal
 
-MODULES = ("FormalEVM.World.CodeCoverage", "FormalEVM.ThreePool.Code")
-LEAVES = {"backend/lp", "backend/token", "FormalEVM/Upgrade/quota",
-          "FormalEVM/Upgrade/quota2", "FormalEVM/Upgrade/quota3"}
+MODULES = ("Hence.World.CodeCoverage", "Hence.ThreePool.Code")
+LEAVES = {"backend/lp", "backend/token", "Hence/Upgrade/quota",
+          "Hence/Upgrade/quota2", "Hence/Upgrade/quota3"}
 
 CONTROLS = """
 example : Coverage.accepts ThreePool.code = true := by native_decide
@@ -37,7 +37,7 @@ example : (List.range 32).all (fun n =>
 
 
 def runtimes():
-    for folder in ("backend", "FormalEVM/Upgrade"):
+    for folder in ("backend", "Hence/Upgrade"):
         files = sorted((lake_build.ROOT / folder).glob("*.runtime.hex"))
         if not files:
             raise ValueError(f"No runtime fixtures in {folder}")
@@ -54,7 +54,7 @@ def main():
     if missing := LEAVES - images.keys():
         raise ValueError(f"Missing leaf runtimes {sorted(missing)}")
     source = ["import Lean.Elab.BuiltinNotation", *(f"import {module}" for module in MODULES),
-              "open FormalEVM FormalEVM.World.Execution", "set_option maxRecDepth 16000"]
+              "open Hence Hence.World.Execution", "set_option maxRecDepth 16000"]
     for i, (path, code) in enumerate(images.items()):
         key = f"runtime{i}_" + re.sub(r"[^a-zA-Z0-9_]", "_", path)
         source.append(literal(key, "EVM.Bytes", code))

@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Property
-import FormalEVM.Automation.Solver
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Property
+import Hence.Automation.Solver
 
 /-! Run with `lake env lean scripts/TestFixedProperties.lean`. -/
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 namespace TestFixedProperties
 
@@ -31,7 +31,7 @@ theorem decreases : Property.Claim Vault.invariant Vault.methods live .nonincrea
   verify_fixed_property with [Vault.invariant, live] finish omega
 
 theorem increases : Property.Claim Vault.invariant Vault.methods spent .nondecreasing := by
-  verify_fixed_property with [Vault.invariant, spent] finish (first | omega | fem_z3)
+  verify_fixed_property with [Vault.invariant, spent] finish (first | omega | hence_z3)
 
 -- A late spend breaks both constancy and the reversed order.
 #guard_msgs (drop info) in

@@ -72,8 +72,8 @@ def replay(folder, name, *, reject=False):
 
 def main():
     WORK.mkdir(exist_ok=True)
-    check.dependencies("FormalEVM.IR.Auto.FrameGas", "FormalEVM.IR.Auto.ConstructorGas",
-                       "FormalEVM.IR.Auto.CreationGas")
+    check.dependencies("Hence.IR.Auto.FrameGas", "Hence.IR.Auto.ConstructorGas",
+                       "Hence.IR.Auto.CreationGas")
     with TemporaryDirectory(dir=WORK) as tmp:
         for name in ("Reserve", "Guardian", "Grant", "SharedGrant", "Funded", "Initial"):
             replay(Path(tmp) / name, name, reject=name in ("Reserve", "Guardian", "Grant"))

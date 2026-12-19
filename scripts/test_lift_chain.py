@@ -151,7 +151,7 @@ def mutations(code, labels):
 
 def fixture(code, labels, previous, name, amount):
     """Bind the byte checks and run the same input through both fresh chains."""
-    ns = f"FormalEVM.LiftTests.{name}"
+    ns = f"Hence.LiftTests.{name}"
     inv, out = lift_kernel.solvers(code)
     generated = three_math.binding(ns, labels, runtime=code)
     sections = [generated[generated.index("namespace "):], f"""
@@ -249,9 +249,9 @@ def source():
     deduction, denominator = mutations(code, labels)
     old = read_quotes(code, labels)
     return "\n".join([
-        "import FormalEVM.ThreePool.Math.Kernel",
-        "import FormalEVM.IR.Auto.ChainProbe",
-        "import FormalEVM.IR.Auto.ChainSample",
+        "import Hence.ThreePool.Math.Kernel",
+        "import Hence.IR.Auto.ChainProbe",
+        "import Hence.IR.Auto.ChainSample",
         fixture(code, labels, None, "Baseline", 999595004023622628),
         fixture(deduction, labels, old, "NoDeduction", 999595004023622629),
         fixture(denominator, labels, old, "HalfFee", 999795003024027514),
@@ -261,8 +261,8 @@ def source():
 def replay():
     import verify
 
-    subprocess.run(["lake", "build", "FormalEVM.ThreePool.Math.Kernel",
-                    "FormalEVM.IR.Auto.ChainProbe", "FormalEVM.IR.Auto.ChainSample"],
+    subprocess.run(["lake", "build", "Hence.ThreePool.Math.Kernel",
+                    "Hence.IR.Auto.ChainProbe", "Hence.IR.Auto.ChainSample"],
                    cwd=ROOT, check=True)
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as folder:
@@ -277,7 +277,7 @@ def replay():
             return p.stdout
 
         checked = run("lean", "--trust=0", f"--root={folder}", "-o", src.with_suffix(".olean"), src)
-        expected = {f"FormalEVM.LiftTests.{case}.{tag}.{thm}"
+        expected = {f"Hence.LiftTests.{case}.{tag}.{thm}"
                     for case in ("Baseline", "NoDeduction", "HalfFee") for tag in TAGS
                     for thm in ("price", "agrees" if case == "Baseline" else "changed")}
         for name, axioms in re.findall(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", checked, re.M):

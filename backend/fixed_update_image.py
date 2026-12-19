@@ -77,7 +77,7 @@ class Runtime:
   IR.Auto.Update.certifySelected (pre := {pre}) indices traces entry destinations wiring"""
         return f"""
 namespace {namespace}
-open FormalEVM IR IR.Auto IR.Auto.FrameProof
+open Hence IR IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 80000000
 
@@ -1245,7 +1245,7 @@ def infer(module, methods, storage, *, indices=None):
         if any(type(i) is not int or i < 0 for i in indices):
             raise ValueError("expected nonnegative action indices")
         selection = f" selecting {indices}"
-    fixed._lake("build", module, "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+    fixed._lake("build", module, "Hence.IR.Auto.InferUpdates", "Hence.EVM.Keccak")
     source = (f"import {module}\n" + fixed_updates.DRIVER.read_text() +
               f"\n#eval {fixed_updates.EXPORT} (infer_updates {methods}{selection} using {storage})\n")
     return fixed_updates.Updates(json.loads(fixed._lake("env", "lean", "--stdin", source=source)))
@@ -1256,8 +1256,8 @@ def checked(module, methods, storage, events, *, namespace="InstalledUpdates"):
     fixed.validate_names(module, methods, storage, events, namespace)
     updates = infer(module, methods, storage)
     runtime = compile_runtime(updates)
-    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay")
-    source = f"import {module}\nimport FormalEVM.IR.Auto.UpdateReplay\n"
+    fixed._lake("build", "Hence.IR.Auto.UpdateReplay")
+    source = f"import {module}\nimport Hence.IR.Auto.UpdateReplay\n"
     source += runtime.certificate(methods=methods, storage=storage, events=events, namespace=namespace)
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
     return runtime, source

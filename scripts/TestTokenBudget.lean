@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.TokenBudget
+import Hence.IR.Auto.Batch.TokenBudget
 
 namespace TestTokenBudget
-open FormalEVM IR.Auto DSL.Fixed World World.Execution
+open Hence IR.Auto DSL.Fixed World World.Execution
 open FrameProof.Remote Batch Batch.Timed.Calls
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1500000

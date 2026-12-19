@@ -2,9 +2,9 @@
 import lake_build
 
 
-IMPORTS = ("FormalEVM.IR.Auto.Batch.PairInvariant", "FormalEVM.IR.Auto.Batch.AddressLayout",
-           "FormalEVM.IR.Auto.Batch.PairProxyWidth", "FormalEVM.IR.Auto.Batch.LocalSeries",
-           "FormalEVM.IR.Auto.ActionTable")
+IMPORTS = ("Hence.IR.Auto.Batch.PairInvariant", "Hence.IR.Auto.Batch.AddressLayout",
+           "Hence.IR.Auto.Batch.PairProxyWidth", "Hence.IR.Auto.Batch.LocalSeries",
+           "Hence.IR.Auto.ActionTable")
 
 CHECKS = """
 namespace TestPairInvariant
@@ -111,7 +111,7 @@ def regression():
 
 
 if __name__ == "__main__":
-    lake_build.build(*IMPORTS, "FormalEVM.DSL.Fixed.CheckedMax", "FormalEVM.DSL.Fixed.Balances",
-                     "FormalEVM.DSL.Fixed.Peer")
+    lake_build.build(*IMPORTS, "Hence.DSL.Fixed.CheckedMax", "Hence.DSL.Fixed.Balances",
+                     "Hence.DSL.Fixed.Peer")
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    check=True, input=regression(), text=True)

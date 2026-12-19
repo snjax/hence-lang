@@ -84,7 +84,7 @@ Lithe компилирует для Prague, все образы исполняю
 python3 -B bench/toolchain.py
 for name in Market MarketProfiled MarketCompact
 do
-    python3 -B scripts/fem.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact --check
 ```
@@ -92,6 +92,6 @@ python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/Marke
 При наличии пакетов достаточно последней команды и установленных инструментов.
 `--check` сверяет метаданные, хеш исходника сертификата и образы пакетов,
 перекомпилирует эталоны и сравнивает результаты с записанными файлами.
-Для отдельной проверки доказательств Lean нужно выполнить `fem.py verify`
+Для отдельной проверки доказательств Lean нужно выполнить `hence.py verify`
 вместо `build` в том же цикле. Замер газа не воспроизводит доказательства
 и не устанавливает эквивалентность для всех входов.

@@ -3,12 +3,12 @@ import PoolRun
 /-! Full runtime of the literal nine-entry V1 in EVMLean, in an installed
     two-token topology. Normal and exceptional execution, with arbitrary
     calldata (including dirty address arguments), gas and call depth. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (Decodes Method StorageRep arg)
-open FormalEVM.V1.View (Query)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (Decodes Method StorageRep arg)
+open Hence.V1.View (Query)
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1300000
 
@@ -120,4 +120,4 @@ theorem complete (initial : Pure.Entry V1.code s) (budget : gas s < n)
     exact runTrade (d:=.bToA) (buy:=true) initial budget free ok mirror mounted
       rep.reserves boundB boundA
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

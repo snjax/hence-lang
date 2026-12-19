@@ -28,16 +28,16 @@ def pool():
         files = three_pool.artifacts()
         phases("build")
         for name, text in files.items():
-            assert text == (ROOT / f"FormalEVM/ThreePool/{name}.lean").read_text(), name
+            assert text == (ROOT / f"Hence/ThreePool/{name}.lean").read_text(), name
 
         inv, reserve = three_pool.recurrence_plans()
         phases("build")
         # A real input change, same path and size, with an observable effect.
         root = Path(tmp)
-        (root / "Invariant.fem").write_bytes(inv.source)
+        (root / "Invariant.hence").write_bytes(inv.source)
         other = reserve.source.replace(b"2 * y", b"3 * y")
         assert other != reserve.source
-        (root / "Reserve.fem").write_bytes(other)
+        (root / "Reserve.hence").write_bytes(other)
         with patch.object(three_pool, "SOLVERS", root):
             assert three_pool.runtime()[0] != code
             phases("build", "env")

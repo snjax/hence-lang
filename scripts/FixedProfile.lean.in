@@ -1,11 +1,11 @@
 import FixedStableB.VM.ExternalBool
-import FormalEVM.Token.Issue
-import FormalEVM.Token.Fixed
+import Hence.Token.Issue
+import Hence.Token.Fixed
 
 /- The library and this token have identical balance/allowance semantics.
    Quoted names, decimals and the entire event wire format are checked at
    their own bytecode image. The scope transformation is a bijection. -/
-namespace FormalEVM.StableB
+namespace Hence.StableB
 open EVM
 set_option maxRecDepth 16000
 set_option maxHeartbeats 900000
@@ -249,4 +249,4 @@ def issue : Token.External.Issue where
 theorem issued : issue.init = init ∧ issue.runtime = code ∧ Token.External.Profile issue.runtime :=
   ⟨rfl,rfl,issue.profile⟩
 
-end FormalEVM.StableB
+end Hence.StableB

@@ -42,7 +42,7 @@ def conservation():
         ("invariant sumsTo a.credits a.issued", "credits[src] = n, issued = ?",
          "expected a balance change with += or -="),
     ]
-    source = "import FormalEVM.DSL.Fixed.Balances\nopen FormalEVM DSL.Fixed DSL.Fixed.Concise\n"
+    source = "import Hence.DSL.Fixed.Balances\nopen Hence DSL.Fixed DSL.Fixed.Concise\n"
     for i, (law, writes, _) in enumerate(cases):
         source += f"""
 contract Negative{i} (a, ctx) {{

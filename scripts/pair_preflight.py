@@ -55,7 +55,7 @@ def attempts(workload):
 # Keep the hash, tag, ABI rejection conditions and the checks in Lean. Python
 # formats the witnesses and verifies that they explain every failed check.
 HEADER = """
-namespace FormalEVM.PairPreflight
+namespace Hence.PairPreflight
 open IR.Auto.Batch
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -97,7 +97,7 @@ def image(path, program, index):
     source = f"""
 namespace {namespace}
 {body}
-open FormalEVM IR.Auto.Batch
+open Hence IR.Auto.Batch
 set_option maxHeartbeats 16000000
 def book := pair_book {ns}.State
 def limits := pair_field {ns}.State
@@ -203,7 +203,7 @@ def check(plan, *, proxies=None, reserve=(), proof=None):
                         *(m for p in programs.values() for m in views.address_modules(p)),
                         *(m for p in programs.values() for m in views.shared_modules(p)))
     images = {p: image(p, src, i) for i, (p, src) in enumerate(programs.items())}
-    imports = [f"import FormalEVM.IR.Auto.Batch.{m}\n"
+    imports = [f"import Hence.IR.Auto.Batch.{m}\n"
                for m in ("PairProxy", "PairUpgradeScope", "PairLayout", "PairMoves")]
     bodies = []
     for model in images.values():
@@ -236,7 +236,7 @@ def check(plan, *, proxies=None, reserve=(), proof=None):
             proofs.append(claims)
             jobs.append((row, frames))
     start = "".join([*dict.fromkeys(imports), *bodies])
-    end = "end FormalEVM.PairPreflight\n"
+    end = "end Hence.PairPreflight\n"
     source = start + DRIVER + "".join(queries) + end
     out = views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
     results = [json.loads(line[5:]) for line in out.splitlines() if line.startswith("PAIR ")]

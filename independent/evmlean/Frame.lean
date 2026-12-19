@@ -5,9 +5,9 @@ import Ethereum.Semantics
 Compare a local step with the Cancun Xstep on the *same* instruction byte.
 The reference state supplies the bounds on the local stack operands.
 -/
-namespace FormalEVM.Bridge
+namespace Hence.Bridge
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 def image (s : State) := s.executionEnv.code.data.toList
 
@@ -56,4 +56,4 @@ theorem advanced {s : State} {cost : Nat} {st : List UInt256}
   · simp only [frame,advance,Word.add,show (⟨1⟩ : UInt256).toNat = 1 from rfl,Nat.mod_eq_of_lt small]
   · exact Ethereum.Sat256.subNat_toNat _ _
 
-end FormalEVM.Bridge
+end Hence.Bridge

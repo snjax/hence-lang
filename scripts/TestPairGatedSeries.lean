@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.PairGatedSeries
+import Hence.IR.Auto.Batch.PairGatedSeries
 
 namespace TestPairGatedSeries
-open FormalEVM EVM IR.Auto IR.Auto.Batch PairProxy World.Execution Proof.Account.Proxy ServiceReplay
+open Hence EVM IR.Auto IR.Auto.Batch PairProxy World.Execution Proof.Account.Proxy ServiceReplay
 variable {α β : Type} {left : Model α} {right : Model β} {extend : α → β}
   {d : Config} {addr : World.Address} {j : State} {xs : List ServiceReplay.Request}
   {origin : α} {qs : List RecordedCall}

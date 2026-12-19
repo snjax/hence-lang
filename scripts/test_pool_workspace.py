@@ -15,7 +15,7 @@ import pool_workspace as ws
 
 def snapshots(root):
     """Exercise the cache with tiny stand-ins, including contended readers and writers."""
-    artifact = Path("lib/lean/FormalEVM/Sample.olean")
+    artifact = Path("lib/lean/Hence/Sample.olean")
     base = root / ".lake/build" / artifact
     base.parent.mkdir(parents=True)
     base.write_bytes(b"base")
@@ -51,7 +51,7 @@ def snapshots(root):
         digest = ws._seed(snapshot, b"market-slices:998")
         assert digest
         ws._publish(snapshot, b"market-slices:998", digest)
-        extra = Path("lib/lean/FormalEVM/History.olean")
+        extra = Path("lib/lean/Hence/History.olean")
         (snapshot / ".lake/build" / extra).write_bytes(b"extra")
         ws._publish(snapshot, b"market-slices:998", digest)
         updated = workspace("updated")
@@ -98,8 +98,8 @@ def inputs(root):
     ws._sources(root, package)
     assert not (root / "examples/historical").exists()
     initial = ws._digest(root)
-    for rel in ("lean-toolchain", "backend/three_pool.py", ws.SOURCE / "ThreePool.fem",
-                ws.SOURCE / "Math.lean", "examples/checked/solvers/Reserve.fem"):
+    for rel in ("lean-toolchain", "backend/three_pool.py", ws.SOURCE / "ThreePool.hence",
+                ws.SOURCE / "Math.lean", "examples/checked/solvers/Reserve.hence"):
         path = root / rel
         saved = path.read_bytes()
         stat = path.stat()
@@ -115,12 +115,12 @@ def market(root, *, timed=False):
     import market_fee
     template = market_fee.TEMPLATE
     ws._sources(root, market=True)
-    assert not (root / "examples/checked/solvers/Reserve.fem").exists()
+    assert not (root / "examples/checked/solvers/Reserve.hence").exists()
     source = root / template
     assert source.read_bytes() == (ws.ROOT / template).read_bytes()
     if timed:
         ws._seed(root)
-    artifact = Path(".lake/build/lib/lean/FormalEVM/DSL/Exchange/Sources.olean")
+    artifact = Path(".lake/build/lib/lean/Hence/DSL/Exchange/Sources.olean")
     package = root / "examples/another/Delivery"
 
     def configure(stage):
@@ -131,7 +131,7 @@ def market(root, *, timed=False):
         target = stage / artifact
         if timed:
             cmd = ["lake"] + (["--no-build"] if warm else [])
-            subprocess.run([*cmd, "build", "FormalEVM.DSL.Exchange.Sources"],
+            subprocess.run([*cmd, "build", "Hence.DSL.Exchange.Sources"],
                            cwd=stage, check=True)
         elif warm:
             assert target.read_bytes() == b"specialized"
@@ -150,7 +150,7 @@ def market(root, *, timed=False):
             print(f"Market cold {monotonic() - start:.2f}s", flush=True)
         # A different contract and its purported compiler outputs are irrelevant.
         package.mkdir(parents=True)
-        (package.parent / "Other.fem").write_bytes(b"edited")
+        (package.parent / "Other.hence").write_bytes(b"edited")
         (package / "Sources.olean").write_bytes(b"untrusted")
         start = monotonic()
         with ws.isolated("market-slices", package, configure) as (stage, _):
@@ -160,7 +160,7 @@ def market(root, *, timed=False):
             print(f"Market warm {monotonic() - start:.2f}s", flush=True)
         # Changing a declared input must miss even on identical mtimes. A
         # failed run must never publish its tentative output.
-        dep = source.with_name("LiquidityToken.fem")
+        dep = source.with_name("LiquidityToken.hence")
         stat = dep.stat()
         data = dep.read_bytes()
         dep.write_bytes(bytes([data[0] ^ 1]) + data[1:])
@@ -178,7 +178,7 @@ def market(root, *, timed=False):
 
 def linked(root):
     ws.stage(root)
-    source = root / "examples/historical/ThreePool.fem"
+    source = root / "examples/historical/ThreePool.hence"
     package = root / "Delivery"
     stamp = root / ".lake/three-pool-local-v1/stamp"
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
@@ -186,7 +186,7 @@ def linked(root):
     def replay(cmd, selected=source, reject=None):
         start = monotonic()
         result = subprocess.run(
-            [sys.executable, "-Bu", "scripts/fem.py", cmd, selected, package,
+            [sys.executable, "-Bu", "scripts/hence.py", cmd, selected, package,
              "--engine", "three-pool-linked", "--trust", "native"],
             env=env, cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(f"{cmd} {'reject' if reject else 'accept'} {monotonic() - start:.2f}s", flush=True)
@@ -201,7 +201,7 @@ def linked(root):
     saved = stamp.stat().st_mtime_ns
     assert replay("verify") == delivery
     assert stamp.stat().st_mtime_ns == saved
-    changed = root / "Changed.fem"
+    changed = root / "Changed.hence"
     changed.write_bytes(source.read_bytes().replace(b"301", b"302"))
     assert changed.read_bytes() != source.read_bytes()
     replay("verify", changed, "Packaged DSL differs from the selected source")

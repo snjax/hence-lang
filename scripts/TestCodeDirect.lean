@@ -1,8 +1,8 @@
-import FormalEVM.World.CodeDirect
-import FormalEVM.Flash.ClientCode
-import FormalEVM.Flash.Code
+import Hence.World.CodeDirect
+import Hence.Flash.ClientCode
+import Hence.Flash.Code
 
-namespace FormalEVM.TestCodeDirect
+namespace Hence.TestCodeDirect
 open World World.Execution World.Execution.Coverage.Direct
 
 private def host : Address := 123
@@ -51,4 +51,4 @@ example : closed [(host, args 0xfa ++ [0x60, 66, 0x54, 0x5a, 0xfa]), (peer, [])]
 example : closed [(host, call 66 0xf1 ++ call 67 0xfa), (peer, [])] = false := by native_decide
 example : closed [(host, call 1 0xf1), (1, [])] = false := by native_decide
 
-end FormalEVM.TestCodeDirect
+end Hence.TestCodeDirect

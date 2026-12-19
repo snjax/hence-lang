@@ -20,15 +20,15 @@ def check(source, idx, methods, *, wrong=False):
             if wrong else f"example : {method} := by {tactic}")
     # Ordinary token users need transfer and balance laws, even when a
     # supply read cannot be justified. The additional claim is opt-in.
-    lean = "import FormalEVM.IR.Auto.Batch.PairSupply\n" + views._prelude(ns, program) + f"""
-namespace FormalEVM.FixedRequest
+    lean = "import Hence.IR.Auto.Batch.PairSupply\n" + views._prelude(ns, program) + f"""
+namespace Hence.FixedRequest
 open IR.Auto.Batch
 set_option maxRecDepth 12000
 set_option maxHeartbeats 650000
 example : Asset.Standard accountBase _root_.{ns}.methods := by
   verify_asset _root_.{ns}.methods at {methods}
 {test}
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=lean)
 

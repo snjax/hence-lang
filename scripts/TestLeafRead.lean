@@ -1,10 +1,10 @@
-import FormalEVM.ThreePool.ReadGas
+import Hence.ThreePool.ReadGas
 
 /-! Read the LP supply through the real ThreePool subroutines and checked
 STATICCALL. The peer proof covers the contract at the target, independently
 of the caller's assumption that the DSL calculation succeeds. -/
 namespace TestLeafRead
-open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
+open Hence EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
 open DSL.ThreePool ThreePool
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 64000
@@ -69,5 +69,5 @@ example : Calls.readHeaders peer.headers
     (.kernel amplifier 0 (.invoke 42 99 .reply)) (some (FixedEntry.tag Assets.totalSupply)) = none := by
   native_decide
 
-#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs
+#print axioms Hence.IR.Auto.Batch.Timed.Calls.ReadPeer.runs
 end TestLeafRead

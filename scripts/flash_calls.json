@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/flash.runtime.hex",
-  "namespace": "FormalEVM.Flash.Block",
-  "imports": ["FormalEVM.Flash.Code","FormalEVM.Proof.Memory"],
+  "namespace": "Hence.Flash.Block",
+  "imports": ["Hence.Flash.Code","Hence.Proof.Memory"],
   "fragments": [
     ["collect",108,141,""],
     ["repayRestore",158,160,"",["*"]],

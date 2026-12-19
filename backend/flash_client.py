@@ -30,7 +30,7 @@ def artifacts():
     loader.emit("reject: DEST 0 0 REVERT runtime:")
     init = loader.link() + raw
     module = lean_module("Flash.Client", raw, init, labels["reject"])
-    return {"../FormalEVM/Flash/ClientCode.lean": module.replace("flash.client.py", "flash_client.py"),
+    return {"../Hence/Flash/ClientCode.lean": module.replace("flash.client.py", "flash_client.py"),
             "flash_client.creation.hex": "0x" + init.hex() + "\n",
             "flash_client.runtime.hex": "0x" + raw.hex() + "\n",
             "flash_client.json": json.dumps(labels, indent=2) + "\n"}

@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.QueryGas
+import Hence.ThreePool.QueryGas
 
 namespace TestQueryGas
-open FormalEVM EVM IR IR.Auto IR.Auto.FrameProof IR.Auto.Batch.Timed
+open Hence EVM IR IR.Auto IR.Auto.FrameProof IR.Auto.Batch.Timed
 open ThreePool ThreePool.QueryGas DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000

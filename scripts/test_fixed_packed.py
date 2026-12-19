@@ -150,7 +150,7 @@ class Packed(unittest.TestCase):
         rows = ", ".join(f"⟨{t}, {pc}⟩" for t, pc, *_ in out.arms)
         tag, pc, *_ = out.arms[0]
         source = [
-            "import FormalEVM.IR.FixedEntry", "open FormalEVM IR",
+            "import Hence.IR.FixedEntry", "open Hence IR",
             f"def p : Bucket.Plan := {{ {out.routing}, methods := [{rows}], fallback := none }}",
             f"def c : EVM.Bytes := {list(out.code)}",
             "#guard GatedBucket.check c p true false",

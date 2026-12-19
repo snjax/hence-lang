@@ -18,13 +18,13 @@ def layout(fields, *slots, invariants=()):
     words = seq(quote(name) for name in scalars)
     locations = [f"({quote(name)}, .direct {slot})" for name, slot in slots]
     locations.extend(f"({quote(name)}, .bank {base})" for name, base in fields.items())
-    declaration = f"""namespace FormalEVM.Generated
+    declaration = f"""namespace Hence.Generated
 open DSL IR.Auto
 def spec : Contract :=
   {{ name := "Probe", fields := {names}, scalars := {words},
     invariants := {seq(invariants)}, methods := [] }}
 def layout : Layout := {seq(locations)}
-end FormalEVM.Generated
+end Hence.Generated
 """
     return Artifact(b"", [], b"", b"", declaration, scalars)
 
@@ -40,8 +40,8 @@ example (s : EVM.Storage.State) (ok : Ready Earlier.spec Earlier.layout s)
     state Later.layout s (.field name owner) =
       if name ∈ Earlier.spec.fields then state Earlier.layout s (.field name owner) else 0 :=
   (compatible.2 s ok).2.2 name declared owner
-end FormalEVM.AutoUpgrade
-#print axioms FormalEVM.AutoUpgrade.compatible
+end Hence.AutoUpgrade
+#print axioms Hence.AutoUpgrade.compatible
 """
     result = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=code,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -58,7 +58,7 @@ end FormalEVM.AutoUpgrade
             assert "Tactic `decide` proved" in first and "is false" in report, (label, report)
     else:
         assert result.returncode == 0, (label, report)
-        prefix = "'FormalEVM.AutoUpgrade.compatible' depends on axioms: ["
+        prefix = "'Hence.AutoUpgrade.compatible' depends on axioms: ["
         assert report.startswith(prefix) and report.endswith("]"), report
         assert set(report[len(prefix):-1].split(", ")) <= ALLOWED, report
     print(label, "rejected" if reject else "verified", flush=True)
@@ -88,7 +88,7 @@ def totals():
 
 def linked_shares():
     from test_auto_address_upgrade import WORK, auto, compile_source
-    raw = (ROOT / "examples/auto/Shares.fem").read_bytes()
+    raw = (ROOT / "examples/auto/Shares.hence").read_bytes()
     later = (raw.replace(b"contract Shares", b"contract MoreShares")
              .replace(b"{ balance: Nat }", b"{ reserved: Nat balance: Nat }")
              .replace(b"  state supply: Nat", b"  state supply: Nat\n  state held: Nat")
@@ -107,7 +107,7 @@ def linked_shares():
 
 
 def main(linked=False):
-    lake_build.build("FormalEVM.IR.Auto.Version", "FormalEVM.DSL.Conservation")
+    lake_build.build("Hence.IR.Auto.Version", "Hence.DSL.Conservation")
     empty = layout({})
     first = layout({"balance": SIZE})
     count, extra = ("count", 0), ("extra", 1)

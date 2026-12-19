@@ -97,7 +97,7 @@ def exercise(code):
 
 
 def split_guards():
-    source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
+    source = (ROOT / "examples/historical/ExchangeActions.hence").read_text()
     plan, *direct = market.trade_plans([split_limits(split_routes(split_source(source))),
                                          split_prices(source), split_prices(source, False, False)])
     code, _, _ = market.link_runtime(plan)

@@ -12,16 +12,16 @@ import pool_workspace
 import verify_market as market
 
 ENGINE = "market-slices"
-TEMPLATE = Path("examples/historical/Exchange.fem")
+TEMPLATE = Path("examples/historical/Exchange.hence")
 
 
 def operands(files):
     """Ask Lean to expand local transitions and compare both quote directions."""
-    module = "FormalEVM.DSL.Exchange.Fee"
+    module = "Hence.DSL.Exchange.Fee"
     lake_build.build(module, stdout=subprocess.DEVNULL)
-    query = f"import {module}\nopen FormalEVM\nset_option maxRecDepth 160000\n"
-    query += market.literal("shares", "List Nat", files["LiquidityToken.fem"])
-    query += market.literal("base", "List Nat", files["Exchange.fem"])
+    query = f"import {module}\nopen Hence\nset_option maxRecDepth 160000\n"
+    query += market.literal("shares", "List Nat", files["LiquidityToken.hence"])
+    query += market.literal("base", "List Nat", files["Exchange.hence"])
     query += """
 #eval show IO Unit from do
   match DSL.SwapFee.read shares base with
@@ -67,7 +67,7 @@ def dispatch(source, folder=None, create=False, *, history=None, trace=None, com
                                           trace=trace, compare=compare)
         report["swapFee"] = fee
         return report
-    if os.environ.get("FEM_MARKET_SPECIALIZED"):
+    if os.environ.get("HENCE_MARKET_SPECIALIZED"):
         raise ValueError("Rebuilt price model disagrees with the selected fee")
 
     with pool_workspace.isolated(ENGINE, folder, lambda root: configure(root, wanted, local)) as (root, run):
@@ -85,8 +85,8 @@ def dispatch(source, folder=None, create=False, *, history=None, trace=None, com
                 args.extend(["--replay", trace.absolute()])
             if compare:
                 args.append("--compare")
-        output = run("scripts/fem.py", command, source.absolute(), *args,
-                     extra_env={"FEM_MARKET_SPECIALIZED": "1"})
+        output = run("scripts/hence.py", command, source.absolute(), *args,
+                     extra_env={"HENCE_MARKET_SPECIALIZED": "1"})
         if folder is None:
             details = output[output.index("Swap fee  "):]
             print(details, end="")

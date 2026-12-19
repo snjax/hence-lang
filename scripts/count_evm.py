@@ -9,7 +9,7 @@ import argparse
 from pathlib import Path
 import re
 
-ROOT = Path(__file__).resolve().parents[1] / "FormalEVM"
+ROOT = Path(__file__).resolve().parents[1] / "Hence"
 
 INPUT_PATH = ROOT / "EVM/Storage.lean"
 INPUT_DECLARATIONS = ["Env.Valid", "State.Valid"]

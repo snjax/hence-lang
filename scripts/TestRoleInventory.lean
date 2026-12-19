@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.PairInventory
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-import FormalEVM.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.PairInventory
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+import Hence.DSL.Fixed.Balances
 
 namespace TestInventory
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto IR.Auto.Batch
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto IR.Auto.Batch
 
 interface Coin {
   view totalSupply() : uint256

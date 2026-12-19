@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_views as views
 
 BASE = views.fixed.ROOT / "examples/fixed"
@@ -28,15 +28,15 @@ def swapped_actions():
 
 
 def cli(*args):
-    with patch.object(sys, "argv", list(map(str, ["fem.py", *args]))):
-        fem.main()
+    with patch.object(sys, "argv", list(map(str, ["hence.py", *args]))):
+        hence.main()
 
 
 def build(root, source, token, *, reordered):
     package = root / "package"
     cli("build", source, package, "--engine", "fixed", "--trust", "native")
     report = json.loads((package / "trust.json").read_text())
-    assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
+    assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
     assert "Batch.PairHistory.Total " in (package / "Expected.lean").read_text()
     actual, original = (json.loads((p / "abi.json").read_text()) for p in (package, token))
     assert (actual != original) == reordered
@@ -93,8 +93,8 @@ def check_total(package):
 def check_physical():
     # Repeat the linker's physical witness without replaying the three images.
     # At address 17 this layout writes slot 19, the original Token writes 18.
-    lean = "import FormalEVM.IR.Auto.Batch.PairNet\n" + views.prelude(CREDITS) + """
-namespace FormalEVM.FixedRequest
+    lean = "import Hence.IR.Auto.Batch.PairNet\n" + views.prelude(CREDITS) + """
+namespace Hence.FixedRequest
 open EVM IR.Auto.Batch IR.Auto.FrameProof
 example (a : FixedCredits.State) (s : Storage.State) (h : Fits slots a s) :
     s.current 19 = a.holdings 17 := by
@@ -104,7 +104,7 @@ example (a : FixedCredits.State) (s : Storage.State) (h : Fits slots a s) :
     Asset.physical (fields := scalarSlots) (fun _ => rfl)
   fail_if_success have wrong : s.current 18 = a.holdings 17 := actual a s h 17 (by decide)
   exact actual a s h 17 (by decide)
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=lean)
     print("Lean rejected the old balance base and verified the shifted slot", flush=True)
@@ -130,7 +130,7 @@ def check_delivery(out):
         assert f"Batch.Asset.MixedComplete (mixedProvider{i} rd{i} wr{i} {v}.condition)" in statement
         assert f"Batch.Asset.Settles {inputs} {v}.slots {v}.pairBase {v}.events" in statement
     receipt = json.loads(out.with_name(out.name + ".trust.json").read_text())
-    assert receipt["policy"] == "native" and receipt["theorem"] == "FormalEVM.Request.delivered"
+    assert receipt["policy"] == "native" and receipt["theorem"] == "Hence.Request.delivered"
     print("Linked tokens with different layouts and method orders", flush=True)
 
 

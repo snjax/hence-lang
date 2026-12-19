@@ -12,7 +12,7 @@ else:
     import fixed, fixed_calls
 
 
-INFERENCE = "FormalEVM.IR.Auto.InferSeries"
+INFERENCE = "Hence.IR.Auto.InferSeries"
 
 
 def _load(module, expr):

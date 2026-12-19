@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServicePrefixEquiv
+import Hence.IR.Auto.ServicePrefixEquiv
 
-open FormalEVM.DSL Service PrefixEquiv
+open Hence.DSL Service PrefixEquiv
 
 #print axioms PrefixEquiv.execute
 

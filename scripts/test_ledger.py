@@ -11,7 +11,7 @@ from verify_ledger import ROOT, WORK, run
 
 
 def sample():
-    return (ROOT / "examples/ledgers/Credits.fem").read_bytes()
+    return (ROOT / "examples/ledgers/Credits.hence").read_bytes()
 
 
 def parser_tests(folder):
@@ -22,17 +22,17 @@ def parser_tests(folder):
     def add(lines):
         return head + lines + b"\n}\n"
 
-    panel = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
-    split = (ROOT / "examples/ledgers/Split.fem").read_bytes()
+    panel = (ROOT / "examples/ledgers/Panel.hence").read_bytes()
+    split = (ROOT / "examples/ledgers/Split.hence").read_bytes()
     def change(rate):
         return split.replace(b"amount * 37 / 10000", rate)
-    rewards = (ROOT / "examples/ledgers/Rewards.fem").read_bytes()
+    rewards = (ROOT / "examples/ledgers/Rewards.hence").read_bytes()
     def query(formula):
         return add(b"external view net(a: Provider, b: Provider) = " + formula)
 
     yes = [
         raw,
-        (ROOT / "examples/historical/LiquidityToken.fem").read_bytes(),
+        (ROOT / "examples/historical/LiquidityToken.hence").read_bytes(),
         add(b"external view issued() = shares"),
         raw.replace(b"1000000", b"0"),
         raw.replace(b"1000000", str(2**256-1).encode()),
@@ -90,7 +90,7 @@ def parser_tests(folder):
     ]
     paths = []
     for i, src in enumerate(yes + no):
-        path = folder / f"s{i}.fem"
+        path = folder / f"s{i}.hence"
         path.write_bytes(src)
         paths.append(str(path))
     data = [json.loads(row) for row in run(ROOT, "env", "lean", "--run",
@@ -146,7 +146,7 @@ def rejection_tests(folder, parsed):
     (bundle / "LedgerBundle.lean").write_text(proof)
     (bundle / "manifest.json").write_text("{}")
     for key, changed, expected in [
-        ("source.fem", raw + b" ", "source mismatch"),
+        ("source.hence", raw + b" ", "source mismatch"),
         ("abi.json", b"[]", "ABI differs"),
         ("plan.json", b"{}", "plan differs"),
         ("creation.hex", b"0xg1\n", "Invalid creation.hex"),
@@ -168,12 +168,12 @@ def rejection_tests(folder, parsed):
 
 
 def policy_tests(folder):
-    raw = (ROOT / "examples/ledgers/Restricted.fem").read_bytes()
+    raw = (ROOT / "examples/ledgers/Restricted.hence").read_bytes()
     window = (raw.replace(b"contract Restricted", b"contract Windowed")
               .replace(b"const cap = 100000", b"const cap = 25000")
               .replace(b"require amount <= cap", b"require 5 < amount && amount <= cap")
               .replace(b"require spender != msg.sender", b"require spender == msg.sender"))
-    split = (ROOT / "examples/ledgers/Split.fem").read_bytes().replace(
+    split = (ROOT / "examples/ledgers/Split.hence").read_bytes().replace(
         b"let sender =", b"require collector != to && amount <= 2^255\n    let sender =")
     yes = [raw, window, split]
     no = [
@@ -191,7 +191,7 @@ def policy_tests(folder):
     ]
     paths = []
     for i, src in enumerate(yes + no):
-        path = folder / f"policy{i}.fem"
+        path = folder / f"policy{i}.hence"
         path.write_bytes(src)
         paths.append(str(path))
     data = [json.loads(row) for row in run(ROOT, "env", "lean", "--run",
@@ -248,14 +248,14 @@ def reject_image(raw, plan, bad, label, check="decide (table.check scheme client
 
 
 def journal_test():
-    run(ROOT, "build", "FormalEVM.Proof.Ledger.History", "FormalEVM.DSL.Ledger.Series")
+    run(ROOT, "build", "Hence.Proof.Ledger.History", "Hence.DSL.Ledger.Series")
     report = run(ROOT, "env", "lean", "--trust=0", "tests/LedgerJournal.lean")
     check_roots(report, (
-        "FormalEVM.DSL.Ledger.Journal.explains",
-        "FormalEVM.DSL.Ledger.Journal.Series.fromGenesis",
-        "FormalEVM.Proof.Ledger.history",
-        "FormalEVM.Proof.Ledger.Package.accounting",
-        "FormalEVM.Proof.Ledger.Package.observed",
+        "Hence.DSL.Ledger.Journal.explains",
+        "Hence.DSL.Ledger.Journal.Series.fromGenesis",
+        "Hence.Proof.Ledger.history",
+        "Hence.Proof.Ledger.Package.accounting",
+        "Hence.Proof.Ledger.Package.observed",
     ))
     print("Ledger balances checked against receipts without assuming disjoint allowance keys")
 
@@ -270,14 +270,14 @@ def proof_test(parsed, panel, split):
     # Substitute ADD for MUL in weighted(), preserving stack height and byte length.
     pc = rt.index(bytes.fromhex("60 03 02 01 04"), plan["offsets"]["weighted"]) + 2
     bad = rt[:pc] + b"\x01" + rt[pc+1:]
-    raw = (ROOT / "examples/ledgers/Panel.fem").read_bytes()
+    raw = (ROOT / "examples/ledgers/Panel.hence").read_bytes()
     reject_image(raw, plan, bad, "weighted arithmetic")
 
     plan, rt = ledger.assemble(split)
     # Preserve stack, ABI, logs and all jump destinations, but change the commission.
     pc = rt.index(bytes.fromhex("61 27 10 60 25"), plan["offsets"]["distribute"]) + 4
     bad = rt[:pc] + b"\x26" + rt[pc+1:]
-    raw = (ROOT / "examples/ledgers/Split.fem").read_bytes()
+    raw = (ROOT / "examples/ledgers/Split.hence").read_bytes()
     reject_image(raw, plan, bad, "distribution rate")
 
 
@@ -287,7 +287,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     report_tests()
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "FormalEVM.Proof.Ledger.Json")
+    run(ROOT, "build", "Hence.Proof.Ledger.Json")
     with TemporaryDirectory(dir=WORK) as tmp:
         parsed, panel, split = parser_tests(Path(tmp))
         rejection_tests(Path(tmp), parsed)

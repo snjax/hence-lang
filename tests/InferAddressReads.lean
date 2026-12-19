@@ -1,9 +1,9 @@
 import tests.FixedMintAfterCall
-import FormalEVM.IR.Auto.Batch.AddressReads
-import FormalEVM.IR.Auto.ActionTable
+import Hence.IR.Auto.Batch.AddressReads
+import Hence.IR.Auto.ActionTable
 
 namespace TestInferAddressReads
-open FormalEVM DSL.Fixed IR.Auto Batch FixedMintAfterCall
+open Hence DSL.Fixed IR.Auto Batch FixedMintAfterCall
 open scoped DSL.Fixed
 
 def scalarSlots := address_prefix FixedMintAfterCall.State

@@ -28,12 +28,12 @@ def scoped_abi(source, name, version):
 def scope(items, versions, modules):
     """Use the same sources as the per-image replay. Scope them independently
     so two versions can have identical contract, method and event names."""
-    imports = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *modules))
+    imports = dict.fromkeys("import Hence." + m for m in (*views.MODULES, *modules))
     parts, proofs, specs, names, abi = [], [], [], [], []
     for version, (source, name, files) in zip(versions, items, strict=True):
         remote = "assumptions.json" in files
         if remote or uses_errors(source):
-            imports.update(dict.fromkeys("import FormalEVM." + m for m in views.MIXED))
+            imports.update(dict.fromkeys("import Hence." + m for m in views.MIXED))
         total = "TotalWithPeers" if remote else "Total"
         program = []
         for line in source.splitlines():
@@ -45,12 +45,12 @@ def scope(items, versions, modules):
         ns = version+"DSL."+name
         names.append(ns)
         extra = views.address_modules(source)
-        imports.update(dict.fromkeys("import FormalEVM." + m for m in extra))
+        imports.update(dict.fromkeys("import Hence." + m for m in extra))
         layout = views.declarations(ns, address=bool(extra), pairs=views.pair_layout(source))
-        parts.append(layout.replace("FormalEVM.FixedRequest", "FormalEVM."+version))
+        parts.append(layout.replace("Hence.FixedRequest", "Hence."+version))
         extra, proof = views.certificate_parts(files["Certificate.lean"])
         imports.update(dict.fromkeys(extra.splitlines()))
-        proofs.append(proof.replace("FormalEVM.FixedRequest", "FormalEVM."+version)
+        proofs.append(proof.replace("Hence.FixedRequest", "Hence."+version)
                       .replace("_root_."+name+".", "_root_."+ns+".")
                       .replace(f"declared_errors {name}\n", f"declared_errors {ns}\n"))
         abi.append(json.loads(files["abi.json"]))
@@ -287,7 +287,7 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
         extend, columns, delivery, preservation, verified = linear_upgrade(
             specs, address, trust, claim, witness, errors=errors)
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto IR.Auto.Batch
 set_option maxRecDepth 64000
 def migrate (a : _root_.{old}.State) : _root_.{new}.State :=
@@ -298,10 +298,10 @@ def current := {columns} _root_.{new}.State
 def Delivery : Prop :=
 {delivery}
 #eval IO.println ("ABI " ++ (Lean.toJson [{interfaces}]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     link = f"""
-namespace FormalEVM.FixedUpgrade
+namespace Hence.FixedUpgrade
 open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -309,16 +309,16 @@ set_option linter.unusedSimpArgs false
 
 {preservation}
 {behavior_proof}{verified}
-end FormalEVM.FixedUpgrade
+end Hence.FixedUpgrade
 """
     expected = "\n".join([*imports, *parts, inputs])
     proof = "\n".join([*proofs, link])
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : Delivery := FixedUpgrade.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return json.dumps(abi), expected, proof, binding
 

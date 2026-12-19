@@ -1,8 +1,8 @@
 import Pure
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {code : Bytes} {i : Input} {pc d c : Nat} {st : List Nat} {m : Bytes}
 
@@ -111,4 +111,4 @@ theorem jump (hit : code[pc]? = some 0x56) (valid : Destination code d)
     exact ite_eq_left valid.valid
   · intros; exact jumpTransition hit valid height
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

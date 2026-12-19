@@ -14,7 +14,7 @@
     "For peer profiles only: Remote.Ready holds, including Gate.Installed for actions. Current execution depth + 1 is at most 1024. Peers are non-precompiles distinct from the client owner.",
     "All conditions of the method's profile hold. The exporter does not check live state."
   ],
-  "format": "fem-three-pool-gas-v3",
+  "format": "hence-three-pool-gas-v3",
   "images": {
     "client": {
       "bytes": 8553,
@@ -606,8 +606,8 @@
       ],
       "local": true,
       "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
-      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
-      "table": "FormalEVM.ThreePool.LocalGas.writesChecked"
+      "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "Hence.ThreePool.LocalGas.writesChecked"
     },
     "amp": {
       "conditions": [
@@ -616,8 +616,8 @@
       ],
       "local": true,
       "pricing": "Worst-case branch with cold slot reads and checked subroutine limits.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
-      "table": "FormalEVM.ThreePool.QueryGas.ampChecked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
+      "table": "Hence.ThreePool.QueryGas.ampChecked"
     },
     "apply": {
       "action": true,
@@ -628,8 +628,8 @@
       ],
       "local": true,
       "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
-      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
-      "table": "FormalEVM.ThreePool.LocalGas.applyChecked"
+      "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "Hence.ThreePool.LocalGas.applyChecked"
     },
     "coins": {
       "conditions": [
@@ -637,11 +637,11 @@
         "Calls.Ready: each selected peer has the coin image and reachable token state with Token.Represents for the required storage keys.",
         "Calls.PredictedReads: the DSL succeeds with the ordered calls shown, including key coverage and the results from those token states."
       ],
-      "effects": "FormalEVM.ThreePool.ReadGas.Coins.effects",
+      "effects": "Hence.ThreePool.ReadGas.Coins.effects",
       "peer": "coin",
       "pricing": "Calls.queryCost for the resolved token getter, allowing cold storage.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadEstimate.runs",
-      "table": "FormalEVM.ThreePool.ReadGas.Coins.checked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.ReadEstimate.runs",
+      "table": "Hence.ThreePool.ReadGas.Coins.checked"
     },
     "deposit": {
       "conditions": [
@@ -654,8 +654,8 @@
         "lp"
       ],
       "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
-      "table": "FormalEVM.ThreePool.LiquidityGas.depositChecked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "Hence.ThreePool.LiquidityGas.depositChecked",
       "variablePaths": true
     },
     "estimate": {
@@ -665,8 +665,8 @@
       ],
       "peer": "lp",
       "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
-      "table": "FormalEVM.ThreePool.ReadGas.Shares.estimateChecked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "Hence.ThreePool.ReadGas.Shares.estimateChecked"
     },
     "freeze": {
       "action": true,
@@ -677,8 +677,8 @@
       ],
       "local": true,
       "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
-      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
-      "table": "FormalEVM.ThreePool.LocalGas.freezeChecked"
+      "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "Hence.ThreePool.LocalGas.freezeChecked"
     },
     "getters": {
       "conditions": [
@@ -687,7 +687,7 @@
       ],
       "local": true,
       "pricing": "Maximum over checked trace branches with cold slot reads.",
-      "table": "FormalEVM.ThreePool.GetterGas.checked"
+      "table": "Hence.ThreePool.GetterGas.checked"
     },
     "imbalance": {
       "conditions": [
@@ -700,12 +700,12 @@
         "lp"
       ],
       "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
-      "table": "FormalEVM.ThreePool.LiquidityGas.imbalanceChecked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "Hence.ThreePool.LiquidityGas.imbalanceChecked",
       "variablePaths": true
     },
     "local": {
-      "certificate": "FormalEVM.ThreePool.complete",
+      "certificate": "Hence.ThreePool.complete",
       "conditions": [
         "Direct call with codeAt equal to the frame owner.",
         "ThreePool.Ready: valid storage fits the DSL fields. Coin, owner, future owner and LP token addresses fit 160 bits.",
@@ -713,8 +713,8 @@
         "local must hold in a writable frame, staticLocal in a read-only frame."
       ],
       "guarantee": "For each such state and frame, some final state, cost and threshold exist, with cost at most the threshold. Below it execution is exceptional with rollback and zero gas left. At or above it execution returns the DSL result words and leaves entry gas minus cost. Neither number is exported.",
-      "invariant": "FormalEVM.ThreePool.Ready.supplied",
-      "policy": "FormalEVM.IR.Auto.Coverage.eligible",
+      "invariant": "Hence.ThreePool.Ready.supplied",
+      "policy": "Hence.IR.Auto.Coverage.eligible",
       "rule": "ThreePoolGas.localProgress"
     },
     "moves": {
@@ -725,8 +725,8 @@
       ],
       "peer": "coin",
       "pricing": "Maximum over live call paths, including optional transfers, using MoveTree.readCap and Token.MaxGas.reserve.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
-      "table": "FormalEVM.ThreePool.MoveGas.checked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
+      "table": "Hence.ThreePool.MoveGas.checked",
       "variablePaths": true
     },
     "proposal": {
@@ -738,8 +738,8 @@
       ],
       "local": true,
       "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
-      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
-      "table": "FormalEVM.ThreePool.LocalGas.proposalChecked"
+      "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "Hence.ThreePool.LocalGas.proposalChecked"
     },
     "quotes": {
       "conditions": [
@@ -748,8 +748,8 @@
       ],
       "local": true,
       "pricing": "Worst-case branch with cold slot reads and checked subroutine limits.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
-      "table": "FormalEVM.ThreePool.QueryGas.quotesChecked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.GetterEstimate.computedRuns",
+      "table": "Hence.ThreePool.QueryGas.quotesChecked"
     },
     "remove": {
       "conditions": [
@@ -762,8 +762,8 @@
         "lp"
       ],
       "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
-      "table": "FormalEVM.ThreePool.LiquidityGas.removeChecked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "Hence.ThreePool.LiquidityGas.removeChecked",
       "variablePaths": true
     },
     "schedule": {
@@ -775,8 +775,8 @@
       ],
       "local": true,
       "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
-      "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
-      "table": "FormalEVM.ThreePool.LocalGas.scheduleChecked"
+      "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
+      "table": "Hence.ThreePool.LocalGas.scheduleChecked"
     },
     "shares": {
       "conditions": [
@@ -785,8 +785,8 @@
       ],
       "peer": "lp",
       "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
-      "table": "FormalEVM.ThreePool.ReadGas.Shares.checked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "Hence.ThreePool.ReadGas.Shares.checked"
     },
     "single": {
       "conditions": [
@@ -795,8 +795,8 @@
       ],
       "peer": "lp",
       "pricing": "ReadPeer.rate uses the whole CurveLP profile cap even on a cheap getter.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
-      "table": "FormalEVM.ThreePool.ReadGas.Shares.oneChecked"
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.ReadPeer.runs",
+      "table": "Hence.ThreePool.ReadGas.Shares.oneChecked"
     },
     "singleWrite": {
       "conditions": [
@@ -809,8 +809,8 @@
         "lp"
       ],
       "pricing": "Maximum of coin and CurveLP budgets per child, separately for reads and writes.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
-      "table": "FormalEVM.ThreePool.LiquidityGas.singleChecked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.mixedRuns",
+      "table": "Hence.ThreePool.LiquidityGas.singleChecked",
       "variablePaths": true
     },
     "trade": {
@@ -821,8 +821,8 @@
       ],
       "peer": "coin",
       "pricing": "Maximum over live call paths, including optional transfers, using MoveTree.readCap and Token.MaxGas.reserve.",
-      "rule": "FormalEVM.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
-      "table": "FormalEVM.ThreePool.MoveGas.tradeChecked",
+      "rule": "Hence.IR.Auto.Batch.Timed.Calls.MoveEstimate.runs",
+      "table": "Hence.ThreePool.MoveGas.tradeChecked",
       "variablePaths": true
     }
   },

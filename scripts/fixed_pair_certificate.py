@@ -116,7 +116,7 @@ def no_peers(dsl, source):
 def local_claim(dsl, local, source):
     if not local:
         return "", "", ""
-    return ("import FormalEVM.IR.Auto.Batch.LocalSeries\n",
+    return ("import Hence.IR.Auto.Batch.LocalSeries\n",
             f"IR.Auto.Coverage.NoPeers {dsl}.methods gs ∧\n    ",
             no_peers(dsl, source) + ", ")
 
@@ -160,8 +160,8 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     module = "Reentry" if callbacks else "PairNetwork"
     isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
     evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""
-    expected = imports + f"import FormalEVM.IR.Auto.Batch.{module}\n" + source + f"""
-namespace FormalEVM.Request
+    expected = imports + f"import Hence.IR.Auto.Batch.{module}\n" + source + f"""
+namespace Hence.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 {declarations}def Delivery : Prop :=
@@ -174,11 +174,11 @@ set_option maxRecDepth 64000
     Batch.PairFramed {runtime} slots pairBase condition {dsl}.methods reads writes{mode} ∧
     {claim}p.allowSuffix = {str(allow_constructor_suffix).lower()}
 #eval IO.println ("ABI " ++ {abi_json}.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 64000
 theorem delivered : Delivery := by
@@ -190,6 +190,6 @@ theorem delivered : Delivery := by
     FixedRequest.certified.frame {local_policy(mode)}
       (by intros; simp [FixedRequest.slots, FixedRequest.scalarSlots]), {witness}rfl⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, binding

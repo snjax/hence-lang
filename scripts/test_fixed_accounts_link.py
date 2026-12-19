@@ -121,8 +121,8 @@ def reject(item, other, group):
 
 def wrong_arity(folder, item):
     wrong = folder / "Different.lean"
-    wrong.write_text("""import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+    wrong.write_text("""import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Different (s, msg) {
   state issued : Nat
   state credits : Nat[address]
@@ -158,9 +158,9 @@ def check_scan():
     # Serves only establishes that execution is modeled. In particular, the loop
     # can exhaust gas. Correct values and updates still require independent proofs.
     views.fixed._lake("env", "lean", "--trust=0", "--stdin", source="""
-import FormalEVM.IR.Auto.Remote.Scanned
-import FormalEVM.IR.Auto.Remote.Local.Selectors
-open FormalEVM FormalEVM.IR.Auto.FrameProof
+import Hence.IR.Auto.Remote.Scanned
+import Hence.IR.Auto.Remote.Local.Selectors
+open Hence Hence.IR.Auto.FrameProof
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 

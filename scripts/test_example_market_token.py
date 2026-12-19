@@ -106,19 +106,19 @@ def test : IO Unit := do
     throw (.userError "failed collection did not roll back the ETH payment")
 #eval test
 #eval mutations
-end FormalEVM.Request
+end Hence.Request
 """
 
 
 def main():
-    lake_build.build("FormalEVM.Market.TokenHistory", stdout=subprocess.DEVNULL)
+    lake_build.build("Hence.Market.TokenHistory", stdout=subprocess.DEVNULL)
     init = read_code(ROOT / "backend", "market.creation.hex", 49152)
     runtime = read_code(ROOT / "backend", "market.runtime.hex", 24576)
     intrinsic, total = market_replay.pricing(init, runtime)
     sources = verify_market.read(ROOT / "examples/historical", verify_market.SOURCES)
     for raw in (history(certified_token=True), history(materialize=True)):
-        market_replay.check(f"""import FormalEVM.Market.TokenHistory
-namespace FormalEVM.Request
+        market_replay.check(f"""import Hence.Market.TokenHistory
+namespace Hence.Request
 open World World.Execution IR.Auto
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000

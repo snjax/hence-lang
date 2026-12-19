@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import verify_market_entry as entry
 from test_market_boundaries import split_prices
-from test_fem_market import edits
+from test_hence_market import edits
 
 package = entry.package
 
@@ -27,7 +27,7 @@ def main():
         folder = Path(tmp) / "shipment"
         texts = edits(package.read(entry.replay.DEFAULT.parent, package.SOURCES))
         for name, text in texts.items():
-            if name == "ExchangeActions.fem":
+            if name == "ExchangeActions.hence":
                 text = split_prices(text.decode()).encode()
                 text = (text.replace(b"addLiquidity", b"issueUnits").replace(b"removeLiquidity", b"redeemUnits")
                         .replace(b"tokenToTokenSwapInput", b"bridgeInput")
@@ -171,7 +171,7 @@ def main():
         assert set(funded["staticAdmitted"]) == set(groups["views"] + snapshot)
         assert "receive()" not in funded["staticAdmitted"]
         trust = report["trust"]
-        assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.Request.delivered"
+        assert trust["policy"] == "native" and trust["theorem"] == "Hence.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in trust["additional"])
         names = {item["name"].split(".")[2] for item in trust["additional"]}
         assert {"prices", "quoteRoute0", "quoteRoute1", "quoteRoute2", "quoteRoute3"} <= names
@@ -183,7 +183,7 @@ def main():
         assert {"routedPrice", "peerPayment", "completion", "stages", "lpPrice", "pairKernel",
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
-        assert "import FormalEVM.Market.StateHistory" in expected
+        assert "import Hence.Market.StateHistory" in expected
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"

@@ -6,12 +6,12 @@ import market_replay as replay
 from market_peer_payment import sites
 
 
-MODULE = "FormalEVM.IR.Auto.ServicePeerCompletion"
+MODULE = "Hence.IR.Auto.ServicePeerCompletion"
 
 
 def exercise(source, code, at):
     return f"""import {MODULE}
-namespace FormalEVM.TestPeerCompletion
+namespace Hence.TestPeerCompletion
 open World World.Execution IR.Auto Market.Peer
 
 set_option maxRecDepth 32000
@@ -96,7 +96,7 @@ def insufficient (mode : Mode) :=
   failed mode (reply 1) ((reply 9).set 5 31) 20000 (.reverted []) [400,500] &&
   failed mode (reply 1) (reply 9) 9440 .exception [400] &&
   (simulate mode (reply 1) [0x41] 20000 false).isNone
-end FormalEVM.TestPeerCompletion
+end Hence.TestPeerCompletion
 """
 
 

@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.RoleTokens
+import Hence.IR.Auto.Batch.RoleTokens
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestRoleTokens
+namespace Hence.IR.Auto.Batch.Timed.TestRoleTokens
 open EVM World.Execution DSL.Fixed Coverage FrameProof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 2400000
@@ -94,4 +94,4 @@ example (failed : first.outcome.exit.success = false) :
     Calls.Replay peers ks caller (second :: tail) book last :=
   replay.refused write failed
 
-end FormalEVM.IR.Auto.Batch.Timed.TestRoleTokens
+end Hence.IR.Auto.Batch.Timed.TestRoleTokens

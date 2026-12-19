@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.ProxyJournal
+import Hence.IR.Auto.ProxyJournal
 
 /-! The proxy runs the same calldata on either side of an upgrade. The
     fixture implementations store CALLER at slot zero and return ADDRESS
     followed by their version. No code is installed at the sender. -/
-namespace FormalEVM.TestProxyJournal
+namespace Hence.TestProxyJournal
 open World World.Execution IR.Auto IR.Auto.ProxyJournal IR.Auto.ServiceReplay Proof.Account.Proxy
 
 def host : Address := 100
@@ -51,4 +51,4 @@ def accepts (code : Bytes) (i : Request := call user) :=
 #guard !(replay d host [0] [0] (world (body 1) [0]) []).isSome
 #guard (replay d host [0] [0] (world [0] [0]) []).isSome
 
-end FormalEVM.TestProxyJournal
+end Hence.TestProxyJournal

@@ -1,8 +1,8 @@
 import MemoryStep
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
   {stack next : List Nat} {st : Storage.State} {op : UInt8} {arity : Nat}
@@ -51,4 +51,4 @@ theorem viaJump {a : Nat} (eq : a = dest) (hit : code[pc]? = some 0x56)
     (tail : Complete code i dest stack) : Complete code i pc (a::stack) := by
   rw [eq]; exact jump hit valid height tail
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

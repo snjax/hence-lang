@@ -5,9 +5,9 @@ import Stateful
 A zero-value Cancun message to a non-precompile, including the execution
 and rollback rules of EVMLean's Ξ and Θ. The callee may write storage.
 -/
-namespace FormalEVM.Bridge.Slots.Message
+namespace Hence.Bridge.Slots.Message
 open Ethereum (UInt256 State AccountMap AccountAddress Substate ExecutionEnv)
-open FormalEVM.EVM
+open Hence.EVM
 
 structure Request where
   accounts : AccountMap
@@ -195,4 +195,4 @@ theorem Settles.another (closed : Settles q code r)
   obtain ⟨b,found,ready⟩ := h.found
   exact ⟨h.ordinary,b,(closed.other a ne).trans found,ready⟩
 
-end FormalEVM.Bridge.Slots.Message
+end Hence.Bridge.Slots.Message

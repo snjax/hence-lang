@@ -1,87 +1,87 @@
-name = "formal-evm"
-defaultTargets = ["FormalEVM"]
+name = "hence"
+defaultTargets = ["Hence"]
 
 [[lean_lib]]
-name = "FormalEVM"
+name = "Hence"
 
 # Each include_str dependency belongs only to the module that consumes it.
-# Keep the specific roots after FormalEVM so edits do not rebuild the EVM.
+# Keep the specific roots after Hence so edits do not rebuild the EVM.
 [[input_file]]
 name = "sampleSource"
-path = "examples/cells/Sample.fem"
+path = "examples/cells/Sample.hence"
 text = true
 
 [[lean_lib]]
 name = "SampleProof"
-roots = ["FormalEVM.DSL.Examples.Sample"]
+roots = ["Hence.DSL.Examples.Sample"]
 needs = ["sampleSource"]
 
 [[input_file]]
 name = "checkedSumSource"
-path = "examples/cells/CheckedSum.fem"
+path = "examples/cells/CheckedSum.hence"
 text = true
 
 [[lean_lib]]
 name = "CheckedSumProof"
-roots = ["FormalEVM.DSL.Examples.CheckedSum"]
+roots = ["Hence.DSL.Examples.CheckedSum"]
 needs = ["checkedSumSource"]
 
 [[input_file]]
 name = "smootherSource"
-path = "examples/smoothing/Smoother.fem"
+path = "examples/smoothing/Smoother.hence"
 text = true
 
 [[lean_lib]]
 name = "SmootherProof"
-roots = ["FormalEVM.DSL.Examples.Smoother"]
+roots = ["Hence.DSL.Examples.Smoother"]
 needs = ["smootherSource"]
 
 [[input_file]]
 name = "curveLPSource"
-path = "examples/historical/CurveLP.fem"
+path = "examples/historical/CurveLP.hence"
 text = false
 
 [[lean_lib]]
 name = "CurveLPSourceProof"
-roots = ["FormalEVM.DSL.CurveLP.Source"]
+roots = ["Hence.DSL.CurveLP.Source"]
 needs = ["curveLPSource"]
 
 [[input_file]]
 name = "lpSource"
-path = "examples/historical/LiquidityToken.fem"
+path = "examples/historical/LiquidityToken.hence"
 text = false
 
 [[lean_lib]]
 name = "LPSourceProof"
-roots = ["FormalEVM.DSL.LP.Source"]
+roots = ["Hence.DSL.LP.Source"]
 needs = ["lpSource"]
 
 [[input_file]]
 name = "exchangeSource"
-path = "examples/historical/Exchange.fem"
+path = "examples/historical/Exchange.hence"
 text = false
 
 [[lean_lib]]
 name = "ExchangeSourceProof"
-roots = ["FormalEVM.DSL.Exchange.Source", "FormalEVM.DSL.Exchange.Fee"]
+roots = ["Hence.DSL.Exchange.Source", "Hence.DSL.Exchange.Fee"]
 needs = ["exchangeSource"]
 
 [[input_file]]
 name = "exchangeActions"
-path = "examples/historical/ExchangeActions.fem"
+path = "examples/historical/ExchangeActions.hence"
 text = false
 
 [[lean_lib]]
 name = "ExchangeActionsProof"
-roots = ["FormalEVM.DSL.Exchange.ActionTokens"]
+roots = ["Hence.DSL.Exchange.ActionTokens"]
 needs = ["exchangeActions"]
 
 [[input_file]]
 name = "threePoolRule"
-path = "FormalEVM/DSL/ThreePool/ThreePool.fem"
+path = "Hence/DSL/ThreePool/ThreePool.hence"
 text = false
 
 [[lean_lib]]
 name = "ThreePoolLiquidity"
-roots = ["FormalEVM.DSL.ThreePool.Liquidity"]
+roots = ["Hence.DSL.ThreePool.Liquidity"]
 needs = ["threePoolRule"]

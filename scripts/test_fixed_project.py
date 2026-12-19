@@ -535,7 +535,7 @@ def reject_short_scope(tmp):
     spec["peerScope"] = str(EXAMPLES / "LiquidityToken.scope.json")
     source, out = tmp / "missing.json", tmp / "bad"
     source.write_text(json.dumps(spec))
-    result = subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", source, out,
+    result = subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", source, out,
                              "--engine", "project", "--trust", "native"], cwd=ROOT,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if not result.returncode or out.exists() or "history exceeds allowance scope" not in result.stdout:
@@ -570,7 +570,7 @@ def reject_receipts(tmp):
         h["replay"].append(dict(file=f, gas=str(fee), column="MarketGuided"))
     source, out = tmp / "altered.json", tmp / "bad"
     source.write_text(json.dumps(spec))
-    result = subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", source, out,
+    result = subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", source, out,
                              "--engine", "project", "--trust", "native"], cwd=ROOT,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if not result.returncode or out.exists() or not all(
@@ -585,14 +585,14 @@ def replay(package, tmp, anvil, source):
 
     if package is None:
         package = tmp / "original"
-        run("fem", "build", source, package, "--engine", "project", "--trust", "native")
-    run("fem", "verify", source, package, "--engine", "project", "--trust", "native")
+        run("hence", "build", source, package, "--engine", "project", "--trust", "native")
+    run("hence", "verify", source, package, "--engine", "project", "--trust", "native")
     manifest = json.loads((package / "project.json").read_bytes())
     assert manifest["roles"] == project.read(MARKET).roles
     assert set(manifest["images"]) == {"client", "provider1"}
     cert = (package / "Linked.lean").read_bytes()
     audit = json.loads((package / "Linked.lean.trust.json").read_bytes())
-    assert audit["theorem"] == "FormalEVM.Request.delivered"
+    assert audit["theorem"] == "Hence.Request.delivered"
     assert audit["sourceProofSHA256"] == sha256(cert).hexdigest()
     assert {a["provider"] for a in audit["additional"]} == {"native_decide"}
     delivery = cert.split(b"def Delivery : Prop :=", 1)[1].split(b"#eval", 1)[0]

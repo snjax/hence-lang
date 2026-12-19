@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.GuardedUpgrade
-import FormalEVM.IR.Auto.Batch.PairGate
+import Hence.IR.Auto.Batch.GuardedUpgrade
+import Hence.IR.Auto.Batch.PairGate
 
 namespace TestGuardedUpgrade
-open FormalEVM IR.Auto IR.Auto.Batch ProjectReplay ProjectNetwork
+open Hence IR.Auto IR.Auto.Batch ProjectReplay ProjectNetwork
 open World World.Execution Proof.Account.Proxy ServiceReplay PairProxy
 
 variable {cfg : Config} {k : State} {addr : Address}

@@ -5,9 +5,9 @@ from tempfile import TemporaryDirectory
 import fixed_views
 
 
-SOURCE = """import FormalEVM.DSL.Fixed.Syntax
+SOURCE = """import Hence.DSL.Fixed.Syntax
 namespace Logged
-open FormalEVM DSL.Fixed
+open Hence DSL.Fixed
 open scoped DSL.Fixed
 
 structure State where

@@ -1,10 +1,10 @@
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Replay
-import FormalEVM.IR.Auto.Batch.JournalPartition
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.IR.Auto.Batch.JournalPartition
 
 /-! One-gas LP call, followed by retries. No receipt may manufacture a gas
 failure. The general checker also covers writes before an exceptional halt. -/
-namespace FormalEVM.TestLeafBudget
+namespace Hence.TestLeafBudget
 open World World.Execution IR.Auto.Batch
 
 private def caller : Address := 0xabcdef
@@ -72,4 +72,4 @@ private def accepts (code : Bytes) (gas : Nat) (w : FrameReplay.Writes := {}) (r
 #guard !accepts [0x5f,0x5f,0x5d,0x5f] 104 {}
 #guard accepts [0x5f,0x5f,0x5d,0x5f] 103 {}
 
-end FormalEVM.TestLeafBudget
+end Hence.TestLeafBudget

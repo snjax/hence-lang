@@ -1,15 +1,15 @@
 import Lanes
 
-open private FormalEVM.EVM.Keccak.lane
-  FormalEVM.EVM.Keccak.rotate
-  FormalEVM.EVM.Keccak.rhoPi
-  from FormalEVM.EVM.Keccak
+open private Hence.EVM.Keccak.lane
+  Hence.EVM.Keccak.rotate
+  Hence.EVM.Keccak.rhoPi
+  from Hence.EVM.Keccak
 open private Ethereum.Crypto.Keccak256.rotl
   from Ethereum.Crypto.Keccak256
 
-namespace FormalEVM.Bridge.Keccak
+namespace Hence.Bridge.Keccak
 open Ethereum.Crypto.Keccak256 (Lanes)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- (destination, source, rotation) for the orbit starting at (1,0).
     The proof below reduces the original coordinate recurrence to this table. -/
@@ -22,14 +22,14 @@ private def orbit : List (Nat × Nat × Nat) :=
 private abbrev Triple := Nat × Nat × Nat
 
 private def item (s : Nat) (t : Triple) :=
-  FormalEVM.EVM.Keccak.rotate (FormalEVM.EVM.Keccak.lane s (t.2.1%5) (t.2.1/5)) t.2.2
+  Hence.EVM.Keccak.rotate (Hence.EVM.Keccak.lane s (t.2.1%5) (t.2.1/5)) t.2.2
 
 private def insertLane (s a : Nat) (t : Triple) :=
   a ||| (item s t <<< (64*t.1))
 
 set_option maxHeartbeats 2000000 in
 private theorem walk (s : Nat) :
-    FormalEVM.EVM.Keccak.rhoPi s = orbit.foldl (insertLane s) (FormalEVM.EVM.Keccak.lane s 0 0) := by
+    Hence.EVM.Keccak.rhoPi s = orbit.foldl (insertLane s) (Hence.EVM.Keccak.lane s 0 0) := by
   rfl
 
 private def pick (s j a : Nat) : List Triple → Nat
@@ -70,7 +70,7 @@ private theorem extract (s j a : Nat) (l : List Triple)
 def rho (s j : Nat) :=
   pick s j (if j=0 then cut s 0 else 0) orbit
 
-theorem rhoPi (s j : Nat) : cut (FormalEVM.EVM.Keccak.rhoPi s) j = rho s j := by
+theorem rhoPi (s j : Nat) : cut (Hence.EVM.Keccak.rhoPi s) j = rho s j := by
   rw [walk,lane,show 5*0+0=0 from rfl,extract _ _ _ _ (by decide),small (limit _ _)]
   · rfl
   · intro mem
@@ -87,7 +87,7 @@ def turned (f : Nat → Nat) (j : Nat) :=
   sample f j (if j=0 then f 0 else 0) orbit
 
 theorem turns (s j : Nat) (f : Nat → Nat) (eq : ∀ i, i < 25 → cut s i = f i) :
-    cut (FormalEVM.EVM.Keccak.rhoPi s) j = turned f j := by
+    cut (Hence.EVM.Keccak.rhoPi s) j = turned f j := by
   have aux (a : Nat) (l : List Triple) (h : ∀ t ∈ l, t.2.1 < 25) :
       pick s j a l = sample f j a l := by
     induction l with
@@ -102,4 +102,4 @@ theorem turns (s j : Nat) (f : Nat → Nat) (eq : ∀ i, i < 25 → cut s i = f 
   apply aux
   decide
 
-end FormalEVM.Bridge.Keccak
+end Hence.Bridge.Keccak

@@ -1,14 +1,14 @@
-import FormalEVM.DSL.AtomicFactorySource
-import FormalEVM.DSL.Exchange.Source
-import FormalEVM.IR.FactoryABI
+import Hence.DSL.AtomicFactorySource
+import Hence.DSL.Exchange.Source
+import Hence.IR.FactoryABI
 
 namespace TestAtomicFactorySource
-open FormalEVM DSL DSL.AtomicFactorySource
+open Hence DSL DSL.AtomicFactorySource
 
-private def source := include_str "../examples/historical/Factory.fem"
+private def source := include_str "../examples/historical/Factory.hence"
 private def raw (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 
--- Parse both files, including the base and library imports of Exchange.fem.
+-- Parse both files, including the base and library imports of Exchange.hence.
 #guard (do
   let p ← Source.parse Exchange.raw Exchange.imports
   parseLinked (raw source) p.contract : Except String AtomicFactory.Config).toOption == some .market

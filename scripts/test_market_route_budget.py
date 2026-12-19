@@ -27,7 +27,7 @@ def replay():
     image.emit("0 TLOAD @reject JUMPI STOP reject: DEST 0 0 REVERT")
     market.helpers(image.emit, dict(transfer=0xa9059cbb, transferFrom=0x23b872dd, factory=0x06f2bf62))
     image.emit("reply: DEST 0 STORE 32 0 RETURN")
-    source = "import FormalEVM." + PREFIX + "\n" + PRELUDE + fixture(997) + fixture(998)
+    source = "import Hence." + PREFIX + "\n" + PRELUDE + fixture(997) + fixture(998)
     source += literal("lookupCode", "EVM.Bytes", image.link())
     source += f"""
 def cold (gas : Nat) :=
@@ -47,7 +47,7 @@ def limit := ServiceStaticGas.searchBudget (some (16,16)) 11
 -- An unmetered child can consume the full EIP-150 grant.
 #guard ServiceStaticGas.searchBudget none 11 = 2146 + 2602 + 64 * (65 + 11)
 """
-    lake_build.build("FormalEVM." + PREFIX, stdout=subprocess.DEVNULL)
+    lake_build.build("Hence." + PREFIX, stdout=subprocess.DEVNULL)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=source, text=True, check=True)
 
 
@@ -61,11 +61,11 @@ def invalidation():
         ws._seed(root)
 
         def check(name, stale=None):
-            result = subprocess.run(["lake", "--no-build", "build", "FormalEVM." + name], cwd=root,
+            result = subprocess.run(["lake", "--no-build", "build", "Hence." + name], cwd=root,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if stale:
                 assert result.returncode and "out-of-date" in result.stdout, result.stdout
-                assert "Building FormalEVM." + stale in result.stdout, result.stdout
+                assert "Building Hence." + stale in result.stdout, result.stdout
             else:
                 assert not result.returncode, result.stdout
 
@@ -73,7 +73,7 @@ def invalidation():
         market_fee.configure(root, (998, 1000), (997, 1000))
         check(PREFIX)
         check(FRAME, stale=FEE)
-        with (root / "FormalEVM/IR/Auto/Remote/Reserve.lean").open("a") as out:
+        with (root / "Hence/IR/Auto/Remote/Reserve.lean").open("a") as out:
             out.write("\n-- Recheck EIP-150 funding\n")
         check(PREFIX, stale="IR.Auto.Remote.Reserve")
 

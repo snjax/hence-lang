@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.ServiceQuery
+import Hence.IR.Auto.ServiceQuery
 
 namespace TestServiceQuery
-open FormalEVM IR.Auto IR.Auto.ServiceQuotes World World.Execution
+open Hence IR.Auto IR.Auto.ServiceQuotes World World.Execution
 
 set_option maxRecDepth 12000
 set_option maxHeartbeats 1500000

@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.World
+import Hence.IR.Auto.World
 
 namespace TestAutoWorld
-open FormalEVM IR.Auto World.Execution
+open Hence IR.Auto World.Execution
 
 variable {d : DSL.Contract} {l : Layout} {c : EVM.Bytes} {j : State} {f : World.Frame}
   {m : DSL.Method} {t : EVM.Storage.State} {errors : List DSL.ErrorDef}
@@ -82,8 +82,8 @@ example (bad : j.ledger.state.original f.owner 0 = EVM.modulus) :
   rw [bad] at small
   exact Nat.lt_irrefl _ small
 
-#print axioms FormalEVM.IR.Auto.Runtime.world
-#print axioms FormalEVM.IR.Auto.Runtime.receipt
+#print axioms Hence.IR.Auto.Runtime.world
+#print axioms Hence.IR.Auto.Runtime.receipt
 
 example (cert : Runtime d l c) (h : WorldReady d l c j f)
     (o : Outcome) (exec : run j f = some o) (success : o.exit.success = true) :
@@ -94,7 +94,7 @@ example (cert : Runtime d l c) (h : WorldReady d l c j f)
         (state l (project o.pending f.owner)) ∧ o.exit = .returned (response a n) :=
   cert.success h o exec success
 
-#print axioms FormalEVM.IR.Auto.Runtime.success
-#print axioms FormalEVM.IR.Auto.Runtime.explains
+#print axioms Hence.IR.Auto.Runtime.success
+#print axioms Hence.IR.Auto.Runtime.explains
 
 end TestAutoWorld

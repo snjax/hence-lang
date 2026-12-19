@@ -1,6 +1,6 @@
-import FormalEVM.Exchange.Price
+import Hence.Exchange.Price
 
-open FormalEVM FormalEVM.Exchange.Price
+open Hence Hence.Exchange.Price
 
 -- backend.price.sample() with two valid continuations and 64 bytes of scratch memory.
 private def sample : EVM.Bytes := [
@@ -21,4 +21,4 @@ example : check (sample.set 28 0) 27 23 112 .input = false := by decide +kernel
 example : check sample 68 23 27 .output = false := by decide +kernel
 example : check (sample.set 112 0) 68 23 112 .output = false := by decide +kernel
 
-#print axioms FormalEVM.Exchange.Price.run
+#print axioms Hence.Exchange.Price.run

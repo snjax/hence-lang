@@ -1,9 +1,9 @@
-import FormalEVM.World.LocalCreatePath
+import Hence.World.LocalCreatePath
 
 /-! Runtime controls for storage paths before and after CREATE. Keep storage
     ownership distinct from the address supplying the executing code. -/
 namespace TestLocalCreateStorage
-open FormalEVM World World.Execution
+open Hence World World.Execution
 
 private def owner : Address := 101
 private def host : Address := 102

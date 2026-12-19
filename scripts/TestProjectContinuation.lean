@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.ProjectContinuation
-import FormalEVM.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.ProjectContinuation
+import Hence.DSL.Fixed.Balances
 
 namespace TestProjectContinuation
-open FormalEVM EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch ProjectReplay ProjectNetwork
+open Hence EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch ProjectReplay ProjectNetwork
 open World.Execution ServiceReplay
 
 contract Earlier (s, msg) {

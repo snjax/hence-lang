@@ -234,7 +234,7 @@ def artifacts(hints=True, *, assets=None, pool=POOL):
     init = loader.link() + raw
     metadata.update(constructor=loader.labels, runtime_sha256=hashlib.sha256(raw).hexdigest(),
                     creation_sha256=hashlib.sha256(init).hexdigest())
-    return {"../FormalEVM/Stable/Code.lean": lean_module("Stable", raw, init, metadata["labels"]["reject"]),
+    return {"../Hence/Stable/Code.lean": lean_module("Stable", raw, init, metadata["labels"]["reject"]),
             "stable.creation.hex": "0x" + init.hex() + "\n", "stable.runtime.hex": "0x" + raw.hex() + "\n",
             "stable.json": json.dumps(metadata, indent=2) + "\n"}
 

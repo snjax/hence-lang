@@ -73,8 +73,8 @@ def run(folder, trust):
     client = BASE / "CountCache.lean"
     good = BASE / "Count.lean"
     wrong = folder / "Different.lean"
-    wrong.write_text("""import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+    wrong.write_text("""import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Different (s, _msg) {
   state total : Nat

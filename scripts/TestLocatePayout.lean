@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Send
-import FormalEVM.IR.Auto.InferPayout
+import Hence.DSL.Fixed.Send
+import Hence.IR.Auto.InferPayout
 
 namespace TestLocatePayout
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 structure State where
   counter : Nat

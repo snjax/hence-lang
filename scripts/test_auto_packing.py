@@ -109,7 +109,7 @@ def bad_owner(path):
     probe = path.parent / "WrongOwner.lean"
     probe.write_text(changed[:changed.index("theorem storageMap")] +
                      changed[changed.index("theorem storageMap"):].split("\n\n", 1)[0] +
-                     "\nend FormalEVM.Generated\n")
+                     "\nend Hence.Generated\n")
     proc = lake_build.run(check.ROOT, "env", "lean", "--trust=0", str(probe),
                           text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if proc.returncode != 1 or "rfl" not in proc.stdout or "expected" not in proc.stdout:
@@ -138,7 +138,7 @@ def bad_shift(path, data, image, init):
 def derived_view(base):
     # A biased upper lane is read as high + 1. Commuting that addition
     # when normalizing a quotient must preserve the derived location.
-    raw = (Path(__file__).resolve().parents[1] / "examples/auto/curves/Rate.fem").read_bytes()
+    raw = (Path(__file__).resolve().parents[1] / "examples/auto/curves/Rate.hence").read_bytes()
     raw = raw.replace(b"112", b"96").replace(b"price()", b"ratio()")
     folder, data, image, _ = stage(base, "biased", raw)
     assert image.packing == (auto_pack.Pair("budget", "units", 96, 1),)
@@ -155,8 +155,8 @@ def main(linked, gas):
         assert pinned.slots == {"low": 0} and pinned.packing == (auto_pack.Pair("low", "high", 8, 0),)
         second, _, later, _ = stage(base, "second", SECOND, pinned)
         assert later.slots == {"extra": 1, "low": 0} and later.packing == image.packing
-        a = auto_upgrade.Artifact.read(first / "source.fem", first)
-        b = auto_upgrade.Artifact.read(second / "source.fem", second)
+        a = auto_upgrade.Artifact.read(first / "source.hence", first)
+        b = auto_upgrade.Artifact.read(second / "source.hence", second)
         changed = (replace(b.packing[0], bits=9),)
         for wrong in (replace(b, packing=()), replace(b, packing=changed),
                       replace(b, slots={"extra": 0, "low": 1})):
@@ -170,7 +170,7 @@ def main(linked, gas):
         if gas:
             measure(data, image, init)
         if linked:
-            auto_upgrade.upgrade(first / "source.fem", first, second / "source.fem", second)
+            auto_upgrade.upgrade(first / "source.hence", first, second / "source.hence", second)
             bad_owner(first)
             bad_shift(first, data, image, init)
             derived_view(base)

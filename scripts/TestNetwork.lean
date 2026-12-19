@@ -1,6 +1,6 @@
-import FormalEVM.World.CodeNetwork
+import Hence.World.CodeNetwork
 
-namespace FormalEVM.TestNetwork
+namespace Hence.TestNetwork
 open World World.Execution World.Execution.Coverage
 
 private def host : Address := 123
@@ -61,4 +61,4 @@ example {j f table} (cert : catalog table = true)
   let covered := Network.of_catalog cert bound
   ⟨network_total covered, network_children covered⟩
 
-end FormalEVM.TestNetwork
+end Hence.TestNetwork

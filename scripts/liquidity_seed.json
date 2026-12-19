@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/liquidity.runtime.hex",
-  "namespace": "FormalEVM.Liquidity.Seed",
-  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Liquidity.Seed",
+  "imports": ["Hence.Liquidity.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["slot",261,263,""],
     ["issued",264,267,"supply"],

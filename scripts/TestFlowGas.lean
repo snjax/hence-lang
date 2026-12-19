@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.LocalGas
+import Hence.ThreePool.LocalGas
 
 namespace TestFlowGas
-open FormalEVM EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
+open Hence EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed IR.Auto.FrameProof
 open ThreePool ThreePool.LocalGas DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000

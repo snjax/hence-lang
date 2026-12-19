@@ -1,6 +1,6 @@
-import FormalEVM.DSL.ThreePool.Math
+import Hence.DSL.ThreePool.Math
 
-open FormalEVM DSL.ThreePool.Math
+open Hence DSL.ThreePool.Math
 
 -- This state witnesses that the one-unit upper bound is tight.
 def reserves : Triple := ⟨7*10^21, 7*10^9, 7*10^9⟩

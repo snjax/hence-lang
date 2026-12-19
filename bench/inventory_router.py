@@ -143,7 +143,7 @@ def main():
         parser.error("run with Python assertions enabled")
     with TemporaryDirectory() as tmp:
         p = Path(tmp)
-        for name in ("plan.json", "source.fem", "abi.json"):
+        for name in ("plan.json", "source.hence", "abi.json"):
             (p/name).write_bytes((args.package/name).read_bytes())
         plan = json.loads((p/"plan.json").read_bytes())
         if args.kept:

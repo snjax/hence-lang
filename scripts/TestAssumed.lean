@@ -1,11 +1,11 @@
-import FormalEVM.IR.Auto.Batch.Assumed
+import Hence.IR.Auto.Batch.Assumed
 
 /-! Exercise the observation boundary independently of a particular client.
 Use the ordinary child frame, calldata encoder, receipt observations and
 decoder. The parent fails after the read, so these checks also detect an
 incorrect filter on the parent's success flag. -/
 namespace TestAssumed
-open FormalEVM World.Execution DSL.Fixed IR.Auto.FrameProof IR.Auto.Batch.Timed
+open Hence World.Execution DSL.Fixed IR.Auto.FrameProof IR.Auto.Batch.Timed
 
 def request (peer : World.Address) := Assumed.getter peer.val "sample" []
 

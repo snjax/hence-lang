@@ -11,7 +11,7 @@ from test_fixed_dispatch import ROOT, TAGS, SHORT, SKEW, getters
 from auto_tune import sandbox
 from backend import constructor, fixed_dispatch, fixed_updates
 from backend.fixed_update_image import compile_runtime
-import fem
+import hence
 import subprocess
 
 
@@ -112,14 +112,14 @@ class WeightedDispatch(unittest.TestCase):
         self.assertEqual(getters(tags, match_code=hot.code), hot)
 
     def test_cli_weights(self):
-        self.assertIsNone(fem.method_weights(None))
-        self.assertEqual(fem.method_weights(["sellX=0", "sellY=3"]), {"sellX": 0, "sellY": 3})
-        self.assertEqual(fem.method_weights(["0xDEad0000=123"]), {"0xdead0000": 123})
+        self.assertIsNone(hence.method_weights(None))
+        self.assertEqual(hence.method_weights(["sellX=0", "sellY=3"]), {"sellX": 0, "sellY": 3})
+        self.assertEqual(hence.method_weights(["0xDEad0000=123"]), {"0xdead0000": 123})
         for entries in (["a=2", "a=3"], ["b"], ["a=0"], ["a=-2"], ["=2"], ["a=1.2"], ["a=1=2"],
                         ["0x1234567=1"], ["0x123456789=1"], ["0x1234zzzz=3"],
                         ["0xabcdABCF=2", "0xABCDabcf=3"]):
             with self.subTest(entries=entries), self.assertRaises(ValueError):
-                fem.method_weights(entries)
+                hence.method_weights(entries)
 
     def test_bad_weights(self):
         for weights in ({}, {"g0": 0}, {"none": 1}, {"g0": -1}, {"g2": True},
@@ -192,7 +192,7 @@ class WeightedDispatch(unittest.TestCase):
             for action, options in (("build", ["--call-weight", "move=6", "--call-weight", "appoint=3",
                                                "--call-weight", "0xffffffff=1"]),
                                     ("verify", [])):
-                subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, target,
+                subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, target,
                                 "--engine", "fixed", *options], cwd=ROOT, check=True)
 
     @unittest.skipUnless(os.environ.get("FIXED_ANVIL") == "1", "set FIXED_ANVIL=1 for Anvil receipts")

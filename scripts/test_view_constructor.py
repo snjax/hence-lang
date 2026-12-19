@@ -7,24 +7,24 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_fem import ROOT, run
+from test_hence import ROOT, run
 from test_library_forward import FIRST
 from test_view_link import bad_binding
 from trust_peer import receipt
 
 
 def exercise(work, kind):
-    peer, client = work / "peer.fem", work / "client.fem"
+    peer, client = work / "peer.hence", work / "client.hence"
     approved, out = work / "approved", work / "linked"
     if kind == "parameter":
-        peer.write_bytes((ROOT / "examples/auto/Initial.fem").read_bytes())
+        peer.write_bytes((ROOT / "examples/auto/Initial.hence").read_bytes())
         client.write_text("""contract Reader {
   external view heldNow() via Initial certified
 }
 """)
         types, trust = ["uint256"], []
     else:
-        original = (ROOT / "examples/auto/Treasury.fem").read_text()
+        original = (ROOT / "examples/auto/Treasury.hence").read_text()
         peer.write_text(original.replace("  external view treasury()", """  external view remainder(first: Nat, second: Nat) = funds - first - second
   external view treasury()"""))
         client.write_text("""contract Viewer {

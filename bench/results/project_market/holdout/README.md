@@ -61,7 +61,7 @@
 python3 -B bench/toolchain.py
 for name in MarketShared MarketGuided
 do
-    python3 -B scripts/fem.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
+    python3 -B scripts/hence.py build "examples/fixed/$name.json" ".work/$name" --engine project --trust native
 done
 python3 -B bench/project_market_holdout.py .work/MarketShared .work/MarketGuided --check
 ```
@@ -69,4 +69,4 @@ python3 -B bench/project_market_holdout.py .work/MarketShared .work/MarketGuided
 Если пакеты и инструменты уже есть, достаточно последней команды.
 Она сверяет метаданные, повторяет историю и побайтно сравнивает четыре
 файла результатов. Для повторной проверки доказательств Lean используй
-`fem.py verify` вместо `build` в том же цикле.
+`hence.py verify` вместо `build` в том же цикле.

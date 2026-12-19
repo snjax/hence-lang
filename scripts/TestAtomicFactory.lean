@@ -1,7 +1,7 @@
-import FormalEVM.IR.FactoryABI
+import Hence.IR.FactoryABI
 
 namespace TestAtomicFactory
-open FormalEVM DSL.AtomicFactory IR.FactoryABI
+open Hence DSL.AtomicFactory IR.FactoryABI
 
 -- Independent wire vectors for the linked Market. Only the test contains literals.
 private def packet (tag token : Nat) := EVM.write 4 tag ++ EVM.write 32 token

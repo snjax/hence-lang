@@ -1,5 +1,5 @@
-import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract CountV2 (s, _msg) {
   state total, checkpoint : Nat

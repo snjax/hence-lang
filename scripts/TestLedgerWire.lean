@@ -1,7 +1,7 @@
-import FormalEVM.CurveLP.Wire
-import FormalEVM.LP.Catalog
+import Hence.CurveLP.Wire
+import Hence.LP.Catalog
 
-namespace FormalEVM.TestLedgerWire
+namespace Hence.TestLedgerWire
 open IR.Auto.Batch Leaf.Ledger
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
@@ -34,4 +34,4 @@ example : ¬ Wire.covered curve CurveLP.shared CurveLP.method .name
   unfold Wire.covered
   decide +kernel
 
-end FormalEVM.TestLedgerWire
+end Hence.TestLedgerWire

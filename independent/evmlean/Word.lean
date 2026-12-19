@@ -1,14 +1,14 @@
-import FormalEVM.EVM.Machine
+import Hence.EVM.Machine
 import Ethereum.UInt256
 
 /-!
 Unsigned arithmetic at the boundary between EVMLean's Fin representation
-and the bounded Nat operands of FormalEVM.EVM.step. All zero-divisor cases
+and the bounded Nat operands of Hence.EVM.step. All zero-divisor cases
 are included. MULMOD retains the full product until the remainder.
 -/
-namespace FormalEVM.Bridge.Word
+namespace Hence.Bridge.Word
 open Ethereum (UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable (a b c : UInt256)
 
@@ -110,4 +110,4 @@ theorem zero : (UInt256.isZero a).toNat = flag (a.toNat = 0) := by
     eq_nat,z_nat,flag]
   split <;> rfl
 
-end FormalEVM.Bridge.Word
+end Hence.Bridge.Word

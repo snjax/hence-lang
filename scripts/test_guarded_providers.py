@@ -92,11 +92,11 @@ def elaborate():
     p = gp.proofs(PROVIDERS, PEERS, IMAGES, TXS, RECORDS, network=(OTHERS, "proxyInit", "runtime"))
     binders = " ".join(x.binders for x in PROVIDERS.values())
     witnesses = ", ".join(w for x in PROVIDERS.values() for w in x.witnesses)
-    src = f"""import FormalEVM.IR.Auto.Batch.ProjectDirect
-open FormalEVM DSL.Fixed
+    src = f"""import Hence.IR.Auto.Batch.ProjectDirect
+open Hence DSL.Fixed
 def TestAsset.init : Constructor Nat := ⟨[], fun _ _ => .fail⟩
 def TestAsset.methods : List (Endpoint Nat) := []
-namespace FormalEVM.IR.Auto.Batch
+namespace Hence.IR.Auto.Batch
 open World World.Execution ProjectReplay ProjectReplay.ProjectSymbolic
 set_option maxHeartbeats 400000
 
@@ -139,9 +139,9 @@ example (EarlierPeers : ImagesForTest) (proxyInit runtime initL implL initR impl
   rw [← Provider1.safe_eq, ← Provider2.safe_eq]
   exact ⟨show ProjectNetwork.Applies proxyInit runtime {OTHERS} {ROLES} {TXS} {p.concrete_model} from
     {p.rule}, {p.resolve}⟩
-end FormalEVM.IR.Auto.Batch
+end Hence.IR.Auto.Batch
 """
-    fixed_views.fixed._lake("build", "FormalEVM.IR.Auto.Batch.ProjectDirect")
+    fixed_views.fixed._lake("build", "Hence.IR.Auto.Batch.ProjectDirect")
     fixed_views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=src)
 
 

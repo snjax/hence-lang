@@ -1,10 +1,10 @@
 import StaticStep
-import FormalEVM.Proof.LibraryCall
+import Hence.Proof.LibraryCall
 
-namespace FormalEVM.Bridge.Pure.Static
+namespace Hence.Bridge.Pure.Static
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.Proof.LibraryCall (mem buffer)
+open Hence.EVM
+open Hence.Proof.LibraryCall (mem buffer)
 
 /-- The local continuation materializes all three words in the return buffer.
     In EVMLean the high 28 zeroes are implicit until read. -/
@@ -56,4 +56,4 @@ theorem ordinary {a : World.Address} (notPre : World.Calls.precompile a = false)
   rintro (rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|absurd)
   all_goals contradiction
 
-end FormalEVM.Bridge.Pure.Static
+end Hence.Bridge.Pure.Static

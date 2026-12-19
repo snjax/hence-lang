@@ -145,10 +145,10 @@ class Product(unittest.TestCase):
   exact Or.inr True.intro
 """
             checks.append(proof)
-        module = ("import FormalEVM.IR.Auto.Batch.PairFlow\n" + source +
-                  "\nnamespace FormalEVM.ProductTest\nopen IR.Auto IR.Auto.Batch\n" +
+        module = ("import Hence.IR.Auto.Batch.PairFlow\n" + source +
+                  "\nnamespace Hence.ProductTest\nopen IR.Auto IR.Auto.Batch\n" +
                   "set_option maxHeartbeats 16000000\nset_option maxRecDepth 64000\n" +
-                  "".join(checks) + "end FormalEVM.ProductTest\n")
+                  "".join(checks) + "end Hence.ProductTest\n")
         views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=module)
 
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for Lean")

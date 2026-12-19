@@ -18,14 +18,14 @@ from tempfile import TemporaryDirectory
 import lake_build
 from segments import ROOT, boundaries, read_code
 
-MARKET = ROOT / "FormalEVM/Market"
-IMPORT = b"import FormalEVM.Market.Layout\n"
+MARKET = ROOT / "Hence/Market"
+IMPORT = b"import Hence.Market.Layout\n"
 
 
 def layout(root=ROOT):
     labels = json.loads((root / "backend/market.json").read_text())
     code = read_code(root / "backend/market.runtime.hex")
-    lean = root / "FormalEVM/Market"
+    lean = root / "Hence/Market"
     entries = re.findall(r"^def «([^»]+)» : Nat := ([0-9]+)$",
                          (lean / "Layout.lean").read_text(), re.M)
     if len(entries) != len(labels) or {k: int(pc) for k, pc in entries} != labels:

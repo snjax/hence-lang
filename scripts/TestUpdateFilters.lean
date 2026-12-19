@@ -1,8 +1,8 @@
-import FormalEVM.IR.Checked.Update.Front
+import Hence.IR.Checked.Update.Front
 
 /-! Kernel regression checks for necessary conditions inferred from user
     source before a checked update reads storage. -/
-open FormalEVM FormalEVM.IR.Checked.Update.Filter
+open Hence Hence.IR.Checked.Update.Filter
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 

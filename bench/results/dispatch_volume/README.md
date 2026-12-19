@@ -18,7 +18,7 @@ python3 bench/toolchain.py
 LEAN_NUM_THREADS=2 python3 bench/dispatch_volume.py --check
 ```
 
-The runner builds six temporary packages with `python3 scripts/fem.py build
+The runner builds six temporary packages with `python3 scripts/hence.py build
 examples/fixed/NAME.lean DIR --engine fixed --trust native`. The second build
 for each contract adds `--expected-calls 100`. It compiles the references,
 repeats each history on Cancun Anvil and checks all three data files.
@@ -94,7 +94,7 @@ over the history. It saves 3,981 over Lithe and 61,396 over solc for that histor
   failures on rejected updates may differ after compiler optimization.
   These are differential tests with sufficient gas.
 * [measurements.json](measurements.json) includes the tool versions, hashes
-  and the complete typed trust report for each `FormalEVM.Request.delivered`
+  and the complete typed trust report for each `Hence.Request.delivered`
   theorem. Each native build trusts six additional `native_decide` facts for
   Product and Treasury or seven for Buckets. Buckets proves local
   `Timed.Total`. Product and Treasury have `abi-only` certificates with

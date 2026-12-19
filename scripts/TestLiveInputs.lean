@@ -1,6 +1,6 @@
-import FormalEVM.Market.LiveInputs
+import Hence.Market.LiveInputs
 
-namespace FormalEVM.Market.Replay.TestLiveInputs
+namespace Hence.Market.Replay.TestLiveInputs
 open World World.Execution
 
 private def journal (eth : Nat) : State :=
@@ -52,4 +52,4 @@ private def history := [approval,query,spend,approval,other]
 #guard !(uniqueKeys [(7,11),(7+2^256,11)])
 #guard !(uniqueKeys [(7,11),(7,11),(7+2^256,11),(7,11)])
 
-end FormalEVM.Market.Replay.TestLiveInputs
+end Hence.Market.Replay.TestLiveInputs

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.ServiceVisits
-import FormalEVM.Market.LiveInputs
-import FormalEVM.Market.SlotPolicy
+import Hence.IR.Auto.ServiceVisits
+import Hence.Market.LiveInputs
+import Hence.Market.SlotPolicy
 
-namespace FormalEVM.TestServiceVisits
+namespace Hence.TestServiceVisits
 open World World.Execution Proof IR IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 open Market.Replay DSL.Exchange.Full
 
@@ -90,4 +90,4 @@ private def roots (xs : List Request) :=
 -- A call using another account's code cannot be accepted as a direct root.
 #guard roots [{frame := ⟨100,200,300,0,[],200000,false⟩}] == some (false,false,false)
 
-end FormalEVM.TestServiceVisits
+end Hence.TestServiceVisits

@@ -1,10 +1,10 @@
 import ClientPrefix
 import ClientSuffix
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256)
-open FormalEVM.EVM FormalEVM.Proof LibraryClient
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof LibraryClient
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 9000
 
@@ -138,4 +138,4 @@ theorem certified (cert : LibraryABI.Certified lib init rt base total early unkn
     fun _ enough => clientReport (cert.checked r member) runLib h
       ⟨Static.ordinary native,acc⟩ enough⟩
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

@@ -1,6 +1,6 @@
 # Inventory measurements on Cancun
 
-[Inventory](../../../examples/inventory/Inventory.fem) moves amounts in either direction between two fields. [Warehouse](../../../examples/inventory/Warehouse.fem) has three fields, three movement paths and three views. Both totals start at 100. Every nonzero movement is reachable and exercised in both examples.
+[Inventory](../../../examples/inventory/Inventory.hence) moves amounts in either direction between two fields. [Warehouse](../../../examples/inventory/Warehouse.hence) has three fields, three movement paths and three views. Both totals start at 100. Every nonzero movement is reachable and exercised in both examples.
 
 ## Recorded transactions
 
@@ -23,11 +23,11 @@ The first three sized builds save gas on deployment and over the whole trace. Pe
 
 ## Reconstructing one balance
 
-The optional `--derive shelf` computes `shelf = total - (dock + recovery)` in Warehouse. The [Lean theorem](../../../FormalEVM/Proof/Inventory/Derived.lean) covers an arbitrary number of fields within the layout and routing limits. Every partial sum is bounded by the conserved total. Constructor writes skip the omitted field. Transfers between stored fields use the ordinary two-write body. When the omitted field funds a transfer, the code reuses the loaded destination balance in the funding check and writes just that destination.
+The optional `--derive shelf` computes `shelf = total - (dock + recovery)` in Warehouse. The [Lean theorem](../../../Hence/Proof/Inventory/Derived.lean) covers an arbitrary number of fields within the layout and routing limits. Every partial sum is bounded by the conserved total. Constructor writes skip the omitted field. Transfers between stored fields use the ordinary two-write body. When the omitted field funds a transfer, the code reuses the loaded destination balance in the funding check and writes just that destination.
 
 For Warehouse, deriving `shelf` saves 25,426 gas on deployment and 32,459 over the 50 calls compared to the sized three-slot layout. Each plain `onHand` call costs 2,111 more because of the second cold read and additional arithmetic. Compared with references that also omit `shelf`, positive `stock` and `restock` cost 16 more than Lithe, while positive `refund` saves 3 against Solar.
 
-[Four](Four.fem) also exercises a transfer between two physical slots while the third stored slot remains untouched. [Solo](Solo.fem) has one view, a fixed total and no physical storage. It pays 2,186 extra gas on deploy and 27 extra per successful call relative to Solar. The general router still checks argument size and the read body computes the difference from zero.
+[Four](Four.hence) also exercises a transfer between two physical slots while the third stored slot remains untouched. [Solo](Solo.hence) has one view, a fixed total and no physical storage. It pays 2,186 extra gas on deploy and 27 extra per successful call relative to Solar. The general router still checks argument size and the read body computes the difference from zero.
 
 `--derive` uses the sized router. It requires a view method, nonzero final selector bytes for all views, one-byte jump targets and at most 256 distinct physical slots. It cannot be combined with `--kept` or a standard router. The default layout is unchanged.
 
@@ -37,14 +37,14 @@ From the repository root with fresh output paths, install the pinned tools once 
 
 ```sh
 python3 bench/toolchain.py
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/Inventory --router standard
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/Warehouse --router standard
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/SizedInventory --router sized --order toLeft toRight leftBalance rightBalance
-python3 scripts/inventory.py examples/inventory/Inventory.fem --out .work/OneInventory --router sized --order toLeft toRight leftBalance rightBalance --kept right
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/SizedWarehouse --router sized --order refund stock restock inbound onHand returned
-python3 scripts/inventory.py examples/inventory/Warehouse.fem --out .work/DerivedWarehouse --router sized --order refund stock restock inbound onHand returned --derive shelf
-python3 scripts/inventory.py bench/results/inventory/Four.fem --out .work/Four --derive shelf
-python3 scripts/inventory.py bench/results/inventory/Solo.fem --out .work/Solo --derive dock
+python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/Inventory --router standard
+python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/Warehouse --router standard
+python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/SizedInventory --router sized --order toLeft toRight leftBalance rightBalance
+python3 scripts/inventory.py examples/inventory/Inventory.hence --out .work/OneInventory --router sized --order toLeft toRight leftBalance rightBalance --kept right
+python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/SizedWarehouse --router sized --order refund stock restock inbound onHand returned
+python3 scripts/inventory.py examples/inventory/Warehouse.hence --out .work/DerivedWarehouse --router sized --order refund stock restock inbound onHand returned --derive shelf
+python3 scripts/inventory.py bench/results/inventory/Four.hence --out .work/Four --derive shelf
+python3 scripts/inventory.py bench/results/inventory/Solo.hence --out .work/Solo --derive dock
 python3 bench/inventory.py .work/Inventory --check bench/results/inventory/base-Inventory
 python3 bench/inventory.py .work/Warehouse --check bench/results/inventory/base-Warehouse
 for pkg in SizedInventory OneInventory SizedWarehouse DerivedWarehouse Four Solo; do
@@ -52,7 +52,7 @@ for pkg in SizedInventory OneInventory SizedWarehouse DerivedWarehouse Four Solo
 done
 ```
 
-To replay a received package, run `python3 scripts/verify_inventory.py examples/inventory/Inventory.fem .work/Inventory` with the approved source and corresponding folder. The benchmark separately checks the six manifest digests, source and image literals in the certificate, ABI, selectors and layout. Only the verifier replays the Lean proof.
+To replay a received package, run `python3 scripts/verify_inventory.py examples/inventory/Inventory.hence .work/Inventory` with the approved source and corresponding folder. The benchmark separately checks the six manifest digests, source and image literals in the certificate, ABI, selectors and layout. Only the verifier replays the Lean proof.
 
 The benchmark accepts other packages in this format. Use `--write PREFIX` to save a JSON record and TSV. `--check PREFIX` reruns the transactions and compares both files. `--candidate-only` checks the candidate when the method names cannot be used in a reference language. `--omit SLOT` changes only the references and derives one field as the total minus all other fields. The published rows use matching physical layouts throughout.
 
@@ -78,16 +78,16 @@ The optional `--profile` uses one successful creation followed by the exact raw 
 
 Previous plans are OneInventory, DerivedWarehouse, Four and Solo, respectively. The references are rebuilt for the selected storage layout and retain their compilers' own dispatch strategies. Each trial includes the same 17 reference builds. The optimizer searches Inventory templates only. Equal-size slot keys above zero keep declaration order. Within each available template the search in this table covers each choice of omitted coordinate, slot zero and method order compatible with the dispatcher. The selector of every read in these four examples has a nonzero final byte. For larger workloads the [search](../../../scripts/inventory_profile.py) uses a frequency heuristic described in the [compiler documentation](../../../examples/inventory/README.md).
 
-In Inventory the two choices of first move tie. Four spends an extra 216 gas deploying and saves 17,096 across calls compared with the earlier layout. The best Solar build still saves 194 gas over Four's reads. The [single getter](../../../FormalEVM/Proof/Inventory/Constant.lean) proves the returned word equals the only coordinate in every valid state and needs 28 runtime bytes. Against Solar it saves 628 gas on deployment and 13 on ordinary reads. A call carrying ETH costs 20 more because both checks share a single branch.
+In Inventory the two choices of first move tie. Four spends an extra 216 gas deploying and saves 17,096 across calls compared with the earlier layout. The best Solar build still saves 194 gas over Four's reads. The [single getter](../../../Hence/Proof/Inventory/Constant.lean) proves the returned word equals the only coordinate in every valid state and needs 28 runtime bytes. Against Solar it saves 628 gas on deployment and 13 on ordinary reads. A call carrying ETH costs 20 more because both checks share a single branch.
 
 The following commands rebuild the four selected packages. All old packages remain reproducible with the earlier commands. The last two checks compare the estimated gas of every deployment and individual call to the Anvil receipt, and rerun the selection for the four winners.
 
 ```sh
 r=bench/results/inventory
 for name in Inventory Warehouse Four Solo; do
-  src=examples/inventory/$name.fem
+  src=examples/inventory/$name.hence
   prior=base-$name
-  if [ ! -f "$src" ]; then src=$r/$name.fem; prior=$name; fi
+  if [ ! -f "$src" ]; then src=$r/$name.hence; prior=$name; fi
   python3 bench/profile_inventory.py "$r/$prior.json" --output ".work/$name.json"
   python3 scripts/inventory.py "$src" --out ".work/Best$name" --profile ".work/$name.json"
   python3 bench/inventory.py ".work/Best$name" --check "$r/Best$name"

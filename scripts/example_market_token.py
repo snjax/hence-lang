@@ -2,7 +2,7 @@ r"""Print an Exchange --history JSON using the repository's real ERC-20 runtime.
 
     mkdir -p .work
     python3 -B scripts/example_market_token.py > .work/MarketToken.json
-    python3 -B scripts/fem.py build examples/historical .work/MarketToken \
+    python3 -B scripts/hence.py build examples/historical .work/MarketToken \
         --engine market-slices --trust native --history .work/MarketToken.json
     python3 -B scripts/test_example_market_token.py
 
@@ -31,11 +31,11 @@ METHODS = ("setup(address)", "tokenAddress()", "getEthToTokenInputPrice(uint256)
 
 def history(*, certified_token=False, materialize=False) -> bytes:
     # Use the same CREATE, storage layout and selectors as the Lean model.
-    lake_build.build("FormalEVM.EVM.CreateAddress", "FormalEVM.Token.Reads",
+    lake_build.build("Hence.EVM.CreateAddress", "Hence.Token.Reads",
                      stdout=subprocess.DEVNULL)
-    inputs = market_replay.check(f"""import FormalEVM.EVM.CreateAddress
-import FormalEVM.Token.Reads
-open FormalEVM
+    inputs = market_replay.check(f"""import Hence.EVM.CreateAddress
+import Hence.Token.Reads
+open Hence
 def pool := EVM.Create.address {SENDER} {NONCE}
 #eval [pool.val, Token.balanceSlot pool.val, Token.balanceSlot {TREASURY}] ++
   {json.dumps(METHODS)}.map EVM.methodID

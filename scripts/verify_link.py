@@ -36,7 +36,7 @@ def verify(source, target, origin=None):
     if not target.is_dir():
         raise ValueError(f"missing package {target}")
     delivered = files(target)
-    if delivered.get(Path("link.fem")) != source.encode("ascii"):
+    if delivered.get(Path("link.hence")) != source.encode("ascii"):
         raise ValueError("delivered link differs from the requested link")
     images = {name: read_image(target / (name + ".hex")) for name in link.images}
     target.parent.mkdir(parents=True, exist_ok=True)

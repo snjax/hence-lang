@@ -1,7 +1,7 @@
-import FormalEVM.Proof.OracleABI
+import Hence.Proof.OracleABI
 
-namespace FormalEVM.DSL.Forward.Tests
-open FormalEVM.Proof.OracleClient
+namespace Hence.DSL.Forward.Tests
+open Hence.Proof.OracleClient
 
 private def test (caller callee : Mutability) : Bool :=
   let s : Spec := ⟨"Adapter","quote","Market",none⟩
@@ -35,4 +35,4 @@ example : decode (.returned (List.replicate 31 0)) = .malformed := rfl
 example : decode (.returned (List.replicate 32 0 ++ [1])) = .returned 0 := by decide +kernel
 example : decode (.reverted (List.replicate 32 0)) = .reverted := rfl
 
-end FormalEVM.DSL.Forward.Tests
+end Hence.DSL.Forward.Tests

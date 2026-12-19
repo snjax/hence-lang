@@ -31,7 +31,7 @@ def check(package):
                         "native")
 
     report = replay()
-    assert report["theorem"] == "FormalEVM.Request.delivered"
+    assert report["theorem"] == "Hence.Request.delivered"
     print("Token deployment, methods and scoped histories accepted", flush=True)
 
     def reject(label, reason, **changes):

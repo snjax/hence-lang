@@ -1,12 +1,12 @@
 {
-  "namespace": "FormalEVM.Stable.Calc",
+  "namespace": "Hence.Stable.Calc",
   "runtime": "../backend/stable.runtime.hex",
   "imports": [
-    "FormalEVM.Stable.Code",
-    "FormalEVM.Proof.Memory",
-    "FormalEVM.EVM.WidePaths",
-    "FormalEVM.Stable.Scratch",
-    "FormalEVM.Stable.ScratchStore"
+    "Hence.Stable.Code",
+    "Hence.Proof.Memory",
+    "Hence.EVM.WidePaths",
+    "Hence.Stable.Scratch",
+    "Hence.Stable.ScratchStore"
   ],
   "fragments": [
     [

@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Exchange.Source
-import FormalEVM.DSL.Exchange.Setup
-import FormalEVM.DSL.Exchange.Ledger
-import FormalEVM.DSL.Exchange.Quote
+import Hence.DSL.Exchange.Source
+import Hence.DSL.Exchange.Setup
+import Hence.DSL.Exchange.Ledger
+import Hence.DSL.Exchange.Quote
 
-open FormalEVM.DSL
+open Hence.DSL
 
 #print axioms Exchange.translated
 #print axioms Exchange.ledger
@@ -27,8 +27,8 @@ private def ensure (b : Bool) (msg : String) : IO Unit := do
   unless b do throw (IO.userError msg)
 
 private def sourceChecks : IO Unit := do
-  let lp ← IO.FS.readFile "examples/historical/LiquidityToken.fem"
-  let s ← IO.FS.readFile "examples/historical/Exchange.fem"
+  let lp ← IO.FS.readFile "examples/historical/LiquidityToken.hence"
+  let s ← IO.FS.readFile "examples/historical/Exchange.hence"
   let i := Exchange.imports
   ensure (bytes lp == LP.raw && bytes s == Exchange.raw) "source bytes changed"
   ensure ((Source.parse (bytes s) i).toOption == some Exchange.program) "wrong combined model"
@@ -71,7 +71,7 @@ private def sourceChecks : IO Unit := do
   ensure (p.contract.methods.map (·.result) == [.scalar "$timestamp",.scalar "$value"])
     "frame bindings changed"
 
-open FormalEVM.DSL.Exchange
+open Hence.DSL.Exchange
 
 private def replay (s : State) (d : Direction) (e : Exact) (n : Nat)
     (rs : List Reply) (expected : Option Outcome) : IO Unit := do

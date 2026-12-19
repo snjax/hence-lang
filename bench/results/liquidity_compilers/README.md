@@ -102,7 +102,7 @@ python3 -B bench/liquidity_compilers.py --check
 и сверить байты базового пакета с тем же отчётом.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
+python3 -B scripts/hence.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/LiquidityMarket.rules
 python3 -B bench/liquidity_compilers.py --package .work/LiquidityFlow/package --check
 ```
@@ -114,7 +114,7 @@ python3 -B bench/liquidity_compilers.py --package .work/LiquidityFlow/package --
 токенов, соответствие их хранилищ модели и разделение используемых ключей.
 Правила для произведения резервов относятся к `sellX` и `sellY`.
 В успешных `addLiquidity` и `removeLiquidity` правила
-[`LiquidityHistory`](../../../FormalEVM/IR/Auto/Batch/RoleLiquidity.lean)
+[`LiquidityHistory`](../../../Hence/IR/Auto/Batch/RoleLiquidity.lean)
 связывают сумму каждого перевода с ответами двух токенов и числом долей
 до вызова. Взнос округляется вверх, выплата вниз. Стенд не перепроверяет
 `RoleLink.lean`.

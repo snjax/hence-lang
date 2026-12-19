@@ -153,7 +153,7 @@ def export_trace(source, target, evidence):
         (dest / name).write_bytes(data)
     if "Replayed LiquidityReceipts. SHA256 " + json.dumps(digests, sort_keys=True) not in evidence:
         raise ValueError("Missing replay or changed Liquidity receipts")
-    return {"source": "examples/liquidity/traders.json", "theorem": "FormalEVM.Liquidity.Trace.receipts",
+    return {"source": "examples/liquidity/traders.json", "theorem": "Hence.Liquidity.Trace.receipts",
             **{key: "LiquidityTrace/" + name for key, name in files.items()}}
 
 
@@ -175,13 +175,13 @@ def export_checked(source, target, evidence, label, files, *, proof_name=None):
 
 
 def export_market(source, target, evidence):
-    texts = ("LiquidityToken.fem", "Exchange.fem", "ExchangeActions.fem")
+    texts = ("LiquidityToken.hence", "Exchange.hence", "ExchangeActions.hence")
     files = {*texts, "abi.json", "creation.hex", "runtime.hex"}
     data = export_checked(source, target, evidence, "Market", files)
     if any(data[k] != (source / "examples/historical" / k).read_bytes() for k in texts):
         raise ValueError("Market source changed")
     info = {"sources": [f"Market/{k}" for k in texts], "abi": "Market/abi.json",
-            "theorem": "FormalEVM.Market.delivery",
+            "theorem": "Hence.Market.delivery",
             "coverage": "34 methods and receive. Recorded histories, scoped LP slots, supported children."}
     for kind in ("creation", "runtime"):
         name = f"{kind}.hex"
@@ -193,18 +193,18 @@ def export_market(source, target, evidence):
 
 
 def export_three_pool(source, target, evidence):
-    texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.fem")
-    loops = ("Invariant.fem", "Reserve.fem")
+    texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.hence")
+    loops = ("Invariant.hence", "Reserve.hence")
     files = {*texts, *loops, "abi.json", "creation.hex", "runtime.hex"}
     data = export_checked(source, target, evidence, "ThreePool", files)
-    if any(data[k] != (source / "FormalEVM/DSL/ThreePool" / k).read_bytes() for k in texts):
+    if any(data[k] != (source / "Hence/DSL/ThreePool" / k).read_bytes() for k in texts):
         raise ValueError("ThreePool source changed")
     if any(data[k] != (source / "examples/checked/solvers" / k).read_bytes() for k in loops):
         raise ValueError("ThreePool recurrence changed")
     info = {"sources": [f"ThreePool/{k}" for k in (*texts, *loops)], "abi": "ThreePool/abi.json",
-            "recurrences": "FormalEVM.ThreePool.compiled",
-            "peers": ["FormalEVM.ThreePool.totalWithPeers", "FormalEVM.ThreePool.totalWithInterfaces"],
-            "theorem": "FormalEVM.ThreePool.lifetime",
+            "recurrences": "Hence.ThreePool.compiled",
+            "peers": ["Hence.ThreePool.totalWithPeers", "Hence.ThreePool.totalWithInterfaces"],
+            "theorem": "Hence.ThreePool.lifetime",
             "coverage": "38 methods. Fresh standalone creation, supported direct histories, supported children."}
     for kind in ("creation", "runtime"):
         name = f"{kind}.hex"
@@ -227,7 +227,7 @@ def export_three_pool_gas(source, target, evidence, pool):
     signatures = [m["name"] + "(" + ",".join(a["type"] for a in m["inputs"]) + ")"
                   for m in abi if m["type"] == "function"]
     rows = report["methods"]
-    if (report["format"] != "fem-three-pool-gas-v3" or not report["basis"]["entryRule"]
+    if (report["format"] != "hence-three-pool-gas-v3" or not report["basis"]["entryRule"]
             or len(set(signatures)) != 38 or len(signatures) != 38
             or [row["signature"] for row in rows] != signatures
             or any(row["status"] != "conditional" or type(row["frame"]) is not int
@@ -238,11 +238,11 @@ def export_three_pool_gas(source, target, evidence, pool):
 
 
 def export_inventory(source, target, evidence, label, example):
-    files = {"abi.json", "source.fem", "creation.hex", "runtime.hex", "plan.json",
+    files = {"abi.json", "source.hence", "creation.hex", "runtime.hex", "plan.json",
              "manifest.json", "InventoryBundle.lean"}
     data = export_checked(source, target, evidence, label, files)
-    src = f"examples/inventory/{example}.fem"
-    if data["source.fem"] != (source / src).read_bytes():
+    src = f"examples/inventory/{example}.hence"
+    if data["source.hence"] != (source / src).read_bytes():
         raise ValueError("Inventory source changed")
     info = {"source": src, "abi": label + "/abi.json", "plan": label + "/plan.json",
             "proof": label + "/InventoryBundle.lean", "theorem": "InventoryBundle.delivered"}
@@ -261,7 +261,7 @@ def export_engines(source, target, evidence):
         proof, theorem = suite["PROOFS"][engine]
         data = export_checked(source, target, evidence, label, suite["files"](engine))
         raw = (source / src).read_bytes()
-        if data.get("source.fem", raw) != raw:
+        if data.get("source.hence", raw) != raw:
             raise ValueError(f"source changed for {label}")
         info = {"source": src, "source_sha256": sha(raw), "engine": engine,
                 "abi": label + "/abi.json", "plan": label + "/plan.json",
@@ -301,8 +301,8 @@ def export_engine_upgrades(source, target, evidence):
             raise ValueError(f"{label} does not bind the exported packages")
         migrations[label] = {
             "before": first, "after": second, "proof": label + "/Upgrade.lean",
-            "inputs": label + "/pair.json", "theorem": "FormalEVM.AutoUpgrade.verified",
-            "history": "FormalEVM.IR.Auto.Compatible.migrateVersion",
+            "inputs": label + "/pair.json", "theorem": "Hence.AutoUpgrade.verified",
+            "history": "Hence.IR.Auto.Compatible.migrateVersion",
             "scope": "Storage compatibility at call boundaries. No authorization or proxy mechanism.",
         }
         if retention is not None:
@@ -311,7 +311,7 @@ def export_engine_upgrades(source, target, evidence):
             info["scope"] += " Preserve runtime ABI, events and errors."
             if retention == "behavior":
                 info["scope"] += " Retain old DSL plans on the same reads, inputs and replies."
-                info["runtimeRule"] = "FormalEVM.IR.Auto.Retention.KeepsBehavior.runtime"
+                info["runtimeRule"] = "Hence.IR.Auto.Retention.KeepsBehavior.runtime"
     return migrations
 
 
@@ -321,7 +321,7 @@ def export_allowance(source, target, evidence):
     data = export_checked(source, target, evidence, label, files)
     info = {"source": "examples/flash/allowance.json", "abi": "FlashClient.abi.json",
             "proof": label + "/Certificate.lean", "scenario": label + "/scenario.json",
-            "theorem": "FormalEVM.Flash.Allowance.delivered"}
+            "theorem": "Hence.Flash.Allowance.delivered"}
     for kind in ("creation", "runtime"):
         path = kind + ".hex"
         raw = bytes.fromhex(data[path].decode())
@@ -340,18 +340,18 @@ def export_oracle(source, target, evidence, label):
     expected = ("0x5fbdb2315678afecb367f032d93f642f64180aa3" if label == "Pricing" else "0x"+"22"*20)
     if meter["target"] != expected or meter["assumed"] is not (label == "Proportional"):
         raise ValueError(f"Unexpected dependency for {label}")
-    info = {"source": f"examples/oracle/{label}.fem", "abi": f"{label}/abi.json",
+    info = {"source": f"examples/oracle/{label}.hence", "abi": f"{label}/abi.json",
             "proof": f"{label}/Certificate.lean", "meter": f"{label}/meter.json",
-            "theorem": "FormalEVM.Certificates.Adapter.certified",
+            "theorem": "Hence.Certificates.Adapter.certified",
             "target": meter["target"], "mode": "assumed" if meter["assumed"] else "abi"}
     if label == "Pricing":
         plan = json.loads(data["plan.json"])
         if plan != {"sender":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", "nonce":0,
                     "library":expected, "client":"0xe7f1725e7734ce288f8367e1bb143e90bb3f0512"}:
             raise ValueError("Unexpected Pricing deployment")
-        info.update(theorem="FormalEVM.Certificates.Adapter.program",
+        info.update(theorem="Hence.Certificates.Adapter.program",
                     mode="certified", plan="Pricing/plan.json",
-                    library={"source":"examples/libraries/PoolMath.fem",
+                    library={"source":"examples/libraries/PoolMath.hence",
                              "abi":"Pricing/library-abi.json", "meter":"Pricing/library-meter.json"})
     for prefix, entry in [("",info)] + ([("library-",info["library"])] if label == "Pricing" else []):
         for kind in ("creation", "runtime"):
@@ -372,9 +372,9 @@ def export_library(source, target, evidence, label="PoolMath"):
         raw = bytes.fromhex(data[path].decode())
         return {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
 
-    return {"source":"examples/libraries/PoolMath.fem", "abi":label + "/abi.json",
+    return {"source":"examples/libraries/PoolMath.hence", "abi":label + "/abi.json",
             "proof":label + "/Certificate.lean", "meter":label + "/meter.json",
-            "theorem":"FormalEVM.Certificates.PoolMath.certified",
+            "theorem":"Hence.Certificates.PoolMath.certified",
             "creation":image("creation.hex"), "runtime":image("runtime.hex"),
             "fragments":{key:image(f"inline-{key}.hex") for key in methods}}
 
@@ -397,12 +397,12 @@ def export_placement(source, target, evidence):
         raw = bytes.fromhex(data[path].decode())
         return {"bytes": len(raw), "sha256": sha(raw), "file": label + "/" + path}
 
-    return {"source":"examples/libraries/PoolMath.fem", "abi":label + "/abi.json",
+    return {"source":"examples/libraries/PoolMath.hence", "abi":label + "/abi.json",
             "proof":label + "/Certificate.lean", "meter":label + "/meter.json",
             "dependency":prices["target"], "method":prices["method"],
-            **({"plan":label + "/plan.json", "delivery":"FormalEVM.Request.delivered",
-                "history":"FormalEVM.Proof.LibraryClient.Delivery.deploy"} if create else {}),
-            "theorem":"FormalEVM.Certificates.PoolMathRemote.paired",
+            **({"plan":label + "/plan.json", "delivery":"Hence.Request.delivered",
+                "history":"Hence.Proof.LibraryClient.Delivery.deploy"} if create else {}),
+            "theorem":"Hence.Certificates.PoolMathRemote.paired",
             **{kind:{role:image(f"{kind}-{role}.hex") for role in ("creation","runtime")}
                for kind in modes}}
 
@@ -411,7 +411,7 @@ def export_upgrade(source, target, evidence):
     names = ("Spec1", "Spec2", "Witness1", "Witness2", "Required", "Upgrade")
     export_checked(source, target, evidence, "SumUpgrade", {name + ".lean" for name in names})
     return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumUpgrade/Upgrade.lean",
-            "theorem": "FormalEVM.upgradeChecked", "scope": "code rebinding at call boundaries"}
+            "theorem": "Hence.upgradeChecked", "scope": "code rebinding at call boundaries"}
 
 
 def export_proxy(source, target, evidence):
@@ -421,15 +421,15 @@ def export_proxy(source, target, evidence):
                  for kind in ("creation", "runtime"))
     export_checked(source, target, evidence, "SumProxy", files)
     return {"before": "SumAccount", "after": "CheckedAccount", "proof": "SumProxy/Plan.lean",
-            "theorem": "FormalEVM.AccountBundle.prepared", "abi": "SumProxy/Proxy.abi.json",
+            "theorem": "Hence.AccountBundle.prepared", "abi": "SumProxy/Proxy.abi.json",
             "plan": "SumProxy/plan.json"}
 
 
 def example_sources(source):
     examples = source / "examples"
     # Each stateful example ships a matching template for Consequences.lean.
-    cells = [p for p in examples.glob("*/*.fem") if p.with_suffix(".lean.in").is_file()]
-    paths = sorted([*examples.glob("*.fem"), *cells])
+    cells = [p for p in examples.glob("*/*.hence") if p.with_suffix(".lean.in").is_file()]
+    paths = sorted([*examples.glob("*.hence"), *cells])
     if len({p.stem for p in paths}) != len(paths):
         raise ValueError("Release examples have duplicate names")
     return paths
@@ -496,7 +496,7 @@ def export(source, target, revision, evidence, *, linked=False):
     for name in ("add", "sub", "mul", "div", "token", "v1", "stable", "flash", "liquidity", "flash_client", "flash_grant"):
         src = source / (".work" if name in ("add", "sub", "mul", "div", "flash_grant") else "backend")
         entries[name] = (src / (name + ".creation.hex"), src / (name + ".runtime.hex"))
-    for path in sorted((source / "FormalEVM/Upgrade").glob("*.init.hex")):
+    for path in sorted((source / "Hence/Upgrade").glob("*.init.hex")):
         name = path.name.split(".")[0]
         entries[name] = (path, path.with_name(name + ".runtime.hex"))
     images = {}
@@ -504,10 +504,10 @@ def export(source, target, revision, evidence, *, linked=False):
     name = "FixedStableB"
     dest = target / name
     shutil.copytree(source / ".work" / name, dest)
-    info = {"abi": name + "/abi.json", "source": "examples/tokens/StableB.fem",
+    info = {"abi": name + "/abi.json", "source": "examples/tokens/StableB.hence",
             "checks": name + "/manifest.json"}
     profile = json.loads((dest / "manifest.json").read_text())
-    if "FormalEVM.Stable.Creation.checkedStableB" not in profile["axioms"]:
+    if "Hence.Stable.Creation.checkedStableB" not in profile["axioms"]:
         raise ValueError("Missing 18/6/6 history theorem")
     for label in ("creation", "runtime"):
         raw = bytes.fromhex((dest / f"{label}.hex").read_text().strip().removeprefix("0x"))
@@ -674,7 +674,7 @@ def verify_source(source, *, linked=False):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
         for line in run.stdout:
             print(line, end="", flush=True)
-            if line.startswith("'FormalEVM.") or line.startswith("ADD →") or line.startswith("Replayed "):
+            if line.startswith("'Hence.") or line.startswith("ADD →") or line.startswith("Replayed "):
                 evidence.append(line.strip())
         if run.wait():
             raise SystemExit("Source checks failed")
@@ -713,7 +713,7 @@ def fixed_link_record(root):
     files = {name: sha((root / name).read_bytes()) for name in (proof, report)}
     audit = json.loads((root / report).read_bytes())
     if (not isinstance(audit, dict) or audit.get("sourceProofSHA256") != files[proof]
-            or audit.get("policy") != "native" or audit.get("theorem") != "FormalEVM.Request.delivered"):
+            or audit.get("policy") != "native" or audit.get("theorem") != "Hence.Request.delivered"):
         raise ValueError("Fixed link trust report does not cover the delivered proof")
     rows = audit.get("additional")
     if not isinstance(rows, list) or any(
@@ -721,9 +721,9 @@ def fixed_link_record(root):
             not isinstance(r.get("name"), str) for r in rows):
         raise ValueError("Unexpected Fixed link dependencies")
     scopes = {".".join(r["name"].split(".")[:2]) for r in rows}
-    if scopes != {"FormalEVM.Client", "FormalEVM.Provider", "FormalEVM.FixedLink"}:
+    if scopes != {"Hence.Client", "Hence.Provider", "Hence.FixedLink"}:
         raise ValueError("Missing or unexpected Fixed link proof namespace")
-    if not any(r["name"].startswith("FormalEVM.FixedLink.values._native.native_decide.") for r in rows):
+    if not any(r["name"].startswith("Hence.FixedLink.values._native.native_decide.") for r in rows):
         raise ValueError("Missing Fixed getter value fact")
     conditions = json.loads((root / client / "assumptions.json").read_bytes())
     if (not isinstance(conditions, dict) or conditions.get("profile") != "abi-only"
@@ -755,7 +755,7 @@ def fixed_roles_record(root, source):
     files = {path: sha((root / path).read_bytes()) for path in (proof, report)}
     audit = json.loads((root / report).read_bytes())
     if (not isinstance(audit, dict) or audit.get("sourceProofSHA256") != files[proof]
-            or audit.get("policy") != "native" or audit.get("theorem") != "FormalEVM.Request.delivered"):
+            or audit.get("policy") != "native" or audit.get("theorem") != "Hence.Request.delivered"):
         raise ValueError("Invalid mixed role trust report")
     rows = audit.get("additional")
     if not isinstance(rows, list) or any(
@@ -764,8 +764,8 @@ def fixed_roles_record(root, source):
         raise ValueError("Unexpected mixed role dependencies")
     names = [r["name"] for r in rows]
     if ({".".join(n.split(".")[:2]) for n in names} !=
-            {"FormalEVM.Client", "FormalEVM.Peer0", "FormalEVM.RoleLink"} or
-            not all(any(n.startswith(f"FormalEVM.RoleLink.{tag}._native.native_decide.") for n in names)
+            {"Hence.Client", "Hence.Peer0", "Hence.RoleLink"} or
+            not all(any(n.startswith(f"Hence.RoleLink.{tag}._native.native_decide.") for n in names)
                     for tag in ("serves0", "serves1", "values0", "effects1"))):
         raise ValueError("Missing mixed role dependencies")
     conditions = json.loads((root / ROLES_CLIENT / "assumptions.json").read_bytes())
@@ -801,7 +801,7 @@ def fixed_assumed_record(root):
     report = proof + ".trust.json"
     sidecar = proof + ".assumptions.json"
     files = {name: sha((root / name).read_bytes()) for name in (proof, report, sidecar)}
-    theorem = "FormalEVM.Request.delivered"
+    theorem = "Hence.Request.delivered"
     conditions = dict(theorem=theorem, sourceProofSHA256=files[proof], expression="saved", maximum=100,
                       scope="supported-direct-histories", assumptions=[
                           dict(signature="count()", target="any", arguments="any",
@@ -822,7 +822,7 @@ def fixed_assumed_record(root):
     rows = audit.get("additional")
     if not isinstance(rows, list) or not rows or any(
             not isinstance(r, dict) or r.get("provider") != "native_decide"
-            or not isinstance(r.get("name"), str) or not r["name"].startswith("FormalEVM.FixedRequest.")
+            or not isinstance(r.get("name"), str) or not r["name"].startswith("Hence.FixedRequest.")
             for r in rows):
         raise ValueError("Unexpected conditional Fixed trust dependencies")
     abi = json.loads((package / "assumptions.json").read_bytes())
@@ -940,7 +940,7 @@ def peer : Bytes := {peer}
 
 
 def token_dependencies(path, proof=None):
-    theorem = "FormalEVM.Request.delivered"
+    theorem = "Hence.Request.delivered"
     raw = path.read_bytes()
     audit = json.loads(raw)
     if (not isinstance(audit, dict) or audit.get("theorem") != theorem or audit.get("policy") != "native"
@@ -987,7 +987,7 @@ def measured_market_record(root, source, version=TRUSTED_FORMAT):
 
     def matches(names, namespace, tags):
         return len(names) == len(tags) == len(set(names)) and all(
-            name.startswith(f"FormalEVM.{namespace}.{tag}._native.native_decide.")
+            name.startswith(f"Hence.{namespace}.{tag}._native.native_decide.")
             for name, tag in zip(names, tags))
 
     if (not matches(client, "FixedRequest", facts)
@@ -1089,7 +1089,7 @@ def Delivery : Prop :=
     record = dict(client=cfg.client, clientImages=dict(creationSha256=sha(boot), runtimeSha256=sha(code)),
                   clientAssumptions=conditions, clientFacts={"native_decide": len(client)},
                   roles={"coinX": token, "coinY": token}, proof=cfg.proof, files=files, policy="native",
-                  theorem="FormalEVM.Request.delivered", facts={"native_decide": len(linked)},
+                  theorem="Hence.Request.delivered", facts={"native_decide": len(linked)},
                   observations="Timed.TokenThread", history="Timed.TokenHistory",
                   assumptions=cfg.assumptions,
                   availability="Observed reads and transfers include rollback. Success is not guaranteed.")
@@ -1122,21 +1122,21 @@ def fixed_token_record(root, source, version=TRUSTED_FORMAT):
     if inputs["assumptions.json"] != sha((json.dumps(conditions, sort_keys=True, indent=2) + "\n").encode()):
         raise ValueError("Unexpected Collection requests or assumptions")
 
-    theorem = "FormalEVM.Request.delivered"
+    theorem = "Hence.Request.delivered"
 
     # Client facts are re-elaborated under Client in the joint theorem.
     client = token_dependencies(package / "trust.json")
     linked = token_dependencies(root / report, files[TOKEN_LINK])
     if version >= 14:
         if len(linked) != len(client) + 6 or any(
-                not n.startswith("FormalEVM.TokenLink.verified._native.native_decide.") for n in linked[-4:]):
+                not n.startswith("Hence.TokenLink.verified._native.native_decide.") for n in linked[-4:]):
             raise ValueError("Missing frame schedule facts")
         linked = linked[:-4]
     if (len(linked) != len(client) + 2
-            or not all(n.startswith("FormalEVM.FixedRequest.") for n in client)
+            or not all(n.startswith("Hence.FixedRequest.") for n in client)
             or linked[:-2] != [n.replace(".FixedRequest.", ".Client.") for n in client]
-            or not linked[-2].startswith("FormalEVM.TokenLink.effects._native.native_decide.")
-            or not linked[-1].startswith("FormalEVM.TokenLink.serves._native.native_decide.")):
+            or not linked[-2].startswith("Hence.TokenLink.effects._native.native_decide.")
+            or not linked[-1].startswith("Hence.TokenLink.serves._native.native_decide.")):
         raise ValueError("Missing or mismatched client, token effects or service facts")
 
     # Fast consistency check only. Rebuilding the joint proof from Git is mandatory.
@@ -1206,7 +1206,7 @@ def product_record(root, source, version=TRUSTED_FORMAT):
             or assumptions.get("acknowledgement") != "true-only"
             or [row.get("name") for row in assumptions.get("calls", [])] != ["supply", "sellX", "sellY"]):
         raise ValueError("Unexpected Product calls or coverage")
-    theorem = "FormalEVM.Request.delivered"
+    theorem = "Hence.Request.delivered"
 
     def read(path):
         report = json.loads(path.read_bytes())
@@ -1229,16 +1229,16 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                 (package / "Certificate.lean").read_text().removeprefix("import Expected\n") not in body):
             raise ValueError("Product proof and package differ")
         rows = report["additional"]
-        if [r for r in rows if r["name"].startswith("FormalEVM.FixedRequest.")] != base:
+        if [r for r in rows if r["name"].startswith("Hence.FixedRequest.")] != base:
             raise ValueError("Product joint facts differ from package")
         extra = [r for r in rows if r not in base]
         if name == "TokenLink":
             if version >= 14 and (len(extra) != 6 or any(
-                    not r["name"].startswith("FormalEVM.TokenLink.verified._native.native_decide.")
+                    not r["name"].startswith("Hence.TokenLink.verified._native.native_decide.")
                     for r in extra[-4:])):
                 raise ValueError("Missing Product frame schedule facts")
             if (len(extra) != (6 if version >= 14 else 2) or any(r["provider"] != "native_decide" or
-                    not r["name"].startswith("FormalEVM.TokenLink.") for r in extra)
+                    not r["name"].startswith("Hence.TokenLink.") for r in extra)
                     or "Timed.TotalWithCatalog " not in body or "TokenPeer.Effects requests peer" not in body):
                 raise ValueError("Missing Product token coverage")
             if version >= 11:
@@ -1266,7 +1266,7 @@ def product_record(root, source, version=TRUSTED_FORMAT):
                     raise ValueError("Missing Product ordered token effects or different peer bytes")
         else:
             if not extra or any(r["provider"] != "z3" or r["result"] != "unsat" or
-                                not r["name"].startswith("FormalEVM.FixedModel.") or not r["query"] or
+                                not r["name"].startswith("Hence.FixedModel.") or not r["query"] or
                                 sha(r["query"].encode()) != r["sha256"] for r in extra):
                 raise ValueError("Missing Product solver evidence")
             if name == "Property":
@@ -1364,7 +1364,7 @@ def share_pool_record(package, source, *, callbacks=False):
     tags = ["destinations", "entries", "entries", "entries", "pairQueries", "selector0", "wired"]
     if (set(report) != {"policy", "theorem", "standard", "additional"} or len(set(names)) != len(tags)
             or [n.partition("._native.native_decide.")[0] for n in names]
-               != ["FormalEVM.FixedRequest." + tag for tag in tags]
+               != ["Hence.FixedRequest." + tag for tag in tags]
             or any(not re.search(r"\._native\.native_decide\.ax_\d+_\d+$", n) for n in names)
             or any(set(r) != {"name", "claim", "provider"} or not isinstance(r["claim"], str)
                    for r in report["additional"])):
@@ -1372,12 +1372,12 @@ def share_pool_record(package, source, *, callbacks=False):
     # Keep the pair reader among the actual native decisions. Full replay checks
     # the jump targets, router and traces without fixing the optimizer's layout.
     claim = " ".join(report["additional"][tags.index("pairQueries")]["claim"].split())
-    if not (claim.startswith("decide (FormalEVM.IR.Auto.FrameProof.verifyHeaders "
-                             "FormalEVM.IR.Auto.Batch.Accounts.PairRead.check FormalEVM.FixedRequest.code "
-                             "FormalEVM.FixedRequest.router ")
-            and claim.endswith("(FormalEVM.IR.Auto.FrameProof.pick SharePool.methods FormalEVM.FixedRequest.pairReadIds) "
-                               "(FormalEVM.IR.Auto.FrameProof.pick FormalEVM.FixedRequest.tags FormalEVM.FixedRequest.pairReadIds) "
-                               "FormalEVM.FixedRequest.pairPaths = true) = true")):
+    if not (claim.startswith("decide (Hence.IR.Auto.FrameProof.verifyHeaders "
+                             "Hence.IR.Auto.Batch.Accounts.PairRead.check Hence.FixedRequest.code "
+                             "Hence.FixedRequest.router ")
+            and claim.endswith("(Hence.IR.Auto.FrameProof.pick SharePool.methods Hence.FixedRequest.pairReadIds) "
+                               "(Hence.IR.Auto.FrameProof.pick Hence.FixedRequest.tags Hence.FixedRequest.pairReadIds) "
+                               "Hence.FixedRequest.pairPaths = true) = true")):
         raise ValueError("Mismatched SharePool pair reader claim")
     return dict(format=1, source=SHARE_POOL_SOURCE, sourceSHA256=sha(path.read_bytes()),
                 files={p.name: sha(p.read_bytes()) for p in paths}, facts={"native_decide": len(names)},
@@ -1412,7 +1412,7 @@ def build_share_pool(source, folder, version=SHARE_POOL_FORMAT):
     command = "build" if version == 1 else "certify"
     flags = [] if version == 1 else ["--optimize", "--rules", SHARE_POOL_RULES, "--pair-scope", SHARE_POOL_REQUESTS]
     controls = [] if version == 1 else ["--linked"]
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", command, SHARE_POOL_SOURCE, folder,
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", command, SHARE_POOL_SOURCE, folder,
                     "--engine", "fixed", "--trust", "native", *flags, "--expected-calls", "100"],
                    cwd=source, check=True)
     subprocess.run([sys.executable, "-B", "scripts/test_release_share_pool.py", folder, *controls],
@@ -1506,7 +1506,7 @@ def market_replay_history(folder, plan, proof, delivery, facts, version):
         tags["PairLink"] = ("clearImage1 leaf1 matches0 matches1 matches2 observedScope1 scope1 supplied "
                             "supportedImages trace0Checked trace0Executed trace0Ready trace0Start0 trace0Start1 "
                             "trace0Start2 trace1Checked trace1Executed trace1Ready trace1Start0 trace1Start1 trace1Start2")
-    expected = [f"FormalEVM.{ns}.{tag}" for ns, names in tags.items() for tag in names.split()]
+    expected = [f"Hence.{ns}.{tag}" for ns, names in tags.items() for tag in names.split()]
     if (len(set(facts)) != len(facts) or len(facts) != len(expected)
             or any(not re.fullmatch(re.escape(tag) + r"\._native\.native_decide\.ax(?:_\d+)+", name)
                    for tag, name in zip(expected, facts))):
@@ -1659,7 +1659,7 @@ def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
     return dict(format=version, source=MARKET_PROJECT_SOURCES[version], files=files,
                 inputs={p.relative_to(source).as_posix(): sha(p.read_bytes()) for p in inputs},
                 project=json.loads(metadata), facts={"native_decide": len(facts)},
-                obligations=obligations, theorem="FormalEVM.Request.delivered",
+                obligations=obligations, theorem="Hence.Request.delivered",
                 assumptions=[
                     "Successful creation, distinct addresses outside precompiles with the verified images.",
                     "Represented initial token states and separated allowance keys covering all accesses.",
@@ -1673,7 +1673,7 @@ def market_project_record(folder, source, version=MARKET_PROJECT_FORMAT):
 
 
 def build_market_project(source, folder, version=MARKET_PROJECT_FORMAT):
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", MARKET_PROJECT_SOURCES[version], folder,
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", MARKET_PROJECT_SOURCES[version], folder,
                     "--engine", "project", "--trust", "native"], cwd=source, check=True)
     return market_project_record(folder, source, version)
 
@@ -1776,7 +1776,7 @@ def main():
         os.environ.pop(key, None)
     revision = capture(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.revision+"^{commit}")
     epoch = capture(ROOT, "git", "show", "-s", "--format=%ct", revision)
-    name = "formal-evm-" + revision[:12] + ("-linked" if args.linked else "")
+    name = "hence-" + revision[:12] + ("-linked" if args.linked else "")
     name += ("-trusted" if args.trusted else "") + ("-compiler" if args.compiler_only else "")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as folder:

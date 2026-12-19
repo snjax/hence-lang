@@ -37,8 +37,8 @@ def relocated():
 
 
 def probes(pc, slot):
-    return f"""import FormalEVM.ThreePool.Entry
-namespace FormalEVM.ThreePool
+    return f"""import Hence.ThreePool.Entry
+namespace Hence.ThreePool
 open IR
 def probe (data : World.Bytes) (locked : Nat := 0) : Option World.Exit :=
   let state : World.Execution.Accounts := {{
@@ -55,7 +55,7 @@ def selector := EVM.write 4 {TAG}
 #guard GatedBucket.check code plan true
 #guard !GatedBucket.check code plan
 #guard !GatedBucket.check (code.set {pc - 6} 3) plan true
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
 
 
@@ -82,7 +82,7 @@ def main():
         pc = dest + len(PROLOGUE)
         assert code[dest:pc] == PROLOGUE and code[pc:pc+3] == bytes.fromhex("5b5034")
         assert pc != labels["fee"] and code != original
-        run("lake", "build", "FormalEVM.ThreePool.Entry")
+        run("lake", "build", "Hence.ThreePool.Entry")
         run("lake", "env", "lean", "--trust=0", "--stdin",
             source=probes(pc, three_pool.getters().scalars["fee"]))
         print(f"Verified fee40() landing {dest}, gate {pc}, {len(code)} runtime bytes")

@@ -9,8 +9,8 @@ import static_forward
 import verify_auto
 import view_router
 
-MODULE = "FormalEVM.Proof.ViewRouter.Linked"
-VERSION = "FormalEVM.Proof.ViewRouter.Version"
+MODULE = "Hence.Proof.ViewRouter.Linked"
+VERSION = "Hence.Proof.ViewRouter.Version"
 
 
 def documents(raw, address, init, rt, base, total, source, boot, server, proof, kind=None):
@@ -34,15 +34,15 @@ def documents(raw, address, init, rt, base, total, source, boot, server, proof, 
     cert = f"""import {module}
 {proof.decode()}
 {view_router.client(raw, address, init, rt, base, total, linked=True)}
-namespace FormalEVM.StaticViews
+namespace Hence.StaticViews
 {checked.SETTINGS}
 {link}
-end FormalEVM.StaticViews
+end Hence.StaticViews
 """
     expected = f"""import {module}
 import {view_router.REPORT}
-import FormalEVM.DSL.Source.Json
-namespace FormalEVM.Request
+import Hence.DSL.Source.Json
+namespace Hence.Request
 {checked.SETTINGS}
 def raw : List Nat := {list(raw)}
 def peer : List Nat := {list(source)}
@@ -57,15 +57,15 @@ def Delivery : Prop :=
       DSL.ViewRouter.report (DSL.ViewRouter.description raw),
       Lean.toJson (DSL.ViewRouter.description raw).target,
       p.abiJson]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 {checked.SETTINGS}
 theorem delivered : Delivery := StaticViews.paired.paired
-end FormalEVM.Request
-#print axioms FormalEVM.Request.delivered
+end Hence.Request
+#print axioms Hence.Request.delivered
 """
     return cert, expected, binding
 
@@ -88,7 +88,7 @@ def select(views, parsed):
 def conditions(views, address, server, trust=None):
     return dict(peer=views["peer"], target=address, methods=views["evidence"],
                 verification=trust or "strict", peerRuntimeSha256=hashlib.sha256(server).hexdigest(),
-                theorem="FormalEVM.Proof.ViewRouter.Linked.resolve",
+                theorem="Hence.Proof.ViewRouter.Linked.resolve",
                 assumptions=[
                     "An ordinary frame executes the certified client runtime.",
                     "The target holds the certified peer runtime at this call.",
@@ -138,11 +138,11 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
         constructor = next(row for row in parsed["abi"] if row["type"] == "constructor")
         width = 32 * len(constructor["inputs"])
         report.update(
-            theorem="FormalEVM.Proof.ViewRouter.Link.resolve",
+            theorem="Hence.Proof.ViewRouter.Link.resolve",
             constructor=dict(profile=kind, argumentBytes=width,
                              arguments=[x["type"] for x in constructor["inputs"]],
                              deployment="Append ABI-encoded constructor arguments to peer-creation.hex."),
-            history=dict(theorem="FormalEVM.Proof.ViewRouter.Versioned.history",
+            history=dict(theorem="Hence.Proof.ViewRouter.Versioned.history",
                          scope="Storage validity follows for any successful peer deployment at the "
                                "target by a 160-bit sender and any modeled transaction history "
                                "ending with the persistent storage observed at the call."))

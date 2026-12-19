@@ -1,7 +1,7 @@
-import FormalEVM.EVM.TailCheck
+import Hence.EVM.TailCheck
 
 /-! Test the method-body checker directly on bytecode. -/
-namespace FormalEVM.EVM.TailCheck.Tests
+namespace Hence.EVM.TailCheck.Tests
 
 -- A one-byte extension of the highest load address must fail.
 example : check [0x60,4,0x35] 36 3 0 [] = true := by decide
@@ -32,4 +32,4 @@ example : check [0x60,4,0x33,0x80,0x35] 36 6 0 [] = false := by decide
 example : check [0x60,4,0x33,0x90,0x50,0x35] 36 8 0 [] = false := by decide
 example : check [0x60,4,0x5f,0x5f,0x52,0x35] 36 8 0 [] = true := by decide
 
-end FormalEVM.EVM.TailCheck.Tests
+end Hence.EVM.TailCheck.Tests

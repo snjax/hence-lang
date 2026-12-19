@@ -1,12 +1,12 @@
 import Lean
-import FormalEVM.EVM.Machine
-import FormalEVM.EVM.Storage
-import FormalEVM.EVM.Deployment
-import FormalEVM.EVM.CreateAddress
-import FormalEVM.World.Execution
-import FormalEVM.World.Creation
-import FormalEVM.World.LocalCreate
-import FormalEVM.World.Series
+import Hence.EVM.Machine
+import Hence.EVM.Storage
+import Hence.EVM.Deployment
+import Hence.EVM.CreateAddress
+import Hence.World.Execution
+import Hence.World.Creation
+import Hence.World.LocalCreate
+import Hence.World.Series
 
 /- Run via scripts/check_evm_closure.py. Track references in the elaborated
    types and bodies, including constructors and generated pattern matches.
@@ -15,10 +15,10 @@ open Lean
 
 run_meta do
   let env ← getEnv
-  let mut pending := [``FormalEVM.EVM.run, ``FormalEVM.EVM.Storage.run,
-    ``FormalEVM.EVM.Deployment.run, ``FormalEVM.EVM.Create.address,
-    ``FormalEVM.World.Execution.run, ``FormalEVM.World.Execution.Creation.run,
-    ``FormalEVM.World.Execution.LocalCreate.run, ``FormalEVM.World.Execution.series]
+  let mut pending := [``Hence.EVM.run, ``Hence.EVM.Storage.run,
+    ``Hence.EVM.Deployment.run, ``Hence.EVM.Create.address,
+    ``Hence.World.Execution.run, ``Hence.World.Execution.Creation.run,
+    ``Hence.World.Execution.LocalCreate.run, ``Hence.World.Execution.series]
   let mut seen : NameSet := {}
   let mut rows : Array Json := #[]
   let mut inputs := false
@@ -27,7 +27,7 @@ run_meta do
     -- Shared definitions stay in the execution count exactly once.
     if pending.isEmpty && !inputs then
       inputs := true
-      pending := [``FormalEVM.EVM.Storage.Env.Valid, ``FormalEVM.EVM.Storage.State.Valid]
+      pending := [``Hence.EVM.Storage.Env.Valid, ``Hence.EVM.Storage.State.Valid]
     let name :: rest := pending | break
     pending := rest
     if seen.contains name then continue
@@ -35,7 +35,7 @@ run_meta do
     let some idx := env.getModuleIdxFor? name | throwError "missing module for {name}"
     let mod := env.header.moduleNames[idx.toNat]!
     if mod.getRoot == `Init then continue
-    unless mod.getRoot == `FormalEVM do
+    unless mod.getRoot == `Hence do
       throwError "dependency outside the model and Lean Init: {name} in {mod}"
     let some info := env.find? name | throwError "unknown declaration {name}"
     if info.isTheorem then continue

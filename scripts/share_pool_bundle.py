@@ -28,7 +28,7 @@ def dependencies(report, proof, base):
     if (set(audit) != {"policy", "theorem", "standard", "additional", "sourceProofSHA256"}
             or audit["additional"][:len(base)] != base or len(extra) != len(tags)
             or any(set(row) != {"name", "claim", "provider"} or not isinstance(row["claim"], str)
-                   or not re.fullmatch(r"FormalEVM\.RoleLink\." + tag + r"\._native\.native_decide\.ax_\d+_\d+",
+                   or not re.fullmatch(r"Hence\.RoleLink\." + tag + r"\._native\.native_decide\.ax_\d+_\d+",
                                        row["name"]) for row, tag in zip(extra, tags))):
         raise ValueError("Unexpected SharePool token dependencies")
     return {"native_decide": len(names)}

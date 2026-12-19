@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.PairMixedResults
+import Hence.IR.Auto.Batch.PairMixedResults
 
 /-! Run with lake env lean --trust=0 scripts/TestPairMixedResults.lean. -/
 namespace TestPairMixedResults
-open FormalEVM EVM World.Execution DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Asset
+open Hence EVM World.Execution DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.Batch.Asset
 
 variable {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
     {slots : σ → List Nat} {pairs : σ → Nat → Nat → Nat} {safe : σ → Prop}

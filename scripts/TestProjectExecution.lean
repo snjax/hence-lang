@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.ProjectExecution
+import Hence.IR.Auto.Batch.ProjectExecution
 
 /-! Run with lake env lean --trust=0 scripts/TestProjectExecution.lean.
     A child returns TIMESTAMP. Parent asks for that word, then reverts with
     the reply. The observation survives even though the parent reverts. -/
 namespace TestProjectExecution
-open FormalEVM World IR.Auto.Batch.ProjectReplay
+open Hence World IR.Auto.Batch.ProjectReplay
 
 def image (code : Bytes) : Bytes × Bytes :=
   ([UInt8.ofNat (0x5f + code.length)] ++ code ++

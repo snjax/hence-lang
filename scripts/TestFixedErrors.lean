@@ -1,15 +1,15 @@
-import FormalEVM.IR.Auto.Batch.Invariant
-import FormalEVM.DSL.Fixed.AssumeBounds
-import FormalEVM.DSL.Fixed.Describe
-import FormalEVM.DSL.Fixed.Requests
-import FormalEVM.DSL.Fixed.Ordered
-import FormalEVM.IR.Auto.Batch.JournalReplay
-import FormalEVM.IR.Auto.Batch.PairProxyReturns
-import FormalEVM.IR.Auto.Remote.Sequence.Linear
+import Hence.IR.Auto.Batch.Invariant
+import Hence.DSL.Fixed.AssumeBounds
+import Hence.DSL.Fixed.Describe
+import Hence.DSL.Fixed.Requests
+import Hence.DSL.Fixed.Ordered
+import Hence.IR.Auto.Batch.JournalReplay
+import Hence.IR.Auto.Batch.PairProxyReturns
+import Hence.IR.Auto.Remote.Sequence.Linear
 
 /-! Custom errors have checked ABI fields and exact REVERT bytes. The example
     programs below are bytecode fixtures, independent of the ABI encoder. -/
-namespace FormalEVM.TestFixedErrors
+namespace Hence.TestFixedErrors
 open DSL.Fixed IR.Auto IR.Auto.Batch
 open IR.Auto.Batch.PairProxy
 
@@ -182,4 +182,4 @@ example (a : World.Address) (n m : Nat) (h : n < 2^256) :
   intro a n m h
   sequence_error_fit)
 
-end FormalEVM.TestFixedErrors
+end Hence.TestFixedErrors

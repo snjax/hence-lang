@@ -1,8 +1,8 @@
 {
   "runtime":"../backend/market.runtime.hex",
   "labels":"../backend/market.json",
-  "namespace":"FormalEVM.Market.Route.Paths",
-  "imports":["FormalEVM.Market.Code","FormalEVM.Proof.Blocks","FormalEVM.Proof.MemOps"],
+  "namespace":"Hence.Market.Route.Paths",
+  "imports":["Hence.Market.Code","Hence.Proof.Blocks","Hence.Proof.MemOps"],
   "fragments":[
     ["preI","routeInput",{"run":0},"peer recipient",["*"]],
     ["preDeadlineI","routeInput",{"run":1},"owner peer bad peer recipient",["*"]],

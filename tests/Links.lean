@@ -1,11 +1,11 @@
-import FormalEVM.World.Calls
-import FormalEVM.DSL.Examples.V1
-import FormalEVM.DSL.Examples.Liquidity
-import FormalEVM.DSL.Examples.Stable
-import FormalEVM.DSL.Examples.Flash
+import Hence.World.Calls
+import Hence.DSL.Examples.V1
+import Hence.DSL.Examples.Liquidity
+import Hence.DSL.Examples.Stable
+import Hence.DSL.Examples.Flash
 
-namespace FormalEVM.DSL.Examples.LinkChecks
-open scoped FormalEVM.DSL.Syntax
+namespace Hence.DSL.Examples.LinkChecks
+open scoped Hence.DSL.Syntax
 set_option maxHeartbeats 5000000
 
 example (roles : List World.Address) :
@@ -131,4 +131,4 @@ contract NotAddress { links { amount: Nat } }
 #guard_msgs in
 contract Duplicate { links { cash: address } state cash: address }
 
-end FormalEVM.DSL.Examples.LinkChecks
+end Hence.DSL.Examples.LinkChecks

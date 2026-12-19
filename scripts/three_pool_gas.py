@@ -20,14 +20,14 @@ from verify_three_pool import peer_image
 ROOT = verify.ROOT
 COIN = ROOT / "backend/token.runtime.hex"
 LP = ROOT / "backend/curve_lp.runtime.hex"
-PROOFS = "FormalEVM.ThreePool.ReadGas"
-CALLS = "FormalEVM.IR.Auto.Batch.Timed.Calls"
+PROOFS = "Hence.ThreePool.ReadGas"
+CALLS = "Hence.IR.Auto.Batch.Timed.Calls"
 ENTRY_RULE = "ThreePoolGas.entryFee_eq"
 LOCAL = {
     "rule": "ThreePoolGas.localProgress",
-    "policy": "FormalEVM.IR.Auto.Coverage.eligible",
-    "certificate": "FormalEVM.ThreePool.complete",
-    "invariant": "FormalEVM.ThreePool.Ready.supplied",
+    "policy": "Hence.IR.Auto.Coverage.eligible",
+    "certificate": "Hence.ThreePool.complete",
+    "invariant": "Hence.ThreePool.Ready.supplied",
     "conditions": [
         "Direct call with codeAt equal to the frame owner.",
         "ThreePool.Ready: valid storage fits the DSL fields. Coin, owner, future owner and "
@@ -48,7 +48,7 @@ PROFILES = {
     "getters": {
         "local": True,
         "pricing": "Maximum over checked trace branches with cold slot reads.",
-        "table": "FormalEVM.ThreePool.GetterGas.checked",
+        "table": "Hence.ThreePool.GetterGas.checked",
         "conditions": [
             "Surface.Represents holds for the getter layout and the owner's storage.",
             "The bound covers successful returns and reverts on out-of-range indices.",
@@ -74,7 +74,7 @@ PROFILES = {
         "variablePaths": True,
         "pricing": "Maximum over live call paths, including optional transfers, "
                    "using MoveTree.readCap and Token.MaxGas.reserve.",
-        "table": "FormalEVM.ThreePool.MoveGas.checked",
+        "table": "Hence.ThreePool.MoveGas.checked",
         "rule": CALLS + ".MoveEstimate.runs",
         "conditions": [
             "Eventful.Ready remoteWords storage holds. The pool owner address is nonzero.",
@@ -99,7 +99,7 @@ PROFILES = {
 }
 PROFILES["estimate"] = dict(PROFILES["shares"], table=PROOFS + ".Shares.estimateChecked")
 PROFILES["trade"] = dict(
-    PROFILES["moves"], table="FormalEVM.ThreePool.MoveGas.tradeChecked",
+    PROFILES["moves"], table="Hence.ThreePool.MoveGas.tradeChecked",
     conditions=[
         "Eventful.Ready tradeWords storage holds, including amplification and fee bounds. "
         "The pool address is nonzero.",
@@ -115,7 +115,7 @@ PROFILES["single"] = dict(
     ],
 )
 
-QUERY = "FormalEVM.ThreePool.QueryGas"
+QUERY = "Hence.ThreePool.QueryGas"
 for group, table, fields in (("amp", "ampChecked", "ampWords"), ("quotes", "quotesChecked", "quoteWords")):
     PROFILES[group] = {
         "local": True,
@@ -129,7 +129,7 @@ for group, table, fields in (("amp", "ampChecked", "ampWords"), ("quotes", "quot
         ],
     }
 
-WRITES = "FormalEVM.ThreePool.LocalGas"
+WRITES = "Hence.ThreePool.LocalGas"
 for group, table, pre in (
         ("admin", "writesChecked", "Fits storage"),
         ("apply", "applyChecked", "Eventful.Ready queued storage"),
@@ -141,7 +141,7 @@ for group, table, pre in (
         "action": True,
         "pricing": "Worst-case local execution with width checks, lock, events and storage effects.",
         "table": f"{WRITES}.{table}",
-        "rule": "FormalEVM.IR.Auto.FrameProof.BoundedReceipt.runs",
+        "rule": "Hence.IR.Auto.FrameProof.BoundedReceipt.runs",
         "conditions": [
             f"{pre} holds. The encoded state must match the owner's storage.",
             "Remote.Ready holds for a writable frame with Gate.Installed. "
@@ -150,7 +150,7 @@ for group, table, pre in (
         ],
     }
 
-LIQUIDITY = "FormalEVM.ThreePool.LiquidityGas"
+LIQUIDITY = "Hence.ThreePool.LiquidityGas"
 for group, table in (("deposit", "depositChecked"), ("remove", "removeChecked"),
                      ("imbalance", "imbalanceChecked"), ("singleWrite", "singleChecked")):
     layout = "removeWords" if group == "remove" else "singleWriteWords"
@@ -187,9 +187,9 @@ def parse(output):
 
 
 def evaluate():
-    lake_build.build(PROOFS, "FormalEVM.ThreePool.GetterGas", "FormalEVM.ThreePool.MoveGas",
-                     LIQUIDITY, QUERY, WRITES, "FormalEVM.ThreePool.Ready",
-                     "FormalEVM.IR.Auto.Progress", stdout=sys.stderr)
+    lake_build.build(PROOFS, "Hence.ThreePool.GetterGas", "Hence.ThreePool.MoveGas",
+                     LIQUIDITY, QUERY, WRITES, "Hence.ThreePool.Ready",
+                     "Hence.IR.Auto.Progress", stdout=sys.stderr)
     run = lake_build.run(ROOT, "env", "lean", "--trust=0", "scripts/ThreePoolGas.lean",
                          capture_output=True, text=True)
     if run.returncode:
@@ -251,7 +251,7 @@ def report(runtime=None, coin=COIN, lp=LP):
             raise ValueError(f"{key} bytecode differs from the checked Lean image: {path}")
         images[key] = {"bytes": len(image), "sha256": hashlib.sha256(image).hexdigest()}
     return {
-        "format": "fem-three-pool-gas-v3",
+        "format": "hence-three-pool-gas-v3",
         "images": images,
         "scope": {
             "entryFee": "Exact cost from PC 0 through the selector and ABI envelope checks "

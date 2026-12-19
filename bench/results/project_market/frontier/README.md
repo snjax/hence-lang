@@ -95,4 +95,4 @@ python3 -B bench/project_market_frontier.py .work/Market .work/MarketProfiled .w
 Параметр `--jobs` ограничивает число параллельных процессов Anvil.
 Для обновления результатов замени `--check` на `--write`. Скрипт проверяет
 метаданные готовых проектов. Для повторной проверки доказательств используй
-`scripts/fem.py verify`, как в инструкции к первому сравнению.
+`scripts/hence.py verify`, как в инструкции к первому сравнению.

@@ -26,9 +26,9 @@ Run these commands from the checkout root.
 
 ```sh
 python3 scripts/test_pipeline.py
-python3 scripts/pipeline.py examples/checked/pipeline/Distance.fem --out .work/Distance --controls
-python3 scripts/pipeline.py examples/checked/pipeline/Distance.fem --verify .work/Distance
-python3 scripts/pipeline.py examples/checked/pipeline/Quote.fem --out .work/Quote
+python3 scripts/pipeline.py examples/checked/pipeline/Distance.hence --out .work/Distance --controls
+python3 scripts/pipeline.py examples/checked/pipeline/Distance.hence --verify .work/Distance
+python3 scripts/pipeline.py examples/checked/pipeline/Quote.hence --out .work/Quote
 python3 bench/checked_pipeline.py --check
 ```
 

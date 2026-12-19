@@ -24,10 +24,10 @@ def spec : DSL.Forward.Spec :=
 
 def package(source, address, folder):
     proposal = folder / "Proposal.lean"
-    proposal.write_text(f"""import FormalEVM.DSL.Forward
-import FormalEVM.DSL.Json
-import FormalEVM.EVM.Keccak
-open FormalEVM
+    proposal.write_text(f"""import Hence.DSL.Forward
+import Hence.DSL.Json
+import Hence.EVM.Keccak
+open Hence
 {model(source)}
 def main : IO Unit := do
   let .ok s := DSL.Forward.parse raw | throw (IO.userError "invalid view declaration")
@@ -44,9 +44,9 @@ def main : IO Unit := do
     base, _, total = prove.prices(rt, init)
     meter = dict(creationIntrinsic=base, deployment=total, target=address,
                  selector=f"0x{selector:08x}", assumed=mode == "true")
-    certificate = f"""import FormalEVM.Proof.OracleABI
+    certificate = f"""import Hence.Proof.OracleABI
 
-namespace FormalEVM.Certificates.Adapter
+namespace Hence.Certificates.Adapter
 open EVM Proof
 set_option maxRecDepth 12000
 set_option maxHeartbeats 5000000
@@ -64,7 +64,7 @@ theorem certified : OracleClient.Delivery raw dest init rt {selector} {base} {to
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Deployment.ofBoot (Proof.initSpec valid rfl rfl rfl) creation (by decide +kernel))
 
-end FormalEVM.Certificates.Adapter
+end Hence.Certificates.Adapter
 """
     return {"creation.hex":init.hex()+"\n", "runtime.hex":rt.hex()+"\n",
             "meter.json":json.dumps(meter, sort_keys=True, indent=2)+"\n",
@@ -82,10 +82,10 @@ def bare(source, address, files):
         not all(type(meter[k]) is int and meter[k] >= 0 for k in ("creationIntrinsic","deployment"))):
         raise ValueError("Unexpected destination or meter")
     init, rt = (list(bytes.fromhex(files[k+".hex"])) for k in ("creation","runtime"))
-    return f"""import FormalEVM.Proof.OracleABI
-import FormalEVM.DSL.Json
+    return f"""import Hence.Proof.OracleABI
+import Hence.DSL.Json
 
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 12000
 set_option maxHeartbeats 5000000
 {model(source)}
@@ -94,15 +94,15 @@ def Delivery : Prop := Proof.OracleClient.Delivery raw ⟨{address},by decide +k
   {str(meter["assumed"]).lower()}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson (spec.contract {address}).abi).compress)
-end FormalEVM.Request
+end Hence.Request
 """, """import Expected
 import Certificate
 set_option maxRecDepth 12000
 set_option maxHeartbeats 5000000
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  FormalEVM.Certificates.Adapter.certified
-#print axioms FormalEVM.Request.delivered
+theorem Hence.Request.delivered : Hence.Request.Delivery :=
+  Hence.Certificates.Adapter.certified
+#print axioms Hence.Request.delivered
 """
 
 
@@ -153,12 +153,12 @@ def controls(source, address, files, folder, body=None, plan=None):
     blocks = ["import Request"]
     for i, item in enumerate(checks):
         goal = obligation(*item)[0]
-        ns = f"FormalEVM.Change{i}"
-        claim = goal[goal.index("namespace FormalEVM.Request"):goal.index("#eval")]
-        proof = "FormalEVM.Request.delivered"
+        ns = f"Hence.Change{i}"
+        claim = goal[goal.index("namespace Hence.Request"):goal.index("#eval")]
+        proof = "Hence.Request.delivered"
         check = (f"example : Delivery := {proof}" if i == 0 else
                  f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
-        blocks.append(claim.replace("FormalEVM.Request",ns)+f"{check}\nend {ns}\n")
+        blocks.append(claim.replace("Hence.Request",ns)+f"{check}\nend {ns}\n")
     path = folder / "Changes.lean"
     path.write_text("\n".join(blocks))
     subprocess.run(["lean","--trust=0",f"--root={folder}",path], cwd=formula.ROOT,

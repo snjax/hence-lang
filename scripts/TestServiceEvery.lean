@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ServiceState
-import FormalEVM.DSL.Examples.Quota
-import FormalEVM.DSL.Examples.QuotaReport
+import Hence.IR.Auto.Batch.ServiceState
+import Hence.DSL.Examples.Quota
+import Hence.DSL.Examples.QuotaReport
 
 namespace TestServiceEvery
-open FormalEVM DSL DSL.Examples IR.Auto.Batch.ServiceState
+open Hence DSL DSL.Examples IR.Auto.Batch.ServiceState
 
 private def a : Ambient := ⟨7,99,0,0⟩
 

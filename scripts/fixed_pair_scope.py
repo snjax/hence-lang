@@ -111,7 +111,7 @@ def obligation(name, files, trust, rows, suffix, *, source):
     abi_json = abi_expression(name) if re.search(r"\berror\b", source) else "abi.json"
     requests = literals(rows)
     spec = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 def requests : List PairScope.Request := [
@@ -124,20 +124,20 @@ def ScopeDelivery : Prop :=
     {claim}p.allowSuffix = {str(suffix).lower()} ∧
     Batch.PairScope.Covered {dsl}.methods reads writes requests
 #eval IO.println ("ABI " ++ {abi_json}.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     proof = f"""
-namespace FormalEVM.ScopeProof
+namespace Hence.ScopeProof
 open IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem covered : PairScope.Covered {dsl}.methods pairReadIds pairWriteIds Request.requests := by
   apply PairScope.requests
   {closed}
-end FormalEVM.ScopeProof
+end Hence.ScopeProof
 """
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : ScopeDelivery := by
@@ -147,6 +147,6 @@ theorem delivered : ScopeDelivery := by
   exact ⟨FixedRequest.certified, FixedRequest.certified.{total},
     IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), {witness}rfl, ScopeProof.covered⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
-    return "import FormalEVM.IR.Auto.Batch.PairScope\n", spec, proof, binding
+    return "import Hence.IR.Auto.Batch.PairScope\n", spec, proof, binding

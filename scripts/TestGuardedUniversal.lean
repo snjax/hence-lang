@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.GuardedUniversal
+import Hence.IR.Auto.Batch.GuardedUniversal
 
 /-! Exercise the gated proxy against its bytecode without the deployment CLI.
     Each request starts a fresh transaction. The SSTORE price after the first
     committed activation differs from the cost of a discarded activation. -/
-namespace FormalEVM.TestGuardedUniversal
+namespace Hence.TestGuardedUniversal
 open World World.Execution IR.Auto IR.Auto.Batch.PairProxy IR.Auto.ServiceReplay Proof.Account.Proxy
 
 def host : Address := 0x100
@@ -71,4 +71,4 @@ def check (wide : Bool) : Bool := Id.run do
 
 example : [false,true].all check = true := by native_decide
 
-end FormalEVM.TestGuardedUniversal
+end Hence.TestGuardedUniversal

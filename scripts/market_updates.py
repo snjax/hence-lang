@@ -2,7 +2,7 @@
 import market_views
 import segments
 
-MODULE = "FormalEVM.Market.SetupReplay"
+MODULE = "Hence.Market.SetupReplay"
 METHODS = {"approve": "spender", "transfer": "receiver", "transferFrom": "fromPair",
            "setup": "cleanAsset"}
 SETUP = {"first": "cleanAsset", "tokenRead": "oldToken", "vacant": "vacant",

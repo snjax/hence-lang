@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.GuardSlot
+import Hence.IR.Auto.GuardSlot
 
 namespace TestGuardSlot
-open FormalEVM World World.Execution IR.Auto.GuardSlot
+open Hence World World.Execution IR.Auto.GuardSlot
 
 private def load : Bytes := [0x60,7,0x80,0x54]
 private def deny : Bytes := [0x5b,0x5f,0x5f,0xfd]

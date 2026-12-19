@@ -23,12 +23,12 @@ import verify_market as market
 
 ROOT = verify.ROOT
 sys.path.insert(0, str(ROOT))
-SOURCE = "Factory.fem"
+SOURCE = "Factory.hence"
 SOURCES = (*market.SOURCES, SOURCE)
-SCHEMA = ("FormalEVM.DSL.AtomicFactorySource", "FormalEVM.DSL.Exchange.Source",
-          "FormalEVM.IR.FactoryABI", "FormalEVM.Exchange.Factory", "FormalEVM.DSL.Json")
-MODULES = (*SCHEMA, "FormalEVM.IR.Auto.AtomicFactory", market.MODEL,
-           "FormalEVM.IR.Auto.FactoryLink", "FormalEVM.DSL.Service.Json")
+SCHEMA = ("Hence.DSL.AtomicFactorySource", "Hence.DSL.Exchange.Source",
+          "Hence.IR.FactoryABI", "Hence.Exchange.Factory", "Hence.DSL.Json")
+MODULES = (*SCHEMA, "Hence.IR.Auto.AtomicFactory", market.MODEL,
+           "Hence.IR.Auto.FactoryLink", "Hence.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -109,10 +109,10 @@ def declared := (DSL.AtomicFactorySource.parseLinked factorySource DSL.Exchange.
 def schema(files):
     """Planner only. Recheck parsing and both sides of the link in Required."""
     query = "".join(f"import {m}\n" for m in SCHEMA)
-    query += "open FormalEVM\nset_option maxRecDepth 160000\n" + declaration(files) + """
+    query += "open Hence\nset_option maxRecDepth 160000\n" + declaration(files) + """
 #eval show IO Unit from do
   let .ok cfg := DSL.AtomicFactorySource.parseLinked factorySource DSL.Exchange.contract
-    | throw (IO.userError "Invalid Factory.fem or Exchange setup ABI")
+    | throw (IO.userError "Invalid Factory.hence or Exchange setup ABI")
   unless cfg.lookupABI == Exchange.Factory.signature do
     throw (IO.userError "Exchange requires getExchange(address)")
   unless IR.FactoryABI.valid cfg do throw (IO.userError "Invalid factory ABI or selector collision")
@@ -151,7 +151,7 @@ def request(files, boot, code, report=None, *, plan=None):
         concrete = """,
       IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide"""
     expected = "".join(f"import {m}\n" for m in MODULES) + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -180,10 +180,10 @@ def Required : Prop :=
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
   ("exchange", DSL.Exchange.Full.program.abiJson)]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """import Expected
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -208,7 +208,7 @@ theorem delivered : Required :=
       allCreates,Registry.Setup.Adapter.creates creates Registry.setupSelector,
       IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmptyCONCRETE⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     binding = binding.replace("CREATE_PC", str(sites["create"][0])).replace("MAKE_SITE", make)
     return expected, binding.replace("MODEL_PROOF", market.MODEL_PROOF).replace("CONCRETE", concrete)

@@ -7,9 +7,9 @@ import fixed_views as v
 from backend import checked
 
 
-SMALL = """import FormalEVM.DSL.Fixed.Balances
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+SMALL = """import Hence.DSL.Fixed.Balances
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Collateral {
   external transferFrom(address, address, uint256) : bool
@@ -66,9 +66,9 @@ def regression(ns, program, grant, spend, unlimited):
     assert traces[spend].count(".calc .sub ") == 2 and traces[spend].count(".calc .add ") == 1
     prop = "obligations (PairWrites.Implements events slots pairBase)"
     methods_ref = f"_root_.{ns}.methods"
-    request = f"""import FormalEVM.{MODULE}
+    request = f"""import Hence.{MODULE}
 {source}
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 64000
@@ -206,7 +206,7 @@ theorem literals : {prop} (pick {methods_ref} {list(pair_ids.values())}) literal
         pc = hot.code.index(bytes.fromhex("207402" + "00"*20 + "17"), hot.body_pc[pair_ids[grant]]) + 2
         wrong = replace(hot, code=hot.code[:pc] + b"\x01" + hot.code[pc+1:])
         request += reject("wrongMask", grant, wrong)
-    return request + "end FormalEVM.FixedRequest\n"
+    return request + "end Hence.FixedRequest\n"
 
 
 def main():

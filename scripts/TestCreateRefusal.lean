@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.CreateRefusal
+import Hence.IR.Auto.CreateRefusal
 
 namespace TestCreateRefusal
-open FormalEVM World World.Execution IR.Auto
+open Hence World World.Execution IR.Auto
 
 private def factory : Bytes :=
   [0xf0,0x80,0x15,0x60,13,0x57,0x80,0x3b,0x15,0x60,13,0x57,0,0x5b,0x5f,0x5f,0xfd]

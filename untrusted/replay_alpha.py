@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def fem(*args, reject=False):
-    cmd = [sys.executable, "-B", "scripts/fem.py", *args]
+def hence(*args, reject=False):
+    cmd = [sys.executable, "-B", "scripts/hence.py", *args]
     if not reject:
         subprocess.run(cmd, cwd=ROOT, check=True)
         return
@@ -22,16 +22,16 @@ def fem(*args, reject=False):
 
 
 def replay(tmp):
-    for name, source, engine in (("Claim", "examples/auto/Claim.fem", "auto"),
+    for name, source, engine in (("Claim", "examples/auto/Claim.hence", "auto"),
                                   ("Count", "examples/fixed/Count.lean", "fixed")):
         package = ROOT / "artifacts" / name
-        fem("verify", source, package, "--engine", engine)
-        fem("build", source, tmp / name, "--engine", engine)
+        hence("verify", source, package, "--engine", engine)
+        hence("build", source, tmp / name, "--engine", engine)
         for filename in ("abi.json", "creation.hex", "runtime.hex"):
             if (tmp / name / filename).read_bytes() != (package / filename).read_bytes():
                 raise ValueError(f"{name} differs in {filename}")
     proof = tmp / "CountProof.lean"
-    fem("prove", "examples/fixed/Count.lean", "--engine", "fixed", "--post", "increase",
+    hence("prove", "examples/fixed/Count.lean", "--engine", "fixed", "--post", "increase",
         "result.total == total + args.n", "--package", "artifacts/Count", "--out", proof)
     if proof.read_bytes() != (ROOT / "artifacts/CountProof.lean").read_bytes():
         raise ValueError("Count proof changed")
@@ -46,7 +46,7 @@ def replay(tmp):
     obj = json.loads(manifest.read_bytes())
     obj[code.name] = hashlib.sha256(code.read_bytes()).hexdigest()
     manifest.write_text(json.dumps(obj, indent=2, sort_keys=True) + "\n")
-    fem("verify", "examples/auto/Claim.fem", changed, "--engine", "auto", reject=True)
+    hence("verify", "examples/auto/Claim.hence", changed, "--engine", "auto", reject=True)
 
 
 if __name__ == "__main__":

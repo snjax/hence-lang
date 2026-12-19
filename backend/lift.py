@@ -188,7 +188,7 @@ def trace(code, start, *, fuel=256, effects=False, query=False, kernels=None, ar
 def module(namespace, code, starts):
     paths = ",\n   ".join(trace(code, pc) for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
-import FormalEVM.IR.Auto.Trace
+import Hence.IR.Auto.Trace
 
 namespace {namespace}
 open IR.Auto.WP
@@ -203,7 +203,7 @@ end {namespace}
 def effects_module(namespace, code, starts, *, name="writes"):
     paths = ",\n   ".join(trace(code, pc, effects=True) for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
-import FormalEVM.IR.Auto.Flow
+import Hence.IR.Auto.Flow
 
 namespace {namespace}
 open IR.Auto.FrameProof
@@ -267,7 +267,7 @@ def guarded_module(namespace, code, starts, *, name, arithmetic=False, memory_ar
     paths = ",\n   ".join(guarded(code, pc, arithmetic=arithmetic, memory_arithmetic=memory_arithmetic)
                            for pc in starts)
     return f"""-- Untrusted trace hints, generated from runtime bytes by backend/lift.py.
-import FormalEVM.IR.Auto.Narrow
+import Hence.IR.Auto.Narrow
 
 namespace {namespace}
 open IR.Auto.FrameProof.WidthGuard

@@ -8,8 +8,8 @@ from test_checked import formulas, lean_expr
 
 
 def claims():
-    yield """import FormalEVM.IR.Checked.Solver
-open FormalEVM.IR.Checked
+    yield """import Hence.IR.Checked.Solver
+open Hence.IR.Checked
 -- Logical parameter 1 is at physical index 2 because index 1 is private.
 example : Loop.keep 1 (.arg 1) [.dup 3] = true := by decide +kernel
 example : Loop.keep 1 (.arg 1) [.dup 2] = false := by decide +kernel
@@ -30,7 +30,7 @@ example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kerne
         rt = image.link()
         pc, fail = image.labels["do"], image.labels["fail"]
         args = f"{pc} {fail} {arity} {limit} {lean_expr(expr)} {loop.plan_lean()} {eps}"
-        yield f"def c{i} : FormalEVM.EVM.Bytes := {list(rt)}"
+        yield f"def c{i} : Hence.EVM.Bytes := {list(rt)}"
         yield f"example : Loop.block c{i} {args} = true := by decide +kernel"
         changed = args.rsplit(" ", 1)[0] + " " + str(eps ^ 1)
         yield f"example : Loop.block c{i} {changed} = false := by decide +kernel"
@@ -53,7 +53,7 @@ example : Loop.keep 1 (.arg 0) [.swap 2,.pop,.dup 2] = false := by decide +kerne
                  b"let a0 = x " + b" ".join(f"let a{i+1} = a{i} + a{i}".encode()
                                               for i in range(12)) + b" return a12"):
         source = block(body)
-        yield f"example : (FormalEVM.DSL.Checked.Solver.parse {list(source)}).toOption.isNone = true := by decide +kernel"
+        yield f"example : (Hence.DSL.Checked.Solver.parse {list(source)}).toOption.isNone = true := by decide +kernel"
     for src in (raw, raw.replace(b"9", b"10"), raw.replace(b"9", b"256"),
                 raw.replace(b"9", b"0"), raw.replace(b"(x, 9", b"(p, 9"),
                 raw.replace(b"+", b"-"), raw.replace(b"checked", b"pure"),

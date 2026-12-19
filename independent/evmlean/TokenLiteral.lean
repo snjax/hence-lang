@@ -1,7 +1,7 @@
 import TokenLink
 import TokenBytes
 
-namespace FormalEVM.Bridge.ERC20
+namespace Hence.Bridge.ERC20
 
 set_option maxRecDepth 4096
 
@@ -13,4 +13,4 @@ theorem classified : Classified Slots.Token.Runtime.rt :=
 theorem initializes : Initializes Slots.Token.Creation.rt :=
   creation Slots.Token.Creation.equivalent rfl
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

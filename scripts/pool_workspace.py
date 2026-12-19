@@ -12,12 +12,12 @@ from tempfile import TemporaryDirectory
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path("FormalEVM/DSL/ThreePool")
+SOURCE = Path("Hence/DSL/ThreePool")
 
 
 def _sources(root, package=None, *, market=False):
     """Use only local sources. Never hard-link mutable files or inherit .work."""
-    for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "FormalEVM.lean"):
+    for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json", "Hence.lean"):
         shutil.copy2(ROOT / name, root / name)
     for name in ("experiment/dispatch/erc20.selectors.json", "experiment/curve/abi.json",
                  "experiment/uniswap/upstream/exchange.txt", "experiment/uniswap/original.hex"):
@@ -32,7 +32,7 @@ def _sources(root, package=None, *, market=False):
             skip.add(package.name)
         return skip
 
-    for name in ("FormalEVM", "backend", "scripts"):
+    for name in ("Hence", "backend", "scripts"):
         shutil.copytree(ROOT / name, root / name, ignore=ignore)
     if market:
         # User edits and other deliveries under examples/ must neither reach
@@ -83,7 +83,7 @@ def _digest(root):
 def _locked(mode, key=None):
     lake = ROOT / ".lake"
     lake.mkdir(exist_ok=True)
-    with (lake / "fem-build.lock").open("a") as lock:
+    with (lake / "hence-build.lock").open("a") as lock:
         fcntl.flock(lock, mode)
         market = key and key.startswith(b"market-slices:")
         yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
@@ -194,7 +194,7 @@ def isolated(engine, folder, configure):
             return result.stdout
 
         template = configure(root)
-        # Key the actual frozen tree, including .fem inputs, compiler, Lean sources,
+        # Key the actual frozen tree, including .hence inputs, compiler, Lean sources,
         # toolchain and build configuration. Lake still checks every import and
         # dependency trace, even on a hit. No lock spans a compiler or verifier.
         key = f"{engine}:{template}:{_digest(root)}".encode()
@@ -237,6 +237,6 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
             flags.extend(["--replay", trace.absolute()])
         if requests is not None:
             flags.extend(["--requests", requests.absolute()])
-        output = run("scripts/fem.py", "build" if create else "verify", SOURCE,
+        output = run("scripts/hence.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
         return json.loads(output.splitlines()[-1])

@@ -1,15 +1,15 @@
 import TokenPass
-import FormalEVM.V1.Memory
+import Hence.V1.Memory
 
 /-! The pure intervals between successful transferFrom and the next GAS.
     Alignment of memory writes is checked independently in EVMLean. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
 open Ethereum.EVM (memoryExpansionCost)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Slots (expansion memAdvance Mbound Mwords writeBytes)
-open FormalEVM.Bridge.Pure (Transition)
+open Hence.Bridge.Pure (Transition)
 open Pure.Client (Span)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1000000
@@ -73,4 +73,4 @@ theorem push4 (hit : V1.code[pc]? = some 0x63)
   exact Pure.push 99 .PUSH4 4 hit rfl rfl (by decide) (by decide) fits
     (by unfold EVM.step; rw [hit]; rfl) height
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

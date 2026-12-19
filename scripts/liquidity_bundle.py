@@ -48,20 +48,20 @@ LIQUIDITY = (("add", "addLiquidity"), ("remove", "removeLiquidity"))
 READS = ("quoteX(uint256)", "quoteY(uint256)")
 MOVES = ("seed(uint256,uint256)", "addLiquidity(uint256,uint256,uint256)",
          "removeLiquidity(uint256,uint256,uint256)", "sellX(uint256,uint256)", "sellY(uint256,uint256)")
-THEOREM = "FormalEVM.Request.delivered"
+THEOREM = "Hence.Request.delivered"
 
 
 def _sources(pool, source, proof):
-    """Hash the transitive FormalEVM imports. Lean imports come from the pinned toolchain."""
+    """Hash the transitive Hence imports. Lean imports come from the pinned toolchain."""
     from release import TOKEN_IMAGES, sha
     hashes = {}
     todo = [pool.source, pool.rules, "lean-toolchain", *TOKEN_IMAGES]
 
     def imports(text):
         for module in re.findall(r"^[ \t]*(?:public\s+)?import\s+([^\n]+)", text, re.M):
-            if not re.fullmatch(r"(?:FormalEVM|Lean)(?:\.\w+)*", module):
+            if not re.fullmatch(r"(?:Hence|Lean)(?:\.\w+)*", module):
                 raise ValueError(f"Unexpected liquidity import {module!r}")
-            if module.startswith("FormalEVM"):
+            if module.startswith("Hence"):
                 todo.append(module.replace(".", "/") + ".lean")
 
     imports(proof)
@@ -193,7 +193,7 @@ def _funding(body):
 def _headers(actions):
     """The pricing checks must use the ABI of each actual call in order."""
     def fields(types):
-        prefix = "FormalEVM.DSL.Fixed.Field.scalar FormalEVM.DSL.Fixed.Atom."
+        prefix = "Hence.DSL.Fixed.Field.scalar Hence.DSL.Fixed.Atom."
         return "[" + ", ".join(prefix + name for name in types) + "]"
 
     def header(row):
@@ -223,7 +223,7 @@ def _facts(pool, root, proof_hash, limits, assumptions):
     count = len(pool.tokens)
     roles = ["catalog", *(f"effects{i}" for i in range(count)), *(["schedule"] * 4),
              *(f"serves{i}" for i in range(count))]
-    expected = [f"FormalEVM.FixedRequest.{tag}" for tag in tags] + [f"FormalEVM.RoleLink.{tag}" for tag in roles]
+    expected = [f"Hence.FixedRequest.{tag}" for tag in tags] + [f"Hence.RoleLink.{tag}" for tag in roles]
     if (len(client) != len(tags) or facts[:len(rows)] != rows or len(set(linked)) != len(expected)
             or [name.partition("._native.native_decide.")[0] for name in linked] != expected
             or any(not re.search(r"\._native\.native_decide\.ax_\d+_\d+$", name) for name in linked)
@@ -232,20 +232,20 @@ def _facts(pool, root, proof_hash, limits, assumptions):
         raise ValueError("Unexpected liquidity client, catalog, token or funding dependencies")
     # Bind the roles, signatures, traces and budgets before independent replay.
     claims = [" ".join(r["claim"].split()) for r in facts[len(rows):]]
-    catalog = "FormalEVM.IR.Auto.Batch.Timed.Calls.checkRoles FormalEVM.Request.roles FormalEVM.Request.images"
-    support = "FormalEVM.IR.Auto.Batch.TokenPeer.supports FormalEVM.Request.role"
-    local = "FormalEVM.World.Execution.Coverage.localOnly FormalEVM.Request.tokenBody"
+    catalog = "Hence.IR.Auto.Batch.Timed.Calls.checkRoles Hence.Request.roles Hence.Request.images"
+    support = "Hence.IR.Auto.Batch.TokenPeer.supports Hence.Request.role"
+    local = "Hence.World.Execution.Coverage.localOnly Hence.Request.tokenBody"
     checks = [catalog, *(support + str(i) for i in range(count))]
     if (claims[:len(checks)] != [f"decide ({term} = true) = true" for term in checks]
             or claims[-count:] != [f"decide ({local} = true) = true"] * count):
         raise ValueError("Unexpected liquidity role claims")
     for i, (sigs, ids, func, traces) in enumerate(((READS, "remoteIds", "readGroupCosts", "remoteTraces"),
                                                   (MOVES, "sendIds", "moveCosts", "callTraces"))):
-        selection = f"(FormalEVM.IR.Auto.FrameProof.pick {pool.name}.methods FormalEVM.FixedRequest.{ids})"
+        selection = f"(Hence.IR.Auto.FrameProof.pick {pool.name}.methods Hence.FixedRequest.{ids})"
         costs = [limits[sig] for sig in sigs]
         headers = _headers(assumptions["staticcalls" if i == 0 else "calls"])
-        decision = (f"decide (FormalEVM.IR.Auto.Batch.Timed.Calls.{func} FormalEVM.FixedRequest.router "
-                    f"{selection} {headers} FormalEVM.FixedRequest.{traces} = some {costs}) = true")
+        decision = (f"decide (Hence.IR.Auto.Batch.Timed.Calls.{func} Hence.FixedRequest.router "
+                    f"{selection} {headers} Hence.FixedRequest.{traces} = some {costs}) = true")
         names = f"decide (List.map (fun x => x.header.canonical) {selection} = {json.dumps(sigs)}) = true"
         if claims[len(checks)+i] != names or claims[len(checks)+2+i] != decision:
             raise ValueError("liquidity schedule differs from native decisions")
@@ -261,28 +261,28 @@ def _expected(pool, dsl, boot, code, network):
 """ if network else "")
     layout = f"def slots := flat_slots {ns}.State"
     if pool.local:
-        imports = "".join(f"import FormalEVM.IR.Auto.Batch.Address{module}\n" for module in
+        imports = "".join(f"import Hence.IR.Auto.Batch.Address{module}\n" for module in
                           ("Layout", "Init", "Replay", "Invariant", "Projection"))
         layout = f"""def scalarSlots := address_prefix {ns}.State
 def accountBase := address_field {ns}.State
 noncomputable def slots (a : {ns}.State) := AddressTail.encode (scalarSlots a) (accountBase a)"""
     if network:
-        imports = "import FormalEVM.IR.Auto.Batch.FixedNetwork\n" + imports
-    return f"""import FormalEVM.IR.Auto.Batch.Mixed
-import FormalEVM.IR.Auto.Remote.Replay
-import FormalEVM.IR.Auto.Remote.Sequence.Replay
-import FormalEVM.IR.Auto.Remote.Sequence.EventReplay
-import FormalEVM.Automation.Solver
-import FormalEVM.IR.Auto.Batch.Local
-import FormalEVM.IR.Auto.Batch.Invariant
-import FormalEVM.IR.Auto.InferUpdates
-import FormalEVM.IR.Auto.Batch.Layout
-import FormalEVM.DSL.Fixed.Json
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.Batch.Infer
+        imports = "import Hence.IR.Auto.Batch.FixedNetwork\n" + imports
+    return f"""import Hence.IR.Auto.Batch.Mixed
+import Hence.IR.Auto.Remote.Replay
+import Hence.IR.Auto.Remote.Sequence.Replay
+import Hence.IR.Auto.Remote.Sequence.EventReplay
+import Hence.Automation.Solver
+import Hence.IR.Auto.Batch.Local
+import Hence.IR.Auto.Batch.Invariant
+import Hence.IR.Auto.InferUpdates
+import Hence.IR.Auto.Batch.Layout
+import Hence.DSL.Fixed.Json
+import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.Infer
 {imports}{dsl}
 
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
@@ -291,9 +291,9 @@ set_option maxRecDepth 64000
 def condition : {ns}.State → Prop := declared_invariant {pool.name}
 def events : List Event := declared_events {pool.name}
 def abi : Interface := ⟨{ns}.init.inputs, {ns}.methods.map Endpoint.header, events⟩
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch FixedRequest
 set_option maxRecDepth 64000
 def Delivery : Prop :=
@@ -305,7 +305,7 @@ def Delivery : Prop :=
 {shared}    (∀ s, inv s → condition s) ∧
     (∀ a s, ready a s → condition a)
 #eval IO.println ("ABI " ++ abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -330,7 +330,7 @@ def _statement(pool, boot, code, init, peer, limits, network):
     history = f"{ctor} targets images {ns}.methods"
     reads, moves = ([limits[sig] for sig in group] for group in (READS, MOVES))
     statement = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -404,7 +404,7 @@ def RoleDelivery : Prop :=
       {ctor} FixedRequest.slots ic rc {ns}.methods gc
       (Views.ready FixedRequest.slots ic) targets
 #eval IO.println ("ABI " ++ FixedRequest.abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
 
 
@@ -415,20 +415,20 @@ def _check_link(pool, package, dsl, proof, images, limits, network):
         raise ValueError("Unexpected liquidity client statement or DSL")
     request = """import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
 theorem delivered : Delivery :=
   ⟨_, _, _, _, _, FixedRequest.certified, FixedRequest.total, fun _ h => h.2, fun _ _ h => h.2.2.2⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     if network:
         request = request.replace("FixedRequest.total, fun", "FixedRequest.total,\n"
                                   "    IR.Auto.Batch.Timed.FixedNetwork.deployments FixedRequest.certified,\n    fun")
     if (package / "Request.lean").read_bytes() != request.encode():
         raise ValueError("Unexpected liquidity client binding")
-    extra = "import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n"
+    extra = "import Hence.IR.Auto.Remote.Sequence.RoundUp\n"
     certificate = (package / "Certificate.lean").read_bytes().decode()
     header = extra + "import Expected\n"
     lines = certificate.splitlines()
@@ -440,26 +440,26 @@ end FormalEVM.Request
     if not certificate.startswith(header) or any(lines.count(line) != 1 for line in declarations):
         raise ValueError("Unexpected liquidity client images or method groups")
     modules = ("RoleSeed", "RoleShares") if pool.local else ("RoleLiquidity",)
-    rules = "".join(f"import FormalEVM.IR.Auto.Batch.{m}\n" for m in modules)
-    imports = f"""import FormalEVM.IR.Auto.Remote.Scanned
-import FormalEVM.IR.Auto.Batch.RoleValues
-import FormalEVM.IR.Auto.Batch.RoleDialogue
-import FormalEVM.IR.Auto.InferRoles
-import FormalEVM.IR.Auto.Batch.RoleProduct
-{rules}import FormalEVM.IR.Auto.Batch.Apart
-import FormalEVM.IR.Auto.Batch.Funded
+    rules = "".join(f"import Hence.IR.Auto.Batch.{m}\n" for m in modules)
+    imports = f"""import Hence.IR.Auto.Remote.Scanned
+import Hence.IR.Auto.Batch.RoleValues
+import Hence.IR.Auto.Batch.RoleDialogue
+import Hence.IR.Auto.InferRoles
+import Hence.IR.Auto.Batch.RoleProduct
+{rules}import Hence.IR.Auto.Batch.Apart
+import Hence.IR.Auto.Batch.Funded
 """
     start = imports + extra + expected + _statement(pool, boot, code, init, peer, limits, network)
     end = """
-end FormalEVM.RoleLink
+end Hence.RoleLink
 
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : RoleDelivery := RoleLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
-    if (not proof.startswith(start + certificate[len(header):] + "\nnamespace FormalEVM.RoleLink\n")
+    if (not proof.startswith(start + certificate[len(header):] + "\nnamespace Hence.RoleLink\n")
             or not proof.endswith(end)
             or any(proof.count(line) != 1 for line in (
                 "def RoleDelivery :", "def funded (", "theorem delivered :",

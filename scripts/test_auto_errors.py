@@ -64,7 +64,7 @@ def replay(folder, raw, *, change=None):
         assert check.returncode == 1 and goal in report, report
     else:
         assert check.returncode == 0, report
-        assert report.startswith("'FormalEVM.Generated.verified' depends on axioms: ["), report
+        assert report.startswith("'Hence.Generated.verified' depends on axioms: ["), report
         assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
     print(folder.name, "rejected by Lean" if change else "verified", flush=True)
 

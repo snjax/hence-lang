@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.PairNetwork
-import FormalEVM.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.PairNetwork
+import Hence.DSL.Fixed.Balances
 
-open FormalEVM EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch World.Execution
+open Hence EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch World.Execution
 set_option linter.unusedVariables false
 
 contract Permissions (s, msg) {

@@ -12,8 +12,8 @@ from test_fixed_pair_certificate import GRANTS, TICKETS
 # The direct certificate cannot serve as an unrestricted gated one. Empty
 # groups are legal, while even a single external read or write needs a gate.
 POLICY = """import Certificate
-import FormalEVM.IR.Auto.Batch.PairHistory
-open FormalEVM IR.Auto FixedRequest
+import Hence.IR.Auto.Batch.PairHistory
+open Hence IR.Auto FixedRequest
 example : Batch.PairHistory.Total boot code creationPlan _root_.SUBJECT.init slots pairBase
     Safe router events _root_.SUBJECT.methods groups pairReadIds pairWriteIds false := by
   fail_if_success exact FixedRequest.certified.total

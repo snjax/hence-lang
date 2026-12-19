@@ -30,12 +30,12 @@ def sample(k, old, new, checks="", *, layout_only=False):
     projection, claim, proof, witness = up.behavior(earlier, later, address=paired, pairs=paired)
     for version, ns in zip(up.VERSIONS, (earlier, later)):
         layout = up.views.declarations(ns, address=paired, pairs=paired)
-        parts.append(layout.replace("FormalEVM.FixedRequest", f"FormalEVM.V{k}.{version}"))
+        parts.append(layout.replace("Hence.FixedRequest", f"Hence.V{k}.{version}"))
     extend, columns = ("extend_pair_record", "pair_names") if paired else ("extend_record", "field_names")
     # A refused layout cannot supply the projection required by the behavior proof.
     behavior = "" if layout_only else f"""{proof}
 example : {claim}True := ⟨{witness}True.intro⟩"""
-    parts.append(f"""namespace FormalEVM.V{k}
+    parts.append(f"""namespace Hence.V{k}
 open IR.Auto.Batch
 set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
@@ -45,14 +45,14 @@ def previous := {columns} {earlier}.State
 {checks}
 {up.ABI_PROOF}
 {behavior}
-end FormalEVM.V{k}
+end Hence.V{k}
 """)
     return imports, parts
 
 
 def check_variants(pairs, *, layout_only=False):
-    imports = ["import FormalEVM.IR.Auto.Batch.Extension", "import FormalEVM.IR.Auto.Batch.Behavior"]
-    imports.extend("import FormalEVM." + module for module in PAIR_MODULES)
+    imports = ["import Hence.IR.Auto.Batch.Extension", "import Hence.IR.Auto.Batch.Behavior"]
+    imports.extend("import Hence." + module for module in PAIR_MODULES)
     parts = []
     for k, variant in enumerate(pairs):
         more, body = sample(k, *variant, layout_only=layout_only)
@@ -155,7 +155,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
-    up.views.fixed._lake("build", *("FormalEVM." + m for m in (
+    up.views.fixed._lake("build", *("Hence." + m for m in (
         *up.MODULES, *up.BEHAVIOR, *PAIR_MODULES, "DSL.Fixed.Contract", "DSL.Fixed.Read")))
     quick()
     if args.linked:

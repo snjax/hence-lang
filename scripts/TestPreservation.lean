@@ -1,8 +1,8 @@
-import FormalEVM.ThreePool.Preservation
+import Hence.ThreePool.Preservation
 
 namespace TestPreservation
-open FormalEVM DSL.Fixed
-open scoped FormalEVM.DSL.Fixed
+open Hence DSL.Fixed
+open scoped Hence.DSL.Fixed
 
 section Existing
 open ThreePool DSL.ThreePool

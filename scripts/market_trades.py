@@ -4,7 +4,7 @@ from textwrap import indent
 
 from market_reserve import PATHS
 
-MODULE = "FormalEVM.IR.Auto.ServiceTradeTiming"
+MODULE = "Hence.IR.Auto.ServiceTradeTiming"
 
 
 def claim(labels, *, execution=False):

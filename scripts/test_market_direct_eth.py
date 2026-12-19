@@ -72,12 +72,12 @@ def check(source, plan, code, labels):
                  for module in (market_quotes, market_reserve, market_price_inputs, market_price_limits,
                                 market_payout, market_pay_eth, market_completion, direct))
     parts.extend([test_market_pay_eth.controls(code, labels), exercises(labels)])
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {direct.claim(labels)} ∧ rejectsAltered = true ∧ executionOK = true :=
   ⟨directEth, controls, checkedExecution⟩
-end FormalEVM.Request
+end Hence.Request
 """)
     text = auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:

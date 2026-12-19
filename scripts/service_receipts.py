@@ -10,8 +10,8 @@ from value_replay import Replay, comparison_report, render_comparison
 ROOT = verify.ROOT
 ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
-MODULES = ("FormalEVM.Registry.Certified", "FormalEVM.IR.Auto.Batch.TokenPeer",
-           "FormalEVM.IR.Auto.Batch.CompareReplay", "FormalEVM.IR.Auto.Batch.ServiceLeaves")
+MODULES = ("Hence.Registry.Certified", "Hence.IR.Auto.Batch.TokenPeer",
+           "Hence.IR.Auto.Batch.CompareReplay", "Hence.IR.Auto.Batch.ServiceLeaves")
 SLICES_MODULES = (*MODULES, *service_network.MODULES)
 
 
@@ -198,7 +198,7 @@ def Receipts : Prop :=
   checkedService = true{extra}
 """
     certify = f"""
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 open Request IR.Auto.Batch
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -217,6 +217,6 @@ theorem receiptsAccepted : Request.Receipts := by
   · unfold installed
     native_decide
   · {proof}
-end FormalEVM.Candidate
+end Hence.Candidate
 """
     return Batch(expected, certify, summary)

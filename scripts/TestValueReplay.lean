@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.ValueReplay
+import Hence.IR.Auto.Batch.ValueReplay
 
 /-! Run with lake env lean --trust=0 scripts/TestValueReplay.lean. -/
 namespace TestValueReplay
-open FormalEVM FormalEVM.World FormalEVM.IR.Auto.Batch.ValueReplay
+open Hence Hence.World Hence.IR.Auto.Batch.ValueReplay
 
 -- A transfer between EOAs pays intrinsic gas. Changing price requires a new receipt.
 def budgets : Balances := [(20,2000000),(21,0)]

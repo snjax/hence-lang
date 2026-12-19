@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServicePreflight
+import Hence.IR.Auto.ServicePreflight
 
-namespace FormalEVM.TestServiceJournal
+namespace Hence.TestServiceJournal
 open World World.Execution IR.Auto.ServiceReplay
 
 private def owner : Address := 123
@@ -67,4 +67,4 @@ example {allowed : Domain} {inputs : List Request} (fit : ReadyJournal owner all
   obtain ⟨qs,k,_,ran,order,_⟩ := driveJournal_total (st := {}) (by decide +kernel :
     Coverage.accepts counter = true) rfl rfl (by decide +kernel) fit
   exact ⟨qs,k,ran,by simpa only [List.length_map] using congrArg List.length order⟩
-end FormalEVM.TestServiceJournal
+end Hence.TestServiceJournal

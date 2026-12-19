@@ -37,10 +37,10 @@ def selected_formulas(files, folder):
     for name in pool.SOURCES:
         (source / name).write_bytes(files[name])
     edits = pool.read(pool.FORMULAS / "factored", pool.RECURRENCES)
-    (source / "Invariant.fem").write_bytes(edits["Invariant.fem"])
-    rejected(lambda: pool.approved(source), "Reserve.fem")
-    reserve = source / "Reserve.fem"
-    reserve.write_bytes(edits["Reserve.fem"])
+    (source / "Invariant.hence").write_bytes(edits["Invariant.hence"])
+    rejected(lambda: pool.approved(source), "Reserve.hence")
+    reserve = source / "Reserve.hence"
+    reserve.write_bytes(edits["Reserve.hence"])
     proposed = pool.emit(source)
     assert all(proposed[n] == data and data != files[n] for n, data in edits.items())
     assert all(proposed[k] == files[k] for k in pool.IMAGES)
@@ -55,12 +55,12 @@ def selected_formulas(files, folder):
     checked_rate(files, source, package)
     # Both changes parse. A changed operation must affect code generation
     # and the old image cannot be certified against the changed recurrence.
-    bad = edits["Reserve.fem"].replace(b"2 * r", b"3 * r")
+    bad = edits["Reserve.hence"].replace(b"2 * r", b"3 * r")
     reserve.write_bytes(bad)
     assert pool.emit(source)["runtime.hex"] != files["runtime.hex"]
-    rejected(lambda: pool.certify({**checked, "Reserve.fem": bad}), "decide")
-    wrong = edits["Invariant.fem"].replace(b"4 * product", b"5 * product")
-    rejected(lambda: pool.certify({**checked, "Invariant.fem": wrong}), "decide")
+    rejected(lambda: pool.certify({**checked, "Reserve.hence": bad}), "decide")
+    wrong = edits["Invariant.hence"].replace(b"4 * product", b"5 * product")
+    rejected(lambda: pool.certify({**checked, "Invariant.hence": wrong}), "decide")
     print("Reused both loop schedules for equivalent edits and rejected two coefficient changes", flush=True)
 
 

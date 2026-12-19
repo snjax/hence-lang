@@ -21,7 +21,7 @@ ABI = {"stored()": ("view", ["uint256"]), "balance()": ("view", ["uint256"]),
 def plans(src, folder, gas):
     token = hexfile(ROOT / "backend/token.runtime.hex")
     assert gas["token"]["runtime"] == {"bytes": len(token), "sha256": sha256(token).hexdigest()}
-    assert gas["token"]["effects"] == "FormalEVM.FixedGas.tokenEffects"
+    assert gas["token"]["effects"] == "Hence.FixedGas.tokenEffects"
     plan = {m["signature"]: m["frame"] for m in gas["methods"] if "prediction" in m}
     files = {p.name: p.read_text() for p in folder.iterdir()}
     funded = fixed_funding.proposal(src.read_text(), src.stem, files)

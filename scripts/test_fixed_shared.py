@@ -30,7 +30,7 @@ def mixed(program):
 
 def check_prices(report, expected):
     gas = report["gas"]
-    assert "FormalEVM.FixedGas.queries" in gas["basis"]["tables"]
+    assert "Hence.FixedGas.queries" in gas["basis"]["tables"]
     views = [m for m in gas["methods"] if m["view"]]
     assert {m["signature"] for m in views} == expected
     for m in views:
@@ -43,7 +43,7 @@ def check_single(tmp):
     path = tmp / "Clock.lean"
     source = EXAMPLE.read_text().split("  external schedule(")[0] + "}\n"
     path.write_text(source.replace("contract Schedule", "contract Clock"))
-    cli = [sys.executable, "-B", "scripts/fem.py"]
+    cli = [sys.executable, "-B", "scripts/hence.py"]
     args = [path, tmp / "clock", "--engine", "fixed", "--gas"]
     built = subprocess.check_output([*cli, "build", *args], cwd=ROOT)
     checked = subprocess.check_output([*cli, "verify", *args], cwd=ROOT)
@@ -55,7 +55,7 @@ def check_single(tmp):
 def check_mixed(tmp):
     path = tmp / EXAMPLE.name
     path.write_text(mixed(EXAMPLE.read_text()))
-    cli = [sys.executable, "-B", "scripts/fem.py"]
+    cli = [sys.executable, "-B", "scripts/hence.py"]
 
     def package(name, exits, *forecast):
         out = tmp / name
@@ -79,7 +79,7 @@ def check_mixed(tmp):
                 assert action["status"] == "conditional" and action["body"] > 4 * 22100
                 assert action["frame"] == action["entryFee"] + 105 + action["body"]
             tables = report["gas"]["basis"]["tables"]
-            assert sum(t.startswith("FormalEVM.FixedGas.rampActions") for t in tables) == len(actions)
+            assert sum(t.startswith("Hence.FixedGas.rampActions") for t in tables) == len(actions)
             if name == "combined":
                 # Price proofs belong only to the temporary replay module.
                 plain = tmp / "withoutGas"

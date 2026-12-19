@@ -1,5 +1,5 @@
 """Bind both LP payouts to the actual continuations and DSL-derived receipts."""
-MODULE = "FormalEVM.IR.Auto.ServiceLiquidityPay"
+MODULE = "Hence.IR.Auto.ServiceLiquidityPay"
 
 
 def claim(labels):

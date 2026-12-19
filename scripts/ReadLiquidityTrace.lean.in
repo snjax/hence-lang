@@ -1,6 +1,6 @@
 import LiquidityTrace
 import Lean.Data.Json
-namespace FormalEVM.Liquidity.Trace
+namespace Hence.Liquidity.Trace
 open World World.Execution Creation HistoryWorld
 
 def bytesOf (e : Exit) : String × World.Bytes :=
@@ -29,4 +29,4 @@ def render (i : Invocation) (a : Outcome) : Json :=
     | throw (IO.userError "Execution failed")
   unless rs.length == calls.length do throw (IO.userError "Missing receipt")
   IO.println ("REPLAY " ++ (Lean.Json.arr (calls.zipWith render rs).toArray).compress)
-end FormalEVM.Liquidity.Trace
+end Hence.Liquidity.Trace

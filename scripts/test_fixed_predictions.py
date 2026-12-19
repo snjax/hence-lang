@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from fixed_prediction_inputs import render
 from gas_meter import intrinsic
-from test_fixed_constructor_cli import FIXED, ROOT, fem
+from test_fixed_constructor_cli import FIXED, ROOT, hence
 
 CLIENT, CREATOR, TRADER, X, Y = 300, 100, 400, 200, 201
 BALANCE = "balanceOf(address)"
@@ -243,7 +243,7 @@ def check_cli(work, name, batch, expected, negatives, rpc=None):
     args = (source, package, *FIXED, "--trust", "native", "--gas", "--requests", path)
 
     def run(action):
-        return json.loads(fem(action, *args).splitlines()[-1])["gas"]
+        return json.loads(hence(action, *args).splitlines()[-1])["gas"]
 
     report = run("build")
     assert run("verify") == report
@@ -255,7 +255,7 @@ def check_cli(work, name, batch, expected, negatives, rpc=None):
     assert result["sha256"] == sha256(path.read_bytes()).hexdigest() and result["scope"]
     assert type(result["deployment"]) is int and result["deployment"] > 53000
     trust = result["trust"]
-    assert trust["policy"] == "native" and trust["theorem"] == "FormalEVM.FixedGas.verifiedForecast"
+    assert trust["policy"] == "native" and trust["theorem"] == "Hence.FixedGas.verifiedForecast"
     assert any(row["name"].startswith(trust["theorem"] + "._native.") for row in trust["additional"])
     methods = {row["signature"]: row for row in report["methods"]}
     for call, (signature, returned, requests) in zip(result["calls"], expected, strict=True):
@@ -266,8 +266,8 @@ def check_cli(work, name, batch, expected, negatives, rpc=None):
         exercise(rpc, package, batch, result)
     for invalid, reason in negatives:
         path.write_bytes(encoded(timed(invalid)))
-        error = fem("verify", *args, reject=reason)
-        assert "FIXED_GAS " not in error and "FEM_AXIOM " not in error, error
+        error = hence("verify", *args, reject=reason)
+        assert "FIXED_GAS " not in error and "HENCE_AXIOM " not in error, error
     mode = "sequential" if sequential else "independent"
     print(f"{name} checked {len(expected)} {mode} predictions and {len(negatives)} refusals")
 

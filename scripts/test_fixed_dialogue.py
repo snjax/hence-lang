@@ -83,7 +83,7 @@ example {{code : Bytes}} {{p : Bucket.Plan}} {{encode : {name}.State → List Na
 def check(folder, name, fixtures, calls):
     text = (ROOT / f"examples/fixed/{name}.lean").read_text()
     source = folder / f"{name}.lean"
-    source.write_text("import FormalEVM.IR.Auto.SelectDialogue\n" + text + DEFINITIONS
+    source.write_text("import Hence.IR.Auto.SelectDialogue\n" + text + DEFINITIONS
                       + f"example : ∀ d ∈ {name}.methods, Dialogue.Ordered d := by verify_dialogues {name}.methods\n"
                       + "".join(sample(name, i, fixture, calls) for i, fixture in fixtures))
     lake_build.run(ROOT, "env", "lean", "--trust=0", source, check=True)
@@ -91,8 +91,8 @@ def check(folder, name, fixtures, calls):
 
 
 if __name__ == "__main__":
-    lake_build.build("FormalEVM.IR.Auto.SelectDialogue", "FormalEVM.DSL.Fixed.Contract",
-                     "FormalEVM.DSL.Fixed.Peer", "FormalEVM.DSL.Fixed.CheckedMax")
+    lake_build.build("Hence.IR.Auto.SelectDialogue", "Hence.DSL.Fixed.Contract",
+                     "Hence.DSL.Fixed.Peer", "Hence.DSL.Fixed.CheckedMax")
     with TemporaryDirectory() as temp:
         check(Path(temp), "MeasuredMarket", [
             (0, MARKET.replace("INPUT", "coinX").replace("OUTPUT", "coinY")),

@@ -35,11 +35,11 @@ def derive(sender, nonce):
 
 
 def model(name, index):
-    return f"""namespace FormalEVM.Examples
+    return f"""namespace Hence.Examples
 def {name}Client : DSL.Contract :=
   Proof.LibraryClient.project {name} ({name}.methods[{index}]'(by decide +kernel))
 theorem {name}Client.checked : {name}Client.valid = true := by decide +kernel
-end FormalEVM.Examples
+end Hence.Examples
 """
 
 
@@ -89,7 +89,7 @@ def package(source, method, address, folder):
     report = dict(target=address, method=method, selector=row["selector"],
                   inline=meter(rt, init, good, bad), static=meter(static, boot, *cold(row)))
     src = lib.pop("Certificate.lean") + "\n" + proof
-    imports = ["import FormalEVM.Proof.LibraryPlacement"]
+    imports = ["import Hence.Proof.LibraryPlacement"]
     lines = []
     for line in src.splitlines():
         if line.startswith("import "):
@@ -98,7 +98,7 @@ def package(source, method, address, folder):
         else:
             lines.append(line)
     proof = "\n".join(imports+lines) + f"""
-namespace FormalEVM.Certificates.{name}Remote
+namespace Hence.Certificates.{name}Remote
 open EVM Proof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
@@ -120,7 +120,7 @@ theorem paired : Proof.LibraryClient.Paired Examples.{name} "{method}" ⟨{addre
   Proof.LibraryClient.pair {name}.certified (by simp [{name}.rows]) rfl
     {name}Client.certified (by decide +kernel) rfl
 
-end FormalEVM.Certificates.{name}Remote
+end Hence.Certificates.{name}Remote
 """
     return {**{"library-"+k:v for k,v in lib.items()}, "Certificate.lean":proof,
             "inline-runtime.hex":rt.hex()+"\n", "inline-creation.hex":init.hex()+"\n",
@@ -159,7 +159,7 @@ def obligation(source, method, address, files, plan=None):
         return list(bytes.fromhex(files[key+".hex"]))
 
     extra = ""
-    conclusion = "FormalEVM.Request.claim"
+    conclusion = "Hence.Request.claim"
     if plan is not None:
         if address != plan["library"] or files.get("plan.json") != encode_plan(plan):
             raise ValueError("Package does not match the requested CREATE sequence")
@@ -175,11 +175,11 @@ def obligation(source, method, address, files, plan=None):
     {data["selector"]} {local["successFrame"]} {local["revertFrame"]}
     {row["successFrame"]} {row["revertFrame"]}"""
         conclusion = f"""by
-  refine ⟨FormalEVM.Request.claim,FormalEVM.Proof.LibraryClient.Delivery.program
-    FormalEVM.Request.claim.2.2 FormalEVM.Certificates.{name}.certified ?_⟩
-  unfold FormalEVM.Proof.LibraryClient.Sites.derived FormalEVM.EVM.Create.Sequence
+  refine ⟨Hence.Request.claim,Hence.Proof.LibraryClient.Delivery.program
+    Hence.Request.claim.2.2 Hence.Certificates.{name}.certified ?_⟩
+  unfold Hence.Proof.LibraryClient.Sites.derived Hence.EVM.Create.Sequence
   decide +kernel"""
-    return f"""import FormalEVM.Proof.LibraryCreate
+    return f"""import Hence.Proof.LibraryCreate
 {library_goal}
 def Claim : Prop :=
   Installed ∧
@@ -200,26 +200,26 @@ def Delivery : Prop := Claim{extra}
 
 def client := Proof.LibraryClient.project target (target.methods[{index}]'(by decide +kernel))
 #eval IO.println ("ABI " ++ (DSL.abiJson client.abi).compress)
-end FormalEVM.Request
+end Hence.Request
 """, f"""import Expected
 import Certificate
 
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
-theorem FormalEVM.Request.claim : FormalEVM.Request.Claim := by
-  refine ⟨{library_term},?_,⟨FormalEVM.Certificates.{name}.row{index}, rfl, rfl, rfl, ?_,
-    FormalEVM.Certificates.{name}Remote.localPrice,
-    FormalEVM.Certificates.{name}Remote.price,
-    FormalEVM.Certificates.{name}Remote.paired⟩⟩
+theorem Hence.Request.claim : Hence.Request.Claim := by
+  refine ⟨{library_term},?_,⟨Hence.Certificates.{name}.row{index}, rfl, rfl, rfl, ?_,
+    Hence.Certificates.{name}Remote.localPrice,
+    Hence.Certificates.{name}Remote.price,
+    Hence.Certificates.{name}Remote.paired⟩⟩
   · intro j h
-    simp only [FormalEVM.Proof.LibraryClient.linkedPrice, FormalEVM.Proof.LibraryClient.access,
+    simp only [Hence.Proof.LibraryClient.linkedPrice, Hence.Proof.LibraryClient.access,
                h, Bool.false_eq_true, ite_false]
     decide +kernel
   · decide +kernel
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := {conclusion}
+theorem Hence.Request.delivered : Hence.Request.Delivery := {conclusion}
 
-#print axioms FormalEVM.Request.delivered
+#print axioms Hence.Request.delivered
 """
 
 def encode_plan(plan):
@@ -274,10 +274,10 @@ def controls(source, method, address, files, folder, plan):
             request = {**plan,"library":addr}
             data = {**data,"plan.json":encode_plan(request)}
         spec = obligation(src,method,addr,data,request)[0]
-        goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("def client :=")]
-        ns = f"FormalEVM.Change{j}"
-        goal = goal.replace("FormalEVM.Request",ns)
-        proof = "FormalEVM.Request.delivered"
+        goal = spec[spec.index("namespace Hence.Request"):spec.index("def client :=")]
+        ns = f"Hence.Change{j}"
+        goal = goal.replace("Hence.Request",ns)
+        proof = "Hence.Request.delivered"
         assertion = f"example : Delivery := {proof}" if j == 0 else (
             f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n  trivial")
         blocks.append(f"{goal}\n{assertion}\nend {ns}\n")
@@ -286,9 +286,9 @@ def controls(source, method, address, files, folder, plan):
             changed = {**plan,field:(plan[field]+1 if field == "nonce" else address)}
             data = {**files,"plan.json":encode_plan(changed)}
             spec = obligation(source,method,address,data,changed)[0]
-            ns = "FormalEVM.Alter"+field
-            goal = spec[spec.index("namespace FormalEVM.Request"):spec.index("def client :=")]
-            blocks.append(goal.replace("FormalEVM.Request",ns) +
+            ns = "Hence.Alter"+field
+            goal = spec[spec.index("namespace Hence.Request"):spec.index("def client :=")]
+            blocks.append(goal.replace("Hence.Request",ns) +
                           f"example : True := by\n  fail_if_success have altered : Delivery := {proof}\n"
                           f"  trivial\nend {ns}\n")
     path = folder / "Alterations.lean"
@@ -316,9 +316,9 @@ def main():
     source = args.source.read_bytes().decode("utf-8")
     if args.at and args.nonce is not None:
         parser.error("--nonce requires --sender")
-    subprocess.run(["lake","build","FormalEVM.Proof.LibraryCreate","FormalEVM.Proof.LibraryFast",
-                    "FormalEVM.Proof.Relocate","FormalEVM.Proof.Average","FormalEVM.Proof.Guarded",
-                    "FormalEVM.DSL.Json","FormalEVM.DSL.BinarySource","FormalEVM.IR.Formula"],
+    subprocess.run(["lake","build","Hence.Proof.LibraryCreate","Hence.Proof.LibraryFast",
+                    "Hence.Proof.Relocate","Hence.Proof.Average","Hence.Proof.Guarded",
+                    "Hence.DSL.Json","Hence.DSL.BinarySource","Hence.IR.Formula"],
                    cwd=formula.ROOT, check=True)
     plan = derive(args.sender, args.nonce or 0) if args.sender else None
     address = plan["library"] if plan else args.at.lower()

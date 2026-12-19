@@ -15,12 +15,12 @@ from auto_proof import LEAF_IMPORT, generate
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, obj
 
-FILES = ("source.fem", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
+FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
-SUPPORT = ("FormalEVM.DSL.Conservation", "FormalEVM.IR.Auto.Extension", "FormalEVM.IR.Auto.Footprint", "FormalEVM.IR.Auto.Word", "FormalEVM.IR.Auto.Power", "FormalEVM.IR.Auto.Parameter", "FormalEVM.IR.Auto.Batch",
-           "FormalEVM.IR.Auto.Grouped", "FormalEVM.IR.Auto.Indexed",
-           "FormalEVM.IR.Auto.Events", "FormalEVM.IR.Auto.Arguments", "FormalEVM.IR.Auto.Leaf",
-           "FormalEVM.IR.Auto.Instruction")
+SUPPORT = ("Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
+           "Hence.IR.Auto.Grouped", "Hence.IR.Auto.Indexed",
+           "Hence.IR.Auto.Events", "Hence.IR.Auto.Arguments", "Hence.IR.Auto.Leaf",
+           "Hence.IR.Auto.Instruction")
 
 
 def require_source(raw):
@@ -38,9 +38,9 @@ def dependencies(*modules):
 
 def parse(raw):
     require_source(raw)
-    dependencies(*SUPPORT, "FormalEVM.IR.Auto.Export")
+    dependencies(*SUPPORT, "Hence.IR.Auto.Export")
     with TemporaryDirectory(dir=WORK) as tmp:
-        path = Path(tmp) / "source.fem"
+        path = Path(tmp) / "source.hence"
         path.write_bytes(raw)
         return json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
 
@@ -129,12 +129,12 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
     if fees is not None:
         if type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
             raise ValueError("invalid Auto creation limit")
-        price_import = "import FormalEVM.IR.Auto.FrameGas\n"
+        price_import = "import Hence.IR.Auto.FrameGas\n"
         if dependency == "Deploy":
-            price_import += "import FormalEVM.IR.Auto.CreationGas\n"
+            price_import += "import Hence.IR.Auto.CreationGas\n"
             deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation_limit} ∧\n    "
         else:
-            price_import += "import FormalEVM.IR.Auto.ConstructorGas\n"
+            price_import += "import Hence.IR.Auto.ConstructorGas\n"
             ctor, = [r for r in json.loads(abi) if r["type"] == "constructor"]
             arity = len(ctor["inputs"])
             deploy_claim = f"IR.Auto.ConstructorGas {list(init)} code {arity} {creation_limit} ∧\n    "
@@ -142,11 +142,11 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
         table = checked_fees(abi, fees)
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
-    expected = f"""import FormalEVM.IR.Auto.{dependency}
-import FormalEVM.DSL.Source.Json
-import FormalEVM.IR.Auto.Footprint
-import FormalEVM.IR.Auto.Extension
-{price_import}namespace FormalEVM.Request
+    expected = f"""import Hence.IR.Auto.{dependency}
+import Hence.DSL.Source.Json
+import Hence.IR.Auto.Footprint
+import Hence.IR.Auto.Extension
+{price_import}namespace Hence.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def code : EVM.Bytes := {list(runtime)}
@@ -160,11 +160,11 @@ def Delivery : Prop :=
 #eval match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
@@ -175,7 +175,7 @@ theorem delivered : Delivery :=
     exact ⟨{price_evidence}cert.world h, Generated.transparent.receipt cert h, o, exec, post, cert.explains h exec,
       cert.footprint Generated.storageMap h exec post⟩⟩
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     with TemporaryDirectory(dir=WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof.decode(), "abi.json": abi},
@@ -189,7 +189,7 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
                        != {*FILES, *extra, "manifest.json"} or
                        any(f.is_symlink() or not f.is_file() for f in package.iterdir())):
         raise ValueError("unexpected package contents")
-    if (package / "source.fem").read_bytes() != raw:
+    if (package / "source.hence").read_bytes() != raw:
         raise ValueError("source mismatch")
     image = checked_image(package, parsed)
     init = literal(package, "creation.hex", 49152)
@@ -197,7 +197,7 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
     # with that reconstruction before allowing any Lean process to use it.
     main = package / "AutoProof.lean"
     supplied = None if create else main.read_bytes()
-    stored = gas if create else supplied.startswith(b"import FormalEVM.IR.Auto.FrameGas\n")
+    stored = gas if create else supplied.startswith(b"import Hence.IR.Auto.FrameGas\n")
     prices = _prices(parsed, image, init) if stored else None
     try:
         leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
@@ -226,7 +226,7 @@ def _prices(parsed, image, init):
     from auto_gas import limits
     from auto_constructor_gas import limit
     module = "ConstructorGas" if "constructor" in parsed else "CreationGas"
-    dependencies("FormalEVM.IR.Auto.FrameGas", "FormalEVM.IR.Auto." + module)
+    dependencies("Hence.IR.Auto.FrameGas", "Hence.IR.Auto." + module)
     creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
     fees = limits(image, methods)
@@ -251,7 +251,7 @@ def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
 
 def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
     if trust in ("z3", "cvc5"):
-        dependencies("FormalEVM.Automation.Solver")
+        dependencies("Hence.Automation.Solver")
     (init, runtime, proof, manifest), prices = _evidence(
         package, raw, parsed, create=create, trust=trust, gas=gas)
     name = parsed["ast"]["contract"]["name"]

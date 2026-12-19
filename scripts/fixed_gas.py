@@ -64,14 +64,14 @@ def source(ns, code, *, shared, paths, files, requests=None):
     entry, wire, router = ("entry", "wiring", "table") if shared else ("entries", "wired", "router")
     scope = "open FixedRequest.Image" if shared else ""
     arithmetic = bool(fixed_query_gas.arithmetic_rows(files))
-    imports = "\n".join("import FormalEVM." + name for name in modules(shared, arithmetic))
+    imports = "\n".join("import Hence." + name for name in modules(shared, arithmetic))
     audits, output = [], []
     external = fixed_token_gas.enabled(files)
     paired = fixed_action_gas.paired(files)
     address = not shared and "def fields := infer_address_reads " in files["Certificate.lean"]
     inputs = forecast = local = ""
     if local_sequences(files):
-        imports += "\nimport FormalEVM." + SEQUENCE_MODULE
+        imports += "\nimport Hence." + SEQUENCE_MODULE
         local = """
 def localSequences := Calls.estimateRows
   (meaning := Calls.SequenceFunded code router
@@ -82,7 +82,7 @@ def localSequences := Calls.estimateRows
 """
     typed_pair = fixed_action_gas.pair_errors(files)
     if typed_pair:
-        imports += "\nimport FormalEVM." + PAIR_REASON_MODULE
+        imports += "\nimport Hence." + PAIR_REASON_MODULE
     if local_sequences(files) or typed_pair:
         declarations = "pairErrors" if typed_pair else "errors"
         output.append(f'''("errors", toJson (FixedRequest.{declarations}.map fun e => Json.mkObj [
@@ -93,10 +93,10 @@ def localSequences := Calls.estimateRows
             raise ValueError("Fixed token forecast requires a certified external call schedule")
         inputs, sequential = fixed_prediction_inputs.parse(requests)
         imports += "\nimport Lean.Elab.Tactic.ElabTerm\nimport Lean.Util.CollectAxioms"
-        imports += "\nimport FormalEVM." + (fixed_token_gas.SERIES if sequential else fixed_token_gas.FORECAST)
+        imports += "\nimport Hence." + (fixed_token_gas.SERIES if sequential else fixed_token_gas.FORECAST)
         forecast = fixed_token_gas.forecast_source(ns, address=address, paired=paired, sequential=sequential)
         audits.append("#print axioms " + fixed_token_gas.THEOREM)
-        audits.append(auto_trust.REPORT.replace("FormalEVM.Request.delivered", fixed_token_gas.THEOREM))
+        audits.append(auto_trust.REPORT.replace("Hence.Request.delivered", fixed_token_gas.THEOREM))
         output.append('("forecasts", toJson (answers.map forecastJson))')
         output.append(f'("forecastInput", toJson "{hashlib.sha256(requests).hexdigest()}")')
         output.append(f'("forecastSeries", toJson {str(sequential).lower()})')
@@ -112,14 +112,14 @@ def localSequences := Calls.estimateRows
         estimate = "Calls.getterEstimates"
         projection = "verify_projection layout"
     if external:
-        imports += "\nimport FormalEVM.IR.Auto.InferRemote\nimport FormalEVM.IR.Auto.InferSends"
-        imports += "\nimport FormalEVM." + fixed_token_gas.MODULE
-        audits.append("#print axioms FormalEVM.FixedGas.tokenEffects")
+        imports += "\nimport Hence.IR.Auto.InferRemote\nimport Hence.IR.Auto.InferSends"
+        imports += "\nimport Hence." + fixed_token_gas.MODULE
+        audits.append("#print axioms Hence.FixedGas.tokenEffects")
         output.append('("tokenRuntime", toJson (Token.code.map UInt8.toNat))')
     if paired:
-        imports += "\nimport FormalEVM." + PAIR_MODULE
+        imports += "\nimport Hence." + PAIR_MODULE
     for root, indices, _ in tables(shared, files):
-        audits.append("#print axioms FormalEVM.FixedGas." + root)
+        audits.append("#print axioms Hence.FixedGas." + root)
         if root in fixed_token_gas.PREDICTIONS:
             output.append(f'("{root}", externalJson {indices} ({root}.map (·.val)))')
             continue
@@ -137,7 +137,7 @@ def localSequences := Calls.estimateRows
     return f"""{imports}
 import Certificate
 {inputs}
-namespace FormalEVM.FixedGas
+namespace Hence.FixedGas
 open EVM IR IR.Auto IR.Auto.FrameProof DSL.Fixed IR.Auto.Batch.Timed FixedRequest Lean
 {scope}
 set_option maxHeartbeats 16000000
@@ -180,9 +180,9 @@ def header (h : DSL.Fixed.Header) : Json :=
   ("methods", toJson (_root_.{ns}.methods.map fun d => header d.header)),
   {exports}
   ]).compress)
-end FormalEVM.FixedGas
+end Hence.FixedGas
 {audit}
-#print axioms FormalEVM.FixedGas.dispatch_eq
+#print axioms Hence.FixedGas.dispatch_eq
 """
 
 
@@ -201,7 +201,7 @@ def _forecast_audit(output, facts, trust):
             decisions.append(" ".join(row["claim"].split()))
         elif row != base.get(row["name"]):
             raise ValueError("Unexpected Fixed forecast assumption")
-    if decisions != ["decide (FormalEVM.FixedGas.forecastRows.isSome = true) = true"]:
+    if decisions != ["decide (Hence.FixedGas.forecastRows.isSome = true) = true"]:
         raise ValueError("Missing or unexpected Fixed forecast decision")
     return audit.report
 
@@ -249,7 +249,7 @@ def decode_revert(report, raw: bytes):
 
 def parse(output, files, trust, *, shared, requests=None):
     # Any native facts must already have been audited on the base certificate.
-    roots = re.findall(r"^'FormalEVM\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
+    roots = re.findall(r"^'Hence\.FixedGas\.(\w+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
     lines = re.findall(r"^FIXED_GAS (.+)$", output, re.M)
     groups = tables(shared, files)
     expected = ["dispatch_eq", *(name for name, _, _ in groups)]
@@ -310,11 +310,11 @@ def parse(output, files, trust, *, shared, requests=None):
             h.setdefault("reason", "No checked frame schedule for this method.")
     code = bytes.fromhex(files["runtime.hex"])
     report = {
-        "format": "fem-fixed-gas-v1",
+        "format": "hence-fixed-gas-v1",
         "runtime": {"bytes": len(code), "sha256": hashlib.sha256(code).hexdigest()},
-        "basis": {"table": "FormalEVM.FixedGas.checked", "entryRule": "FormalEVM.FixedGas.dispatch_eq",
+        "basis": {"table": "Hence.FixedGas.checked", "entryRule": "Hence.FixedGas.dispatch_eq",
                   "axioms": sorted(used),
-                  "tables": ["FormalEVM.FixedGas." + name for name, _, _ in groups]},
+                  "tables": ["Hence.FixedGas." + name for name, _, _ in groups]},
         "scope": {
             "entryFee": "Dispatch and minimum calldata length. Excludes body, argument widths "
                         "and lock acquisition.",
@@ -380,7 +380,7 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
         extra.append(fixed_token_gas.SERIES if sequential else fixed_token_gas.FORECAST)
     text = source(ns, code, shared=shared, paths=paths, files=files, requests=requests)
     if extra:
-        fixed._lake("build", *("FormalEVM." + m for m in extra))
+        fixed._lake("build", *("Hence." + m for m in extra))
     path = folder / "FixedGas.lean"
     path.write_text(text)
     env = verify.environment(folder)
@@ -393,6 +393,6 @@ def evaluate(folder, ns, files, trust, *, shared, requests=None):
                              "token addresses, balances, approvals and method preconditions.")
         # Lean may continue evaluating #eval and printing axioms after an error.
         raise ValueError("\n".join(line for line in diagnostic.splitlines()
-                                   if not line.startswith(("FIXED_GAS ", "FEM_AXIOM "))))
+                                   if not line.startswith(("FIXED_GAS ", "HENCE_AXIOM "))))
     verify._check_modules(env, "FixedGas")
     return parse(proc.stdout, files, trust, shared=shared, requests=requests)

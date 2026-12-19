@@ -1,5 +1,5 @@
 """Check the ETH payout, success continuation and token collection in one image."""
-MODULE = "FormalEVM.IR.Auto.ServicePayEth"
+MODULE = "Hence.IR.Auto.ServicePayEth"
 
 
 def claim(labels):

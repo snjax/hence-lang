@@ -33,9 +33,9 @@ def source_model(path):
     ns = path.stem
     return path.read_text() + f"""
 
-namespace FormalEVM.FixedRequest
+namespace Hence.FixedRequest
 open DSL.Fixed
-{interface(ns)}end FormalEVM.FixedRequest
+{interface(ns)}end Hence.FixedRequest
 """
 
 
@@ -85,35 +85,35 @@ def obligation(path, query, order, trust, files, *, delivery="Delivery", suffix=
     FixedRequest.certified.{lift} FixedRequest.total {checked} (fun _ h => h.2)⟩"""
     report = '' if suffix else abi_report(path)
     axioms = "" if suffix else "#print axioms delivered"
-    imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
+    imports = "".join(f"import Hence.{m}\n" for m in headers)
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open FixedRequest
 set_option maxRecDepth 64000
 def measure{suffix} : {ns}.State → Nat := fixed_measure {ns}.State from {observable(query)}
 def Transition{suffix} : Prop := DSL.Fixed.Property.Claim condition {ns}.methods measure{suffix} {ordterm}
 def {delivery} : Prop := Transition{suffix}{extra}
 {report}
-end FormalEVM.Request
+end Hence.Request
 """
     proof = f"""
-namespace FormalEVM.FixedModel
+namespace Hence.FixedModel
 open FixedRequest Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem checked{suffix} : Transition{suffix} := by
   unfold Transition{suffix}
   verify_fixed_property with [FixedRequest.condition, Request.measure{suffix}] finish {solver.arithmetic}
-end FormalEVM.FixedModel
+end Hence.FixedModel
 """
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 theorem delivered{suffix} : {delivery} :=
   {witness}
 {axioms}
-end FormalEVM.Request
+end Hence.Request
 """
     return imports, inputs, proof, binding
 
@@ -128,7 +128,7 @@ def check(source, out, package, trust, model, link, render):
         modules.append("Automation.Solver")
     if package is not None:
         modules.extend((link,) if isinstance(link, str) else link)
-    fixed._lake("build", *("FormalEVM."+m for m in modules))
+    fixed._lake("build", *("Hence."+m for m in modules))
     with TemporaryDirectory() as folder:
         path = Path(folder) / source.name
         path.write_bytes(source.read_bytes())
@@ -139,7 +139,7 @@ def check(source, out, package, trust, model, link, render):
             from fixed_views import run
             files = run("verify", path, package, trust)
             if LINK in modules and "assumptions.json" in files:
-                fixed._lake("build", "FormalEVM.IR.Auto.Batch.PeerProperty")
+                fixed._lake("build", "Hence.IR.Auto.Batch.PeerProperty")
             inputs["abi.json"] = files["abi.json"]
             scopes.append("FixedRequest")
         expected, proof, binding = render(path, files)

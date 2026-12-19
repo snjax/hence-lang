@@ -11,7 +11,7 @@ if __package__:
 else:
     import fixed, fixed_calls, fixed_deposit, fixed_payout, fixed_queries, fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferImbalance"
+INFERENCE = "Hence.IR.Auto.InferImbalance"
 DRIVER = fixed.ROOT / "scripts/FixedImbalance.lean"
 
 
@@ -20,8 +20,8 @@ def driver(module):
 
 
 def _load(module, expr, helpers, amplification):
-    data = fixed.query(module, f"FormalEVM.IR.Auto.Imbalance.exportPlan ({expr})",
-                       INFERENCE, fixed_payout.INFERENCE, "FormalEVM.EVM.Keccak",
+    data = fixed.query(module, f"Hence.IR.Auto.Imbalance.exportPlan ({expr})",
+                       INFERENCE, fixed_payout.INFERENCE, "Hence.EVM.Keccak",
                        drivers=(fixed_updates.DRIVER, fixed_payout.DRIVER, DRIVER),
                        options=fixed_payout.OPTIONS)
     return Imbalance.parse(data, helpers, amplification)

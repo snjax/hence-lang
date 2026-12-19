@@ -56,8 +56,8 @@ def reject(files, program, module, reason, *, allow_constructor_suffix=False):
 
 # Empty read and peer groups. Even a one-endpoint contract must have a
 # complete partition and a checked initial state.
-GRANTS = """import FormalEVM.DSL.Fixed.Balances
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+GRANTS = """import Hence.DSL.Fixed.Balances
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Grants (s, msg) {
   state supply : Nat

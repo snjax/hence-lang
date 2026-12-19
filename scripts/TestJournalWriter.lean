@@ -1,8 +1,8 @@
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Text
-import FormalEVM.IR.Auto.Batch.JournalWriter
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Text
+import Hence.IR.Auto.Batch.JournalWriter
 
-namespace FormalEVM.TestJournalWriter
+namespace Hence.TestJournalWriter
 open World World.Execution IR.Auto IR.Auto.Batch IR.Auto.Batch.ProjectReplay
 open JournalReplay ServiceReplay
 set_option maxRecDepth 8192
@@ -103,4 +103,4 @@ private def incorrect (image : Bytes) : Bool :=
 example : incorrect [0x00] && incorrect [0x50] && incorrect [0x60,1,0x5f,0xfd] &&
     incorrect ([0x5f,0x5f,0x5f,0x5f,0x60,101,0x5a,0xfa,0x50,0x5f,0x5f,0xfd]) := by native_decide
 
-end FormalEVM.TestJournalWriter
+end Hence.TestJournalWriter

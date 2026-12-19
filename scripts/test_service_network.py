@@ -9,7 +9,7 @@ import verify_market_history as market
 
 
 CONTROLS = """
-namespace FormalEVM.Request
+namespace Hence.Request
 open Proof IR.Auto.Batch IR.Auto.ServiceReplay
 
 -- The same theorem delivers the two separate DSL audits and a joint world
@@ -60,7 +60,7 @@ example : [
     altered (fun t => {t with logs := []}),
     altered (fun t => {t with result := .returned []})
   ].all (!·) = true := by native_decide
-end FormalEVM.Request
+end Hence.Request
 """
 
 

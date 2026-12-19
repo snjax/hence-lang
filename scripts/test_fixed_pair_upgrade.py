@@ -43,13 +43,13 @@ def mutations(expected):
     assert reversed_keys != model
     _, _, proof, _ = up.behavior("EarlierDSL.Grants", "LaterDSL.Grants", address=True, pairs=True)
     rejected(expected.replace(model, reversed_keys) + f"""
-namespace FormalEVM.FixedUpgrade
+namespace Hence.FixedUpgrade
 open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 {up.ABI_PROOF}
 {proof}
-end FormalEVM.FixedUpgrade
+end Hence.FixedUpgrade
 """, "could not preserve the behavior of a published method")
     print("Rejected a renamed table and an ABI-compatible reversal of the approve keys.")
 
@@ -75,7 +75,7 @@ def run(folder, packages=None):
         {"from": sender, "data": f"0x095ea7b3{42:064x}{7:064x}"},
         {"from": sender, "data": f"0xdd62ed3e{11:064x}{22:064x}"},
     ]))
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", old, first, new, second,
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", old, first, new, second,
                     "--engine", "fixed", "--trust", "native", "--keep-behavior",
                     "--pair-scope", scope, "--out", out], cwd=ROOT, check=True)
     for package, names in ((first, {"approve"}), (second, {"approve", "allowance"})):
@@ -83,10 +83,10 @@ def run(folder, packages=None):
         assert {entry["name"] for entry in abi if entry["type"] == "function"} == names
 
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
-    assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
+    assert audit["policy"] == "native" and audit["theorem"] == "Hence.Request.delivered"
     assert audit["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
-    assert any(row["name"].startswith("FormalEVM.FixedUpgrade.covered.") for row in audit["additional"])
-    expected, end, _ = out.read_text().partition("\nend FormalEVM.Request\n")
+    assert any(row["name"].startswith("Hence.FixedUpgrade.covered.") for row in audit["additional"])
+    expected, end, _ = out.read_text().partition("\nend Hence.Request\n")
     assert end
     delivery = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert delivery.count("PairCertificate ") == 2
@@ -105,12 +105,12 @@ def run(folder, packages=None):
     assert "PairScope.Both _root_.EarlierDSL.Grants.methods readsE writesE " \
            "_root_.LaterDSL.Grants.methods readsL writesL scopeInputs" in delivery
     up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=expected + end + """
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.Batch
 example : PairScope.shared EarlierDSL.Grants.methods [] [0]
     LaterDSL.Grants.methods [1] [0] scopeInputs = [(41,42), (41,42), (11,22)] := by
   native_decide
-end FormalEVM.Request
+end Hence.Request
 """)
     mutations(expected + end)
 

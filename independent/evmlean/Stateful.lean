@@ -7,9 +7,9 @@ the proof generator. Memory, storage, original slots and gas are universally
 quantified at every cut. The two machines can materialize trailing zeroes
 differently, e.g. when KECCAK256 first extends memory.
 -/
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 def SameBytes (x y : Bytes) := ∀ i : Nat, x[i]?.getD 0 = y[i]?.getD 0
 
@@ -194,4 +194,4 @@ theorem sstore {key value : Nat} (hit : code[pc]? = some 0x55) (height : stack.l
   rw [hit]
   rfl
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

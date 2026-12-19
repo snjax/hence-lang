@@ -5,10 +5,10 @@ Evaluate EVMLean's jump destination computation in a single structural
 recursion over bytes. This avoids kernel reduction of a large well-founded
 recursor over a repeated ByteArray lookup at each program counter.
 -/
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (UInt256)
 open Ethereum.EVM (D_J_aux N D_J parseInstr argOnNBytesOfInstr)
-open FormalEVM.EVM
+open Hence.EVM
 
 def scan : Bytes → Nat → Nat → Array UInt256 → Array UInt256
   | [],_,_,ds => ds
@@ -55,4 +55,4 @@ theorem scanEq (code : Bytes) :
     D_J ⟨code.toArray⟩ 0 = scan code 0 0 #[] := by
   exact dropEq _ 0 0 #[] code (by simp)
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

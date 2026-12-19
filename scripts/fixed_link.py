@@ -20,7 +20,7 @@ def assemble(items, trust):
         raise ValueError("getter linking does not discharge mutable external calls")
     client, peer = ("_root_." + n for n in names)
     inputs = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 def targets (s : {client}.State) := infer_targets {client}.methods using Client.slots at s
@@ -44,11 +44,11 @@ def Delivery : Prop :=
     Timed.TotalWithCatalog {boot} {code} pc {client}.init Client.slots ic rc
       {client}.methods gc (Views.ready Client.slots ic) targets [{pcode}]
 #eval IO.println ("ABI " ++ (Lean.toJson [{abi_expression(client, "Client.")}, {abi_expression(peer, "Provider.")}]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     closed = auto_trust.Tactics(trust).closed
     glue = f"""
-namespace FormalEVM.FixedLink
+namespace Hence.FixedLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -78,14 +78,14 @@ theorem verified : Delivery := by
   intro candidate mem
   rcases List.mem_singleton.mp mem with rfl
   exact serves
-end FormalEVM.FixedLink
+end Hence.FixedLink
 """
     binding = """
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : Delivery := FixedLink.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return json.dumps(abi), "\n".join([*imports, *parts, inputs]), "\n".join([*proofs, glue]), binding
 

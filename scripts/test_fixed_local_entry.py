@@ -12,7 +12,7 @@ from backend.fixed_update_image import compile_runtime
 
 class LocalEntry(unittest.TestCase):
     def test_profiles(self):
-        proof = ["import FormalEVM.IR.GatedBucket", "open FormalEVM IR",
+        proof = ["import Hence.IR.GatedBucket", "open Hence IR",
                  "set_option maxRecDepth 32000", "set_option maxHeartbeats 8000000"]
         for count, calls, encoding, miss in [
                 (3, 5, "linear8", 35), (16, 100, "linear16", 181),

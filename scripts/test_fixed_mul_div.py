@@ -13,9 +13,9 @@ from backend import fixed, fixed_updates
 from backend.fixed_update_image import compile_runtime
 import fixed_views
 
-SCALE = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.CheckedMath
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+SCALE = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.CheckedMath
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Scale (s, _msg) {
   state last : Nat
   view price() : uint256 => s.last
@@ -44,9 +44,9 @@ class CheckedUpdates(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             src, pkg = Path(tmp) / "Scale.lean", Path(tmp) / "Package"
             src.write_text(SCALE)
-            fixed._lake("build", "FormalEVM.DSL.Fixed.CheckedMath")
+            fixed._lake("build", "Hence.DSL.Fixed.CheckedMath")
             for action in ("build", "verify"):
-                subprocess.run([sys.executable, "scripts/fem.py", action, src, pkg,
+                subprocess.run([sys.executable, "scripts/hence.py", action, src, pkg,
                                 "--engine", "fixed"], cwd=ROOT, check=True)
             prelude = fixed_views.prelude(src)
             _, getters, updates, methods, *_ = fixed_views.propose(prelude, "Scale")
@@ -62,8 +62,8 @@ class CheckedUpdates(unittest.TestCase):
             wrong[offset + 1] = 36
             for candidate, expected in [(out, True), (replace(out, code=bytes(wrong)), False)]:
                 proof = prelude + candidate.certificate(
-                    methods="Scale.methods", storage="FormalEVM.FixedRequest.slots",
-                    events="FormalEVM.FixedRequest.events")
+                    methods="Scale.methods", storage="Hence.FixedRequest.slots",
+                    events="Hence.FixedRequest.events")
                 r = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"],
                                    input=proof, text=True, capture_output=True, cwd=ROOT)
                 self.assertEqual(r.returncode == 0, expected, r.stdout + r.stderr)

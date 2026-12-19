@@ -2,7 +2,7 @@ import LiquidityTrace
 
 @CACHE@
 
-namespace FormalEVM.Liquidity.Trace
+namespace Hence.Liquidity.Trace
 open World World.Execution Creation HistoryWorld
 
 /-- Exactly the fields in receipts.json not already fixed by calls. -/
@@ -61,4 +61,4 @@ theorem receipts :
   · rw [exactRows]; exact meets.2.2
 
 #print axioms receipts
-end FormalEVM.Liquidity.Trace
+end Hence.Liquidity.Trace

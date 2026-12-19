@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.ReadWord
+import Hence.IR.Auto.ReadWord
 
 namespace TestReadWord
-open FormalEVM World World.Execution IR.Auto
+open Hence World World.Execution IR.Auto
 
 private def word : Bytes := [0x5f,0x52,0x60,32,0x5f,0xf3]
 private def direct : Bytes := [0x5f,0x54] ++ word

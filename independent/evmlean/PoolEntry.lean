@@ -2,9 +2,9 @@ import TokenPrepare
 
 /-! The transient guard precedes dispatch for every V1 request, including
     all read-only entries. A nested call reads the code owner's lock. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 open Pure.Client (Span)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
@@ -148,4 +148,4 @@ theorem blocked (initial : Pure.Entry V1.code s) (budget : gas s < n)
   rw [ite_eq_right ne] at h
   exact h.denied (by simp)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

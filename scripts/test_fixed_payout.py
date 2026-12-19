@@ -11,7 +11,7 @@ from backend import checked, fixed, fixed_payout, generate, lift, lift_remote, t
 # Two reserves, non-contiguous storage in a different order, shares last,
 # target 1 before target 0, both multiplication orders and no log padding.
 EXAMPLE = """
-open FormalEVM DSL.Fixed DSL.ThreePool
+open Hence DSL.Fixed DSL.ThreePool
 open scoped DSL.Fixed
 def slots (s : Pool) :=
   [s.coins.x,s.coins.y,s.coins.z,s.balances.y,s.balances.z,s.balances.x,
@@ -39,7 +39,7 @@ def exits : List (Endpoint Pool) := api (s,msg) {
 
 
 def proposals():
-    source = fixed_payout.driver("FormalEVM.ThreePool.Storage")
+    source = fixed_payout.driver("Hence.ThreePool.Storage")
     changes = [
         ("first ≥ limits[0]", "first ≥ limits[1]"),
         ("second ≤ s.balances.x", "second ≤ s.balances.z"),
@@ -88,11 +88,11 @@ def variant(helpers, linked):
     assert trace.count(".invoke") == 1 and trace.count(".move") == 3
     assert trace.count(".log 2") == 1 and trace.count(".reason") == 2
     if linked:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.Replay")
+        fixed._lake("build", "Hence.IR.Auto.Remote.Sequence.Replay")
         first = start + len(lift.ACQUIRE)
         source = f"""
-import FormalEVM.IR.Auto.Remote.Sequence.Replay
-import FormalEVM.ThreePool.Storage
+import Hence.IR.Auto.Remote.Sequence.Replay
+import Hence.ThreePool.Storage
 {EXAMPLE.split('#eval')[0]}
 open EVM IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 64000
@@ -113,8 +113,8 @@ example : obligations (Remote.Sequence.Semantics (Eventful.Ready widths slots) s
 
 
 def current(helpers):
-    plan = fixed_payout.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                             7, "FormalEVM.ThreePool.storage", helpers)
+    plan = fixed_payout.load("Hence.ThreePool.Storage", "Hence.DSL.ThreePool.methods",
+                             7, "Hence.ThreePool.storage", helpers)
     methods, events = three_pool.catalogue()
     assert methods[plan.name] == (plan.selector, 4, False)
     assert plan.topic == events["RemoveLiquidity"] and plan.words == 7
@@ -138,9 +138,9 @@ def current(helpers):
     b = plan.reason.encode()
     assert all(generate.push(int.from_bytes(b[k:k+32].ljust(32, bytes(1)), "big"))
                in code[labels["proSlip"]:] for k in range(0, len(b), 32))
-    hints = lift_remote.module("FormalEVM.ThreePool", code, {"removeBody": (start, True)},
+    hints = lift_remote.module("Hence.ThreePool", code, {"removeBody": (start, True)},
                                mixed=True, arithmetic=True)
-    assert hints == (ROOT / "FormalEVM/ThreePool/RemoveHints.lean").read_text()
+    assert hints == (ROOT / "Hence/ThreePool/RemoveHints.lean").read_text()
 
 
 if __name__ == "__main__":

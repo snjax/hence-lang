@@ -27,12 +27,12 @@ CASES = [
 
 def inputs(cases):
     """Extract exact frames, including gas budgets, from the proved Lean definitions."""
-    module = "FormalEVM.Flash.Allowance.Anvil"
+    module = "Hence.Flash.Allowance.Anvil"
     subprocess.run(["lake", "build", module], check=True, cwd=toolchain.ROOT)
     # Only validated integers are interpolated into this local Lean program.
     args = ",".join(f"({x},{y},{json.dumps(requests)})" for _, x, y, requests in cases)
     program = f"""import {module}
-open FormalEVM
+open Hence
 #eval IO.println (toString ([Flash.init, Flash.code, Token.init, Token.code, Flash.Client.code,
   EVM.write 20 Flash.Anvil.sender.val, EVM.write 20 (Flash.Anvil.third Flash.Anvil.sender).val].map (List.map UInt8.toNat)))
 def samples : List (Nat × Nat × List Nat) := [{args}]

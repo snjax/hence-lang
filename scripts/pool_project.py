@@ -1,4 +1,4 @@
-"""Plan, prove or independently verify a pool deployment from one closed .fem file."""
+"""Plan, prove or independently verify a pool deployment from one closed .hence file."""
 import argparse
 from dataclasses import dataclass, replace
 import hashlib
@@ -34,7 +34,7 @@ def parse_all(sources):
         for i, source in enumerate(sources):
             if len(source) > 1024:
                 raise ValueError("project exceeds 1024 bytes")
-            path = Path(tmp) / f"input{i}.fem"
+            path = Path(tmp) / f"input{i}.hence"
             path.write_bytes(source)
             paths.append(str(path))
         lines = lp.run(lp.ROOT, "env", "lean", "--run", "scripts/PoolPlan.lean", *paths).splitlines()
@@ -116,13 +116,13 @@ class Plan:
 
 def check_contracts(plan, sources):
     """Preflight the full contract with the same parser as the kernel."""
-    lp.run(lp.ROOT, "build", "FormalEVM.DSL.PoolSource",
-           "FormalEVM.DSL.Contracts.V1", "FormalEVM.DSL.Contracts.Liquidity",
-           "FormalEVM.DSL.Contracts.Stable")
+    lp.run(lp.ROOT, "build", "Hence.DSL.PoolSource",
+           "Hence.DSL.Contracts.V1", "Hence.DSL.Contracts.Liquidity",
+           "Hence.DSL.Contracts.Stable")
     with TemporaryDirectory(dir=lp.WORK) as tmp:
         paths = []
         for i, source in enumerate(sources):
-            path = Path(tmp) / f"input{i}.fem"
+            path = Path(tmp) / f"input{i}.hence"
             path.write_bytes(source)
             paths.append(str(path))
         out = lp.run(lp.ROOT, "env", "lean", "--run", "scripts/PoolSource.lean", plan.profile,
@@ -225,15 +225,15 @@ def write(folder, plan, images):
         modules = stable.write(folder, plan.link, images, origin)
     else:
         _, modules = lp.proof(folder, plan.declaration, images, origin, net_permille=plan.net_permille)
-    (folder / "project.fem").write_bytes(plan.source)
+    (folder / "project.hence").write_bytes(plan.source)
     root = folder / (plan.module + ".lean")
-    imports = "import FormalEVM.DSL.PoolSource\n" if plan.full else ""
+    imports = "import Hence.DSL.PoolSource\n" if plan.full else ""
     root.write_text(imports + root.read_text() + extra)
     return modules
 
 
 def audit(folder, plan, images, modules):
-    roots = [f"FormalEVM.{plan.profile}.requested"]
+    roots = [f"Hence.{plan.profile}.requested"]
     origin = plan.request.origin
     if plan.stable:
         stable.audit(folder, plan.link, images, origin, modules, extra_roots=roots)
@@ -241,7 +241,7 @@ def audit(folder, plan, images, modules):
         lp.audit(folder, plan.declaration, images, plan.link, modules, origin, extra_roots=roots)
     path = folder / "manifest.json"
     info = json.loads(path.read_bytes())
-    info["sha256"]["project.fem"] = hashlib.sha256(plan.source).hexdigest()
+    info["sha256"]["project.hence"] = hashlib.sha256(plan.source).hexdigest()
     info["project"] = dict(profile=plan.profile, **plan.pricing, maxPoolGas=plan.request.gas or None,
                            maxPoolBytes=plan.request.size or None, runtimeBytes=plan.price(images)[2])
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
@@ -251,13 +251,13 @@ def prove(plan, target, *, check):
     """Check only freshly reconstructed local proof sources, even for --check."""
     if check and not target.is_dir():
         raise ValueError("missing input package")
-    if target.exists() and not (target / "project.fem").is_file():
+    if target.exists() and not (target / "project.hence").is_file():
         raise ValueError("expected an existing pool package or a new output directory")
     supplied = files(target) if target.exists() else None
     if supplied is not None:
-        if supplied.get(Path("project.fem")) != plan.source:
+        if supplied.get(Path("project.hence")) != plan.source:
             raise ValueError("package does not match the exact project source")
-        if supplied.get(Path("link.fem")) != plan.declaration.encode("ascii"):
+        if supplied.get(Path("link.hence")) != plan.declaration.encode("ascii"):
             raise ValueError("package does not match the resolved addresses")
     images = ({key: lp.read_image(target / (key + ".hex")) for key in plan.names}
               if check else compile_images(plan))

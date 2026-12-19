@@ -11,7 +11,7 @@ from test_fixed_views import priced
 
 def exercise(package, report):
     methods = {m["signature"].partition("(")[0]: m for m in report["methods"]}
-    assert "FormalEVM.FixedGas.pairActions" in report["basis"]["tables"]
+    assert "Hence.FixedGas.pairActions" in report["basis"]["tables"]
     assert "pair update" in report["scope"]["errors"]
     with chain.anvil() as rpc:
         owner, spender, dst = rpc.call("eth_accounts")[:3]

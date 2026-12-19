@@ -1,4 +1,4 @@
-namespace FormalEVM.IR.Auto.Exchange
+namespace Hence.IR.Auto.Exchange
 open Lean
 
 def exportPlan (p : Plan) : IO Unit := do
@@ -11,4 +11,4 @@ def exportPlan (p : Plan) : IO Unit := do
     ("amount",toJson p.amount), ("reserves",toJson (p.reserves.map Update.Source.json)),
     ("cases",toJson rows)]).compress
 
-end FormalEVM.IR.Auto.Exchange
+end Hence.IR.Auto.Exchange

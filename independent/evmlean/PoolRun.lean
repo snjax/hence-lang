@@ -4,11 +4,11 @@ import PoolSettlement
 /-! The actual seed and exchange routes from TSTORE through both external
     calls and the last instruction of V1. No assumptions on return status,
     depth, funding, or storage of the installed tokens are needed here. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet arg)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (Packet arg)
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxHeartbeats 1500000
 set_option maxRecDepth 18000
 
@@ -85,4 +85,4 @@ theorem tradeCalls (h : Access s (Pure.input s) cost cost
     simpa only [send,Packet.tail,Packet.w2,Packet.w3,↓reduceIte,
       Bool.false_eq_true,List.append_assoc] using! final
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

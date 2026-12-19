@@ -1,7 +1,7 @@
 """Relocate the four shared lock-to-query blocks from a linked Market image."""
 from collections import Counter
 
-MODULE = "FormalEVM.IR.Auto.ServiceReserve"
+MODULE = "Hence.IR.Auto.ServiceReserve"
 
 # Keys come from the direct-trade plans. The receive path uses ethInput too.
 PATHS = {

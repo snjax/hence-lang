@@ -1,7 +1,7 @@
-import FormalEVM.Proof.Ledger.History
-import FormalEVM.DSL.Ledger.Series
+import Hence.Proof.Ledger.History
+import Hence.DSL.Ledger.Series
 
-open FormalEVM EVM IR.Trace Proof.Ledger DSL.Ledger
+open Hence EVM IR.Trace Proof.Ledger DSL.Ledger
 
 #print axioms Journal.explains
 #print axioms Journal.Series.fromGenesis

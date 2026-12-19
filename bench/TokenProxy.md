@@ -1,13 +1,13 @@
 # Обновление ERC‑20 на Anvil Cancun
 
-[Сценарий](token_proxy.py) проверяет обновление [Open Token](../examples/tokens/OpenToken.fem) до [Open Two](../examples/tokens/OpenTwo.fem) через один прокси. У обеих реализаций эмиссия 10²⁴ единиц и 18 десятичных знаков. Изменяются имя и символ. [Таблица](results/token-proxy.tsv) включает 115 транзакций к прокси, из них 60 успешных. Четыре дополнительных вызова от нулевого адреса проверяются только через `eth_call`.
+[Сценарий](token_proxy.py) проверяет обновление [Open Token](../examples/tokens/OpenToken.hence) до [Open Two](../examples/tokens/OpenTwo.hence) через один прокси. У обеих реализаций эмиссия 10²⁴ единиц и 18 десятичных знаков. Изменяются имя и символ. [Таблица](results/token-proxy.tsv) включает 115 транзакций к прокси, из них 60 успешных. Четыре дополнительных вызова от нулевого адреса проверяются только через `eth_call`.
 
 ## Воспроизведение
 
 Из корня репозитория с установленными [локальными инструментами](README.md#контроль-условий) выполни команды ниже. Первая команда собирает пакет, вторая воспроизводит измерения на Anvil 1.4.4 и сравнивает их с таблицей. Без `--check` вторая команда печатает измерения. Для записи новой таблицы есть `--output`.
 
 ```sh
-python3 scripts/token_proxy.py examples/tokens/OpenToken.fem examples/tokens/OpenTwo.fem \
+python3 scripts/token_proxy.py examples/tokens/OpenToken.hence examples/tokens/OpenTwo.hence \
   --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 -o .work/TokenProxy
 python3 bench/token_proxy.py .work/TokenProxy --check bench/results/token-proxy.tsv
 ```

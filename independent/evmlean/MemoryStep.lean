@@ -1,9 +1,9 @@
 import Memories
 import Control
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
   {k : Scheme code i}
@@ -134,4 +134,4 @@ theorem msize (hit : code[pc]? = some 0x59) (height : stack.length+1 ≤ 1024)
     simp only [t,advance,List.map_cons,x,Word.mul,ready.active,show (⟨32⟩ : UInt256).toNat = 32 from rfl,
       Nat.mul_comm (words m.length),Nat.mod_eq_of_lt fit,ready.stackEq]
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

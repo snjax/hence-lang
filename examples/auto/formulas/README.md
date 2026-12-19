@@ -1,6 +1,6 @@
 # Формулы в контрактах
 
-В [Pair](Pair.fem) одна котировка служит для обмена в обе стороны и для
+В [Pair](Pair.hence) одна котировка служит для обмена в обе стороны и для
 предварительного расчёта. Меняется только порядок резервов в аргументах.
 
 ```
@@ -21,7 +21,7 @@ formula quote(input: Nat, output: Nat, amount: Nat) =
 или возвращаемом значении. Поля читаются во входном состоянии того
 выражения, в котором стоит вызов. В инварианте `5000000000000 <= product()`
 проверяется произведение резервов для каждого проверяемого состояния.
-В [Seats](Seats.fem) значение `seats(groups)` вычисляется только внутри
+В [Seats](Seats.hence) значение `seats(groups)` вычисляется только внутри
 выбранной ветви `book`. Вызов `reserve(seats(groups))` передаёт результат
 сразу в переход. В `cancel` у того же результата есть локальное имя `count`.
 Обе записи обходятся без отдельного места хранения.
@@ -59,8 +59,8 @@ formula quote(input: Nat, output: Nat, amount: Nat) =
 проверь его против исходного файла.
 
 ```sh
-python3 scripts/fem.py build examples/auto/formulas/Pair.fem .work/Pair --engine auto
-python3 scripts/fem.py verify examples/auto/formulas/Pair.fem .work/Pair
+python3 scripts/hence.py build examples/auto/formulas/Pair.hence .work/Pair --engine auto
+python3 scripts/hence.py verify examples/auto/formulas/Pair.hence .work/Pair
 python3 scripts/test_auto_formulas.py --linked --gas
 ```
 
@@ -78,8 +78,8 @@ python3 scripts/test_auto_formulas.py --linked --gas
 укладывается в эту границу. Потребуем неубывания самой формулы.
 
 ```sh
-python3 scripts/fem.py prove examples/auto/formulas/Pair.fem --nondecreasing 'product()'
-python3 scripts/fem.py prove examples/auto/formulas/Pair.fem --nondecreasing 'product()' --package .work/Pair
+python3 scripts/hence.py prove examples/auto/formulas/Pair.hence --nondecreasing 'product()'
+python3 scripts/hence.py prove examples/auto/formulas/Pair.hence --nondecreasing 'product()' --package .work/Pair
 ```
 
 Первая команда проверяет все переходы модели, включая отказы. Вторая

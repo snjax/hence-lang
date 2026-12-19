@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ProjectAdmission
+import Hence.IR.Auto.Batch.ProjectAdmission
 
 /-! Eligibility is a check on inputs, not on EVM success. Unknown or short
 selectors, low gas and read-only calls are still classified by the image. -/
 namespace TestProjectAdmission
-open FormalEVM World IR.Auto IR.Auto.Batch.ProjectReplay.ProjectSymbolic
+open Hence World IR.Auto IR.Auto.Batch.ProjectReplay.ProjectSymbolic
 
 def call (x : Address) : ServiceReplay.Request :=
   {frame := ⟨x,x,45,0,[0xfe],0,true⟩, opening := some {}}

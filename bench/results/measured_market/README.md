@@ -40,8 +40,8 @@ and refunds. Token deployments, funding and approvals are checked for equal
 gas and excluded from the totals. Init sizes exclude the 64 constructor
 argument bytes, which are charged on deployment.
 
-Each run rechecks both packages with `fem.py verify --engine fixed --trust native`.
-The checked claim is `FormalEVM.Request.delivered`, with six native evaluation
+Each run rechecks both packages with `hence.py verify --engine fixed --trust native`.
+The checked claim is `Hence.Request.delivered`, with six native evaluation
 obligations per build. These are ABI-only certificates requiring
 `Coverage.SupportedSeries` for external execution. The concrete ERC-20
 history is a differential test. The measured savings apply to these ten calls.
@@ -63,7 +63,7 @@ mkdir -p .work
 git worktree add --detach .work/mm-before 98addc8aa4837aa487fb1ce6b09d0e6fa3f9e4fb
 git worktree add --detach .work/mm-after d5c2fb13a55c81730a0b1955940204e800fd7695
 for build in mm-before mm-after; do
-  (cd ".work/$build" && python3 scripts/fem.py build examples/fixed/MeasuredMarket.lean \
+  (cd ".work/$build" && python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean \
     .work/market --engine fixed --trust native) || exit 1
 done
 python3 bench/measured_market.py --check .work/mm-before/.work/market .work/mm-after/.work/market

@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem_replay import POOL, ROOT, THREE, fem
+from test_hence_replay import POOL, ROOT, THREE, hence
 from test_three_pool_limits import curve, toolchain
 from anvil_history import record, serialize
 from fixed_project_history import read as read_history
@@ -218,7 +218,7 @@ def inputs(work, package, rows):
         assert f"selectedJournal.{field}" in proof.read_text()
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native",
            "--replay", work, "--requests", path)
-    cli = fem(work, *cmd)["replay"]
+    cli = hence(work, *cmd)["replay"]
     assert cli["journals"]["inputs"] == extra
     assert cli["certificateSHA256"] == report["certificateSHA256"]
 
@@ -226,10 +226,10 @@ def inputs(work, package, rows):
     # address 1 stops execution only when set_name tries to query it, even if discarded.
     change = call(5, f"0x1652e9fc{1:064x}")
     path.write_text(json.dumps([call(14, "0x1234"), change, call(9, keep=False), call(11)]))
-    fem(work, *cmd, reject=f"Unsupported request index 2 (zero-based), target {change['to'].lower()}, "
+    hence(work, *cmd, reject=f"Unsupported request index 2 (zero-based), target {change['to'].lower()}, "
                            f"selector 0xe1430e06, LP issuer 0x{1:040x}.")
     path.write_text(json.dumps([call(14) | {"to": rows[14]["from"]}]))
-    fem(work, *cmd, reject="Expected direct requests to the pool, LP or coins")
+    hence(work, *cmd, reject="Expected direct requests to the pool, LP or coins")
 
 
 def test(work, package):
@@ -242,7 +242,7 @@ def test(work, package):
     else:
         raise AssertionError("ordinary project profile accepted callbacks")
     cmd = ("verify", THREE, package, "--engine", "three-pool-linked", "--trust", "native", "--replay", work)
-    replay = fem(work, *cmd)["replay"]
+    replay = hence(work, *cmd)["replay"]
     lp = replay["lpModel"]
     assert replay["journals"]["queries"] == dict(
         theorem="ProjectReplay.QueriesFromActivation", provider="lp", selectors="all", scan="Query.only",
@@ -277,7 +277,7 @@ def test(work, package):
     assert int(child["output"], 16) == int(rows[9]["from"], 16)
     child.update(type="STATICCALL", output="0x" + "00" * 32)
     write(work, rows, gas)
-    fem(work, *cmd, reject="native_decide")
+    hence(work, *cmd, reject="native_decide")
 
 
 if __name__ == "__main__":

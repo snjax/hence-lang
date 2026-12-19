@@ -3,10 +3,10 @@ import PoolTrace
 /-! Connect the first TSTORE with a generic pair of certified token calls.
     The setup overhead and the height/contents of the surviving stack
     are fixed by the instructions of the selected route. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Pure.Client (Span)
 open Slots.Token.Runtime (rt)
 set_option maxRecDepth 16000
@@ -89,4 +89,4 @@ theorem Protected.schedule
     rw [first.args,stack] at final
     exact finish u v n live kept final budget
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

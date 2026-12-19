@@ -56,13 +56,13 @@ def main():
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
         source = ROOT / "examples" / "inventory"
-        small = (source / "Inventory.fem").read_bytes()
+        small = (source / "Inventory.hence").read_bytes()
         parsed = parse(small)
         mutations(root, small, parsed)
         if args.controls_only:
             return
         for name, (example, order, kept) in EXAMPLES.items():
-            raw = (source / f"{example}.fem").read_bytes()
+            raw = (source / f"{example}.hence").read_bytes()
             target = root / name
             target.mkdir()
             inventory.prepare(target, raw, parsed if raw == small else parse(raw), order.split(), "sized", kept)

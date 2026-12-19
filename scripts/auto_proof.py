@@ -15,7 +15,7 @@ from auto_spec import quote, seq, model, error, event
 from auto_trust import Tactics
 
 
-LEAF_IMPORT = "import FormalEVM.IR.Auto.Leaf"
+LEAF_IMPORT = "import Hence.IR.Auto.Leaf"
 
 
 def storage_map(image):
@@ -49,9 +49,9 @@ def header(raw, data, image, closed, *, leaves=True):
         return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
     if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
-        yield "import FormalEVM.IR.Auto.Word"
+        yield "import Hence.IR.Auto.Word"
     if image.packing or any(op in (0x16, 0x1b, 0x1c) for op in opcodes(image.runtime, min(image.starts))):
-        yield "import FormalEVM.IR.Auto.Power"
+        yield "import Hence.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
     locations = [f"({quote(k)}, .low {i} {lows[k]})" if k in lows else f"({quote(k)}, .direct {i})"
@@ -67,28 +67,28 @@ def header(raw, data, image, closed, *, leaves=True):
         locations.append(f"({quote(name)}, .bank {tag << 160})")
     layout = seq(locations)
     if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
-        yield "import FormalEVM.IR.Auto.Indexed"
+        yield "import Hence.IR.Auto.Indexed"
     if image.mode == "grouped":
-        yield "import FormalEVM.IR.Auto.Grouped"
+        yield "import Hence.IR.Auto.Grouped"
     if auto_parameter.batch(data):
-        yield "import FormalEVM.IR.Auto.Batch"
+        yield "import Hence.IR.Auto.Batch"
     elif "constructor" in data:
-        yield "import FormalEVM.IR.Auto.Parameter"
+        yield "import Hence.IR.Auto.Parameter"
     if d["events"]:
-        yield "import FormalEVM.IR.Auto.Events"
+        yield "import Hence.IR.Auto.Events"
     else:
-        yield "import FormalEVM.IR.Auto.Payload"
+        yield "import Hence.IR.Auto.Payload"
     if leaves:
         yield LEAF_IMPORT
     if image.replay:
         yield auto_instruction.IMPORT
-    yield """import FormalEVM.IR.Auto.Deploy
-import FormalEVM.IR.Auto.Footprint
-import FormalEVM.IR.Auto.Extension
-import FormalEVM.IR.Auto.Compact
-import FormalEVM.IR.Auto.Arguments
+    yield """import Hence.IR.Auto.Deploy
+import Hence.IR.Auto.Footprint
+import Hence.IR.Auto.Extension
+import Hence.IR.Auto.Compact
+import Hence.IR.Auto.Arguments
 
-namespace FormalEVM.Generated
+namespace Hence.Generated
 open EVM IR IR.Auto DSL
 attribute [local irreducible] Refines Meets
 set_option maxRecDepth 32000
@@ -1360,25 +1360,25 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
         if not fees or len(fees) != len(data["ast"]["contract"]["methods"]):
             raise ValueError("expected a gas limit for each ABI entry")
         image = replace(image, fees=tuple(fees))
-        yield "import FormalEVM.IR.Auto.FrameGas"
+        yield "import Hence.IR.Auto.FrameGas"
     if creation_limit is not None:
         if init is None or not image.fees or type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
             raise ValueError("expected checked constructor and method limits")
         if "constructor" in data:
-            yield "import FormalEVM.IR.Auto.ConstructorGas"
+            yield "import Hence.IR.Auto.ConstructorGas"
             subject = f"ConstructorGas creation code {len(data['constructor']['inputs'])}"
         else:
-            yield "import FormalEVM.IR.Auto.CreationGas"
+            yield "import Hence.IR.Auto.CreationGas"
             subject = "CreationGas creation code"
     if tactics.solver:
-        yield "import FormalEVM.Automation.Solver"
+        yield "import Hence.Automation.Solver"
     contract = data["ast"]["contract"]
     image = replace(image)
     enabled = instructions and leaves and any(m["body"] for m in contract["methods"])
     image.replay = auto_instruction.Replay(contract) if enabled else None
     image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
     if image.totals:
-        yield "import FormalEVM.DSL.Conservation"
+        yield "import Hence.DSL.Conservation"
     yield from header(raw, data, image, closed, leaves=leaves)
     yield from storage_map(image)
     yield from auto_extension.certificate(data, image, closed)
@@ -1476,4 +1476,4 @@ theorem verified : Verified source spec layout assignments creation code := by
 #print axioms verified"""
     if creation_limit is not None:
         yield f"theorem creationBound : {subject} {creation_limit} := verified.creationGas (by decide +kernel)"
-    yield "end FormalEVM.Generated"
+    yield "end Hence.Generated"

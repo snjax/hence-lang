@@ -25,7 +25,7 @@ MODELS = {
 
 
 def source(name):
-    return ROOT / "examples/auto" / ("curves" if name == RATE else "affine") / (name + ".fem")
+    return ROOT / "examples/auto" / ("curves" if name == RATE else "affine") / (name + ".hence")
 
 
 def values(name, total, units):

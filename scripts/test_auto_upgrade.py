@@ -8,8 +8,8 @@ from verify_auto import ROOT, WORK
 
 
 def exercise(path, first=None):
-    src = ROOT / "examples/auto/Reserve.fem"
-    replacement = src.with_name("ReserveV2.fem")
+    src = ROOT / "examples/auto/Reserve.hence"
+    replacement = src.with_name("ReserveV2.hence")
     if first is None:
         first = auto.build(src, path / "initial")
         second = auto.build(replacement, path / "second", pinned=auto.previous(first))
@@ -25,7 +25,7 @@ def exercise(path, first=None):
   invariant held <= {limit}
   external view available() = {limit} - held
 }}"""
-        candidate = path / f"{label}.fem"
+        candidate = path / f"{label}.hence"
         candidate.write_text(raw)
         folder = auto.build(candidate, path / label)
         b = Artifact.read(candidate, folder)

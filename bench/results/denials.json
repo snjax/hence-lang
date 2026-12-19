@@ -8,7 +8,7 @@
   "hardfork": "Cancun",
   "Redemption": {
     "source_sha256": {
-      "examples/auto/Redemption.fem": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
+      "examples/auto/Redemption.hence": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
       "bench/Redemption.sol": "77b73735e4734556008d46b7fe3fa9d7d4571d1119bfc655346011f081bb753a",
       "bench/Redemption.lithe": "5116b60e544bd6766c3a62e7684df485a552c3fca1a1d63a497770723b8e1fb2"
     },

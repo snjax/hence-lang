@@ -46,7 +46,7 @@
 ```sh
 for image in MarketGuard MarketGuardTopic
 do
-  python3 -B scripts/fem.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
+  python3 -B scripts/hence.py build "examples/fixed/$image.json" ".work/$image" --engine project --trust native
   python3 -B bench/project_auto.py "$image" ".work/$image" --check
 done
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_mixed_calls.py

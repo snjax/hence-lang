@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.TokenReceipts
+import Hence.IR.Auto.TokenReceipts
 
-namespace FormalEVM.TestTokenReceipts
+namespace Hence.TestTokenReceipts
 open World World.Execution World.Execution.Coverage IR.Auto.TokenReceipts
 
 -- No restriction on calldata, gas, static mode, intervening calls or owner.
@@ -82,4 +82,4 @@ private def invalidSpender :=
 #print axioms descendant
 #print axioms executed
 #print axioms rejected
-end FormalEVM.TestTokenReceipts
+end Hence.TestTokenReceipts

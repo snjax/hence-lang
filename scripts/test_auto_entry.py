@@ -29,8 +29,8 @@ example : Lookup cfg codeFactory {fee} :=
 def check(source, expected=None):
     result = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", text=True,
                             input="""import Lean
-import FormalEVM.IR.Auto.FactoryEntry
-namespace FormalEVM.Request
+import Hence.IR.Auto.FactoryEntry
+namespace Hence.Request
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 12000
 """ + source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -48,7 +48,7 @@ def replace_once(code, pattern, replacement):
 
 
 def main():
-    lake_build.build("FormalEVM.IR.Auto.FactoryEntry")
+    lake_build.build("Hence.IR.Auto.FactoryEntry")
     names = ("getExchange", "createExchange", "setup")
     alt = ("findPool", "openPool", "initialize")
     code = build(b"\x00")[1]

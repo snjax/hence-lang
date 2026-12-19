@@ -116,7 +116,7 @@ function calldata and reject short and payable calls.
   data and have no children. The runner checks that transfer markers
   roll back on failure. A separate static call checks the write guard.
 
-The Fixed package checks `FormalEVM.Request.delivered` under native trust
+The Fixed package checks `Hence.Request.delivered` under native trust
 with six `native_decide` obligations. Its ABI-only scope assumes
 `Coverage.SupportedSeries` for peer execution. The concrete histories
 provide differential evidence on the tested inputs. They do not establish
@@ -142,6 +142,6 @@ To recheck a saved Fixed package, use the following commands. Replace
 `--check` with `--write` to regenerate the five output files.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
 python3 bench/measured_compilers.py --package .work/MeasuredMarket --check
 ```

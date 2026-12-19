@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.ReadPlan
+import Hence.IR.Auto.Batch.ReadPlan
 
 /-! Regression for local gas bounds inside and after ERC-20 reads. The
     programs are byte windows starting after dispatch or lock acquisition. -/
 namespace TestRemoteLocal
-open FormalEVM IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
+open Hence IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
 
 private def prepare (tail : Remote.Trace) : Remote.Trace :=
   .op (.next (.push 4 0x18160ddd)) (.op (.next .zero) (.word 0 (.msize
@@ -142,5 +142,5 @@ example {σ : Type} (i : EVM.Input) (e : EVM.Storage.Env) (s : EVM.Storage.State
     ¬ (indexed 0).eval (fun _ => 0) i e 0 true (fun _ _ _ => True) [32] s [] (.done r) := by
   simp [indexed,Remote.Trace.eval]
 
-#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.readEstimateRuns
+#print axioms Hence.IR.Auto.Batch.Timed.Calls.readEstimateRuns
 end TestRemoteLocal

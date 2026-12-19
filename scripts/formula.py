@@ -1,6 +1,6 @@
 """Compile one two-input expression and recheck the exact artifact in Lean.
 
-The pure .fem input is parsed as a byte sequence in the Lean kernel.
+The pure .hence input is parsed as a byte sequence in the Lean kernel.
 Build candidates remain in a temporary directory until verification succeeds.
 """
 import argparse
@@ -32,9 +32,9 @@ def producer(source, index=None):
         model += f"""
   let some m := c.methods[{index}]? | throw (IO.userError "no such method")
   let c := {{c with methods := [m]}}"""
-    return f"""import FormalEVM.DSL.BinarySource
-import FormalEVM.IR.Formula
-open FormalEVM
+    return f"""import Hence.DSL.BinarySource
+import Hence.IR.Formula
+open Hence
 {BYTES}
 
 def main : IO Unit := do
@@ -78,24 +78,24 @@ def checked(body, folder):
     hint = ("InRange.finish " if plain else "") + values["PROOF"]
     proof = prove.render(name, key, sig, hint, runtime, init, source=source, plain=plain)
     fragment, fee, peak, local = inline.render(name, bytes.fromhex(values["BODY"]), plain, hint, optimize=True)
-    proof = "import FormalEVM.Proof.Relocate\n" + proof + local
-    root = f"FormalEVM.Certificates.{name}.certified"
-    proof = proof.replace("import FormalEVM.Proof.Binary", "import FormalEVM.Proof.Deployment", 1)
+    proof = "import Hence.Proof.Relocate\n" + proof + local
+    root = f"Hence.Certificates.{name}.certified"
+    proof = proof.replace("import Hence.Proof.Binary", "import Hence.Proof.Deployment", 1)
     base, boot, price = prove.prices(runtime, init)
     paid = prove.prefix(runtime)[1]
     meter = {"creationFrame": boot, "creationIntrinsic": base, "deployment": price,
              "successFrame": paid+23, "revertFrame": paid+15, "inlineGas": fee,
              "inlinePeak": peak, "selector": int(sig, 16)}
     proof += f"""
-namespace FormalEVM.Certificates.{name}
+namespace Hence.Certificates.{name}
 
 theorem deployment : Proof.Deployment.Price Examples.{name} init rt {base} {price} :=
   Proof.Deployment.derived certified (by decide +kernel)
 
-end FormalEVM.Certificates.{name}
+end Hence.Certificates.{name}
 
 #print axioms {root}
-#print axioms FormalEVM.Certificates.{name}.deployment
+#print axioms Hence.Certificates.{name}.deployment
 """
     package = {"Certificate.lean": proof, "runtime.hex": runtime.hex()+"\n", "creation.hex": init.hex()+"\n",
                "inline.hex": fragment.hex()+"\n", "meter.json": json.dumps(meter, indent=2, sort_keys=True)+"\n"}
@@ -138,9 +138,9 @@ def cli(description, compile_source, *modules, standard=None, controls=None, shi
         compile_source, *modules = shift
     out = args.output or WORK / args.source.stem
     WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.Proof.Deployment", "FormalEVM.Proof.Guarded", "FormalEVM.IR.Formula",
-                    "FormalEVM.DSL.BinarySource", "FormalEVM.Proof.Average", "FormalEVM.DSL.Json",
-                    "FormalEVM.Proof.Relocate", "FormalEVM.Proof.Substitution", *modules], check=True, cwd=ROOT)
+    subprocess.run(["lake", "build", "Hence.Proof.Deployment", "Hence.Proof.Guarded", "Hence.IR.Formula",
+                    "Hence.DSL.BinarySource", "Hence.Proof.Average", "Hence.DSL.Json",
+                    "Hence.Proof.Relocate", "Hence.Proof.Substitution", *modules], check=True, cwd=ROOT)
     with TemporaryDirectory(dir=WORK) as tmp:
         try:
             source = args.source.read_bytes().decode("utf-8")

@@ -66,7 +66,7 @@ The suite also checks transient lock acquisition and release, call order,
 token gas and 40 extra traces per image covering callback rejection,
 nonstandard balance changes, overflow, malformed replies and reverted
 transfers. The Fixed package uses six native obligations for
-`FormalEVM.Request.delivered` and an ABI-only peer model with
+`Hence.Request.delivered` and an ABI-only peer model with
 `Coverage.SupportedSeries`. Observations of other compilers apply to
 these inputs and this fork.
 
@@ -84,6 +84,6 @@ Omitting `--distinct` selects the original MeasuredMarket directory.
 export LEAN_NUM_THREADS=2
 python3 bench/toolchain.py
 python3 bench/measured_compilers.py --distinct --check
-python3 scripts/fem.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
 python3 bench/measured_compilers.py --distinct --package .work/DistinctMarket --check
 ```

@@ -10,10 +10,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULTS = (5, 10, 20, 40, 80)
 
-HEADER = """import FormalEVM.DSL.Fixed.Normalize
-import FormalEVM.DSL.Checked
-open FormalEVM.DSL.Fixed
-open FormalEVM.DSL.Checked (mul)
+HEADER = """import Hence.DSL.Fixed.Normalize
+import Hence.DSL.Checked
+open Hence.DSL.Fixed
+open Hence.DSL.Checked (mul)
 set_option Elab.async false
 set_option maxRecDepth 100000
 set_option maxHeartbeats 1400000
@@ -119,7 +119,7 @@ def main():
     if min(args.steps) < 1:
         parser.error("step counts must be positive")
     env = dict(os.environ, LEAN_NUM_THREADS="1", LEAN_PATH=str(ROOT / ".lake/build/lib/lean"), LC_ALL="C")
-    subprocess.run(["lake", "build", "FormalEVM.DSL.Fixed.Normalize", "FormalEVM.DSL.Checked"],
+    subprocess.run(["lake", "build", "Hence.DSL.Fixed.Normalize", "Hence.DSL.Checked"],
                    cwd=ROOT, env=env, check=True)
     measurements = []
     with tempfile.TemporaryDirectory() as tmp:

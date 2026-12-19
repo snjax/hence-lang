@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def check():
     # Building the leaves individually cannot detect duplicate declarations
     # in unrelated branches. Let Lean join them, without parsing source text.
-    batch = ROOT / "FormalEVM/IR/Auto/Batch"
+    batch = ROOT / "Hence/IR/Auto/Batch"
     modules = [".".join(p.relative_to(ROOT).with_suffix("").parts)
                for p in sorted(batch.rglob("*.lean"))]
     if not modules:

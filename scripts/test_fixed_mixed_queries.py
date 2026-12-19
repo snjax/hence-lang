@@ -20,28 +20,28 @@ def rejected(f, reason):
 
 
 def integrated(linked):
-    ns = "FormalEVM.DSL.ThreePool.Math."
+    ns = "Hence.DSL.ThreePool.Math."
     kernels = {(ns + "ramp", None): ("ramp", 5), (ns + "getD", None): ("getD", 4)}
-    plan = mixed.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                      [1], "FormalEVM.ThreePool.storage", kernels)
+    plan = mixed.load("Hence.ThreePool.Storage", "Hence.DSL.ThreePool.methods",
+                      [1], "Hence.ThreePool.storage", kernels)
     row, = plan.rows
     assert row.name == "get_virtual_price"
     assert plan.rows == three_pool.virtual_price().rows
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4)}
     trace = lift_graph.lift(code, labels[row.name + ".body"], kernels=targets).lean("Remote")
-    assert trace in (ROOT / "FormalEVM/ThreePool/VirtualHints.lean").read_text()
+    assert trace in (ROOT / "Hence/ThreePool/VirtualHints.lean").read_text()
     if linked:
-        fixed._lake("build", "FormalEVM.ThreePool.Virtual")
+        fixed._lake("build", "Hence.ThreePool.Virtual")
     print(f"Matched {len(code)} linked bytes, DSL plans and virtual price trace")
 
 
 SOURCE = """
-import FormalEVM.IR.Auto.InferMixedQueries
-import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed IR.Auto
+import Hence.IR.Auto.InferMixedQueries
+import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure Meter where

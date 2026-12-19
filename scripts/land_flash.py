@@ -209,7 +209,7 @@ class Profile:
         if name == "SendLive":
             text = "import LandedFlash.Bridge\n" + text
         if name == "Repay":
-            text = text.replace("import FormalEVM.V1.Children", "import LandedFlash.Bridge")
+            text = text.replace("import Hence.V1.Children", "import LandedFlash.Bridge")
         text = text.replace("V1.Child ", "V1.ChildHere ").replace(".Admitted ", ".AdmittedHere ")
         text = text.replace("info.effect yes", "info.effectHere yes")
         text = text.replace("cert.budget pool", "cert.budgetAt pool (by decide)")
@@ -217,16 +217,16 @@ class Profile:
 
 
 def imports(text):
-    return re.sub(r"(?m)^import FormalEVM\.(?=Flash\.|DSL\.Examples\.Flash|World\.Examples\.FlashWire)",
+    return re.sub(r"(?m)^import Hence\.(?=Flash\.|DSL\.Examples\.Flash|World\.Examples\.FlashWire)",
                   "import LandedFlash.", text)
 
 
 def bridge():
-    text = (ROOT / "FormalEVM/V1/Children.lean").read_text()
+    text = (ROOT / "Hence/V1/Children.lean").read_text()
     site = text[text.index("namespace Site"):text.index("namespace Order")]
     site = site.replace("Admitted", "AdmittedHere").replace("Result.effect", "Result.effectHere")
-    return number("""import FormalEVM.V1.Children
-namespace FormalEVM.V1
+    return number("""import Hence.V1.Children
+namespace Hence.V1
 open World World.Execution World.Calls
 set_option maxRecDepth 12000
 set_option maxHeartbeats 550000
@@ -235,7 +235,7 @@ def ChildHere (s : DSL.State) (name : String) (args : List Nat) (next : DSL.Stat
   ∃ events, DSL.Examples.Token.admits name {args,sender := 256,read := s} []
     {result := .success 1,trace := events} next
 
-""" + site + "end FormalEVM.V1\n", SITES)
+""" + site + "end Hence.V1\n", SITES)
 
 
 def generate(folder, files=None):
@@ -243,7 +243,7 @@ def generate(folder, files=None):
     modules = folder / PACKAGE
     modules.mkdir(parents=True, exist_ok=True)
     (modules / "Bridge.lean").write_text(bridge())
-    src = ROOT / "FormalEVM"
+    src = ROOT / "Hence"
     sources = [src / "DSL/Examples/Flash.lean", src / "World/Examples/FlashWire.lean"]
     for file in sources + sorted((src / "Flash").rglob("*.lean")):
         out = modules / file.relative_to(src)
@@ -255,7 +255,7 @@ defaultTargets = ["{PACKAGE}"]
 [[lean_lib]]
 name = "{PACKAGE}"
 [[require]]
-name = "formal-evm"
+name = "hence"
 path = {json.dumps(os.path.relpath(ROOT, folder))}
 """)
     (modules / "Located.lean").write_text(fixed_statement(p))
@@ -265,7 +265,7 @@ path = {json.dumps(os.path.relpath(ROOT, folder))}
         (folder / name).write_text(contents)
 
 
-ROOTS = {"FormalEVM.Flash.implements", *("FormalEVM.Flash.Allowance." + t for t in
+ROOTS = {"Hence.Flash.implements", *("Hence.Flash.Allowance." + t for t in
          ("sites", "dependencies", "located", "certify", "delivered"))}
 
 
@@ -288,9 +288,9 @@ def source_plans(sources):
     """Preflight in Lean using immutable snapshots. Only byte arrays enter the parser."""
     if any(len(raw) > 4096 for raw in sources):
         raise ValueError("Flash project exceeds 4096 bytes")
-    fixed.run(ROOT, "build", "FormalEVM.DSL.FlashSource", "FormalEVM.Flash.ClientSpec")
+    fixed.run(ROOT, "build", "Hence.DSL.FlashSource", "Hence.Flash.ClientSpec")
     with tempfile.TemporaryDirectory() as tmp:
-        paths = [Path(tmp) / f"plan{i}.fem" for i in range(len(sources))]
+        paths = [Path(tmp) / f"plan{i}.hence" for i in range(len(sources))]
         for path, raw in zip(paths, sources):
             path.write_bytes(raw)
         args = map(str, [SENDER, POOL, TOKEN, CLIENT, *paths])
@@ -302,7 +302,7 @@ def source_plans(sources):
 
 def request(path):
     """The JSON scenario remains available for the prelinked profile."""
-    if path.suffix != ".fem":
+    if path.suffix != ".hence":
         return allowance.inputs(path), None
     with path.open("rb") as f:
         source = f.read(4097)
@@ -331,7 +331,7 @@ def certificate(images, scenario, source=None):
     spec += "World.Execution.WriteSet.Confined Flash.code [0] ∧\n    "
     proof = "tails,policy,confined,"
     if source is not None:
-        imports += "import FormalEVM.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
+        imports += "import Hence.DSL.FlashSource\nimport LandedFlash.Flash.Isolation\n"
         window = (ROOT / "scripts/FlashWindow.lean.in").read_text().replace(
             "@POOL@", pool["address"]).replace("@CLIENT@", borrower["address"]) + "\n"
         spec = f"""DSL.FlashSource.Translation {list(source)}
@@ -343,7 +343,7 @@ def certificate(images, scenario, source=None):
         proof = "⟨by decide +kernel⟩,rfl,guarded,"
     return f"""{imports}import LandedFlash.Located
 
-namespace FormalEVM.Flash.Allowance
+namespace Hence.Flash.Allowance
 set_option maxRecDepth 28000
 set_option maxHeartbeats 8000000
 
@@ -373,7 +373,7 @@ set_option maxHeartbeats 8000000
     decide +kernel
   · decide +kernel
 
-end FormalEVM.Flash.Allowance
+end Hence.Flash.Allowance
 
 """ + "".join(f"#print axioms {r}\n" for r in sorted(ROOTS))
 
@@ -391,7 +391,7 @@ def artifacts(p, case, source=None):
     sites = [(POOL, p.pool_cost), (TOKEN, 231713), (CLIENT, bill)]
     scenario = dict(sender=hex(SENDER), deployments=[dict(address=hex(a), gas=g) for a, g in sites],
                     allowance=n, pool=x, borrower=y, amounts=requests, receipts=allowance.forecast(*case))
-    archive = {"project.fem": source.decode("ascii")} if source is not None else {}
+    archive = {"project.hence": source.decode("ascii")} if source is not None else {}
     return {**archive, **{f"{key}.hex": image.hex() + "\n" for key, image in images.items()},
             "scenario.json": json.dumps(scenario, sort_keys=True, indent=2) + "\n",
             "LandedFlash.lean": certificate(images, scenario, source)}
@@ -436,7 +436,7 @@ def checked(folder, case, check=None, source=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scenario", type=Path, help="full .fem project or a JSON allowance scenario")
+    parser.add_argument("scenario", type=Path, help="full .hence project or a JSON allowance scenario")
     parser.add_argument("--project", type=Path, help="keep generated Lean package in a new directory")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--out", type=Path, help="write compact checked Flash artifacts")

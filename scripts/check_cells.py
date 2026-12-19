@@ -22,7 +22,7 @@ def specialize(path, package, folder):
     raw = path.with_suffix(".lean.in").read_text()
     for tag, image in (("INIT", "creation"), ("RUNTIME", "runtime")):
         raw = raw.replace(f"@{tag}@", str(list(bytes.fromhex(package[image + ".hex"]))))
-    prefix = "FormalEVM.Certificates." + name + "."
+    prefix = "Hence.Certificates." + name + "."
     roots = [prefix + item for item in PROOFS[name]]
     text = raw + "".join(f"#print axioms {root}\n" for root in roots)
     src = folder / "Consequences.lean"
@@ -61,7 +61,7 @@ def build(path):
 def suite():
     verify.WORK.mkdir(exist_ok=True)
     examples = sorted(path for category in ("cells", "smoothing", "deferred", "accounts")
-                      for path in (verify.ROOT / "examples" / category).glob("*.fem"))
+                      for path in (verify.ROOT / "examples" / category).glob("*.hence"))
     if {path.stem for path in examples} != PROOFS.keys():
         raise SystemExit("Missing or unexpected stateful formula examples")
     with ThreadPoolExecutor(max_workers=2) as jobs:

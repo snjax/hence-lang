@@ -38,7 +38,7 @@ def main():
         assert "p.allowSuffix = true" in proof and "Batch.PairHistory.Total" in proof
         assert "Batch.PairHistory.Callbacks " in proof
         extra = json.loads((result/"PairScope.lean.trust.json").read_text())["additional"]
-        assert any(x["name"].startswith("FormalEVM.ScopeProof.") for x in extra)
+        assert any(x["name"].startswith("Hence.ScopeProof.") for x in extra)
         assert all(x["provider"] == "native_decide" for x in extra)
         print(f"{len(cases)+1} invalid scopes rejected and Grants scope replayed")
 

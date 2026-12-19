@@ -13,9 +13,9 @@ from backend import fixed, three_pool
 # Test-only declarations. The alternate interface intentionally changes the ABI
 # without changing method bodies. It tests emission, not functional equivalence.
 SAMPLES = """
-open FormalEVM.DSL.Fixed
+open Hence.DSL.Fixed
 def reversed : Interface :=
-  let a := FormalEVM.DSL.ThreePool.abi
+  let a := Hence.DSL.ThreePool.abi
   { a with methods := a.methods.reverse, events := a.events.reverse }
 def changed : Interface :=
   { reversed with
@@ -45,7 +45,7 @@ def other : Interface :=
 
 
 def samples():
-    source = "import FormalEVM.DSL.ThreePool.Contract\n" + fixed.DRIVER.read_text() + SAMPLES
+    source = "import Hence.DSL.ThreePool.Contract\n" + fixed.DRIVER.read_text() + SAMPLES
     result = fixed._lake("env", "lean", "--stdin", source=source)
     return [fixed.catalogue(json.loads(row)) for row in result.splitlines()]
 
@@ -107,7 +107,7 @@ def main():
     assert changed["fee"] == (*methods["fee"][:2], False)
     assert {k for k in events if topics[k] != events[k]} == {"AddLiquidity"}
     # The committed Code module includes all runtime regions and the creation prefix.
-    assert three_pool.artifacts()["Code"] == (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.artifacts()["Code"] == (ROOT / "Hence/ThreePool/Code.lean").read_text()
     check_coverage(methods, events)
     # The event topic now comes from the inferred deposit action. Vary both
     # inputs in this emission-only test. test_three_pool_rebuild uses real DSL.

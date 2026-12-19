@@ -29,7 +29,7 @@ python3 -B bench/three_pool_history.py --check
 Для проверки с независимо собранными образами используйте новые пути к пакету и отчёту. Если они уже созданы, пропустите первые две команды.
 
 ```sh
-python3 -B scripts/verify_three_pool.py FormalEVM/DSL/ThreePool .work/ThreePool --export
+python3 -B scripts/verify_three_pool.py Hence/DSL/ThreePool .work/ThreePool --export
 python3 -B scripts/three_pool_gas.py --runtime .work/ThreePool/runtime.hex --export .work/ThreePoolGas
 python3 -B bench/three_pool_history.py --package .work/ThreePool --report .work/ThreePoolGas/report.json --check
 python3 -B scripts/test_three_pool_limits.py

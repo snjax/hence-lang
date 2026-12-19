@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.CheckedMax
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+import Hence.DSL.Fixed.CheckedMax
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Asset {
   view balanceOf(address) : uint256

@@ -1,27 +1,27 @@
-import FormalEVM.IR.Auto.Batch.Allowance
-import FormalEVM.LP.Binding
-import FormalEVM.CurveLP.Binding
+import Hence.IR.Auto.Batch.Allowance
+import Hence.LP.Binding
+import Hence.CurveLP.Binding
 
 /-! Regenerate delegation from blocks. Neither policy can be supplied as
 a hint for the other image. The warm discount is local to the exact key. -/
 namespace TestAllowance
-open FormalEVM EVM IR Auto.Allowance
+open Hence EVM IR Auto.Allowance
 set_option maxRecDepth 16000
 set_option maxHeartbeats 2400000
 
 example : Tail LP.fragment.toShared .metered := by
   fail_if_success
     have _ : Tail LP.fragment.toShared .issuerOrMax := by
-      verify_spend LP.fragment.toShared using [FormalEVM.LP.Segments]
-  fail_if_success verify_spend LP.fragment.toShared using [FormalEVM.CurveLP.Segments]
-  verify_spend LP.fragment.toShared using [FormalEVM.LP.Segments]
+      verify_spend LP.fragment.toShared using [Hence.LP.Segments]
+  fail_if_success verify_spend LP.fragment.toShared using [Hence.CurveLP.Segments]
+  verify_spend LP.fragment.toShared using [Hence.LP.Segments]
 
 example : Tail CurveLP.fragment .issuerOrMax := by
   fail_if_success
     have _ : Tail CurveLP.fragment .metered := by
-      verify_spend CurveLP.fragment using [FormalEVM.CurveLP.Segments]
+      verify_spend CurveLP.fragment using [Hence.CurveLP.Segments]
   fail_if_success verify_spend CurveLP.fragment using []
-  verify_spend CurveLP.fragment using [FormalEVM.CurveLP.Segments]
+  verify_spend CurveLP.fragment using [Hence.CurveLP.Segments]
 
 variable {i : Input} {e : Storage.Env} {st : Storage.State} {k v : Nat}
 example (h : Reached [0x55] i e st 0 ⟨0,[k,v],[]⟩ (st.touch k)) (rw : e.static = false) :

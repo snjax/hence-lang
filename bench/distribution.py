@@ -53,7 +53,7 @@ def compare(first, second):
 
 
 def main():
-    src = ROOT / "examples/auto/Distribution.fem"
+    src = ROOT / "examples/auto/Distribution.hence"
     if not __debug__:
         raise ValueError("assertions must be enabled")
     if len(sys.argv) == 3:

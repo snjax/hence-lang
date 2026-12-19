@@ -686,7 +686,7 @@
       }
     ],
     "sha256": {
-      "Sample.fem": "dcc6286607a74f762a2a75377138f72f0b77d3cd9c2b9c461c1a6f98c12b8f49",
+      "Sample.hence": "dcc6286607a74f762a2a75377138f72f0b77d3cd9c2b9c461c1a6f98c12b8f49",
       "Sample.sol": "1366a3953055183b6ccda4a6c65d5096c1d975c7e55baf8783ba163676f25fdd",
       "Sample.lithe": "e2d2a6d0b77c193b891c2d93de1147b5cfa1bafc17989243caa24dffefd0f84c",
       "abi.json": "1ee882127bb3aa5d85465414d3fe96a46dc72c603ad48c99c7ee29badebfaecd",
@@ -1382,7 +1382,7 @@
       }
     ],
     "sha256": {
-      "CheckedSum.fem": "196b6ca7e7e8959b53645fad9e4c6cbc6a03211269cf8127a90c69f063c7fbd7",
+      "CheckedSum.hence": "196b6ca7e7e8959b53645fad9e4c6cbc6a03211269cf8127a90c69f063c7fbd7",
       "CheckedSum.sol": "b34b327b289ea9d6dfb2193d72bc590fa8d585ef3ab543d7424f3d92d4513210",
       "CheckedSum.lithe": "e914e88bc57d8e61dc64683e72203ae190839f697cb6cf4bf9337bce0b8434fa",
       "abi.json": "1ee882127bb3aa5d85465414d3fe96a46dc72c603ad48c99c7ee29badebfaecd",

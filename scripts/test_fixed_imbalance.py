@@ -5,10 +5,10 @@ import json
 from test_fixed_mixed_queries import ROOT, rejected
 from backend import fixed, fixed_deposit, fixed_imbalance, lift_graph, three_pool
 
-MODULE = "FormalEVM.ThreePool.Storage"
-METHODS = "FormalEVM.DSL.ThreePool.methods"
-STORAGE = "FormalEVM.ThreePool.storage"
-MATH = "FormalEVM.DSL.ThreePool.Math."
+MODULE = "Hence.ThreePool.Storage"
+METHODS = "Hence.DSL.ThreePool.methods"
+STORAGE = "Hence.ThreePool.storage"
+MATH = "Hence.DSL.ThreePool.Math."
 SCRATCH = fixed_deposit.Scratch(128, 160, 192, 224, 256, 288, 320, 416, 512, 608)
 
 
@@ -26,17 +26,17 @@ def integrated(helpers, amp, linked):
     assert plan.topic == events["RemoveLiquidityImbalance"]
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("ramp", "getD", "solveY"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4)}
     trace = lift_graph.lift(code, labels[plan.name+".body"], kernels=targets, effects=True).lean("Remote.Sequence")
-    assert trace in (ROOT / "FormalEVM/ThreePool/ImbalanceHints.lean").read_text()
+    assert trace in (ROOT / "Hence/ThreePool/ImbalanceHints.lean").read_text()
     if linked:
-        fixed._lake("build", "FormalEVM.ThreePool.Imbalance")
+        fixed._lake("build", "Hence.ThreePool.Imbalance")
     print(f"Matched {len(code)} linked bytes, labels, dispatch mode and full withdrawal trace")
 
 
 SOURCE = """
-open FormalEVM DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
+open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
 def entries : List (Endpoint Pool) := api (s,msg) {
   external cancel(raw: uint256[3], cap: uint256) => do

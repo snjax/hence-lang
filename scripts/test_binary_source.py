@@ -19,9 +19,9 @@ class BinarySource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         formula.WORK.mkdir(exist_ok=True)
-        subprocess.run(["lake", "build", "FormalEVM.DSL.CellSource", "FormalEVM.IR.Formula",
-                        "FormalEVM.DSL.Json", "FormalEVM.Proof.Deployment",
-                        "FormalEVM.Proof.Substitution"], cwd=formula.ROOT, check=True)
+        subprocess.run(["lake", "build", "Hence.DSL.CellSource", "Hence.IR.Formula",
+                        "Hence.DSL.Json", "Hence.Proof.Deployment",
+                        "Hence.Proof.Substitution"], cwd=formula.ROOT, check=True)
 
     def setUp(self):
         tmp = TemporaryDirectory(dir=formula.WORK)
@@ -34,8 +34,8 @@ class BinarySource(unittest.TestCase):
   external pure order(lo: Nat, hi: Nat) = hi - lo - 30 * hi
   external pure ratio(lo: Nat, hi: Nat) = lo / hi * 3
 }"""
-        program = """import FormalEVM.DSL.BinarySource
-open FormalEVM DSL
+        program = """import Hence.DSL.BinarySource
+open Hence DSL
 
 -- Unrelated command syntax cannot change a byte-indexed parse.
 macro "contract" ident : command => Lean.Macro.throwError "unexpected syntax dispatch"
@@ -98,8 +98,8 @@ example : True := by
             return sum
           }
         }"""
-        program = """import FormalEVM.DSL.CellSource
-open FormalEVM DSL
+        program = """import Hence.DSL.CellSource
+open Hence DSL
 """ + binary_source.model(scalar, "scalar", "CellSource") + binary_source.model(
             account, "wallet", "CellSource") + """
 example : Cell.Shape scalar "count" "current" "submit" (.add (.arg 0) (.arg 1)) false :=

@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.Syntax
+import Hence.DSL.Fixed.Syntax
 
 namespace Registry
-open FormalEVM DSL.Fixed
+open Hence DSL.Fixed
 open scoped DSL.Fixed
 
 structure State where

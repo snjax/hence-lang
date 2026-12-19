@@ -1,16 +1,16 @@
-import FormalEVM.IR.Auto.Batch.LedgerClosure
-import FormalEVM.LP.Catalog
-import FormalEVM.CurveLP.Catalog
+import Hence.IR.Auto.Batch.LedgerClosure
+import Hence.LP.Catalog
+import Hence.CurveLP.Catalog
 
 namespace TestLedgerClosure
-open FormalEVM World IR.Auto.Batch Leaf
+open Hence World IR.Auto.Batch Leaf
 set_option maxRecDepth 16000
 
 -- Deployment checks ABI headers before any approval has been observed.
 example (slot : PairScope.Key → Nat) : PairScope.check slot [] = true := rfl
 
 private def curve := Ledger.headers CurveLP.External.withKeys
-private def ordinary := Ledger.headers FormalEVM.LP.External.withKeys
+private def ordinary := Ledger.headers Hence.LP.External.withKeys
 
 -- These checks are independent of the history, including the selected keys.
 private theorem curveValid : Ledger.validHeaders curve = true := by native_decide
@@ -25,7 +25,7 @@ example (keys : d.keys = Ledger.collect token fs)
 
 example (keys : d.keys = Ledger.collect token fs)
     (hits : ∀ f ∈ fs, f.owner = token → ∃ h ∈ ordinary, matchesHeader h f = true) :
-    (FormalEVM.LP.External.withKeys d).covers token fs = true :=
+    (Hence.LP.External.withKeys d).covers token fs = true :=
   Ledger.covers_of_entries ordinaryValid rfl rfl keys hits
 
 private def visit (caller : Address) (m : Token.Method) (args : List Nat) : Frame :=
@@ -41,8 +41,8 @@ private def trace := [approve,visit 404 .allowance [101,102],
 #guard (CurveLP.External.withKeys ⟨[(101,102)],by native_decide⟩).covers 303 trace
 #guard !(CurveLP.External.withKeys ⟨[],rfl⟩).covers 303 [approve]
 #guard !Ledger.validHeaders [{Ledger.simple .approve with inputs := []}]
-#guard !Ledger.compatible curve (FormalEVM.LP.External.withKeys ⟨[],rfl⟩)
+#guard !Ledger.compatible curve (Hence.LP.External.withKeys ⟨[],rfl⟩)
 #guard (Ledger.collect 303 [visit 101 .approve [2^160,500]]).isEmpty
-#guard !(FormalEVM.LP.External.withKeys ⟨[],rfl⟩).covers 303 [visit 101 .approve [2^160,500]]
+#guard !(Hence.LP.External.withKeys ⟨[],rfl⟩).covers 303 [visit 101 .approve [2^160,500]]
 
 end TestLedgerClosure

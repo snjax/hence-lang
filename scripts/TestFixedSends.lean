@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-import FormalEVM.DSL.Fixed.Sends
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+import Hence.DSL.Fixed.Sends
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 namespace TestFixedSends
 
 interface Asset {

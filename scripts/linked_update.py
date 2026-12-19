@@ -18,22 +18,22 @@ FILES = ("runtime.hex", "plan.json", "Certificate.lean", "abi.json")
 
 def build():
     checked.WORK.mkdir(exist_ok=True)
-    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Update.Gated",
-                    "FormalEVM.IR.Checked.Update.Json", "FormalEVM.IR.Checked.Gates",
-                    "FormalEVM.IR.Checked.Dispatch", "FormalEVM.DSL.Fixed.Json",
-                    "FormalEVM.ThreePool.EventBindings", "FormalEVM.ThreePool.ProposalBindings",
-                    "FormalEVM.IR.Auto.Projection", "FormalEVM.ThreePool.KernelBindings",
-                    "FormalEVM.IR.Auto.OffsetFlow", "FormalEVM.IR.Auto.Calculations",
-                    "FormalEVM.IR.Auto.OffsetQuery", "FormalEVM.ThreePool.Math.Ramp",
-                    "FormalEVM.IR.Checked.Update.Record", "FormalEVM.ThreePool.RemoteBindings"],
+    subprocess.run(["lake", "build", "Hence.IR.Checked.Update.Gated",
+                    "Hence.IR.Checked.Update.Json", "Hence.IR.Checked.Gates",
+                    "Hence.IR.Checked.Dispatch", "Hence.DSL.Fixed.Json",
+                    "Hence.ThreePool.EventBindings", "Hence.ThreePool.ProposalBindings",
+                    "Hence.IR.Auto.Projection", "Hence.ThreePool.KernelBindings",
+                    "Hence.IR.Auto.OffsetFlow", "Hence.IR.Auto.Calculations",
+                    "Hence.IR.Auto.OffsetQuery", "Hence.ThreePool.Math.Ramp",
+                    "Hence.IR.Checked.Update.Record", "Hence.ThreePool.RemoteBindings"],
                    cwd=checked.ROOT, check=True)
 
 
 def pool_layout(details):
     """The untrusted proposer reads the same names that Record.bind checks."""
-    query = """import FormalEVM.ThreePool.Storage
+    query = """import Hence.ThreePool.Storage
 import Lean.Data.Json
-#eval IO.println (Lean.toJson FormalEVM.ThreePool.slotNames).compress
+#eval IO.println (Lean.toJson Hence.ThreePool.slotNames).compress
 """
     with TemporaryDirectory(dir=checked.WORK) as folder:
         names = checked.loads(subprocess.check_output(
@@ -145,13 +145,13 @@ def documents(source, layout, package):
     target = f"⟨{methods['get_dy'][0]}, {pcs[index]}⟩"
     key = f".divisor {mode}" if type(mode) is int else "."+mode
     rows = ",\n    ".join(f"⟨{tag}, {pc}⟩" for pc,(tag,_,_) in zip(pcs,methods.values()))
-    imports = """import FormalEVM.IR.Checked.Update.Gated
-import FormalEVM.ThreePool.EventBindings
-import FormalEVM.ThreePool.ProposalBindings
-import FormalEVM.ThreePool.RemoteBindings
-import FormalEVM.ThreePool.KernelBindings
-import FormalEVM.IR.Auto.Projection
-import FormalEVM.IR.Checked.Update.Record
+    imports = """import Hence.IR.Checked.Update.Gated
+import Hence.ThreePool.EventBindings
+import Hence.ThreePool.ProposalBindings
+import Hence.ThreePool.RemoteBindings
+import Hence.ThreePool.KernelBindings
+import Hence.IR.Auto.Projection
+import Hence.IR.Checked.Update.Record
 """
     data = f"""open EVM IR DSL.Fixed
 set_option maxRecDepth 64000
@@ -174,13 +174,13 @@ def route : Bucket.Plan := {{
     ThreePool.eventSet code route ∧ ThreePool.proposalSet code route ∧
     ThreePool.ampQuery code route ∧ ThreePool.ampAction code route ∧ ThreePool.ampChange code route ∧
     ThreePool.remoteSet code route"""
-    cert = imports + """import FormalEVM.IR.Checked.Gates
-import FormalEVM.IR.Checked.Dispatch
-import FormalEVM.IR.Auto.OffsetFlow
-import FormalEVM.IR.Auto.Calculations
-import FormalEVM.IR.Auto.OffsetQuery
-import FormalEVM.ThreePool.Math.Ramp
-namespace FormalEVM.Certificate
+    cert = imports + """import Hence.IR.Checked.Gates
+import Hence.IR.Checked.Dispatch
+import Hence.IR.Auto.OffsetFlow
+import Hence.IR.Auto.Calculations
+import Hence.IR.Auto.OffsetQuery
+import Hence.ThreePool.Math.Ramp
+namespace Hence.Certificate
 """ + data + f"""
 theorem destinations : EVM.jumpdests code = {generate.jumpdests(rt)} := by decide +kernel
 
@@ -212,19 +212,19 @@ theorem certified : {goal} :=
    Checked.Update.Record.bind ThreePool.slotCount (Bool.and_eq_true_iff.mp sourceAndLayout).2,
    (by verify_projection ThreePool.fields), publicReads, localWrites, applyEvents, proposalEvents,
    amplification, freeze, reschedule, remotes⟩
-end FormalEVM.Certificate
+end Hence.Certificate
 """
-    expected = imports + "import FormalEVM.DSL.Fixed.Json\nnamespace FormalEVM.Request\n" + data + f"""
+    expected = imports + "import Hence.DSL.Fixed.Json\nnamespace Hence.Request\n" + data + f"""
 def Delivery : Prop := {goal}
 #eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """import Expected
 import Certificate
-namespace FormalEVM.Request
-theorem delivered : Delivery := FormalEVM.Certificate.certified
+namespace Hence.Request
+theorem delivered : Delivery := Hence.Certificate.certified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return cert, expected, binding
 
@@ -249,7 +249,7 @@ def controls(folder, package, source):
     # A single closed proposition lets kernel reduction share the parse
     # and ABI checks across *all* malformed byte images.
     cases = ", ".join(f"({code}, {r})" for code, r in invalid)
-    lines = ["import Expected", "import Certificate", checked.SETTINGS, "namespace FormalEVM.Request", "open IR",
+    lines = ["import Expected", "import Certificate", checked.SETTINGS, "namespace Hence.Request", "open IR",
              "example : GatedBucket.check (code.set 1 0) route true = false := by decide +kernel",
              f"example : ([{cases}] : List (EVM.Bytes × Nat)).all (fun pair => "
              "!Checked.Update.Gated.validates raw pair.1 DSL.ThreePool.abi.methods "
@@ -277,8 +277,8 @@ def controls(folder, package, source):
     lines += [
         "example : Checked.Update.Record.check ThreePool.slotNames raw "
         f"{{plan with keys := {wrong}}} = false := by decide +kernel",
-        "end FormalEVM.Request",
-        "namespace FormalEVM.Certificate",
+        "end Hence.Request",
+        "namespace Hence.Certificate",
         "open IR DSL.ThreePool Auto.FrameProof",
         f"example : Auto.Surface.check (code.set {view} 0) route (EVM.jumpdests code) "
         "ThreePool.fields (pick ThreePool.tags ThreePool.readRows) reads = false := by rw [destinations]; verify_read_paths",
@@ -306,7 +306,7 @@ def controls(folder, package, source):
           for off in (static, lock)],
         f"example : ThreePool.Math.checkRamp (code.set {routine} 0) {routine} {live} {up} {fail} "
         "= false := by decide +kernel",
-        "end FormalEVM.Certificate", ""]
+        "end Hence.Certificate", ""]
     test = folder / "Controls.lean"
     test.write_text("\n".join(lines))
     subprocess.run(["lean", "--trust=0", test], check=True, cwd=checked.ROOT,

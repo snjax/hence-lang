@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.PairInterleave
-import FormalEVM.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.PairInterleave
+import Hence.DSL.Fixed.Contract
 
 /-! Run with lake env lean --trust=0 scripts/TestPairInterleave.lean. -/
 namespace TestPairInterleave
-open FormalEVM DSL.Fixed IR.Auto IR.Auto.Batch World.Execution
+open Hence DSL.Fixed IR.Auto IR.Auto.Batch World.Execution
 
 set_option linter.unusedVariables false in
 open DSL.Fixed.Concise in

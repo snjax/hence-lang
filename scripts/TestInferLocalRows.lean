@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Send
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.InferUpdates
+import Hence.DSL.Fixed.Send
+import Hence.DSL.Fixed.Syntax
+import Hence.IR.Auto.InferUpdates
 
 namespace TestInferLocalRows
-open FormalEVM DSL.Fixed IR.Auto
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure Book where

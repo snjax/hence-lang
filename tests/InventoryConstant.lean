@@ -1,9 +1,9 @@
-import FormalEVM.Proof.Inventory.Constant
+import Hence.Proof.Inventory.Constant
 
 /- Standalone code controls. Altering the hidden balance, method, payment
    check, payload, rejection or table hints must invalidate the proposal. -/
-open FormalEVM FormalEVM.EVM FormalEVM.Proof.Inventory
-open FormalEVM.DSL.Inventory (Scheme Entry)
+open Hence Hence.EVM Hence.Proof.Inventory
+open Hence.DSL.Inventory (Scheme Entry)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 4000000
 

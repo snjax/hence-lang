@@ -9,8 +9,8 @@ import prove
 import static_forward
 import verify
 
-MODULE = "FormalEVM.Proof.ViewRouter.Package"
-REPORT = "FormalEVM.Proof.ViewRouter.Report"
+MODULE = "Hence.Proof.ViewRouter.Package"
+REPORT = "Hence.Proof.ViewRouter.Report"
 
 
 def show(rows):
@@ -49,7 +49,7 @@ def router(address, rows):
 
 
 def client(raw, address, init, rt, base, total, *, linked=False):
-    return f"""namespace FormalEVM.StaticViews
+    return f"""namespace Hence.StaticViews
 open EVM Proof DSL.ViewRouter
 {checked.SETTINGS}
 def source : List Nat := {list(raw)}
@@ -66,7 +66,7 @@ theorem certified : Proof.ViewRouter.Delivery source dest init rt {base} {total}
     (Deployment.ofBoot (Proof.initSpec valid rfl rfl rfl) creation (by decide +kernel))
     (by decide +kernel) (by decide +kernel)
 
-end FormalEVM.StaticViews
+end Hence.StaticViews
 """
 
 
@@ -74,7 +74,7 @@ def documents(raw, address, init, rt, base, total):
     cert = f"import {MODULE}\n\n" + client(raw, address, init, rt, base, total)
     expected = f"""import {MODULE}
 import {REPORT}
-namespace FormalEVM.Request
+namespace Hence.Request
 {checked.SETTINGS}
 def raw : List Nat := {list(raw)}
 def Delivery : Prop :=
@@ -84,15 +84,15 @@ def Delivery : Prop :=
   DSL.abiJson ((DSL.ViewRouter.description raw).contract {address}).abi,
   DSL.ViewRouter.report (DSL.ViewRouter.description raw),
   Lean.toJson (DSL.ViewRouter.description raw).target]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 {checked.SETTINGS}
 theorem delivered : Delivery := StaticViews.certified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return cert, expected, binding
 

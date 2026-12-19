@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Balances
-import FormalEVM.IR.Auto.Batch.ProjectAfter
+import Hence.DSL.Fixed.Balances
+import Hence.IR.Auto.Batch.ProjectAfter
 
 /-! ABI-derived key checks for arbitrary future calls. -/
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 contract Permission (s, _msg) {
   state limits : Nat[address, address]
   view allowance(owner : address, spender : address) : uint256 => s.limits owner spender

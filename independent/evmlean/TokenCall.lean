@@ -4,10 +4,10 @@ import StaticStep
 /-! Zero-value CALL and STATICCALL from any parent whose input and 32-byte
     output windows are already active. The parent forwards all available
     gas subject to EIP-150. The memory window may contain arbitrary bytes. -/
-namespace FormalEVM.Bridge.ERC20
+namespace Hence.Bridge.ERC20
 open Ethereum (UInt256 State AccountAddress)
 open Ethereum.EVM (memoryExpansionCost)
-open FormalEVM.EVM
+open Hence.EVM
 open Slots.Message
 open Slots.Token.Runtime (rt)
 open Pure.Static (price grant)
@@ -143,7 +143,7 @@ theorem Static.step (h : c.Static s) : c.Step s false := by
     rfl
 
 
-open FormalEVM.Token
+open Hence.Token
 
 /-- Even without any layout hypotheses, the caller gets an exact
     reference step, and any code/state at another address is isolated.
@@ -197,7 +197,7 @@ theorem staticcall (ready : c.Static s) (installed : Pure.Installed s.accountMap
     c.Checked s false := Site.check ready.step installed
 
 
-open FormalEVM.Token
+open Hence.Token
 open DSL.Examples.Token (bal)
 
 set_option maxRecDepth 8000 in
@@ -237,4 +237,4 @@ theorem staticBalance (ready : c.Static s) (installed : Pure.Installed s.account
   rw [← exactRun]
   exact paired
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

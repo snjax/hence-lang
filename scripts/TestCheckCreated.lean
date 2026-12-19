@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.CheckCreated
+import Hence.IR.Auto.CheckCreated
 
 namespace TestCheckCreated
-open FormalEVM World World.Execution IR.Auto.CheckCreated
+open Hence World World.Execution IR.Auto.CheckCreated
 
 private def deny : Bytes := [0x5b,0x5f,0x5f,0xfd]
 

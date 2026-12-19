@@ -1,4 +1,4 @@
-"""Replay SharePool across child and parent gas boundaries on Cancun and through fem."""
+"""Replay SharePool across child and parent gas boundaries on Cancun and through hence."""
 import argparse
 import json
 from pathlib import Path
@@ -82,7 +82,7 @@ def main():
         folder = Path(temp)
         source = example(args.package, folder)
         for action in ["build", "verify"]:
-            subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, folder / "project",
+            subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, folder / "project",
                             "--engine", "project", "--trust", "native"], cwd=pm.liq.ROOT, check=True)
     print("SharePool child exhaustion, parent rollback and exact-budget retry checked.")
 

@@ -1,13 +1,13 @@
-import FormalEVM.DSL.Exchange.Actions
-import FormalEVM.DSL.Semantics
-import FormalEVM.DSL.Syntax
+import Hence.DSL.Exchange.Actions
+import Hence.DSL.Semantics
+import Hence.DSL.Syntax
 
 namespace TestSourceFits
-open FormalEVM.DSL
+open Hence.DSL
 
 private def raw (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 
-private def actions := include_str "../examples/historical/ExchangeActions.fem"
+private def actions := include_str "../examples/historical/ExchangeActions.hence"
 private def compact :=
   let a := actions.replace "msg.value * reserve < 2^256 && msg.value * shares < 2^256"
     "fits(uint256, msg.value * reserve, msg.value * shares)"
@@ -75,7 +75,7 @@ private def many (n : Nat) := parse ("fits(uint32, " ++
   external check(x: Nat) { require fits(x, 1) < 10 return x }
 }")).toOption.isSome
 
-open scoped FormalEVM.DSL.Syntax
+open scoped Hence.DSL.Syntax
 
 contract Guarded {
   error Large(Nat)

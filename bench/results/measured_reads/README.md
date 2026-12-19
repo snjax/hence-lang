@@ -67,7 +67,7 @@ the mined receipt. It also checks each predicted saving against the
 measured difference on successful and reverted paths.
 
 Both builds use `--engine fixed --trust native`. The package checks
-`FormalEVM.Request.delivered` with six `native_decide` obligations.
+`Hence.Request.delivered` with six `native_decide` obligations.
 Peer support is ABI-only and assumes `Coverage.SupportedSeries`. The gas
 comparison applies to these inputs and fork. It makes no prediction for
 malformed replies, arbitrary peers or low gas limits.

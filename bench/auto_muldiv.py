@@ -9,7 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from fem import FORMULAS
+from hence import FORMULAS
 from run import MAX, hexfile, run
 from toolchain import ROOT
 
@@ -25,13 +25,13 @@ WIDE = (lambda x, y: x * y // WAD, "quote", "overflow",
 
 def compare(name):
     if name == "Wide":
-        path, op, spec = ROOT / "examples/rates/Wide.fem", "value", WIDE
+        path, op, spec = ROOT / "examples/rates/Wide.hence", "value", WIDE
     else:
         spec = FORMULAS[name]
-        path, op = ROOT / "examples" / (name + ".fem"), spec[1]
+        path, op = ROOT / "examples" / (name + ".hence"), spec[1]
     with TemporaryDirectory(dir=ROOT / ".work") as work:
         package = Path(work) / name
-        subprocess.run([sys.executable, ROOT / "scripts/fem.py", "build",
+        subprocess.run([sys.executable, ROOT / "scripts/hence.py", "build",
                         path, package, "--engine", "auto"], cwd=ROOT, check=True)
         report = run(hexfile(package / "creation.hex"), hexfile(package / "runtime.hex"),
                      op, contract=name, spec=spec)

@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.SelectDialogue
-import FormalEVM.DSL.Fixed.CheckedMath
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
+import Hence.IR.Auto.SelectDialogue
+import Hence.DSL.Fixed.CheckedMath
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 namespace TestFixedDialogue
 
 interface Bank {

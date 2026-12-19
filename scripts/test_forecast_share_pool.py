@@ -15,7 +15,7 @@ from fixed_prediction_inputs import parse
 from fixed_token_fixture import TRUE, check_call
 from test_fixed_funding import bound_transaction
 from test_fixed_predictions import (BALANCE, CLIENT, CREATOR, FIXED, PULL, ROOT, SEND, TRADER, X, Y,
-                                    deploy_assets, fem, receipt_details, touched)
+                                    deploy_assets, hence, receipt_details, touched)
 from test_share_pool_evm import ALLOWANCE, APPROVE, PUBLIC, check_abi
 
 SOURCE = ROOT / "examples/fixed/SharePool.lean"
@@ -141,7 +141,7 @@ def main():
             path.write_text(json.dumps(lifecycle(deploy_assets(rpc, 2), 4_000_000_000)))
 
         def run(action):
-            text = fem(action, SOURCE, package, *FIXED, "--trust", "native", "--gas", "--requests", path)
+            text = hence(action, SOURCE, package, *FIXED, "--trust", "native", "--gas", "--requests", path)
             return json.loads(text.splitlines()[-1])["gas"]
 
         built = None if args.package else run("build")
@@ -151,7 +151,7 @@ def main():
         result = report["token"]["requests"]
         assert result["sequential"] is True and result["sha256"] == sha256(path.read_bytes()).hexdigest()
         assert result["trust"]["policy"] == "native"
-        assert result["trust"]["theorem"] == "FormalEVM.FixedGas.verifiedForecast"
+        assert result["trust"]["theorem"] == "Hence.FixedGas.verifiedForecast"
         assert len({sig for sig, _, _ in EXPECTED}) == 13
         for call, (sig, returns, schedule) in zip(result["calls"], EXPECTED, strict=True):
             assert (call["signature"], call["returns"], call["requests"]) == (sig, returns, schedule)

@@ -17,7 +17,7 @@ import lake_build
 class Reports(unittest.TestCase):
     # A long theorem name can force Lean to wrap the axiom list.
     name = "IR.Auto.FrameProof.Remote.Sequence.Handles.rollback"
-    header = f"'FormalEVM.{name}' "
+    header = f"'Hence.{name}' "
     wrapped = header + "depends on axioms: [propext,\n Classical.choice,\n Quot.sound]\n"
 
     def test_permitted(self):
@@ -143,7 +143,7 @@ class LeanBatch(unittest.TestCase):
     def test_prebuilt_imports(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            path = root / ".lake/build/lib/lean/FormalEVM/Market.olean"
+            path = root / ".lake/build/lib/lean/Hence/Market.olean"
             path.parent.mkdir(parents=True)
             env = {"LEAN_PATH": str(path.parent.parent)}
             with patch.object(lake_build, "ROOT", root), \
@@ -151,11 +151,11 @@ class LeanBatch(unittest.TestCase):
                     patch.object(lake_build, "_locked") as locked:
                 with lake_build.prebuilt_imports():
                     with self.assertRaises(FileNotFoundError):
-                        lake_build.build("FormalEVM.Market")
+                        lake_build.build("Hence.Market")
                     with self.assertRaises(ValueError):
-                        lake_build.build("FormalEVM../Market")
+                        lake_build.build("Hence../Market")
                     path.touch()
-                    lake_build.build("FormalEVM.Market")
+                    lake_build.build("Hence.Market")
                     locked.assert_not_called()
                     for arg in ("a.lean", "b.lean"):
                         lake_build.run(root, "env", "lean", "--trust=0", arg)
@@ -163,8 +163,8 @@ class LeanBatch(unittest.TestCase):
                         self.assertEqual(locked.call_args.kwargs["env"], env)
                     self.assertEqual(locked.call_count, 2)
                 resolve.assert_called_once_with(root)
-                lake_build.build("FormalEVM.Market")
-                self.assertEqual(locked.call_args.args[0], ["lake", "build", "FormalEVM.Market"])
+                lake_build.build("Hence.Market")
+                self.assertEqual(locked.call_args.args[0], ["lake", "build", "Hence.Market"])
 
     def test_auto_dependencies(self):
         import verify_auto
@@ -178,12 +178,12 @@ class LeanBatch(unittest.TestCase):
                     patch.object(lake_build, "lean_environment") as resolve, \
                     patch.object(lake_build, "_locked") as locked:
                 resolve.return_value = {"LEAN_PATH": str(root) + os.pathsep + str(lib)}
-                with self.assertRaisesRegex(ValueError, "frozen FormalEVM"), lake_build.prebuilt_imports():
+                with self.assertRaisesRegex(ValueError, "frozen Hence"), lake_build.prebuilt_imports():
                     self.fail("wrong LEAN_PATH accepted")
                 resolve.return_value = {"LEAN_PATH": str(lib)}
                 locked.return_value = subprocess.CompletedProcess([], 0, "{}", "")
                 with lake_build.prebuilt_imports():
-                    modules = (*verify_auto.SUPPORT, "FormalEVM.IR.Auto.Export")
+                    modules = (*verify_auto.SUPPORT, "Hence.IR.Auto.Export")
                     for name in modules:
                         path = lib.joinpath(*name.split(".")).with_suffix(".olean")
                         with self.assertRaises(FileNotFoundError):

@@ -13,7 +13,7 @@ import sys
 from run import MAX, chain, check_gas_schedule, hexfile, intrinsic, isolated, toolchain, word
 
 ROOT, HERE = toolchain.ROOT, toolchain.HERE
-BASE = ROOT / "FormalEVM/Upgrade"
+BASE = ROOT / "Hence/Upgrade"
 WORK = ROOT / ".work/quota-bench"
 OUT = HERE / "results"
 ADMIN = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"

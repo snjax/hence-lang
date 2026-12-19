@@ -7,8 +7,8 @@ from unittest.mock import patch
 import fixed_views as compiler
 from fixed_fixture import fixed_builds
 
-SOURCE = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+SOURCE = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Timelock (s, msg) {
   state manager : address

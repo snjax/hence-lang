@@ -12,7 +12,7 @@
 Подготовь три базовых пакета по [инструкции](../README.md#воспроизведение) и выполни из корня репозитория
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/MarketShared.json .work/MarketShared --engine project --trust native
 python3 -B bench/project_market.py .work/Market .work/MarketProfiled .work/MarketCompact --shared .work/MarketShared --check
 ```

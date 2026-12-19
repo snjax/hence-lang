@@ -1,9 +1,9 @@
 import ClientSpan
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256)
-open FormalEVM.EVM FormalEVM.Proof LibraryClient
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof LibraryClient
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 9000
 
@@ -85,4 +85,4 @@ theorem setup : Span (runtime sig a) i ⟨26,[],m⟩ 13 ⟨53,[a.val,0,68,0,32],
   refine Span.first (fee:=3) (b:=⟨53,[a.val,0,68,0,32],m⟩) (imm20 rfl readLink (by simp) (by simp)) (by simp) ?_
   exact .refl _
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

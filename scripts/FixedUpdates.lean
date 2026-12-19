@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.InferUpdates
-import FormalEVM.IR.Auto.ErrorABI
+import Hence.IR.Auto.InferUpdates
+import Hence.IR.Auto.ErrorABI
 import Lean.Data.Json
 
-namespace FormalEVM.IR.Auto.Update
+namespace Hence.IR.Auto.Update
 open Lean
 
 private def emission (log : Emission) : IO Json := do
@@ -74,4 +74,4 @@ def exportLocalRows (data : LocalRows) : IO Unit := do
       | .guarded => "guarded"
   IO.println (toJson annotated).compress
 
-end FormalEVM.IR.Auto.Update
+end Hence.IR.Auto.Update

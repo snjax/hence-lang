@@ -9,7 +9,7 @@ import market_replay as replay
 import market_reserve as reserve
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceReserveResult"
+MODULE = "Hence.IR.Auto.ServiceReserveResult"
 
 
 def certificate(source, plan, code, labels):
@@ -18,11 +18,11 @@ def certificate(source, plan, code, labels):
     text = "\n".join([f"import {MODULE}", replay.prelude(source, plan, code, labels),
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       market_quotes.generate(plan, code, labels), reserve.generate(plan, code, labels),
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {views} ∧ {swaps} := ⟨prices.execution.history, reserves.history⟩
-end FormalEVM.Request
+end Hence.Request
 """])
     return auto_trust.instrument(text, "native", ("Candidate",))[0]
 

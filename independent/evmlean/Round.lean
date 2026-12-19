@@ -1,16 +1,16 @@
 import Columns
 import Rotation
 
-open private FormalEVM.EVM.Keccak.theta
-  FormalEVM.EVM.Keccak.rhoPi
-  FormalEVM.EVM.Keccak.chi
-  from FormalEVM.EVM.Keccak
+open private Hence.EVM.Keccak.theta
+  Hence.EVM.Keccak.rhoPi
+  Hence.EVM.Keccak.chi
+  from Hence.EVM.Keccak
 open private Ethereum.Crypto.Keccak256.chi
   from Ethereum.Crypto.Keccak256
 
-namespace FormalEVM.Bridge.Keccak
+namespace Hence.Bridge.Keccak
 open Ethereum.Crypto.Keccak256 (Lanes)
-open FormalEVM.EVM
+open Hence.EVM
 
 def project (s : Nat) : Lanes :=
   ⟨cut s 0, cut s 1, cut s 2, cut s 3, cut s 4,
@@ -26,12 +26,12 @@ def row (s j : Nat) :=
     (turned (before s) (5*(j/5)+(j%5+1)%5)) (turned (before s) (5*(j/5)+(j%5+2)%5))
 
 theorem rowEq (s j : Nat) (h : j < 25) :
-    cut (FormalEVM.EVM.Keccak.chi (FormalEVM.EVM.Keccak.rhoPi (FormalEVM.EVM.Keccak.theta s))) j = row s j := by
-  have turn := fun j => turns (FormalEVM.EVM.Keccak.theta s) j (before s) (theta s)
+    cut (Hence.EVM.Keccak.chi (Hence.EVM.Keccak.rhoPi (Hence.EVM.Keccak.theta s))) j = row s j := by
+  have turn := fun j => turns (Hence.EVM.Keccak.theta s) j (before s) (theta s)
   rw [chi _ _ h,turn,turn,turn]
   rfl
 
-def round (s rc : Nat) := FormalEVM.EVM.Keccak.chi (FormalEVM.EVM.Keccak.rhoPi (FormalEVM.EVM.Keccak.theta s)) ^^^ rc
+def round (s rc : Nat) := Hence.EVM.Keccak.chi (Hence.EVM.Keccak.rhoPi (Hence.EVM.Keccak.theta s)) ^^^ rc
 
 theorem one (s rc j : Nat) (smallRC : rc < 2^64) (h : j < 25) :
     cut (round s rc) j = if j=0 then row s j ^^^ rc else row s j := by
@@ -49,4 +49,4 @@ theorem projectRound (s rc : Nat) (h : rc < 2^64) :
     one s rc 20 h (by decide), one s rc 21 h (by decide), one s rc 22 h (by decide), one s rc 23 h (by decide), one s rc 24 h (by decide)]
   rfl
 
-end FormalEVM.Bridge.Keccak
+end Hence.Bridge.Keccak

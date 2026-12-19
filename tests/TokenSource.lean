@@ -1,12 +1,12 @@
-import FormalEVM.DSL.TokenSource
-import FormalEVM.DSL.Examples.Token
+import Hence.DSL.TokenSource
+import Hence.DSL.Examples.Token
 
 namespace TestTokenSource
-open FormalEVM.DSL TokenSource
+open Hence.DSL TokenSource
 set_option maxRecDepth 64000
 set_option maxHeartbeats 24000000
 
-def full := include_str "../examples/tokens/OpenToken.fem"
+def full := include_str "../examples/tokens/OpenToken.hence"
 def bytes (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 def params : Parameters := ⟨"OpenToken", "Open Token", "OPN", 18, 10^24⟩
 

@@ -62,7 +62,7 @@ def exercise(root, native_images):
     proof = root / "Linked.lean"
     flags = ["--native-images"] if native_images else []
     run("scripts/verify_three_pool.py", SOURCE, "Pool", "--export", "--link-peers", proof, *flags)
-    assert (root / "Pool/ThreePool.fem").read_bytes() == (root / SOURCE / "ThreePool.fem").read_bytes()
+    assert (root / "Pool/ThreePool.hence").read_bytes() == (root / SOURCE / "ThreePool.hence").read_bytes()
     for name, data in expected.items():
         assert (root / "Pool" / name).read_bytes() == b"0x" + data.hex().encode() + b"\n"
     check_linked_trust(proof, native_images)

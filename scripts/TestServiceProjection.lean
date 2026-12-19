@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceProjection
+import Hence.IR.Auto.ServiceProjection
 
-namespace FormalEVM.TestServiceProjection
+namespace Hence.TestServiceProjection
 open World World.Execution Proof IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 
 -- A single-service audit can be instantiated for any installed owner.
@@ -64,4 +64,4 @@ private def probe (xs : List Request) :=
 #guard probe [call 100,call 202,call 100 false,call 200,call 100] ==
   some ([(true,0),(true,7),(true,0),(true,2),(true,0)],false,3,6)
 
-end FormalEVM.TestServiceProjection
+end Hence.TestServiceProjection

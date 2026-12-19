@@ -6,12 +6,12 @@ import PoolStores
     path always clears key 0 of transient storage, leaves the other
     accounts alone, and has the exact resulting projection (including
     warm storage keys, logs, and refunds modulo the EVM word size). -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
-open FormalEVM.V1 (code arg)
-open FormalEVM.V1.Commit
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (code arg)
+open Hence.V1.Commit
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxRecDepth 17000
 set_option maxHeartbeats 1400000
 
@@ -73,4 +73,4 @@ theorem tradeFinish (ready : Pure.Ready code i (tradeStart (Slots.env s) d buy x
     (Slots.Pool.at688 _ _ _ _ _ _ _) (tradePath i _ _ writable d buy x y dx dy)
   exact ⟨active,reached.release w rfl (by simp) (fun _ _ r h => sendReply r h)⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

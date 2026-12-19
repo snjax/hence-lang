@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.InferReads
+import Hence.DSL.Fixed.Syntax
+import Hence.IR.Auto.InferReads
 
 namespace FixedView
-open FormalEVM DSL.Fixed IR.Auto.Surface
+open Hence DSL.Fixed IR.Auto.Surface
 open scoped DSL.Fixed
 
 structure State where

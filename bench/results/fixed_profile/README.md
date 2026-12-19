@@ -8,9 +8,9 @@ LEAN_NUM_THREADS=1 python3 bench/fixed_profile.py --check
 ```
 
 The runner builds [Count](../../../examples/fixed/Count.lean) and
-[Buckets](../../../examples/fixed/Buckets.lean) with `scripts/fem.py build
+[Buckets](../../../examples/fixed/Buckets.lean) with `scripts/hence.py build
 SOURCE DIR --engine fixed --trust native`. Pass `--packages .work` to run
-`fem.py verify` on existing `.work/Count` and `.work/Buckets` packages
+`hence.py verify` on existing `.work/Count` and `.work/Buckets` packages
 instead. Both routes check the delivery theorem and record the count of
 additional trusted `native_decide` facts (seven per package in this run).
 Fixed executes the local Lean source, so use trusted sources. Use `--write`

@@ -31,16 +31,16 @@ checks the selected layout in each profile and requires Lean to reject
 a shortened calldata threshold. It also increases the frequency of one
 method sixteenfold and checks that keeping the original order costs less.
 The benchmark runs
-`scripts/fem.py build SOURCE DIRECTORY --engine auto` for each contract
+`scripts/hence.py build SOURCE DIRECTORY --engine auto` for each contract
 with default trust. Use `--packages DIR` to run the independent
-`fem.py verify` on previously built `DIR/<contract>` packages instead.
+`hence.py verify` on previously built `DIR/<contract>` packages instead.
 Use `--write` in place of `--check` to refresh all three result files.
 
 ## Effect of the compiler change
 
 The baseline is commit `89c6e41`. Its benchmark uses the same inputs and
 reference compilers. To replay it in isolation, run
-`git worktree add --detach ../formal-evm-baseline 89c6e41` and run the first
+`git worktree add --detach ../hence-baseline 89c6e41` and run the first
 and last commands there. The baseline retains the full JSON and summary.
 
 | Contract | Runtime bytes | Deployment gas | Successful calls, sum | Reverted calls, sum |
@@ -163,11 +163,11 @@ calls = [dict(name=name, input=tx["input"], value=tx["value"], sender=i%2,
               output=tx["output"], weight=8)
          for i, (name, tx) in enumerate(data["cases"].items())]
 Path(".work/parcel.json").write_text(json.dumps(dict(
-    version=1, calls=calls, source_sha256=data["source_sha256"]["fem"])))
+    version=1, calls=calls, source_sha256=data["source_sha256"]["hence"])))
 PYTHON
-python3 scripts/fem.py build bench/auto_samples/ParcelIndex.fem .work/parcel \
+python3 scripts/hence.py build bench/auto_samples/ParcelIndex.hence .work/parcel \
     --engine auto --workload .work/parcel.json
-python3 scripts/fem.py verify bench/auto_samples/ParcelIndex.fem .work/parcel \
+python3 scripts/hence.py verify bench/auto_samples/ParcelIndex.hence .work/parcel \
     --engine auto --workload .work/parcel.json
 ```
 

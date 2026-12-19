@@ -77,9 +77,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="verify actual quote byte paths")
     args = parser.parse_args()
-    lake_build.build("FormalEVM.DSL.Exchange.Actions", "FormalEVM.IR.Auto.MarketSurface")
-    source = (EXAMPLES / "Exchange.fem").read_text()
-    actions = (EXAMPLES / "ExchangeActions.fem").read_text()
+    lake_build.build("Hence.DSL.Exchange.Actions", "Hence.IR.Auto.MarketSurface")
+    source = (EXAMPLES / "Exchange.hence").read_text()
+    actions = (EXAMPLES / "ExchangeActions.hence").read_text()
     base = export("exchange", source)
     market = export("market", actions)
     with (ROOT / "bench/results/history/abi-current.tsv").open() as f:

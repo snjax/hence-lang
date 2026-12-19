@@ -14,8 +14,8 @@ def examples():
         "available()", "reserved()", "paid()", "reserve(uint256)", "cancel(uint256)", "settle(uint256)"}
 
     # The unknown and the delta can be on opposite sides, in either order.
-    supply = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+    supply = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Capital (a, _msg) {
   state free, locked, issued, anchor : Nat
@@ -51,7 +51,7 @@ def refusals():
         ("s.free + s.held = s.total", "free = ?", "expected exactly one other"),
         ("s.free + s.held = s.total ∧ sumsTo s.book s.held", pair, "ambiguous scalar"),
     ]
-    source = "import FormalEVM.DSL.Fixed.Balances\nopen FormalEVM DSL.Fixed DSL.Fixed.Concise\n"
+    source = "import Hence.DSL.Fixed.Balances\nopen Hence DSL.Fixed DSL.Fixed.Concise\n"
     for i, (law, writes, _) in enumerate(cases):
         source += f"""
 contract Negative{i} (s, _msg) {{

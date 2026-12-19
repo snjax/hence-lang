@@ -14,13 +14,13 @@ from backend.pipeline import compile_pipeline
 
 def build():
     checked.WORK.mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.IR.Checked.Pipeline.Contract",
-                     "FormalEVM.IR.Checked.Pipeline.Json", "FormalEVM.DSL.Json")
+    lake_build.build("Hence.IR.Checked.Pipeline.Contract",
+                     "Hence.IR.Checked.Pipeline.Json", "Hence.DSL.Json")
 
 
 def describe(source):
     with TemporaryDirectory(dir=checked.WORK) as folder:
-        f = Path(folder) / "source.fem"
+        f = Path(folder) / "source.hence"
         f.write_bytes(source)
         return json.loads(lake_build.read(
             ["lean", "--run", "scripts/PipelineSource.lean", f], cwd=checked.ROOT,
@@ -72,8 +72,8 @@ def controls(source, package):
             tests.append((source, rt, tag, count, checked.pipeline_hint(checked.dumps(bad))))
     plan["result"].append(["pop"])
     tests.append((source, rt, tag, count, checked.pipeline_hint(checked.dumps(plan))))
-    lines = ["import FormalEVM.IR.Checked.Pipeline.Contract", checked.SETTINGS,
-             "open FormalEVM.IR.Checked.Pipeline"]
+    lines = ["import Hence.IR.Checked.Pipeline.Contract", checked.SETTINGS,
+             "open Hence.IR.Checked.Pipeline"]
     for raw, code, t, l, p in tests:
         lines.append(f"example : validates {list(raw)} {list(code)} {t} {l} {p} = false := by decide +kernel")
     with TemporaryDirectory(dir=checked.WORK) as tmp:

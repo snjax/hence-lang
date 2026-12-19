@@ -1,8 +1,8 @@
 import Pure
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 inductive Reads : UInt8 → Nat → Prop where
   | value : Reads 0x34 0
@@ -82,10 +82,10 @@ theorem push (op : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     (arg : Ethereum.EVM.argOnNBytesOfInstr (.Push p) = n)
     (nz : p ≠ .PUSH0) (len : 0 < n ∧ n ≤ 32) (fits : pc+1+n ≤ code.length)
     (_edge : step code i ⟨pc,st,m⟩ =
-      .next 3 ⟨pc+1+n,FormalEVM.EVM.read n (code.drop (pc+1))::st,m⟩)
-    (height : (FormalEVM.EVM.read n (code.drop (pc+1))::st).length ≤ 1024) :
+      .next 3 ⟨pc+1+n,Hence.EVM.read n (code.drop (pc+1))::st,m⟩)
+    (height : (Hence.EVM.read n (code.drop (pc+1))::st).length ≤ 1024) :
     Transition code i ⟨pc,st,m⟩ 3
-      ⟨pc+1+n,FormalEVM.EVM.read n (code.drop (pc+1))::st,m⟩ := by
+      ⟨pc+1+n,Hence.EVM.read n (code.drop (pc+1))::st,m⟩ := by
   intro s ready
   obtain ⟨pos,stack,mem⟩ := Frame.mk.inj ready.projected
   have raw := lookup (s:=s) (op:=op) (by rw [ready.installed,ready.projected]; exact hit)
@@ -96,7 +96,7 @@ theorem push (op : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     rw [raw]
     simp only [bind,Option.bind,parse,arg,pos,beq_eq_false_iff_ne.mpr (Nat.ne_of_gt len.1)]
     rfl
-  have word : x.toNat = FormalEVM.EVM.read n (code.drop (pc+1)) := by
+  have word : x.toNat = Hence.EVM.read n (code.drop (pc+1)) := by
     rw [← ready.installed]
     exact decoded len.2 (padded _ _ _)
   let t := {advance s 3 (x::s.machineState.stack) with
@@ -119,4 +119,4 @@ theorem push (op : UInt8) (p : Ethereum.Operation.POp) (n : Nat)
     rw [Nat.add_comm n, ← Nat.add_assoc]
 
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

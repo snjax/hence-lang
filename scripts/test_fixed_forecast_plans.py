@@ -6,10 +6,10 @@ import fixed_prediction_inputs as inputs
 import lake_build
 
 
-MODULE = "FormalEVM.IR.Auto.Batch.ForecastBatch"
+MODULE = "Hence.IR.Auto.Batch.ForecastBatch"
 
 PROGRAM = """
-namespace FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast.Tests
+namespace Hence.IR.Auto.Batch.Timed.Calls.Forecast.Tests
 open DSL.Fixed
 
 -- 300 is the client of token 200. It can spend its own 2 or pull from 400.
@@ -125,7 +125,7 @@ def regression():
         after4, after9 = (limit, limit) if limit == 2**256 - 1 else (limit - 4, limit - 9)
         lines.append(f"#guard trial {limit} [pull 4,quota,pull 5,quota,balance 400] == "
                      f"some [1,{after4},1,{after9},1]")
-    lines.append("end FormalEVM.IR.Auto.Batch.Timed.Calls.Forecast.Tests")
+    lines.append("end Hence.IR.Auto.Batch.Timed.Calls.Forecast.Tests")
     return "\n".join(lines) + "\n"
 
 

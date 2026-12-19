@@ -1,7 +1,7 @@
 import FixedStableB.Bridge
-import FormalEVM.Stable.Scope
+import Hence.Stable.Scope
 
-namespace FormalEVM.Stable.Creation
+namespace Hence.Stable.Creation
 open World World.Execution
 
 theorem unitsStableB :
@@ -28,4 +28,4 @@ theorem checkedStableB (pool one two three : Request)
   checkedWith Token.External.fixed StableB.issue StableB.issue
     pool one two three nzA nzB nzC funds fundsA fundsB fundsC calls targets h
 
-end FormalEVM.Stable.Creation
+end Hence.Stable.Creation

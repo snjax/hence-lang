@@ -15,9 +15,9 @@ def kernel():
 
 def render():
     core, pc = kernel()
-    ns = "FormalEVM.IR.Ledger"
+    ns = "Hence.IR.Ledger"
     pre = f"""-- Rebuild with python3 backend/ledger_kernel.py
-import FormalEVM.LP.Fragment
+import Hence.LP.Fragment
 
 namespace {ns}
 open EVM
@@ -68,7 +68,7 @@ namespace Paths
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--check", action="store_true")
-    f = ROOT / "FormalEVM" / "IR" / "Ledger" / "Kernel.lean"
+    f = ROOT / "Hence" / "IR" / "Ledger" / "Kernel.lean"
     text = render()
     if p.parse_args().check:
         if text != f.read_text():

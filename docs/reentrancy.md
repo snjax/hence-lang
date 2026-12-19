@@ -11,7 +11,7 @@
 Если интеграция требует полного отказа во вложенном вызове, передайте
 `--guarded` при сборке и при проверке. Для доверенных локальных файлов Lean
 используйте `--engine fixed`. Его прежний синоним `--engine cei` оставлен
-для совместимости. [Справка CLI](../scripts/fem.md#публикация-перед-внешним-вызовом)
+для совместимости. [Справка CLI](../scripts/hence.md#публикация-перед-внешним-вызовом)
 описывает автоматическое распознавание примеров, старые пакеты и параметры
 со специальным форматом сертификата.
 
@@ -30,7 +30,7 @@
 `owner(f)` адрес, чьё постоянное и временное хранилище использует кадр,
 через `codeAt(f)` адрес кода. Они могут различаться. В модели Cancun
 событие повторного входа в активный домен задано в
-[Reentry.lean](../FormalEVM/World/Reentry.lean) предикатом
+[Reentry.lean](../Hence/World/Reentry.lean) предикатом
 
 ```text
 Reenters(j,f,k,g) ≡
@@ -79,7 +79,7 @@ Reenters(j,f,k,g) ≡
 дочерний вызов произвёл журнал `Jchild`, родитель после подтверждения обязан
 сохранить его. Копирование ранее вычисленного баланса поверх `Jchild` может
 затереть вложенную операцию при полностью согласованных чтениях.
-В [Publication.lean](../FormalEVM/IR/Auto/Remote/Publication.lean)
+В [Publication.lean](../Hence/IR/Auto/Remote/Publication.lean)
 `Published` связывает состояние в точке `CALL` с результатом DSL и точным
 запросом. `Coherent` выводит единый снимок из этого перехода, сохранения
 инварианта, границ машинных слов и проекции полей. `Surface.Views` связывает
@@ -163,7 +163,7 @@ external record(n : uint256) => do
 сохраняют порядок. Запрет обратного пути не даёт права их переставлять.
 При отказе второго вызова откат идёт к началу родительской операции.
 
-[CodeDirect](../FormalEVM/World/CodeDirect.lean) проверяет конечное множество
+[CodeDirect](../Hence/World/CodeDirect.lean) проверяет конечное множество
 установленных образов. На каждой границе вызова цель должна быть выведена
 из литерала и принадлежать множеству. При переходе управления анализ
 теряет знание о стеке. Неизвестный адрес, произвольный вызов в глубине,
@@ -182,7 +182,7 @@ external record(n : uint256) => do
 образах и отсутствии владельца клиента в каталоге. `Direct.intact` даёт
 сохранность приостановленного аккаунта. `Boundary.next` проверяет каждый
 ранний вызов и продолжение на фактическом журнале. Последний вызов
-проверяется правилом публикации. [WriteSet.Confined](../FormalEVM/World/WriteSet.lean)
+проверяется правилом публикации. [WriteSet.Confined](../Hence/World/WriteSet.lean)
 ограничивает записи в постоянное хранилище владельца по всему дереву.
 Для вычисляемого `JUMP` проверяются все легальные `JUMPDEST` с забытым стеком.
 
@@ -195,8 +195,8 @@ external record(n : uint256) => do
 
 ### Замок и исключения
 
-В Fixed с полным замком [Gate](../FormalEVM/World/Gate.lean) проверяет слово
-0 временного хранилища перед диспетчеризацией. [GateTree](../FormalEVM/World/GateTree.lean)
+В Fixed с полным замком [Gate](../Hence/World/Gate.lean) проверяет слово
+0 временного хранилища перед диспетчеризацией. [GateTree](../Hence/World/GateTree.lean)
 переносит отказ на дерево вызовов. Проверка ответа и зависимые изменения
 происходят под замком. `STATICCALL` запрещает запись, но допускает чтение
 несогласованного состояния. Применимость замка к статическим вызовам
@@ -219,7 +219,7 @@ external record(n : uint256) => do
 
 Пусть `W` — проверенное надмножество слотов записи и `J₀` — журнал входа.
 При установленном runtime и корректном адресе кода корня
-[`PrefixConfined`](../FormalEVM/World/WriteSet.lean) утверждает для любого
+[`PrefixConfined`](../Hence/World/WriteSet.lean) утверждает для любого
 достижимого префикса `p` любого потомка, включая корень,
 
 ```text
@@ -227,7 +227,7 @@ external record(n : uint256) => do
 ```
 
 Поэтому даже запись, которую позже откатит `REVERT`, мешает доказать
-независимость. [`StableReads`](../FormalEVM/IR/Auto/Remote/Publication.lean)
+независимость. [`StableReads`](../Hence/IR/Auto/Remote/Publication.lean)
 переносит представление выбранных полей из `J₀` в каждый такой префикс.
 Lean проверяет непересечение всего диапазона поля с `W`, проекцию на
 слоты, имена и равенство соответствующих методов DSL. Сертификат касается
@@ -242,7 +242,7 @@ Lean проверяет непересечение всего диапазона
 отклоняются. В [SelectivePay](../examples/fixed/SelectivePay.lean) та же
 политика действует на протяжении двух последовательных вызовов.
 
-[Window.Policy](../FormalEVM/IR/Auto/Remote/Window.lean) проверяет конечный
+[Window.Policy](../Hence/IR/Auto/Remote/Window.lean) проверяет конечный
 байткод при занятом замке для любых calldata и газа. Допустимы отказ либо
 чтение точного слота разрешённого геттера по ABI. Проверяется весь путь
 от диспетчера, включая неизвестные селекторы, длину, value и отказ при
@@ -253,7 +253,7 @@ Lean проверяет непересечение всего диапазона
 геттеры. Сертификат `Remote.Window.CheckedCalls` связывает вызов с исполнением
 при поддержанных дочерних кадрах. У изменяющего метода он охватывает каждое
 наблюдение, включая косвенные вызовы и откатившиеся ветви.
-[Проверка дерева](../FormalEVM/World/Window.lean) использует журнал в точке
+[Проверка дерева](../Hence/World/Window.lean) использует журнал в точке
 каждого повторного входа. Сертификат этого профиля относится к отдельному
 вызову. Для прежнего сертификата истории с полным запретом входа есть
 `--guarded`.
@@ -277,14 +277,14 @@ Lean проверяет непересечение всего диапазона
 Из корня репозитория с установленным Lean выбранной версии
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Settlement.lean
-python3 scripts/fem.py build examples/fixed/Token.lean .work/local-token --trust native
-python3 scripts/fem.py verify examples/fixed/Token.lean .work/local-token --trust native
-python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/selective-cache --trust native
-python3 scripts/fem.py build examples/fixed/Settlement.lean .work/pub --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/Settlement.lean .work/pub --trust native
-python3 scripts/fem.py build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
-python3 scripts/fem.py verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
+python3 scripts/hence.py explain examples/fixed/Settlement.lean
+python3 scripts/hence.py build examples/fixed/Token.lean .work/local-token --trust native
+python3 scripts/hence.py verify examples/fixed/Token.lean .work/local-token --trust native
+python3 scripts/hence.py build examples/fixed/OracleCache.lean .work/selective-cache --trust native
+python3 scripts/hence.py build examples/fixed/Settlement.lean .work/pub --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/Settlement.lean .work/pub --trust native
+python3 scripts/hence.py build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
+python3 scripts/hence.py verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
 python3 scripts/test_publication.py --anvil
 ```
 

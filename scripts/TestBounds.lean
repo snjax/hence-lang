@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Fixed.Bounds
-import FormalEVM.DSL.Fixed.Syntax
+import Hence.DSL.Fixed.Bounds
+import Hence.DSL.Fixed.Syntax
 
 namespace TestBounds
-open FormalEVM DSL.Fixed
-open scoped FormalEVM.DSL.Fixed
+open Hence DSL.Fixed
+open scoped Hence.DSL.Fixed
 
 structure Meter where
   fuel : Nat

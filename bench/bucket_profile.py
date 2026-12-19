@@ -75,7 +75,7 @@ def history(arms, saved, prices, receipts):
 
 
 def market():
-    source = (v1.toolchain.ROOT / "examples/historical/ExchangeActions.fem").read_text()
+    source = (v1.toolchain.ROOT / "examples/historical/ExchangeActions.hence").read_text()
     plan, = v1.market.trade_plans([source])
     build = v1.market.link_runtime(plan, compact_tail=True)
     with v1.chain.anvil() as rpc:

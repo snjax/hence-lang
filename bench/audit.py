@@ -3,12 +3,12 @@ import hashlib
 import json
 import re
 
-from fem import FORMULAS
+from hence import FORMULAS
 from run import OPERATIONS, cases, hexfile, intrinsic, oracle
 from toolchain import HERE, ROOT
 
 WORK = ROOT / ".work"
-LEAN = ROOT / "FormalEVM"
+LEAN = ROOT / "Hence"
 BINARY = {**OPERATIONS, **FORMULAS}
 STATEFUL = {"token": "Token", "v1": "V1", "stable": "Stable", "liquidity": "Liquidity"}
 
@@ -25,8 +25,8 @@ def check_source(name, proof, source):
         literal = fields(proof, rf"^def {re.escape(name)}\.sourceBytes : List Nat := (\[[0-9, ]+\])$")
         assert bytes(json.loads(literal)) == source, name
     else:
-        block = "open scoped FormalEVM.DSL.Syntax\n\n" + source.decode("utf-8").strip()
-        assert block + "\n\nend FormalEVM.Examples" in proof, name
+        block = "open scoped Hence.DSL.Syntax\n\n" + source.decode("utf-8").strip()
+        assert block + "\n\nend Hence.Examples" in proof, name
 
 
 def check_bytes(row, creation, runtime):
@@ -44,7 +44,7 @@ def check_binary(name, report, init, runtime, folder):
     if name in FORMULAS:
         contract, method = name, FORMULAS[name][1]
         proof = (folder / "Certificate.lean").read_text()
-        source = (ROOT / "examples" / (name + ".fem")).read_bytes()
+        source = (ROOT / "examples" / (name + ".hence")).read_bytes()
         assert source == report["source"].encode("utf-8"), name
         check_source(name, proof, source)
         prices = fields(proof, rf"^theorem deployment : Proof.Deployment.Price Examples\.{name} init rt (\d+) (\d+) :=")

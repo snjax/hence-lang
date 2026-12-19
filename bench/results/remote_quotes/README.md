@@ -26,8 +26,8 @@ Fixed экономит 1 972 газа при создании относител
 
 ```sh
 python3 bench/toolchain.py
-python3 scripts/fem.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
 python3 scripts/test_remote_quote_evm.py .work/Quotes
 python3 bench/remote_quotes.py .work/Quotes > .work/quotes-gas.json
 cmp .work/quotes-gas.json bench/results/remote_quotes/gas.json

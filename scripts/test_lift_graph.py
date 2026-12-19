@@ -489,11 +489,11 @@ def replay_source(code, paths, move):
     The alternate image has no module or supplied symbol table. Discover
     and check the new D/y/amplification offsets before checking any graph.
     """
-    ns = "FormalEVM.GraphRelocated" if move else "FormalEVM.ThreePool"
-    sections = ["""import FormalEVM.IR.Auto.Remote.Table
-import FormalEVM.IR.Auto.Remote.Sequence.Table
-import FormalEVM.ThreePool.KernelHints
-import FormalEVM.ThreePool.Entry
+    ns = "Hence.GraphRelocated" if move else "Hence.ThreePool"
+    sections = ["""import Hence.IR.Auto.Remote.Table
+import Hence.IR.Auto.Remote.Sequence.Table
+import Hence.ThreePool.KernelHints
+import Hence.ThreePool.Entry
 """]
     methods, targets, starts, mode = catalogue(code)
     if move:
@@ -611,9 +611,9 @@ def replay(sources):
     from tempfile import TemporaryDirectory
     import verify
 
-    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Remote.Table",
-                    "FormalEVM.IR.Auto.Remote.Sequence.Table", "FormalEVM.ThreePool.KernelHints",
-                    "FormalEVM.ThreePool.Entry"],
+    subprocess.run(["lake", "build", "Hence.IR.Auto.Remote.Table",
+                    "Hence.IR.Auto.Remote.Sequence.Table", "Hence.ThreePool.KernelHints",
+                    "Hence.ThreePool.Entry"],
                    cwd=ROOT, check=True)
     verify.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=verify.WORK) as folder:

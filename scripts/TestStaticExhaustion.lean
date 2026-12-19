@@ -1,12 +1,12 @@
-import FormalEVM.CurveLP.Code
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.CurveLP.Replay
-import FormalEVM.ThreePool.Code
-import FormalEVM.IR.Auto.Batch.JournalDialogue
+import Hence.CurveLP.Code
+import Hence.CurveLP.Catalog
+import Hence.CurveLP.Replay
+import Hence.ThreePool.Code
+import Hence.IR.Auto.Batch.JournalDialogue
 
 /-! Replay the LP querying the real pool before exhausting the gas in its own frame. -/
 namespace TestStaticExhaustion
-open FormalEVM World World.Execution IR.Auto.Batch LeafReplay
+open Hence World World.Execution IR.Auto.Batch LeafReplay
 
 private def initialName := "Curve.fi DAI/USDC/USDT".toUTF8.toList
 private def initialSymbol := "3Crv".toUTF8.toList

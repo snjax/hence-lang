@@ -1,10 +1,10 @@
-import FormalEVM.Exchange.Peer
+import Hence.Exchange.Peer
 
-open FormalEVM EVM
-open FormalEVM.DSL.Service
-open FormalEVM.DSL.Exchange.Full (program)
-open FormalEVM.IR.ServiceRoute
-open FormalEVM.Examples.ExchangeRouter (plan)
+open Hence EVM
+open Hence.DSL.Service
+open Hence.DSL.Exchange.Full (program)
+open Hence.IR.ServiceRoute
+open Hence.Examples.ExchangeRouter (plan)
 
 #print axioms IR.ServiceRoute.decode_iff
 #print axioms IR.ServiceRoute.args_iff

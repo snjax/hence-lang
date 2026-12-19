@@ -1,11 +1,11 @@
 import StaticMemory
 
-namespace FormalEVM.Bridge.Pure.Static
+namespace Hence.Bridge.Pure.Static
 open Ethereum (State UInt256)
-open FormalEVM.EVM
-open FormalEVM.World (Address)
-open FormalEVM.World.Execution (Process)
-open FormalEVM.Proof
+open Hence.EVM
+open Hence.World (Address)
+open Hence.World.Execution (Process)
+open Hence.Proof
 
 structure Aligned (s : State) (p : Process) (a : Address) : Prop where
   gasEq : gas s = p.env.gas
@@ -156,4 +156,4 @@ theorem coupled (cert : LibraryABI.Certified c init rt base total early unknown 
     exact ⟨LibraryCall.checked cert op stack memory native localCode (Nat.le_of_not_lt funded),
       t,call,same⟩
 
-end FormalEVM.Bridge.Pure.Static
+end Hence.Bridge.Pure.Static

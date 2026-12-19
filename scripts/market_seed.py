@@ -1,7 +1,7 @@
 """Lift first issuance from the lock through the registry to the token collector."""
 import segments
 
-MODULE = "FormalEVM.IR.Auto.ServiceSeed"
+MODULE = "Hence.IR.Auto.ServiceSeed"
 
 
 def site(labels):

@@ -8,13 +8,13 @@
 значениями. Если подходящей пары нет, сборка с этой опцией завершится
 диагностикой.
 
-Например, [Rate](curves/Rate.fem) выводит `rate` из ограничений на
+Например, [Rate](curves/Rate.hence) выводит `rate` из ограничений на
 частное. Остаются два поля. Оба не превышают `2^112 - 1`, а `units`
 всегда положительно.
 
 ```sh
-python3 scripts/fem.py build examples/auto/curves/Rate.fem .work/PackedRate --engine auto --pack
-python3 scripts/fem.py verify examples/auto/curves/Rate.fem .work/PackedRate
+python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
+python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/PackedRate
 ```
 
 В `plan.json` указаны физические слоты и схема декодирования.
@@ -49,8 +49,8 @@ python3 scripts/fem.py verify examples/auto/curves/Rate.fem .work/PackedRate
 Для измерений нужен закреплённый Anvil из `python3 bench/toolchain.py`.
 
 ```sh
-python3 scripts/fem.py build examples/auto/curves/Rate.fem .work/ChosenRate --engine auto --auto-pack
-python3 scripts/fem.py verify examples/auto/curves/Rate.fem .work/ChosenRate --engine auto --auto-pack
+python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
+python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
 python3 scripts/test_auto_select.py --linked
 ```
 
@@ -99,8 +99,8 @@ ABI. Методы без аргументов вызываются один ра
 обновлении нельзя.
 
 ```sh
-python3 scripts/fem.py build RateV2.fem .work/PackedRateV2 --layout-from .work/PackedRate
-python3 scripts/fem.py upgrade examples/auto/curves/Rate.fem .work/PackedRate RateV2.fem .work/PackedRateV2
+python3 scripts/hence.py build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
+python3 scripts/hence.py upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
 ```
 
 Команда `upgrade` заново проверяет обе программы и переход для всех

@@ -42,7 +42,7 @@ class LinkTests(unittest.TestCase):
                     Origin(sender, nonce).link()
 
     def test_profile(self):
-        v = Path(ROOT / "examples/pools/V1.fem")
+        v = Path(ROOT / "examples/pools/V1.hence")
         self.assertEqual(Link.parse(v.read_text()).profile, "V1")
         args = Namespace(source=v, profile="Liquidity", nonce=None, sender=None)
         with self.assertRaises(ValueError):
@@ -69,7 +69,7 @@ class LinkTests(unittest.TestCase):
 
     def test_full_addresses(self):
         for source, length, price in (("V1", 852, 237510), ("Anvil", 1512, 380119)):
-            link = Link.parse((ROOT / f"examples/pools/{source}.fem").read_text())
+            link = Link.parse((ROOT / f"examples/pools/{source}.hence").read_text())
             images = compile_images(link)
             init, runtime = [images[k] for k in link.images[:2]]
             self.assertEqual(len(runtime), length)
@@ -105,7 +105,7 @@ class LinkTests(unittest.TestCase):
 
     def test_tamper(self):
         for name in ("Linked", "V1"):
-            source = (ROOT / f"examples/pools/{name}.fem").read_text()
+            source = (ROOT / f"examples/pools/{name}.hence").read_text()
             self.reject_tamper(source, Link.parse(source))
 
     def reject_tamper(self, source, link):
@@ -118,11 +118,11 @@ class LinkTests(unittest.TestCase):
             # The canonical algorithm must stay in the trusted checkout. The
             # package imports that family and supplies only the selected link.
             self.assertEqual((folder / binding).read_text().split(), (
-                f"import FormalEVM.DSL.Contracts.{link.profile} "
-                "namespace FormalEVM.DSL.Examples open scoped FormalEVM.DSL.Syntax "
-                f"{source} end FormalEVM.DSL.Examples").split())
+                f"import Hence.DSL.Contracts.{link.profile} "
+                "namespace Hence.DSL.Examples open scoped Hence.DSL.Syntax "
+                f"{source} end Hence.DSL.Examples").split())
             self.assertFalse((folder / "PoolLink/DSL/Contracts").exists())
-            for rel in ["PoolLink.lean", "link.fem", binding, f"PoolLink/{link.profile}/Certified.lean",
+            for rel in ["PoolLink.lean", "link.hence", binding, f"PoolLink/{link.profile}/Certified.lean",
                         "lakefile.toml"] + [k + ".hex" for k in link.images]:
                 path = folder / rel
                 content = path.read_bytes()

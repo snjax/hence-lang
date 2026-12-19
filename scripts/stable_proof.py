@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PREFIX = "FormalEVM.Stable."
-MODEL = "FormalEVM.DSL.Examples.Stable"
+PREFIX = "Hence.Stable."
+MODEL = "Hence.DSL.Examples.Stable"
 MODULE = "StableLink"
 PAIRS = ("AB", "BA", "BC", "AC", "CA", "CB")
 
@@ -73,9 +73,9 @@ def code_source(binding, init, runtime):
         if op == 0x5b:
             dests.append(pc)
         pc += 1 + max(0, op - 0x5f) * (0x60 <= op <= 0x7f)
-    return f"""import FormalEVM.EVM.Machine
+    return f"""import Hence.EVM.Machine
 
-namespace FormalEVM.Stable
+namespace Hence.Stable
 
 def code : EVM.Bytes := {literal(runtime)}
 def init : EVM.Bytes := {literal(init[:18])} ++ code
@@ -85,7 +85,7 @@ set_option maxRecDepth 18000 in
 set_option maxHeartbeats 4000000 in
 theorem destinations : EVM.jumpdests code = {literal(reversed(dests))} := by decide +kernel
 
-end FormalEVM.Stable
+end Hence.Stable
 """
 
 
@@ -166,7 +166,7 @@ def specialize(module, text, link, init, runtime):
     if part == "SeedPaths":
         for i, pair in enumerate(("AB", "AC", "BA", "BC", "CA", "CB")):
             text += permutation(link, runtime, pair, 167+26*i)
-        text += "end FormalEVM.Stable.Seed\n"
+        text += "end Hence.Stable.Seed\n"
     if part == "RouteEntry":
         extra = "def permutationFee : Route → Nat\n" + "".join(
             f"  | .{pair.lower()} => {35+4*i}\n" for i, pair in enumerate(PAIRS))
@@ -193,7 +193,7 @@ def roots(origin):
         names.extend(("Stable.createdAt", "Stable.sequential"))
     names.extend(("Token.certified", "Token.Creation.ready", "StableB.certified",
                   "Request.StableB.delivered", "StableB.issued", "StableB.Creation.ready"))
-    return ["FormalEVM." + name for name in names]
+    return ["Hence." + name for name in names]
 
 
 def delivery(link, init, runtime, images, origin):
@@ -216,13 +216,13 @@ def project(folder, link, init, runtime, origin=None, images=None):
     def emit(module):
         if not module.startswith((PREFIX, MODEL)):
             return module
-        out = module.replace("FormalEVM.", MODULE + ".")
+        out = module.replace("Hence.", MODULE + ".")
         if out in files:
             return out
         files.add(out)
         src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
         src = specialize(module, src, link, init, runtime)
-        src = re.sub(r"^import (FormalEVM[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
+        src = re.sub(r"^import (Hence[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
         dst = folder / (out.replace(".", "/") + ".lean")
         dst.parent.mkdir(exist_ok=True, parents=True)
         if not dst.is_file() or dst.read_text() != src:
@@ -231,7 +231,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
 
     emit(PREFIX + "CycleVolume")
     import fixed_supply as fixed
-    token_src = (ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")
+    token_src = (ROOT / "examples/tokens/StableB.hence").read_bytes().decode("utf-8")
     package, token_files, _ = fixed.library(folder, token_src)
     files.update(token_files)
     if images is None:
@@ -244,7 +244,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
     (folder / "lakefile.toml").write_text(
         f'name = "stablelinked"\ndefaultTargets = ["{MODULE}"]\n\n[[lean_lib]]\nname = "{MODULE}"\n'
         f'\n[[lean_lib]]\nname = "{package}"\n'
-        f'\n[[require]]\nname = "formal-evm"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
+        f'\n[[require]]\nname = "hence"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
     (folder / "lean-toolchain").write_bytes((ROOT / "lean-toolchain").read_bytes())
     return files | {MODULE}
 

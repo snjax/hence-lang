@@ -1,10 +1,10 @@
 # Токены с изменяемым набором методов
 
-[Credits.fem](Credits.fem) выдаёт создателю миллион единиц, принимает переводы через `pay` и даёт два способа прочитать один баланс. Тот же компилятор принимает [исторический интерфейс LP](../historical/LiquidityToken.fem), у которого выпуск при создании равен нулю. Внешний интерфейс, сумма выпуска, порядок, число и имена методов выводятся из содержимого файла.
+[Credits.hence](Credits.hence) выдаёт создателю миллион единиц, принимает переводы через `pay` и даёт два способа прочитать один баланс. Тот же компилятор принимает [исторический интерфейс LP](../historical/LiquidityToken.hence), у которого выпуск при создании равен нулю. Внешний интерфейс, сумма выпуска, порядок, число и имена методов выводятся из содержимого файла.
 
 ```sh
-python3 scripts/ledger.py examples/ledgers/Credits.fem --out .work/Credits
-python3 scripts/verify_ledger.py examples/ledgers/Credits.fem .work/Credits
+python3 scripts/ledger.py examples/ledgers/Credits.hence --out .work/Credits
+python3 scripts/verify_ledger.py examples/ledgers/Credits.hence .work/Credits
 python3 scripts/test_ledger.py --proof
 python3 bench/toolchain.py
 python3 bench/ledger_smoke.py .work/Credits
@@ -16,11 +16,11 @@ python3 bench/ledger_smoke.py .work/Credits
 
 По умолчанию действует политика исторического LP. Адрес ноль допускается, если исходник не задаёт дополнительный запрет. Любой лимит убывает при `transferFrom`, включая максимальный. Перевод себе проверяет наличие средств и не меняет баланс. При переводе себе через посредника лимит тратится. События и проверки берутся из полных тел методов. Метаданные с `bytes32` имеют фиксированную длину.
 
-[Общий прогон для выпуска](../../scripts/engine_suite.py) включает четыре пакета этого профиля. `LedgerCredits` проверяет базовый набор, `LedgerSplit` проверяет распределение, `LedgerRestricted` проверяет ограничения, а `LedgerLiquidity` использует [исторический LP](../historical/LiquidityToken.fem) без начальной эмиссии.
+[Общий прогон для выпуска](../../scripts/engine_suite.py) включает четыре пакета этого профиля. `LedgerCredits` проверяет базовый набор, `LedgerSplit` проверяет распределение, `LedgerRestricted` проверяет ограничения, а `LedgerLiquidity` использует [исторический LP](../historical/LiquidityToken.hence) без начальной эмиссии.
 
 ## Ограничения на операции
 
-[Restricted.fem](Restricted.fem) задаёт один лимит для двух видов перевода. Владелец может выдать разрешение больше лимита. Контракт запрещает перевод на нулевой адрес и выдачу разрешения самому себе.
+[Restricted.hence](Restricted.hence) задаёт один лимит для двух видов перевода. Владелец может выдать разрешение больше лимита. Контракт запрещает перевод на нулевой адрес и выдачу разрешения самому себе.
 
 ```text
 const cap = 100000
@@ -38,8 +38,8 @@ external transferFrom(owner: Provider, to: Provider, amount: Nat) {
 ```
 
 ```sh
-python3 scripts/ledger.py examples/ledgers/Restricted.fem --out .work/Restricted
-python3 scripts/verify_ledger.py examples/ledgers/Restricted.fem .work/Restricted
+python3 scripts/ledger.py examples/ledgers/Restricted.hence --out .work/Restricted
+python3 scripts/verify_ledger.py examples/ledgers/Restricted.hence .work/Restricted
 python3 bench/ledger_smoke.py .work/Restricted
 ```
 
@@ -51,19 +51,19 @@ python3 bench/ledger_smoke.py .work/Restricted
 
 ```sh
 sed 's/contract Restricted/contract Windowed/; s/const cap = 100000/const cap = 25000/; s/require amount <= cap/require 5 < amount \&\& amount <= cap/; s/require spender != msg.sender/require spender == msg.sender/' \
-  examples/ledgers/Restricted.fem > .work/Windowed.fem
-python3 scripts/ledger.py .work/Windowed.fem --out .work/Windowed
-python3 scripts/verify_ledger.py .work/Windowed.fem .work/Windowed
+  examples/ledgers/Restricted.hence > .work/Windowed.hence
+python3 scripts/ledger.py .work/Windowed.hence --out .work/Windowed
+python3 scripts/verify_ledger.py .work/Windowed.hence .work/Windowed
 python3 bench/ledger_smoke.py .work/Windowed
 ```
 
-Тест с `--proof` проверяет исходный вариант, изменение лимита с добавлением нижней границы и условия на распределение [Split.fem](Split.fem). Ядро проверяет и порядок условий, даже если их перестановка меняет только цену отката. Метаданные используют исторический формат `bytes32`, `decimals()` возвращает `uint256`. Для разрешения, равного наибольшему целому слову, сохраняется обычное списание.
+Тест с `--proof` проверяет исходный вариант, изменение лимита с добавлением нижней границы и условия на распределение [Split.hence](Split.hence). Ядро проверяет и порядок условий, даже если их перестановка меняет только цену отката. Метаданные используют исторический формат `bytes32`, `decimals()` возвращает `uint256`. Для разрешения, равного наибольшему целому слову, сохраняется обычное списание.
 
 ## Исторический LP
 
 ```sh
-python3 scripts/ledger.py examples/historical/LiquidityToken.fem --out .work/LedgerLP
-python3 scripts/verify_ledger.py examples/historical/LiquidityToken.fem .work/LedgerLP
+python3 scripts/ledger.py examples/historical/LiquidityToken.hence --out .work/LedgerLP
+python3 scripts/verify_ledger.py examples/historical/LiquidityToken.hence .work/LedgerLP
 python3 bench/ledger_smoke.py .work/LedgerLP
 ```
 
@@ -71,7 +71,7 @@ python3 bench/ledger_smoke.py .work/LedgerLP
 
 ## Вычисляемые методы
 
-В [Panel.fem](Panel.fem) к тому же токену добавлены два произвольных имени и формулы.
+В [Panel.hence](Panel.hence) к тому же токену добавлены два произвольных имени и формулы.
 
 ```text
 external view weighted(a: Provider, b: Provider) = (3 * a.units + b.units) / 4
@@ -79,18 +79,18 @@ external view outstanding(a: Provider) = shares - a.units
 ```
 
 ```sh
-python3 scripts/ledger.py examples/ledgers/Panel.fem --out .work/Panel
-python3 scripts/verify_ledger.py examples/ledgers/Panel.fem .work/Panel
+python3 scripts/ledger.py examples/ledgers/Panel.hence --out .work/Panel
+python3 scripts/verify_ledger.py examples/ledgers/Panel.hence .work/Panel
 python3 bench/ledger_smoke.py .work/Panel
 ```
 
 Выражения допускают один или два параметра, `shares`, баланс, целые константы и операции `+`, `-`, `*`, `/` над натуральными числами. Деление отбрасывает дробную часть. Из инварианта суммы движок выводит верхнюю оценку каждого баланса. Конструктор задаёт выпуск, все действия сохраняют его. Поэтому при вычислении `outstanding` выпуск можно подставить как литерал. Для проверки новой формулы достаточно изменить, например, числитель `weighted` на `3 * a.units + b.units + 1` и заново запустить сборку в другой каталог.
 
-[Анализ интервалов](../../FormalEVM/DSL/Ledger/Term.lean) проверяет каждый промежуточный результат. Оба адреса могут совпасть, поэтому для `a.units + b.units` проверяется верхняя граница `2 * shares`. При выпуске `2^256 - 1` такие вычисления отвергаются. [Проверка байтов](../../FormalEVM/IR/Ledger/Eval.lean) ограничивает вычисление 75 000 единиц газа по верхней оценке и 1024 элементами стека. Тест с `--proof` дополнительно подменяет умножение сложением в `weighted` и проверяет отказ ядра.
+[Анализ интервалов](../../Hence/DSL/Ledger/Term.lean) проверяет каждый промежуточный результат. Оба адреса могут совпасть, поэтому для `a.units + b.units` проверяется верхняя граница `2 * shares`. При выпуске `2^256 - 1` такие вычисления отвергаются. [Проверка байтов](../../Hence/IR/Ledger/Eval.lean) ограничивает вычисление 75 000 единиц газа по верхней оценке и 1024 элементами стека. Тест с `--proof` дополнительно подменяет умножение сложением в `weighted` и проверяет отказ ядра.
 
 ## Повторяющиеся слагаемые
 
-[Rewards.fem](Rewards.fem) вводит вычисление награды с округлением удерживаемой части вниз.
+[Rewards.hence](Rewards.hence) вводит вычисление награды с округлением удерживаемой части вниз.
 
 ```text
 external view net(a: Provider, b: Provider) = 3 * a.units + b.units - (a.units + 2 * a.units) / 10
@@ -98,16 +98,16 @@ external view carry(a: Provider, b: Provider) = a.units + a.units + b.units - 2 
 ```
 
 ```sh
-python3 scripts/ledger.py examples/ledgers/Rewards.fem --out .work/Rewards
-python3 scripts/verify_ledger.py examples/ledgers/Rewards.fem .work/Rewards
+python3 scripts/ledger.py examples/ledgers/Rewards.hence --out .work/Rewards
+python3 scripts/verify_ledger.py examples/ledgers/Rewards.hence .work/Rewards
 python3 bench/ledger_smoke.py .work/Rewards
 ```
 
-[Сравнение сумм](../../FormalEVM/DSL/Ledger/Alias.lean) учитывает кратность каждого слагаемого и уменьшение значения при делении. Для `net` компилятор доказывает, что трёх копий баланса `a` хватает для вычитания при любых адресах. Для `carry` он сопоставляет две записи `a.units` с одним произведением `2 * a.units`. Если в вычитаемом заменить множитель на 3, выражение может стать отрицательным при нулевом балансе `b`. Сборка его отклонит. Правила консервативны. Например, они не используют перестановку нелинейных множителей для доказательства `a.units * b.units - b.units * a.units`. Если ни одно правило не доказывает безопасность, сборка прекращается.
+[Сравнение сумм](../../Hence/DSL/Ledger/Alias.lean) учитывает кратность каждого слагаемого и уменьшение значения при делении. Для `net` компилятор доказывает, что трёх копий баланса `a` хватает для вычитания при любых адресах. Для `carry` он сопоставляет две записи `a.units` с одним произведением `2 * a.units`. Если в вычитаемом заменить множитель на 3, выражение может стать отрицательным при нулевом балансе `b`. Сборка его отклонит. Правила консервативны. Например, они не используют перестановку нелинейных множителей для доказательства `a.units * b.units - b.units * a.units`. Если ни одно правило не доказывает безопасность, сборка прекращается.
 
 ## Изменяемая комиссия
 
-В [Split.fem](Split.fem) метод `distribute` списывает всю сумму и распределяет её между двумя адресами. Размер комиссии задаёт одна строка.
+В [Split.hence](Split.hence) метод `distribute` списывает всю сумму и распределяет её между двумя адресами. Размер комиссии задаёт одна строка.
 
 ```text
 let fee = amount * 37 / 10000
@@ -115,22 +115,22 @@ let net = amount - fee
 ```
 
 ```sh
-python3 scripts/ledger.py examples/ledgers/Split.fem --out .work/Split
-python3 scripts/verify_ledger.py examples/ledgers/Split.fem .work/Split
+python3 scripts/ledger.py examples/ledgers/Split.hence --out .work/Split
+python3 scripts/verify_ledger.py examples/ledgers/Split.hence .work/Split
 python3 bench/ledger_smoke.py .work/Split
 ```
 
-[Проверка формулы](../../FormalEVM/DSL/Ledger/Portion.lean) допускает `amount`, целочисленное деление `x / d`, долю `x * k / d` и дополнение `amount - x`. В каждом случае `x` может быть результатом предыдущей операции. Константы удовлетворяют `0 ≤ k ≤ d`, `0 < d < 2^256`. Сборка отклонит умножение, если по эмиссии невозможно гарантировать отсутствие переполнения. Если первый адрес должен получить одну седьмую, а второй всё остальное, достаточно заменить формулу на `let fee = amount - amount / 7`. Следующие команды создают такой вариант и проверяют его без новых доказательств вручную.
+[Проверка формулы](../../Hence/DSL/Ledger/Portion.lean) допускает `amount`, целочисленное деление `x / d`, долю `x * k / d` и дополнение `amount - x`. В каждом случае `x` может быть результатом предыдущей операции. Константы удовлетворяют `0 ≤ k ≤ d`, `0 < d < 2^256`. Сборка отклонит умножение, если по эмиссии невозможно гарантировать отсутствие переполнения. Если первый адрес должен получить одну седьмую, а второй всё остальное, достаточно заменить формулу на `let fee = amount - amount / 7`. Следующие команды создают такой вариант и проверяют его без новых доказательств вручную.
 
 ```sh
 sed 's/contract Split/contract Rest/; s#amount \* 37 / 10000#amount - amount / 7#' \
-  examples/ledgers/Split.fem > .work/Rest.fem
-python3 scripts/ledger.py .work/Rest.fem --out .work/Rest
-python3 scripts/verify_ledger.py .work/Rest.fem .work/Rest
+  examples/ledgers/Split.hence > .work/Rest.hence
+python3 scripts/ledger.py .work/Rest.hence --out .work/Rest
+python3 scripts/verify_ledger.py .work/Rest.hence .work/Rest
 python3 bench/ledger_smoke.py .work/Rest
 ```
 
-[Доказательство распределения](../../FormalEVM/DSL/Ledger/Distribute.lean) использует сумму по всем счетам и сохраняет её при любом совпадении отправителя, получателя и сборщика. Требование полного покрытия суммы проверяется до зачёта зачислений, даже когда все адреса равны. В [коде EVM](../../FormalEVM/IR/Ledger/Split.lean) каждое зачисление читает результат предыдущей записи. Два события остаются раздельными, в том числе при нулевом зачислении. Верхняя граница для вычисления самой доли составляет 1024 газа, для всего вызова без стоимости транзакции достаточно 80 000 газа. Тест `--proof` заменяет ставку в байткоде и проверяет отказ ядра.
+[Доказательство распределения](../../Hence/DSL/Ledger/Distribute.lean) использует сумму по всем счетам и сохраняет её при любом совпадении отправителя, получателя и сборщика. Требование полного покрытия суммы проверяется до зачёта зачислений, даже когда все адреса равны. В [коде EVM](../../Hence/IR/Ledger/Split.lean) каждое зачисление читает результат предыдущей записи. Два события остаются раздельными, в том числе при нулевом зачислении. Верхняя граница для вычисления самой доли составляет 1024 газа, для всего вызова без стоимости транзакции достаточно 80 000 газа. Тест `--proof` заменяет ставку в байткоде и проверяет отказ ядра.
 
 ## Что можно восстановить по событиям
 
@@ -143,7 +143,7 @@ totalSupply = initialSupply
 
 `initial(a)` равен выпуску для создателя и нулю для остальных. Если контракт создаётся без выдачи, все эти значения нулевые. В суммах учитывается поле `amount` каждого сохранённого события. Перевод себе попадает в обе суммы, распределение учитывает оба события даже при совпадении адресов. Выдача разрешения не меняет ни одну из сумм.
 
-[Закон для спецификации](../../FormalEVM/DSL/Ledger/Journal.lean) доказывается один раз для всех поддержанных классов методов. [Индукция по цепочке вызовов](../../FormalEVM/DSL/Ledger/Series.lean) использует исходные `initializes` и `admits` без импорта EVM. [Связь с исполнением](../../FormalEVM/Proof/Ledger/History.lean) начинается с фактического `creation.hex` при нулевом платеже и достаточном газе на создание. Для каждого обращения `runtime.hex` получает произвольные данные и бюджет газа. Проверка включает откаты, статические вызовы, неизвестные селекторы, отмену родительским фреймом и границы транзакций. [Чтение логов](../../FormalEVM/Proof/Ledger/Logs.lean) выбирает новые записи текущего адреса по темам и данным. Баланс каждого адреса вычисляется независимо от логов через слот `2 + a`, выпуск читается из слота `1`.
+[Закон для спецификации](../../Hence/DSL/Ledger/Journal.lean) доказывается один раз для всех поддержанных классов методов. [Индукция по цепочке вызовов](../../Hence/DSL/Ledger/Series.lean) использует исходные `initializes` и `admits` без импорта EVM. [Связь с исполнением](../../Hence/Proof/Ledger/History.lean) начинается с фактического `creation.hex` при нулевом платеже и достаточном газе на создание. Для каждого обращения `runtime.hex` получает произвольные данные и бюджет газа. Проверка включает откаты, статические вызовы, неизвестные селекторы, отмену родительским фреймом и границы транзакций. [Чтение логов](../../Hence/Proof/Ledger/Logs.lean) выбирает новые записи текущего адреса по темам и данным. Баланс каждого адреса вычисляется независимо от логов через слот `2 + a`, выпуск читается из слота `1`.
 
 Теорема относится к истории одного экземпляра контракта. Отправители должны помещаться в 160 бит. Эмиссия и равенство балансов по журналу доказаны и при совпадении ключей хранилища разных лимитов. Каждый метод обращается максимум к одной паре владелец–посредник, поэтому `Package.accounting` читает лимит этой пары из фактического слота перед каждым вызовом.
 
@@ -155,4 +155,4 @@ totalSupply = initialSupply
 
 Схема состояния, инвариант суммы, события, уравнения переводов и выдачи лимита соответствуют примеру. Допустимы вычисляемые и константные чтения, общий выпуск, баланс, лимит, перевод, распределение на два адреса, выдача лимита и перевод по лимиту. Любой метод можно переименовать, опустить или предоставить несколько раз под разными именами. Линейная таблица содержит до 18 селекторов. Общий блок операций занимает 314 байт и пока сохраняется даже при пропуске методов. Загрузчик проверяет отдельные байты исходника, размер которого ограничен 16 КиБ.
 
-[Обязательство Package](../../FormalEVM/Proof/Ledger/Package.lean) связывает результат разбора, инициализацию, создание и все вызовы с двумя образами. Для [вызова](../../FormalEVM/Proof/Ledger/Runtime.lean) требуется представленное корректное состояние, 160-битный адрес отправителя и разнесение ключей хранилища для используемых пар владелец–посредник. Для балансов разнесение доказано на всех адресах. Другие предусловия и внешние вызовы этому подмножеству недоступны.
+[Обязательство Package](../../Hence/Proof/Ledger/Package.lean) связывает результат разбора, инициализацию, создание и все вызовы с двумя образами. Для [вызова](../../Hence/Proof/Ledger/Runtime.lean) требуется представленное корректное состояние, 160-битный адрес отправителя и разнесение ключей хранилища для используемых пар владелец–посредник. Для балансов разнесение доказано на всех адресах. Другие предусловия и внешние вызовы этому подмножеству недоступны.

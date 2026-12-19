@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Retention
+import Hence.IR.Auto.Retention
 
-namespace FormalEVM.Tests.Retention
+namespace Hence.Tests.Retention
 open DSL IR.Auto.Retention
 
 def query : Method :=
@@ -25,4 +25,4 @@ example : behavior first {first with methods := [{query with result := .lit 2}]}
 example : behavior {first with addresses := ["owner"]} first = false := by decide
 example : behavior {first with invariants := [.holds (.lit 1)]} first = false := by decide
 
-end FormalEVM.Tests.Retention
+end Hence.Tests.Retention

@@ -1,4 +1,4 @@
-"""Formula and cell .fem inputs are data. Lean checks the byte-indexed parsing witness."""
+"""Formula and cell .hence inputs are data. Lean checks the byte-indexed parsing witness."""
 import re
 
 
@@ -37,8 +37,8 @@ theorem {identifier}.translated :
 
 def unit(source, parser="BinarySource"):
     ident = name(source)
-    return f"""namespace FormalEVM.Examples
+    return f"""namespace Hence.Examples
 {model(source, ident, parser)}
 theorem {ident}.checked : DSL.Contract.valid {ident} = true := by decide +kernel
-end FormalEVM.Examples
+end Hence.Examples
 """

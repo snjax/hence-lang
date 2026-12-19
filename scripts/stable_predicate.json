@@ -1,10 +1,10 @@
 {
-  "namespace": "FormalEVM.Stable.Predicate",
+  "namespace": "Hence.Stable.Predicate",
   "runtime": "../backend/stable.runtime.hex",
   "imports": [
-    "FormalEVM.Stable.Code",
-    "FormalEVM.Proof.Memory",
-    "FormalEVM.EVM.WidePaths"
+    "Hence.Stable.Code",
+    "Hence.Proof.Memory",
+    "Hence.EVM.WidePaths"
   ],
   "fragments": [
     [

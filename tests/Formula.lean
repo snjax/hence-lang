@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Syntax
-import FormalEVM.IR.Formula
+import Hence.DSL.Syntax
+import Hence.IR.Formula
 
-namespace FormalEVM.Tests.Formula
-open scoped FormalEVM.DSL.Syntax
+namespace Hence.Tests.Formula
+open scoped Hence.DSL.Syntax
 
 contract SumOverThree {
   external pure quote(x: Nat, y: Nat) = (x + y) / 3
@@ -27,4 +27,4 @@ example : (IR.Formula.propose OversizeProduct).isNone := by decide +kernel
 example : (IR.Formula.propose ViewOnly).isNone := by decide +kernel
 example : (IR.Formula.propose NeedsStorage).isNone := by decide +kernel
 
-end FormalEVM.Tests.Formula
+end Hence.Tests.Formula

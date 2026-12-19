@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.TokenOrigins
+import Hence.IR.Auto.TokenOrigins
 
-namespace FormalEVM.TestTokenPeers
+namespace Hence.TestTokenPeers
 open World World.Execution IR.Auto IR.Auto.ServiceReplay
 
 -- The index checks every row, including overwritten and repeated ones.
@@ -81,4 +81,4 @@ example : ∃ qs k, driveJournal world [unrelated] = some (qs,k) ∧
     TokenPeers.Accounted token caller world qs k := accounted (by native_decide)
 #guard !valid [{transfer 1 with frame := ⟨token,200,caller,0,[],100000,false⟩}]
 
-end FormalEVM.TestTokenPeers
+end Hence.TestTokenPeers

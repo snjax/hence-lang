@@ -12,8 +12,8 @@ from backend import checked, fixed, fixed_calls, generate, lift, lift_remote, th
 # A different asset book: two coins, issuer at slot 2, amount first on
 # mint/burn, in the middle on debit, and only coin 0 measured.
 SAMPLE = """
-import FormalEVM.ThreePool.Storage
-open FormalEVM DSL.Fixed DSL.ThreePool
+import Hence.ThreePool.Storage
+open Hence DSL.Fixed DSL.ThreePool
 structure Book where
   left : Nat
   right : Nat
@@ -94,8 +94,8 @@ def synthetic(linked):
         expected = generate.Image()
         expected.emit("DEST " + asm)
         assert code.startswith(expected.link(), img.labels[name]), name
-    checks = ["import FormalEVM.IR.Auto.Remote.Sequence.Trace",
-              "open FormalEVM EVM IR.Auto.FrameProof.Remote.Sequence",
+    checks = ["import Hence.IR.Auto.Remote.Sequence.Trace",
+              "open Hence EVM IR.Auto.FrameProof.Remote.Sequence",
               "set_option maxRecDepth 32000", f"def rt : Bytes := {list(code)}"]
     for name, _, _ in ops:
         start = img.labels[name + ".body"]
@@ -104,7 +104,7 @@ def synthetic(linked):
             assert tr.count(".invoke") == 2 and tr.count(".move (.optional") == 2
         checks.append(f"#guard Trace.check rt (jumpdests rt) {tr} {start + len(lift.ACQUIRE)}")
     if linked:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Sequence.Trace")
+        fixed._lake("build", "Hence.IR.Auto.Remote.Sequence.Trace")
         fixed._lake("env", "lean", "--trust=0", "--stdin", source="\n".join(checks))
 
     for index, key, value in [(2, "slot", 1), (2, "policy", "optional"), (3, "slot", 2),

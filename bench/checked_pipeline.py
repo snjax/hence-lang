@@ -102,9 +102,9 @@ def crosscheck(source):
     """Independent historical DSL model. This is a differential test,
     separate from the universal certificate against the parsed pipeline."""
     vectors = CASES["Quote"][1]
-    script = f"""import FormalEVM.DSL.ThreePool.Math
-import FormalEVM.DSL.Source.Pipeline
-open FormalEVM.DSL
+    script = f"""import Hence.DSL.ThreePool.Math
+import Hence.DSL.Source.Pipeline
+open Hence.DSL
 def cases : List (List Nat) := {list(map(list,vectors))}
 #eval show IO Unit from do
   let .ok s := Source.Pipeline.parse {list(source)} | throw (IO.userError "parse")
@@ -131,10 +131,10 @@ def main():
         parser.error("assertions must be enabled")
     toolchain.activate()
     pipeline.build()
-    subprocess.run(["lake","build","FormalEVM.DSL.ThreePool.Math"], cwd=checked.ROOT, check=True)
+    subprocess.run(["lake","build","Hence.DSL.ThreePool.Math"], cwd=checked.ROOT, check=True)
     rows = [["name","init_B","runtime_B","deploy_gas","case","updates_1","updates_2","status","output","frame"]]
     for name, (_, vectors) in CASES.items():
-        path = checked.ROOT / "examples/checked/pipeline" / (name+".fem")
+        path = checked.ROOT / "examples/checked/pipeline" / (name+".hence")
         source = path.read_bytes()
         if name == "Quote":
             crosscheck(source)

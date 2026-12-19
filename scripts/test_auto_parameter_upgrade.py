@@ -60,6 +60,6 @@ contract Mirrored {
 
 if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
-    auto_upgrade.checker.run(ROOT, "build", "FormalEVM.IR.Auto.Version")
+    auto_upgrade.checker.run(ROOT, "build", "Hence.IR.Auto.Version")
     with TemporaryDirectory(dir=WORK) as tmp:
         exercise(Path(tmp))

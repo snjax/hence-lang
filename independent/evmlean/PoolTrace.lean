@@ -4,10 +4,10 @@ import TokenPair
 /-! Compose both child frames and expose the exact entry state of the
     settlement. The children share the transaction and its access sets.
     Neither child can modify the pool account or clear its transient lock. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Pure.Static (price)
 set_option maxHeartbeats 1100000
 set_option maxRecDepth 16000
@@ -73,4 +73,4 @@ theorem Pair.finish {done : State → Result → Prop}
     (second.preserves.trans (.same hu)))
   exact ⟨u,next,hu,left,keeps,finish u k keeps next budget⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

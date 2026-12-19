@@ -35,8 +35,8 @@ CHECK = "DSL.Exchange.Full"
 
 @cache
 def imports(name):
-    src = ws.ROOT / "FormalEVM" / Path(*name.split(".")).with_suffix(".lean")
-    deps = re.findall(r"^\s*(?:public\s+)?import\s+FormalEVM\.([.\w]+)", src.read_text(), re.M)
+    src = ws.ROOT / "Hence" / Path(*name.split(".")).with_suffix(".lean")
+    deps = re.findall(r"^\s*(?:public\s+)?import\s+Hence\.([.\w]+)", src.read_text(), re.M)
     return {name}.union(*(imports(dep) for dep in deps))
 
 
@@ -80,9 +80,9 @@ def reprice(root):
     assert labels == old_labels == wrong_labels and len(old) == len(code) == len(wrong)
     positions = [i for i, (a, b) in enumerate(zip(code, wrong, strict=True)) if a != b]
     assert len(positions) == 8
-    source = f"""import FormalEVM.IR.Auto.QuoteReplay
-import FormalEVM.DSL.Exchange.Quote
-open FormalEVM Exchange.Price
+    source = f"""import Hence.IR.Auto.QuoteReplay
+import Hence.DSL.Exchange.Quote
+open Hence Exchange.Price
 {market_fee.market.literal("compiled", "EVM.Bytes", code)}
 {market_fee.market.literal("stale", "EVM.Bytes", old)}
 def accepted (bs : EVM.Bytes) : Bool :=
@@ -94,8 +94,8 @@ example : accepted compiled = true := by decide +kernel
 """
     for i in positions:
         source += f"#guard !accepted (compiled.set {i} {wrong[i]})\n"
-    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.QuoteReplay",
-                    "FormalEVM.DSL.Exchange.Quote"], cwd=root, check=True)
+    subprocess.run(["lake", "build", "Hence.IR.Auto.QuoteReplay",
+                    "Hence.DSL.Exchange.Quote"], cwd=root, check=True)
     subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=root,
                    input=source, text=True, check=True)
     print("Repriced DSL accepted both new blocks and rejected the old code and 8 single edits")
@@ -115,11 +115,11 @@ def lake(rebuild=False):
 
         def fresh(*names, stale=None):
             result = subprocess.run(["lake", "--no-build", "build",
-                                     *("FormalEVM." + name for name in names)], cwd=root,
+                                     *("Hence." + name for name in names)], cwd=root,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if stale:
                 assert result.returncode and "out-of-date" in result.stdout, result.stdout
-                assert "Building FormalEVM." + stale in result.stdout, result.stdout
+                assert "Building Hence." + stale in result.stdout, result.stdout
             else:
                 assert result.returncode == 0, result.stdout
 
@@ -129,7 +129,7 @@ def lake(rebuild=False):
         fresh("Exchange.Price", stale=FEE)
         if rebuild:
             reprice(root)
-        abi = root / "FormalEVM/DSL/Exchange/Interfaces.lean"
+        abi = root / "Hence/DSL/Exchange/Interfaces.lean"
         with abi.open("a") as f:
             f.write("\n-- invalidate ABI consumers\n")
         fresh("Market.Peer", stale="DSL.Exchange.Interfaces")

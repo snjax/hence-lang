@@ -10,7 +10,7 @@
     "input": "bench/results/auto.json",
     "archive_sha256": "127b237f9990ad306790248845fb5b7b87e6d28e1a086226f9c826875db005df",
     "source_sha256": {
-      "examples/auto/Allocation.fem": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
+      "examples/auto/Allocation.hence": "06d1eeffb41232903eef9300856617926adbface7088d95ad222539a4acf5b90",
       "bench/Allocation.sol": "1755f8e88bcd1b7c86eb518bd431c1e7611ee3d4ea6f74eb1517f91773e87790",
       "bench/Allocation.lithe": "14141781f1fc5345e639ed3e44584415cc591fa9a42dba58c86bad287a371338"
     },
@@ -378,7 +378,7 @@
     "input": "bench/results/auto.json",
     "archive_sha256": "127b237f9990ad306790248845fb5b7b87e6d28e1a086226f9c826875db005df",
     "source_sha256": {
-      "examples/auto/Reserve.fem": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
+      "examples/auto/Reserve.hence": "0b1874528ce8e4149195170932236929f82e8bb2cef3a4f704525b96267ea0a8",
       "bench/Reserve.sol": "11f1fb0ed5cd5405e4d72ecde060c3196e9798ae5c646e4efce52edb2253f1ab",
       "bench/Reserve.lithe": "6fa33b99c7fc7a1df30928ee3e32338d53758b82521c634879cad00fcb66a215"
     },
@@ -835,7 +835,7 @@
     "input": "bench/results/denials.json",
     "archive_sha256": "743f9b3104b30145f419d64110826315b5ecc5ade78b3333fbd9449dde59dc7d",
     "source_sha256": {
-      "examples/auto/Redemption.fem": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
+      "examples/auto/Redemption.hence": "fe3fa6e135bc82aa661c721c2272c52bae3358c9e8a0dfc7d70c418a70b6ed33",
       "bench/Redemption.sol": "77b73735e4734556008d46b7fe3fa9d7d4571d1119bfc655346011f081bb753a",
       "bench/Redemption.lithe": "5116b60e544bd6766c3a62e7684df485a552c3fca1a1d63a497770723b8e1fb2"
     },

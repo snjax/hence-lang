@@ -1,16 +1,16 @@
 import TokenCall
-import FormalEVM.V1.Packet
-import FormalEVM.V1.Code
+import Hence.V1.Packet
+import Hence.V1.Code
 
 /-! The four GAS → CALL boundaries of the literal V1 runtime. The precondition
     describes the stack and memory at GAS, not reachability from pool entry. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (UInt256 State AccountAddress)
-open FormalEVM.EVM
+open Hence.EVM
 open Slots.Message
 open Slots.Token.Runtime (rt)
-open FormalEVM.Token
-open FormalEVM.V1 (Packet)
+open Hence.Token
+open Hence.V1 (Packet)
 
 set_option maxRecDepth 8000
 set_option maxHeartbeats 1000000
@@ -295,4 +295,4 @@ theorem Ready.refused (h : Ready s p coin other tail)
   | readonly static run =>
     exact .inl ⟨rfl,static,(run (child p coin tail s).gas).2.2⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -34,7 +34,7 @@ def read(path):
 
 
 def bundles():
-    for folder, suffix in (("backend", "creation"), ("FormalEVM/Upgrade", "init")):
+    for folder, suffix in (("backend", "creation"), ("Hence/Upgrade", "init")):
         for runtime in sorted((ROOT / folder).glob("*.runtime.hex")):
             name = runtime.name.removesuffix(".runtime.hex")
             code = read(runtime)
@@ -45,7 +45,7 @@ def bundles():
 
 
 def stable_product_sites(runtime):
-    source = (ROOT / "FormalEVM/Stable/Code.lean").read_text()
+    source = (ROOT / "Hence/Stable/Code.lean").read_text()
     words = re.search(r"def code : EVM.Bytes := \[([0-9,\s]+)\]", source)
     if not words or bytes(map(int, words.group(1).split(","))) != runtime:
         raise ValueError("Stable.code and stable.runtime.hex differ")

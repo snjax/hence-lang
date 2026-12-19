@@ -61,7 +61,7 @@
 
 ```sh
 for name in MarketMinimax PoolMinimax; do
-  python3 -B scripts/fem.py build examples/fixed/$name.json .work/$name --engine project --trust native
+  python3 -B scripts/hence.py build examples/fixed/$name.json .work/$name --engine project --trust native
   python3 -B bench/project_auto.py $name .work/$name --check
 done
 ```

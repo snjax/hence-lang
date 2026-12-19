@@ -1,6 +1,6 @@
-import FormalEVM.EVM.Storage
+import Hence.EVM.Storage
 
-namespace FormalEVM.EVM.Storage.Tests
+namespace Hence.EVM.Storage.Tests
 
 private def input : Input := ⟨[],0⟩
 private def env : Env := { caller := 7, self := 9 }
@@ -129,4 +129,4 @@ example : abc = [0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6
 #print axioms Path.terminal
 #print axioms sentry
 
-end FormalEVM.EVM.Storage.Tests
+end Hence.EVM.Storage.Tests

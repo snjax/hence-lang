@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/liquidity.runtime.hex",
-  "namespace": "FormalEVM.Liquidity.View",
-  "imports": ["FormalEVM.Liquidity.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Liquidity.View",
+  "imports": ["Hence.Liquidity.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["lp",87,90,"who",[]],
     ["lookup",91,94,"v",[]],

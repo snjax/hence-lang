@@ -15,7 +15,7 @@ from verify_fixed import ALLOWED
 
 
 def sample(name):
-    return (ROOT / f"examples/auto/{name}.fem").read_bytes()
+    return (ROOT / f"examples/auto/{name}.hence").read_bytes()
 
 
 def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could not prove",
@@ -51,7 +51,7 @@ def trial(folder, name, raw, *, fault=None, reject=False, reason="omega could no
     else:
         report = result.stdout.strip()
         assert not result.returncode, report
-        assert report.startswith("'FormalEVM.Generated.verified' depends on axioms: ["), report
+        assert report.startswith("'Hence.Generated.verified' depends on axioms: ["), report
         assert set(report.split("[")[1].removesuffix("]").split(", ")) <= ALLOWED, report
     print(f"{name}   {len(image.runtime)} bytes   {'rejected by Lean' if reject else 'proved'}",
           flush=True)

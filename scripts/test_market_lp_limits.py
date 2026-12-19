@@ -89,7 +89,7 @@ def live(code):
 
 
 def main():
-    source = lp_limits((ROOT / "examples/historical/ExchangeActions.fem").read_text())
+    source = lp_limits((ROOT / "examples/historical/ExchangeActions.hence").read_text())
     equivalent_bounds()
     more = source.replace(f"minted >= {UNIT}",
                           f"minted > {UNIT - 1} && minted >= {UNIT - 1} && minted >= 0")

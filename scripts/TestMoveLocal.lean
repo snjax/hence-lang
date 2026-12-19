@@ -1,9 +1,9 @@
-import FormalEVM.IR.Auto.Batch.MovePlan
+import Hence.IR.Auto.Batch.MovePlan
 
 /-! Windows recovered by the remote lifter. Each CALL reads the token
     address in slot zero and the client stores the final amount in slot one. -/
 namespace TestMoveLocal
-open FormalEVM IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
+open Hence IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof
 open FrameProof.Remote.Sequence (Trace)
 
 private def ops (xs : List WP.Op) (tail : Trace) :=
@@ -98,6 +98,6 @@ example : Calls.moveTreeEstimate (.branch 0 .reason single) =
     (Calls.moveEstimate [send] single).map (· + 10) := by decide +kernel
 example : Calls.moveTreeEstimate (.branch 0 .reason (.mload .done)) = none := by decide +kernel
 
-#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.moveEstimateRuns
-#print axioms FormalEVM.IR.Auto.Batch.Timed.Calls.optionalMoves
+#print axioms Hence.IR.Auto.Batch.Timed.Calls.moveEstimateRuns
+#print axioms Hence.IR.Auto.Batch.Timed.Calls.optionalMoves
 end TestMoveLocal

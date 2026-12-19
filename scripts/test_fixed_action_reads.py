@@ -8,8 +8,8 @@ from unittest.mock import patch
 from test_fixed_calculations import changed_model, intrinsic, package, schedule, views
 from test_fixed_views import priced
 
-ENVELOPE = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+ENVELOPE = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Envelope (s, _msg) {
   state centre, low, high : Nat
@@ -23,8 +23,8 @@ contract Envelope (s, _msg) {
 }
 """
 
-RESERVE = """import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+RESERVE = """import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Reserve (s, _msg) {
   state liquid, previous : Nat

@@ -38,8 +38,8 @@ def formulas():
 
 
 def clauses():
-    yield """import FormalEVM.IR.Checked.Contract
-open FormalEVM.IR.Checked
+    yield """import Hence.IR.Checked.Contract
+open Hence.IR.Checked
 example : accepts (.arg 0)
     [.dup 1,.const 0 0,.swap 1,.calc .div false,.pop] (inputs 1) = false := by decide +kernel
 example : accepts (.bin .div (.arg 0) (.arg 1))
@@ -62,7 +62,7 @@ example : accepts (.bin .sub (.arg 1) (.arg 0))
         names = image.labels
         claim = (f"{names['math']} {names['fail']} {arity} "
                  f"{lean_expr(term)} {block.plan_lean()}")
-        yield f"def c{n} : FormalEVM.EVM.Bytes := {list(code)}"
+        yield f"def c{n} : Hence.EVM.Bytes := {list(code)}"
         yield f"example : check c{n} {claim} = true := by decide +kernel"
         yield f"example : check (c{n}.set {len(code)-1} 0) {claim} = false := by decide +kernel"
 
@@ -83,7 +83,7 @@ example : accepts (.bin .sub (.arg 1) (.arg 0))
                     b"return x return y", b"let a = y", b"let a = y return z",
                     b"let a0 = x " + b" ".join(f"let a{i+1} = a{i} + a{i}".encode()
                                                for i in range(11)) + b" return a11"):
-        yield f"example : (FormalEVM.DSL.Checked.parse {list(block(invalid))}).toOption.isNone = true := by decide +kernel"
+        yield f"example : (Hence.DSL.Checked.parse {list(block(invalid))}).toOption.isNone = true := by decide +kernel"
     changed = block(named.replace(b"2 * 9", b"2 * 8"))
     yield f"example : validates {list(changed)} {params} = false := by decide +kernel"
     for data in (raw, raw.replace(b'17', b'16'), raw.replace(b'+', b'-'),

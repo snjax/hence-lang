@@ -86,7 +86,7 @@
     "IR/Auto/Batch/Timed"
   ],
   "verification": [
-    "scripts/fem.py",
+    "scripts/hence.py",
     "scripts/verify.py",
     "scripts/verify_auto.py",
     "scripts/verify_fixed.py",
@@ -107,7 +107,7 @@
     "scripts/count_evm.py"
   ],
   "optional": [
-    "FormalEVM/Automation/Solver.lean",
+    "Hence/Automation/Solver.lean",
     "scripts/solver_query.py",
     "requirements-solvers.txt"
   ]

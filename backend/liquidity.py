@@ -148,7 +148,7 @@ def artifacts(pool=POOL, asset_a=A, asset_b=B, *, net_permille=997):
     init = loader.link() + raw
     metadata.update(constructor=loader.labels, runtime_sha256=hashlib.sha256(raw).hexdigest(),
                     creation_sha256=hashlib.sha256(init).hexdigest())
-    return {"../FormalEVM/Liquidity/Code.lean": lean_module("Liquidity", raw, init, metadata["labels"]["reject"]),
+    return {"../Hence/Liquidity/Code.lean": lean_module("Liquidity", raw, init, metadata["labels"]["reject"]),
             "liquidity.creation.hex": "0x" + init.hex() + "\n", "liquidity.runtime.hex": "0x" + raw.hex() + "\n",
             "liquidity.json": json.dumps(metadata, indent=2) + "\n"}
 

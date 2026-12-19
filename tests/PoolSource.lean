@@ -1,18 +1,18 @@
-import FormalEVM.DSL.PoolSource
-import FormalEVM.DSL.Examples.V1
-import FormalEVM.DSL.Examples.Liquidity
-import FormalEVM.DSL.Examples.Stable
+import Hence.DSL.PoolSource
+import Hence.DSL.Examples.V1
+import Hence.DSL.Examples.Liquidity
+import Hence.DSL.Examples.Stable
 
-open FormalEVM.DSL
+open Hence.DSL
 
 namespace PoolSourceTests
 
-def v1 := include_str "../examples/pools/projects/FullV1.fem"
-def fee := include_str "../examples/pools/projects/FeeV1.fem"
-def lp := include_str "../examples/pools/projects/FullLiquidity.fem"
-def feeLP := include_str "../examples/pools/projects/FeeLiquidity.fem"
+def v1 := include_str "../examples/pools/projects/FullV1.hence"
+def fee := include_str "../examples/pools/projects/FeeV1.hence"
+def lp := include_str "../examples/pools/projects/FullLiquidity.hence"
+def feeLP := include_str "../examples/pools/projects/FeeLiquidity.hence"
 
-def stable := include_str "../examples/pools/projects/FullStable.fem"
+def stable := include_str "../examples/pools/projects/FullStable.hence"
 
 def decode (text : String) (links := [256,30,40]) :=
   (PoolSource.parse (text.toUTF8.data.toList.map UInt8.toNat) links).toOption
@@ -89,7 +89,7 @@ def changed (text : String) (contract : Contract) (edits : List (String × Strin
     ("reserveA, reserveB, amount", "reserveA, amount, amount")].all fun (a,b) =>
   (decode (lp.replace a b)).isNone
 #guard (decode (v1 ++ "\n#eval IO.println 42")).isNone
-#guard (decode (lp ++ "\nend FormalEVM")).isNone
+#guard (decode (lp ++ "\nend Hence")).isNone
 
 def coins := [257,30,40,50]
 

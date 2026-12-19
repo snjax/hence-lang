@@ -11,7 +11,7 @@ import verify
 
 MAX = (1 << 256) - 1
 SUPPLY = 10 ** 24
-ROOT = "FormalEVM.Flash.Allowance.delivered"
+ROOT = "Hence.Flash.Allowance.delivered"
 LOADER = bytes([
     52, 96, 50, 87, 99, 9, 94, 167, 179, 95, 82, 97, 1, 0, 96, 32, 82, 96, 32, 96, 176, 96, 64, 57,
     95, 95, 96, 68, 96, 28, 95, 96, 30, 97, 117, 48, 241, 21, 96, 50, 87, 96, 122, 128, 96, 54, 95,
@@ -59,9 +59,9 @@ def certificate(n, x, y, amounts, init, runtime, gas, receipts):
     records = ",\n      ".join(
         f'({str(row["success"]).lower()}, ⟨{row["pool"]}, {row["borrower"]}, '
         f'{row["allowance"]}, {row["fees"]}⟩)' for row in receipts)
-    return f"""import FormalEVM.Flash.Allowance.Anvil
+    return f"""import Hence.Flash.Allowance.Anvil
 
-namespace FormalEVM.Flash.Allowance
+namespace Hence.Flash.Allowance
 set_option maxRecDepth 24000
 set_option maxHeartbeats 6000000
 
@@ -79,7 +79,7 @@ theorem delivered :
   · decide +kernel
 
 #print axioms {ROOT}
-end FormalEVM.Flash.Allowance
+end Hence.Flash.Allowance
 """
 
 

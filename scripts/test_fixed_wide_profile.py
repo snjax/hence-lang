@@ -10,8 +10,8 @@ SOURCE = ROOT / "tests/FixedWideProfile.lean"
 
 
 def exercise(folder):
-    def fem(command, *options, reject=False):
-        proc = subprocess.run([sys.executable, "-B", "scripts/fem.py", command, SOURCE, folder,
+    def hence(command, *options, reject=False):
+        proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", command, SOURCE, folder,
                                "--engine", "fixed", "--trust", "native", *options],
                               cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if reject:
@@ -21,7 +21,7 @@ def exercise(folder):
             raise AssertionError(proc.stdout)
         return proc.stdout
 
-    built = fem("build", "--call-weight", "rewards=900", "--call-weight", "setRewards=99",
+    built = hence("build", "--call-weight", "rewards=900", "--call-weight", "setRewards=99",
                 "--call-weight", "0xffffffff=1")
     abi = json.loads((folder / "abi.json").read_text())
     methods = [m for m in abi if m["type"] == "function"]
@@ -40,13 +40,13 @@ def exercise(folder):
 
     read, write = destination("9ec5a894"), destination("c7a29c6f")
     assert code[read:read + 2] != code[write:write + 2]
-    fem("verify")
+    hence("verify")
     # Keep the loader and runtime in agreement. A different valid JUMPDEST
     # is not a permitted selector permutation, even for a profiled image.
     code[read:read + 2] = code[write:write + 2]
     runtime.write_text(code.hex() + "\n")
     creation.write_text((boot[:-len(code)] + code).hex() + "\n")
-    fem("verify", reject=True)
+    hence("verify", reject=True)
     print(built.strip())
     print("Replayed without weights. Rejected the changed rewards() destination.")
 

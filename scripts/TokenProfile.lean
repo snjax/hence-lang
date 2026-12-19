@@ -1,7 +1,7 @@
-import FormalEVM.DSL.TokenSource
+import Hence.DSL.TokenSource
 import Lean.Data.Json
 
-open FormalEVM.DSL Lean
+open Hence.DSL Lean
 
 /-- Propose code generation parameters only. The certificate later checks that
     the full input denotes the proposed model, inside the Lean kernel. -/

@@ -1,7 +1,7 @@
 """Generate source-bound continuations for the inherited local Market getters."""
 import segments
 
-MODULE = "FormalEVM.Market.GetterReplay"
+MODULE = "Hence.Market.GetterReplay"
 
 # The DSL base supplies these roles. Offsets, selector routes, narrowing
 # instructions, storage keys and the concrete return path come from the image.

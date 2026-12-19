@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.RoleShares
-import FormalEVM.DSL.Fixed.CheckedMax
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
+import Hence.IR.Auto.Batch.RoleShares
+import Hence.DSL.Fixed.CheckedMax
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
 
 namespace TestRoleShares
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto IR.Auto.Batch
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto IR.Auto.Batch
 
 interface Asset {
   view balanceOf(address) : uint256

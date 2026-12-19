@@ -5,11 +5,11 @@ import subprocess
 import market_replay as replay
 from test_market_routes import rejected, split_routes
 
-MODULE = "FormalEVM.IR.Auto.ServiceRefusalGas"
+MODULE = "Hence.IR.Auto.ServiceRefusalGas"
 
 CLAIM = """
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate IR.Auto.ServiceReplay
 theorem delivered {p : DSL.Service.Program} (src : DSL.Service.Translation raw DSL.Exchange.Full.imports p)
     {j : World.Execution.State} {f : World.Frame} (installed : j.ledger.code f.codeAt = code)
@@ -18,13 +18,13 @@ theorem delivered {p : DSL.Service.Program} (src : DSL.Service.Translation raw D
     ∃ used ≤ refusalBudget plan gates refusalCap, World.Execution.run j f =
       some ⟨j,.reverted [],f.gas-used,[]⟩ :=
   decoding.deniedFunded refusalCosts src installed native bad paid
-end FormalEVM.Request
+end Hence.Request
 """
 
 # Compare the interpreter at the derived cap, at actual consumption and
 # one unit below it. No value of the fee is supplied by the test.
 EXERCISE = """
-namespace FormalEVM.Exercise
+namespace Hence.Exercise
 open Candidate IR.Auto.ServiceReplay World World.Execution
 set_option maxRecDepth 32000
 
@@ -55,7 +55,7 @@ def exercise (m : IR.Bucket.Method) : Bool := Id.run do
 #guard check [1] 0 && check [1,2] 0 && check [1,2,3] 0 && check [1,2,3,4] 0
 #guard plan.methods.all exercise
 #eval refusalBudget plan gates refusalCap
-end FormalEVM.Exercise
+end Hence.Exercise
 """
 
 

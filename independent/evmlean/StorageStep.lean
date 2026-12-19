@@ -1,8 +1,8 @@
 import Effects
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- A single local reduction and its exact external transition, including
     the order in which gas exhaustion and static violations are reported.
@@ -84,4 +84,4 @@ theorem save (h : Mirror s st) (size : (image s).length < modulus)
   rw [owner atOwner]
   rfl
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

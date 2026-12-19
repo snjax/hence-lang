@@ -78,7 +78,7 @@ class MixedJumps(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("FIXED_LEAN") == "1", "set FIXED_LEAN=1 for kernel checks")
     def test_lean_accepts_both_encodings_and_rejects_edits(self):
-        source = ["import FormalEVM.IR.GatedBucket", "open FormalEVM IR",
+        source = ["import Hence.IR.GatedBucket", "open Hence IR",
                   "set_option maxRecDepth 32000", "set_option maxHeartbeats 8000000"]
         for gate in (False, True):
             for mixed in (False, True):

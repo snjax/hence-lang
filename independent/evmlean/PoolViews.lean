@@ -1,13 +1,13 @@
 import PoolBytes
 import PoolPath
 import PoolDispatch
-import FormalEVM.V1.View
+import Hence.V1.View
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1.View (Query)
-open FormalEVM.V1 (Decodes fee body StorageRep)
+open Hence.EVM
+open Hence.V1.View (Query)
+open Hence.V1 (Decodes fee body StorageRep)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
 
@@ -38,4 +38,4 @@ theorem views (initial : Pure.Entry V1.code s) (budget : gas s < n)
   exact reached.finish (by rcases pos with rfl|rfl <;> rfl)
     (V1.View.last _ _ _ pos)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -1,7 +1,7 @@
 """Recover price continuations from the actual reserve and price calls."""
 import market_reserve
 
-MODULE = "FormalEVM.IR.Auto.ServicePriceInputs"
+MODULE = "Hence.IR.Auto.ServicePriceInputs"
 
 
 def sites(code, labels):

@@ -12,11 +12,11 @@ import segments
 def certificate(source, plan, code, labels):
     text = "\n".join([f"import {market_views.MODULE}", replay.prelude(source, plan, code, labels),
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
-                      market_views.views(plan, code, labels), f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      market_views.views(plan, code, labels), f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {market_views.claim(labels)} := views
-end FormalEVM.Request
+end Hence.Request
 """])
     return auto_trust.instrument(text, "native", ("Candidate",))[0]
 
@@ -50,8 +50,8 @@ def rejected(text, names):
 
 def instruction_rules():
     """Cross-check every rule against the independently generated stack and gas."""
-    text = ["import FormalEVM.IR.Region.Steps", "import FormalEVM.IR.Dispatch",
-            "import FormalEVM.Proof.Blocks", "namespace FormalEVM", "open EVM"]
+    text = ["import Hence.IR.Region.Steps", "import Hence.IR.Dispatch",
+            "import Hence.Proof.Blocks", "namespace Hence", "open EVM"]
     for op in sorted(set(segments.SHAPES) | set(range(0x60, 0x80))):
         width = op - 0x5f if 0x60 <= op <= 0x7f else 0
         size = 0 if width else segments.SHAPES[op][0]
@@ -65,7 +65,7 @@ def instruction_rules():
             assert f"⟨{len(code)},[{expected},itema],m⟩" in proof, proof
         assert "unfold Storage.step" not in proof
         text.extend([f"namespace Op{op}", f"def code : Bytes := {list(code)}", proof, f"end Op{op}"])
-    text.append("end FormalEVM")
+    text.append("end Hence")
     try:
         replay.check("\n".join(text))
     except subprocess.CalledProcessError as err:
@@ -77,15 +77,15 @@ def stale_regions():
     # Both failures must be in the byte binding, not the symbolic replay.
     body = bytes([0x7f]) + bytes(range(32)) + bytes([0x80])
     proof = segments.segment("copy", 0, len(body), "", code=body, native_region=True)
-    text = ("import FormalEVM.IR.Region.Steps\nimport FormalEVM.IR.Dispatch\n"
-            "import FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n")
+    text = ("import Hence.IR.Region.Steps\nimport Hence.IR.Dispatch\n"
+            "import Hence.Proof.Blocks\nnamespace Hence\nopen EVM\n")
     failures = []
     for key, image in [("Good", body), ("Literal", body[:-2] + b"\x20\x80"), ("Opcode", body[:-1] + b"\x50")]:
         text += f"namespace {key}\ndef code : Bytes := {list(image)}\n{proof}end {key}\n"
         if image != body:
             failures.append(text[:text.rindex("have facts : IR.Region.sees")].count("\n") + 1)
     try:
-        replay.check(text + "end FormalEVM\n")
+        replay.check(text + "end Hence\n")
     except subprocess.CalledProcessError as err:
         output = err.stdout + err.stderr
         errors = re.findall(r"Settlement\.lean:(\d+):\d+: error: ([^\n]+)", output)
@@ -101,13 +101,13 @@ def word_stores():
     code = bytes.fromhex("604052602052")
     proof = segments.segment("stores", 0, len(code), "x y", ["a", "b"], code=code, native_region=True)
     assert "Proof.WordStore.appendWord" in proof and "Proof.WordStore.replaceWord" in proof
-    text = ("import FormalEVM.IR.Region.Steps\nimport FormalEVM.IR.Dispatch\n"
-            "import FormalEVM.Proof.Blocks\nnamespace FormalEVM\nopen EVM\n"
+    text = ("import Hence.IR.Region.Steps\nimport Hence.IR.Dispatch\n"
+            "import Hence.Proof.Blocks\nnamespace Hence\nopen EVM\n"
             f"def code : Bytes := {list(code)}\n" + proof)
     text += proof.replace("stores", "underpriced").replace("s 15\n", "s 14\n")
     text += proof.replace("stores", "wrongWord").replace(
         "write 32 y ++ write 32 x⟩ s :=", "write 32 b ++ write 32 x⟩ s :=")
-    rejected(text + "end FormalEVM\n", ["underpriced", "wrongWord"])
+    rejected(text + "end Hence\n", ["underpriced", "wrongWord"])
 
 
 def main():

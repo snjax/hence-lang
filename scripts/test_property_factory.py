@@ -10,7 +10,7 @@ from test_property import rejected
 def exercise(folder, linked):
     samples = ROOT / "examples/auto"
     for name, query, order in (("Initial", b"held", "nonincreasing"), ("Treasury", b"funds", "constant")):
-        path = samples / (name + ".fem")
+        path = samples / (name + ".hence")
         raw = path.read_bytes()
         standalone = folder / (name + ".lean")
         package = None
@@ -19,7 +19,7 @@ def exercise(folder, linked):
             package = auto.build(path, folder / name)
         prove(raw, query, standalone, package, order=order)
         proof = standalone.read_text()
-        assert "import FormalEVM.IR" not in proof and "Factory.Claim" in proof
+        assert "import Hence.IR" not in proof and "Factory.Claim" in proof
         if name == "Initial":
             abi = parse(raw, query)["abi"]
             assert any(x["type"] == "constructor" for x in abi)

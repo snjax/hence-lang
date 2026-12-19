@@ -1,4 +1,4 @@
-"""Short nonpayable dispatcher checked by FormalEVM.IR.Auto.Compact.
+"""Short nonpayable dispatcher checked by Hence.IR.Auto.Compact.
 
 Handlers inherit [selector] except the fused last arm. The optional shared
 operand(s) are below this selector, also available in the last arm.

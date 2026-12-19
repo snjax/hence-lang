@@ -26,7 +26,7 @@ def fixture(name, params, shift, declaration, mutation=None, *, query=False, gua
         mutation(image.source)
     code = image.link()
     labels = image.labels
-    stem = "FormalEVM." + name
+    stem = "Hence." + name
     result = dynamic_abi.render(stem, "parse", "action", code, 0, labels["reader"], params,
                                 query=("registry", "identity", 19) if query or guard else None,
                                 caller_reject=labels["reject"] if guard else None)
@@ -71,9 +71,9 @@ def denied(source, check="arguments", prop="Arguments", stop="theorem installedA
 def main():
     params = (None, 0, None, 63, 32)
     decl = "[.scalar,.text 0,.scalar,.text 63,.text 32]"
-    source = """import FormalEVM.Proof.Blocks
-import FormalEVM.Proof.MemOps
-import FormalEVM.IR.Auto.CallerGuard
+    source = """import Hence.Proof.Blocks
+import Hence.Proof.MemOps
+import Hence.IR.Auto.CallerGuard
 """
     source += fixture("Single", (17,), 1, "[.text 17]")
     source += fixture("Mixed", params, 260, decl, query=True)
@@ -105,7 +105,7 @@ import FormalEVM.IR.Auto.CallerGuard
         assert "missing branch" in str(err)
     else:
         raise AssertionError("generated certificate for a truncated reader")
-    lake_build.build("FormalEVM.Proof.Blocks", "FormalEVM.Proof.MemOps", "FormalEVM.IR.Auto.CallerGuard")
+    lake_build.build("Hence.Proof.Blocks", "Hence.Proof.MemOps", "Hence.IR.Auto.CallerGuard")
     with TemporaryDirectory() as directory:
         probe = Path(directory) / "DynamicABI.lean"
         probe.write_text(source)

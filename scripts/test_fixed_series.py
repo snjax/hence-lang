@@ -9,8 +9,8 @@ sys.path.insert(0, str(ROOT))
 from backend import fixed, fixed_remote, fixed_series, generate, lift, lift_remote, three_math, three_pool
 
 SAMPLE = """
-import FormalEVM.IR.Auto.InferSeries
-open FormalEVM DSL.Fixed IR.Auto
+import Hence.IR.Auto.InferSeries
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 structure Book where
   operator : Nat
@@ -59,8 +59,8 @@ def second := infer_series entries selecting [1,0] using moved
     assert normal.rows[0].owner == 0 and normal.rows[0].pairs == ((2, 4), (1, 3))
     assert other.rows[1].owner == 4 and other.rows[1].pairs == ((3, 1), (2, 0))
     assert other.rows[0].pairs == ((2, 0), (3, 1))
-    checks = ["import FormalEVM.IR.Auto.Remote.Trace",
-              "open FormalEVM EVM IR.Auto.FrameProof.Remote",
+    checks = ["import Hence.IR.Auto.Remote.Trace",
+              "open Hence EVM IR.Auto.FrameProof.Remote",
               "set_option maxRecDepth 16000"]
     for i, plan in enumerate((normal, other)):
         image = generate.Image()
@@ -81,7 +81,7 @@ def second := infer_series entries selecting [1,0] using moved
             pc = image.labels[row.name] + (len(lift.ACQUIRE) if row.owner is not None else 0)
             checks.append(f"#guard Trace.check rt{i} (jumpdests rt{i}) {trace} {pc}")
     if linked:
-        fixed._lake("build", "FormalEVM.IR.Auto.Remote.Trace")
+        fixed._lake("build", "Hence.IR.Auto.Remote.Trace")
         fixed._lake("env", "lean", "--trust=0", "--stdin", source="\n".join(checks))
     # An indexed projection has no scatter step. A snapshot may scatter, but
     # cannot write through an address that a subsequent call will still use.
@@ -123,16 +123,16 @@ def wrongOperation := infer_series addition selecting [1] using layout
 
 
 def integrated():
-    plans = fixed_series.load("FormalEVM.ThreePool.Storage", "FormalEVM.DSL.ThreePool.methods",
-                              [19, 21, 20], "FormalEVM.ThreePool.storage")
+    plans = fixed_series.load("Hence.ThreePool.Storage", "Hence.DSL.ThreePool.methods",
+                              [19, 21, 20], "Hence.ThreePool.storage")
     assert plans == three_pool.series()
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
-    lifted = lift_remote.module("FormalEVM.ThreePool", code, {
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
+    lifted = lift_remote.module("Hence.ThreePool", code, {
         "surplusBody": (labels["admin_balances.body"], False),
         "donationBody": (labels["donate_admin_fees.body"], True)})
-    assert lifted == (ROOT / "FormalEVM/ThreePool/RemoteHints.lean").read_text()
+    assert lifted == (ROOT / "Hence/ThreePool/RemoteHints.lean").read_text()
     print(f"Matched {len(code)} linked bytes and both remote traces")
 
 

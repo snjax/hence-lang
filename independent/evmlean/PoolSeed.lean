@@ -1,10 +1,10 @@
 import PoolModel
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (StorageRep Custody Committed arg)
-open FormalEVM.DSL.Examples.V1 (seedPlan seeded seed_iff)
+open Hence.EVM
+open Hence.V1 (StorageRep Custody Committed arg)
+open Hence.DSL.Examples.V1 (seedPlan seeded seed_iff)
 set_option maxHeartbeats 1100000
 set_option maxRecDepth 16000
 
@@ -37,4 +37,4 @@ theorem Agreement.seed (h : Agreement ka kb s z a b) (mounted : Mounted s)
   rw [fresh,Step,inputs,rw]
   exact (seed_iff (user s) other (amount_lt s) (limit_lt s) good.2.2 good.2.1).mpr ⟨rfl,rfl⟩
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

@@ -13,22 +13,22 @@ def integrated(linked):
     assert (plan.index, plan.extra, plan.disabled, len(plan.rows[0])) == (1, 1, 19, 3)
     code, labels, _ = three_pool.runtime()
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert three_pool.regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+    assert three_pool.regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
     targets = {labels["ramp"]: ("amplifier", 5), labels["getD"]: ("invariantD", 4),
                labels["solveY"]: ("solveY", 4)}
     for method, module, effects in ((plan.query, "SingleHints", False), (plan.action, "SingleWriteHints", True)):
         graph = lift_graph.lift(code, labels[method + ".body"], kernels=targets, effects=effects)
         trace = graph.lean("Remote.Sequence" if effects else "Remote")
-        assert trace in (ROOT / f"FormalEVM/ThreePool/{module}.lean").read_text()
+        assert trace in (ROOT / f"Hence/ThreePool/{module}.lean").read_text()
     if linked:
-        fixed._lake("build", "FormalEVM.ThreePool.SingleExit")
+        fixed._lake("build", "Hence.ThreePool.SingleExit")
     print(f"Matched {len(code)} linked bytes, all labels, dispatch mode and both full endpoint traces")
 
 
 SOURCE = """
-import FormalEVM.IR.Auto.InferIndexedPair
-import FormalEVM.DSL.Fixed.Syntax
-open FormalEVM DSL.Fixed IR.Auto
+import Hence.IR.Auto.InferIndexedPair
+import Hence.DSL.Fixed.Syntax
+open Hence DSL.Fixed IR.Auto
 open scoped DSL.Fixed
 
 structure Meter where

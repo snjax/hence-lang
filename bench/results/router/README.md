@@ -29,9 +29,9 @@ From the repository root with the benchmark toolchain installed, run
 
 ```sh
 python3 -B backend/bucket.py --check
-lake build FormalEVM.Examples.ExchangeRouter FormalEVM.Examples.ThreePoolRouter
+lake build Hence.Examples.ExchangeRouter Hence.Examples.ThreePoolRouter
 lake env lean tests/Bucket.lean
-lake env leanchecker -v FormalEVM.IR.BucketHead FormalEVM.IR.Bucket FormalEVM.IR.BucketResult FormalEVM.Examples.ExchangeRouter FormalEVM.Examples.ThreePoolRouter
+lake env leanchecker -v Hence.IR.BucketHead Hence.IR.Bucket Hence.IR.BucketResult Hence.Examples.ExchangeRouter Hence.Examples.ThreePoolRouter
 python3 -B bench/bucket_router.py --check
 ```
 

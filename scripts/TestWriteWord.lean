@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.WriteWord
+import Hence.IR.Auto.WriteWord
 
 namespace TestWriteWord
-open FormalEVM World World.Execution IR.Auto
+open Hence World World.Execution IR.Auto
 
 private def compact : Bytes := [0x80,0x91,0x55,0x5f,0x52,0x60,32,0x5f,0xf3]
 private def shared : Bytes := [0x80,0x91,0x55,0x5b] ++ compact.drop 3

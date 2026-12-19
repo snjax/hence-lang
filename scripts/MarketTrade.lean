@@ -1,14 +1,14 @@
-import FormalEVM.DSL.Exchange.Sources
-import FormalEVM.DSL.Exchange.Full
-import FormalEVM.IR.Auto.ServiceEquiv
-import FormalEVM.DSL.Exchange.Route.Model
-import FormalEVM.DSL.Service.Conjunction
-import FormalEVM.IR.Auto.MarketSurface
+import Hence.DSL.Exchange.Sources
+import Hence.DSL.Exchange.Full
+import Hence.IR.Auto.ServiceEquiv
+import Hence.DSL.Exchange.Route.Model
+import Hence.DSL.Service.Conjunction
+import Hence.IR.Auto.MarketSurface
 import Lean.Data.Json
 
 /- The same elaborator and continuation terms as the certificate. Only the
    selected predicates and expressions are lowered here. -/
-open FormalEVM DSL Exchange Exchange.Full
+open Hence DSL Exchange Exchange.Full
 open Lean (Json toJson fromJson?)
 
 private def splitTrade (e : Service.Entry) :

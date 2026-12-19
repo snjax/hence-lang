@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.FundedInputs
+import Hence.IR.Auto.Batch.FundedInputs
 
-namespace FormalEVM.TestFundedInputs
+namespace Hence.TestFundedInputs
 open World World.Execution IR.Auto.Batch IR.Auto.ServiceReplay
 
 private def sender : Address := 50
@@ -77,4 +77,4 @@ private def readTx := {tx with
 #guard (FundedInputs.request {readTx with limit := 31500}).isSome
 #guard (FundedInputs.request {readTx with access := [(2^160,[])]}).isNone
 
-end FormalEVM.TestFundedInputs
+end Hence.TestFundedInputs

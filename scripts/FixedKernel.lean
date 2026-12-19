@@ -1,4 +1,4 @@
-namespace FormalEVM.IR.Auto.Shared
+namespace Hence.IR.Auto.Shared
 open Lean Update
 
 private def branchJson (b : Branch) :=
@@ -14,4 +14,4 @@ def exportGroup (g : Group) : IO Unit := do
     ("operands", toJson (g.operands.map Source.json)),
     ("uses", toJson (rows.zip (g.uses.map fun u => u.branch.map branchJson)))]).compress
 
-end FormalEVM.IR.Auto.Shared
+end Hence.IR.Auto.Shared

@@ -1,6 +1,6 @@
 """Link the checked external quote to the runtime's shared balance query."""
 
-MODULE = "FormalEVM.IR.Auto.ServicePeerQuote"
+MODULE = "Hence.IR.Auto.ServicePeerQuote"
 
 
 def claim(labels):

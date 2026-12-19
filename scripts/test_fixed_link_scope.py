@@ -67,9 +67,9 @@ def program(rows, *, rename=False):
     source = (BASE / "Token.lean").read_text()
     if rename:
         source = source.replace("view allowance(", "view quota(")
-    imports = "".join(f"import FormalEVM.{m}\n" for m in MODULES)
+    imports = "".join(f"import Hence.{m}\n" for m in MODULES)
     proof = imports + source + """
-namespace FormalEVM
+namespace Hence
 open IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 4000000
@@ -95,14 +95,14 @@ theorem scope1 : PairScope.VisitScope _root_.Token.methods Provider1.pairReadIds
 {lemma}
 theorem verified : Delivery := ⟨Provider1.pairReadIds, Provider1.pairWriteIds, scope1, {term}⟩
 end PairLink
-end FormalEVM
+end Hence
 """
 
 
 class Replay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        lake_build.build(*(f"FormalEVM.{name}" for name in MODULES), stdout=subprocess.DEVNULL)
+        lake_build.build(*(f"Hence.{name}" for name in MODULES), stdout=subprocess.DEVNULL)
 
     def check(self, source, *, reject=False):
         proc = lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin", input=source,

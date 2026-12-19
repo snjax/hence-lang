@@ -1,13 +1,13 @@
-import FormalEVM.IR.Auto.Batch.JournalProbe
-import FormalEVM.IR.Auto.Batch.ProjectInputs
-import FormalEVM.CurveLP.Replay
-import FormalEVM.CurveLP.Code
-import FormalEVM.Token.Image
-import FormalEVM.ThreePool.Code
+import Hence.IR.Auto.Batch.JournalProbe
+import Hence.IR.Auto.Batch.ProjectInputs
+import Hence.CurveLP.Replay
+import Hence.CurveLP.Code
+import Hence.Token.Image
+import Hence.ThreePool.Code
 
 /-! Probe the live issuer at the boundary between a recursive STATICCALL,
     an ordinary rejected request, and a native child outside World.Execution.run. -/
-namespace FormalEVM.TestJournalSelfProbe
+namespace Hence.TestJournalSelfProbe
 open World World.Execution IR.Auto IR.Auto.Batch ServiceReplay JournalReplay
 
 private def boot : Except String Deployment := do
@@ -134,4 +134,4 @@ private def test : Except String Unit := do
     throw "malformed payment envelope admitted"
 
 example : test.toOption.isSome = true := by native_decide
-end FormalEVM.TestJournalSelfProbe
+end Hence.TestJournalSelfProbe

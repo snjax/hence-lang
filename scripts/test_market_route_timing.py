@@ -11,7 +11,7 @@ from test_market_routes import rejected, split_limits, split_routes
 # Valid calls must use exactly the reported gas. Malformed addresses,
 # registry failures and bad prices must be rejected within that budget.
 EXERCISE = """
-namespace FormalEVM.TestRouteTiming
+namespace Hence.TestRouteTiming
 open Candidate World World.Execution IR.Auto.ServiceRoutes
 set_option maxRecDepth 32000
 
@@ -46,7 +46,7 @@ def exercise (r : Hop) : Bool :=
     reaches reject false (limits+1) (priced (if r.exact == .input then 2 else 8))
 
 #guard hops.all exercise
-end FormalEVM.TestRouteTiming
+end Hence.TestRouteTiming
 """
 
 
@@ -55,8 +55,8 @@ def certificate(source, plan, code, labels):
         f"import {routes.TIMED}", replay.prelude(source, plan, code, labels),
         replay.admission(plan, labels), replay.decoding(plan, code, labels, timed_routes=True),
         routes.generate(plan, code, labels, replay.OPS, replay.entry_steps, timed=True),
-        """end FormalEVM.Candidate
-namespace FormalEVM.Request
+        """end Hence.Candidate
+namespace Hence.Request
 open Candidate IR.Auto.ServiceRoutes
 theorem delivered : """ + routes.claim(labels, execution=True) + """ ∧
     Priced code reject hops routeCosts ∧
@@ -70,7 +70,7 @@ theorem delivered : """ + routes.claim(labels, execution=True) + """ ∧
   refine ⟨routed.execution,routeTiming,routeLimits,?_⟩
   intro p src r mem d hit
   exact timedPrefix routed src mem hit routeTiming
-end FormalEVM.Request
+end Hence.Request
 """])
     return replay.auto_trust.instrument(proof, "native", ("Candidate",))[0]
 

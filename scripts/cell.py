@@ -11,10 +11,10 @@ import verify_cell
 
 def producer(source):
     """Parse the input bytes, invert the state binding, and plan the two-word expression."""
-    return f"""import FormalEVM.DSL.CellSource
-import FormalEVM.DSL.Account
-import FormalEVM.IR.Formula
-open FormalEVM
+    return f"""import Hence.DSL.CellSource
+import Hence.DSL.Account
+import Hence.IR.Formula
+open Hence
 {formula.BYTES}
 
 def main : IO Unit := do
@@ -55,9 +55,9 @@ def main : IO Unit := do
 def linker(layout, read, update, fragment):
     root, flag, _ = verify_cell.profile(layout)
     module = {"Proof.Account.Deferred": "Paths", "Proof.Account.Early": "Backend"}.get(root, "Code")
-    return f"""import FormalEVM.IR
-import FormalEVM.{root}.{module}
-open FormalEVM
+    return f"""import Hence.IR
+import Hence.{root}.{module}
+open Hence
 {formula.BYTES}
 
 def main : IO Unit := do
@@ -111,19 +111,19 @@ def certificate(name, source, plan, local, rt, init, meter):
         compact, mixed = flag.split()
         specialization = f" (compact := {compact}) (mixed := {mixed})"
     elif guarded == "false" and meter["layout"] != "plain":
-        automatic = "import FormalEVM.Proof.Cell.Automatic\n"
+        automatic = "import Hence.Proof.Cell.Automatic\n"
         precision = f"""
 theorem precision : DSL.Cell.Precise Examples.{name} :=
   Proof.Cell.bounded shape (fun i => ⟨_,_,{plan["RANGE"]}⟩)
 """
-    return f"""{automatic}import FormalEVM.{root}.{module}
-import FormalEVM.Proof.Relocate
-import FormalEVM.Proof.Guarded
-import FormalEVM.Proof.Average
-import FormalEVM.DSL.CellSource
+    return f"""{automatic}import Hence.{root}.{module}
+import Hence.Proof.Relocate
+import Hence.Proof.Guarded
+import Hence.Proof.Average
+import Hence.DSL.CellSource
 
 {source}
-namespace FormalEVM.Certificates.{name}
+namespace Hence.Certificates.{name}
 open EVM Proof
 set_option maxRecDepth 8000
 
@@ -141,9 +141,9 @@ def method : DSL.Method :=
 theorem shape : DSL.{model}.Shape Examples.{name} slot viewName updateName method.result guarded :=
   by decide +kernel
 
-end FormalEVM.Certificates.{name}
+end Hence.Certificates.{name}
 {local}
-namespace FormalEVM.Certificates.{name}
+namespace Hence.Certificates.{name}
 open EVM Proof
 set_option maxRecDepth 8000
 set_option maxHeartbeats 5000000
@@ -166,7 +166,7 @@ theorem updateID : methodID (updateName ++ "(uint256)") = {meter["updateSelector
     (readSelector := {meter["readSelector"]}) (updateSelector := {meter["updateSelector"]})
     shape {extra}inlined ⟨readID.symm, updateID.symm, by decide +kernel⟩ creation (by decide +kernel)
 {"" if account else precision}
-end FormalEVM.Certificates.{name}
+end Hence.Certificates.{name}
 """
 
 
@@ -217,9 +217,9 @@ def checked(body, folder, *, compact=True):
 if __name__ == "__main__":
     from test_cell import reject
 
-    formula.cli(__doc__, checked, "FormalEVM.DSL.CellSource", "FormalEVM.Proof.Cell.Certified",
-                "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
-                "FormalEVM.Proof.Account.Early.Backend", controls=reject,
-                standard=(lambda body, folder: checked(body, folder, compact=False), "FormalEVM.DSL.CellSource",
-                          "FormalEVM.Proof.Cell.Deferred.Certified", "FormalEVM.Proof.Cell.Automatic",
-                          "FormalEVM.Proof.Account.Early.Backend"))
+    formula.cli(__doc__, checked, "Hence.DSL.CellSource", "Hence.Proof.Cell.Certified",
+                "Hence.Proof.Cell.Deferred.Certified", "Hence.Proof.Cell.Automatic",
+                "Hence.Proof.Account.Early.Backend", controls=reject,
+                standard=(lambda body, folder: checked(body, folder, compact=False), "Hence.DSL.CellSource",
+                          "Hence.Proof.Cell.Deferred.Certified", "Hence.Proof.Cell.Automatic",
+                          "Hence.Proof.Account.Early.Backend"))

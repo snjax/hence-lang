@@ -141,12 +141,12 @@ def read_rules(path, fields=None):
 
 
 REQUEST_HEAD = """
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000"""
 PROOF_HEAD = """
-namespace FormalEVM.PairLink
+namespace Hence.PairLink
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000"""
@@ -224,18 +224,18 @@ def _assemble(items, fields, indices, trust, distinct, *, requests=None, peer_re
     prefix, layout = views.inference_layout("Client", not scalar)
     cert = "Client.paired" if scalar else "Client.certified"
     if scalar:
-        parts.append(f"""namespace FormalEVM.Client
+        parts.append(f"""namespace Hence.Client
 def pairBase (_ : {client}.State) (_ _ : Nat) : Nat := 0
 def pairReadIds : List Nat := []
 def pairWriteIds : List Nat := []
-end FormalEVM.Client""")
-        proofs.append(f"""namespace FormalEVM.Client
+end Hence.Client""")
+        proofs.append(f"""namespace Hence.Client
 open IR.Auto.Batch
 theorem paired : PairCertificate boot code creationPlan {client}.init slots pairBase Safe router
     events {client}.methods groups pairReadIds pairWriteIds :=
   PairCertificate.scalar certified (by intro s; simp [slots]) preserved bounded
     ⟨queries, updates.2, remotes.2, calls.2, trivial⟩
-end FormalEVM.Client""")
+end Hence.Client""")
     role_names = ", ".join(f"role{i}" for i in range(len(fields)))
     parts.append(f"""{REQUEST_HEAD}
 def targets (s : {client}.State) : List Nat := [{", ".join("s." + f for f in fields)}]
@@ -303,21 +303,21 @@ theorem routed : Routes roles targets {client}.methods := by
   ∃ {" ".join(binders)},
     {claim}
 #eval IO.println ("ABI " ++ (Lean.toJson [{", ".join(interfaces)}]).compress)
-end FormalEVM.Request
+end Hence.Request
 """
         witnesses = ",\n    ".join(evidence)
         proof = f"""theorem {name} : {delivery} := by
   refine ⟨{", ".join(args)}, ?_⟩
   rw [{", ".join("← " + v + ".safe_eq" for v in versions[int(scalar):])}]
   exact ⟨{witnesses}⟩
-end FormalEVM.PairLink
+end Hence.PairLink
 """
         binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 theorem delivered : {delivery} := PairLink.{name}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
         return statement, proof, binding
 
@@ -602,21 +602,21 @@ theorem services : Remote.Services ({combined(proved)}) roles images := {chain}
 {verification}""")
     spec_tail, proof_tail = "\n".join(parts), "\n".join(proofs)
     # Keep standalone output in exactly the same order, including imports.
-    modules = dict.fromkeys("import FormalEVM." + m for m in (*views.MODULES, *dependencies(rules)))
+    modules = dict.fromkeys("import Hence." + m for m in (*views.MODULES, *dependencies(rules)))
     if observed is not None:
-        modules["import FormalEVM.IR.Auto.Batch.PairObserved"] = None
+        modules["import Hence.IR.Auto.Batch.PairObserved"] = None
         if observed.replays:
-            modules["import FormalEVM.IR.Auto.Batch.ModelReplay"] = None
-            modules["import FormalEVM.IR.Auto.Batch.ProjectReceipts"] = None
+            modules["import Hence.IR.Auto.Batch.ModelReplay"] = None
+            modules["import Hence.IR.Auto.Batch.ProjectReceipts"] = None
         if executing:
-            modules["import FormalEVM.IR.Auto.Batch.ProjectExecution"] = None
-            binding += ('#eval IO.println ("FEM_PROJECT " ++ '
-                        '(FormalEVM.IR.Auto.Batch.ProjectReplay.executionReport FormalEVM.Request.trace0).compress)\n')
+            modules["import Hence.IR.Auto.Batch.ProjectExecution"] = None
+            binding += ('#eval IO.println ("HENCE_PROJECT " ++ '
+                        '(Hence.IR.Auto.Batch.ProjectReplay.executionReport Hence.Request.trace0).compress)\n')
             images = ",\n  ".join(
-                f"FormalEVM.IR.Auto.Batch.ProjectReplay.scopeReport _root_.{names[i]}.methods "
-                f"FormalEVM.{v}.pairReadIds FormalEVM.{v}.pairWriteIds FormalEVM.Request.trace0 {i}"
+                f"Hence.IR.Auto.Batch.ProjectReplay.scopeReport _root_.{names[i]}.methods "
+                f"Hence.{v}.pairReadIds Hence.{v}.pairWriteIds Hence.Request.trace0 {i}"
                 for i, v in enumerate(versions))
-            binding += f'#eval IO.println ("FEM_DOMAINS " ++ (Lean.toJson [{images}]).compress)\n'
+            binding += f'#eval IO.println ("HENCE_DOMAINS " ++ (Lean.toJson [{images}]).compress)\n'
     modules.update(imports)
     expected = "\n".join([*modules, spec_head, spec_tail])
     proof = proof_head + "\n" + proof_tail

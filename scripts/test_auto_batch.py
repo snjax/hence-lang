@@ -10,8 +10,8 @@ import auto_batch
 from test_auto import ROOT, WORK, parse, sample, trial
 from test_auto_parameter import change
 
-FIRST = ROOT / "examples/auto/Treasury.fem"
-SECOND = ROOT / "examples/auto/TreasuryV2.fem"
+FIRST = ROOT / "examples/auto/Treasury.hence"
+SECOND = ROOT / "examples/auto/TreasuryV2.hence"
 
 
 def controls(base):
@@ -58,7 +58,7 @@ def controls(base):
 
 def cli(base, packages, out=None):
     def run(*args, fail=None):
-        cmd = [sys.executable, "-B", "scripts/fem.py", *args]
+        cmd = [sys.executable, "-B", "scripts/hence.py", *args]
         if fail is None:
             subprocess.run(cmd, cwd=ROOT, check=True)
         else:
@@ -80,7 +80,7 @@ def cli(base, packages, out=None):
         assert [x["type"] for x in abi[0]["inputs"]] == expected
     old, new = [json.loads((path/"plan.json").read_bytes())["slots"] for path in (a, b)]
     assert old.items() <= new.items() and set(new) - set(old) == {"previous"}
-    changed = base/"edit.fem"
+    changed = base/"edit.hence"
     changed.write_bytes(sample("Treasury").replace(b"vault = recipient", b"vault = initial"))
     run("verify", changed, a, fail="source mismatch")
     proof = out or base/"upgrade.lean"

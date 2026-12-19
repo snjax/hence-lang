@@ -1,13 +1,13 @@
 import PoolTrace
-import FormalEVM.V1.Custody
+import Hence.V1.Custody
 
 /-! From an accepted CALL in the EVMLean state to a transfer admitted by
     the token DSL. Scopes are explicit, including slot separation. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress AccountMap)
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.V1 (Packet Asset Child)
+open Hence.EVM
+open Hence.Token
+open Hence.V1 (Packet Asset Child)
 open Slots.Token.Runtime (rt)
 set_option maxHeartbeats 800000
 set_option maxRecDepth 16000
@@ -126,4 +126,4 @@ theorem Ready.paid (h : Ready s p coin other tail) (rw : s.executionEnv.perm = t
         congrArg (fun a : AccountAddress => a.val) own] at l
       exact l
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

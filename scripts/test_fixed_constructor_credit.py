@@ -18,10 +18,10 @@ RUNTIME = bytes.fromhex("602a5f5260205ff3") + bytes(8)
 
 
 def proposals():
-    source = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.Batch.AddressLayout
+    source = """import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.AddressLayout
 """ + fixed.CONSTRUCTOR.read_text() + """
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 """
     for name, (amount, *_) in CASES.items():
         source += f"""
@@ -80,6 +80,6 @@ def check():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("assertions must be enabled")
-    fixed._lake("build", "FormalEVM.IR.Auto.Batch.Infer", "FormalEVM.IR.Auto.Batch.AddressLayout",
-                "FormalEVM.DSL.Fixed.Contract")
+    fixed._lake("build", "Hence.IR.Auto.Batch.Infer", "Hence.IR.Auto.Batch.AddressLayout",
+                "Hence.DSL.Fixed.Contract")
     check()

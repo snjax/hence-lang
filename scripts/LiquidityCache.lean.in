@@ -1,4 +1,4 @@
-namespace FormalEVM.EVM.Cache
+namespace Hence.EVM.Cache
 set_option maxRecDepth 3000
 set_option maxHeartbeats 650000
 
@@ -59,9 +59,9 @@ theorem fetch_is (code : Bytes) (i : Input) (f : Frame) : fetch code i f = step 
   have t : (code.drop f.pc).tail = code.drop (f.pc+1) := by rw [←List.drop_drop]; cases (code.drop f.pc) <;> rfl
   rw [h,t]
 
-end FormalEVM.EVM.Cache
+end Hence.EVM.Cache
 
-namespace FormalEVM.World.Execution.Cache
+namespace Hence.World.Execution.Cache
 open Calls
 set_option maxRecDepth 4000
 set_option maxHeartbeats 1000000
@@ -168,4 +168,4 @@ theorem series_is : series' = series := by
   | nil => rfl
   | cons i rest ih => simp only [series',run_is,ih,series]
 
-end FormalEVM.World.Execution.Cache
+end Hence.World.Execution.Cache

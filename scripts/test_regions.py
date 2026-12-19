@@ -10,8 +10,8 @@ from backend import regions
 
 
 def checks():
-    yield """import FormalEVM.IR.Checked.Cursor
-open FormalEVM EVM IR IR.Checked
+    yield """import Hence.IR.Checked.Cursor
+open Hence EVM IR IR.Checked
 
 def probe (c : Bytes) (dest pc depth value literal last : Nat) : Bool :=
   decide (dest ∈ jumpdests c) && Region.sees c pc [.op 0x5b] &&
@@ -50,7 +50,7 @@ def probe (c : Bytes) (dest pc depth value literal last : Nat) : Bool :=
 
 
 def main():
-    subprocess.run(["lake", "build", "FormalEVM.IR.Checked.Cursor"], cwd=ROOT, check=True)
+    subprocess.run(["lake", "build", "Hence.IR.Checked.Cursor"], cwd=ROOT, check=True)
     with TemporaryDirectory() as tmp:
         p = Path(tmp) / "Checks.lean"
         p.write_text("\n".join(checks()))

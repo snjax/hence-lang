@@ -1,12 +1,12 @@
-import FormalEVM.DSL.Inventory
+import Hence.DSL.Inventory
 
-open FormalEVM.DSL.Inventory
+open Hence.DSL.Inventory
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
 
 private def raw (s : String) := s.toUTF8.data.toList.map UInt8.toNat
-private def inventory := include_str "Inventory.fem"
-private def warehouse := include_str "Warehouse.fem"
+private def inventory := include_str "Inventory.hence"
+private def warehouse := include_str "Warehouse.hence"
 
 private def two : Scheme := ⟨"Inventory",["left","right"],[("left",100)],
   [⟨"leftBalance",.read "left"⟩,⟨"rightBalance",.read "right"⟩,

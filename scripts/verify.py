@@ -1,4 +1,4 @@
-"""Verify a pure method or library against a separate byte-exact .fem source."""
+"""Verify a pure method or library against a separate byte-exact .hence source."""
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
 import json
@@ -31,12 +31,12 @@ def obligation(source, init, runtime, fragment, meter):
             type(v) is int and v >= 0 for v in meter.values()):
         raise ValueError("Expected an exact selector, prices and stack bound")
     name = binary_source.name(source)
-    return f"""import FormalEVM.DSL.BinarySource
-import FormalEVM.DSL.Json
-import FormalEVM.Proof.Deployment
-import FormalEVM.Proof.Substitution
+    return f"""import Hence.DSL.BinarySource
+import Hence.DSL.Json
+import Hence.Proof.Deployment
+import Hence.Proof.Substitution
 
-namespace FormalEVM.Request
+namespace Hence.Request
 {binary_source.model(source)}
 
 set_option maxRecDepth 8000
@@ -54,21 +54,21 @@ def Delivery : Prop :=
 
 #eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
 
-end FormalEVM.Request
+end Hence.Request
 """, f"""import Expected
 import Certificate
 
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery := by
-  refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
-    FormalEVM.Examples.{name}.translated ?_ ?_
+theorem Hence.Request.delivered : Hence.Request.Delivery := by
+  refine Hence.DSL.BinarySource.exactSource Hence.Request.target.sourceBytes
+    Hence.Examples.{name}.translated ?_ ?_
   decide +kernel
   intro translated
-  exact ⟨translated, _,_, FormalEVM.Certificates.{name}.certified, FormalEVM.Certificates.{name}.deployment,
-    FormalEVM.Certificates.{name}.inlined,
-    FormalEVM.Proof.Binary.substitute FormalEVM.Certificates.{name}.certified
-      FormalEVM.Certificates.{name}.inlined⟩
+  exact ⟨translated, _,_, Hence.Certificates.{name}.certified, Hence.Certificates.{name}.deployment,
+    Hence.Certificates.{name}.inlined,
+    Hence.Proof.Binary.substitute Hence.Certificates.{name}.certified
+      Hence.Certificates.{name}.inlined⟩
 
-#print axioms FormalEVM.Request.delivered
+#print axioms Hence.Request.delivered
 """
 
 
@@ -141,11 +141,11 @@ def library_fields(source, files):
 def library_obligation(source, files):
     """Only the source and the artifact fields enter the independent goal."""
     name, translation, peer = library_fields(source, files)
-    return f"""import FormalEVM.DSL.BinarySource
-import FormalEVM.DSL.Json
-import FormalEVM.Proof.LibraryHash
+    return f"""import Hence.DSL.BinarySource
+import Hence.DSL.Json
+import Hence.Proof.LibraryHash
 
-namespace FormalEVM.Request
+namespace Hence.Request
 {binary_source.model(source)}
 
 set_option maxRecDepth 12000
@@ -155,20 +155,20 @@ def Delivery : Prop :=
   Proof.LibraryABI.Certified {peer}
 
 #eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
-end FormalEVM.Request
+end Hence.Request
 """, f"""import Expected
 import Certificate
 
 set_option maxRecDepth 12000
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
+theorem Hence.Request.delivered : Hence.Request.Delivery :=
   (by
-      refine FormalEVM.DSL.BinarySource.exactSource FormalEVM.Request.target.sourceBytes
-        FormalEVM.Examples.{name}.translated ?_ ?_
+      refine Hence.DSL.BinarySource.exactSource Hence.Request.target.sourceBytes
+        Hence.Examples.{name}.translated ?_ ?_
       decide +kernel
       intro translated
-      exact ⟨translated, rfl, FormalEVM.Certificates.{name}.creation, FormalEVM.Certificates.{name}.certified⟩)
+      exact ⟨translated, rfl, Hence.Certificates.{name}.creation, Hence.Certificates.{name}.certified⟩)
 
-#print axioms FormalEVM.Request.delivered
+#print axioms Hence.Request.delivered
 """
 
 
@@ -224,7 +224,7 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
            extension_diagnostics=None, independent_request=False):
     env = environment(folder)
     if trust_audit is not None:
-        env["FEM_SOLVER_PYTHON"] = sys.executable
+        env["HENCE_SOLVER_PYTHON"] = sys.executable
 
     def objects(module):
         return {p: p.read_bytes() for p in folder.glob(f"{module}.olean*")}
@@ -325,7 +325,7 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
 
 
 def delivered_axioms(request_report):
-    match = re.findall(r"^'FormalEVM.Request.delivered' depends on axioms: \[([^\]]*)\]$",
+    match = re.findall(r"^'Hence.Request.delivered' depends on axioms: \[([^\]]*)\]$",
                        request_report, re.M)
     if len(match) != 1:
         raise SystemExit("Missing or ambiguous axiom report in delivery proof")

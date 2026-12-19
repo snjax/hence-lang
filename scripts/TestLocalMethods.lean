@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Remote.Local.Selectors
-import FormalEVM.ThreePool.Peers
-import FormalEVM.ThreePool.Code
-import FormalEVM.Token.Image
-import FormalEVM.CurveLP.Code
+import Hence.IR.Auto.Remote.Local.Selectors
+import Hence.ThreePool.Peers
+import Hence.ThreePool.Code
+import Hence.Token.Image
+import Hence.CurveLP.Code
 
 /-!
 The examples below using the real images explicitly trust Lean's native
@@ -10,7 +10,7 @@ evaluator. Only these test instances depend on native_decide. For a kernel
 replay replace each use of that tactic below with `decide +kernel`.
 All generic validators and the history theorem remain kernel-checked.
 -/
-namespace FormalEVM.TestLocalMethods
+namespace Hence.TestLocalMethods
 open IR.Auto.FrameProof.Remote Local
 set_option maxRecDepth 16000
 set_option maxHeartbeats 6000000
@@ -73,4 +73,4 @@ theorem actual : ∀ s, start = .done s →
 
 #print axioms actual
 #print axioms ThreePool.peerRequirements
-end FormalEVM.TestLocalMethods
+end Hence.TestLocalMethods

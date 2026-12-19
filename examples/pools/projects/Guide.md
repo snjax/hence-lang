@@ -16,9 +16,9 @@ deploy V1 {
 Run these from the repository root with the pinned Lean toolchain.
 
 ```sh
-python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --plan
-python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --out .work/ProjectV1
-python3 scripts/pool_project.py examples/pools/projects/FullV1.fem --check .work/ProjectV1
+python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --plan
+python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --out .work/ProjectV1
+python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --check .work/ProjectV1
 ```
 
 `--plan` previews addresses, CREATE order, image hashes and cost before the
@@ -33,24 +33,24 @@ These commands run locally without sending transactions.
 
 | Full contract | Short form | Operations | Assets in creation order | Fee rule |
 | --- | --- | --- | --- | --- |
-| [FullV1](FullV1.fem) | [V1](V1.fem) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
-| [FeeV1](FeeV1.fem) | Full source only | Same operations as FullV1 | assetA, assetB | Configurable input factor, example 995/1000 |
-| [FullLiquidity](FullLiquidity.fem) | [Liquidity](Liquidity.fem) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
-| [FeeLiquidity](FeeLiquidity.fem) | Full source only | Same operations as FullLiquidity | assetA, assetB | Configurable input factor, example 995/1000 |
-| [FullStable](FullStable.fem) | [Stable](Stable.fem) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
+| [FullV1](FullV1.hence) | [V1](V1.hence) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
+| [FeeV1](FeeV1.hence) | Full source only | Same operations as FullV1 | assetA, assetB | Configurable input factor, example 995/1000 |
+| [FullLiquidity](FullLiquidity.hence) | [Liquidity](Liquidity.hence) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
+| [FeeLiquidity](FeeLiquidity.hence) | Full source only | Same operations as FullLiquidity | assetA, assetB | Configurable input factor, example 995/1000 |
+| [FullStable](FullStable.hence) | [Stable](Stable.hence) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
 
 The pool is created last. The ERC20 instances have separate ledgers with
 10^24 base units each. V1 and Liquidity use 18-decimal assets. Stable uses
 18/6/6 decimals. The Lean specifications for
-[V1](../../../FormalEVM/DSL/Contracts/V1.lean),
-[Liquidity](../../../FormalEVM/DSL/Contracts/Liquidity.lean) and
-[Stable](../../../FormalEVM/DSL/Contracts/Stable.lean) fix the linked
+[V1](../../../Hence/DSL/Contracts/V1.lean),
+[Liquidity](../../../Hence/DSL/Contracts/Liquidity.lean) and
+[Stable](../../../Hence/DSL/Contracts/Stable.lean) fix the linked
 implementations. V1 and Liquidity can specialize their pricing at build time.
 
 ## Choosing a V1 or Liquidity fee
 
-Edit the single line after `guard transient` in [FeeV1](FeeV1.fem) or
-[FeeLiquidity](FeeLiquidity.fem).
+Edit the single line after `guard transient` in [FeeV1](FeeV1.hence) or
+[FeeLiquidity](FeeLiquidity.hence).
 
 ```
 const netPermille = 995
@@ -59,8 +59,8 @@ const netPermille = 995
 The fraction of input used for pricing is 995/1000, giving a fee of 0.5%.
 Both `exactInput` and `exactOutput` use this value in both directions.
 The pool receives the entire input. The coefficient is fixed in the
-deployed code and consumes no storage. The default [FullV1](FullV1.fem)
-and [FullLiquidity](FullLiquidity.fem) use 997/1000. Their literal formulas
+deployed code and consumes no storage. The default [FullV1](FullV1.hence)
+and [FullLiquidity](FullLiquidity.hence) use 997/1000. Their literal formulas
 still have to match that specification.
 
 Use a decimal integer from 343 to 999. The lower limit comes from the
@@ -72,12 +72,12 @@ a mismatched factor in either formula, or a `fee` field in `deploy` are
 rejected. Other economic formulas still require implementation proofs.
 
 ```sh
-python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --plan
-python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --out .work/FeeV1
-python3 scripts/pool_project.py examples/pools/projects/FeeV1.fem --check .work/FeeV1
-python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --plan
-python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --out .work/FeeLiquidity
-python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.fem --check .work/FeeLiquidity
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.hence --plan
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.hence --out .work/FeeV1
+python3 scripts/pool_project.py examples/pools/projects/FeeV1.hence --check .work/FeeV1
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.hence --plan
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.hence --out .work/FeeLiquidity
+python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.hence --check .work/FeeLiquidity
 ```
 
 The preview and manifest include `netPermille` and `feePermille`.
@@ -92,7 +92,7 @@ contract. The same coefficient is used for all reference compilers.
 
 The full form continues after the deployment block with `contract V1 { ... }`,
 `contract Liquidity { ... }` or `contract Stable { ... }`. For example, the
-pricing transition in [FullV1](FullV1.fem) reads as follows.
+pricing transition in [FullV1](FullV1.hence) reads as follows.
 
 ```
 transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
@@ -114,7 +114,7 @@ callbacks while it interacts with the linked ERC20s. Calls use their
 certified ABI. The Stable contract uses `boundary` to specify local
 integer choices inside the pricing formula.
 
-The [contract parser](../../../FormalEVM/DSL/PoolSource.lean) builds the
+The [contract parser](../../../Hence/DSL/PoolSource.lean) builds the
 typed DSL contract from the full source, substituting the linked addresses.
 The backend compares this tree with the family instantiated at the same
 addresses and pricing parameters. Renaming a local variable or reversing
@@ -130,11 +130,11 @@ rewrites that yield different trees.
   defaults to zero. The examples use the first local Anvil account. Each
   example assumes its own fresh deployment.
 - Alternatively, specify `pool` and **all** asset addresses as in
-  [Explicit.fem](Explicit.fem). This checks a placement at those addresses
+  [Explicit.hence](Explicit.hence). This checks a placement at those addresses
   without claiming they can be reached from a particular creator. Each
   address must be distinct and between 11 and 2^160−1. External assets
   still require the certified code and initialization of this family.
-- Combining both forms as in [Liquidity.fem](Liquidity.fem) treats every
+- Combining both forms as in [Liquidity.hence](Liquidity.hence) treats every
   explicit address as an assertion about CREATE. A discrepancy stops the
   build. A nonce without a creator is an error.
 - `maxPoolGas` and `maxPoolBytes` are optional positive limits. The first
@@ -150,8 +150,8 @@ rewrites that yield different trees.
 
 ## What a package proves
 
-`project.fem` preserves the original bytes, including whitespace.
-`link.fem` names every resolved address. The proof module contains the
+`project.hence` preserves the original bytes, including whitespace.
+`link.hence` names every resolved address. The proof module contains the
 original bytes as a list of numbers. Its `requested` theorem checks the
 same [parser](../../../scripts/PoolPlan.lean) in the Lean kernel and ties
 the chosen family, address constraints and deployment limits to the
@@ -172,7 +172,7 @@ fees     = (1000 - netPermille) * dx * (y - dy) * s^2
 rounding = (netPermille * dx * (y - dy) - 1000 * x * dy) * s^2
 ```
 
-[Attribution](../../../FormalEVM/DSL/Examples/LiquidityAttribution.lean)
+[Attribution](../../../Hence/DSL/Examples/LiquidityAttribution.lean)
 combines these contributions across successful calls within an active
 epoch. Burning the last share closes the epoch.
 
@@ -191,7 +191,7 @@ The manifest records hashes, measured byte length, deployment gas, audited
 roots and the module list. Verification reads supplied files as data. Only
 proofs regenerated from local templates and candidate images are executed.
 Stable additionally reconstructs its fixed six-decimal token from the local
-[StableB](../../tokens/StableB.fem) specification. The local repository,
+[StableB](../../tokens/StableB.hence) specification. The local repository,
 Lean toolchain and shared library definitions are inputs to verification.
 Run `python3 scripts/test_pool_project.py` to check the parser, limits,
 source binding and rejection of altered packages.

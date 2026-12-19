@@ -1,4 +1,4 @@
-namespace FormalEVM.IR.Auto.Imbalance
+namespace Hence.IR.Auto.Imbalance
 open Lean
 
 def exportPlan (p : Plan) : IO Unit := do
@@ -10,4 +10,4 @@ def exportPlan (p : Plan) : IO Unit := do
     ("costs",words p.costs), ("steps",toJson (p.tail.steps.map Payout.Step.json)),
     ("post",post.head!)]).compress
 
-end FormalEVM.IR.Auto.Imbalance
+end Hence.IR.Auto.Imbalance

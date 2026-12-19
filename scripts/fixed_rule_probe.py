@@ -40,7 +40,7 @@ class RuleProbe:
         # The routing premise of ProductRule is parametric in the bytecode.
         client = "_root_." + namespace
         modules = (fixed_product.MODULES if products else ()) + fixed_liquidity_rule.modules(liquidity)
-        imports = "".join(f"import FormalEVM.{m}\n" for m in modules)
+        imports = "".join(f"import Hence.{m}\n" for m in modules)
         lemmas = []
         for rows, engine in ((products, fixed_product), (liquidity, fixed_liquidity_rule)):
             for _, _, proof in engine.obligations(rows, abi, client, None, None, base="candidate"):
@@ -59,10 +59,10 @@ def targets (s : {client}.State) : List Nat := [{", ".join("s." + t for t in sel
 def images := [{", ".join("Token.code" for _ in self.tokens)}]
 """
         return imports + source + f"""
-namespace FormalEVM.RuleProbe
+namespace Hence.RuleProbe
 open EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 {setup}{"".join(lemmas)}
-end FormalEVM.RuleProbe
+end Hence.RuleProbe
 """

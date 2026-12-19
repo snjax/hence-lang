@@ -97,7 +97,7 @@ def compare(rpc):
         for tag, signature in signatures.items():
             assert int(rpc.keccak(signature.encode())[:10], 16) == tag
         chosen = bucket.link(bodies, fallback)
-        lean = toolchain.ROOT / f"FormalEVM/Examples/{name}Router.lean"
+        lean = toolchain.ROOT / f"Hence/Examples/{name}Router.lean"
         assert bucket.lean(name, signatures, chosen).encode() == lean.read_bytes()
         markers = {tag: i for i, tag in enumerate(bodies, 1)}
         images = [linear(bodies, fallback)]

@@ -1,7 +1,7 @@
-import FormalEVM.World.CallLink
-import FormalEVM.Exchange.Payment
+import Hence.World.CallLink
+import Hence.Exchange.Payment
 
-open FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
+open Hence.World Hence.World.Calls Hence.World.Execution
 #print axioms Stipend.effects
 #print axioms Send.Site.execute
 #print axioms Send.Site.checked
@@ -9,10 +9,10 @@ open FormalEVM.World FormalEVM.World.Calls FormalEVM.World.Execution
 #print axioms Send.conserved
 #print axioms Send.storage
 #print axioms Send.logs
-#print axioms FormalEVM.Exchange.Payment.child
-#print axioms FormalEVM.Exchange.Payment.entered
-#print axioms FormalEVM.Exchange.Payment.declined
-#print axioms FormalEVM.Exchange.Payment.forbidden
+#print axioms Hence.Exchange.Payment.child
+#print axioms Hence.Exchange.Payment.entered
+#print axioms Hence.Exchange.Payment.declined
+#print axioms Hence.Exchange.Payment.forbidden
 
 namespace SendTest
 private def payer : Address := 100

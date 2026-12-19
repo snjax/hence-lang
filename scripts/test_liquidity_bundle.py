@@ -94,8 +94,8 @@ def exercise(folder):
             ("quoteX(uint256)", "quoteY(uint256)"),
             ("seed(uint256,uint256)", "seed(uint256)"),
             ("theorem delivered : RoleDelivery", "theorem delivered : True"),
-            ("import FormalEVM.IR.Auto.Remote.Sequence.RoundUp\n", ""),
-            ("namespace FormalEVM.RoleLink", "import Expected\nnamespace FormalEVM.RoleLink"),
+            ("import Hence.IR.Auto.Remote.Sequence.RoundUp\n", ""),
+            ("namespace Hence.RoleLink", "import Expected\nnamespace Hence.RoleLink"),
         ):
             change(proof, old, new)
         if pool.local:
@@ -139,7 +139,7 @@ def exercise(folder):
         for image in (package / "creation.hex", package / "runtime.hex", *(source / s for s in TOKEN_IMAGES)):
             raw = image.read_bytes()
             reject({image: raw[:-3] + (b"00" if raw[-3:-1] != b"00" else b"01") + b"\n"})
-        dependency = source / "FormalEVM/IR/Auto/Batch/FramePlan.lean"
+        dependency = source / "Hence/IR/Auto/Batch/FramePlan.lean"
         reject({dependency: None})
         dependency.write_bytes(dependency.read_bytes() + b"\n")
         assert bundle.record(root, source, pool.name)["sources"] != expected["sources"]

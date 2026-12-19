@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.CheckedMath
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.IR.Auto.InferUpdates
+import Hence.DSL.Fixed.CheckedMath
+import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.InferUpdates
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 namespace TestFixedChecked
 

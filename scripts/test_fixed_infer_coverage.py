@@ -44,7 +44,7 @@ def probes(expected, proof):
             + check(rules + rules[-1:], terms + terms[-1:])
             + check(rules[:-1] + rules[-2:-1], terms[:-1] + terms[-2:-1])
             + check([*rules[:-1], changed], terms)
-            + "end FormalEVM.PairLink\n")
+            + "end Hence.PairLink\n")
 
 
 def check_rate(plan, generated, *, changed):

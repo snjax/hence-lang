@@ -40,7 +40,7 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
     else:
         boot = initial_plan(parsed["ast"]["contract"], image.slots, image.packing, image.banks)
         init = creation(boot, image.slots, image.runtime, reject=image.reject)
-    (folder / "source.fem").write_bytes(raw)
+    (folder / "source.hence").write_bytes(raw)
     (folder / "abi.json").write_bytes(checker.obj(parsed["abi"]))
     (folder / "plan.json").write_bytes(checker.obj(plan))
     (folder / "runtime.hex").write_bytes(f"0x{image.runtime.hex()}\n".encode())
@@ -54,7 +54,7 @@ def previous(package):
     if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
         raise ValueError("expected a scalar layout in plan.json")
     pairs = auto_pack.read(plan)
-    declared = checker.parse((package / "source.fem").read_bytes())["ast"]["contract"]["fields"]
+    declared = checker.parse((package / "source.hence").read_bytes())["ast"]["contract"]["fields"]
     banks = auto_pack.bank_order(plan, declared)
     return auto_pack.Locked(plan["slots"], pairs, banks) if pairs or banks else plan["slots"]
 

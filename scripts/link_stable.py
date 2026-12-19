@@ -19,7 +19,7 @@ GENERATED = {Path(f"{name}.abi.json") for name in ("stable", "token", "six")} | 
 def locate(origin):
     if not (10 < origin.sender < 2**160 and 0 <= origin.nonce <= 2**64 - 5):
         raise ValueError("expected an ordinary sender with four available nonces")
-    run(ROOT, "build", "FormalEVM.EVM.CreateAddress")
+    run(ROOT, "build", "Hence.EVM.CreateAddress")
     values = run(ROOT, "env", "lean", "--run", "scripts/ComputeCreate.lean",
                  str(origin.sender), str(origin.nonce), "4")
     a, b, c, pool = map(int, values.splitlines())
@@ -35,7 +35,7 @@ def assemble(link):
     import fixed_supply as fixed
     from stable import artifacts
     stable = artifacts(assets=link.coins, pool=link.pool)
-    six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.fem").read_bytes().decode("utf-8")))
+    six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.hence").read_bytes().decode("utf-8")))
     images = {}
     for i, kind in enumerate(("creation", "runtime")):
         images["stable." + kind] = bytes.fromhex(stable["stable." + kind + ".hex"].strip()[2:])
@@ -56,7 +56,7 @@ def write(folder, link, images, origin):
         if read_image(provided) != images["six." + kind]:
             raise ValueError("six-decimal token differs from the fixed specification")
         provided.unlink()
-    (folder / "link.fem").write_text(link.source + "\n")
+    (folder / "link.hence").write_text(link.source + "\n")
     for name, data in images.items():
         (folder / (name + ".hex")).write_text("0x" + data.hex() + "\n")
     return modules
@@ -83,7 +83,7 @@ def record(folder, link, images, origin, modules, out, replay, *, extra_roots=()
         modules=sorted(modules), toolchain=(folder / "lean-toolchain").read_text().strip(),
         axioms={name: ax.split(", ") if ax else [] for name, ax in dependencies.items()},
         sha256={key: hashlib.sha256(value).hexdigest()
-                for key, value in dict(images, **{"link.fem": (link.source + "\n").encode()}).items()})
+                for key, value in dict(images, **{"link.hence": (link.source + "\n").encode()}).items()})
     if origin is not None:
         info["create"] = dict(sender=f"0x{origin.sender:040x}", nonce=origin.nonce, order=ORDER)
     (folder / "manifest.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
@@ -104,7 +104,7 @@ def process(origin, target, check):
     if check and not target.is_dir():
         raise ValueError("missing input package")
     supplied = files(target) if target.exists() else None
-    if check and supplied.get(Path("link.fem")) != (link.source + "\n").encode():
+    if check and supplied.get(Path("link.hence")) != (link.source + "\n").encode():
         raise ValueError("unexpected address plan")
     images = {name: read_image(target / (name + ".hex")) for name in IMAGES} if check else assemble(link)
     target.parent.mkdir(exist_ok=True, parents=True)

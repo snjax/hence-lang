@@ -20,7 +20,7 @@ def history(first, second, rpc=None):
         spender, recipient = 105, 106
     else:
         import lake_build
-        lake_build.build("FormalEVM.EVM.CreateAddress", stdout=subprocess.DEVNULL)
+        lake_build.build("Hence.EVM.CreateAddress", stdout=subprocess.DEVNULL)
         owner, admin, spender, recipient = [int(a, 16) for a in rpc.call("eth_accounts")[:4]]
         cfg = account_proxy.Config.derive(owner, admin=admin)
     addr = account_proxy.text_address
@@ -109,17 +109,17 @@ def on_chain(rpc, doc, first, second, init):
 def mutations(program):
     # Replay the same executable obligation without regenerating both
     # bytecode proofs for each negative case. Reuse the certified rows.
-    expected, marker, proof = program.partition("\nend FormalEVM.Request\n")
+    expected, marker, proof = program.partition("\nend Hence.Request\n")
     assert marker
     names = {}
     for version in ("Earlier", "Later"):
-        scoped = proof.split(f"namespace FormalEVM.{version}\n")[1].split(f"end FormalEVM.{version}")[0]
+        scoped = proof.split(f"namespace Hence.{version}\n")[1].split(f"end Hence.{version}")[0]
         for field in ("pairReadIds", "pairWriteIds"):
             names[version + field] = scoped.split(f"def {field} : List Nat := ", 1)[1].splitlines()[0]
     indices = " ".join(names.values())
     plan = proof.split("def creationPlan : ", 1)[1].split("def router :", 1)[0]
     cases = expected + marker + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.Batch
 def creationPlan : {plan}
 def runWrapper (wrapper : EVM.Bytes) (s : PairProxy.Scenario) :=
@@ -143,11 +143,11 @@ example : runProxy {{sc with expected := sc.expected.set 5 (.returned (EVM.write
 example : runProxy {{sc with
     calls := sc.calls.set 2 (sc.calls.get ⟨1,by decide⟩)
     expected := sc.expected.set 2 (.reverted [])}} = false := by native_decide
-end FormalEVM.Request
+end Hence.Request
 """
     if "def proxyLaunch :" in expected:
         cases += """
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.Batch
 def launches (l : PairProxy.Launch) (a b : EVM.Bytes) :=
   l.prepare sc a b
@@ -163,7 +163,7 @@ example : (launches {proxyLaunch with first := {proxyLaunch.first with data := [
     EarlierInit LaterInit).isNone = true := by native_decide
 example : (launches {proxyLaunch with second := {proxyLaunch.second with gas := 0}}
     EarlierInit LaterInit).isNone = true := by native_decide
-end FormalEVM.Request
+end Hence.Request
 """
     result = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], input=cases,
                             cwd=ROOT, text=True, stdout=subprocess.PIPE)
@@ -177,7 +177,7 @@ def run(folder, packages=None, rpc=None):
     else:
         first, second = folder / "first", folder / "second"
         for dest, options in ((first, []), (second, ["--zero-transfer-percent", "20", "--expected-calls", "100"])):
-            subprocess.run([sys.executable, "-B", "scripts/fem.py", "build", SOURCE, dest, "--engine", "fixed",
+            subprocess.run([sys.executable, "-B", "scripts/hence.py", "build", SOURCE, dest, "--engine", "fixed",
                             "--trust", "native", *options], cwd=ROOT, check=True)
     doc = history(first, second, rpc)
     request = folder / "history.json"
@@ -199,11 +199,11 @@ def run(folder, packages=None, rpc=None):
     request.write_text(json.dumps(doc))
     out = folder / "Switch.lean"
     deploy = folder / "init.hex"
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", SOURCE, first, SOURCE, second,
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", SOURCE, first, SOURCE, second,
                     "--engine", "fixed", "--trust", "native", "--keep-behavior",
                     "--proxy", request, "--proxy-init", deploy, "--out", out], cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
-    assert any(r["name"].startswith("FormalEVM.FixedUpgrade.proxyChecked.") for r in audit["additional"])
+    assert any(r["name"].startswith("Hence.FixedUpgrade.proxyChecked.") for r in audit["additional"])
     program = out.read_text()
     assert "PairProxy.Delivered proxyScenario proxyInit pE" in program
     assert "PairProxy.Universal proxyScenario.config proxyInit pE" in program

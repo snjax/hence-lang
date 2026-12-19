@@ -19,8 +19,8 @@ ROOT = HERE.parents[1]
 EXTERNAL = ROOT / ".work/evmlean"
 REVISION = "771bd5bfa1043f8bfec69bba2f6f4c71e12fdcc0"
 REPOSITORY = "https://github.com/lefterislazar/EVMLean.git"
-LOCAL = ["FormalEVM/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Path", "Wide")]
-LOCAL.append("FormalEVM/Stable/Code")
+LOCAL = ["Hence/EVM/" + name for name in ("Bytes", "Machine", "Replay", "Path", "Wide")]
+LOCAL.append("Hence/Stable/Code")
 BRIDGE = ["Word", "Frame", "Step", "Block", "Stable", "Encoding", "Pure", "Inputs",
           "Branches", "Output", "Copy", "Table", "Transport", "Span"]
 CALL = ["Static", "StaticStep", "StaticMemory", "StaticWorld", "ClientSpan", "ClientGate",
@@ -73,7 +73,7 @@ def prepare():
 def check_report(text, expected):
     print(text, flush=True)
     seen = set()
-    for name, ax in re.findall(r"'FormalEVM\.Bridge\.([\w.]+)' depends on axioms: \[([^\]]*)\]", text):
+    for name, ax in re.findall(r"'Hence\.Bridge\.([\w.]+)' depends on axioms: \[([^\]]*)\]", text):
         seen.add(name)
         extra = set(ax.split(", ")) - ALLOWED
         if extra:
@@ -102,7 +102,7 @@ def inputs(dirs, packages):
 
 
 def link(name, spec):
-    cert = f"FormalEVM.Certificates.{name}"
+    cert = f"Hence.Certificates.{name}"
     if "theorem certified : Binary " in spec:
         kind, args, proof = "Single", "", ""
     else:
@@ -126,14 +126,14 @@ theorem frameReceipt : Client.Public {cert}.certified :=
     return kind, f"""{imports}import {kind}
 import DSL{name}
 import Bytes{name}
-namespace FormalEVM.Bridge.Pure.{name}
+namespace Hence.Bridge.Pure.{name}
 
 theorem linked : {kind} {cert}.certified{args} :=
   {kind.lower()} {cert}.certified{proof} Constructor.runtime runtime
 
 theorem classified : {kind}Classified {cert}.certified := linked.classified
 {composition}
-end FormalEVM.Bridge.Pure.{name}
+end Hence.Bridge.Pure.{name}
 """
 
 
@@ -147,7 +147,7 @@ def verify(path, paths, dirs, packages, token=False):
     def build(module, text):
         if module in built:
             return
-        for parent in re.findall(r"^import (FormalEVM\.[\w.]+)", text, re.M):
+        for parent in re.findall(r"^import (Hence\.[\w.]+)", text, re.M):
             if parent not in built:
                 build(parent, (ROOT / (parent.replace(".", "/") + ".lean")).read_text())
         built.add(module)
@@ -192,7 +192,7 @@ def verify(path, paths, dirs, packages, token=False):
             build(module, (HERE / (module + ".lean")).read_text())
         build("V1Literal", f"""import PoolCap
 set_option maxRecDepth 4096
-theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := rfl
+theorem Hence.Bridge.ERC20.Pool.literal : Hence.V1.code = {list(v1)} := rfl
 """)
         generated.extend([*TOKEN, "TokenBytes", *links, "PoolBytes", *pool, "V1Literal"])
         roots.update({"Keccak.agrees", "Keccak.abi", "Keccak.verified", "Slots.Token.Runtime.equivalent",
@@ -254,7 +254,7 @@ theorem FormalEVM.Bridge.ERC20.Pool.literal : FormalEVM.V1.code = {list(v1)} := 
             roots.add(f"Pure.{name}.linked")
             roots.add(f"Pure.{name}.classified")
     audit = "".join(f"import {m}\n" for m in dict.fromkeys(generated)) + (HERE / "Audit.lean").read_text()
-    audit += "".join(f"#print axioms FormalEVM.Bridge.{r}\n" for r in sorted(roots - ROOTS))
+    audit += "".join(f"#print axioms Hence.Bridge.{r}\n" for r in sorted(roots - ROOTS))
     check_report(build("Audit", audit), roots)
     checker = Path(run(*lean, "--print-prefix", cwd=path, capture=True)) / "bin/leanchecker"
     # Keep imports in one process per module. Concurrent olean replays of

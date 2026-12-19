@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.MixedTokens
-import FormalEVM.IR.Auto.Batch.FixedBooks
+import Hence.IR.Auto.Batch.MixedTokens
+import Hence.IR.Auto.Batch.FixedBooks
 
 /-! Minimal deployment setup for testing activation without the production
     profiles. The same bytecode is deployed twice at distinct addresses. -/
 namespace TestActivation
-open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
+open Hence DSL.Fixed IR.Auto.Batch ProjectReplay
 
 private def code : EVM.Bytes := [0x42, 0x5f, 0x55, 0x00]
 private def init := EVM.write 29 0x6100213818341715600f575b5f5ffd5b61000461001d5f396100045ff3 ++ code

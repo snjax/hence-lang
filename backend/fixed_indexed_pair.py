@@ -17,7 +17,7 @@ else:
     import fixed_queries as pure
     import fixed_updates
 
-INFERENCE = "FormalEVM.IR.Auto.InferIndexedPair"
+INFERENCE = "Hence.IR.Auto.InferIndexedPair"
 
 
 def load(module, methods, indices, storage, kernels):

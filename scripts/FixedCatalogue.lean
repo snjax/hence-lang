@@ -1,10 +1,10 @@
-import FormalEVM.DSL.Fixed.Core
-import FormalEVM.EVM.Keccak
+import Hence.DSL.Fixed.Core
+import Hence.EVM.Keccak
 import Lean.Data.Json
 
 /- Input to backend/fixed.py. The caller imports the module containing
    the interface and evaluates this function on the declaration. -/
-namespace FormalEVM.DSL.Fixed
+namespace Hence.DSL.Fixed
 open Lean
 
 /-- Untrusted routing hints. Sort by canonical signature so that source
@@ -19,4 +19,4 @@ def Interface.catalogue (a : Interface) : IO Unit := do
     ("events", toJson (events.map fun e => Json.arr #[
       toJson e.name, toJson (EVM.keccak e.canonical.toUTF8.toList)]))]).compress
 
-end FormalEVM.DSL.Fixed
+end Hence.DSL.Fixed

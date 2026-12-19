@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.RoleBalances
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Peer IR.Auto.Batch.Timed.Calls
+import Hence.IR.Auto.Batch.RoleBalances
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Peer IR.Auto.Batch.Timed.Calls
 
 interface Asset {
   view balanceOf(address) : uint256
@@ -66,7 +66,7 @@ example (pool t : World.Address) (u n a : Nat) (o : World.Execution.Outcome) (vs
 
 -- A catalog containing just the ERC-20 image discharges the image premise
 -- by address membership. Mixed catalogs can instead use an indexed row.
-open FormalEVM.IR.Auto.FrameProof
+open Hence.IR.Auto.FrameProof
 example (images : Remote.Images) (a b : World.Address)
     (pins : Remote.pins images [a.val,b.val] [Token.code,Token.code] = true) :
     images b = Token.code :=
@@ -90,7 +90,7 @@ example (pool t : World.Address) (user : Nat) (other : user ≠ pool.val) :
     ¬ Tracks pool t pool.val [(⟨t.val,Asset.balanceOf,[user]⟩,.returned [1])] := by
   track_balance [Ne.symm other]
 
-open FormalEVM.World.Execution hiding Visit
+open Hence.World.Execution hiding Visit
 example (pool a b : World.Address) (rt actual : EVM.Bytes) (s : EVM.Storage.State)
     (peers : World.Calls.Ledger Accounts) (op : Opening) (other : b ≠ pool)
     (pins : Remote.pins (fun t => if t = pool then rt else peers.code t)

@@ -78,8 +78,8 @@ example : valid (code.set {terminal} 0) = false := by decide +kernel"""
 
 
 if __name__ == "__main__":
-    subprocess.run(["lake", "build", "FormalEVM.IR.Auto.Compact"], cwd=ROOT, check=True)
-    lines = ["import FormalEVM.IR.Auto.Compact", "open FormalEVM FormalEVM.IR FormalEVM.EVM",
+    subprocess.run(["lake", "build", "Hence.IR.Auto.Compact"], cwd=ROOT, check=True)
+    lines = ["import Hence.IR.Auto.Compact", "open Hence Hence.IR Hence.EVM",
              "set_option maxHeartbeats 2000000", "set_option linter.unusedVariables false"]
     for size in (1, 3, 8):
         for fused in (False, True):

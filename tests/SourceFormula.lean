@@ -1,6 +1,6 @@
-import FormalEVM.DSL.Source.Factory
+import Hence.DSL.Source.Factory
 
-open FormalEVM.DSL
+open Hence.DSL
 
 private def bytes (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
 

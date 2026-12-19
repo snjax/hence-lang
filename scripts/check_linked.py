@@ -19,16 +19,16 @@ def commands(name, target, check):
     """Each profile performs one fresh proof build, axiom audit and kernel replay."""
     mode = "--check" if check else "--out"
     if name == "TokenProxy":
-        sources = ["examples/tokens/OpenToken.fem", "examples/tokens/OpenTwo.fem",
+        sources = ["examples/tokens/OpenToken.hence", "examples/tokens/OpenTwo.hence",
                    "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"]
         proof = (["scripts/verify_token_proxy.py", *sources, target] if check else
                  ["scripts/token_proxy.py", *sources, "-o", target])
         return proof, ["bench/token_proxy.py", target, "--check", "bench/results/token-proxy.tsv"]
     if name == "Flash":
-        source = "examples/flash/FullFlash.fem"
+        source = "examples/flash/FullFlash.hence"
         return (["scripts/land_flash.py", source, mode, target],
                 ["bench/flash_create.py", source, "--bundle", target, "--boundaries"])
-    source = f"examples/pools/projects/Full{name}.fem"
+    source = f"examples/pools/projects/Full{name}.hence"
     bench = "linked_stable" if name == "Stable" else "linked_liquidity"
     return (["scripts/pool_project.py", source, mode, target],
             [f"bench/{bench}.py", target])

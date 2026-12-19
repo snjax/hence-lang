@@ -6,9 +6,9 @@ import Span
     The only places a proof can stop are instructions at which Storage.step
     cannot make a .next transition. In particular an unsupported instruction
     cannot be silently accepted as the completion of an external frame. -/
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State)
-open FormalEVM.EVM
+open Hence.EVM
 set_option maxHeartbeats 900000
 
 variable {code m : Bytes} {i : Input} {pc fee need fuel : Nat}
@@ -92,4 +92,4 @@ theorem replay (proof : Region code i a.pc a.stack)
     Segment code i s a fee need b post (reference s fuel) :=
   proof _ _ _ ready mirror limit path
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

@@ -11,8 +11,8 @@ from run import chain, execute, hexfile
 from scenario import signature, word
 from static_forward import create
 from test_oracle_cache import callback
-# Keep the fixture dependencies available without shadowing scripts/fem.py
-# with bench/fem.py when unittest discovers the next compiler test.
+# Keep the fixture dependencies available without shadowing scripts/hence.py
+# with bench/hence.py when unittest discovers the next compiler test.
 sys.path[:] = _original + [p for p in sys.path if p not in _original]
 
 

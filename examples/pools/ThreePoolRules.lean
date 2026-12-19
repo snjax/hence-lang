@@ -1,7 +1,7 @@
-import FormalEVM.DSL.ThreePool.Math
+import Hence.DSL.ThreePool.Math
 
 namespace ThreePoolRules
-open FormalEVM.DSL.ThreePool.Math
+open Hence.DSL.ThreePool.Math
 
 /-- The same amount actually arrived in the pool. Both calculations succeeded. -/
 def quoteBound : Prop :=

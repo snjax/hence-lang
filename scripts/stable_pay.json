@@ -1,11 +1,11 @@
 {
-  "namespace": "FormalEVM.Stable.Pay",
+  "namespace": "Hence.Stable.Pay",
   "runtime": "../backend/stable.runtime.hex",
   "imports": [
-    "FormalEVM.Stable.Code",
-    "FormalEVM.Proof.Memory",
-    "FormalEVM.EVM.WidePaths",
-    "FormalEVM.Stable.Scratch"
+    "Hence.Stable.Code",
+    "Hence.Proof.Memory",
+    "Hence.EVM.WidePaths",
+    "Hence.Stable.Scratch"
   ],
   "fragments": [
     [

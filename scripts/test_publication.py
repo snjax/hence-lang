@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PEERS = ROOT / "examples/fixed/PublishBatch.peers.json"
 
 
-def fem(action, name, directory, engine=None, peers=None, reject=None, flags=()):
-    args = [sys.executable, "scripts/fem.py", action, f"examples/fixed/{name}.lean",
+def hence(action, name, directory, engine=None, peers=None, reject=None, flags=()):
+    args = [sys.executable, "scripts/hence.py", action, f"examples/fixed/{name}.lean",
             directory, "--trust", "native", *flags]
     if engine:
         args.extend(("--engine", engine))
@@ -32,15 +32,15 @@ def policy_flags(root):
     user_source = root / "Settlement.lean"
     user_source.write_bytes((ROOT / "examples/fixed/Settlement.lean").read_bytes())
     for flags in ([], ["--engine", "auto"]):
-        command = [sys.executable, "scripts/fem.py", "explain", user_source, *flags]
+        command = [sys.executable, "scripts/hence.py", "explain", user_source, *flags]
         result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
         assert result.returncode and "use --engine fixed" in result.stderr
     dest = root / "invalid-options"
-    fem("build", "Settlement", dest, flags=("--guarded", "--direct-entry"),
+    hence("build", "Settlement", dest, flags=("--guarded", "--direct-entry"),
         reject="--guarded cannot be combined")
-    fem("build", "Settlement", dest, peers=PEERS, flags=("--guarded",),
+    hence("build", "Settlement", dest, peers=PEERS, flags=("--guarded",),
         reject="not allowed with argument")
-    fem("build", "Settlement", dest, peers=PEERS, flags=("--gas",),
+    hence("build", "Settlement", dest, peers=PEERS, flags=("--gas",),
         reject="--closed-peers cannot be combined with --gas")
     assert not dest.exists()
 
@@ -53,9 +53,9 @@ def mutations(directory):
         ("def code :", "def router :", "def callTraces :")))
     runtime = bytes.fromhex((directory / "runtime.hex").read_text())
     store = runtime.index(bytes.fromhex("600155")) + 1
-    check = f"""import FormalEVM.IR.Auto.Remote.Publication
-import FormalEVM.World.WriteSet
-namespace FormalEVM.PublicationTest
+    check = f"""import Hence.IR.Auto.Remote.Publication
+import Hence.World.WriteSet
+namespace Hence.PublicationTest
 open EVM IR IR.Auto IR.Auto.FrameProof
 set_option maxRecDepth 64000
 {defs}
@@ -66,7 +66,7 @@ example : pathOK code = true := by native_decide
 example : pathOK (code.set (code.length-1) 0x55) = false := by native_decide
 example : frameOK code = true := by native_decide
 example : frameOK (code.set {store} 2) = false := by native_decide
-end FormalEVM.PublicationTest
+end Hence.PublicationTest
 """
     subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
 
@@ -85,7 +85,7 @@ example : validViews code [1] = true := by native_decide
 example : validViews code [] = false := by native_decide
 example : validViews code [0,1] = false := by native_decide
 example : validViews (code.set {locked} 0x50) [1] = false := by native_decide
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """
     subprocess.run(["lake", "env", "lean", "--stdin"], check=True, input=check, text=True, cwd=ROOT)
 
@@ -95,9 +95,9 @@ def run(root, anvil):
     for name in ("Settlement", "PublishPair", "PublishBatch", "BatchPay", "OracleCache", "SelectivePay"):
         directory = root / name
         peers = PEERS if name == "PublishBatch" else None
-        fem("build", name, directory, peers=peers)
+        hence("build", name, directory, peers=peers)
         engine = {"Settlement": "fixed", "PublishPair": "cei"}.get(name)
-        fem("verify", name, directory, peers=peers, engine=engine)
+        hence("verify", name, directory, peers=peers, engine=engine)
         report = json.loads((directory / "assumptions.json").read_text())
         assert "Delivery ∧ PrefixDelivery" in (directory / "Request.lean").read_text()
         assert report["stableLocalReads"] == {"OracleCache": ["asset"], "SelectivePay": ["asset"],
@@ -113,40 +113,40 @@ def run(root, anvil):
         else:
             assert report["profile"] == "publication"
             assert report["peer"] == ("closed" if peers else "abi-only")
-    fem("verify", "PublishBatch", root / "PublishBatch", reject="approved --closed-peers")
+    hence("verify", "PublishBatch", root / "PublishBatch", reject="approved --closed-peers")
     token = root / "Token"
-    fem("build", "Token", token)
-    fem("verify", "Token", token, engine="auto")
+    hence("build", "Token", token)
+    hence("verify", "Token", token, engine="auto")
     assert "Delivery ∧ LocalDelivery" in (token / "Request.lean").read_text()
     report = json.loads((token / "assumptions.json").read_text())
     assert not report["guardedEntry"] and report["noReentry"]
     assert report["transient"] == "zero-writes-only"
-    fem("verify", "Token", token, flags=("--guarded",), reject="--guarded rejects direct entry")
+    hence("verify", "Token", token, flags=("--guarded",), reject="--guarded rejects direct entry")
     subprocess.run(["lake", "env", "lean", "tests/Reentry.lean"], cwd=ROOT, check=True)
     mutations(root / "Settlement")
     selective_mutations(root / "OracleCache")
     path = root / "OracleCache" / "Expected.lean"
     path.write_text(path.read_text().replace('["asset"]', '["stored"]'))
-    fem("verify", "OracleCache", path.parent, reject="Expected.lean differs")
+    hence("verify", "OracleCache", path.parent, reject="Expected.lean differs")
     unsafe = json.loads(PEERS.read_text())
     unsafe["code"]["1024"] = "5f5f5f5f5f335af100"  # CALLER as the next destination
     bad = root / "dynamic.json"
     bad.write_text(json.dumps(unsafe))
-    fem("build", "PublishBatch", root / "unsafe", peers=bad, reject="Direct.graph code peers = true")
+    hence("build", "PublishBatch", root / "unsafe", peers=bad, reject="Direct.graph code peers = true")
     guard = root / "guard"
-    fem("build", "Settlement", guard, engine="fixed", flags=("--guarded",))
-    fem("verify", "Settlement", guard)
+    hence("build", "Settlement", guard, engine="fixed", flags=("--guarded",))
+    hence("verify", "Settlement", guard)
     assert "guardedEntry" not in json.loads((guard / "assumptions.json").read_text())
     if anvil:
-        fem("build", "PublishPair", root / "guard-pair", engine="fixed", flags=("--guarded",))
-        fem("build", "OracleCache", root / "guard-cache", engine="fixed", flags=("--guarded",))
+        hence("build", "PublishPair", root / "guard-pair", engine="fixed", flags=("--guarded",))
+        hence("build", "OracleCache", root / "guard-cache", engine="fixed", flags=("--guarded",))
         subprocess.run([sys.executable, "scripts/test_publication_anvil.py",
                         root / "PublishPair", root / "Settlement", root / "guard", root / "PublishBatch",
                         token, root / "guard-pair", root / "OracleCache", root / "SelectivePay", root / "guard-cache"],
                        cwd=ROOT, check=True)
     path = root / "Settlement" / "Expected.lean"
     path.write_text(path.read_text().replace("World.Execution.WriteSet.Confined pinnedRuntime [1]", "True"))
-    fem("verify", "Settlement", path.parent, reject="Expected.lean differs")
+    hence("verify", "Settlement", path.parent, reject="Expected.lean differs")
     print("Publication, common views, closed peers, guarded fallback and negative cases checked.")
 
 

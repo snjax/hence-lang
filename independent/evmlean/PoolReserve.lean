@@ -1,14 +1,14 @@
 import PoolBudget
 import PoolComplete
-import FormalEVM.V1.CommitLive
+import Hence.V1.CommitLive
 
 /-! Progress through both CALL sites and the final persistent writes. -/
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet Asset)
-open FormalEVM.V1.Commit (reserve seedFee)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (Packet Asset)
+open Hence.V1.Commit (reserve seedFee)
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxHeartbeats 1350000
 set_option maxRecDepth 18000
 
@@ -82,4 +82,4 @@ theorem tradeSettlement.funded {d : Direction} {buy : Bool} {x y dx dy : Nat}
     Success out :=
   h.2.funded (cap _ _ d x y dx dy) funds
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

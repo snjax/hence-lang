@@ -78,7 +78,7 @@ def run(base, label, raw, workload=None, *, auto_pack=True):
 def artifact(path, raw, parsed):
     _, _, _, manifest = check.evidence(path, raw, parsed, create=True)
     (path / "manifest.json").write_bytes(manifest)
-    return auto_upgrade.Artifact.read(path / "source.fem", path)
+    return auto_upgrade.Artifact.read(path / "source.hence", path)
 
 
 def scenarios(base):
@@ -134,7 +134,7 @@ def scenarios(base):
 
 
 def linked(base):
-    src, target = base / "test.fem", base / "package"
+    src, target = base / "test.hence", base / "package"
     src.write_bytes(TRIPLE)
     auto_tune.run(src, target, None, verify=False, auto_pack=True)
 

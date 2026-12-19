@@ -1,15 +1,15 @@
-import FormalEVM.Exchange.Liquidity
-import FormalEVM.DSL.Exchange.Setup
+import Hence.Exchange.Liquidity
+import Hence.DSL.Exchange.Setup
 
-open FormalEVM.DSL Exchange.Full Exchange.Full.Liquidity
+open Hence.DSL Exchange.Full Exchange.Full.Liquidity
 open Service (Answer)
 
 #print axioms Exchange.Valid.mint
 #print axioms Exchange.Valid.burn
 #print axioms add_iff
 #print axioms remove_iff
-#print axioms FormalEVM.Exchange.Liquidity.add
-#print axioms FormalEVM.Exchange.Liquidity.remove
+#print axioms Hence.Exchange.Liquidity.add
+#print axioms Hence.Exchange.Liquidity.remove
 
 private def ret (n : Nat) : Answer := .abi (.returned n)
 

@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.Syntax
+import Hence.DSL.Fixed.Syntax
 
-namespace FormalEVM.Tests.Simultaneous
-open FormalEVM DSL.Fixed
+namespace Hence.Tests.Simultaneous
+open Hence DSL.Fixed
 open scoped DSL.Fixed
 structure State where
   low : Nat
@@ -21,4 +21,4 @@ example : debit ⟨2^256-1,2^256-1⟩ 1 = .fail := rfl
 def duplicate (s : State) : Flow (Result State) :=
   update s { low = 0, low += 1 }
 
-end FormalEVM.Tests.Simultaneous
+end Hence.Tests.Simultaneous

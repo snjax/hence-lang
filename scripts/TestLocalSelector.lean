@@ -1,10 +1,10 @@
-import FormalEVM.IR.Checked.Dispatch
-import FormalEVM.IR.Checked.Gates
+import Hence.IR.Checked.Dispatch
+import Hence.IR.Checked.Gates
 
 /-! Exercise both entry layouts on the final bytes, including direct misses,
     all four selector encodings, and a tag that requires the size prologue. -/
 namespace TestLocalSelector
-open FormalEVM EVM IR
+open Hence EVM IR
 
 def selector : Bytes := [0x5f, 0x35, 0x60, 0xe0, 0x1c]
 def reject : Bytes := [0x5b, 0x5f, 0x5f, 0xfd]

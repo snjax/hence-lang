@@ -1,6 +1,6 @@
 """Profile Market rebuilds after a DSL edit without touching the certificate cache.
 
-With no arguments, report the impact of Exchange.fem on the current Market
+With no arguments, report the impact of Exchange.hence on the current Market
 imports. Supply a Lake build log for approximate timings, or use --measure
 998 1000 on a warm local build for a controlled, isolated benchmark. Limit
 the benchmark with repeatable --target, e.g. --target IR.Auto.ServiceFirstIssue
@@ -25,7 +25,7 @@ import pool_workspace as ws
 
 
 DEFAULT = (replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
-MODULE = r"FormalEVM(?:\.\w+)+"
+MODULE = r"Hence(?:\.\w+)+"
 IMPORT = re.compile(rf"^\s*(?:public\s+)?import\s+({MODULE})\b", re.M)
 BUILT = re.compile(rf"\[\s*\d+/\d+\] Built ({MODULE}) \(([0-9]+(?:\.[0-9]+)?)(ms|s)\)\s*$", re.M)
 
@@ -125,15 +125,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", nargs="?", type=Path, help="Lake log for the same source revision")
     parser.add_argument("--input", type=Path, default=market_fee.TEMPLATE, help="Lake input path from project root")
-    parser.add_argument("--target", action="append", help="Lean module under FormalEVM (repeatable)")
+    parser.add_argument("--target", action="append", help="Lean module under Hence (repeatable)")
     parser.add_argument("--measure", type=int, nargs=2, metavar=("NET", "SCALE"))
     parser.add_argument("--limit", type=int, default=10)
     args = parser.parse_args()
-    targets = tuple("FormalEVM." + x.removeprefix("FormalEVM.") for x in args.target or DEFAULT)
+    targets = tuple("Hence." + x.removeprefix("Hence.") for x in args.target or DEFAULT)
     graph, roots = dependencies(targets), consumers(args.input)
     if args.measure:
         if args.log or args.input != market_fee.TEMPLATE:
-            parser.error("--measure specializes Exchange.fem and needs no log")
+            parser.error("--measure specializes Exchange.hence and needs no log")
         with repriced(targets, tuple(args.measure)) as root:
             measured, elapsed = rebuild(root, targets)
     else:

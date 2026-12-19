@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.Infer
+import Hence.IR.Auto.Batch.Infer
 import Lean.Data.Json
 
-open FormalEVM IR.Auto Batch Timed Lean
+open Hence IR.Auto Batch Timed Lean
 
 private def printBinding (b : Binding) : Json :=
   match b.src with
@@ -27,7 +27,7 @@ private def inferPlan {σ : Type} (ctor : DSL.Fixed.Constructor σ) (encode : σ
   let credit := p.writes.find? (fun b => b.key == width)
   return ({p with writes := p.writes.filter (fun b => b.key < width)}, width, credit)
 
-def FormalEVM.IR.Auto.Batch.Timed.printPlan {σ : Type} (ctor : DSL.Fixed.Constructor σ)
+def Hence.IR.Auto.Batch.Timed.printPlan {σ : Type} (ctor : DSL.Fixed.Constructor σ)
     (encode : σ → List Nat) (book : Option (σ → Nat → Nat) := none) : IO Unit := do
   let some (p,width,credit) := inferPlan ctor encode book
     | throw (IO.userError "Cannot infer a local constructor from DSL")

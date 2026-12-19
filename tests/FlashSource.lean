@@ -1,11 +1,11 @@
-import FormalEVM.Flash.Tail
-import FormalEVM.DSL.FlashSource
-import FormalEVM.Flash.ClientSpec
+import Hence.Flash.Tail
+import Hence.DSL.FlashSource
+import Hence.Flash.ClientSpec
 
-namespace FormalEVM.DSL.FlashSource.Test
+namespace Hence.DSL.FlashSource.Test
 open Examples
 
-private def source := include_str "../examples/flash/FullFlash.fem"
+private def source := include_str "../examples/flash/FullFlash.hence"
 private def read (s : String) (sites := [256,30,20]) :=
   (parse (s.toUTF8.data.toList.map UInt8.toNat) sites).toOption
 
@@ -57,10 +57,10 @@ private def matchesFixture (s : String) := read s == some fixture
 #guard !matchesFixture (source.replace "/ 1000" "/ 1001")
 #guard !matchesFixture (source.replace "5005" "5004")
 
-end FormalEVM.DSL.FlashSource.Test
+end Hence.DSL.FlashSource.Test
 
-namespace FormalEVM.DSL.FlashSource.SyntaxTest
-open scoped FormalEVM.DSL.Syntax FormalEVM.DSL.CallbackSyntax
+namespace Hence.DSL.FlashSource.SyntaxTest
+open scoped Hence.DSL.Syntax Hence.DSL.CallbackSyntax
 
 /-- error: expected phase.method -/
 #guard_msgs in
@@ -102,10 +102,10 @@ phased contract Repeated {
   }
 }
 
-end FormalEVM.DSL.FlashSource.SyntaxTest
+end Hence.DSL.FlashSource.SyntaxTest
 
-namespace FormalEVM.Flash
+namespace Hence.Flash
 example : TailIndependent code := tails
 #guard !EVM.TailCheck.cyclic code 67 (cut .loan) 450 (body .loan).pc []
 #guard !EVM.TailCheck.cyclic code 35 (cut .repay) 450 (body .repay).pc []
-end FormalEVM.Flash
+end Hence.Flash

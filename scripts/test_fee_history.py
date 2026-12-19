@@ -2,7 +2,7 @@
 
     PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_fee_history.py PACKAGE [--verify]
 
-PACKAGE is the market-slices build of Exchange.fem with 997 replaced by 998.
+PACKAGE is the market-slices build of Exchange.hence with 997 replaced by 998.
 --verify also runs the native Lean certificate check on the new receipts.
 """
 import argparse
@@ -16,7 +16,7 @@ from unittest import TestCase
 import market_replay
 import service_receipts
 import verify_market as market
-from test_fem_market import fem
+from test_hence_market import hence
 
 sys.path.insert(0, str(market.ROOT / "bench"))
 import v1_market_history as history
@@ -29,7 +29,7 @@ def exercise(package: Path, *, verify=False):
         raise ValueError("requires assertions")
     package = package.resolve()
     source = market.read(market.ROOT / "examples/historical", market.SOURCES)
-    source["Exchange.fem"] = source["Exchange.fem"].replace(b"997", str(FEE[0]).encode())
+    source["Exchange.hence"] = source["Exchange.hence"].replace(b"997", str(FEE[0]).encode())
     assert market.read(package, market.SOURCES) == source
     files = market.read(package, market.IMAGES)
     base, total = market_replay.pricing(*market.images(files))
@@ -63,7 +63,7 @@ def exercise(package: Path, *, verify=False):
 
         if verify:
             market.write(source, work / "source")
-            output = fem(work, "verify", work / "source", package, "--engine", "market-slices",
+            output = hence(work, "verify", work / "source", package, "--engine", "market-slices",
                          "--trust", "native", "--replay", trace)
             result = json.loads(output.splitlines()[-1])
             assert result["swapFee"] == dict(net=FEE[0], scale=FEE[1])

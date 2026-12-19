@@ -1,8 +1,8 @@
 import Transport
-import FormalEVM.Proof.LibraryABI
+import Hence.Proof.LibraryABI
 
-namespace FormalEVM.Bridge.Pure
-open FormalEVM.EVM
+namespace Hence.Bridge.Pure
+open Hence.EVM
 
 variable {c : DSL.Contract} {init rt : Bytes} {base total cost : Nat}
     {invalid unknown : Input → Nat} {rs : List Proof.LibraryABI.Row}
@@ -72,4 +72,4 @@ theorem Multiple.classified {cert : Certified c init rt base total invalid unkno
       rw [ite_eq_right ok]
       exact actual
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

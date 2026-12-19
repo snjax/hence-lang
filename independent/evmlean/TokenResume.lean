@@ -1,8 +1,8 @@
 import TokenPass
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256 AccountAddress)
-open FormalEVM.EVM
-open FormalEVM.V1 (Packet)
+open Hence.EVM
+open Hence.V1 (Packet)
 open Slots.Token.Runtime (rt)
 open Pure.Client (Span)
 open Pure.Static (price)
@@ -136,4 +136,4 @@ theorem Ready.secondCall (h : Ready s p coin other tail) (small : (Pure.input s)
     · rw [kept.accounts]; exact h.isolated.2.2.2
     · rw [kept.accounts]; exact h.isolated.2.2.1
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

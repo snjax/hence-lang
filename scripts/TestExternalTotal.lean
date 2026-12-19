@@ -1,11 +1,11 @@
-import FormalEVM.IR.Auto.Remote.Catalog
-import FormalEVM.ThreePool.Peers
-import FormalEVM.Certificates.Add
+import Hence.IR.Auto.Remote.Catalog
+import Hence.ThreePool.Peers
+import Hence.Certificates.Add
 
 /-! Check the entire example table with one DSL traversal. No bytecode
 assumption is needed to bound the targets. A separate proof supplies
 a coverage certificate for the deployed addresses. -/
-namespace FormalEVM.TestExternalTotal
+namespace Hence.TestExternalTotal
 open DSL.Fixed DSL.ThreePool
 open IR.Auto.Coverage IR.Auto.FrameProof.Remote World World.Execution
 
@@ -125,4 +125,4 @@ example : ¬ (fallback 401).Requests (Supported missing 200) :=
 #print axioms IR.Auto.Batch.Timed.Certified.totalWithRegistry
 #print axioms ThreePool.fixedPeers
 
-end FormalEVM.TestExternalTotal
+end Hence.TestExternalTotal

@@ -56,7 +56,7 @@
 [основного сравнения](../README.md) выполните
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/MarketTopic.json .work/MarketTopic --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketTopic.json .work/MarketTopic --engine project --trust native
 python3 -B bench/project_auto.py MarketTopic .work/MarketTopic --check
 python3 -B bench/project_methods.py
 ```

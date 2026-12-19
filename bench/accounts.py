@@ -1,7 +1,7 @@
 """Exercise verified account packages and compare their gas on isolated Cancun transactions.
 
 Install the pinned tools with python3 bench/toolchain.py. Build each account with
-python3 scripts/cell.py examples/accounts/NAME.fem first. This measures the very
+python3 scripts/cell.py examples/accounts/NAME.hence first. This measures the very
 same images as Certificate.lean. Proof checking belongs to scripts/verify_cell.py.
 Run with --candidate-only to skip Solidity and Lithe comparisons. Use --write
 to refresh the tracked receipts and --check for a complete live comparison.
@@ -114,7 +114,7 @@ def builds(name):
 
 def package(name, root, examples):
     folder = root / name
-    source = (examples / "accounts" / f"{name}.fem").read_bytes()
+    source = (examples / "accounts" / f"{name}.hence").read_bytes()
     proof = (folder / "Certificate.lean").read_text()
     check_source(name, proof, source)
     init, rt, inline = (hexfile(folder / f"{stem}.hex") for stem in ("creation", "runtime", "inline"))
@@ -138,7 +138,7 @@ def package(name, root, examples):
     manifest = root / "manifest.json"
     if manifest.is_file():
         info = json.loads(manifest.read_text())["images"][name]
-        assert info["source"] == f"examples/accounts/{name}.fem"
+        assert info["source"] == f"examples/accounts/{name}.hence"
         for label in ("meter", "abi"):
             assert info[label] == f"{name}/{label}.json"
         for stem, code in (("creation", init), ("runtime", rt), ("inline", inline)):
@@ -456,7 +456,7 @@ def table(results):
 def sources(name, artifacts, examples):
     folder = artifacts / name
     contracts = {"direct.sol": solidity(name, True), "mapping.sol": solidity(name, False),
-                 "mapping.lithe": lithe(name), "contract.fem": (examples / "accounts" / f"{name}.fem").read_text()}
+                 "mapping.lithe": lithe(name), "contract.hence": (examples / "accounts" / f"{name}.hence").read_text()}
     result = {label: hashlib.sha256(text.encode()).hexdigest() for label, text in contracts.items()}
     for file in ("inline.hex", "meter.json", "abi.json"):
         result[file] = hashlib.sha256((folder / file).read_bytes()).hexdigest()

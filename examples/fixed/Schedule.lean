@@ -1,6 +1,6 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Ramp
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Ramp
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Schedule (s, msg) {
   state owner : address

@@ -167,7 +167,7 @@ def measure(root, lean, holdout=False):
             tsv.write_text(tables["gas.tsv"])
             rows = [pr.Case(r[0], tuple(r[-3:]), meta, pr.replay.Replay(workload, tsv, r[0]),
                             None, tuple(r[1:3])) for r in summary[1:]]
-        pr.lake_build.build("FormalEVM.IR.Auto.Batch.ProjectReplay")
+        pr.lake_build.build("Hence.IR.Auto.Batch.ProjectReplay")
         pr.check(lean, pr.receipt_proof(rows, lambda c: images[c.label]))
     return tables
 

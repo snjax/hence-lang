@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.TokenPlan
+import Hence.IR.Auto.Batch.TokenPlan
 
 namespace TestTokenMoveBudget
-open FormalEVM IR.Auto DSL.Fixed World World.Execution
+open Hence IR.Auto DSL.Fixed World World.Execution
 open FrameProof.Remote Batch Batch.Timed.Calls
 set_option maxRecDepth 16000
 

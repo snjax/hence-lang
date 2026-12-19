@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_pair_scope
 import fixed_views as views
 import lake_build
@@ -25,13 +25,13 @@ def missing_method(source):
     # Isolate both generated ABI checks from the verified joint proof. Changing
     # the DSL in a full replay would first invalidate the provider's own package.
     definitions = source.split("def Delivery : Prop :=", 1)[0]
-    linker = source.split("namespace FormalEVM.PairLink\n", 1)[1]
-    probe = definitions + "end FormalEVM.Request\nnamespace FormalEVM.PairLink\n"
+    linker = source.split("namespace Hence.PairLink\n", 1)[1]
+    probe = definitions + "end Hence.Request\nnamespace Hence.PairLink\n"
     probe += linker.split("theorem fixed :", 1)[0]
     for k in range(2):
         start = linker.index(f"theorem matches{k} :")
         probe += linker[start:linker.index(f"theorem service{k} :", start)]
-    probe += "end FormalEVM.PairLink\n"
+    probe += "end Hence.PairLink\n"
 
     before, provider = probe.split("namespace Provider2DSL\n", 1)
     method = "  view balanceOf(owner : address) : uint256 => s.balances owner\n"
@@ -95,10 +95,10 @@ def controls(proof, packages, log):
         assert f"Batch.PairHistory.FromHistory init{i}{inputs} {combined}" in statement, inputs
     receipt = json.loads(proof.with_name(proof.name + ".trust.json").read_text())
     assert receipt["sourceProofSHA256"] == hashlib.sha256(proof.read_bytes()).hexdigest()
-    assert receipt["theorem"] == "FormalEVM.Request.delivered" and receipt["policy"] == "native"
+    assert receipt["theorem"] == "Hence.Request.delivered" and receipt["policy"] == "native"
     assert {a["provider"] for a in receipt["additional"]} == {"native_decide"}
     for module in ("Client", "Provider1", "Provider2", "PairLink"):
-        assert any(a["name"].startswith(f"FormalEVM.{module}.") for a in receipt["additional"]), module
+        assert any(a["name"].startswith(f"Hence.{module}.") for a in receipt["additional"]), module
     missing_method(source)
 
 
@@ -111,13 +111,13 @@ def main():
     assert json.loads((args.coinX / "abi.json").read_text()) == json.loads((args.coinY / "abi.json").read_text())
     with TemporaryDirectory() as tmp:
         out = Path(tmp) / "Linked.lean"
-        command = ["fem.py", "link-roles", BASE / "SharePool.lean", args.pool,
+        command = ["hence.py", "link-roles", BASE / "SharePool.lean", args.pool,
                    "--peer", "coinX", BASE / "Token.lean", args.coinX,
                    "--peer", "coinY", BASE / "Token.lean", args.coinY,
                    "--pair-scope", BASE / "SharePool.scope.json", "--peer-scope", BASE / "Token.scope.json",
                    "--distinct", "coinX", "coinY", "--trust", "native", "--out", out]
         with patch.object(sys, "argv", list(map(str, command))), redirect_stdout(StringIO()) as output:
-            fem.main()
+            hence.main()
         print(output.getvalue(), end="", flush=True)
         controls(out, (args.pool, args.coinX, args.coinY), output.getvalue())
 

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.PairProxyTotal
+import Hence.IR.Auto.Batch.PairProxyTotal
 
 /-! Exercise the executable guard separately from the required pair
     certificates. Tiny getter bytecode reads one fixed test cell. -/
-namespace FormalEVM.TestPairProxy
+namespace Hence.TestPairProxy
 open IR.Auto IR.Auto.Batch IR.Auto.Batch.PairProxy
 open Proof.Account.Proxy World World.Execution DSL.Fixed
 
@@ -96,4 +96,4 @@ example : (simulate old collision config host initial []).isSome = false := by n
 example : (simulate remote fresh config host initial []).isSome = false := by native_decide
 example : (simulate old fresh config host initial []).isSome = true := by native_decide
 
-end FormalEVM.TestPairProxy
+end Hence.TestPairProxy

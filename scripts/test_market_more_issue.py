@@ -7,7 +7,7 @@ import market_proportion as lp
 import market_quotes
 import market_replay as replay
 
-MODULE = "FormalEVM.IR.Auto.ServiceMoreIssue"
+MODULE = "Hence.IR.Auto.ServiceMoreIssue"
 
 
 def source_claim(plan):
@@ -95,11 +95,11 @@ def executionOK : Bool :=
 
 theorem checkedExecution : executionOK = true := by native_decide
 end
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate Market.Liquidity.Replay
 theorem delivered : {parsed} ∧ Issued ∧ executionOK = true := ⟨parsed,issued,checkedExecution⟩
-end FormalEVM.Request
+end Hence.Request
 """
 
 

@@ -1,13 +1,13 @@
-import FormalEVM.CurveLP.Code
-import FormalEVM.ThreePool.Code
-import FormalEVM.ThreePool.Storage
-import FormalEVM.IR.Auto.Batch.ProjectInputs
-import FormalEVM.IR.Auto.Batch.JournalReplay
-import FormalEVM.IR.Auto.Batch.ServiceLeaves
+import Hence.CurveLP.Code
+import Hence.ThreePool.Code
+import Hence.ThreePool.Storage
+import Hence.IR.Auto.Batch.ProjectInputs
+import Hence.IR.Auto.Batch.JournalReplay
+import Hence.IR.Auto.Batch.ServiceLeaves
 
 /-! Compare plain transaction receipts with a replay of the same clients and
     token contracts. Only the latter can establish a gas-limited prefix. -/
-namespace FormalEVM.TestClientBudget
+namespace Hence.TestClientBudget
 open World IR.Auto.Batch JournalReplay
 
 private def images : ProjectReplay.Images :=
@@ -69,4 +69,4 @@ private def exercise : Except String Unit := do
 
 example : exercise.toOption.isSome = true := by native_decide
 
-end FormalEVM.TestClientBudget
+end Hence.TestClientBudget

@@ -1,10 +1,10 @@
 import PoolSeed
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (StorageRep Custody Committed arg)
-open FormalEVM.DSL.Examples.V1 (seedPlan seeded seed_iff)
+open Hence.EVM
+open Hence.V1 (StorageRep Custody Committed arg)
+open Hence.DSL.Examples.V1 (seedPlan seeded seed_iff)
 set_option maxHeartbeats 1100000
 set_option maxRecDepth 16000
 
@@ -82,4 +82,4 @@ theorem seed.sound (h : seed s (Slots.project s) (.ok (.success t data)))
   obtain ⟨bytes,hist,same,other⟩ := last.result
   exact seed.finish model mounted (model.seed mounted empty good rw) env paid bytes hist same other
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

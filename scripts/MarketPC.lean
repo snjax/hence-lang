@@ -12,15 +12,15 @@ private def tailSite (xs : Syntax) : Sites :=
   else []
 
 private def fieldSite (e : Expr) (s : Syntax) : Sites :=
-  if e.isAppOf `FormalEVM.EVM.Frame.pc then [("pc", s)]
-  else if e.isAppOf `FormalEVM.EVM.Frame.stack then tailSite s
+  if e.isAppOf `Hence.EVM.Frame.pc then [("pc", s)]
+  else if e.isAppOf `Hence.EVM.Frame.stack then tailSite s
   else []
 
 /-- Match arguments against the declaration, never against the spelling at the
     use site. Only accept straightforward positional or explicit named arguments. -/
 private def argSites (env : Environment) (name : Name) (args : Array Syntax) : Sites := Id.run do
   let ns := privateToUserName name
-  unless (`FormalEVM.World.Execution).isPrefixOf ns || (`FormalEVM.Market).isPrefixOf ns do return []
+  unless (`Hence.World.Execution).isPrefixOf ns || (`Hence.Market).isPrefixOf ns do return []
   let some decl := env.find? name | return []
   let mut ty := decl.type
   let mut process := false
@@ -30,14 +30,14 @@ private def argSites (env : Environment) (name : Name) (args : Array Syntax) : S
   while ty.isForall do
     let key := ty.bindingName!
     let dom := ty.bindingDomain!
-    if dom.isConstOf `FormalEVM.World.Execution.Process then process := true
+    if dom.isConstOf `Hence.World.Execution.Process then process := true
     let arg := if named.isEmpty && ty.binderInfo.isExplicit then args[positional]?
       else (named.find? (fun a => a[1].getId == key)).map (·[3])
     if ty.binderInfo.isExplicit then positional := positional + 1
     ty := ty.bindingBody!
     let some s := arg | continue
-    if dom.isConstOf ``Nat && (`FormalEVM.World.Execution).isPrefixOf ns then
-      if key == `pc || (ns == `FormalEVM.World.Execution.Gate.back && key == `ret) then
+    if dom.isConstOf ``Nat && (`Hence.World.Execution).isPrefixOf ns then
+      if key == `pc || (ns == `Hence.World.Execution.Gate.back && key == `ret) then
         sites := ("pc", s) :: sites
       if key == `reject then sites := ("jump", s) :: sites
     if process && [`xs, `rest, `stack, `tail].contains key then
@@ -47,21 +47,21 @@ private def argSites (env : Environment) (name : Name) (args : Array Syntax) : S
 
 private def sites (env : Environment) (e : Expr) (s : Syntax) : Sites := Id.run do
   let some name := e.getAppFn.constName? | return []
-  if name == `FormalEVM.EVM.Frame.mk && s.isOfKind ``Lean.Parser.Term.anonymousCtor then
+  if name == `Hence.EVM.Frame.mk && s.isOfKind ``Lean.Parser.Term.anonymousCtor then
     return ("pc", s[1][0]) :: tailSite s[1][2]
   if name == ``Eq && s.getNumArgs == 3 && s[1].getAtomVal == "=" then
     let #[_, lhs, rhs] := e.getAppArgs | return []
     return fieldSite lhs s[2] ++ fieldSite rhs s[0]
   if name == ``Membership.mem && s.getNumArgs == 3 && s[1].getAtomVal == "∈" then
-    if e.getAppArgs.any fun x => x.isAppOf `FormalEVM.EVM.jumpdests &&
-        x.appArg!.isConstOf `FormalEVM.Market.code then
+    if e.getAppArgs.any fun x => x.isAppOf `Hence.EVM.jumpdests &&
+        x.appArg!.isConstOf `Hence.Market.code then
       return [("jump", s[0])]
   if name == ``GetElem?.getElem? && s.getNumArgs >= 5 && s[2].getAtomVal == "[" &&
-      e.getAppArgs.any (·.isConstOf `FormalEVM.Market.code) then
+      e.getAppArgs.any (·.isConstOf `Hence.Market.code) then
     return [("pc", s[3])]
   if s.isOfKind ``Lean.Parser.Term.app then
     let args := s[1].getArgs
-    if name == `FormalEVM.EVM.Frame.mk && args.size == 3 then
+    if name == `Hence.EVM.Frame.mk && args.size == 3 then
       return ("pc", args[0]!) :: tailSite args[1]!
     if args.any fun x => x.isNatLit?.isSome || x.getNumArgs == 3 && x[0].getAtomVal == "[" ||
         x.isOfKind ``Lean.Parser.Term.namedArgument then
@@ -71,7 +71,7 @@ private def sites (env : Environment) (e : Expr) (s : Syntax) : Sites := Id.run 
 -- A literal pushed immediately before JUMP or JUMPI is the destination.
 -- Other pushes may be constants or continuations. Leave those unchanged.
 private def walkSites (s : Syntax) : Sites := Id.run do
-  unless s.isOfKind `FormalEVM.Market.tacticWalk_ do return []
+  unless s.isOfKind `Hence.Market.tacticWalk_ do return []
   let ops := s[1].getArgs
   let mut out := []
   for i in [:ops.size - 2] do

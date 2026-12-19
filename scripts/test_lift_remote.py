@@ -58,9 +58,9 @@ def controls():
     changed[pos] ^= 1
     assert query != lift_remote.trace(changed, view)
     wrong = int.from_bytes(changed[pos:pos + 4], "big")
-    return f"""import FormalEVM.ThreePool.Remote
-import FormalEVM.IR.Auto.Remote.Split
-namespace FormalEVM.ThreePool
+    return f"""import Hence.ThreePool.Remote
+import Hence.IR.Auto.Remote.Split
+namespace Hence.ThreePool
 open EVM IR.Auto.FrameProof IR.Auto.FrameProof.Remote DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
@@ -124,7 +124,7 @@ example : ¬attempts [41,28,36,0,32,{labels["surplus"]}] (encoded req) := by
 #print axioms IR.Auto.FrameProof.Remote.Through.loadAligned
 #print axioms IR.Auto.FrameProof.Remote.Through.storeAligned
 #print axioms IR.Auto.FrameProof.Remote.Receipt.guarded
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
 
 

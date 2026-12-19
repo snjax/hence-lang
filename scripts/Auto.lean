@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Export
+import Hence.IR.Auto.Export
 
-open Lean FormalEVM
+open Lean Hence
 
 def main (paths : List String) : IO Unit := do
   for path in paths do

@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.LedgerMiss
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.LP.Catalog
+import Hence.IR.Auto.Batch.LedgerMiss
+import Hence.CurveLP.Catalog
+import Hence.LP.Catalog
 
-namespace FormalEVM.TestLedgerMiss
+namespace Hence.TestLedgerMiss
 open World World.Execution IR.Auto IR.Auto.Batch Leaf
 open ServiceReplay JournalReplay
 set_option maxRecDepth 16000
@@ -65,4 +65,4 @@ private def run (code : Bytes) (cost : EVM.Input → Nat) : Bool :=
 example : run CurveLP.code CurveLP.badFee = true := by native_decide
 example : run LP.code (fun i => ((LP.dispatch i).map LP.price).getD 40 + 5) = true := by native_decide
 
-end FormalEVM.TestLedgerMiss
+end Hence.TestLedgerMiss

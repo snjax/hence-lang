@@ -8,20 +8,20 @@ from solver_query import solve
 
 
 class Trust(unittest.TestCase):
-    name = "FormalEVM.Generated.arithmetic0_42._fem_z3_1_6"
-    native = "FormalEVM.Generated.arm0._native.native_decide.ax_1_1"
+    name = "Hence.Generated.arithmetic0_42._hence_z3_1_6"
+    native = "Hence.Generated.arm0._native.native_decide.ax_1_1"
 
     def query(self, solver="z3", name=None, query="(assert false)"):
-        return "FEM_QUERY " + json.dumps(dict(name=name or self.name, solver=solver, query=query))
+        return "HENCE_QUERY " + json.dumps(dict(name=name or self.name, solver=solver, query=query))
 
     @staticmethod
     def facts(*names):
-        return "\n".join("FEM_AXIOM " + json.dumps(dict(name=name, claim="fact")) for name in names)
+        return "\n".join("HENCE_AXIOM " + json.dumps(dict(name=name, claim="fact")) for name in names)
 
     def test_receipts(self):
         audit = Audit("z3")
         used = {self.name, self.native, "propext"}
-        unused = self.query(name="FormalEVM.Generated.unused._fem_z3_1_6")
+        unused = self.query(name="Hence.Generated.unused._hence_z3_1_6")
         audit.collect(used, self.query() + "\n" + unused, self.facts(*used))
         self.assertEqual(audit.report["standard"], ["propext"])
         solver, native = audit.report["additional"]
@@ -36,7 +36,7 @@ class Trust(unittest.TestCase):
 
     def test_invalid_name(self):
         for name in ("sorryAx", "choice", self.native + "x", self.name + ".extra", self.name[:-4],
-                     "FormalEVM.Generated.any._fem_z3unrelated"):
+                     "Hence.Generated.any._hence_z3unrelated"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unapproved"):
                 Audit("z3").collect({name}, self.query(name=name), self.facts(name))
 

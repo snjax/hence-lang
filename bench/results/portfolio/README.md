@@ -10,7 +10,7 @@ LEAN_NUM_THREADS=2 python3 bench/portfolio_weights.py --check
 
 The [runner](../../portfolio.py) builds [Portfolio](../../../examples/fixed/Portfolio.lean)
 and [Count](../../../examples/fixed/Count.lean) with
-`fem.py build --engine fixed --trust native`. To verify an existing native Portfolio
+`hence.py build --engine fixed --trust native`. To verify an existing native Portfolio
 build instead, append `--package .work/Portfolio`. Count is always rebuilt.
 The [weighted replay](../../portfolio_weights.py) builds with selector counts
 and independently verifies the new package without passing those counts.

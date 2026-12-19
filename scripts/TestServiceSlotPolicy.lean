@@ -1,6 +1,6 @@
-import FormalEVM.Market.SlotPolicy
+import Hence.Market.SlotPolicy
 
-namespace FormalEVM.TestServiceSlotPolicy
+namespace Hence.TestServiceSlotPolicy
 open World World.Execution Proof IR IR.Auto IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
 open Market.Replay DSL.Exchange.Full
 
@@ -42,4 +42,4 @@ example {actions boot base total w p} {d : Bundle.Item} {ds items : List Bundle.
     Stable d.target qs :=
   h.stableOfAdmits src sep net emptySlots fit played children pass
 
-end FormalEVM.TestServiceSlotPolicy
+end Hence.TestServiceSlotPolicy

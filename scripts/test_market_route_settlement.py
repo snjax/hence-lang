@@ -7,8 +7,8 @@ import market_routes as routes
 from market_peer_payment import sites
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceRouteSettlement"
-PRICING = "FormalEVM.IR.Auto.ServiceRouteReserve"
+MODULE = "Hence.IR.Auto.ServiceRouteSettlement"
+PRICING = "Hence.IR.Auto.ServiceRouteReserve"
 
 
 def certificate(source, plan, code, at):
@@ -21,14 +21,14 @@ def certificate(source, plan, code, at):
         replay.market_routed_price.generate(plan, code, at),
         f"""theorem routePrices : IR.Auto.ServiceRoutePrice.Certificate code peerSites settlements
     {at['query']} reject {at['priceExit']} {at['peerQuote']} := ⟨routed.reserve, peerQuote, routedPrice⟩
-end FormalEVM.Candidate
-namespace FormalEVM.Request
+end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {routes.claim(at, execution=True)} ∧
     IR.Auto.ServiceRoutePrice.History code peerSites settlements
       {at['query']} reject {at['priceExit']} {at['peerQuote']} :=
   ⟨routed.execution, routePrices.history⟩
-end FormalEVM.Request
+end Hence.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 
@@ -71,7 +71,7 @@ def exercise(plan, code, at, changed):
 #guard denied {ro} 8 3 {deny_o}
 #guard denied {ro} 7 4 {deny_o}""")
     return f"""
-namespace FormalEVM.TestRouteSettlement
+namespace Hence.TestRouteSettlement
 open Candidate World World.Execution IR.Auto ServiceRoutes
 set_option maxRecDepth 32000
 set_option maxHeartbeats 3000000
@@ -197,14 +197,14 @@ def priced (r : Hop) (reserve quote : UInt8) (expected : Option (Nat × Nat)) : 
 #guard priced {ro} 20 4 none
 #guard priced {ro} 20 20 none
 #guard priced {ro} 0 0 none
-end FormalEVM.TestRouteSettlement
+end Hence.TestRouteSettlement
 """
 
 
 def main():
     # Check the original DSL's inclusive bounds alongside generated route variants.
     # Both direct and routed settlement reuse Trade.slippage.
-    replay.lake_build.build("FormalEVM.DSL.Exchange.Route.Peer", MODULE, PRICING,
+    replay.lake_build.build("Hence.DSL.Exchange.Route.Peer", MODULE, PRICING,
                             routes.MODULE, replay.MODULE, replay.BOOT)
     source = replay.DEFAULT.read_text()
     sources = [source, variant(source)]

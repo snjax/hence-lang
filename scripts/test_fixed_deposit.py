@@ -9,11 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from backend import fixed, fixed_deposit, lift_graph, lift_kernel, regions, three_pool
 
-MODULE = "FormalEVM.ThreePool.Storage"
-SOURCE = (ROOT / "FormalEVM/DSL/ThreePool/Contract.lean").read_text()
+MODULE = "Hence.ThreePool.Storage"
+SOURCE = (ROOT / "Hence/DSL/ThreePool/Contract.lean").read_text()
 ENTRY = SOURCE[SOURCE.index("  external add_liquidity("):SOURCE.index("  view get_dy(")]
 VARIANT = """
-open FormalEVM DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
+open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
 def adjusted : Event := {Events.deposit with name := "Contributed"}
 def deposits : List (Endpoint Pool) := api (s,msg) {
@@ -78,11 +78,11 @@ def assemble(plan):
 
 def replay(trace):
     """Apply the same replay tactic as production to the altered event and rate."""
-    fixed._lake("build", "FormalEVM.ThreePool.Deposit")
+    fixed._lake("build", "Hence.ThreePool.Deposit")
     source = f"""
-import FormalEVM.ThreePool.Deposit
+import Hence.ThreePool.Deposit
 {VARIANT}
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open EVM IR IR.Auto IR.Auto.FrameProof DSL.ThreePool DSL.ThreePool.Math
 open IR.Auto.FrameProof.Remote IR.Auto.FrameProof.Remote.Sequence
 set_option maxHeartbeats 36000000
@@ -100,7 +100,7 @@ example : obligations (Remote.Sequence.Semantics (Eventful.Ready singleWriteWord
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.issue,Assets.issue,Assets.move]
     events [emit,DSL.ThreePool.words,adjusted,Events.deposit]
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)
 
@@ -193,8 +193,8 @@ def main():
     assert (plan.multiplier, other.multiplier, plan.divisor, other.divisor) == (3, 7, 8, 8)
     code, labels, trace = assemble(plan)
     anchor = min(labels[k] for k in ("getD", "solveY", "ramp"))
-    assert regions.image(code, anchor) in (ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
-    assert f"  {trace}\n" in (ROOT / "FormalEVM/ThreePool/DepositHints.lean").read_text()
+    assert regions.image(code, anchor) in (ROOT / "Hence/ThreePool/Code.lean").read_text()
+    assert f"  {trace}\n" in (ROOT / "Hence/ThreePool/DepositHints.lean").read_text()
     alternate, _, changed = assemble(other)
     assert code != alternate and trace != changed
     permuted, _, moved = assemble(reordered)

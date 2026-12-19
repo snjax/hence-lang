@@ -73,7 +73,7 @@ def proposals(weights, abi):
 def certify(folder, profile, weights, *, direct=False, mixed_jumps=False, compact_debits=False,
             fuse_widths=False, compact_indexed=False, compact_pairs=False, requests=REQUESTS):
     expected, zero, label = profile
-    args = [sys.executable, "-B", ROOT / "scripts/fem.py", "certify", SOURCE, folder,
+    args = [sys.executable, "-B", ROOT / "scripts/hence.py", "certify", SOURCE, folder,
             "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
             "--expected-calls", str(expected), "--pair-scope", requests,
             "--zero-transfer-percent", str(zero)]
@@ -102,7 +102,7 @@ def check_package(folder, init, rt, baseline):
     trust = json.loads((path/"trust.json").read_bytes())
     scope = json.loads((folder/"PairScope.lean.trust.json").read_bytes())
     for n, report in enumerate((trust, scope), baseline["native_obligations"]):
-        assert report["policy"] == "native" and report["theorem"] == "FormalEVM.Request.delivered"
+        assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in report["additional"])
         assert len(report["additional"]) == n
     assert scope["sourceProofSHA256"] == bench.digest((folder/"PairScope.lean").read_bytes())

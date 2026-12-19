@@ -1,8 +1,8 @@
 import Memories
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {s t : State} {code m : Bytes} {i : Input} {pc fee dest : Nat}
   {stack next : List Nat} {st : Storage.State} {op : UInt8} {arity : Nat}
@@ -59,4 +59,4 @@ theorem halt {off n : Nat} (r : Bool) (hit : code[pc]? = some (if r then 0xfd el
     simp only [ite_eq_right low,bind,Except.bind]
     exact ⟨rfl,_,_,rfl,out,Ethereum.Sat256.subNat_toNat _ _⟩
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

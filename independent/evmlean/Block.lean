@@ -1,9 +1,9 @@
 import Step
-import FormalEVM.EVM.Path
+import Hence.EVM.Path
 
-namespace FormalEVM.Bridge
+namespace Hence.Bridge
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- A local path decorated with the opcode/arity check at each instruction.
     Nothing about Xstep appears in a certificate. -/
@@ -117,4 +117,4 @@ theorem Block.transfer (p : Block code i a n cost b) (size : code.length < modul
         rw [nextLocal,show fuel+(n+1) = (fuel+n)+1 from rfl,paid]
         exact restT fuel
 
-end FormalEVM.Bridge
+end Hence.Bridge

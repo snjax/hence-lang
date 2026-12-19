@@ -29,7 +29,7 @@ def extend(files, body, folder, plan):
     if method not in prices["order"]:
         raise ValueError(f"No method {method} in {name}")
     index = prices["order"].index(method)
-    imports = ["import FormalEVM.Proof.OracleBinding"]
+    imports = ["import Hence.Proof.OracleBinding"]
     lines = []
     for text in (lib.pop("Certificate.lean"), files["Certificate.lean"]):
         for line in text.splitlines():
@@ -39,7 +39,7 @@ def extend(files, body, folder, plan):
                 imports.append(line)
     extra = ""
     if plan:
-        imports.insert(0,"import FormalEVM.Proof.OracleProgram")
+        imports.insert(0,"import Hence.Proof.OracleProgram")
         files["plan.json"] = place.encode_plan(plan)
         extra = f"""
 theorem program : Proof.OracleClient.Program raw Examples.{name}.sourceBytes
@@ -49,7 +49,7 @@ theorem program : Proof.OracleClient.Program raw Examples.{name}.sourceBytes
   Proof.OracleClient.Bound.program bound (by unfold Proof.OracleClient.Pair; decide +kernel)
 """
     proof = "\n".join(imports + lines) + f"""
-namespace FormalEVM.Certificates.Adapter
+namespace Hence.Certificates.Adapter
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
 
@@ -60,7 +60,7 @@ theorem bound : Proof.OracleClient.Bound raw Examples.{name}.sourceBytes dest
     {name}.certified (by decide +kernel) Examples.{name}.translated
     (by decide +kernel) (by simp [{name}.rows]) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
-{extra}end FormalEVM.Certificates.Adapter
+{extra}end Hence.Certificates.Adapter
 """
     return {**files, "Certificate.lean":proof, **{"library-"+k:v for k,v in lib.items()}}
 
@@ -87,7 +87,7 @@ def obligation(client_goal, body, files, plan):
         claim = (f'Program raw target.sourceBytes {plan["sender"]} {plan["nonce"]} '
                  f'{plan["library"]} {plan["client"]}')
         root = "program"
-    return f"""import FormalEVM.Proof.OracleProgram
+    return f"""import Hence.Proof.OracleProgram
 {goal}
 {client}
 def Delivery : Prop :=
@@ -99,15 +99,15 @@ def Delivery : Prop :=
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("client", DSL.abiJson (spec.contract {meter["target"]}).abi),
   ("library", DSL.abiJson target.abi)]).compress)
-end FormalEVM.Request
+end Hence.Request
 """, f"""import Expected
 import Certificate
 set_option maxRecDepth 32000
 set_option maxHeartbeats 12000000
-theorem FormalEVM.Request.delivered : FormalEVM.Request.Delivery :=
-  ⟨FormalEVM.Certificates.Adapter.{root}, FormalEVM.Certificates.Adapter.certified,
+theorem Hence.Request.delivered : Hence.Request.Delivery :=
+  ⟨Hence.Certificates.Adapter.{root}, Hence.Certificates.Adapter.certified,
     {term}⟩
-#print axioms FormalEVM.Request.delivered
+#print axioms Hence.Request.delivered
 """
 
 

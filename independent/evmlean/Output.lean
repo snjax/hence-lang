@@ -1,8 +1,8 @@
 import Branches
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 variable {code : Bytes} {i : Input} {pc v n : Nat} {st : List Nat} {m : Bytes}
 
@@ -162,4 +162,4 @@ theorem wordSize (hit : code[pc]? = some 0x59)
   · rw [write_length]; exact tail
   · unfold step; rw [hit]; rfl
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

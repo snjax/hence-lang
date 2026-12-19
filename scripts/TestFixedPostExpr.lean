@@ -1,4 +1,4 @@
-import FormalEVM.DSL.Fixed.PostExpr
+import Hence.DSL.Fixed.PostExpr
 
 namespace TestFixedPostExpr
 

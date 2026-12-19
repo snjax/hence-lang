@@ -5,7 +5,7 @@ import market_quotes
 import market_replay as replay
 
 
-MODULE = "FormalEVM.IR.Auto.ServiceQuoteGas"
+MODULE = "Hence.IR.Auto.ServiceQuoteGas"
 
 CHECKS = """
 open IR.Auto.ServiceQuotes World.Execution
@@ -61,7 +61,7 @@ def quoteChecks (r : IR.Auto.QuoteReplay.Route) : Bool := Id.run do
 #guard quotes.all quoteChecks
 #eval IO.println s!"Quote gas {quotes.map (fun r => (r.name,budget plan r (some (16,16)),budget plan r none))}"
 #eval IO.println s!"Quote gas maxima {budgetAll plan quotes (some (16,16))}, {budgetAll plan quotes none}"
-end FormalEVM.Candidate
+end Hence.Candidate
 """
 
 

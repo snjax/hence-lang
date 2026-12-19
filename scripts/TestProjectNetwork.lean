@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.ProjectReceipts
+import Hence.IR.Auto.Batch.ProjectReceipts
 
 namespace TestProjectNetwork
-open FormalEVM DSL.Fixed IR.Auto.Batch ProjectReplay
+open Hence DSL.Fixed IR.Auto.Batch ProjectReplay
 open World.Execution
 
 -- Minimal approve(address,uint256) fixture. Save the amount at the spender's slot.

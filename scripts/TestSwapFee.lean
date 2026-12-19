@@ -1,9 +1,9 @@
-import FormalEVM.DSL.Exchange.Fee
+import Hence.DSL.Exchange.Fee
 
 namespace TestSwapFee
-open FormalEVM.DSL
+open Hence.DSL
 
-private def source := include_str "../examples/historical/Exchange.fem"
+private def source := include_str "../examples/historical/Exchange.hence"
 private def raw (s : String) := s.toUTF8.data.toList.map UInt8.toNat
 private def fee (s : String) := (SwapFee.read LP.raw (raw s)).toOption
 private def variant (net scale : Nat) :=

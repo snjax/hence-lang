@@ -27,8 +27,8 @@ python3 -B bench/three_pool_history.py --access-list --check
 ```sh
 history=bench/results/three_pool/access
 package=.work/PoolAccess
-python3 -B scripts/fem.py build FormalEVM/DSL/ThreePool "$package" \
+python3 -B scripts/hence.py build Hence/DSL/ThreePool "$package" \
   --engine three-pool-linked --trust native --replay "$history"
-python3 -B scripts/fem.py verify FormalEVM/DSL/ThreePool "$package" \
+python3 -B scripts/hence.py verify Hence/DSL/ThreePool "$package" \
   --engine three-pool-linked --trust native --replay "$history"
 ```

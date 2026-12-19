@@ -12,7 +12,7 @@ import verify_auto
 
 def bid(folder, *, product, limit):
     """The maximal product of two naturals with sum at most 93 is 46 * 47."""
-    source = folder / "Bid.fem"
+    source = folder / "Bid.hence"
     op = "*" if product else "+"
     source.write_text(f"""contract Bid {{
   state capacity: Nat

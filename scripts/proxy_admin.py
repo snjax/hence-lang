@@ -7,7 +7,7 @@ from account_proxy import Config
 from segments import SHAPES, boundaries, segment
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = ROOT / "FormalEVM/IR/Auto/ProxyAdmin.lean"
+TARGET = ROOT / "Hence/IR/Auto/ProxyAdmin.lean"
 BEGIN = "-- BEGIN scripts/proxy_admin.py\n"
 END = "-- END scripts/proxy_admin.py\n"
 

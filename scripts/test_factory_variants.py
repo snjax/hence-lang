@@ -1,11 +1,11 @@
-"""Exercise a renamed Factory.fem with equivalent Exchange sources on Cancun Anvil."""
+"""Exercise a renamed Factory.hence with equivalent Exchange sources on Cancun Anvil."""
 from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from test_fem_factory import ARTIFACTS, AUDIT, ENGINE, SOURCE
-from test_fem_market import fem
+from test_hence_factory import ARTIFACTS, AUDIT, ENGINE, SOURCE
+from test_hence_market import hence
 from verify_atomic_factory import SOURCES
 from verify_market import IMAGES, images
 from test_atomic_factory import child_address, raw
@@ -17,27 +17,27 @@ def variant(source):
     for name in SOURCES:
         original = (SOURCE / name).read_bytes()
         data = original
-        if name == "Factory.fem":
+        if name == "Factory.hence":
             # The public state key and the new method argument have independent scopes.
             header, body = original.split(b"external createExchange", 1)
             data = header + b"external openMarket" + body.replace(b"token", b"asset").replace(b"pool", b"exchange")
-        elif name == "Exchange.fem":
+        elif name == "Exchange.hence":
             data = original.replace(b"numerator", b"dividend")
-        elif name == "ExchangeActions.fem":
+        elif name == "ExchangeActions.hence":
             data = original.replace(b"registered", b"registeredPool")
-        assert data != original or name == "LiquidityToken.fem", name
+        assert data != original or name == "LiquidityToken.hence", name
         (source / name).write_bytes(data)
 
 
 def explain(work, source):
     args = ("explain", source, *ENGINE)
-    output = fem(work, *args)
+    output = hence(work, *args)
     assert "Factory  getExchange, openMarket" in output.splitlines(), output
     assert "Trust    native" in output.splitlines(), output
 
-    factory = source / "Factory.fem"
+    factory = source / "Factory.hence"
     original = factory.read_bytes()
-    invalid = "Invalid Factory.fem or Exchange setup ABI"
+    invalid = "Invalid Factory.hence or Exchange setup ABI"
     for old, new, reason in (
         (b"getExchange", b"findExchange", "Exchange requires getExchange(address)"),
         (b"atomic deploy", b"deploy", invalid),
@@ -45,7 +45,7 @@ def explain(work, source):
     ):
         assert old in original
         factory.write_bytes(original.replace(old, new))
-        error = fem(work, *args, reject=True)
+        error = hence(work, *args, reject=True)
         assert reason in error, error
     factory.write_bytes(original)
     return output.split("Methods  ")[1].strip().split(", ")
@@ -64,14 +64,14 @@ def signatures(abi):
 def package(work, source, names):
     folder = work / "linked exchange"
     args = (source, folder, *ENGINE)
-    built = json.loads(fem(work, "build", *args).splitlines()[-1])
+    built = json.loads(hence(work, "build", *args).splitlines()[-1])
     assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates"
     files = {p.name: p.read_bytes() for p in folder.iterdir()}
     assert files.keys() == ARTIFACTS
     assert built["trust"] == json.loads(files[AUDIT]) and built["trust"]["policy"] == "native"
     assert built["sha256"] == {k: sha256(v).hexdigest() for k, v in files.items()}
     assert all(files[name] == (source / name).read_bytes() for name in SOURCES)
-    assert built == json.loads(fem(work, "verify", *args).splitlines()[-1])
+    assert built == json.loads(hence(work, "verify", *args).splitlines()[-1])
 
     factory = json.loads(files["abi.json"])
     address = ("address",)

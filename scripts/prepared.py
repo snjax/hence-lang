@@ -14,13 +14,13 @@ from backend.prepared import compile_prepared
 
 def build():
     checked.WORK.mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.IR.Checked.Prepared.Contract",
-                     "FormalEVM.IR.Checked.Prepared.Json", "FormalEVM.DSL.Json")
+    lake_build.build("Hence.IR.Checked.Prepared.Contract",
+                     "Hence.IR.Checked.Prepared.Json", "Hence.DSL.Json")
 
 
 def describe(source):
     with TemporaryDirectory(dir=checked.WORK) as folder:
-        f = Path(folder) / "source.fem"
+        f = Path(folder) / "source.hence"
         f.write_bytes(source)
         return json.loads(lake_build.read(
             ["lean", "--run", "scripts/PreparedSource.lean", f], cwd=checked.ROOT,
@@ -68,8 +68,8 @@ def controls(source, package):
         bad = dict(plan)
         bad[field] = bad[field] + ([63] if field == "layout" else [["pop"]])
         tests.append((source, rt, tag, limit, checked.prepared_hint(checked.dumps(bad))))
-    lines = ["import FormalEVM.IR.Checked.Prepared.Contract", checked.SETTINGS,
-             "open FormalEVM.IR.Checked.Prepared"]
+    lines = ["import Hence.IR.Checked.Prepared.Contract", checked.SETTINGS,
+             "open Hence.IR.Checked.Prepared"]
     for raw, code, t, l, p in tests:
         lines.append(f"example : validates {list(raw)} {list(code)} {t} {l} {p} = false := by decide +kernel")
     with TemporaryDirectory(dir=checked.WORK) as tmp:

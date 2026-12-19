@@ -19,11 +19,11 @@ def layout_query(ns, address, pairs):
   let account : Option String := none""")
     return f"""
 section
-open Lean Meta Elab FormalEVM.IR.Auto.Batch
+open Lean Meta Elab Hence.IR.Auto.Batch
 run_cmd Command.liftTermElabM do
   let type := mkConst ``_root_.{ns}.State
 {body}
-  IO.println ("FEM_SLOTS " ++ (toJson (names, account)).compress)
+  IO.println ("HENCE_SLOTS " ++ (toJson (names, account)).compress)
 end
 """
 

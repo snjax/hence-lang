@@ -14,16 +14,16 @@ import verify
 import verify_market as package
 
 ENTRY = replay.HISTORY
-ABI = "FormalEVM.DSL.Service.Json"
-TOKEN_HISTORY = "FormalEVM.Market.TokenHistory"
+ABI = "Hence.DSL.Service.Json"
+TOKEN_HISTORY = "Hence.Market.TokenHistory"
 
 SOURCE_BINDING = """
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 theorem sources : DSL.Exchange.Full.Sources Request.shares Request.base Request.actions raw where
   token := ⟨by native_decide⟩
   market := ⟨by native_decide⟩
   linked := by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
 
 
@@ -256,7 +256,7 @@ private def coverageField : Market.Replay.Role → String
   let caps := ("receive()",budget none) :: w.roles.map fun r =>
     ((w.describe r).canonical,budget (some r))
   let reads := (w.roles.filter (·.isView)).map fun r => (w.describe r).canonical
-  IO.println ("FEM_FRAME_GAS " ++ (Lean.toJson
+  IO.println ("HENCE_FRAME_GAS " ++ (Lean.toJson
     (caps,reads,Market.Replay.lockBudget,w.refusalBudget)).compress)
   let methods := [IR.Auto.ServiceLiquidityEntry.Method.issue,.burn]
   let guards := w.early.map fun r =>
@@ -269,7 +269,7 @@ private def coverageField : Market.Replay.Role → String
     ((m.endpoint w.issueName w.burnName).canonical, (w.lpChecks m).length)
   let routes := w.hops.map fun r => (r.endpoint.canonical, r.lookup, (r.exact matches .input), r.shared.map routedCondition, r.limits.map routedBound)
   let allExits := "receive()" :: w.roles.map fun r => (w.describe r).canonical
-  IO.println ("FEM_ROLES " ++ (Lean.toJson ((rows,classified,allExits),guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
+  IO.println ("HENCE_ROLES " ++ (Lean.toJson ((rows,classified,allExits),guards,("receive()",true,empty) :: price,floor,lp,routes)).compress)
 """
 
 
@@ -284,7 +284,7 @@ class MarketAudit(auto_trust.Audit):
         super().collect(used, certificate, binding)
 
         def extract(field):
-            tag = "FEM_" + field.replace(" ", "_").upper() + " "
+            tag = "HENCE_" + field.replace(" ", "_").upper() + " "
             entries = [line.removeprefix(tag) for line in binding.splitlines() if line.startswith(tag)]
             if len(entries) != 1:
                 raise ValueError(f"Missing or ambiguous Market {field}")
@@ -535,8 +535,8 @@ theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAcc
 import {replay.FRAME_GAS}
 import {module}
 import {ABI}
-import FormalEVM.Market.RootInputs
-namespace FormalEVM.Request
+import Hence.Market.RootInputs
+namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
@@ -553,11 +553,11 @@ def Verified (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Progr
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
   | .error _ => throw (IO.userError "Invalid service")
-end FormalEVM.Request
+end Hence.Request
 """
     binding = f"""import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem {main} : Required :=
@@ -569,7 +569,7 @@ theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boo
 theorem checkedNetworks : Market.Replay.CheckedDeployments shares base actions boot body {base} {total} :=
   Market.Replay.FundedDeployments.checkedInputs fundedNetworks
 """ + COVERAGE.replace("delivered.", main + ".") + discharge + """
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, binding
 
@@ -599,11 +599,11 @@ def certify(files, *, export=False, history=None, trace=None, compare=False):
         if token_history(history):
             check, tokens = "Market.Replay.replayTokens", " Request.replayTokens"
         proof += f"""
-namespace FormalEVM.Candidate
+namespace Hence.Candidate
 theorem historyAccepted :
     {check} Request.shares Request.base Request.actions Request.body
       {base} {total} Request.replayBatch Request.replayFuel{tokens} = true := by native_decide
-end FormalEVM.Candidate
+end Hence.Candidate
 """
     inputs["Certificate.lean"] = proof
     plain = binding
@@ -613,7 +613,7 @@ end FormalEVM.Candidate
         abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
     coverage = audit.coverage(json.loads(abi))
     if history is not None:
-        if not any(item["name"].startswith("FormalEVM.Candidate.historyAccepted.")
+        if not any(item["name"].startswith("Hence.Candidate.historyAccepted.")
                    for item in audit.report["additional"]):
             raise ValueError("The delivered certificate is missing the concrete history")
         data = json.loads(history)
@@ -636,7 +636,7 @@ end FormalEVM.Candidate
                   sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 
     if receipts is not None:
-        if not any(item["name"].startswith("FormalEVM.Candidate.receiptsAccepted.")
+        if not any(item["name"].startswith("Hence.Candidate.receiptsAccepted.")
                    and "checkedService" in item["claim"] for item in audit.report["additional"]):
             raise ValueError("Missing checked DSL replay")
         auto_trust.bind_proof(expected + proof + plain, audit.report)
@@ -653,7 +653,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "FormalEVM.Market.RootInputs", *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)
@@ -666,7 +666,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="directory with the three independent .fem sources")
+    parser.add_argument("source", type=Path, help="directory with the three independent .hence sources")
     parser.add_argument("package", type=Path, help="six data files, no executable proof code")
     parser.add_argument("--export", action="store_true", help="produce a fresh checked package")
     parser.add_argument("--history", type=Path, help="also certify a concrete deployment and request history")

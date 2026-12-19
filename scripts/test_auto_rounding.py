@@ -12,7 +12,7 @@ from verify_auto import audit
 from backend.auto_word import checks, constants, quotient
 
 WAD = 10**18
-INVOICE = (ROOT / "examples/rates/Invoice.fem").read_bytes()
+INVOICE = (ROOT / "examples/rates/Invoice.hence").read_bytes()
 UNWRAPPED = INVOICE.replace(b"(wad - 1)", b"wad - 1")
 NEAREST = INVOICE.replace(b"Invoice", b"Nearest").replace(b"due(", b"charge(").replace(
     b"quantity * price + (wad - 1)", b"price * quantity + 500000000000000000")

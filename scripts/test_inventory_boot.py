@@ -10,8 +10,8 @@ ARM = bytes.fromhex("5b5f5ffd")
 
 
 def controls():
-    yield """import FormalEVM.Proof.Inventory.BootFlexible
-namespace FormalEVM.Proof.Inventory.Boot.Test
+    yield """import Hence.Proof.Inventory.BootFlexible
+namespace Hence.Proof.Inventory.Boot.Test
 open EVM DSL.Inventory
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 32000
@@ -55,11 +55,11 @@ example : Flexible.checked d slot c rt = {str(valid).lower()} := by decide +kern
 example : Flexible.checked d slot c [0] = false := by decide +kernel
 """
         yield f"end {name}"
-    yield "end FormalEVM.Proof.Inventory.Boot.Test"
+    yield "end Hence.Proof.Inventory.Boot.Test"
 
 
 if __name__ == "__main__":
-    subprocess.run(["lake", "build", "FormalEVM.Proof.Inventory.BootFlexible"], cwd=ROOT, check=True)
+    subprocess.run(["lake", "build", "Hence.Proof.Inventory.BootFlexible"], cwd=ROOT, check=True)
     with TemporaryDirectory() as folder:
         src = Path(folder) / "BootControls.lean"
         src.write_text("\n".join(controls()) + "\n")

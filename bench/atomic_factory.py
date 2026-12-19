@@ -34,7 +34,7 @@ def abi(items):
 
 
 def images(child, *, profiles=None):
-    yield "FEM/compact", build(child, compact=True)
+    yield "Hence/compact", build(child, compact=True)
     sol = Template((SOURCE / "AtomicFactory.sol.in").read_text())
     lithe = Template((SOURCE / "AtomicFactory.lithe.in").read_text())
     literals = f'''bytes memory child = hex"{child.hex()}";
@@ -63,7 +63,7 @@ def images(child, *, profiles=None):
                     boot, code = bytes.fromhex(boot), bytes.fromhex(code)
                     if mode == "suffix":
                         code += child
-                        # Share FEM's nonpayable creation header, including reuse
+                        # Share Hence's nonpayable creation header, including reuse
                         # of an empty revert arm when present in the runtime.
                         reject = next((pc for pc in reversed(jumpdests(code))
                                        if code.startswith(bytes.fromhex("5b5f5ffd"), pc)), None)
@@ -199,7 +199,7 @@ def benchmark():
             fields = [setting, *map(len, image), *trials[image], *(sha256(x).hexdigest() for x in image)]
             rows.append("\t".join(map(str, fields)))
         assert not controls and common is not None
-        assert len(rows) == 1 + 1 + 2 * 2 * 16 + 1  # header, FEM, Solidity profiles, Lithe
+        assert len(rows) == 1 + 1 + 2 * 2 * 16 + 1  # header, Hence, Solidity profiles, Lithe
         print("factory, child, inner CREATE and setup gas", *common, file=sys.stderr)
         return "\n".join(rows) + "\n"
 

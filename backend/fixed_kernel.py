@@ -6,7 +6,7 @@ else:
     import fixed_updates as updates
 
 DRIVER = fixed.ROOT / "scripts/FixedKernel.lean"
-EXPORT = "FormalEVM.IR.Auto.Shared.exportGroup"
+EXPORT = "Hence.IR.Auto.Shared.exportGroup"
 TEMP = ["temp", 0]
 
 
@@ -16,8 +16,8 @@ def driver():
 
 def load(module, declaration):
     fixed.validate_names(module, declaration)
-    return fixed.query(module, f"{EXPORT} {declaration}", "FormalEVM.IR.Auto.InferKernel",
-                       "FormalEVM.EVM.Keccak", drivers=(updates.DRIVER, DRIVER))
+    return fixed.query(module, f"{EXPORT} {declaration}", "Hence.IR.Auto.InferKernel",
+                       "Hence.EVM.Keccak", drivers=(updates.DRIVER, DRIVER))
 
 
 def _before(tests, reject):

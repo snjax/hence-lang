@@ -2,9 +2,9 @@ import Pure
 
 /-! Finite sequences of already checked transitions. A failed step consumes
     the remaining gas and an affordable prefix admits a continuation. -/
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State)
-open FormalEVM.EVM
+open Hence.EVM
 
 inductive Span (code : Bytes) (i : Input) : Frame → Nat → Frame → Prop
   | refl (a) : Span code i a 0 a
@@ -64,4 +64,4 @@ theorem Span.run (p : Span code i a cost b) (ready : Ready code i a s)
       exact ⟨u,m,valid,⟨h.accounts.trans same.accounts,h.substate.trans same.substate,
         h.env.trans same.env⟩,by omega,depth,eq⟩
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

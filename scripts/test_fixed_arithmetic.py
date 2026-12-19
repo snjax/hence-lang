@@ -50,8 +50,8 @@ def computed_views():
 
 
 def local():
-    fixed._lake("build", "FormalEVM.IR.Auto.UpdateReplay", "FormalEVM.IR.Auto.InferUpdates",
-                "FormalEVM.DSL.Fixed.Syntax", "FormalEVM.IR.Auto.NamedStorage")
+    fixed._lake("build", "Hence.IR.Auto.UpdateReplay", "Hence.IR.Auto.InferUpdates",
+                "Hence.DSL.Fixed.Syntax", "Hence.IR.Auto.NamedStorage")
     actions = compile_sample(SOURCE)
     runtime = compile_runtime(actions)
     assert runtime.bounded and len(runtime.arms) == 8

@@ -42,11 +42,11 @@ theorem controls : rejectsAltered = true := by native_decide
 def check(source, plan, code, labels):
     parts = [f"import {registry.MODULE}", replay.prelude(source, plan, code, labels),
              registry.generate(plan, code, labels), controls(code, labels)]
-    parts.append(f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+    parts.append(f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {registry.claim(labels)} ∧ rejectsAltered = true := ⟨factoryLookup, controls⟩
-end FormalEVM.Request
+end Hence.Request
 """)
     text = auto_trust.instrument("\n".join(parts), "native", ("Candidate",))[0]
     try:

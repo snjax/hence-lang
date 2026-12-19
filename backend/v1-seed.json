@@ -1,7 +1,7 @@
 {
   "runtime": "v1.runtime.hex",
-  "namespace": "FormalEVM.V1.Seed",
-  "imports": ["FormalEVM.V1.Code", "FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.V1.Seed",
+  "imports": ["Hence.V1.Code", "Hence.Proof.Blocks"],
   "fragments": [
     ["slot", 275, 277, ""],
     ["issued", 278, 281, "supply"],

@@ -10,11 +10,11 @@ def certificate(source, plan, code, labels):
     text = "\n".join([f"import {routes.MODULE}", replay.prelude(source, plan, code, labels),
                       replay.admission(plan, labels), replay.decoding(plan, code, labels),
                       routes.generate(plan, code, labels, replay.OPS, replay.entry_steps),
-                      f"""end FormalEVM.Candidate
-namespace FormalEVM.Request
+                      f"""end Hence.Candidate
+namespace Hence.Request
 open Candidate
 theorem delivered : {routes.claim(labels, execution=True)} := routed.execution
-end FormalEVM.Request
+end Hence.Request
 """])
     return replay.auto_trust.instrument(text, "native", ("Candidate",))[0]
 

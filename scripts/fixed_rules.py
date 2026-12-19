@@ -39,20 +39,20 @@ class Rules:
         imports, specs, proofs, bindings = zip(*parts, strict=True)
         imports = "".join(dict.fromkeys("".join(imports).splitlines(keepends=True)))
         spec = "".join(specs) + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 def Delivery : Prop := {" ∧ ".join(tags)}
 {prop.abi_report(source, "FixedRequest.")}
-end FormalEVM.Request
+end Hence.Request
 """
         terms = ["delivered" + tag for tag in tags]
         witness = terms[0] if len(terms) == 1 else "⟨" + ", ".join(terms) + "⟩"
         binding = "".join(bindings) + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem delivered : Delivery := {witness}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
         return prop.standalone(source, files, (imports, spec, "".join(proofs), binding))
 

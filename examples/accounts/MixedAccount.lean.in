@@ -1,8 +1,8 @@
-import FormalEVM.Proof.Account.Reachable
+import Hence.Proof.Account.Reachable
 import Expected
 import Certificate
 
-namespace FormalEVM.Certificates.MixedAccount
+namespace Hence.Certificates.MixedAccount
 open Proof.Account World World.Execution DSL.Account EVM.Deployment
 set_option maxRecDepth 10000
 
@@ -62,4 +62,4 @@ theorem reachable {gas : Nat} (native : Calls.precompile target = false) (free :
   rw [Package.reachable (c := Request.MixedAccount) certified sourceShape native free funded funds creator ys]
   exact DSL.Account.reachable sourceShape
 
-end FormalEVM.Certificates.MixedAccount
+end Hence.Certificates.MixedAccount

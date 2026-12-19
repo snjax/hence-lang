@@ -1,13 +1,13 @@
 import PoolViews
 import PoolAddress
-import FormalEVM.V1.SeedPaths
-import FormalEVM.V1.QuoteEntry
+import Hence.V1.SeedPaths
+import Hence.V1.QuoteEntry
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (Decodes fee body arg entryCost)
-open FormalEVM.DSL.Examples.V1 (Direction)
+open Hence.EVM
+open Hence.V1 (Decodes fee body arg entryCost)
+open Hence.DSL.Examples.V1 (Direction)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1500000
 
@@ -129,4 +129,4 @@ theorem tradeEntry (initial : Pure.Entry V1.code s) (budget : gas s < n)
     rw [eq] at priced
     exact priced.denied (by omega)
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

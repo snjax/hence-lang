@@ -1,8 +1,8 @@
-import FormalEVM.Upgrade.Template
+import Hence.Upgrade.Template
 
 /- Private line protocol for quota.py. All package contents are regenerated
    from declarations in the parameterized Lean template. -/
-open FormalEVM FormalEVM.Upgrade.Template
+open Hence Hence.Upgrade.Template
 
 private def hex (bs : EVM.Bytes) : String :=
   String.join (bs.map fun b => (if b.toNat < 16 then "0" else "") ++

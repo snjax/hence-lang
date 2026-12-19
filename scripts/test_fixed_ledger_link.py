@@ -10,9 +10,9 @@ import ledger
 from verify_fixed import ROOT, run as lake
 
 
-CLIENT = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Read
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+CLIENT = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Read
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Units (s, msg) {
   state ledger : address
@@ -43,8 +43,8 @@ def run(folder, prebuilt=False):
     assert [(call["method"], call["args"]) for call in calls] == [
         ("creditsOf", ["arg0"]), ("balanceOf", ["sender"])]
 
-    source = ROOT / "examples/ledgers/Credits.fem"
-    other = folder / "Ratio.fem"
+    source = ROOT / "examples/ledgers/Credits.hence"
+    other = folder / "Ratio.hence"
     other.write_text(source.read_text().replace(
         "creditsOf(owner: Provider) = owner.units", "creditsOf(owner: Provider) = owner.units / 2"))
     rows = lake(ROOT, "env", "lean", "--run", "scripts/Ledger.lean", source, other)

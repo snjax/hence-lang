@@ -160,8 +160,8 @@ def artifacts(order=DEFAULT_ORDER, routes=DEFAULT_ROUTES):
     yield "backend/curve_lp.creation.hex", init.hex() + "\n"
     yield "backend/curve_lp.json", json.dumps(labels, indent=2) + "\n"
     code = lean_module("CurveLP", rt, init, labels["reject"])
-    yield "FormalEVM/CurveLP/Code.lean", code.replace("curvelp.py", "curve_lp.py")
-    yield "FormalEVM/CurveLP/Binding.lean", lp.binding("FormalEVM.CurveLP", labels, shared=True)
+    yield "Hence/CurveLP/Code.lean", code.replace("curvelp.py", "curve_lp.py")
+    yield "Hence/CurveLP/Binding.lean", lp.binding("Hence.CurveLP", labels, shared=True)
     def path(name, start, end, stack="", memory=()):
         return name, labels[start], labels[end], stack, memory
     fragments = lp.ledger_paths(labels, guarded=True) + [
@@ -171,28 +171,28 @@ def artifacts(order=DEFAULT_ORDER, routes=DEFAULT_ROUTES):
         path("maximum", "full", "allowed", "v k a b n", ["x", "y"]),
         path("infinite", "infinite", "infiniteEnd", "v k a b n", ["x", "y"]),
     ]
-    yield "FormalEVM/CurveLP/Segments.lean", render(
-        "FormalEVM.CurveLP.Paths", fragments, code=rt,
-        imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
+    yield "Hence/CurveLP/Segments.lean", render(
+        "Hence.CurveLP.Paths", fragments, code=rt,
+        imports=["Hence.CurveLP.Code", "Hence.Proof.Blocks"])
 
     def block(name, methods):
         paths = storage_paths.discover(rt, [labels[m + ".body"] for m in methods],
                                        [labels[k] for k in ("reject", "sent", "reply")])
-        return f"FormalEVM/CurveLP/{name}.lean", render(
-            "FormalEVM.CurveLP.Paths", paths, code=rt,
-            imports=["FormalEVM.CurveLP.Code", "FormalEVM.Proof.Blocks"])
+        return f"Hence/CurveLP/{name}.lean", render(
+            "Hence.CurveLP.Paths", paths, code=rt,
+            imports=["Hence.CurveLP.Code", "Hence.Proof.Blocks"])
 
     yield block("IssueBlocks", ["mint", "burnFrom", "set_minter"])
     yield block("ReadBlocks", ["minter", "decimals", "name", "symbol"])
-    yield "FormalEVM/CurveLP/Arguments.lean", dynamic_abi.render(
-        "FormalEVM.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
+    yield "Hence/CurveLP/Arguments.lean", dynamic_abi.render(
+        "Hence.CurveLP", "set_name", "DSL.CurveLP.rename", rt,
         labels["set_name.body"], labels["rename"], RENAME,
         query=("issuer", "DSL.CurveLP.owner", 0), caller_reject=labels["reject"],
-        writer="FormalEVM.CurveLP.RenameBlocks")
-    yield "FormalEVM/CurveLP/RenameBlocks.lean", storage_suffix.render(
-        "FormalEVM.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
-    yield "FormalEVM/CurveLP/Text.lean", text_binding.render("CurveLP", "DSL.CurveLP", "set_name", "rename")
-    yield "FormalEVM/ThreePool/Rename.lean", text_binding.render_policy(
+        writer="Hence.CurveLP.RenameBlocks")
+    yield "Hence/CurveLP/RenameBlocks.lean", storage_suffix.render(
+        "Hence.CurveLP", rt, labels["commitName"], 2 * len(list(dynamic_abi.fields(RENAME))))
+    yield "Hence/CurveLP/Text.lean", text_binding.render("CurveLP", "DSL.CurveLP", "set_name", "rename")
+    yield "Hence/ThreePool/Rename.lean", text_binding.render_policy(
         "CurveLP", "set_name", "ThreePool", "Pool", "owner", "Owner")
 
 

@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from backend.atomic_factory import _deploy_gas, _setup_fee, build
 
 
-MODULES = tuple("FormalEVM.IR.Auto." + name for name in (
+MODULES = tuple("Hence.IR.Auto." + name for name in (
     "FactoryCreate", "CheckCreated", "SetupPayload", "EmptyReply", "WriteWord"))
 SETUP = 0x66d38203
 
@@ -40,7 +40,7 @@ def images():
 
 
 CHECKS = """
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto
 def bytesOf (s : String) : EVM.Bytes := (s.splitOn " ").map fun v => v.toNat!.toUInt8
 def flip (code : EVM.Bytes) (pc : Nat) := code.set pc ((code[pc]?.getD 0) ^^^ 1)

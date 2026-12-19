@@ -1,12 +1,12 @@
-import FormalEVM.DSL.LP.Source
-import FormalEVM.DSL.LP.Execution
-import FormalEVM.DSL.Source.Json
-import FormalEVM.DSL.TokenSource
-import FormalEVM.DSL.PoolSource
-import FormalEVM.DSL.CellSource
-import FormalEVM.DSL.Inventory.Source
+import Hence.DSL.LP.Source
+import Hence.DSL.LP.Execution
+import Hence.DSL.Source.Json
+import Hence.DSL.TokenSource
+import Hence.DSL.PoolSource
+import Hence.DSL.CellSource
+import Hence.DSL.Inventory.Source
 
-open FormalEVM.DSL
+open Hence.DSL
 
 #print axioms LP.translated
 #print axioms LP.view_output
@@ -18,7 +18,7 @@ open FormalEVM.DSL
 private def bytes (s : String) : List Nat := s.toUTF8.data.toList.map UInt8.toNat
 
 private def load (name : String) : IO (List Nat) := do
-  return (← IO.FS.readBinFile ("examples/" ++ name ++ ".fem")).data.toList.map UInt8.toNat
+  return (← IO.FS.readBinFile ("examples/" ++ name ++ ".hence")).data.toList.map UInt8.toNat
 
 private def readResult {α : Type} (result : Except String α) : IO α :=
   match result with
@@ -33,7 +33,7 @@ private def invalid (s : String) (i : Source.Imports := {}) : IO Unit :=
 
 private def checkLP : IO Unit := do
   let raw ← load "historical/LiquidityToken"
-  ensure (raw == LP.raw) "LP source changed. Rebuild FormalEVM.DSL.LP.Source"
+  ensure (raw == LP.raw) "LP source changed. Rebuild Hence.DSL.LP.Source"
   let p ← readResult (Source.parse raw)
   ensure (p == LP.program) "LP AST or metadata mismatch"
   let abi ← readResult p.abiJson.getArr?
@@ -48,7 +48,7 @@ private def checkLP : IO Unit := do
       | "approve" | "transfer" | "transferFrom" => "bool"
       | _ => "uint256"
     ensure (ty == expected) f.name
-  let s ← IO.FS.readFile "examples/historical/LiquidityToken.fem"
+  let s ← IO.FS.readFile "examples/historical/LiquidityToken.hence"
   let sameWord := s.replace "bytes32(\"Uniswap V1\")" (toString LP.nameWord)
   let altered ← readResult (Source.parse (bytes sameWord))
   ensure (altered.contract == p.contract && altered != p) "lost nominal ABI type"

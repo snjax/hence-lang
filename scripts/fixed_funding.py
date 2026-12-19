@@ -31,20 +31,20 @@ def proposal(program, ns, files):
              if line.startswith(tuple("def "+k+" :" for k in
                                       ("router", "remoteIds", "remoteTraces", "sendIds", "callTraces")))]
     prefix, layout = views.inference_layout("", views.address_modules(program))
-    source = ("import FormalEVM.IR.Auto.Batch.Funded\nimport FormalEVM.IR.Auto.InferSends\n"
-              "import FormalEVM.IR.Auto.InferRemote\n" + views._prelude(ns, program) + f"""
-namespace FormalEVM.FixedRequest
+    source = ("import Hence.IR.Auto.Batch.Funded\nimport Hence.IR.Auto.InferSends\n"
+              "import Hence.IR.Auto.InferRemote\n" + views._prelude(ns, program) + f"""
+namespace Hence.FixedRequest
 open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 {chr(10).join(lines)}
 def reads := pick _root_.{ns}.methods remoteIds
 def moves := pick _root_.{ns}.methods sendIds
-#eval IO.println ("FEM_READ " ++ (Lean.toJson (reads.map (·.header.canonical),
+#eval IO.println ("HENCE_READ " ++ (Lean.toJson (reads.map (·.header.canonical),
   Timed.Calls.readGroupCosts router reads (infer_read_groups _root_.{ns}.methods using {prefix}) remoteTraces)).compress)
-#eval IO.println ("FEM_MOVE " ++ (Lean.toJson (moves.map (·.header.canonical),
+#eval IO.println ("HENCE_MOVE " ++ (Lean.toJson (moves.map (·.header.canonical),
   Timed.Calls.moveCosts router moves (infer_call_groups _root_.{ns}.methods using {layout}) callTraces)).compress)
-end FormalEVM.FixedRequest
+end Hence.FixedRequest
 """)
     raw = views.fixed._lake("env", "lean", "--stdin", source=source)
     return parse(raw, json.loads(files["assumptions.json"]))
@@ -52,7 +52,7 @@ end FormalEVM.FixedRequest
 
 def parse(output, assumptions):
     rows = []
-    for prefix, key in (("FEM_READ ", "staticcalls"), ("FEM_MOVE ", "calls")):
+    for prefix, key in (("HENCE_READ ", "staticcalls"), ("HENCE_MOVE ", "calls")):
         (data,) = [json.loads(line[len(prefix):]) for line in output.splitlines() if line.startswith(prefix)]
         names, costs = data
         if (not isinstance(names, list) or not all(isinstance(n, str) for n in names)

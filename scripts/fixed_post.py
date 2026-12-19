@@ -86,7 +86,7 @@ def sendInterfaces := {interfaces(ns, "FixedRequest")}"""
     exact IR.Auto.Batch.TokenPeer.effects (hs := sendInterfaces) (by decide +kernel)"""
     report = '' if suffix else prop.abi_report(path)
     axioms = "" if suffix else "#print axioms delivered"
-    imports = "".join(f"import FormalEVM.{m}\n" for m in headers)
+    imports = "".join(f"import Hence.{m}\n" for m in headers)
     # Preserve the state-only notation for definitions without a call binder.
     # Lean independently resolves method, argument names, offsets and types.
     if sends:
@@ -96,7 +96,7 @@ def sendInterfaces := {interfaces(ns, "FixedRequest")}"""
     else:
         relation = f"DSL.Fixed.Post.onState <| fixed_post {ns}.State from {expr}"
     spec = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open FixedRequest
 set_option maxRecDepth 64000
 {peer}
@@ -104,26 +104,26 @@ def relation{suffix} := {relation}
 def Transition{suffix} : Prop := DSL.Fixed.{checker}.Claim condition {ns}.methods {name} relation{suffix}
 def {delivery} : Prop := Transition{suffix}{extra}
 {report}
-end FormalEVM.Request
+end Hence.Request
 """
     proof = f"""
-namespace FormalEVM.FixedModel
+namespace Hence.FixedModel
 open FixedRequest Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem checked{suffix} : Transition{suffix} := by
   unfold Transition{suffix}
   {tactic} with [FixedRequest.condition, Request.relation{suffix}] finish {tactics.arithmetic}
-end FormalEVM.FixedModel
+end Hence.FixedModel
 """
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 theorem delivered{suffix} : {delivery} :=
   {witness}
 {axioms}
-end FormalEVM.Request
+end Hence.Request
 """
     return imports, spec, proof, binding
 

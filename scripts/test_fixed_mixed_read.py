@@ -10,9 +10,9 @@ from fixed_fixture import fixed_builds
 from test_fixed_remote import reject_candidate
 
 
-MIXED = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Read
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+MIXED = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Read
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract MixedQuote (s, msg) {
   state oracle, cached : Nat
@@ -27,9 +27,9 @@ contract MixedQuote (s, msg) {
 }
 """
 
-DIRECT = """import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Read
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+DIRECT = """import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Read
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract DirectQuote (s, msg) {
   state oracle : Nat

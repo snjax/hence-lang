@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.Extension
-import FormalEVM.DSL.Fixed.Contract
+import Hence.IR.Auto.Batch.Extension
+import Hence.DSL.Fixed.Contract
 
 namespace FixedExtension
-open FormalEVM DSL.Fixed DSL.Fixed.Concise IR.Auto.Batch
+open Hence DSL.Fixed DSL.Fixed.Concise IR.Auto.Batch
 
 contract Old (s, _msg) {
   state manager, cash : Nat

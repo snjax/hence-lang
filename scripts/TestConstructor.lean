@@ -1,7 +1,7 @@
-import FormalEVM.DSL.Fixed.Syntax
-import FormalEVM.IR.Auto.Batch.Replay
+import Hence.DSL.Fixed.Syntax
+import Hence.IR.Auto.Batch.Replay
 
-namespace FormalEVM.ConstructorTest
+namespace Hence.ConstructorTest
 open EVM IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed DSL.Fixed
 open scoped DSL.Fixed
 set_option maxHeartbeats 1000000
@@ -60,4 +60,4 @@ example : True := by
       replay_constructor plan, extra, slots with [Legal]
   trivial
 
-end FormalEVM.ConstructorTest
+end Hence.ConstructorTest

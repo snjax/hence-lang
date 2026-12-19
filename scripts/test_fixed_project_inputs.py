@@ -176,7 +176,7 @@ def report_checks(replay, oracle, expected):
                for scope in expected.values()]
 
     def collect(rows):
-        replay.collect("FEM_PROJECT " + json.dumps(records) + "\nFEM_DOMAINS " + json.dumps(rows))
+        replay.collect("HENCE_PROJECT " + json.dumps(records) + "\nHENCE_DOMAINS " + json.dumps(rows))
 
     collect(domains)
     assert json.loads(json.dumps(replay.domains)) == expected
@@ -263,7 +263,7 @@ def child_only(folder, oracle):
 
 
 def command(action, source, out, failure=None):
-    proc = subprocess.run([sys.executable, "-B", "scripts/fem.py", action, source, out,
+    proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", action, source, out,
                            "--trust", "native", "--engine", "project"], cwd=ROOT, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if failure:
@@ -319,7 +319,7 @@ def compare(out, journal, oracle, name):
     assert [c.stem for c in checks] == (["scoped"] if name == "Market" else [])
     for cert in [out / "Linked.lean", *checks]:
         audit = json.loads(cert.with_suffix(".lean.trust.json").read_bytes())
-        assert audit["theorem"] == "FormalEVM.Request.delivered"
+        assert audit["theorem"] == "Hence.Request.delivered"
         assert audit["sourceProofSHA256"] == sha256(cert.read_bytes()).hexdigest()
         assert {entry["provider"] for entry in audit["additional"]} == {"native_decide"}
         text = cert.read_text()

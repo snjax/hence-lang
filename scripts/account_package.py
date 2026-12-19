@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import fixed_accounts as accounts
 
-MODULE = "FormalEVM.IR.Auto.Batch.AccountLayout"
+MODULE = "Hence.IR.Auto.Batch.AccountLayout"
 
 
 def model(path, *, legacy=False):
@@ -26,9 +26,9 @@ def publicABI := Lean.toJson (abi.methods.map Header.json)"""
         columns = f"{{ ({columns}) with events := declared_events {ns} }}"
         abi = accounts.PUBLIC_ABI
     return f"""import {MODULE}
-import FormalEVM.DSL.Fixed.Json
+import Hence.DSL.Fixed.Json
 {path.read_text()}
-namespace FormalEVM.Request
+namespace Hence.Request
 open EVM DSL.Fixed IR IR.Auto IR.Auto.Batch
 set_option maxRecDepth 32000
 export _root_.{ns} (methods)
@@ -37,7 +37,7 @@ def columns : Accounts.Columns _root_.{ns}.State := {columns}
 def invariantOfSource : _root_.{ns}.State → Prop := declared_invariant {ns}
 {guard}def fields := ((methods.filter (·.header.view)).map Accounts.propose).map (Accounts.field columns)
 {abi}
-end FormalEVM.Request
+end Hence.Request
 """
 
 

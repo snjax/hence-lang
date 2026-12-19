@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.FlowBound
-import FormalEVM.IR.Auto.OffsetFlow
+import Hence.IR.Auto.FlowBound
+import Hence.IR.Auto.OffsetFlow
 
 /-! DUP1 NOT selects the fall-through only for a full word of ones.
 The jump destination receives the original word, not its complement. -/
 namespace TestEmitInv
-open FormalEVM EVM IR.Auto FrameProof
+open Hence EVM IR.Auto FrameProof
 
 private def code : Bytes := [0x80,0x19,0x60,6,0x57,0x00,0x5b,0x5f,0x55,0x00]
 

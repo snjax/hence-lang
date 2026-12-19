@@ -1,7 +1,7 @@
-import FormalEVM.ThreePool.MoveGas
+import Hence.ThreePool.MoveGas
 
 namespace TestMoveGas
-open FormalEVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed ThreePool DSL.ThreePool
+open Hence IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed ThreePool DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 

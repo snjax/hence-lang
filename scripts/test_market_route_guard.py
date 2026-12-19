@@ -7,14 +7,14 @@ from market_replay import ROOT, lake_build, literal, market
 
 PRELUDE = """
 import Lean.Elab.Term
-import FormalEVM.IR.Auto.ServiceRouteGuard
+import Hence.IR.Auto.ServiceRouteGuard
 
-open FormalEVM IR.Auto World World.Execution
+open Hence IR.Auto World World.Execution
 set_option maxRecDepth 12000
 set_option maxHeartbeats 4000000
 
 run_elab do
-  if (← Lean.getEnv).contains `FormalEVM.DSL.SwapFee.read then
+  if (← Lean.getEnv).contains `Hence.DSL.SwapFee.read then
     throwError "route guard is specialized to one fee"
 
 -- Compare direct execution and the extracted registry block, continuing
@@ -74,6 +74,6 @@ example : ServiceFind.Certificate {name} {labels} := by
 
 if __name__ == "__main__":
     source = PRELUDE + fixture(997) + fixture(998)
-    lake_build.build("FormalEVM.IR.Auto.ServiceRouteGuard", stdout=subprocess.DEVNULL)
+    lake_build.build("Hence.IR.Auto.ServiceRouteGuard", stdout=subprocess.DEVNULL)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=source, text=True, check=True)
     print("Market registry replay passed for input and output swaps at 997/1000 and 998/1000")

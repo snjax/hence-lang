@@ -10,7 +10,7 @@
 - 24 арифметических отказа проверяют отрицательную разность, переполнение суммы и деление на ноль, с хвостом и без него.
 - 272 усечения охватывают длины 0–67 для каждого метода. Ещё 8 вызовов передают ETH, в 136 случаях используется неизвестный селектор, включая все однобитовые изменения каждого селектора.
 
-Стенд сравнивает ABI, селекторы, исходник и литералы байткода из сертификата, проверяет ответы `eth_call` и результат трассировки каждой транзакции. Ожидаются отсутствие логов и вложенных вызовов, точный результат либо пустой `REVERT`. У пакета FormalEVM сверяются затраты с `meter.json`. Для первого запроса каждой из 26 групп стенд отдельно проверяет точный лимит газа и остановку с нехваткой газа при уменьшении лимита на единицу. Эти 52 пробы исключены из сравнений. Проверку доказательств Lean выполняет сборщик пакета.
+Стенд сравнивает ABI, селекторы, исходник и литералы байткода из сертификата, проверяет ответы `eth_call` и результат трассировки каждой транзакции. Ожидаются отсутствие логов и вложенных вызовов, точный результат либо пустой `REVERT`. У пакета Hence сверяются затраты с `meter.json`. Для первого запроса каждой из 26 групп стенд отдельно проверяет точный лимит газа и остановку с нехваткой газа при уменьшении лимита на единицу. Эти 52 пробы исключены из сравнений. Проверку доказательств Lean выполняет сборщик пакета.
 
 В строках `.frame` показан газ исполнения при аргументах `(7, 3)` без базовой цены транзакции и calldata. Этот вызов входит в `.ok`. Для групп приведена сумма `gasUsed` и минимальная сумма среди конфигураций каждого компилятора. Столбцы `wins`, `ties`, `losses` сравнивают каждую транзакцию с лучшей альтернативой на том же входе. Столбец `max_delta` показывает наибольшую разницу «кандидат минус лучший конкурент» внутри группы. JSON содержит расходы каждого вызова в порядке генератора `vectors`.
 
@@ -18,7 +18,7 @@
 
 [Сводка](linear/pool_math.tsv) · [Все настройки](linear/pool_math.json)
 
-| Показатель | FormalEVM | solc | Solar | Lithe |
+| Показатель | Hence | solc | Solar | Lithe |
 | --- | ---: | ---: | ---: | ---: |
 | Код исполнения, байт | 130 | 207 | 117 | 201 |
 | Создание, газ | 81 423 | 98 211 | 78 609 | 96 897 |
@@ -120,11 +120,11 @@
 python3 bench/toolchain.py
 for version in linear:a9729c5 multiply:c16783e shift:39b98af fast:0739de8 branch:08a3a76; do
   model=${version%:*}
-  tree=../formal-evm-$model
+  tree=../hence-$model
   git worktree add --detach "$tree" "${version#*:}"
-  (cd "$tree" && python3 scripts/library.py examples/libraries/PoolMath.fem)
+  (cd "$tree" && python3 scripts/library.py examples/libraries/PoolMath.hence)
   python3 bench/pool_math.py "$tree/.work/PoolMath" \
-    --source "$tree/examples/libraries/PoolMath.fem" \
+    --source "$tree/examples/libraries/PoolMath.hence" \
     --check "bench/results/pool_math/$model"
 done
 ```
@@ -133,7 +133,7 @@ done
 
 ```sh
 for layout in branch relative; do
-  python3 scripts/library.py examples/libraries/PoolMath.fem "--$layout" \
+  python3 scripts/library.py examples/libraries/PoolMath.hence "--$layout" \
     --output ".work/math-$layout" --controls
   python3 bench/pool_math.py ".work/math-$layout" \
     --check "bench/results/pool_math/$layout"
@@ -161,7 +161,7 @@ done
 После установки инструментов из раздела выше сборка и проверка выполняются из корня проекта.
 
 ```sh
-python3 scripts/place.py examples/libraries/PoolMath.fem --method ratio \
+python3 scripts/place.py examples/libraries/PoolMath.hence --method ratio \
   --at 0x5fbdb2315678afecb367f032d93f642f64180aa3 --output .work/Ratio
 python3 bench/placement.py .work/Ratio --check bench/results/placement.tsv
 ```
@@ -171,8 +171,8 @@ python3 bench/placement.py .work/Ratio --check bench/results/placement.tsv
 [Проверка Pricing](../../pricing.py) развёртывает компактный PoolMath и клиент с единственным `view`-методом `ratio`. Этот вариант проверяет длину ответа библиотеки и использует обычные адреса CREATE с nonce 0 и 1. Суммарная цена развёртывания составляет 145 746 газа. Для запуска нужен отдельный пакет Pricing.
 
 ```sh
-python3 scripts/oracle.py examples/oracle/Pricing.fem \
-  --library examples/libraries/PoolMath.fem \
+python3 scripts/oracle.py examples/oracle/Pricing.hence \
+  --library examples/libraries/PoolMath.hence \
   --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266 --output .work/Pricing --controls
 python3 bench/pricing.py .work/Pricing
 ```

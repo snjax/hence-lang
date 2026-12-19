@@ -21,8 +21,8 @@ def composition():
     first, = batch["certifiedTokens"]
     pool = first["transfers"][0]["to"]
     token = next(a for a in batch["accounts"] if a["address"] == TOKEN)
-    fields = market_replay.check(f"""import FormalEVM.Token.Reads
-open FormalEVM
+    fields = market_replay.check(f"""import Hence.Token.Reads
+open Hence
 #eval [Token.balanceSlot {TREASURY}, Token.balanceSlot 700, Token.allowanceSlot {SENDER} {pool},
        EVM.methodID "balanceOf(address)",
        EVM.methodID "tokenToEthTransferInput(uint256,uint256,uint256,address)"]
@@ -111,19 +111,19 @@ def test : IO Unit := do
   unless linked cold [x] && !linked cold [x,y] do
     throw (.userError "cold recipient certified an unreachable token")
 #eval test
-end FormalEVM.Request
+end Hence.Request
 """
 
 
 def main():
-    lake_build.build("FormalEVM.Market.TokenHistory", stdout=subprocess.DEVNULL)
+    lake_build.build("Hence.Market.TokenHistory", stdout=subprocess.DEVNULL)
     raw = composition()
     init = read_code(ROOT / "backend", "market.creation.hex", 49152)
     runtime = read_code(ROOT / "backend", "market.runtime.hex", 24576)
     intrinsic, total = market_replay.pricing(init, runtime)
     sources = verify_market.read(ROOT / "examples/historical", verify_market.SOURCES)
-    market_replay.check(f"""import FormalEVM.Market.TokenHistory
-namespace FormalEVM.Request
+    market_replay.check(f"""import Hence.Market.TokenHistory
+namespace Hence.Request
 open World World.Execution IR.Auto
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000

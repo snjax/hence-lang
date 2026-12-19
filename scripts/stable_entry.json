@@ -1,7 +1,7 @@
 {
   "runtime": "../backend/stable.runtime.hex",
-  "namespace": "FormalEVM.Stable.Seed",
-  "imports": ["FormalEVM.Stable.Code","FormalEVM.Proof.Blocks"],
+  "namespace": "Hence.Stable.Seed",
+  "imports": ["Hence.Stable.Code","Hence.Proof.Blocks"],
   "fragments": [
     ["slot",323,325,""],
     ["amounts",326,332,"issued"],

@@ -56,8 +56,8 @@ def collect(market, token):
     return record
 
 
-def fem(action, source, folder, engine, *args):
-    subprocess.run([sys.executable, "-B", ROOT / "scripts/fem.py", action, source, folder,
+def hence(action, source, folder, engine, *args):
+    subprocess.run([sys.executable, "-B", ROOT / "scripts/hence.py", action, source, folder,
                     "--engine", engine, "--trust", "native", *args], cwd=ROOT, check=True)
 
 
@@ -74,7 +74,7 @@ def tokens(tmp, report):
         for forecast in ("uniform", "history"):
             folder = tmp / f"token-{forecast}{zero}"
             extra = ["--place-methods", "--call-history", profiles.REQUESTS] if forecast == "history" else []
-            fem("certify", profiles.SOURCE, folder, "fixed", "--allow-constructor-suffix",
+            hence("certify", profiles.SOURCE, folder, "fixed", "--allow-constructor-suffix",
                 "--expected-calls", "50", "--zero-transfer-percent", str(zero), "--direct-entry",
                 "--mixed-jumps", "--compact-debits", "--fuse-widths", "--compact-indexed",
                 "--compact-pairs", "--pair-scope", scope, *extra)
@@ -108,10 +108,10 @@ def projects(tmp, report):
                     spec["optimization"][role]["callHistory"] = file.name
         source = tmp / f"{forecast}.json"
         source.write_text(json.dumps(spec))
-        fem("build", source, folder, "project")
+        hence("build", source, folder, "project")
         proof = json.loads((folder / "Linked.lean.trust.json").read_bytes())
         assert proof["sourceProofSHA256"] == bench.digest((folder / "Linked.lean").read_bytes())
-        assert proof["theorem"] == "FormalEVM.Request.delivered"
+        assert proof["theorem"] == "Hence.Request.delivered"
         assert {row["provider"] for row in proof["additional"]} == {"native_decide"}
         market = folder / "client"
         token = folder / "provider1"

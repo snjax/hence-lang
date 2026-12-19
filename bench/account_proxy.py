@@ -18,7 +18,7 @@ SWITCH = "0xd55ec697"
 
 
 def sample():
-    first, second = (Input.read(ROOT / f"examples/accounts/{name}Account.fem")
+    first, second = (Input.read(ROOT / f"examples/accounts/{name}Account.hence")
                      for name in ("Sum", "Checked"))
     plan = account_proxy.Config.derive(int(ADMIN, 16))
     return account_proxy.manifest(plan, first, second)

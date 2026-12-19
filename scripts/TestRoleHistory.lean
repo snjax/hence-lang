@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.RoleHistory
+import Hence.IR.Auto.Batch.RoleHistory
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestRoleHistory
+namespace Hence.IR.Auto.Batch.Timed.TestRoleHistory
 open EVM World.Execution DSL.Fixed Coverage FrameProof
 set_option maxRecDepth 32000
 set_option maxHeartbeats 2400000
@@ -94,4 +94,4 @@ example {ledger : State} (base : Calls.Aligned ps keys id ledger before) :
     ∃ last, Calls.Statements ps keys id [] [] before last ∧ Calls.Aligned ps keys id ledger last :=
   Calls.Sessions.replay .nil base (by simp [Calls.Enough])
 
-end FormalEVM.IR.Auto.Batch.Timed.TestRoleHistory
+end Hence.IR.Auto.Batch.Timed.TestRoleHistory

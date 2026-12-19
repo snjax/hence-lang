@@ -1,10 +1,10 @@
 import ClientGate
 import ClientMemory
 
-namespace FormalEVM.Bridge.Pure.Client
+namespace Hence.Bridge.Pure.Client
 open Ethereum (State UInt256)
-open FormalEVM.EVM FormalEVM.Proof LibraryClient
-open FormalEVM.World (Address)
+open Hence.EVM Hence.Proof LibraryClient
+open Hence.World (Address)
 set_option maxHeartbeats 1000000
 set_option maxRecDepth 9000
 
@@ -65,4 +65,4 @@ theorem beforeCall (h : Context s j f sig a) (enough : gas s < fuel)
     rw [LibraryCall.mem_length]
     rfl
 
-end FormalEVM.Bridge.Pure.Client
+end Hence.Bridge.Pure.Client

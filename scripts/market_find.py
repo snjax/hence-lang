@@ -1,5 +1,5 @@
 """Generate the certificate for a factory lookup and its two route continuations."""
-MODULE = "FormalEVM.IR.Auto.ServiceFind"
+MODULE = "Hence.IR.Auto.ServiceFind"
 
 
 def claim(labels):

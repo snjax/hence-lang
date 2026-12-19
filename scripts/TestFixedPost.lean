@@ -1,8 +1,8 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Post
-import FormalEVM.DSL.Fixed.PostExpr
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Post
+import Hence.DSL.Fixed.PostExpr
 
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+open Hence DSL.Fixed DSL.Fixed.Concise
 namespace TestFixedPost
 
 contract Rotate (s, _msg) {

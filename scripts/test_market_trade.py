@@ -145,7 +145,7 @@ def live_liquidity(code):
 
 
 def main():
-    source = (ROOT / "examples/historical/ExchangeActions.fem").read_text()
+    source = (ROOT / "examples/historical/ExchangeActions.hence").read_text()
     changed = source.replace("require recipient != self && recipient != zero",
                              "require recipient != self")
     changed = changed.replace("deadline >= block.timestamp && msg.value > 0 && minTokens > 0",

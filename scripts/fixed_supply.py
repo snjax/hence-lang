@@ -38,7 +38,7 @@ def parse(source):
     if len(source.encode("utf-8")) > 4096 or not source.isascii():
         raise ValueError("Expected an ASCII token contract of at most 4096 bytes")
     if re.match(r"\s*contract\s+[A-Z][A-Za-z0-9_]*\s+implements\s+TokenABI\s*\{", source):
-        lake_build.build("FormalEVM.DSL.TokenSource", stdout=subprocess.DEVNULL)
+        lake_build.build("Hence.DSL.TokenSource", stdout=subprocess.DEVNULL)
         proc = lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "scripts/TokenProfile.lean",
                               input=source.encode("ascii"), capture_output=True)
         if proc.returncode:
@@ -55,7 +55,7 @@ def parse(source):
         \s*supply\s*=\s*([0-9]{1,25})(?:\s*\^\s*([0-9]{1,2}))?
         \s*\}\s*''', source, re.X)
     if not match:
-        raise ValueError("Expected FixedToken declaration as in examples/tokens/StableB.fem")
+        raise ValueError("Expected FixedToken declaration as in examples/tokens/StableB.hence")
     key, name, symbol, places, base, exponent = match.groups()
     supply = int(base) ** int(exponent or "1")
     if not 0 < supply < 2**80 or int(places) >= 256:
@@ -104,9 +104,9 @@ def compile_images(p):
 
 
 def declaration(source, p):
-    return f"""import FormalEVM.DSL.TokenSource
+    return f"""import Hence.DSL.TokenSource
 
-namespace FormalEVM.DSL.Examples
+namespace Hence.DSL.Examples
 
 set_option maxRecDepth 64000
 set_option maxHeartbeats 24000000
@@ -118,19 +118,19 @@ theorem {p.contract}.translated :
     TokenSource.Translation {p.contract}.sourceBytes {p.contract} := ⟨by decide +kernel⟩
 theorem {p.contract}.checked : {p.contract}.implementsABI TokenABI = true := by decide +kernel
 
-end FormalEVM.DSL.Examples
+end Hence.DSL.Examples
 """
 
 
 def image(p, init, code):
-    return f"""import FormalEVM.EVM.Bytes
+    return f"""import Hence.EVM.Bytes
 
-namespace FormalEVM.{p.contract}
+namespace Hence.{p.contract}
 
 def code : EVM.Bytes := {list(code)}
 def init : EVM.Bytes := {list(init[:-len(code)])} ++ code
 
-end FormalEVM.{p.contract}
+end Hence.{p.contract}
 """
 
 
@@ -139,8 +139,8 @@ def prices(s, init):
     return re.sub(r'\b(?:65792|65812|65846|229613|231713)\b', lambda m: str(base + int(m[0]) - 65792), s)
 
 
-DSL = "FormalEVM.DSL.Examples."
-VM = "FormalEVM.Token."
+DSL = "Hence.DSL.Examples."
+VM = "Hence.Token."
 
 
 def specialized(module):
@@ -194,20 +194,20 @@ def library(folder, source, stable=False, *, alias=None, candidate=None):
         emit(VM + "Deployment")
     else:
         entry = emit(VM + "ExternalBool")
-    key = f"FormalEVM.{p.contract}"
+    key = f"Hence.{p.contract}"
     roots = [key + "." + suffix for suffix in (
         "certified", "Creation.deployment", "Creation.ready", "lifetime",
         "External.certificate", "External.Summary.boolean",
     )]
     bridge = (ROOT / "scripts/FixedProfile.lean.in").read_text()
     if alias:
-        bridge = bridge.replace("import FixedStableB.VM.ExternalBool\nimport FormalEVM.Token.Issue",
+        bridge = bridge.replace("import FixedStableB.VM.ExternalBool\nimport Hence.Token.Issue",
                                 "import FixedStableB.VM.Certified\nimport FixedStableB.VM.Deployment")
     if p.supply == SUPPLY and not alias:
         roots.extend([key + ".profile", key + ".issued"])
     else:
         # The Stable/V1 state-history adapters require the existing issuance.
-        bridge = bridge.split("/-- Only writes")[0] + "end FormalEVM.StableB\n"
+        bridge = bridge.split("/-- Only writes")[0] + "end Hence.StableB\n"
     (folder / package / "Bridge.lean").write_text(bridge.replace("StableB", p.contract))
     entry = package + ".Bridge"
     built.add(entry)
@@ -219,18 +219,18 @@ def library(folder, source, stable=False, *, alias=None, candidate=None):
         (folder / package / "Pool.lean").write_text(pool)
         entry = package + ".Pool"
         built.add(entry)
-        roots.extend(["FormalEVM.Stable.Creation." + r + p.contract for r in ("units", "checked")])
+        roots.extend(["Hence.Stable.Creation." + r + p.contract for r in ("units", "checked")])
     # Re-elaborate the independent request and bind it to the two images
     # emitted on disk, using a generator-independent statement for both.
     for kind, raw in (("creation", init), ("runtime", code)):
         (folder / (kind + ".hex")).write_text("0x" + raw.hex() + "\n")
-    top = f"import {entry}\nimport FormalEVM.DSL.Json\n\n" + delivery(folder, source, p.contract)
-    roots.append(f"FormalEVM.Request.{p.contract}.delivered")
+    top = f"import {entry}\nimport Hence.DSL.Json\n\n" + delivery(folder, source, p.contract)
+    roots.append(f"Hence.Request.{p.contract}.delivered")
     top += "".join(f"#print axioms {r}\n" for r in roots)
     (folder / (package + ".lean")).write_text(top)
     (folder / "lakefile.toml").write_text(f'name = "fixed-{p.contract}"\ndefaultTargets = ["{package}"]\n\n[[lean_lib]]\nname = "{package}"\n')
     with (folder / "lakefile.toml").open("a") as stream:
-        stream.write(f'\n[[require]]\nname = "formal-evm"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
+        stream.write(f'\n[[require]]\nname = "hence"\npath = {json.dumps(os.path.relpath(ROOT, folder))}\n')
     (folder / "lean-toolchain").write_text((ROOT / "lean-toolchain").read_text())
     return package, built | {package}, roots
 

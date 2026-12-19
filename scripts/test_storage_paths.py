@@ -44,7 +44,7 @@ def relocated(recheck):
     assert all(before[name] != after[name] for name, _ in routes)
     assert stock.keys() == moved.keys()
     for block in ("IssueBlocks", "ReadBlocks", "Arguments", "RenameBlocks"):
-        path = f"FormalEVM/CurveLP/{block}.lean"
+        path = f"Hence/CurveLP/{block}.lean"
         assert stock[path] != moved[path], block
     assert stock["backend/curve_lp.runtime.hex"] != moved["backend/curve_lp.runtime.hex"]
     if recheck:
@@ -53,10 +53,10 @@ def relocated(recheck):
             stage(root)
             for file, source in moved.items():
                 (root / file).write_text(source)
-            subprocess.run(["lake", "build", "FormalEVM.CurveLP.Catalog", "FormalEVM.ThreePool.Rename"],
+            subprocess.run(["lake", "build", "Hence.CurveLP.Catalog", "Hence.ThreePool.Rename"],
                            cwd=root, check=True)
             for test in ("Dispatch", "Issue", "Catalog", "Text"):
-                subprocess.run(["lake", "env", "lean", "--trust=0", f"FormalEVM/CurveLP/{test}.lean"],
+                subprocess.run(["lake", "env", "lean", "--trust=0", f"Hence/CurveLP/{test}.lean"],
                                cwd=root, check=True)
 
 

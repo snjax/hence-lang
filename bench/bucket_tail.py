@@ -87,12 +87,12 @@ def report(images, costs, histories):
 
 
 def check_routers(examples):
-    lean = """import FormalEVM.IR.GatedBucket
-open FormalEVM
+    lean = """import Hence.IR.GatedBucket
+open Hence
 set_option maxRecDepth 80000
 set_option maxHeartbeats 80000000
 """
-    v1.market.fixed._lake("build", "FormalEVM.IR.GatedBucket")
+    v1.market.fixed._lake("build", "Hence.IR.GatedBucket")
     v1.market.fixed._lake("env", "lean", "--stdin", source=lean + examples)
 
 
@@ -100,7 +100,7 @@ def compare():
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
     version = v1.toolchain.activate()["anvil"]
-    source = (v1.toolchain.ROOT / "examples/historical/ExchangeActions.fem").read_text()
+    source = (v1.toolchain.ROOT / "examples/historical/ExchangeActions.hence").read_text()
     plan, = v1.market.trade_plans([source])
     exchanges, pools = [], []
     lean = ""

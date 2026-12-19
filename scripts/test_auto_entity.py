@@ -1,4 +1,4 @@
-"""Compile indexed Nat fields from .fem and reject a getter reading another field."""
+"""Compile indexed Nat fields from .hence and reject a getter reading another field."""
 import json
 from pathlib import Path
 import subprocess
@@ -104,8 +104,8 @@ def main():
     check.WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=check.WORK) as tmp:
         base = Path(tmp)
-        points = check.ROOT / "examples/auto/Points.fem"
-        locker = base / "Locker.fem"
+        points = check.ROOT / "examples/auto/Points.hence"
+        locker = base / "Locker.hence"
         locker.write_bytes(LOCKER)
         for source, inputs in (
             (points, {"pointsOf": ["address"], "grant": ["address", "uint256"], "redeem": ["uint256"]}),

@@ -124,9 +124,9 @@ def assemble(path, spec, trust, files=None):
   intro r args a init _
   exact FixedModel.checked.1.result (c := ⟨r.sender.val,r.addr.val,r.now.val⟩)
     (xs := args) ⟨r.sender.isLt,r.addr.isLt,r.now.isLt⟩ init"""
-    imports = "".join(f"import FormalEVM.{m}\n" for m in modules)
+    imports = "".join(f"import Hence.{m}\n" for m in modules)
     expected = imports + source + f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open FixedRequest DSL.Fixed
 set_option maxRecDepth 64000
 def measure : {ns}.State → Nat := fixed_measure {ns}.State from {prop.observable(expr)}
@@ -136,25 +136,25 @@ def law (req : DSL.Fixed.Request) (value : Nat) : Prop :=
 def Claim : Prop := Assumed.Starts {ns}.init bound ∧ Assumed.Preserves law bound {ns}.methods
 def Delivery : Prop := Claim{extra}
 {prop.abi_report(path)}
-end FormalEVM.Request
+end Hence.Request
 """
     proof = f"""
-namespace FormalEVM.FixedModel
+namespace Hence.FixedModel
 open Request DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 theorem checked : Claim := by
   unfold Claim
   verify_assumed_invariant {ns}.init, {ns}.methods with [Request.bound, Request.measure, Request.law] finish {policy.arithmetic}
-end FormalEVM.FixedModel
+end Hence.FixedModel
 """ + program
     binding = f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery := {witness}
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     return expected, proof, binding
 
@@ -173,7 +173,7 @@ def prove(source, query, assumptions=(), out=None, package=None, *, trust=None):
         modules.append("Automation.Solver")
     if package is not None:
         modules.append(LINK)
-    fixed._lake("build", *("FormalEVM." + m for m in modules))
+    fixed._lake("build", *("Hence." + m for m in modules))
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / source.name
         path.write_bytes(source.read_bytes())
@@ -190,7 +190,7 @@ def prove(source, query, assumptions=(), out=None, package=None, *, trust=None):
         report = auto_trust.check(inputs, Path(tmp), expected,
                                   "import Expected\nimport Certificate\n" + binding, trust, scopes)
     full = expected + proof + binding
-    meta = dict(theorem="FormalEVM.Request.delivered", expression=expr, maximum=cap,
+    meta = dict(theorem="Hence.Request.delivered", expression=expr, maximum=cap,
                 sourceProofSHA256=hashlib.sha256(full.encode()).hexdigest(),
                 scope="supported-direct-histories" if files else "dsl",
                 assumptions=[dict(signature=s, target="any", arguments="any",

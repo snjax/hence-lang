@@ -219,7 +219,7 @@ def plan(name, body, plain, hint, *, tight=False, deferred=None, optimize=False,
         if early:
             spec, extra, tail = "Proof.Account.Early.InlineInput", "", ""
     return bytes(code), paid, peak, f"""
-namespace FormalEVM.Certificates.{name}
+namespace Hence.Certificates.{name}
 open EVM Proof{open_more}
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 8000
@@ -237,5 +237,5 @@ theorem inlined : {spec} method fragment {paid} {peak} where
 {chr(10).join(lines)}
     exact .refl _
 
-end FormalEVM.Certificates.{name}
+end Hence.Certificates.{name}
 """, early

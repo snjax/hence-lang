@@ -1,9 +1,9 @@
-import FormalEVM.Proof.Cell.Spectrum
-import FormalEVM.Proof.Cell.Strict
-import FormalEVM.DSL.Examples.Sample
+import Hence.Proof.Cell.Spectrum
+import Hence.Proof.Cell.Strict
+import Hence.DSL.Examples.Sample
 import Certificate
 
-namespace FormalEVM.Certificates.Sample
+namespace Hence.Certificates.Sample
 open EVM Proof.Cell DSL.Cell.Mean
 set_option maxRecDepth 10000
 
@@ -42,4 +42,4 @@ theorem spectrum (sender account k r : Nat) (valid : sender < 2^160) :
   Package.spectrum certified DSL.Examples.Sample.shape (by decide) (by decide) valid
     (budget := 68447) (by decide) (gas := 22219) (by decide) account k r
 
-end FormalEVM.Certificates.Sample
+end Hence.Certificates.Sample

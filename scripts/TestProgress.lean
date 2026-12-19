@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Progress
+import Hence.IR.Auto.Progress
 
 namespace TestProgress
-open FormalEVM IR.Auto IR.Auto.Coverage DSL.Fixed World.Execution
+open Hence IR.Auto IR.Auto.Coverage DSL.Fixed World.Execution
 
 -- A reordered collection covering every kind of evidence and a missing row.
 def modes : List (Group Unit) :=

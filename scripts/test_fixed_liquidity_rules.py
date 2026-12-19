@@ -29,20 +29,20 @@ example : {goal} ∨ True := by
   exact Or.inr True.intro
 """)
     return f"""
-namespace FormalEVM.{namespace}
+namespace Hence.{namespace}
 {source}
 open IR.Auto IR.Auto.Batch
 #guard ReservePool.methods[2].header.name == "joinPool"
 #guard ReservePool.methods[3].header.name == "leavePool"
 {"".join(checks)}
-end FormalEVM.{namespace}
+end Hence.{namespace}
 """
 
 
 def regression():
     text = (lake_build.ROOT / "examples/fixed/LiquidityMarket.lean").read_text()
-    imports, body = text.split("open FormalEVM", 1)
-    body = "open FormalEVM" + body
+    imports, body = text.split("open Hence", 1)
+    body = "open Hence" + body
     for old, new in zip(("LiquidityMarket", "addLiquidity", "removeLiquidity", "coinX", "coinY", "shares", "supply"),
                         ("ReservePool", "joinPool", "leavePool", *FIELDS), strict=True):
         if old not in body:
@@ -54,7 +54,7 @@ def regression():
     weak = body.replace("ay ≤ maxY", "ay ≤ maxY + 1")
     if body in (wrong_y, wrong_x, supply, weak):
         raise AssertionError("LiquidityMarket fixture no longer matches the mutations")
-    return ("import FormalEVM.IR.Auto.Batch.RoleLiquidity\n" + imports +
+    return ("import Hence.IR.Auto.Batch.RoleLiquidity\n" + imports +
             "set_option maxHeartbeats 3000000\nset_option maxRecDepth 12000\n" +
             check("Renamed", body, ADD, REMOVE,
                   reject=(("remove", ADD[1], *FIELDS), ("remove", REMOVE[1], *FIELDS[1::-1], *FIELDS[2:]))) +
@@ -65,8 +65,8 @@ def regression():
 
 
 if __name__ == "__main__":
-    lake_build.build("FormalEVM.IR.Auto.Batch.RoleLiquidity", "FormalEVM.DSL.Fixed.Contract",
-                     "FormalEVM.DSL.Fixed.Peer", "FormalEVM.DSL.Fixed.CheckedMax")
+    lake_build.build("Hence.IR.Auto.Batch.RoleLiquidity", "Hence.DSL.Fixed.Contract",
+                     "Hence.DSL.Fixed.Peer", "Hence.DSL.Fixed.CheckedMax")
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    check=True, input=regression(), text=True)
     print("Verified renamed liquidity methods. Rejected wrong side, reversed roles, both rounding "

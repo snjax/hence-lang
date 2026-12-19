@@ -65,7 +65,7 @@ Lithe на 18. В этих сериях отдельных проигрышей 
 В окружении [базового сравнения](../README.md) из корня проекта выполните
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/MarketEntry.json .work/MarketEntry --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketEntry.json .work/MarketEntry --engine project --trust native
 python3 -B bench/project_auto.py MarketEntry .work/MarketEntry --check
 python3 -B bench/project_methods.py --entry | diff bench/results/project_market/entry/by_method.tsv -
 python3 -B bench/project_entry.py MarketEntry .work/MarketEntry | diff bench/results/project_market/entry/routing.tsv -

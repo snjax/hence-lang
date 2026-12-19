@@ -1,10 +1,10 @@
 import Block
-import FormalEVM.EVM.Wide
-import FormalEVM.Stable.Code
+import Hence.EVM.Wide
+import Hence.Stable.Code
 
 /-! Eight in-place instances of the 512-bit product in the Stable runtime. -/
-namespace FormalEVM.Bridge
-open FormalEVM.EVM
+namespace Hence.Bridge
+open Hence.EVM
 
 def productSites : List Nat := [745,894,1370,1406,1476,1504,1523,1547]
 
@@ -152,4 +152,4 @@ theorem stableProduct {pc x y : Nat} {tail : List Nat} {m : Bytes} (i : Input)
   rw [← Wide.high_eq (fits x (by rw [start]; simp)) (fits y (by rw [start]; simp))]
   exact (productBlock i (sites hit) bound).transfer (by decide +kernel) installed start
 
-end FormalEVM.Bridge
+end Hence.Bridge

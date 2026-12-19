@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.Total
+import Hence.IR.Auto.Batch.Total
 
-namespace FormalEVM.TestScannedTotal
+namespace Hence.TestScannedTotal
 open IR.Auto.Batch.Timed
 
 set_option maxRecDepth 16000
@@ -26,4 +26,4 @@ example {σ : Type} {ctor : DSL.Fixed.Constructor σ} {boot plan slots inv route
 #guard image[91]? == some 0x63
 #guard [0xf1, 0xf4, 0xfa].all fun op => !World.Execution.Coverage.localOnly (image.set 91 op)
 
-end FormalEVM.TestScannedTotal
+end Hence.TestScannedTotal

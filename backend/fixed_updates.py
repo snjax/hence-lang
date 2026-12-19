@@ -13,18 +13,18 @@ else:
     import checked, fixed
 
 DRIVER = fixed.ROOT / "scripts/FixedUpdates.lean"
-EXPORT = "FormalEVM.IR.Auto.Update.exportPlans"
+EXPORT = "Hence.IR.Auto.Update.exportPlans"
 
 
 def load(module, declaration):
     rows = fixed._evaluate(module, declaration, DRIVER, EXPORT,
-                           "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+                           "Hence.IR.Auto.InferUpdates", "Hence.EVM.Keccak")
     return Updates(rows)
 
 
 def load_local(module, declaration):
-    rows = fixed._evaluate(module, declaration, DRIVER, "FormalEVM.IR.Auto.Update.exportLocalRows",
-                           "FormalEVM.IR.Auto.InferUpdates", "FormalEVM.EVM.Keccak")
+    rows = fixed._evaluate(module, declaration, DRIVER, "Hence.IR.Auto.Update.exportLocalRows",
+                           "Hence.IR.Auto.InferUpdates", "Hence.EVM.Keccak")
     if any(row["replay"] not in ("write", "event", "guarded") for row in rows):
         raise ValueError("unknown local replay mode")
     return Updates(rows)

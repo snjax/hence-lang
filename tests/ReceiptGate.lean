@@ -1,7 +1,7 @@
 /- Compiler regression for a read-only caller cell between requests. Not an example for deployment. -/
-import FormalEVM.DSL.Fixed.Balances
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+import Hence.DSL.Fixed.Balances
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 interface Coin {
   view balanceOf(address) : uint256
   external transfer(address, uint256) : bool

@@ -1,10 +1,10 @@
-import FormalEVM.Examples.ExchangeRouter
-import FormalEVM.Examples.ThreePoolRouter
+import Hence.Examples.ExchangeRouter
+import Hence.Examples.ThreePoolRouter
 
-open FormalEVM FormalEVM.IR.Bucket
+open Hence Hence.IR.Bucket
 
 section
-open FormalEVM.Examples.ExchangeRouter
+open Hence.Examples.ExchangeRouter
 #guard check code plan
 -- Bad table entry, altered selector on a collision chain, altered fallback condition.
 #guard !check (code.set 6 0) plan
@@ -17,17 +17,17 @@ open FormalEVM.Examples.ExchangeRouter
 #guard !check code { plan with methods := plan.methods ++ plan.methods.take 1 }
 -- The final return opcode belongs to a continuation. It requires a separate theorem.
 #guard check (code.set (code.length - 1) 0) plan
-#print axioms FormalEVM.Examples.ExchangeRouter.wired
-#print axioms FormalEVM.Examples.ExchangeRouter.dispatch
+#print axioms Hence.Examples.ExchangeRouter.wired
+#print axioms Hence.Examples.ExchangeRouter.dispatch
 end
 
 section
-open FormalEVM.Examples.ThreePoolRouter
+open Hence.Examples.ThreePoolRouter
 #guard check code plan
 #guard !check (code.set 38 0) plan
 #guard !check (code.set 48 0) plan
 #guard !check code { plan with mode := .high }
-#print axioms FormalEVM.Examples.ThreePoolRouter.wired
-#print axioms FormalEVM.Examples.ThreePoolRouter.dispatch
-#print axioms FormalEVM.IR.Bucket.denied
+#print axioms Hence.Examples.ThreePoolRouter.wired
+#print axioms Hence.Examples.ThreePoolRouter.dispatch
+#print axioms Hence.IR.Bucket.denied
 end

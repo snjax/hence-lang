@@ -1,8 +1,8 @@
 import Branches
 
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- Check all possible destinations after a bit mask. This is a finite
     computation about indices rather than a search over possible selectors. -/
@@ -23,4 +23,4 @@ theorem jumpAt {code : Bytes} {i : Input} {pc a d : Nat} {st : List Nat} {m : By
   rw [target]; exact jump hit valid height taken
 
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

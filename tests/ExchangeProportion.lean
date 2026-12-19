@@ -1,6 +1,6 @@
-import FormalEVM.Exchange.Proportion
+import Hence.Exchange.Proportion
 
-open FormalEVM FormalEVM.Exchange.Proportion
+open Hence Hence.Exchange.Proportion
 
 -- backend.proportion.sample(), including the stack sentinel in its caller.
 private def sample : EVM.Bytes := [
@@ -17,4 +17,4 @@ example : check sample 18 58 = false := by decide +kernel
 example : check (sample.set 57 0) 18 74 = false := by decide +kernel
 example : check (sample.set 74 0) 18 74 = false := by decide +kernel
 
-#print axioms FormalEVM.Exchange.Proportion.run
+#print axioms Hence.Exchange.Proportion.run

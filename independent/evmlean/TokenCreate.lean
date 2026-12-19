@@ -1,10 +1,10 @@
 import TokenState
 
-namespace FormalEVM.Bridge.ERC20
-open FormalEVM.EVM
-open FormalEVM.Token
-open FormalEVM.Bridge.Slots
-open FormalEVM.DSL.Examples.Token (deploy_iff deployed deployPlan supply)
+namespace Hence.Bridge.ERC20
+open Hence.EVM
+open Hence.Token
+open Hence.Bridge.Slots
+open Hence.DSL.Examples.Token (deploy_iff deployed deployPlan supply)
 open Ethereum (State UInt256)
 
 set_option maxRecDepth 4096
@@ -77,4 +77,4 @@ theorem activate (entry : Pure.Entry Slots.Token.Creation.rt s) (fresh : Fresh s
     exact reverts entry fresh.present
       (bootSchedule fresh (Creation.attached i who address st paid))
 
-end FormalEVM.Bridge.ERC20
+end Hence.Bridge.ERC20

@@ -41,7 +41,7 @@ def controls(report, files, boot, code):
     sender = verifier.quantity(report["sender"], 160)
     address = verifier.quantity(report["factory"], 160)
     guards = [expected, f"""
-namespace FormalEVM.Request
+namespace Hence.Request
 open IR.Auto.AtomicFactory
 def accepts := checked net {sender} boot
 def retry : Row := {verifier.row(retry, address)}
@@ -88,7 +88,7 @@ def retry : Row := {verifier.row(retry, address)}
         probe(dict(original, children=[]))
         if len(original["children"]) == 2:
             probe(dict(original, children=original["children"][:1]))
-    guards.append("end FormalEVM.Request")
+    guards.append("end Hence.Request")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input="\n".join(guards),
                    text=True, check=True)
 

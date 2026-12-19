@@ -1,37 +1,37 @@
 import Lean
-import FormalEVM.IR.Auto.Extension
-import FormalEVM.IR.Interaction
-import FormalEVM.IR.Auto.Remote.Publication
-import FormalEVM.IR.Auto.Remote.Window
-import FormalEVM.World.NetworkFrame
-import FormalEVM.World.WriteSet
-import FormalEVM.IR.Auto.Footprint
-import FormalEVM.IR.Auto.Batch.StorageFrame
-import FormalEVM.IR.Auto.Batch.Layout
-import FormalEVM.DSL.Fixed.Declarations
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Source.Json
-import FormalEVM.DSL.Fixed.Json
-import FormalEVM.DSL.Fixed.Post
-import FormalEVM.IR.Auto.Deploy
-import FormalEVM.IR.Auto.World
-import FormalEVM.IR.Auto.Batch.FixedNetwork
-import FormalEVM.IR.Auto.Batch.Post
+import Hence.IR.Auto.Extension
+import Hence.IR.Interaction
+import Hence.IR.Auto.Remote.Publication
+import Hence.IR.Auto.Remote.Window
+import Hence.World.NetworkFrame
+import Hence.World.WriteSet
+import Hence.IR.Auto.Footprint
+import Hence.IR.Auto.Batch.StorageFrame
+import Hence.IR.Auto.Batch.Layout
+import Hence.DSL.Fixed.Declarations
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Source.Json
+import Hence.DSL.Fixed.Json
+import Hence.DSL.Fixed.Post
+import Hence.IR.Auto.Deploy
+import Hence.IR.Auto.World
+import Hence.IR.Auto.Batch.FixedNetwork
+import Hence.IR.Auto.Batch.Post
 
 -- COUNT_SOURCE
 
-namespace FormalEVM.AlphaCount
+namespace Hence.AlphaCount
 open DSL.Fixed
 def slots := flat_slots _root_.Count.State
 def condition : _root_.Count.State → Prop := declared_invariant Count
 def events : List Event := declared_events Count
 def abi : Interface := ⟨Count.init.inputs, Count.methods.map Endpoint.header, events⟩
-end FormalEVM.AlphaCount
+end Hence.AlphaCount
 
 /- These are the statement and ABI roots of the alpha samples and publication profile.
    Follow definitions, including the fields of structures, without following
    theorem proofs. The Python driver adds the approved Count source. -/
-open Lean FormalEVM
+open Lean Hence
 
 run_meta do
   let env ← getEnv
@@ -60,7 +60,7 @@ run_meta do
     if ci.isTheorem then continue
     if let some idx := env.getModuleIdxFor? name then
       let mod := env.header.moduleNames[idx.toNat]!
-      unless mod.getRoot == `FormalEVM do continue
+      unless mod.getRoot == `Hence do continue
       if let some ranges ← findDeclarationRanges? name then
         IO.println s!"DEF {mod} {ranges.selectionRange.pos.line} {name}"
       else

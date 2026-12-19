@@ -1,6 +1,6 @@
 # LP methods after V1 setup
 
-[LiquidityToken.fem](LiquidityToken.fem) declares the nine LP methods of
+[LiquidityToken.hence](LiquidityToken.hence) declares the nine LP methods of
 [the exchange](../../experiment/uniswap/upstream/uniswap_exchange.vy).
 The example starts after setup. The exchange supplies the existing LP
 balances, allowances and total. Minting and burning during liquidity changes
@@ -22,11 +22,11 @@ metadata outputs separately from `uint256` words.
 Run from the repository root.
 
 ```sh
-lake build FormalEVM.DSL.LP.Source FormalEVM.DSL.LP.Execution \
-  FormalEVM.DSL.Source.Json FormalEVM.DSL.TokenSource FormalEVM.DSL.PoolSource \
-  FormalEVM.DSL.CellSource FormalEVM.DSL.Inventory.Source
+lake build Hence.DSL.LP.Source Hence.DSL.LP.Execution \
+  Hence.DSL.Source.Json Hence.DSL.TokenSource Hence.DSL.PoolSource \
+  Hence.DSL.CellSource Hence.DSL.Inventory.Source
 lake env lean --trust=0 --run tests/Source.lean
-lake env leanchecker -v FormalEVM.DSL.LP.Source FormalEVM.DSL.LP.Execution
+lake env leanchecker -v Hence.DSL.LP.Source Hence.DSL.LP.Execution
 ```
 
 `LP.translated` checks the closed list of source bytes against the entire
@@ -38,7 +38,7 @@ This layer contains no EVM execution assumptions.
 
 ## Reusing the grammar
 
-`FormalEVM.DSL.Source.parse` takes the raw contract bytes and optional
+`Hence.DSL.Source.parse` takes the raw contract bytes and optional
 `Source.Imports`. Interface and address bindings are keyed by name.
 `links distinct` checks the supplied addresses for duplicates. An endpoint
 declares `using Payment` for ABI alone, `using Payment assumed Policy` for
@@ -57,7 +57,7 @@ system of equations.
 
 ## Setup and quotes
 
-[Exchange.fem](Exchange.fem) extends the LP declaration with one-time
+[Exchange.hence](Exchange.hence) extends the LP declaration with one-time
 setup, two address getters and the four historical price methods. The
 `except` clause replaces only the three metadata getters. Each has a
 zero value until setup. The metadata invariant determines their precise
@@ -82,16 +82,16 @@ and ABI validity before entry.
 Run the checks for the 16-method base model with these commands.
 
 ```sh
-lake build FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Exchange.Setup \
-  FormalEVM.DSL.Exchange.Ledger FormalEVM.DSL.Exchange.Quote
+lake build Hence.DSL.Exchange.Source Hence.DSL.Exchange.Setup \
+  Hence.DSL.Exchange.Ledger Hence.DSL.Exchange.Quote
 lake env lean --trust=0 --run tests/Exchange.lean
-lake env leanchecker -v FormalEVM.DSL.Exchange.Source FormalEVM.DSL.Exchange.Setup \
-  FormalEVM.DSL.Exchange.Ledger FormalEVM.DSL.Exchange.Quote
+lake env leanchecker -v Hence.DSL.Exchange.Source Hence.DSL.Exchange.Setup \
+  Hence.DSL.Exchange.Ledger Hence.DSL.Exchange.Quote
 ```
 
 ## Full exchange and nested calls
 
-[ExchangeActions.fem](ExchangeActions.fem) imports the checked base by name.
+[ExchangeActions.hence](ExchangeActions.hence) imports the checked base by name.
 It adds 18 methods for ETH, token, peer and liquidity operations, the
 liquidity and trade events and a payable `receive()`. The first 16 methods
 retain their order, admission rules and response traces. The complete ABI
@@ -114,11 +114,11 @@ trace. These are gas-independent specification properties. They do not
 certify execution of the historical deployment or any proposed bytecode.
 
 ```sh
-lake build FormalEVM.DSL.Exchange.Extended FormalEVM.DSL.Service.Isolation \
-  FormalEVM.DSL.Service.Json FormalEVM.DSL.Exchange.Setup FormalEVM.DSL.LP.Issue
+lake build Hence.DSL.Exchange.Extended Hence.DSL.Service.Isolation \
+  Hence.DSL.Service.Json Hence.DSL.Exchange.Setup Hence.DSL.LP.Issue
 lake env lean --trust=0 --run tests/ExchangeActions.lean
-lake env leanchecker -v FormalEVM.DSL.Exchange.Full FormalEVM.DSL.Exchange.Extended \
-  FormalEVM.DSL.Service.Isolation
+lake env leanchecker -v Hence.DSL.Exchange.Full Hence.DSL.Exchange.Extended \
+  Hence.DSL.Service.Isolation
 ```
 
 ## Matching the ABI to calldata
@@ -139,11 +139,11 @@ program. It requires the typed endpoint to be registered by the recipient.
 calls. `Full.native` covers the separate empty-calldata path for ETH payments.
 
 ```sh
-lake build FormalEVM.Exchange.Peer
+lake build Hence.Exchange.Peer
 lake env lean --trust=0 --run tests/ServiceRoute.lean
-lake env leanchecker -v FormalEVM.IR.ServiceWords FormalEVM.IR.ServiceSelector \
-  FormalEVM.IR.ServiceBucket FormalEVM.IR.ServiceRoute FormalEVM.Exchange.Service \
-  FormalEVM.IR.ServiceCall FormalEVM.Exchange.Peer
+lake env leanchecker -v Hence.IR.ServiceWords Hence.IR.ServiceSelector \
+  Hence.IR.ServiceBucket Hence.IR.ServiceRoute Hence.Exchange.Service \
+  Hence.IR.ServiceCall Hence.Exchange.Peer
 ```
 
 ## Deposits and redemptions
@@ -168,9 +168,9 @@ entry stack. The call instructions, journaling of child effects and
 the surrounding EVM code require separate proofs.
 
 ```sh
-lake build FormalEVM.Exchange.Liquidity
+lake build Hence.Exchange.Liquidity
 lake env lean --trust=0 --run tests/ExchangeLiquidity.lean
-lake env leanchecker -v FormalEVM.DSL.Exchange.Liquidity.{Spec,Terms,Run,Settle,Ledger,Branch,Funded,Fresh,Add,Remove} FormalEVM.Exchange.Liquidity
+lake env leanchecker -v Hence.DSL.Exchange.Liquidity.{Spec,Terms,Run,Settle,Ledger,Branch,Funded,Fresh,Add,Remove} Hence.Exchange.Liquidity
 ```
 
 ### Direct exchanges
@@ -189,9 +189,9 @@ includes the payment at entry. The ETH-to-token formula subtracts that
 payment to obtain the input reserve.
 
 ```sh
-lake build FormalEVM.Exchange.Trade
+lake build Hence.Exchange.Trade
 lake env lean --trust=0 --run tests/ExchangeTrade.lean
-lake env leanchecker -v FormalEVM.DSL.Exchange.Trade.{Spec,Terms,Price,Step,Settle,Tail,Reserve,Entry,Admits} FormalEVM.Exchange.Trade
+lake env leanchecker -v Hence.DSL.Exchange.Trade.{Spec,Terms,Price,Step,Settle,Tail,Reserve,Entry,Admits} Hence.Exchange.Trade
 ```
 
 ### Exchanges through a second pool
@@ -218,7 +218,7 @@ the DSL relation and tested explicitly. The subroutine proof excludes that
 case. These results do not certify a complete nested EVM execution.
 
 ```sh
-lake build FormalEVM.Exchange.Route
+lake build Hence.Exchange.Route
 lake env lean --trust=0 --run tests/ExchangeRoute.lean
-lake env leanchecker -v FormalEVM.DSL.Exchange.Route.{Spec,Terms,Paid,Forward,Reserve,Gate,Admits,Peer,Reads} FormalEVM.Exchange.Route
+lake env leanchecker -v Hence.DSL.Exchange.Route.{Spec,Terms,Paid,Forward,Reserve,Gate,Admits,Peer,Reads} Hence.Exchange.Route
 ```

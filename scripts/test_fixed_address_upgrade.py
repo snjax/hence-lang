@@ -35,11 +35,11 @@ def mutations(expected):
     _, _, proof, _ = up.behavior("EarlierDSL.AssetVault", "LaterDSL.AssetVault", address=True)
     # The ABI proof must still succeed. Only the request to Asset.transfer differs.
     rejected(changed + f"""
-namespace FormalEVM.FixedUpgrade
+namespace Hence.FixedUpgrade
 open EVM IR.Auto IR.Auto.Batch DSL.Fixed Request
 {up.ABI_PROOF}
 {proof}
-end FormalEVM.FixedUpgrade
+end Hence.FixedUpgrade
 """, "could not preserve the behavior of a published method")
 
     shifted = change("state balances : Nat[address]", "state extra : Nat\n  state balances : Nat[address]")
@@ -64,11 +64,11 @@ def run(folder):
         items.append((source.read_text(), source.stem, files))
 
     out = folder / "Upgrade.lean"
-    subprocess.run([sys.executable, "-B", "scripts/fem.py", "upgrade", old, folder / "first",
+    subprocess.run([sys.executable, "-B", "scripts/hence.py", "upgrade", old, folder / "first",
                     VAULT, folder / "second", "--engine", "fixed", "--trust", "native",
                     "--keep-behavior", "--out", out], cwd=ROOT, check=True)
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
-    assert audit["policy"] == "native" and audit["theorem"] == "FormalEVM.Request.delivered"
+    assert audit["policy"] == "native" and audit["theorem"] == "Hence.Request.delivered"
     assert audit["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
     _, expected, _, _ = up.assemble(items, "native", keep_behavior=True)
     assert out.read_text().startswith(expected)

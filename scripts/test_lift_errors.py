@@ -41,9 +41,9 @@ example : debit.check {list(bad)} (jumpdests debitCode) 4 = false := by decide +
 
     hints = (lifted("debit", debit) + lifted("swapped", swapped)
              + lifted("pause", pause) + lifted("permit", permit))
-    return """import FormalEVM.IR.Auto.Remote.Sequence.ErrorReplay
+    return """import Hence.IR.Auto.Remote.Sequence.ErrorReplay
 
-namespace FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+namespace Hence.IR.Auto.FrameProof.Remote.Sequence
 open EVM DSL.Fixed World.Execution
 set_option maxRecDepth 16000
 set_option maxHeartbeats 2500000
@@ -92,7 +92,7 @@ example : matchesSpec settle permit := by
   unfold settle
   replay_sequence_errors denials withEvents events narrow [permit,layout,DSL.Checked.add,modulus]
 
-end FormalEVM.IR.Auto.FrameProof.Remote.Sequence
+end Hence.IR.Auto.FrameProof.Remote.Sequence
 """
 
 

@@ -1,9 +1,9 @@
 import PoolFill
 import PoolPricing
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State UInt256)
-open FormalEVM.EVM
+open Hence.EVM
 open Slots.Token.Runtime (rt)
 set_option maxRecDepth 16000
 set_option maxHeartbeats 1200000
@@ -116,4 +116,4 @@ theorem Access.protect (h : Access s i cost cost ⟨pc,0::1::stack,[]⟩ st out)
         exact ⟨t,k,initial,⟨rfl,rfl,rfl⟩,rfl,lt,eq⟩
       · omega
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

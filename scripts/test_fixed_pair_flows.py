@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import fem
+import hence
 import fixed_pair_link as link
 import lake_build
 
@@ -17,7 +17,7 @@ POOL, TOKEN, RULES = (BASE / name for name in ("SharePool.lean", "Token.lean", "
 MARKET = BASE / "LiquidityMarket.lean"
 TRIPLE = BASE / "LiquidityMarket.peers.rules"
 CLIENT = "_root_.ClientDSL.SharePool"
-COMMAND = ["fem", "link-roles", POOL, "pool", "--peer", "coinX", TOKEN, "token",
+COMMAND = ["hence", "link-roles", POOL, "pool", "--peer", "coinX", TOKEN, "token",
            "--peer", "coinY", TOKEN, "token", "--pair-scope", BASE / "SharePool.scope.json",
            "--peer-scope", BASE / "Token.scope.json", "--trust", "native"]
 LEAN = ("env", "lean", "--trust=0", "--stdin")
@@ -25,7 +25,7 @@ LEAN = ("env", "lean", "--trust=0", "--stdin")
 
 def cli(*args):
     with patch.object(sys, "argv", list(map(str, [*COMMAND, *args]))):
-        fem.main()
+        hence.main()
 
 
 class Documents(unittest.TestCase):
@@ -112,10 +112,10 @@ class PairFlows(unittest.TestCase):
         modules = (*link.dependencies(True), "IR.Auto.Batch.QuoteCoverage", *link.views.MIXED, *link.views.MODULES,
                    *link.views.address_modules(POOL.read_text()), "DSL.Fixed.Peer", "DSL.Fixed.CheckedMax",
                    "DSL.Fixed.Balances")
-        lake_build.build(*(f"FormalEVM.{name}" for name in dict.fromkeys(modules)))
+        lake_build.build(*(f"Hence.{name}" for name in dict.fromkeys(modules)))
         # Get method order, argument widths and outputs from the trusted DSL.
         def abi(path):
-            src = link.views.prelude(path) + "\n#eval IO.println FormalEVM.FixedRequest.abi.json.compress\n"
+            src = link.views.prelude(path) + "\n#eval IO.println Hence.FixedRequest.abi.json.compress\n"
             return link.views.fixed._lake(*LEAN, source=src).splitlines()[-1]
         cls.abi, cls.token, cls.market = abi(POOL), abi(TOKEN), abi(MARKET)
 
@@ -140,11 +140,11 @@ class PairFlows(unittest.TestCase):
 
     def replay_rules(self, expected, proof, errors=()):
         # Only source declarations and generated rule proofs reach Lean.
-        source = expected.split("namespace FormalEVM.Client\n", 1)[0]
-        source += "\nnamespace FormalEVM.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
+        source = expected.split("namespace Hence.Client\n", 1)[0]
+        source += "\nnamespace Hence.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
         source += "set_option maxRecDepth 64000\nset_option maxHeartbeats 16000000\n"
         source += proof[proof.index("theorem ordered :"):proof.index("theorem supplied :")]
-        proc = lake_build.run(lake_build.ROOT, *LEAN, input=source+"end FormalEVM.PairLink\n",
+        proc = lake_build.run(lake_build.ROOT, *LEAN, input=source+"end Hence.PairLink\n",
                               capture_output=True, text=True)
         log = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, int(bool(errors)), log)
@@ -154,11 +154,11 @@ class PairFlows(unittest.TestCase):
 
     def test_provider_effects(self):
         expected, proof = self.generate("--flow-rules", RULES)
-        source = expected.split("namespace FormalEVM.Request\n", 1)[0]
-        source += "\nnamespace FormalEVM.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
+        source = expected.split("namespace Hence.Request\n", 1)[0]
+        source += "\nnamespace Hence.PairLink\nopen EVM IR.Auto IR.Auto.Batch IR.Auto.FrameProof DSL.Fixed\n"
         source += "set_option maxHeartbeats 2000000\n"
         source += proof[proof.index("theorem asset1 :"):proof.index("theorem ordered :")]
-        source += "end FormalEVM.PairLink\n"
+        source += "end Hence.PairLink\n"
         for value in ("s.balances owner", "s.supply"):
             program = source.replace("=> s.balances owner", "=> " + value)
             proc = lake_build.run(lake_build.ROOT, *LEAN, input=program, capture_output=True, text=True)
@@ -234,7 +234,7 @@ class PairFlows(unittest.TestCase):
         # Explicit distinctness in the opposite order must not be duplicated.
         expected, proof = self.generate("--infer-flows", "--distinct", "coinY", "coinX")
         statement = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
-        self.assertIn("import FormalEVM.IR.Auto.Batch.FlowCoverage", expected)
+        self.assertIn("import Hence.IR.Auto.Batch.FlowCoverage", expected)
         self.assertIn(f"Batch.PairHistory.CompleteFlows {CLIENT}.methods Client.slots Client.pairBase gs0",
                       statement)
         self.assertIn(f"Batch.PairHistory.CompleteQuotes {CLIENT}.methods Client.slots Client.pairBase gs0",

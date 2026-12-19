@@ -1,7 +1,7 @@
-import FormalEVM.IR.Auto.Batch.Ordered
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto.Batch.Timed IR.Auto.Coverage
+import Hence.IR.Auto.Batch.Ordered
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer IR.Auto.Batch.Timed IR.Auto.Coverage
 
 namespace TestOrdered
 

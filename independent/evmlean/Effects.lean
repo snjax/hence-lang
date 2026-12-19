@@ -1,8 +1,8 @@
 import Slots
 
-namespace FormalEVM.Bridge.Slots
+namespace Hence.Bridge.Slots
 open Ethereum (State UInt256 Account)
-open FormalEVM.EVM
+open Hence.EVM
 
 /-- Frame conditions not visible through the single-owner storage interface. -/
 structure Outside (s t : State) : Prop where
@@ -139,4 +139,4 @@ theorem Mirror.store (h : Mirror s st) (k v : UInt256) :
   · simp only [Slots.store, Storage.State.store,env,undo,delta,h.current]
     exact h.refund.adjusted _
 
-end FormalEVM.Bridge.Slots
+end Hence.Bridge.Slots

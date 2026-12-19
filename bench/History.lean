@@ -1,18 +1,18 @@
-import FormalEVM.DSL.ThreePool.Contract
-import FormalEVM.DSL.Fixed.Json
-import FormalEVM.DSL.CurveLP.Source
-import FormalEVM.DSL.Exchange.Full
-import FormalEVM.DSL.Service.Json
-import FormalEVM.DSL.Exchange.Source
-import FormalEVM.DSL.Source.Json
-import FormalEVM.DSL.Examples.Token
-import FormalEVM.DSL.Examples.V1
-import FormalEVM.DSL.Examples.Liquidity
-import FormalEVM.DSL.Examples.Stable
-import FormalEVM.DSL.Json
-import FormalEVM.EVM.Keccak
+import Hence.DSL.ThreePool.Contract
+import Hence.DSL.Fixed.Json
+import Hence.DSL.CurveLP.Source
+import Hence.DSL.Exchange.Full
+import Hence.DSL.Service.Json
+import Hence.DSL.Exchange.Source
+import Hence.DSL.Source.Json
+import Hence.DSL.Examples.Token
+import Hence.DSL.Examples.V1
+import Hence.DSL.Examples.Liquidity
+import Hence.DSL.Examples.Stable
+import Hence.DSL.Json
+import Hence.EVM.Keccak
 
-open FormalEVM.DSL FormalEVM.EVM Lean
+open Hence.DSL Hence.EVM Lean
 
 def boundedJson (p : Bounded.Program) : Json :=
   let ctor := p.constructor.abi

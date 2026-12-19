@@ -3,7 +3,7 @@ import json
 
 import segments
 
-MODULE = "FormalEVM.IR.Auto.ServiceQuery"
+MODULE = "Hence.IR.Auto.ServiceQuery"
 
 
 def claim(labels, *, execution=False):

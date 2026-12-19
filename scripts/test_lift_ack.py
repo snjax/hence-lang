@@ -79,11 +79,11 @@ example : Token.check {mode} {image} (jumpdests code) {pc} {hint.reject} {ret} =
         test(hint.mode, f"(code.set {hint.truth+11} 2)", "false")
         test(hint.mode, f"(code.set {hint.truth+3} 31)", "false")
 
-    return """import FormalEVM.ThreePool.Code
-import FormalEVM.IR.Auto.Offset
-import FormalEVM.IR.Auto.Remote.TokenFold
+    return """import Hence.ThreePool.Code
+import Hence.IR.Auto.Offset
+import Hence.IR.Auto.Remote.TokenFold
 
-namespace FormalEVM.ThreePool
+namespace Hence.ThreePool
 open EVM World World.Execution World.Execution.AbiCall IR.Auto.FrameProof.Remote DSL.Fixed
 set_option maxRecDepth 64000
 set_option maxHeartbeats 3000000
@@ -132,7 +132,7 @@ example : Token.words req [42] ≠ Token.words {req with args := [30,1,0]} [42] 
   exact (by decide : ([30,0,1,42] : List Nat) ≠ [30,1,0,42]) lane
 #print axioms Token.Site.fold
 #print axioms Token.resume_eq
-end FormalEVM.ThreePool
+end Hence.ThreePool
 """
 
 

@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.FramePlan
-import FormalEVM.IR.Auto.Batch.GetterGas
-import FormalEVM.IR.Auto.Remote.Table
-import FormalEVM.IR.Auto.Remote.Sequence.Table
+import Hence.IR.Auto.Batch.FramePlan
+import Hence.IR.Auto.Batch.GetterGas
+import Hence.IR.Auto.Remote.Table
+import Hence.IR.Auto.Remote.Sequence.Table
 
 namespace TestFramePlan
-open FormalEVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.Fixed
+open Hence IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.Fixed
 
 private def plan (style : Bucket.Encoding) : Bucket.Plan :=
   { mode := .low, encoding := style,

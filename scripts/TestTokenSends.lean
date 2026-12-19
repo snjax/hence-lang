@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.TokenSends
+import Hence.IR.Auto.Batch.TokenSends
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestTokenSends
+namespace Hence.IR.Auto.Batch.Timed.TestTokenSends
 open EVM World.Execution DSL.Fixed Coverage FrameProof
 
 def sendTo : Header := ⟨"transfer", [.scalar .address, .scalar .uint], [.scalar .bool], false⟩
@@ -81,4 +81,4 @@ example : Calls.debits 7 30 7 [⟨30,sendTo,[7,2^256-1]⟩, ⟨30,pull,[7,7,1]�
 #guard_msgs (drop info) in
 #check_failure (show Calls.credits 7 30 9 requests = 102 from by decide +kernel)
 
-end FormalEVM.IR.Auto.Batch.Timed.TestTokenSends
+end Hence.IR.Auto.Batch.Timed.TestTokenSends

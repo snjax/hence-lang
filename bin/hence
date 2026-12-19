@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep all paths supplied by the caller relative to their working directory.
+exec python3 "$(dirname "$(realpath "$0")")/../scripts/hence.py" "$@"

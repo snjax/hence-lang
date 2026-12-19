@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.Batch.TokenCoverage
+import Hence.IR.Auto.Batch.TokenCoverage
 
-namespace FormalEVM.IR.Auto.Batch.Timed.TestTokenCoverage
+namespace Hence.IR.Auto.Batch.Timed.TestTokenCoverage
 open EVM DSL.Fixed Coverage FrameProof
 
 /-- No assumptions on the responses of either token. -/
@@ -61,4 +61,4 @@ example {init rt : Bytes} {plan : Plan} {ctor : Constructor Nat}
 
 #print axioms Calls.coveredPrediction
 #print axioms AllTokenEffects.bound
-end FormalEVM.IR.Auto.Batch.Timed.TestTokenCoverage
+end Hence.IR.Auto.Batch.Timed.TestTokenCoverage

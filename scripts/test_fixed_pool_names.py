@@ -18,11 +18,11 @@ def renamed_getters():
              for n, signature in pool._declarations().items()}
     # Ask the same Lean catalogue exporter to recompute selectors and router order.
     clauses = "".join(f'| "{n}" => "{alias}"\n' for n, alias in mapping.items())
-    source = "import FormalEVM.DSL.ThreePool.Contract\n" + fixed.DRIVER.read_text() + f"""
+    source = "import Hence.DSL.ThreePool.Contract\n" + fixed.DRIVER.read_text() + f"""
 def renameGetter : String → String
 {clauses}| s => s
 #eval show IO Unit from do
-  let a := FormalEVM.DSL.ThreePool.abi
+  let a := Hence.DSL.ThreePool.abi
   let methods := a.methods.map fun h => {{ h with name := renameGetter h.name }}
   ({{ a with methods }}).catalogue
 """

@@ -1,6 +1,6 @@
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Send
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Send
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract BatchPay (s, msg) {
   state token, last : Nat

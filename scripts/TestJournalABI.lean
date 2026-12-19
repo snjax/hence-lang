@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.Batch.JournalLedger
-import FormalEVM.CurveLP.Catalog
-import FormalEVM.ThreePool.Roles
+import Hence.IR.Auto.Batch.JournalLedger
+import Hence.CurveLP.Catalog
+import Hence.ThreePool.Roles
 
-namespace FormalEVM.TestJournalABI
+namespace Hence.TestJournalABI
 open World IR.Auto IR.Auto.Batch JournalReplay
 
 private def headers := Leaf.Ledger.headers CurveLP.External.withKeys
@@ -58,4 +58,4 @@ private def rename := [0xe1,0x43,0x0e,0x06] ++ EVM.write 64 0
 #guard !wire (rename ++ [1])
 #guard wire ([0xe1,0x43,0x0e,0x07] ++ EVM.write 64 0)
 
-end FormalEVM.TestJournalABI
+end Hence.TestJournalABI

@@ -1,12 +1,12 @@
-import FormalEVM.Proof.Inventory.Compile
-import FormalEVM.Proof.Inventory.Short
-import FormalEVM.Proof.Inventory.Complement.Boot
-import FormalEVM.Proof.Inventory.Complement.Handler
+import Hence.Proof.Inventory.Compile
+import Hence.Proof.Inventory.Short
+import Hence.Proof.Inventory.Complement.Boot
+import Hence.Proof.Inventory.Complement.Handler
 
 /- Independent opcode fixtures. A body starts just after successful routing.
    Its rollback destination is checked separately by the router. -/
-open FormalEVM FormalEVM.EVM FormalEVM.Proof.Inventory
-open FormalEVM.DSL.Inventory (Scheme Entry)
+open Hence Hence.EVM Hence.Proof.Inventory
+open Hence.DSL.Inventory (Scheme Entry)
 set_option maxRecDepth 12000
 set_option maxHeartbeats 4000000
 

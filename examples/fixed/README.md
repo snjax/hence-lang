@@ -3,9 +3,9 @@
 Профиль `fixed` собирает конструктор, чтения, изменения состояния и события из одного файла. [Settings.lean](Settings.lean) хранит две границы и адрес управляющего. [Buckets.lean](Buckets.lean) распределяет фиксированную сумму между тремя полями. В исходниках нет тактик или доказательств.
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Settings.lean --engine fixed
-python3 scripts/fem.py build examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
+python3 scripts/hence.py explain examples/fixed/Settings.lean --engine fixed
+python3 scripts/hence.py build examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
 ```
 
 Используй доверенный локальный файл Lean. Его команды выполняются при разборе, в том числе в `explain` и `verify`. Каталог для `build` должен быть пустым или отсутствовать. Файлы полученного пакета при `verify` служат только данными. Проверяющий заново генерирует утверждение и доказательство из локального исходника, сравнивает файлы и повторяет проверку в Lean.
@@ -35,8 +35,8 @@ python3 scripts/fem.py verify examples/fixed/Settings.lean .work/Settings --engi
 По умолчанию конструктор требует ровно столько байтов, сколько занимает кодировка аргументов ABI. Если после них допустимы дополнительные данные, передай `--allow-constructor-suffix` при `build` или `certify`.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --allow-constructor-suffix
-python3 scripts/fem.py verify examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --gas
+python3 scripts/hence.py build examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --allow-constructor-suffix
+python3 scripts/hence.py verify examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --gas
 ```
 
 Для [Limits](Limits.lean) нужны два слова по 32 байта. С флагом конструктор читает первые 64 байта и игнорирует остальные. Число дополнительных байтов может быть любым в пределах лимита 49 152 байта на весь код создания с аргументами. Их передача учитывается в стоимости транзакции. Все проверки самих аргументов и запрет на перевод ETH при создании сохраняются. Состав ABI, байткод методов и их оценки газа остаются прежними.
@@ -56,8 +56,8 @@ python3 scripts/fem.py verify examples/fixed/Limits.lean .work/LimitsPrefix --en
 Следующие команды собирают пакет и заново получают отчёт при проверке. Тест на Anvil проверяет обе компоновки. Для каждого вызова, который удовлетворяет условиям оценки, тест ограничивает газ величиной `frame` плюс базовая цена транзакции и её данных. Он сравнивает результат с моделью, включая события и состояние после отката.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
-python3 scripts/fem.py verify examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
+python3 scripts/hence.py build examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
+python3 scripts/hence.py verify examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
 python3 bench/toolchain.py
 python3 scripts/test_fixed_ramp_gas.py
 ```
@@ -67,8 +67,8 @@ python3 scripts/test_fixed_ramp_gas.py
 Эти оценки действуют **только для успешного пути по модели** при выполнении условий `token.conditions`. По адресам токенов должны быть развёрнуты байты с хешем `token.runtime.sha256`, а состояние должно удовлетворять `Calls.Ready`. Подробные [предпосылки достаточности газа](#достаточный-газ-для-вызовов-erc20) совпадают с `--funded`. Команда `--gas` не опрашивает сеть. Пакет сохраняет профиль `abi-only`. Для отдельного сертификата связки с токеном используй `link-token --funded`. Если ABI или порядок запросов не поддерживается, метод получает `unknown`, остальные оценки сохраняются. У прежних пакетов без отдельных свидетельств `readSemantics` и `moveSemantics` повторная проверка также оставляет внешние методы без численной оценки.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
-python3 scripts/fem.py verify examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
+python3 scripts/hence.py build examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
+python3 scripts/hence.py verify examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
 python3 scripts/test_fixed_token_gas.py --swaps
 ```
 
@@ -80,9 +80,9 @@ python3 scripts/test_fixed_token_gas.py --swaps
 
 ```sh
 for name in Collection SharePool; do
-  python3 scripts/fem.py build "examples/fixed/$name.lean" ".work/${name}Forecast" \
+  python3 scripts/hence.py build "examples/fixed/$name.lean" ".work/${name}Forecast" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.requests.json"
-  python3 scripts/fem.py verify "examples/fixed/$name.lean" ".work/${name}Forecast" \
+  python3 scripts/hence.py verify "examples/fixed/$name.lean" ".work/${name}Forecast" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.requests.json"
 done
 ```
@@ -97,9 +97,9 @@ done
 
 ```sh
 for name in Collection SharePool; do
-  python3 scripts/fem.py build "examples/fixed/$name.lean" ".work/${name}Series" \
+  python3 scripts/hence.py build "examples/fixed/$name.lean" ".work/${name}Series" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.sequential.json"
-  python3 scripts/fem.py verify "examples/fixed/$name.lean" ".work/${name}Series" \
+  python3 scripts/hence.py verify "examples/fixed/$name.lean" ".work/${name}Series" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.sequential.json"
 done
 ```
@@ -110,7 +110,7 @@ done
 
 В [SharePool.lifecycle.json](SharePool.lifecycle.json) два участника вызывают все 13 методов пула. В одной серии можно чередовать локальные операции с долями и обращения к токенам. После `transferFrom` остаётся разрешение на 25 долей. После добавления ликвидности у второго участника 401 доля. Затем он проводит два обмена и забирает свою ликвидность. В обращении остаётся 850 долей.
 
-[Автопрувер](../../FormalEVM/IR/Auto/Batch/ForecastSeries.lean) сверяет каждый вложенный вызов с запросом DSL и ответом модели токена. После каждой транзакции он сравнивает содержимое слотов с балансами и разрешениями модели. Проверка охватывает все ключи из начального распределения и всей последовательности, в том числе те, которые последующие вызовы не читают.
+[Автопрувер](../../Hence/IR/Auto/Batch/ForecastSeries.lean) сверяет каждый вложенный вызов с запросом DSL и ответом модели токена. После каждой транзакции он сравнивает содержимое слотов с балансами и разрешениями модели. Проверка охватывает все ключи из начального распределения и всей последовательности, в том числе те, которые последующие вызовы не читают.
 
 В этом режиме отчёт содержит `gas.token.requests.sequential = true`. Гарантия для всей последовательности действует при бюджете **ровно `frame` на входе каждого вызова**. Для транзакции без списка доступа задай лимит `intrinsic + frame`. Последовательность учитывает только перечисленные вызовы. В независимом режиме поле `sequential` в отчёте отсутствует.
 
@@ -135,12 +135,12 @@ Lean строит конкретное хранилище клиента и то
 
 [Schedule.lean](Schedule.lean) задаёт изменение ставки между двумя моментами времени. Выражение `let price := ramp s.initial s.target s.started s.deadline msg.time` вычисляет ставку по состоянию на входе в метод. Оно доступно в `view`, `external` и `internal`, не добавляет поля в хранилище или метода в ABI. Каждый такой `let` объявляется независимо от других, после событий и перед конструктором. Параметры метода не могут затенять эти имена.
 
-Импорт `FormalEVM.DSL.Fixed.Ramp` выбирает узкий профиль общей арифметической функции. Контракт объявляет один `view` без аргументов, который возвращает результат `ramp`. Действия с этим расчётом принимают аргументы типа `uint256` и используют те же операнды до обновления состояния. Порядок объявлений произвольный. В тот же контракт можно добавить геттеры полей и локальные действия без интерполяции. Для роста и снижения округляется вниз пройденная часть интервала. При достижении конечного времени возвращается целевая ставка. Ошибки проверяемой арифметики прерывают операцию.
+Импорт `Hence.DSL.Fixed.Ramp` выбирает узкий профиль общей арифметической функции. Контракт объявляет один `view` без аргументов, который возвращает результат `ramp`. Действия с этим расчётом принимают аргументы типа `uint256` и используют те же операнды до обновления состояния. Порядок объявлений произвольный. В тот же контракт можно добавить геттеры полей и локальные действия без интерполяции. Для роста и снижения округляется вниз пройденная часть интервала. При достижении конечного времени возвращается целевая ставка. Ошибки проверяемой арифметики прерывают операцию.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Schedule.lean .work/Schedule --engine fixed --expected-calls 100 --call-weight freeze=70
-python3 scripts/fem.py verify examples/fixed/Schedule.lean .work/Schedule --engine fixed
-python3 scripts/fem.py prove examples/fixed/Schedule.lean --engine fixed --constant owner --package .work/Schedule
+python3 scripts/hence.py build examples/fixed/Schedule.lean .work/Schedule --engine fixed --expected-calls 100 --call-weight freeze=70
+python3 scripts/hence.py verify examples/fixed/Schedule.lean .work/Schedule --engine fixed
+python3 scripts/hence.py prove examples/fixed/Schedule.lean --engine fixed --constant owner --package .work/Schedule
 ```
 
 Последняя команда отдельно проверяет постоянство владельца и переносит свойство на каждый шаг конечной истории прямых вызовов после успешного развёртывания. Все три команды используют локальный доверенный исходник. Из каталога пакета проверяющий код читает данные и сверяет их с результатом повторной генерации.
@@ -158,7 +158,7 @@ python3 -B scripts/test_shared_exits.py --anvil
 
 ## Вычисляемые геттеры
 
-В [Amounts.lean](Amounts.lean) импорт `FormalEVM.DSL.Fixed.Arithmetic` включает проверяемые выражения в методах чтения.
+В [Amounts.lean](Amounts.lean) импорт `Hence.DSL.Fixed.Arithmetic` включает проверяемые выражения в методах чтения.
 
 ```lean
 view total() : uint256 => checked (s.base + s.rate)
@@ -174,8 +174,8 @@ view scaled(x : uint256, y : uint256) : uint256 => checked (x * s.rate / y)
 В одном контракте допускаются несколько таких геттеров, обычные геттеры полей и локальные действия. Для вычислений доступны `+`, `-`, `*`, `/`, поля состояния, целые константы, аргументы `uint256`, `msg.sender` и `msg.time`. Профиль требует хотя бы одного вычисляемого геттера. Совместное использование с профилем `Ramp` либо внешними вызовами пока не поддерживается.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
-python3 scripts/fem.py verify examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
+python3 scripts/hence.py build examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
+python3 scripts/hence.py verify examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
 python3 -B scripts/test_fixed_calculations.py
 ```
 
@@ -193,15 +193,15 @@ external send(dst : address, n : uint256) =>
 Обе дельты образуют один перевод независимо от порядка записи. При совпадении адресов проверяется достаточность средств, затем баланс сохраняется. Суммы должны совпадать синтаксически. Для сложного одинакового выражения можно ввести имя через `let`. При нехватке средств вызов откатывается.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Shares.lean .work/Shares --engine accounts
-python3 scripts/fem.py verify examples/fixed/Shares.lean .work/Shares --engine accounts
+python3 scripts/hence.py build examples/fixed/Shares.lean .work/Shares --engine accounts
+python3 scripts/hence.py verify examples/fixed/Shares.lean .work/Shares --engine accounts
 ```
 
 Тот же [Shares.lean](Shares.lean) собирается общим компилятором `fixed`. Он поддерживает выпуск и погашение на счёте `msg.sender` вместе с изменением нескольких скалярных полей. Например, при `invariant sumsTo s.balance (s.base + s.total)` и фиксированном `base` можно написать `update s { balance[msg.sender] += n, total = ? }`. В [проверке выпуска](../../scripts/test_fixed_issuance.py) Lean также отклоняет байткод с подменой слота записи.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
-python3 scripts/fem.py verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+python3 scripts/hence.py build examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+python3 scripts/hence.py verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
 ```
 
 Профиль `accounts` поддерживает ровно одно поле `Nat` и одно `Nat[address]`. Их имена и порядок произвольны. Общая сумма занимает слот 1, баланс — слот `2 + адрес`. Проверка охватывает нулевую инициализацию, ABI и сохранение суммы в любой конечной истории прямых вызовов после успешного развёртывания вне адресов предкомпилятов, включая откаты и любой запас газа. Обязательство по сохранению суммы действует даже при пропуске инварианта. Дополнительный инвариант компилятор обязан вывести из этого свойства, иначе сборка завершится ошибкой.
@@ -221,7 +221,7 @@ external send(dst : address, n : uint256) =>
 
 ## Начальный выпуск в профиле fixed
 
-В [Points.lean](Points.lean) весь выпуск получает тот, кто создал контракт. При развёртывании через фабрику это адрес фабрики. Импорт `FormalEVM.DSL.Fixed.Balances` даёт функцию `singleBalance` и инвариант `sumsTo`.
+В [Points.lean](Points.lean) весь выпуск получает тот, кто создал контракт. При развёртывании через фабрику это адрес фабрики. Импорт `Hence.DSL.Fixed.Balances` даёт функцию `singleBalance` и инвариант `sumsTo`.
 
 ```lean
 state supply : Nat
@@ -267,10 +267,10 @@ external reserve(n : uint256) : bool => do
 `Points` предоставляет `totalSupply`, `balanceOf` и `transfer`. Успешный перевод возвращает `true` и публикует `Transfer`. Даже при переводе себе требуется достаточный баланс. [Token.lean](Token.lean) добавляет таблицу разрешений `Nat[address, address]` с нулевыми начальными значениями и методы `allowance`, `approve`, `transferFrom`. Вызов `approve` заменяет лимит и публикует `Approval`. Перевод по разрешению уменьшает лимит, кроме максимального `uint256` (`unless max`).
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
-python3 -B scripts/fem.py verify examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
-python3 -B scripts/fem.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native
-python3 -B scripts/fem.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
+python3 -B scripts/hence.py build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+python3 -B scripts/hence.py verify examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native
+python3 -B scripts/hence.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
 python3 -B scripts/test_fixed_credit_replay.py .work/Token
 ```
 
@@ -285,9 +285,9 @@ python3 -B scripts/test_fixed_credit_replay.py .work/Token
 
 При недостаточном балансе вызывающий получает свой адрес, доступную сумму и размер перевода. Это работает и при совпадении адресов. Без `require` проверка остатка сохраняется, а данные отказа пусты. Автопрувер проверяет точные байты ошибки и диапазоны её аргументов в ветке отказа. Это расширение пока относится к прямому переводу. У `approve` и `transferFrom` остаётся прежняя форма без явного `require`.
 
-Оба примера работают без внешних вызовов. Для `Points` теорема [Timed.Total](../../FormalEVM/IR/Auto/Batch/Total.lean) охватывает любую конечную историю прямых вызовов после успешного создания вне адресов предкомпилятов, включая откаты и произвольный запас газа.
+Оба примера работают без внешних вызовов. Для `Points` теорема [Timed.Total](../../Hence/IR/Auto/Batch/Total.lean) охватывает любую конечную историю прямых вызовов после успешного создания вне адресов предкомпилятов, включая откаты и произвольный запас газа.
 
-Для `Token` теорема [PairHistory.Total](../../FormalEVM/IR/Auto/Batch/PairHistory.lean) дополнительно требует, чтобы все используемые пары (владелец, получатель разрешения) входили в одну область и разные пары в ней занимали разные ключи хранилища. Эти условия перечислены в `assumptions.json`. Для заданного набора запросов их можно проверить через [`--pair-scope`](#переводы-долей-по-разрешению). Условие о поведении внешних контрактов автоматически снимает доказательство [Coverage.NoPeers](../../FormalEVM/IR/Auto/Batch/LocalSeries.lean).
+Для `Token` теорема [PairHistory.Total](../../Hence/IR/Auto/Batch/PairHistory.lean) дополнительно требует, чтобы все используемые пары (владелец, получатель разрешения) входили в одну область и разные пары в ней занимали разные ключи хранилища. Эти условия перечислены в `assumptions.json`. Для заданного набора запросов их можно проверить через [`--pair-scope`](#переводы-долей-по-разрешению). Условие о поведении внешних контрактов автоматически снимает доказательство [Coverage.NoPeers](../../Hence/IR/Auto/Batch/LocalSeries.lean).
 
 Последняя команда повторно проверяет сертификат `Token` и требует отклонить пять изменений конструктора, включая подмену получателя и смещение таблицы балансов. Эти проверки входят в `python3 -B scripts/compiler_regressions.py --linked` и работают без Anvil. С `FIXED_ANVIL=1` дополнительно выполняются вызовы `Token` на Anvil.
 
@@ -296,8 +296,8 @@ python3 -B scripts/test_fixed_credit_replay.py .work/Token
 Профили `fixed` и `accounts` поддерживают оптимизацию по ожидаемой нагрузке. Если известно ожидаемое число вызовов контракта за весь срок работы, передай `--expected-calls N` в `build` или `certify`.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Buckets.lean .work/Buckets100 --engine fixed --expected-calls 100
-python3 scripts/fem.py verify examples/fixed/Buckets.lean .work/Buckets100 --engine fixed
+python3 scripts/hence.py build examples/fixed/Buckets.lean .work/Buckets100 --engine fixed --expected-calls 100
+python3 scripts/hence.py verify examples/fixed/Buckets.lean .work/Buckets100 --engine fixed
 ```
 
 Для 1–3 методов компилятор выбирает порядок линейных сравнений. Для 4–22 методов он также сравнивает обычный диспетчер и дополнительные индексные таблицы, где на корзину приходится не более двух селекторов. Для 23–64 методов он сравнивает обычную таблицу с вариантами до восьми селекторов в корзине. На этом диапазоне линейный диспетчер уже не гарантирует, что адрес общего отказа поместится в один байт. Цель — минимизировать сумму затрат на развёртывание и диспетчеризацию `N` запросов по тарифам Cancun среди рассмотренных вариантов. При равенстве предпочтение получает меньший средний расход на вызов.
@@ -319,8 +319,8 @@ python3 scripts/fem.py verify examples/fixed/Buckets.lean .work/Buckets100 --eng
 В [Count.lean](Count.lean) состояние, интерфейс и переходы умещаются в одно объявление.
 
 ```lean
-import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Count (s, _msg) {
   state total : Nat
@@ -333,11 +333,11 @@ contract Count (s, _msg) {
 
 В [примере со списанием](../../scripts/test_fixed_action_reads.py) метод проверяет остаток и выполняет `update s { liquid -= n, previous = s.liquid }`. Поле `previous` получает остаток **до** списания. В локальном методе без внешних вызовов компилятор может прочитать поле один раз и оставить значение на стеке для проверок, арифметики, записи и события. Он выбирает такой вариант, если тело метода не растёт и успешный вызов не дорожает. Ранний отказ может стоить несколько дополнительных единиц газа на копирование слова. Запуск `python3 -B scripts/test_fixed_action_reads.py` проверяет оба варианта с `--gas` и замеряет исполнение в Anvil.
 
-Для вычисления промежуточного значения с проверкой переполнения достаточно импорта `FormalEVM.DSL.Fixed.Contract`. В [примере с отложенной операцией](../../scripts/test_fixed_staged.py) запись `let atTime ← checked (msg.time + 7200)` задаёт время исполнения. Затем `update` использует его и для поля состояния, и для индексированного аргумента события. Запуск `python3 -B scripts/test_fixed_staged.py --anvil` проверяет две реализации этого контракта в Lean и сравнивает стоимость размещения, запись полей и события на Cancun.
+Для вычисления промежуточного значения с проверкой переполнения достаточно импорта `Hence.DSL.Fixed.Contract`. В [примере с отложенной операцией](../../scripts/test_fixed_staged.py) запись `let atTime ← checked (msg.time + 7200)` задаёт время исполнения. Затем `update` использует его и для поля состояния, и для индексированного аргумента события. Запуск `python3 -B scripts/test_fixed_staged.py --anvil` проверяет две реализации этого контракта в Lean и сравнивает стоимость размещения, запись полей и события на Cancun.
 
 В [Buckets.lean](Buckets.lean) есть конструктор, инвариант и индексированное событие. Каждая строка `invariant` добавляет ещё одно обязательное условие. У `event Updated(indexed address, uint256)` сигнатура `Updated(address,uint256)`, первый аргумент попадает в тему журнала. Для чтения поля достаточно `view available() : uint256 => s.left`.
 
-[Макрос](../../FormalEVM/DSL/Fixed/Contract.lean) раскрывается в те же определения `State`, `init`, `methods`, `events` и `invariant`, которые можно написать явно. В развёрнутой записи [Settings](Settings.lean) поле с нулевым значением по умолчанию объявляется как `low : Nat := 0`. Lean отклонит пропуск поля без значения по умолчанию. Порядок полей определяет номера слотов. Вне записи все слоты после создания должны быть нулевыми.
+[Макрос](../../Hence/DSL/Fixed/Contract.lean) раскрывается в те же определения `State`, `init`, `methods`, `events` и `invariant`, которые можно написать явно. В развёрнутой записи [Settings](Settings.lean) поле с нулевым значением по умолчанию объявляется как `low : Nat := 0`. Lean отклонит пропуск поля без значения по умолчанию. Порядок полей определяет номера слотов. Вне записи все слоты после создания должны быть нулевыми.
 
 В [Settings](Settings.lean) конструктор устанавливает `low = 0`, а верхнюю границу получает из аргумента. Автопрувер обязан установить инвариант после создания и после каждого успешного перехода. Удаление условия `n ≤ s.high` в `setFloor` ломает доказательство. Сам инвариант не добавляет инструкций в EVM. Условие `require` входит в исполняемую логику. Без объявления `invariant` остаются проверки представимости состояния и ABI.
 
@@ -369,9 +369,9 @@ external sync() => do
 ```
 
 ```sh
-python3 scripts/fem.py build examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
-python3 scripts/fem.py verify examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
-python3 scripts/fem.py prove examples/fixed/OracleCache.lean --engine fixed --constant token
+python3 scripts/hence.py build examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
+python3 scripts/hence.py verify examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
+python3 scripts/hence.py prove examples/fixed/OracleCache.lean --engine fixed --constant token
 python3 scripts/test_oracle_cache.py .work/OracleCache
 ```
 
@@ -390,8 +390,8 @@ python3 scripts/test_oracle_cache.py .work/OracleCache
 [ReserveQuotes](ReserveQuotes.lean) для каждого направления обмена читает оба резерва через `balanceOf`. Обе котировки используют одну формулу. Компилятор сравнивает развёртывание общего тела с отдельными копиями по прогнозу числа вызовов. [Измерения на Cancun](../../bench/results/reserve_quotes/README.md) включают обе котировки и стоимость создания.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
 python3 scripts/test_vault_preview_evm.py .work/VaultPreview
 ```
 
@@ -404,8 +404,8 @@ python3 scripts/test_vault_preview_evm.py .work/VaultPreview
 [AdjustedBalance](AdjustedBalance.lean) показывает, как передать в `balanceOf` адрес из ABI, использовать другой аргумент в арифметике и отдельно сохранить значение через `sync`. За чтение и запись отвечают разные методы.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
 python3 scripts/test_remote_quote_evm.py .work/Quotes
 python3 bench/remote_quotes.py .work/Quotes
 ```
@@ -414,7 +414,7 @@ python3 bench/remote_quotes.py .work/Quotes
 
 [AllowanceQuery](AllowanceQuery.lean) позволяет читать разрешение произвольной пары адресов. Метод `live(owner, spender)` передаёт оба адреса токену, а `sync(owner)` использует самого клиента как `spender`. Автопрувер проверяет ширину всех входных адресов до обращения к токену, в том числе когда тело метода использует только часть аргументов.
 
-В пакете `assumptions.json` содержит номера слотов, селекторы, источники аргументов и условия проверки. [Timed.TotalWithPeers](../../FormalEVM/IR/Auto/ExternalLifetime.lean) требует `Coverage.SupportedSeries` для установленных после создания байтов. Оно означает, что модель EVM может выполнить дочерние вызовы, включая откаты. Достоверность ответа ERC‑20 остаётся за рамками профиля `abi-only`. Аналогичное условие входит в доказательство свойства и продолжения после миграции с внешними вызовами.
+В пакете `assumptions.json` содержит номера слотов, селекторы, источники аргументов и условия проверки. [Timed.TotalWithPeers](../../Hence/IR/Auto/ExternalLifetime.lean) требует `Coverage.SupportedSeries` для установленных после создания байтов. Оно означает, что модель EVM может выполнить дочерние вызовы, включая откаты. Достоверность ответа ERC‑20 остаётся за рамками профиля `abi-only`. Аналогичное условие входит в доказательство свойства и продолжения после миграции с внешними вызовами.
 
 ### Котировки и сделки
 
@@ -425,7 +425,7 @@ python3 bench/remote_quotes.py .work/Quotes
 В [QuotedMarket.rules](QuotedMarket.rules) отдельно заданы роли двух ERC‑20, различие их адресов, коэффициент для каждого направления обмена и требование проверить запас газа.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/QuotedMarket.lean .work/MarketFlow \
+python3 -B scripts/hence.py certify examples/fixed/QuotedMarket.lean .work/MarketFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/QuotedMarket.rules
 lake env lean --trust=0 .work/MarketFlow/RoleLink.lean
 python3 -B scripts/test_quoted_market_evm.py .work/MarketFlow/package
@@ -442,14 +442,14 @@ python3 -B scripts/test_quoted_market_evm.py .work/MarketFlow/package
 За дополнительные доли пул округляет требуемые взносы вверх и проверяет максимумы пользователя. При возврате долей пул округляет выплаты вниз и проверяет их положительность и заданные минимумы. Новые доли можно получить только из доступного запаса. Прямой перевод `shares` пулу в обход `removeLiquidity` оставляет `totalShares()` без изменений. Поэтому счётчик может отличаться от числа долей на руках у пользователей.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
+python3 -B scripts/hence.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/LiquidityMarket.rules
 python3 -B scripts/test_liquidity_market_evm.py .work/LiquidityFlow/package
 ```
 
-[LiquidityMarket.rules](LiquidityMarket.rules) добавляет третью роль `shares` и проверяет все три пары адресов. Для обоих обменников [правило product](../../FormalEVM/IR/Auto/Batch/RoleProduct.lean) связывает успешные `sellX` и `sellY` с фактическими изменениями балансов пула и трейдера. Выплата положительна, достигает заданного минимума и [максимальна при коэффициенте 997/1000](../../FormalEVM/DSL/Fixed/ProductBound.lean). Произведение резервов при таком обмене не убывает.
+[LiquidityMarket.rules](LiquidityMarket.rules) добавляет третью роль `shares` и проверяет все три пары адресов. Для обоих обменников [правило product](../../Hence/IR/Auto/Batch/RoleProduct.lean) связывает успешные `sellX` и `sellY` с фактическими изменениями балансов пула и трейдера. Выплата положительна, достигает заданного минимума и [максимальна при коэффициенте 997/1000](../../Hence/DSL/Fixed/ProductBound.lean). Произведение резервов при таком обмене не убывает.
 
-[Правило liquidity](../../FormalEVM/IR/Auto/Batch/RoleLiquidity.lean) проверяет оба актива независимо. Пусть `n` — число долей из первого аргумента, `S` — значение поля `supply` при входе в метод, `R` — ответ соответствующего `balanceOf(pool)` в этом вызове.
+[Правило liquidity](../../Hence/IR/Auto/Batch/RoleLiquidity.lean) проверяет оба актива независимо. Пусть `n` — число долей из первого аргумента, `S` — значение поля `supply` при входе в метод, `R` — ответ соответствующего `balanceOf(pool)` в этом вызове.
 
 | Строка в файле правил | Сумма перевода `q` при успехе | Счётчик после вызова |
 | --- | --- | --- |
@@ -478,7 +478,7 @@ external seed(ax : uint256, ay : uint256) => do
   update s { shares[msg.sender] += ax, supply += ax }
 ```
 
-Конструктор задаёт адреса токенов. Все балансы и счётчик изначально равны нулю. Инвариант [sumsTo](../../FormalEVM/DSL/Fixed/Balances.lean) охватывает все адреса. Перечислять их или проверять сумму в EVM не требуется. В этом профиле одна таблица `Nat[address]` идёт последней. Слот баланса равен числу предшествующих полей плюс адрес. После подтверждённых внешних вызовов можно изменить баланс `msg.sender` текущего кадра. Для чтения можно указать любой адрес.
+Конструктор задаёт адреса токенов. Все балансы и счётчик изначально равны нулю. Инвариант [sumsTo](../../Hence/DSL/Fixed/Balances.lean) охватывает все адреса. Перечислять их или проверять сумму в EVM не требуется. В этом профиле одна таблица `Nat[address]` идёт последней. Слот баланса равен числу предшествующих полей плюс адрес. После подтверждённых внешних вызовов можно изменить баланс `msg.sender` текущего кадра. Для чтения можно указать любой адрес.
 
 Локальный перевод долей задаётся двумя дельтами. Объявление `event` помещают рядом с полями контракта.
 
@@ -497,7 +497,7 @@ external seed(ax : uint256, ay : uint256) => do
 ```sh
 mkdir -p .work
 python3 -B scripts/test_mobile_pool_evm.py --source --ack > .work/MobilePool.lean
-python3 -B scripts/fem.py certify .work/MobilePool.lean .work/MobilePool \
+python3 -B scripts/hence.py certify .work/MobilePool.lean .work/MobilePool \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
 python3 -B scripts/test_mobile_pool_evm.py --ack .work/MobilePool/package
 ```
@@ -505,9 +505,9 @@ python3 -B scripts/test_mobile_pool_evm.py --ack .work/MobilePool/package
 Локальные методы могут менять скалярные поля того же контракта. В [FixedVaultAdmin.lean](../../tests/FixedVaultAdmin.lean) метод `handoff` меняет управляющего после проверки отправителя. Автопрувер проверяет сохранность всей таблицы балансов и повторно использует доказанную семантику метода при вычислении границы газа. Команда `python3 -B scripts/test_fixed_vault_admin.py --anvil` проверяет смену управляющего между двумя пополнениями и отказ прежнему управляющему. Второй вариант теста добавляет перевод с ответом `true` рядом с `handoff`, у которого ответ пустой. Каждый вызов получает рассчитанный для него лимит газа.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/PoolShares.lean .work/PoolShares \
+python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolShares \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
-python3 -B scripts/fem.py verify examples/fixed/PoolShares.lean .work/PoolShares/package \
+python3 -B scripts/hence.py verify examples/fixed/PoolShares.lean .work/PoolShares/package \
   --engine fixed --trust native --gas
 python3 -B scripts/test_pool_shares_evm.py .work/PoolShares/package
 ```
@@ -516,9 +516,9 @@ python3 -B scripts/test_pool_shares_evm.py .work/PoolShares/package
 
 | Правило | Условие успешного вызова |
 | --- | --- |
-| [seed](../../FormalEVM/IR/Auto/Batch/RoleSeed.lean) | Выпуск был нулевым. Оба взноса положительны и подтверждены в порядке X, Y. Выпущено ровно `ax` долей. |
-| [add](../../FormalEVM/IR/Auto/Batch/RoleShares.lean) | Оба взноса округлены вверх в пределах максимумов. Баланс вызывающего и выпуск увеличились на запрошенное число долей. |
-| [remove](../../FormalEVM/IR/Auto/Batch/RoleShares.lean) | Обе выплаты округлены вниз и положительны, оба минимума выполнены. Списано ровно запрошенное число долей. |
+| [seed](../../Hence/IR/Auto/Batch/RoleSeed.lean) | Выпуск был нулевым. Оба взноса положительны и подтверждены в порядке X, Y. Выпущено ровно `ax` долей. |
+| [add](../../Hence/IR/Auto/Batch/RoleShares.lean) | Оба взноса округлены вверх в пределах максимумов. Баланс вызывающего и выпуск увеличились на запрошенное число долей. |
+| [remove](../../Hence/IR/Auto/Batch/RoleShares.lean) | Обе выплаты округлены вниз и положительны, оба минимума выполнены. Списано ровно запрошенное число долей. |
 
 `RoleLink.lean` объединяет эти свойства с проверкой байткода, двух направлений обмена и кода токенов. Доказательство относится к поддерживаемым прямым вызовам после успешного создания. Для интерпретации ответов токенов нужны их проверенные образы, корректное представление начального состояния и разделение используемых ключей. При нулевом выпуске на адресе пула уже могут быть токены. Права на такие остатки и влияние округления на будущие выплаты требуют отдельных условий.
 
@@ -527,7 +527,7 @@ python3 -B scripts/test_pool_shares_evm.py .work/PoolShares/package
 Ещё один пример с таким же инвариантом — [AssetVault](AssetVault.lean). Действия `mint` и `burn` меняют баланс и выпуск на одно и то же число после подтверждения перевода ERC‑20.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/AssetVault.lean .work/AssetVault \
+python3 -B scripts/hence.py certify examples/fixed/AssetVault.lean .work/AssetVault \
   --engine fixed --trust native --link-token --funded
 python3 -B scripts/test_asset_vault_evm.py .work/AssetVault/package
 ```
@@ -552,24 +552,24 @@ external transferFrom(owner : address, dst : address, n : uint256) : bool =>
 По умолчанию все разрешения равны нулю. При совпадении владельца и получателя баланс не меняется, достаточность средств всё равно проверяется. Конечный лимит уменьшается. Оговорка `unless max` сохраняет разрешение, равное максимальному `uint256`. Без этой оговорки списание применяется ко всем значениям. Порядок дельт внутри `update` не задаёт порядок операций EVM.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/SharePool.lean .work/ShareScope \
+python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/ShareScope \
   --engine fixed --trust native --expected-calls 100 \
   --pair-scope examples/fixed/SharePool.calls.json
-python3 -B scripts/fem.py verify examples/fixed/SharePool.lean .work/ShareScope/package \
+python3 -B scripts/hence.py verify examples/fixed/SharePool.lean .work/ShareScope/package \
   --engine fixed --trust native
 python3 -B scripts/test_share_pool_evm.py .work/ShareScope/package
 ```
 
 В [списке запросов](SharePool.calls.json) для каждого вызова укажи `from` в виде 20 байт и `data` в виде произвольных байтов, оба в hex с префиксом `0x`. Поле `value` допускает целое число или hex, по умолчанию 0. Включи прямые вызовы проверяемого контракта. Для последней команды нужен Anvil.
 
-* `package/Request.lean` связывает создание и исполнение с исходной моделью. [PairHistory.Total](../../FormalEVM/IR/Auto/Batch/PairHistory.lean) охватывает конечные истории прямых вызовов после успешного создания вне адресов прекомпилятов. Для отображения пар в слоты нужны покрытие затронутых пар и отсутствие коллизий на этом множестве. Внешние контракты в этом профиле проверяются по ABI. Исполнение дочерних вызовов должно поддерживаться моделью EVM. Достоверность ответов токенов требует отдельного доказательства.
-* `PairScope.lean` доказывает оба условия о ключах для любой последовательности вызовов, использующей только пары из файла. [Проверка](../../FormalEVM/IR/Auto/Batch/PairScope.lean) восстанавливает пары по ABI и отправителю, вычисляет ключи и проверяет обратное соответствие. Вызов `approve` от A для B покрывает также чтение `allowance(A, B)` и вызовы `transferFrom` от B со счёта A с любой суммой и получателем. Пару (B, A) проверяют отдельно. Чтобы добавить новые пары, дополни список и повтори `certify` в свежий каталог.
+* `package/Request.lean` связывает создание и исполнение с исходной моделью. [PairHistory.Total](../../Hence/IR/Auto/Batch/PairHistory.lean) охватывает конечные истории прямых вызовов после успешного создания вне адресов прекомпилятов. Для отображения пар в слоты нужны покрытие затронутых пар и отсутствие коллизий на этом множестве. Внешние контракты в этом профиле проверяются по ABI. Исполнение дочерних вызовов должно поддерживаться моделью EVM. Достоверность ответов токенов требует отдельного доказательства.
+* `PairScope.lean` доказывает оба условия о ключах для любой последовательности вызовов, использующей только пары из файла. [Проверка](../../Hence/IR/Auto/Batch/PairScope.lean) восстанавливает пары по ABI и отправителю, вычисляет ключи и проверяет обратное соответствие. Вызов `approve` от A для B покрывает также чтение `allowance(A, B)` и вызовы `transferFrom` от B со счёта A с любой суммой и получателем. Пару (B, A) проверяют отдельно. Чтобы добавить новые пары, дополни список и повтори `certify` в свежий каталог.
 * `verify` перепроверяет базовый пакет. Свидетельство о наборе запросов отдельно проверяет `certify`. Оба отчёта о доверенных вычислениях доступны в `package/trust.json` и `PairScope.lean.trust.json`. Для сборки без конкретного набора используй обычный `build`. Тогда оба условия о ключах остаются явными предпосылками.
 
 В [SharePool.rules](SharePool.rules) указаны два проверенных ERC‑20, требование разных адресов и пять экономических правил. Первая команда собирает пакет. Вторая заново строит его из доверенных входов и побайтно сверяет все файлы, включая доказательство и отчёт.
 
 ```sh
-python3 -B scripts/fem.py certify examples/fixed/SharePool.lean .work/ShareTokens \
+python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/ShareTokens \
   --engine fixed --trust native --expected-calls 100 \
   --rules examples/fixed/SharePool.rules \
   --pair-scope examples/fixed/SharePool.calls.json
@@ -579,10 +579,10 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
   --pair-scope examples/fixed/SharePool.calls.json
 ```
 
-В этой сборке `RoleLink.lean` объединяет доказательства по ключам и [внешним вызовам](../../FormalEVM/IR/Auto/Batch/PairRoles.lean). Автопрувер проверяет, что после успешного создания адреса различны и остаются неизменными, а запросы идут к соответствующему токену. Для применения теоремы исполняемый код по обоим адресам должен совпадать с указанным в сертификате. Базовый каталог `package/` сохраняет условия профиля ABI. Дополнительные доверенные вычисления перечислены в `RoleLink.lean.trust.json`.
+В этой сборке `RoleLink.lean` объединяет доказательства по ключам и [внешним вызовам](../../Hence/IR/Auto/Batch/PairRoles.lean). Автопрувер проверяет, что после успешного создания адреса различны и остаются неизменными, а запросы идут к соответствующему токену. Для применения теоремы исполняемый код по обоим адресам должен совпадать с указанным в сертификате. Базовый каталог `package/` сохраняет условия профиля ABI. Дополнительные доверенные вычисления перечислены в `RoleLink.lean.trust.json`.
 
-* Для успешных [обменов](../../FormalEVM/IR/Auto/Batch/PairProduct.lean) проверяются изменения четырёх балансов пула и пользователя, минимум выплаты и неубывание произведения резервов. Если на входе резервы равны `x` и `y`, а пользователь отдаёт `n`, выплата равна наибольшему целому `r` от 0 до `y`, для которого `1000·x·y ≤ (1000·x + 997·n)·(y − r)`. При обратном обмене резервы меняются ролями.
-* Для [ликвидности](../../FormalEVM/IR/Auto/Batch/PairLiquidity.lean) проверяются начальный выпуск при нулевом предложении, начисление долей, подтверждения переводов и лимиты пользователя. Для последующих взносов суммы округляются вверх, для снятия — вниз. Расчёт использует ответы `balanceOf` и текущий выпуск.
+* Для успешных [обменов](../../Hence/IR/Auto/Batch/PairProduct.lean) проверяются изменения четырёх балансов пула и пользователя, минимум выплаты и неубывание произведения резервов. Если на входе резервы равны `x` и `y`, а пользователь отдаёт `n`, выплата равна наибольшему целому `r` от 0 до `y`, для которого `1000·x·y ≤ (1000·x + 997·n)·(y − r)`. При обратном обмене резервы меняются ролями.
+* Для [ликвидности](../../Hence/IR/Auto/Batch/PairLiquidity.lean) проверяются начальный выпуск при нулевом предложении, начисление долей, подтверждения переводов и лимиты пользователя. Для последующих взносов суммы округляются вверх, для снятия — вниз. Расчёт использует ответы `balanceOf` и текущий выпуск.
 
 Для утверждений о физических балансах нужны корректно представленные начальные состояния токенов и отсутствие коллизий между используемыми ключами токенов. Условие о ключах самого пула отдельно проверяет `--pair-scope`. Внешние вызовы могут завершаться отказом. Округление отдельной операции оставляет открытым вопрос о влиянии на будущие выплаты.
 
@@ -597,17 +597,17 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 | `sellX` | 94 937 |
 | `sellY` | 94 948 |
 
-Таблица учитывает дочерние вызовы проверенных токенов. Для расчёта стоимости транзакции отдельно добавляются базовая стоимость и передача calldata. Команда `fem.py verify` с флагом `--gas` для каталога `package/` выдаёт отдельный отчёт по всем 13 методам, включая шесть локальных.
+Таблица учитывает дочерние вызовы проверенных токенов. Для расчёта стоимости транзакции отдельно добавляются базовая стоимость и передача calldata. Команда `hence.py verify` с флагом `--gas` для каталога `package/` выдаёт отдельный отчёт по всем 13 методам, включая шесть локальных.
 
 Для проверки в Anvil запусти `python3 -B scripts/test_share_pool_funding.py .work/ShareFunded`, подставив каталог результата с `RoleLink.lean`. Тест передаёт каждому из семи методов ровно указанный бюджет и сверяет вложенные вызовы, события и остатки с ожидаемыми значениями.
 
 #### Что может увидеть обратный вызов
 
-Первый вывод `Deployments` для Fixed и таблиц пар даёт [`Batch.Isolation`](../../FormalEVM/IR/Auto/Batch/Isolation.lean). Для проверки формулировки достаточно кода создания, runtime, заголовков ABI и определения исполнения EVM. После успешного создания вне адресов прекомпиляций можно взять любую исполненную моделью последовательность прямых вызовов. У каждого вызова свой снимок состояния с учётом границ транзакций. В случае таблиц пар требуется разделение затронутых ключей. Предполагать правильность ответов внешних контрактов для этой гарантии не требуется.
+Первый вывод `Deployments` для Fixed и таблиц пар даёт [`Batch.Isolation`](../../Hence/IR/Auto/Batch/Isolation.lean). Для проверки формулировки достаточно кода создания, runtime, заголовков ABI и определения исполнения EVM. После успешного создания вне адресов прекомпиляций можно взять любую исполненную моделью последовательность прямых вызовов. У каждого вызова свой снимок состояния с учётом границ транзакций. В случае таблиц пар требуется разделение затронутых ключей. Предполагать правильность ответов внешних контрактов для этой гарантии не требуется.
 
-В проектах из нескольких контрактов проверка входит в результат [FixedNetwork](../../FormalEVM/IR/Auto/Batch/FixedNetwork.lean) и [PairNetwork](../../FormalEVM/IR/Auto/Batch/PairNetwork.lean). Для каждого контракта берутся вызовы из его проекции общего журнала. [Условие изоляции](../../FormalEVM/IR/Auto/Callback.lean) проверяется для каждого такого вызова, включая случаи без сохранения изменений.
+В проектах из нескольких контрактов проверка входит в результат [FixedNetwork](../../Hence/IR/Auto/Batch/FixedNetwork.lean) и [PairNetwork](../../Hence/IR/Auto/Batch/PairNetwork.lean). Для каждого контракта берутся вызовы из его проекции общего журнала. [Условие изоляции](../../Hence/IR/Auto/Callback.lean) проверяется для каждого такого вызова, включая случаи без сохранения изменений.
 
-Для контрактов Fixed с таблицей пар в `Expected.lean` входит [PairHistory.Callbacks](../../FormalEVM/IR/Auto/Batch/Reentry.lean). Условия те же, что у истории прямых вызовов. Нужны успешное создание вне адресов прекомпиляций и разделение затронутых ключей. Для внешних вызовов по ABI дополнительно требуется поддержка дочерних кадров моделью исполнения. В `RoleLink.lean` теорема `PairHistory.RoleCallbacks` использует установленный код токенов.
+Для контрактов Fixed с таблицей пар в `Expected.lean` входит [PairHistory.Callbacks](../../Hence/IR/Auto/Batch/Reentry.lean). Условия те же, что у истории прямых вызовов. Нужны успешное создание вне адресов прекомпиляций и разделение затронутых ключей. Для внешних вызовов по ABI дополнительно требуется поддержка дочерних кадров моделью исполнения. В `RoleLink.lean` теорема `PairHistory.RoleCallbacks` использует установленный код токенов.
 
 * При изменении состояния любой наблюдаемый повторный вход в пул, включая запрос к `view`, завершается пустым отказом при наличии 120 газа и исключением при меньшем бюджете.
 * Если метод чтения опрашивает внешний контракт без блокировки, каждый вложенный кадр под `STATICCALL` работает в режиме чтения с тем же состоянием сети, что при входе в метод.
@@ -620,17 +620,17 @@ python3 -B scripts/verify_pair_bundle.py examples/fixed/SharePool.lean .work/Sha
 В [PoolInferred.json](PoolInferred.json) и [MarketInferred.json](MarketInferred.json) достаточно указать `"rules": {"infer": true}`. Первый пул ведёт таблицу долей, второй использует внешний LP-токен. Компилятор извлекает роли и параметры из объявлений состояния, аргументов и зависимостей между внешними вызовами. Имена методов и позиции полей могут меняться.
 
 ```sh
-python3 -B scripts/fem.py explain examples/fixed/PoolInferred.json --engine project
-python3 -B scripts/fem.py build examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+python3 -B scripts/hence.py explain examples/fixed/PoolInferred.json --engine project
+python3 -B scripts/hence.py build examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
 ```
 
-В `explain` можно проверить коэффициент обмена и поля для каждой операции. В `project.json` они записаны вместе с `flowCoverage`. В `Linked.lean` [CompleteFlows](../../FormalEVM/IR/Auto/Batch/FlowCoverage.lean) сопоставляет каждой точке входа группы `sequence` из сертификата байткода ровно одно правило. Для двух примеров это пять методов — первичный выпуск, внесение и снятие ликвидности, обмен в обе стороны. Локальные операции и запросы чтения проверяются отдельно. Если метод с платежами не распознан, сборка останавливается.
+В `explain` можно проверить коэффициент обмена и поля для каждой операции. В `project.json` они записаны вместе с `flowCoverage`. В `Linked.lean` [CompleteFlows](../../Hence/IR/Auto/Batch/FlowCoverage.lean) сопоставляет каждой точке входа группы `sequence` из сертификата байткода ровно одно правило. Для двух примеров это пять методов — первичный выпуск, внесение и снятие ликвидности, обмен в обе стороны. Локальные операции и запросы чтения проверяются отдельно. Если метод с платежами не распознан, сборка останавливается.
 
-[CompleteQuotes](../../FormalEVM/IR/Auto/Batch/QuoteCoverage.lean) охватывает все методы группы `remote`. Для каждого из них Lean проверяет два запроса баланса по адресу пула, направление обмена, возвращаемые байты и максимальный целочисленный результат при той же ставке, что у соответствующего обмена. Если резервы одинаковы и в котировку передана фактически полученная пулом сумма, оба успешных вызова дают одно число. Изменение резервов между вызовами или комиссия токена при переводе могут изменить выплату. Если есть удалённое чтение другого вида или несколько обменов в одном направлении, автоматический режим останавливается. В этом случае можно задать собственный файл правил. Для готовых пакетов ту же автоматическую проверку выполняет команда
+[CompleteQuotes](../../Hence/IR/Auto/Batch/QuoteCoverage.lean) охватывает все методы группы `remote`. Для каждого из них Lean проверяет два запроса баланса по адресу пула, направление обмена, возвращаемые байты и максимальный целочисленный результат при той же ставке, что у соответствующего обмена. Если резервы одинаковы и в котировку передана фактически полученная пулом сумма, оба успешных вызова дают одно число. Изменение резервов между вызовами или комиссия токена при переводе могут изменить выплату. Если есть удалённое чтение другого вида или несколько обменов в одном направлении, автоматический режим останавливается. В этом случае можно задать собственный файл правил. Для готовых пакетов ту же автоматическую проверку выполняет команда
 
 ```sh
-python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/Inferred/client \
+python3 -B scripts/hence.py link-roles examples/fixed/SharePool.lean .work/Inferred/client \
   --peer coinX examples/fixed/Token.lean .work/Inferred/provider1 \
   --peer coinY examples/fixed/Token.lean .work/Inferred/provider1 \
   --infer-flows --trust native --out .work/InferredLink.lean
@@ -645,9 +645,9 @@ python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/Inferre
 В [Market.json](Market.json) поле `client` указывает на [пул](LiquidityMarket.lean), а `providers` на [Token](Token.lean). Имена ролей берутся из [правил](LiquidityMarket.peers.rules). Для `coinX`, `coinY` и `shares` компилятор один раз строит исполняемый код токена. При развёртывании понадобятся три экземпляра с разными адресами и собственными балансами.
 
 ```sh
-python3 -B scripts/fem.py explain examples/fixed/Market.json --engine project
-python3 -B scripts/fem.py build examples/fixed/Market.json .work/Market --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/Market.json .work/Market --engine project --trust native
+python3 -B scripts/hence.py explain examples/fixed/Market.json --engine project
+python3 -B scripts/hence.py build examples/fixed/Market.json .work/Market --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/Market.json .work/Market --engine project --trust native
 python3 -B scripts/test_liquidity_interleave.py .work/Market/client .work/Market/provider1 --check-scope examples/fixed
 ```
 
@@ -658,7 +658,7 @@ python3 -B scripts/test_liquidity_interleave.py .work/Market/client .work/Market
 [MarketProfiled.json](MarketProfiled.json) добавляет прогноз числа и частоты вызовов и включает оптимизации токена. Для клиента есть параметры `expectedCalls`, `callWeights` и `mixedJumps`. Для токенов можно также задать `compactDebits`, `compactIndexed`, `fuseWidths`, `zeroTransferPercent` и `directEntry`. При прямом входе Lean дополнительно проверяет отсутствие исходящих вызовов и свободную блокировку на протяжении истории. Подбор профиля меняет байты и стоимость. Условия корректности и правила расчётов сохраняются.
 
 * В каталогах `client`, `provider1` и следующих лежат код создания, исполняемые байты, ABI и исходные условия отдельного контракта. В `project.json` находятся роли, параметры, размеры и хеши.
-* `Linked.lean` содержит общую теорему `FormalEVM.Request.delivered` с проверкой создания, исполнения и расчётов между контрактами. Файл `Linked.lean.trust.json` при включённом `--trust` перечисляет дополнительные доверенные факты. Политику выбирает проверяющий.
+* `Linked.lean` содержит общую теорему `Hence.Request.delivered` с проверкой создания, исполнения и расчётов между контрактами. Файл `Linked.lean.trust.json` при включённом `--trust` перечисляет дополнительные доверенные факты. Политику выбирает проверяющий.
 * Команда `verify` целиком пересобирает проект из доверенных исходников и проверяет все файлы побайтно. Содержимое проверяемого пакета не исполняется.
 
 Действуют [условия совместной истории](#прямые-вызовы-токенов-между-операциями-пула), в частности соответствие кода на установленных адресах и корректная инициализация токенов. Допускаются откаты. Оценка достаточного газа для всей серии в эту теорему не входит.
@@ -677,18 +677,18 @@ python3 -B scripts/test_liquidity_interleave.py .work/Market/client .work/Market
 
 При `history.optimize = true` компилятор считает частоты методов по четырём байтам селектора, включая неуспешные и вложенные вызовы. Для нескольких копий одного токена он делит число вызовов на число копий и округляет до ближайшего целого. Доля нулевых переводов берётся из полных аргументов `transfer` и `transferFrom`. В этом режиме убери ручные прогнозы `expectedCalls`, `callWeights` и `zeroTransferPercent`. При ручных параметрах история по умолчанию на оптимизацию не влияет. В [замерах на исходных данных](../../bench/results/project_market/guided/README.md) профиль сберёг 5 161 газа относительно MarketShared. На [другой последовательности](../../bench/results/project_market/holdout/README.md) экономия составила 11 040 газа.
 
-[MarketReplay.json](MarketReplay.json) добавляет `history.replay`. Первая запись задаёт таблицу расхода газа `gas` с колонками `index` от единицы и `column` с именем выбранной сборки. Каждая следующая запись задаёт ещё и `file` с независимой историей. В подбор параметров попадает только исходная история. Для каждой серии [модуль Lean](../../FormalEVM/IR/Auto/Batch/ProjectReplay.lean) начинает с пустого состояния, проверяет адреса ролей по конструктору DSL, исполняет код создания, сравнивает возвращённый код с проверенными байтами и исполняет вызовы по порядку. Проверяются результаты и откаты, порядок и содержимое событий, вложенные вызовы и их ответы, точный газ каждой транзакции с учётом возврата. Ключи разрешений для проверки области берутся из этих же записей. [PoolReplay.json](PoolReplay.json) применяет тот же механизм к [SharePool с двумя токенами](../../bench/results/project_pool/README.md).
+[MarketReplay.json](MarketReplay.json) добавляет `history.replay`. Первая запись задаёт таблицу расхода газа `gas` с колонками `index` от единицы и `column` с именем выбранной сборки. Каждая следующая запись задаёт ещё и `file` с независимой историей. В подбор параметров попадает только исходная история. Для каждой серии [модуль Lean](../../Hence/IR/Auto/Batch/ProjectReplay.lean) начинает с пустого состояния, проверяет адреса ролей по конструктору DSL, исполняет код создания, сравнивает возвращённый код с проверенными байтами и исполняет вызовы по порядку. Проверяются результаты и откаты, порядок и содержимое событий, вложенные вызовы и их ответы, точный газ каждой транзакции с учётом возврата. Ключи разрешений для проверки области берутся из этих же записей. [PoolReplay.json](PoolReplay.json) применяет тот же механизм к [SharePool с двумя токенами](../../bench/results/project_pool/README.md).
 
-Для вызова клиента или его прямого дочернего вызова в квитанции допустимо `"error": "out of gas"` с пустым `"output": "0x"`. При остановке самого клиента требуются `ok=false`, отсутствие событий и расход всего лимита. [Проверка исполнения](../../FormalEVM/IR/Auto/Batch/ModelReplay.lean) восстанавливает состояние перед остановкой, перепроверяет последнюю инструкцию с дополнительным газом и проверяет откат записей. Уже сделанные обращения к токенам должны совпасть с началом последовательности из DSL. Если после сбоя токена клиент продолжил исполнение, его результат и события сверяются с DSL полностью. [Тест на Anvil](../../bench/project_pool_gas.py) принимает путь к сборке `Pool.json` и сравнивает повторные попытки внести первый вклад при разных лимитах.
+Для вызова клиента или его прямого дочернего вызова в квитанции допустимо `"error": "out of gas"` с пустым `"output": "0x"`. При остановке самого клиента требуются `ok=false`, отсутствие событий и расход всего лимита. [Проверка исполнения](../../Hence/IR/Auto/Batch/ModelReplay.lean) восстанавливает состояние перед остановкой, перепроверяет последнюю инструкцию с дополнительным газом и проверяет откат записей. Уже сделанные обращения к токенам должны совпасть с началом последовательности из DSL. Если после сбоя токена клиент продолжил исполнение, его результат и события сверяются с DSL полностью. [Тест на Anvil](../../bench/project_pool_gas.py) принимает путь к сборке `Pool.json` и сравнивает повторные попытки внести первый вклад при разных лимитах.
 
 ```bash
-python3 -B scripts/fem.py build examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
 ```
 
 Если в проекте с историей опущены `clientScope` для таблицы пар или `peerScope`, компилятор собирает уникальные запросы из всех серий, включая дополнительные проверки. При отсутствии `replay` используется одна история профиля. Lean выводит ключи разрешений из запросов по методам DSL. Несколько запросов могут обратиться к одной паре адресов. Каждый явно заданный список остаётся ограничением и автоматически не расширяется.
 
-[Проверка модели](../../FormalEVM/IR/Auto/Batch/ModelReplay.lean) исполняет конструктор и методы клиента по DSL, передаёт им ответы вложенных вызовов и сверяет результат, ошибки и собственные события с квитанциями. После каждой транзакции проверяется соответствие всех скалярных ячеек хранилища клиента. Для индексированных таблиц проверяются балансы участников, адреса из аргументов и ключи разрешений, найденные по этой истории.
+[Проверка модели](../../Hence/IR/Auto/Batch/ModelReplay.lean) исполняет конструктор и методы клиента по DSL, передаёт им ответы вложенных вызовов и сверяет результат, ошибки и собственные события с квитанциями. После каждой транзакции проверяется соответствие всех скалярных ячеек хранилища клиента. Для индексированных таблиц проверяются балансы участников, адреса из аргументов и ключи разрешений, найденные по этой истории.
 
 Проверка квитанций охватывает указанные конечные последовательности. Общие условия соответствия DSL остаются в той же теореме. Исполнение предполагает Cancun, нулевую передачу ETH, пустые списки доступа и получателя награды блока вне проекта. У каждой транзакции может быть поле `timestamp` с целым временем блока в секундах. Оно действует и в конструкторе, и во вложенных вызовах. По умолчанию время равно нулю. Адреса создания и допустимость транзакций задаёт окружение. Восстановление подписей, расчёт адреса по nonce и расчёты в ETH не моделируются. Если профиль компилятора изменил стоимость хотя бы одного вызова, замерь новую сборку и проверь новую колонку.
 
@@ -699,8 +699,8 @@ python3 -B scripts/fem.py verify examples/fixed/MarketReplay.json .work/MarketRe
 Проверка `four-keys` использует шесть запросов с четырьмя разными парами. В `owners` [пять пар](Market.allowances.json) заданы напрямую. В каждой паре сначала укажи адрес владельца, затем адрес получателя разрешения. Lean проверяет наличие метода `allowance(address,address)` с ожидаемым результатом, точное равенство выведенных ключей указанному списку и разделимость их ячеек. Список служит условием теоремы. Байткод не ограничивает пользователей этим списком.
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
-python3 -B scripts/fem.py verify examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
+python3 -B scripts/hence.py build examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
+python3 -B scripts/hence.py verify examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
 ```
 
 ## Пул и два токена из DSL
@@ -710,12 +710,12 @@ python3 -B scripts/fem.py verify examples/fixed/MarketChecks.json .work/Checks -
 Чтобы убрать проверку блокировки только у токена, добавь `--direct-entry` при сборке `.work/TokenLocal`. Команда `link-roles` сама распознает режим по байткоду. Можно указать обычную сборку для `coinX` и сборку с прямым входом для `coinY`. Пул сохраняет проверку блокировки. Для прямого входа Lean доказывает, что блокировка токена свободна при каждом обращении пула начиная с развёртывания пула.
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/SharePool.lean .work/PoolLocal \
+python3 -B scripts/hence.py build examples/fixed/SharePool.lean .work/PoolLocal \
   --engine fixed --trust native --expected-calls 100
-python3 -B scripts/fem.py build examples/fixed/Token.lean .work/TokenLocal \
+python3 -B scripts/hence.py build examples/fixed/Token.lean .work/TokenLocal \
   --engine fixed --trust native --allow-constructor-suffix \
   --expected-calls 100 --zero-transfer-percent 20
-python3 -B scripts/fem.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
+python3 -B scripts/hence.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
   --peer coinX examples/fixed/Token.lean .work/TokenLocal \
   --peer coinY examples/fixed/Token.lean .work/TokenLocal \
   --flow-rules examples/fixed/SharePool.rules \
@@ -725,15 +725,15 @@ python3 -B scripts/test_share_pool_dsl_token.py .work/PoolLocal .work/TokenLocal
   --check-scope examples/fixed
 ```
 
-В `PoolTokens.lean` Lean проверяет код создания, исполняемый код и ABI каждого пакета. Из успешного развёртывания пула выводится различие адресов. Нужны установленные по ним образы и отдельный адрес пула. [Сертификат вызовов](../../FormalEVM/IR/Auto/Batch/PairService.lean) связывает запросы пула с методами токена, включая отправителя, аргументы и результат исполнения. Если родительский вызов откатился после удачного перевода, [следующий вызов](../../FormalEVM/IR/Auto/Batch/PairBooks.lean) видит остатки до этого перевода.
+В `PoolTokens.lean` Lean проверяет код создания, исполняемый код и ABI каждого пакета. Из успешного развёртывания пула выводится различие адресов. Нужны установленные по ним образы и отдельный адрес пула. [Сертификат вызовов](../../Hence/IR/Auto/Batch/PairService.lean) связывает запросы пула с методами токена, включая отправителя, аргументы и результат исполнения. Если родительский вызов откатился после удачного перевода, [следующий вызов](../../Hence/IR/Auto/Batch/PairBooks.lean) видит остатки до этого перевода.
 
-[Начальное состояние токена](../../FormalEVM/IR/Auto/Batch/PairOrigin.lean) получают из его развёртывания и серии прямых вызовов, например `approve`. Постоянное хранилище в конце этой серии должно совпадать с хранилищем токена при запуске пула. Затем можно рассматривать только вызовы пула с вложенными обращениями к токенам или [чередовать их с прямыми вызовами токенов](#прямые-вызовы-токенов-между-операциями-пула). Команда с `--flow-rules` проверяет оба варианта.
+[Начальное состояние токена](../../Hence/IR/Auto/Batch/PairOrigin.lean) получают из его развёртывания и серии прямых вызовов, например `approve`. Постоянное хранилище в конце этой серии должно совпадать с хранилищем токена при запуске пула. Затем можно рассматривать только вызовы пула с вложенными обращениями к токенам или [чередовать их с прямыми вызовами токенов](#прямые-вызовы-токенов-между-операциями-пула). Команда с `--flow-rules` проверяет оба варианта.
 
 Из файлов [пула](SharePool.scope.json) и [токенов](Token.scope.json) Lean выводит два множества пар адресов и проверяет разделимость ячеек в каждом. Для `transferFrom` отправителем вложенного запроса служит пул. Суммы, порядок и число вызовов могут меняться. Условие применения доказательства — все затронутые пары, включая предварительные разрешения, входят в соответствующее множество. Без файлов разделимость остаётся предпосылкой. Последняя команда сверяет файлы с вызовами в Anvil Cancun. Это отдельный тест.
 
-Из [одного файла правил](SharePool.rules) команда выводит пять [условий](../../FormalEVM/IR/Auto/Batch/PairFlow.lean) на успешные вызовы. Для обмена Lean проверяет максимальную выплату по разнице двух ответов `balanceOf`, минимальную выплату пользователя и подтверждённые запросы на перевод. Для операций с ликвидностью проверяются также доли и выпуск в хранилище пула. Одного ответа `true` для доказательства изменения балансов недостаточно. Достаточность газа для вложенных вызовов в этой команде не проверяется. Если нужна только проверка разных адресов, замени `--flow-rules examples/fixed/SharePool.rules` на `--distinct coinX coinY`.
+Из [одного файла правил](SharePool.rules) команда выводит пять [условий](../../Hence/IR/Auto/Batch/PairFlow.lean) на успешные вызовы. Для обмена Lean проверяет максимальную выплату по разнице двух ответов `balanceOf`, минимальную выплату пользователя и подтверждённые запросы на перевод. Для операций с ликвидностью проверяются также доли и выпуск в хранилище пула. Одного ответа `true` для доказательства изменения балансов недостаточно. Достаточность газа для вложенных вызовов в этой команде не проверяется. Если нужна только проверка разных адресов, замени `--flow-rules examples/fixed/SharePool.rules` на `--distinct coinX coinY`.
 
-Для каждого пакета токена [проверка балансов](../../FormalEVM/IR/Auto/Batch/PairAsset.lean) находит три метода по ABI и проверяет их тела по полю балансов из схемы хранения. При успехе `balanceOf` возвращает баланс указанного адреса, оба перевода требуют достаточных средств и выполняют для каждого адреса `k` равенство
+Для каждого пакета токена [проверка балансов](../../Hence/IR/Auto/Batch/PairAsset.lean) находит три метода по ABI и проверяет их тела по полю балансов из схемы хранения. При успехе `balanceOf` возвращает баланс указанного адреса, оба перевода требуют достаточных средств и выполняют для каждого адреса `k` равенство
 
 ```text
 closing[k] + (k == src ? n : 0) = opening[k] + (k == dst ? n : 0)
@@ -741,20 +741,20 @@ closing[k] + (k == src ? n : 0) = opening[k] + (k == dst ? n : 0)
 
 Для `transfer` адрес `src` задаёт отправитель дочернего вызова. Если `src == dst`, баланс сохраняется. Контракт с переставленными телами `transfer` и `approve` может соответствовать собственной спецификации и сохранять сумму балансов, но совместная проверка его отвергнет. Правило требует точных переводов и исключает комиссию при переводе.
 
-[Совместная история](../../FormalEVM/IR/Auto/Batch/PairResults.lean) для каждого из пяти методов связывает один запуск пула с хранилищем обоих токенов. При ошибке пула постоянное хранилище откатывается, даже если один из переводов уже выполнился. Предполагаются разные адреса токенов, установленный код, разделимость затронутых ключей и совпадение начального хранилища с результатом [предыдущих вызовов](../../FormalEVM/IR/Auto/Batch/PairOrigin.lean). У каждого токена своё смещение таблицы балансов.
+[Совместная история](../../Hence/IR/Auto/Batch/PairResults.lean) для каждого из пяти методов связывает один запуск пула с хранилищем обоих токенов. При ошибке пула постоянное хранилище откатывается, даже если один из переводов уже выполнился. Предполагаются разные адреса токенов, установленный код, разделимость затронутых ключей и совпадение начального хранилища с результатом [предыдущих вызовов](../../Hence/IR/Auto/Batch/PairOrigin.lean). У каждого токена своё смещение таблицы балансов.
 
-Для успешного [обмена](../../FormalEVM/IR/Auto/Batch/PairExchange.lean) проверяются списание и зачисление у пользователя, оба изменения резервов, минимум пользователя и максимальность выплаты при заданной комиссии. Из успеха следует, что пользователь отличается от пула. Для [ликвидности](../../FormalEVM/IR/Auto/Batch/PairReserve.lean) суммы переводов проверяются при условии, что вкладчик отличается от пула. При внесении средств он платит минимальные достаточные суммы, при снятии получает максимальные допустимые. Начальный выпуск долей допускает ненулевые остатки на счетах пула.
+Для успешного [обмена](../../Hence/IR/Auto/Batch/PairExchange.lean) проверяются списание и зачисление у пользователя, оба изменения резервов, минимум пользователя и максимальность выплаты при заданной комиссии. Из успеха следует, что пользователь отличается от пула. Для [ликвидности](../../Hence/IR/Auto/Batch/PairReserve.lean) суммы переводов проверяются при условии, что вкладчик отличается от пула. При внесении средств он платит минимальные достаточные суммы, при снятии получает максимальные допустимые. Начальный выпуск долей допускает ненулевые остатки на счетах пула.
 
 ## Пул с внешним токеном долей
 
 [LiquidityMarket](LiquidityMarket.lean) хранит адреса и счётчик долей. У каждого из трёх токенов своя таблица балансов и разрешений. Одна и та же сборка [Token](Token.lean) может обслуживать все три роли по разным адресам.
 
 ```sh
-python3 -B scripts/fem.py build examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+python3 -B scripts/hence.py build examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --engine fixed --trust native
-python3 -B scripts/fem.py build examples/fixed/Token.lean .work/PaymentLocal \
+python3 -B scripts/hence.py build examples/fixed/Token.lean .work/PaymentLocal \
   --engine fixed --trust native
-python3 -B scripts/fem.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+python3 -B scripts/hence.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --peer coinX examples/fixed/Token.lean .work/PaymentLocal \
   --peer coinY examples/fixed/Token.lean .work/PaymentLocal \
   --peer shares examples/fixed/Token.lean .work/PaymentLocal \
@@ -765,25 +765,25 @@ python3 -B scripts/test_liquidity_market_evm.py .work/MarketLocal .work/PaymentL
   --check-scope examples/fixed
 ```
 
-Для [пяти правил](LiquidityMarket.peers.rules) проверяются оба направления обмена и [движение трёх активов](../../FormalEVM/IR/Auto/Batch/PairTriple.lean) при первом взносе, пополнении и выводе. Доли заранее выпущены. Счётчик `totalShares()` в пуле меняется при выдаче и возврате долей, а `shares.totalSupply()` в этом примере остаётся постоянным.
+Для [пяти правил](LiquidityMarket.peers.rules) проверяются оба направления обмена и [движение трёх активов](../../Hence/IR/Auto/Batch/PairTriple.lean) при первом взносе, пополнении и выводе. Доли заранее выпущены. Счётчик `totalShares()` в пуле меняется при выдаче и возврате долей, а `shares.totalSupply()` в этом примере остаётся постоянным.
 
-При успешном `seed` первые два вложенных запроса `shares.balanceOf(pool)` и `shares.totalSupply()` возвращают одинаковое число `n`. [Проверка выпуска](../../FormalEVM/IR/Auto/Batch/PairSupply.lean) связывает второй ответ с суммой балансов по инварианту токена. Из обоих ответов [`CheckedStock`](../../FormalEVM/IR/Auto/Batch/PairStock.lean) выводит, что **на входе** в этот вызов баланс пула в хранилище токена долей равен `n`, а балансы остальных адресов равны нулю. Для резервных токенов проверка `totalSupply()` не требуется.
+При успешном `seed` первые два вложенных запроса `shares.balanceOf(pool)` и `shares.totalSupply()` возвращают одинаковое число `n`. [Проверка выпуска](../../Hence/IR/Auto/Batch/PairSupply.lean) связывает второй ответ с суммой балансов по инварианту токена. Из обоих ответов [`CheckedStock`](../../Hence/IR/Auto/Batch/PairStock.lean) выводит, что **на входе** в этот вызов баланс пула в хранилище токена долей равен `n`, а балансы остальных адресов равны нулю. Для резервных токенов проверка `totalSupply()` не требуется.
 
 Условия на адреса, образы, историю и отправителя совпадают с условиями для SharePool. [Шесть запросов](LiquidityToken.scope.json) задают четыре пары владельцев и получателей разрешения. Последняя команда отдельно проверяет на Cancun предварительное размещение долей, оба обмена, округление, откат после двух переводов, полный выход и повторный взнос.
 
 ### Прямые вызовы токенов между операциями пула
 
-В [смешанной истории](../../FormalEVM/IR/Auto/Batch/PairMixedResults.lean) можно чередовать вызовы пула с независимыми транзакциями на токенах. Например, пользователь может отозвать разрешение через `approve` или отправить актив прямо в пул. Следующая операция начинается с состояния после этой транзакции. Откат операции отменяет её вложенные переводы и сохраняет результат предыдущей транзакции.
+В [смешанной истории](../../Hence/IR/Auto/Batch/PairMixedResults.lean) можно чередовать вызовы пула с независимыми транзакциями на токенах. Например, пользователь может отозвать разрешение через `approve` или отправить актив прямо в пул. Следующая операция начинается с состояния после этой транзакции. Откат операции отменяет её вложенные переводы и сохраняет результат предыдущей транзакции.
 
 * `MixedComplete` связывает вложенные и прямые вызовы с одним хранилищем каждого токена. Для успешных прямых вызовов проверяются переход и ответ по DSL, в том числе точные изменения балансов при `transfer` и `transferFrom`.
 * `MixedCheckedStock` даёт ту же гарантию о запасе долей на входе в `seed` с учётом всех предыдущих вызовов. На прямом шаге токена нет вложенных запросов, поэтому ответы двух геттеров там не требуются.
 
-Lean рассматривает любую конечную последовательность в модели после успешного развёртывания с указанными образами по разным адресам и при выполнении условий на начальные состояния и ключи. Каждый прямой вызов исполняет собственный код адреса. Предкомпилированные контракты исключены, а прямые вызовы вне пула должны обходиться без внешних вызовов. [Для каждого шага существует результат](../../FormalEVM/IR/Auto/Batch/PairMixedTotal.lean), включая отказ. Гарантии о выплатах действуют при успехе. Достаточность газа и экономическая безопасность произвольных пожертвований из этого не следуют.
+Lean рассматривает любую конечную последовательность в модели после успешного развёртывания с указанными образами по разным адресам и при выполнении условий на начальные состояния и ключи. Каждый прямой вызов исполняет собственный код адреса. Предкомпилированные контракты исключены, а прямые вызовы вне пула должны обходиться без внешних вызовов. [Для каждого шага существует результат](../../Hence/IR/Auto/Batch/PairMixedTotal.lean), включая отказ. Гарантии о выплатах действуют при успехе. Достаточность газа и экономическая безопасность произвольных пожертвований из этого не следуют.
 
 Для примера с внешними долями используй уже собранные пакеты и расширенное множество ключей.
 
 ```sh
-python3 -B scripts/fem.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+python3 -B scripts/hence.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --peer coinX examples/fixed/Token.lean .work/PaymentLocal \
   --peer coinY examples/fixed/Token.lean .work/PaymentLocal \
   --peer shares examples/fixed/Token.lean .work/PaymentLocal \
@@ -826,14 +826,14 @@ external split(first : address, second : address, a : uint256, b : uint256) => d
 
 Команда `python3 -B scripts/test_fixed_call_batches.py` сравнивает обе раскладки на двух контрактах с Anvil. Тест повторно проверяет старые пакеты, сопоставляет отчёты `build --gas` и `verify --gas` для новых пакетов и измеряет расход газа в транзакциях. Доказанная оценка для токена относится к успешному пути при выполнении условий `token.conditions` в отчёте.
 
-При проверке только по ABI токен может вернуть `true` и ничего не перевести. Успех `collect` доказывает получение ожидаемого ответа. Для вывода о зачисленной сумме требуется спецификация поведения токена. `fem.py link` пока поддерживает чтение полей внешнего контракта и отклоняет клиентов с такими изменяющими вызовами.
+При проверке только по ABI токен может вернуть `true` и ничего не перевести. Успех `collect` доказывает получение ожидаемого ответа. Для вывода о зачисленной сумме требуется спецификация поведения токена. `hence.py link` пока поддерживает чтение полей внешнего контракта и отклоняет клиентов с такими изменяющими вызовами.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Collection.lean .work/Collection --engine fixed
+python3 scripts/hence.py build examples/fixed/Collection.lean .work/Collection --engine fixed
 python3 scripts/test_fixed_collection.py .work/Collection
-python3 scripts/fem.py build examples/fixed/Treasury.lean .work/Treasury --engine fixed
+python3 scripts/hence.py build examples/fixed/Treasury.lean .work/Treasury --engine fixed
 python3 scripts/test_fixed_treasury.py .work/Treasury
-python3 scripts/fem.py build examples/fixed/BatchPay.lean .work/BatchPay --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/BatchPay.lean .work/BatchPay --engine fixed --trust native
 python3 scripts/test_fixed_batchpay.py .work/BatchPay
 ```
 
@@ -876,7 +876,7 @@ external sellX(dx : uint256, minY : uint256) => do
   update s { x = nextX, y -= dy }
 ```
 
-Здесь `checkedMax` выбирает наибольший целый результат, удовлетворяющий указанной границе. Для линейной границы допустимы формы `q * d ≤ n` и `d * q ≤ n`. При нулевом знаменателе максимума нет, вызов откатывается. Выражения `n` и `d` вычисляются с проверками, а само произведение `q * d` в байткоде не нужно. [Общая теорема](../../FormalEVM/DSL/Fixed/CheckedMax.lean) устанавливает, что при успехе каждое большее значение нарушает ограничение.
+Здесь `checkedMax` выбирает наибольший целый результат, удовлетворяющий указанной границе. Для линейной границы допустимы формы `q * d ≤ n` и `d * q ≤ n`. При нулевом знаменателе максимума нет, вызов откатывается. Выражения `n` и `d` вычисляются с проверками, а само произведение `q * d` в байткоде не нужно. [Общая теорема](../../Hence/DSL/Fixed/CheckedMax.lean) устанавливает, что при успехе каждое большее значение нарушает ограничение.
 
 Для округления вверх предусмотрена обратная форма `let q ← checkedMin (n ≤ q * d)`. Она работает и при `n = 2^256 − 1` и `d = 2`. Код не вычисляет `n + d − 1`, которое в этом случае переполнилось бы. Сейчас эта форма раскрывается в семь проверяемых арифметических операций.
 
@@ -885,21 +885,21 @@ external sellX(dx : uint256, minY : uint256) => do
 Файл [Product.rules](Product.rules) задаёт пять свойств поверх модели. Первой командой можно проверить все пять до выбора представления в EVM. Вторая команда использует тот же файл для проверки байткода с конкретным ERC‑20. Если в правиле `sends` перепутать `coinX` и `coinY`, выдача сертификата прервётся.
 
 ```sh
-python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --trust z3 --rules examples/fixed/Product.rules --out .work/ProductModel.lean
-python3 scripts/fem.py certify examples/fixed/Product.lean .work/ProductChecks --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
+python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --trust z3 --rules examples/fixed/Product.rules --out .work/ProductModel.lean
+python3 scripts/hence.py certify examples/fixed/Product.lean .work/ProductChecks --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
 ```
 
 Чтобы проверить отдельное свойство или привязать его к уже собранному пакету, можно задать выражение прямо в командной строке.
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Product.lean --engine fixed
-python3 scripts/fem.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
-python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+python3 scripts/hence.py explain examples/fixed/Product.lean --engine fixed
+python3 scripts/hence.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
+python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
   --trust z3 --nondecreasing 'x * y' --out .work/ProductBound.lean
-python3 scripts/fem.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
   --trust z3 --post sellX 'x*y <= result.x*result.y && result.x*result.y < x*y + result.x' \
   --out .work/ProductRounding.lean
-python3 scripts/fem.py link-token examples/fixed/Product.lean .work/Product \
+python3 scripts/hence.py link-token examples/fixed/Product.lean .work/Product \
   --trust z3 --out .work/ProductTokens.lean
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_product.py --linked
 ```
@@ -912,7 +912,7 @@ FIXED_ANVIL=1 python3 -B scripts/test_fixed_product.py --linked
 
 ## Другие методы с подтверждением
 
-В [Settlement](Settlement.lean) интерфейс сервиса задаёт типы один раз. Для его объявления откройте `FormalEVM.DSL.Fixed.Peer`.
+В [Settlement](Settlement.lean) интерфейс сервиса задаёт типы один раз. Для его объявления откройте `Hence.DSL.Fixed.Peer`.
 
 ```lean
 interface Clearing {
@@ -928,19 +928,19 @@ external record(n : uint256) => do
 `requireTrue` требует успешного `CALL` с единственным словом `true`. Аргументами могут быть `msg.sender`, `msg.self` и входные параметры соответствующего типа (`address` или `uint256`), а для `uint256` также результаты `checked`. Компилятор сверяет типы до кодирования, даже если в модели оба числа имеют тип `Nat`. Адрес сервиса берётся из состояния. На время вызова действует та же блокировка, что при переводах.
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Settlement.lean --engine fixed
-python3 scripts/fem.py build examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
+python3 scripts/hence.py explain examples/fixed/Settlement.lean --engine fixed
+python3 scripts/hence.py build examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
 ```
 
 В `assumptions.json` для каждого `CALL` указаны полная сигнатура, селектор, поле с адресом и источники значений. Для `Settlement` проверяется, что запись происходит только после подтверждения. О том, что именно сделал сервис, из его ответа ничего не следует.
 
 ## Связь с проверенным ERC‑20
 
-Для `Collection`, `Deposits`, `Treasury`, `Product` и `BatchPay` можно проверить запросы к конкретному [токену](../../FormalEVM/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
+Для `Collection`, `Deposits`, `Treasury`, `Product` и `BatchPay` можно проверить запросы к конкретному [токену](../../Hence/IR/Auto/Batch/TokenPeer.lean). Команда берёт код создания и исполнения из `backend/token.creation.hex` и `backend/token.runtime.hex`. Чтобы проверить свои копии этих байтов, укажите `--creation` и `--runtime`. Сертификат относится только к этой реализации ERC‑20.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native
-python3 scripts/fem.py link-token examples/fixed/Collection.lean .work/Client --trust native --out .work/LinkedToken.lean
+python3 scripts/hence.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native
+python3 scripts/hence.py link-token examples/fixed/Collection.lean .work/Client --trust native --out .work/LinkedToken.lean
 ```
 
 `link-token` заново проверяет пакет клиента и выводит из DSL адреса назначения, имена методов, типы аргументов и результатов, режим чтения или записи. Lean связывает переданные аргументы с декодированными значениями у токена. Для успешного изменяющего вызова при указанных ниже условиях доказан переход по спецификации токена с событиями. Решение об успешности конкретного вызова зависит в том числе от газа, баланса и разрешения на перевод.
@@ -950,30 +950,30 @@ python3 scripts/fem.py link-token examples/fixed/Collection.lean .work/Client --
 Собрать и проверить весь контракт с платежами можно одной командой.
 
 ```sh
-python3 scripts/fem.py certify examples/fixed/BatchPay.lean .work/BatchPay \
+python3 scripts/hence.py certify examples/fixed/BatchPay.lean .work/BatchPay \
   --engine fixed --link-token --trust native
 ```
 
-Для [BatchPay](BatchPay.lean) автопрувер выводит оба вызова `transferFrom` из тела `split`. [Теорема о переводах](../../FormalEVM/IR/Auto/Batch/TokenCoverage.lean) связывает их с двумя последовательными исполнениями одного ERC‑20. Для каждого затронутого счёта на успешном пути выполнено `итог + списания = начало + зачисления`, даже если получатели совпадают. Адреса токенов и нужные ключи балансов и разрешений выводятся из DSL. Достаточно соответствия состояния токенов на входе (`Calls.Ready`) и разделения слотов разных ячеек (`Calls.Separated`). Методы без изменяющих запросов рассматриваются отдельно. Совмещать в одном методе платежи и внешние чтения этот профиль пока не позволяет.
+Для [BatchPay](BatchPay.lean) автопрувер выводит оба вызова `transferFrom` из тела `split`. [Теорема о переводах](../../Hence/IR/Auto/Batch/TokenCoverage.lean) связывает их с двумя последовательными исполнениями одного ERC‑20. Для каждого затронутого счёта на успешном пути выполнено `итог + списания = начало + зачисления`, даже если получатели совпадают. Адреса токенов и нужные ключи балансов и разрешений выводятся из DSL. Достаточно соответствия состояния токенов на входе (`Calls.Ready`) и разделения слотов разных ячеек (`Calls.Separated`). Методы без изменяющих запросов рассматриваются отдельно. Совмещать в одном методе платежи и внешние чтения этот профиль пока не позволяет.
 
-Для метода без исходящих платежей (`NoSends`) автопрувер [связывает ответы токена](../../FormalEVM/IR/Auto/Batch/TokenValues.lean) с его состоянием на входе. Это распространяется и на метод, который записывает прочитанный `allowance` в собственное хранилище. Требуется соответствие исходных данных для прочитанных ключей (`Calls.Ready`). Сертификат связывает каждое полученное слово с моделью токена, а итоговый ответ клиента с исполнением его DSL на этих значениях. Проверка `python3 -B scripts/test_fixed_token_reads.py` также воспроизводит на Anvil чтения `totalSupply`, `balanceOf` и `allowance`.
+Для метода без исходящих платежей (`NoSends`) автопрувер [связывает ответы токена](../../Hence/IR/Auto/Batch/TokenValues.lean) с его состоянием на входе. Это распространяется и на метод, который записывает прочитанный `allowance` в собственное хранилище. Требуется соответствие исходных данных для прочитанных ключей (`Calls.Ready`). Сертификат связывает каждое полученное слово с моделью токена, а итоговый ответ клиента с исполнением его DSL на этих значениях. Проверка `python3 -B scripts/test_fixed_token_reads.py` также воспроизводит на Anvil чтения `totalSupply`, `balanceOf` и `allowance`.
 
 ## Достаточный газ для вызовов ERC20
 
 ```sh
-python3 scripts/fem.py certify examples/fixed/Collection.lean .work/CollectionGas \
+python3 scripts/hence.py certify examples/fixed/Collection.lean .work/CollectionGas \
   --engine fixed --link-token --funded --trust native
-python3 scripts/fem.py link-token examples/fixed/Collection.lean .work/CollectionGas/package \
+python3 scripts/hence.py link-token examples/fixed/Collection.lean .work/CollectionGas/package \
   --funded --trust native --out .work/CollectionLinked.lean
 ```
 
 Полученная таблица показывает, сколько газа достаточно при входе во фрейм клиента. В оценку входят выбор метода, проверки ABI, захват и освобождение блокировки при записи, переходы между дочерними вызовами и возврат. Базовая стоимость транзакции и передача calldata оплачиваются отдельно. Числа могут измениться при смене байткода и порядка методов. Локальные методы без внешних запросов в таблицу не входят.
 
-[Автопрувер](../../FormalEVM/IR/Auto/Batch/Funded.lean) связывает каждую сигнатуру и численную оценку с трассой, проверенной по runtime. В `TokenLink.lean` условие `funded` входит в итоговую теорему. При неподдержанной операции, неполной таблице или расхождении оценки сборка с `--funded` завершается ошибкой.
+[Автопрувер](../../Hence/IR/Auto/Batch/Funded.lean) связывает каждую сигнатуру и численную оценку с трассой, проверенной по runtime. В `TokenLink.lean` условие `funded` входит в итоговую теорему. При неподдержанной операции, неполной таблице или расхождении оценки сборка с `--funded` завершается ошибкой.
 
 Если несколько ветвей приводят к внешнему вызову, автопрувер складывает максимальную стоимость участка до вызова и максимальный бюджет на продолжение с учётом вызова. Эти максимумы могут приходиться на разные ветви. Для всех ветвей, кроме завершающихся откатом, должны совпадать методы ABI и способы проверки ответов. Если план одной из таких ветвей отличается или стоимость нельзя определить, общий бюджет не выдаётся. Ветви отката участвуют в расчёте локальной стоимости.
 
-[Теоремы о выполнении](../../FormalEVM/IR/Auto/Batch/FramePlan.lean) требуют допустимого входа, корректного состояния клиента, свободной блокировки, возможности записи для изменяющих методов и доступной глубины вызова. Токены должны удовлетворять `Calls.Ready`, включая точные байты проверенного ERC‑20. Прогноз по модели должен давать успешный результат. При переводах нужны ненулевой адрес владельца фрейма и условия разделения ключей для каждого шага. Второй перевод учитывает баланс и разрешение после первого. Граница достаточна для этого результата и может превышать фактический расход.
+[Теоремы о выполнении](../../Hence/IR/Auto/Batch/FramePlan.lean) требуют допустимого входа, корректного состояния клиента, свободной блокировки, возможности записи для изменяющих методов и доступной глубины вызова. Токены должны удовлетворять `Calls.Ready`, включая точные байты проверенного ERC‑20. Прогноз по модели должен давать успешный результат. При переводах нужны ненулевой адрес владельца фрейма и условия разделения ключей для каждого шага. Второй перевод учитывает баланс и разрешение после первого. Граница достаточна для этого результата и может превышать фактический расход.
 
 Для независимой проверки запустите `python3 scripts/test_fixed_funding.py .work/CollectionGas` с локальным Anvil. Тест разворачивает токен и клиент и передаёт каждому методу указанный бюджет с добавлением базовой стоимости транзакции и calldata. Поддерживаются также пакеты `BatchPay` и `AllowanceQuery`, собранные такой же командой.
 
@@ -982,29 +982,29 @@ python3 scripts/fem.py link-token examples/fixed/Collection.lean .work/Collectio
 Допустим, во всех успешных ответах `count()` значение не превосходит 100. Тогда для [CountCache](CountCache.lean) можно проверить, что после создания и после каждого вызова `saved ≤ 100`. Сам [Count](Count.lean) такого ограничения не гарантирует. Команда проверяет следствие из гипотезы, которую нужно отдельно обосновать для конкретного окружения.
 
 ```sh
-python3 scripts/fem.py prove examples/fixed/CountCache.lean --engine fixed \
+python3 scripts/hence.py prove examples/fixed/CountCache.lean --engine fixed \
   --bound 'saved <= 100' --assume 'count() <= 100' --out .work/Bound.lean
 ```
 
 Без `--package` проверяются конструктор и все методы DSL. Для проверки байткода добавьте `--package .work/CountCache --trust native` к команде и выберите новый путь `--out`. Пакет должен быть собран с той же политикой доверия. `--assume` можно повторить для разных сигнатур. Каждое допущение применяется ко всем адресам и аргументам указанного геттера. Закон ограничивает только успешный ответ длиной 32 байта. При неуспехе или другой длине ответа остаётся обычное поведение клиента. Допущения и хеш доказательства сохраняются в файле `.lean.assumptions.json`.
 
-[AssumedProperty](../../FormalEVM/IR/Auto/Batch/Assumed.lean) включает обычное доказательство исполнения при `SupportedSeries` без ограничений на значение ответа. Для дополнительного вывода о `saved` проверяются фактические записи `STATICCALL` от клиента, адрес, полные данные запроса и полученное слово. При совпадении селекторов условие должно выполняться для всех соответствующих интерпретаций. Ограничение не добавляет проверки в исполняемый код.
+[AssumedProperty](../../Hence/IR/Auto/Batch/Assumed.lean) включает обычное доказательство исполнения при `SupportedSeries` без ограничений на значение ответа. Для дополнительного вывода о `saved` проверяются фактические записи `STATICCALL` от клиента, адрес, полные данные запроса и полученное слово. При совпадении селекторов условие должно выполняться для всех соответствующих интерпретаций. Ограничение не добавляет проверки в исполняемый код.
 
 ## Проверенный внешний геттер
 
 [CountCache](CountCache.lean) сохраняет значение `count()` из [Count](Count.lean). Для проверки нужны оба исходника и оба пакета.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/CountCache.lean .work/CountCache --engine fixed --trust native
-python3 scripts/fem.py build examples/fixed/Count.lean .work/CountFixed --engine fixed --trust native
-python3 scripts/fem.py link examples/fixed/CountCache.lean .work/CountCache \
+python3 scripts/hence.py build examples/fixed/CountCache.lean .work/CountCache --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/Count.lean .work/CountFixed --engine fixed --trust native
+python3 scripts/hence.py link examples/fixed/CountCache.lean .work/CountCache \
   examples/fixed/Count.lean .work/CountFixed --trust native --out .work/FixedLink.lean
 lake env lean --trust=0 .work/FixedLink.lean
 ```
 
 Команда заново проверяет сборку по доверенным исходникам и связывает запросы с геттерами по полному ABI. Например, `count() returns (address)` имеет тот же селектор, что и `count() returns (uint256)`, но Lean отклонит такую пару. В этом примере дополнительные аксиомы `native_decide` перечислены в `.work/FixedLink.lean.trust.json`. Для проверки без них убери `--trust native` во всех трёх командах и используй новые каталоги.
 
-[Timed.TotalWithCatalog](../../FormalEVM/IR/Auto/Batch/Catalog.lean) требует, чтобы после создания клиента по выбранным адресам стоял проверенный runtime поставщика и адреса не были прекомпилами. В этом случае у дочернего вызова есть исход при любом бюджете газа, включая откат и исключение. При соответствии хранилища состоянию поставщика [GetterValues.success](../../FormalEVM/IR/Auto/Batch/GetterValues.lean) дополнительно связывает аргументы и байты успешного ответа с DSL. Соответствие публичных полей проверено по раскладке слотов. Значение действительно на момент чтения. Совместная история произвольных изменений обоих контрактов остаётся за пределами этого сертификата.
+[Timed.TotalWithCatalog](../../Hence/IR/Auto/Batch/Catalog.lean) требует, чтобы после создания клиента по выбранным адресам стоял проверенный runtime поставщика и адреса не были прекомпилами. В этом случае у дочернего вызова есть исход при любом бюджете газа, включая откат и исключение. При соответствии хранилища состоянию поставщика [GetterValues.success](../../Hence/IR/Auto/Batch/GetterValues.lean) дополнительно связывает аргументы и байты успешного ответа с DSL. Соответствие публичных полей проверено по раскладке слотов. Значение действительно на момент чтения. Совместная история произвольных изменений обоих контрактов остаётся за пределами этого сертификата.
 
 Сейчас `link` принимает одного поставщика с локальными методами и геттерами полей. Все прямые запросы клиента должны покрываться этим поставщиком.
 
@@ -1013,16 +1013,16 @@ lake env lean --trust=0 .work/FixedLink.lean
 В [Buckets](Buckets.lean) одна операция может перебросить часть средств в резерв. Проверим, что сумма трёх полей сохраняется. Первая команда использует только спецификацию. Следующие команды собирают контракт и проверяют то же свойство с привязкой к байтам.
 
 ```sh
-python3 scripts/fem.py prove examples/fixed/Buckets.lean --engine fixed \
+python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
   --constant 'left + right + reserve' --out .work/Sum.lean
-python3 scripts/fem.py build examples/fixed/Buckets.lean .work/Buckets --engine fixed --trust native
-python3 scripts/fem.py prove examples/fixed/Buckets.lean --engine fixed \
+python3 scripts/hence.py build examples/fixed/Buckets.lean .work/Buckets --engine fixed --trust native
+python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
   --constant 'left + right + reserve' --package .work/Buckets --trust native --out .work/Calls.lean
 ```
 
 `--constant`, `--nondecreasing` и `--nonincreasing` сравнивают значение выражения до и после **каждого** вызова. Выражения состоят из полей `Nat`, натуральных констант, `+`, `*` и скобок. Утверждение `--constant 'left + right'` для этого контракта ложно. Его проверка завершится ошибкой.
 
-Без пакета [Claim](../../FormalEVM/DSL/Fixed/Property.lean) доказывает свойство для всех переходов из состояний, удовлетворяющих инварианту. С пакетом `--out` дополнительно включает [ExactProperty](../../FormalEVM/IR/Auto/Batch/Property.lean) для всех конечных историй прямых вызовов после успешного создания. Для каждого шага учитываются откаты и соответствие слотов состоянию DSL. В `.lean.trust.json` при расширении доверенной базы можно увидеть, какие факты потребовались для свойства и для самого пакета.
+Без пакета [Claim](../../Hence/DSL/Fixed/Property.lean) доказывает свойство для всех переходов из состояний, удовлетворяющих инварианту. С пакетом `--out` дополнительно включает [ExactProperty](../../Hence/IR/Auto/Batch/Property.lean) для всех конечных историй прямых вызовов после успешного создания. Для каждого шага учитываются откаты и соответствие слотов состоянию DSL. В `.lean.trust.json` при расширении доверенной базы можно увидеть, какие факты потребовались для свойства и для самого пакета.
 
 ## Нелинейный инвариант
 
@@ -1033,8 +1033,8 @@ python3 -m venv .work/solvers
 .work/solvers/bin/python -m pip install -r requirements-solvers.txt
 for solver in z3 cvc5
 do
-  .work/solvers/bin/python scripts/fem.py build examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
-  .work/solvers/bin/python scripts/fem.py verify examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
+  .work/solvers/bin/python scripts/hence.py build examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
+  .work/solvers/bin/python scripts/hence.py verify examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
 done
 cmp .work/Bounds-z3/creation.hex .work/Bounds-cvc5/creation.hex
 ```
@@ -1044,29 +1044,29 @@ cmp .work/Bounds-z3/creation.hex .work/Bounds-cvc5/creation.hex
 ## Что проверять в пакете
 
 * `abi.json`, `creation.hex` и `runtime.hex` содержат интерфейс и программы. Аргументы конструктора нужно кодировать отдельно.
-* `Expected.lean` фиксирует исходник, байты и условие `Delivery`. `Certificate.lean` содержит сгенерированное доказательство. `Request.lean` связывает его с условием в теореме `FormalEVM.Request.delivered`.
-* [Timed.Total](../../FormalEVM/IR/Auto/Batch/Total.lean) для локальных контрактов охватывает любую конечную последовательность прямых вызовов после успешного создания вне адресов предкомпилятов в модели проекта. Включены отказы, состояние и связь с историей DSL. Область этого генератора ограничена локальными действиями, плоской записью `Nat`, поддержанными операциями и статическим ABI. Вызовы внешних контрактов находятся за пределами этого профиля.
+* `Expected.lean` фиксирует исходник, байты и условие `Delivery`. `Certificate.lean` содержит сгенерированное доказательство. `Request.lean` связывает его с условием в теореме `Hence.Request.delivered`.
+* [Timed.Total](../../Hence/IR/Auto/Batch/Total.lean) для локальных контрактов охватывает любую конечную последовательность прямых вызовов после успешного создания вне адресов предкомпилятов в модели проекта. Включены отказы, состояние и связь с историей DSL. Область этого генератора ограничена локальными действиями, плоской записью `Nat`, поддержанными операциями и статическим ABI. Вызовы внешних контрактов находятся за пределами этого профиля.
 
 ## Обновление без перемещения данных
 
 [CountV2](CountV2.lean) добавляет к счётчику поле `checkpoint` и инвариант `checkpoint ≤ total`. Подготовь оба пакета и проверь переход.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
-python3 scripts/fem.py build examples/fixed/CountV2.lean .work/CountV2 --engine fixed --trust native
-python3 scripts/fem.py upgrade examples/fixed/Count.lean .work/Count \
+python3 scripts/hence.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
+python3 scripts/hence.py build examples/fixed/CountV2.lean .work/CountV2 --engine fixed --trust native
+python3 scripts/hence.py upgrade examples/fixed/Count.lean .work/Count \
   examples/fixed/CountV2.lean .work/CountV2 --engine fixed --keep-behavior --trust native --out .work/Switch.lean
 ```
 
-Ключ `--keep-abi` добавляет доказательства [KeepsABI и KeepsErrors](../../FormalEVM/IR/Auto/Batch/Extension.lean). Каждый опубликованный метод должен сохранить сигнатуру, типы результатов и признак `view`, каждое событие — типы и позиции `indexed`. Сохраняются имена и типы аргументов всех объявленных ошибок, даже если методы их пока не возвращают. Можно добавлять методы, события и ошибки. Аргументы конструктора могут меняться. Одинаковые заголовки допускают изменения в логике методов. Без ключа проверяется миграция без требования сохранить интерфейс.
+Ключ `--keep-abi` добавляет доказательства [KeepsABI и KeepsErrors](../../Hence/IR/Auto/Batch/Extension.lean). Каждый опубликованный метод должен сохранить сигнатуру, типы результатов и признак `view`, каждое событие — типы и позиции `indexed`. Сохраняются имена и типы аргументов всех объявленных ошибок, даже если методы их пока не возвращают. Можно добавлять методы, события и ошибки. Аргументы конструктора могут меняться. Одинаковые заголовки допускают изменения в логике методов. Без ключа проверяется миграция без требования сохранить интерфейс.
 
-Ключ `--keep-behavior` включает `--keep-abi` и проверяет [поведение старых методов](../../FormalEVM/IR/Auto/Batch/Behavior.lean) на уровне DSL. Для любого состояния новой версии отбрасываем добавленные поля и сравниваем результат каждого старого метода. Фиксируем одинаковые входы, условия вызова и последовательность внешних запросов и ответов. Должны совпасть старые поля, возвращённые значения, логи и отказы. Например, добавление `checkpoint` допустимо, а подмена `total += n` на `total += s.total` не проходит. Изменение стоимости газа и доступности других контрактов остаётся за рамками сравнения.
+Ключ `--keep-behavior` включает `--keep-abi` и проверяет [поведение старых методов](../../Hence/IR/Auto/Batch/Behavior.lean) на уровне DSL. Для любого состояния новой версии отбрасываем добавленные поля и сравниваем результат каждого старого метода. Фиксируем одинаковые входы, условия вызова и последовательность внешних запросов и ответов. Должны совпасть старые поля, возвращённые значения, логи и отказы. Например, добавление `checkpoint` допустимо, а подмена `total += n` на `total += s.total` не проходит. Изменение стоимости газа и доступности других контрактов остаётся за рамками сравнения.
 
 `upgrade` повторно проверяет оба пакета и строит одну теорему о конкретных байтах. Имена и порядок существующих полей должны сохраниться. Неиспользованные слоты старого контракта равны нулю, поэтому новое поле тоже получит ноль. Конструктор второй версии при замене кода не запускается. Инвариант `checkpoint = total` подошёл бы для начального состояния, но при обновлении уже накопленного счётчика равенство может нарушиться.
 
-[Timed.Extension и Timed.Continue](../../FormalEVM/IR/Auto/Batch/Migration.lean) доказывают совместимость для любого допустимого прежнего состояния и проверяют дальнейшие прямые вызовы после замены кода. Предполагается, что замена сохраняет хранилище. Реализация прокси, права на обновление, перенос значений между слотами и сохранение поведения старых методов требуют отдельных спецификаций. Исходники должны быть доверенными локальными файлами Lean с обычными однострочными `import`. При совместной проверке каждая версия получает своё пространство имён.
+[Timed.Extension и Timed.Continue](../../Hence/IR/Auto/Batch/Migration.lean) доказывают совместимость для любого допустимого прежнего состояния и проверяют дальнейшие прямые вызовы после замены кода. Предполагается, что замена сохраняет хранилище. Реализация прокси, права на обновление, перенос значений между слотами и сохранение поведения старых методов требуют отдельных спецификаций. Исходники должны быть доверенными локальными файлами Lean с обычными однострочными `import`. При совместной проверке каждая версия получает своё пространство имён.
 
-Для `Nat[address]` действует [проверка миграции всей таблицы](../../FormalEVM/IR/Auto/Batch/AddressMigration.lean). Порядок, типы и имена полей должны совпадать. Вставка скалярного поля перед таблицей сдвигает все балансы и отклоняется. Новые методы можно добавлять. Команда `python3 -B scripts/test_fixed_address_upgrade.py` проверяет обновление AssetVault с добавлением двух методов чтения, а затем отказ при изменении получателя выплаты и при сдвиге таблицы.
+Для `Nat[address]` действует [проверка миграции всей таблицы](../../Hence/IR/Auto/Batch/AddressMigration.lean). Порядок, типы и имена полей должны совпадать. Вставка скалярного поля перед таблицей сдвигает все балансы и отклоняется. Новые методы можно добавлять. Команда `python3 -B scripts/test_fixed_address_upgrade.py` проверяет обновление AssetVault с добавлением двух методов чтения, а затем отказ при изменении получателя выплаты и при сдвиге таблицы.
 
 Запусти `python3 scripts/test_fixed_upgrade.py --trust z3` или выбери `cvc5` для проверки перехода с линейной границы на квадратную и отрицательного примера со счётчиком. При `--out` рядом с доказательством появится отчёт `.lean.trust.json` с разделением зависимостей между `Earlier`, `Later` и `FixedUpgrade` при использовании дополнительных доверенных компонентов.
 
@@ -1078,18 +1078,18 @@ python3 scripts/fem.py upgrade examples/fixed/Count.lean .work/Count \
 mkdir -p .work/PoolUpgrade
 sed '/^  view totalShares()/a\  view totalSupply() : uint256 => s.supply' \
   examples/fixed/SharePool.lean > .work/PoolUpgrade/SharePool.lean
-python3 scripts/fem.py build examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+python3 scripts/hence.py build examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
   --engine fixed --trust native --expected-calls 100
-python3 scripts/fem.py build .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 \
+python3 scripts/hence.py build .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix
-python3 scripts/fem.py upgrade examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+python3 scripts/hence.py upgrade examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
   .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 --engine fixed --trust native \
   --keep-behavior --pair-scope bench/results/share_pool_compilers/strict/requests.json \
   --out .work/PoolUpgrade/Switch.lean
 python3 -B scripts/test_share_pool_replacement.py .work/PoolUpgrade/v1 .work/PoolUpgrade/v2
 ```
 
-[Совместный сертификат](../../FormalEVM/IR/Auto/Batch/PairUpgradeHistory.lean) связывает байты обеих версий с историей пула. После развёртывания и произвольной конечной последовательности поддерживаемых прямых вызовов код заменяется между транзакциями. Сохраняются хранилище, nonce, все балансы и разрешения, выполняется инвариант новой версии. Далее проверяется вторая последовательность вызовов. Для внешних вызовов действуют условия `SupportedSeries` каждой версии. Правила обмена и свойства конкретных внешних токенов нужно проверять для каждой версии отдельно.
+[Совместный сертификат](../../Hence/IR/Auto/Batch/PairUpgradeHistory.lean) связывает байты обеих версий с историей пула. После развёртывания и произвольной конечной последовательности поддерживаемых прямых вызовов код заменяется между транзакциями. Сохраняются хранилище, nonce, все балансы и разрешения, выполняется инвариант новой версии. Далее проверяется вторая последовательность вызовов. Для внешних вызовов действуют условия `SupportedSeries` каждой версии. Правила обмена и свойства конкретных внешних токенов нужно проверять для каждой версии отдельно.
 
 Математические разрешения сохраняются для всех пар адресов. Соответствие физическим слотам требует разделения ключей, используемых за обе истории. Здесь Lean проверяет это условие для объединения ключей, полученных обоими декодерами из 57 запросов. Последовательность вызовов может иметь другую длину и порядок, если все нужные пары входят в это множество. Глобальная инъективность Keccak не предполагается.
 
@@ -1099,13 +1099,13 @@ python3 -B scripts/test_share_pool_replacement.py .work/PoolUpgrade/v1 .work/Poo
 
 [Receipts](Receipts.lean) сохраняет два снимка баланса контракта при депозите. Внутри одного перехода можно использовать значение, полученное через `let … ← readFrom`, как аргумент следующего вызова или сохранить его в поле. Запись полей клиента происходит после всех внешних обращений. Индексы `reads` в `assumptions.json` отсчитываются от нуля и обозначают позиции `STATICCALL` среди запросов метода. Прочие позиции соответствуют `CALL` с обязательным ответом `true`.
 
-[Сборка и связывание с конкретным ERC‑20](../../scripts/fem.md) выполняются через `build` и `link-roles --token asset`. Полный тест `python3 -B scripts/test_fixed_receipts.py --anvil` также проверяет отклонение байткода с перепутанными снимками и сопоставляет вложенные вызовы с исполнением на Cancun. Без флага `--anvil` достаточно Lean и Python.
+[Сборка и связывание с конкретным ERC‑20](../../scripts/hence.md) выполняются через `build` и `link-roles --token asset`. Полный тест `python3 -B scripts/test_fixed_receipts.py --anvil` также проверяет отклонение байткода с перепутанными снимками и сопоставляет вложенные вызовы с исполнением на Cancun. Без флага `--anvil` достаточно Lean и Python.
 
 [MeasuredSwap](MeasuredSwap.lean) показывает, как проверить результат между внешними вызовами. Контракт принимает один токен и выдаёт другой в отношении 1:1 из заранее пополненного запаса. Для выплаты используется прирост баланса. Если прирост меньше минимума или перевод выходного токена не удался, откатывается и входной перевод. Это учебный обменник без управления ликвидностью.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/MeasuredSwap.lean .work/MeasuredSwap --engine fixed --trust native
-python3 scripts/fem.py link-roles examples/fixed/MeasuredSwap.lean .work/MeasuredSwap \
+python3 scripts/hence.py build examples/fixed/MeasuredSwap.lean .work/MeasuredSwap --engine fixed --trust native
+python3 scripts/hence.py link-roles examples/fixed/MeasuredSwap.lean .work/MeasuredSwap \
   --token asset --token output --trust native --out .work/SwapLinked.lean
 python3 -B scripts/test_fixed_measured_swap.py --package .work/MeasuredSwap --anvil
 ```
@@ -1126,18 +1126,18 @@ let dy ← checkedMax (dy ≤ y ∧ (x + dx) * (y - dy) ≥ x * y)
 
 Имена и выражения для `x` и `y` должны совпадать при каждом повторении. Ограничение `dy ≤ y` явно запрещает списание сверх резерва даже при нулевом `x`, когда усечённое вычитание на `Nat` могло бы скрыть ошибку. При `x + dx = 0` проверяемый профиль отклоняет вызов, даже если математическое множество допустимых выплат непусто.
 
-При успехе [`Checked.div_product_iff`](../../FormalEVM/DSL/Fixed/CheckedMax.lean) доказывает для любого целого `r ≥ 0`, что оба ограничения выполняются в точности при `r ≤ dy`. В одно слово должны помещаться операнды, их промежуточные вычисления, `dx * y` и `x + dx`. Произведения резервов в неравенстве вычислять в EVM не нужно, они могут быть больше одного слова. В примере `x = first * 1000`, `dx = net`, `y = reserve`. Ограничение относится к выбранной выплате с учётом наблюдаемых значений. Фактическое изменение балансов зависит от поведения токенов.
+При успехе [`Checked.div_product_iff`](../../Hence/DSL/Fixed/CheckedMax.lean) доказывает для любого целого `r ≥ 0`, что оба ограничения выполняются в точности при `r ≤ dy`. В одно слово должны помещаться операнды, их промежуточные вычисления, `dx * y` и `x + dx`. Произведения резервов в неравенстве вычислять в EVM не нужно, они могут быть больше одного слова. В примере `x = first * 1000`, `dx = net`, `y = reserve`. Ограничение относится к выбранной выплате с учётом наблюдаемых значений. Фактическое изменение балансов зависит от поведения токенов.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
-python3 scripts/fem.py link-roles examples/fixed/MeasuredMarket.lean .work/MeasuredMarket \
+python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
+python3 scripts/hence.py link-roles examples/fixed/MeasuredMarket.lean .work/MeasuredMarket \
   --token coinX --token coinY --trust native \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --out .work/MarketLinked.lean
 python3 -B scripts/test_fixed_measured_market.py --package .work/MeasuredMarket --anvil
 ```
 
-Два флага `--product` задают требования независимо от формулы в исходнике. [`ProductHistory`](../../FormalEVM/IR/Auto/Batch/RoleProduct.lean) связывает байты создания и исполнения с изменениями четырёх балансов при каждом успешном прямом вызове выбранного метода. Если на входе в вызов резервы равны `x, y`, пользователь тратит `n`, пул получает `n`, а выходной токен переходит от пула к пользователю в количестве `p`. Доказано, что `p > 0`, `p ≥ minimum`, произведение реальных целочисленных резервов не уменьшилось и для любого `r : Nat` выполняется эквивалентность
+Два флага `--product` задают требования независимо от формулы в исходнике. [`ProductHistory`](../../Hence/IR/Auto/Batch/RoleProduct.lean) связывает байты создания и исполнения с изменениями четырёх балансов при каждом успешном прямом вызове выбранного метода. Если на входе в вызов резервы равны `x, y`, пользователь тратит `n`, пул получает `n`, а выходной токен переходит от пула к пользователю в количестве `p`. Доказано, что `p > 0`, `p ≥ minimum`, произведение реальных целочисленных резервов не уменьшилось и для любого `r : Nat` выполняется эквивалентность
 
 ```text
 r ≤ y  ∧  1000*x*y ≤ (1000*x + 997*n)*(y - r)    ↔    r ≤ p
@@ -1160,8 +1160,8 @@ constructor(token : address, other : address) => do
 ```
 
 ```sh
-python3 scripts/fem.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
-python3 scripts/fem.py link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
+python3 scripts/hence.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
+python3 scripts/hence.py link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
   --token coinX --token coinY --distinct coinX coinY --funded --trust native \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --out .work/DistinctLinked.lean
@@ -1169,13 +1169,13 @@ python3 -B scripts/test_fixed_measured_market.py --distinct --package .work/Dist
 python3 -B scripts/test_fixed_role_funding.py .work/DistinctMarket .work/DistinctLinked.lean
 ```
 
-`--distinct coinX coinY` добавляет в сертификат [DeployedApart](../../FormalEVM/IR/Auto/Batch/Apart.lean). При любом успешном создании из указанных байтов результат конструктора имеет разные значения полей `coinX` и `coinY`. Это тот же результат, который используется в обеих `ProductHistory`. Проверка распространяется и на переставленные аргументы. У `MeasuredMarket` без ограничения такой запрос отклоняется. Тесты также сверяют изменённые планы конструктора с исходником.
+`--distinct coinX coinY` добавляет в сертификат [DeployedApart](../../Hence/IR/Auto/Batch/Apart.lean). При любом успешном создании из указанных байтов результат конструктора имеет разные значения полей `coinX` и `coinY`. Это тот же результат, который используется в обеих `ProductHistory`. Проверка распространяется и на переставленные аргументы. У `MeasuredMarket` без ограничения такой запрос отклоняется. Тесты также сверяют изменённые планы конструктора с исходником.
 
 Одна пара добавила 12 байт к коду создания и 220 gas к транзакции развёртывания в этом примере. Из них 28 gas занимает само сравнение с загрузкой двух слов и условным переходом. Исполняемые 336 байт и ABI обоих вариантов совпадают. Различие адресов допускает один нулевой адрес. Наличие кода по выбранным адресам и его связь с моделью проверяются отдельно при связывании с окружением.
 
 [Сравнение с solc, Solar и Lithe](../../bench/results/distinct_compilers/README.md) использует ту же проверку в каждом конструкторе. На четырёх успешных обменах суммарная экономия относительно Solar составила 152 gas, шесть отклонённых вызовов обошлись на 34 gas дороже. Итого десять вызовов сэкономили 118 gas.
 
-При `--funded` [планировщик](../../FormalEVM/IR/Auto/Batch/MovePlan.lean) учитывает все пять вызовов. После двух чтений и `transferFrom` следующее `balanceOf` видит результат перевода. Последний `transfer` использует вычисленную выплату. Для всего пути действуют [условия достаточности газа](#достаточный-газ-для-вызовов-erc20). Смена порядка запросов или байтов требует повторной проверки.
+При `--funded` [планировщик](../../Hence/IR/Auto/Batch/MovePlan.lean) учитывает все пять вызовов. После двух чтений и `transferFrom` следующее `balanceOf` видит результат перевода. Последний `transfer` использует вычисленную выплату. Для всего пути действуют [условия достаточности газа](#достаточный-газ-для-вызовов-erc20). Смена порядка запросов или байтов требует повторной проверки.
 
 | Сборка | Бюджет sellX | Бюджет sellY | Расход sellX | Расход sellY |
 | --- | ---: | ---: | ---: | ---: |
@@ -1189,8 +1189,8 @@ python3 -B scripts/test_fixed_role_funding.py .work/DistinctMarket .work/Distinc
 У [Permissions](Permissions.lean) разрешение хранится по паре адресов. [AllowanceQuery](AllowanceQuery.lean) может читать любую пару, а при `sync` второй ключ равен адресу клиента. Команда `link` проверяет ABI, адрес назначения, код обоих участников и соответствие ответа методу DSL поставщика. Для значений геттеров требуется корректное представление книги счетов поставщика, в том числе согласованность запрошенной пары при чтении.
 
 ```sh
-python3 scripts/fem.py build examples/fixed/Permissions.lean .work/Permissions --engine accounts
-python3 scripts/fem.py build examples/fixed/AllowanceQuery.lean .work/AllowanceQuery --engine fixed --trust native
-python3 scripts/fem.py link examples/fixed/AllowanceQuery.lean .work/AllowanceQuery \
+python3 scripts/hence.py build examples/fixed/Permissions.lean .work/Permissions --engine accounts
+python3 scripts/hence.py build examples/fixed/AllowanceQuery.lean .work/AllowanceQuery --engine fixed --trust native
+python3 scripts/hence.py link examples/fixed/AllowanceQuery.lean .work/AllowanceQuery \
   examples/fixed/Permissions.lean .work/Permissions --peer-engine accounts --trust native --out .work/Pair.lean
 ```

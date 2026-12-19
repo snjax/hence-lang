@@ -36,8 +36,8 @@ def expected(source, name, *, imports=True):
     # Check this request before any generated proof is imported.
     if name != contract(source):
         raise ValueError("Mismatched contract name")
-    return ("import FormalEVM.DSL.TokenSource\nimport FormalEVM.DSL.Json\n" if imports else "") + f"""
-namespace FormalEVM.Request
+    return ("import Hence.DSL.TokenSource\nimport Hence.DSL.Json\n" if imports else "") + f"""
+namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 24000000
 
@@ -48,24 +48,24 @@ def {name} := DSL.TokenSource.decode {name}.sourceBytes
   match DSL.TokenSource.parse {name}.sourceBytes with
   | .ok c => IO.println ("ABI " ++ (DSL.abiJson c.abi).compress)
   | .error reason => throw (IO.userError reason)
-end FormalEVM.Request
+end Hence.Request
 """
 
 
 def binding(name, init, runtime, *, audit=True):
     if not re.fullmatch(r"[A-Z][A-Za-z0-9_]*", name):
         raise ValueError("Invalid contract name")
-    claim = f"FormalEVM.Request.{name}"
-    conformance = f"FormalEVM.Token.Fixed.Conforms c {list(init)} {list(runtime)}"
+    claim = f"Hence.Request.{name}"
+    conformance = f"Hence.Token.Fixed.Conforms c {list(init)} {list(runtime)}"
     return f"""set_option maxRecDepth 64000 in
 theorem {claim}.delivered :
-    FormalEVM.DSL.TokenSource.Translation {claim}.sourceBytes {claim} ∧
-    FormalEVM.Token.Fixed.Conforms {claim} {list(init)} {list(runtime)} := by
-  refine FormalEVM.DSL.BinarySource.exactSource {claim}.sourceBytes
-    FormalEVM.DSL.Examples.{name}.translated ?_ ?_
+    Hence.DSL.TokenSource.Translation {claim}.sourceBytes {claim} ∧
+    Hence.Token.Fixed.Conforms {claim} {list(init)} {list(runtime)} := by
+  refine Hence.DSL.BinarySource.exactSource {claim}.sourceBytes
+    Hence.DSL.Examples.{name}.translated ?_ ?_
   decide +kernel
   intro parsed
-  exact parsed.bind (fun c => {conformance}) FormalEVM.{name}.conforms
+  exact parsed.bind (fun c => {conformance}) Hence.{name}.conforms
 
 """ + (f"#print axioms {claim}.delivered\n" if audit else "")
 
@@ -92,7 +92,7 @@ defaultTargets = ["{lib}"]
 name = "{lib}"
 
 [[require]]
-name = "formal-evm"
+name = "hence"
 path = {json.dumps(os.path.relpath(ROOT, folder))}
 """)
     (folder / lib).mkdir(exist_ok=True)
@@ -115,12 +115,12 @@ path = {json.dumps(os.path.relpath(ROOT, folder))}
         modules.add(".".join(path.with_suffix("").parts))
     # No package-supplied Lake configuration, entry point, cached object or manifest is used.
     main = folder / (lib + ".lean")
-    main.write_text(f"import {lib}.Expected\nimport {lib}.Bridge\nimport FormalEVM.Token.Fixed\n\n"
+    main.write_text(f"import {lib}.Expected\nimport {lib}.Bridge\nimport Hence.Token.Fixed\n\n"
                     + binding(name, init, runtime))
     print(f"Checking {lib} with the independent ABI and two literal byte strings", flush=True)
     run(folder, "build")
     out = run(folder, "env", "lean", "--trust=0", str(main.resolve()))
-    roots = re.findall(r"^'FormalEVM\.Request\." + name +
+    roots = re.findall(r"^'Hence\.Request\." + name +
                        r"\.delivered' depends on axioms: \[([^\]]*)\]$", out, re.M)
     if len(roots) != 1 or set(roots[0].split(", ")) - ALLOWED:
         raise SystemExit("Unexpected axioms in delivery proof\n" + out)

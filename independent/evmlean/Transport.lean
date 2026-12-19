@@ -1,8 +1,8 @@
 import Pure
-import FormalEVM.EVM.Replay
+import Hence.EVM.Replay
 
-namespace FormalEVM.Bridge.Pure
-open FormalEVM.EVM
+namespace Hence.Bridge.Pure
+open Hence.EVM
 
 /-- The reference interpreter itself satisfies the invoice for each frame. -/
 def Implements (code : Bytes) (quote : Input → Bill) : Prop :=
@@ -15,4 +15,4 @@ theorem Equivalent.certifies {code : Bytes} (p : Equivalent code) {quote : Input
   rw [← actual]
   exact p s h f k
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

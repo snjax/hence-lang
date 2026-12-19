@@ -1,10 +1,10 @@
 import PoolSeed
 
-namespace FormalEVM.Bridge.ERC20.Pool
+namespace Hence.Bridge.ERC20.Pool
 open Ethereum (State)
-open FormalEVM.EVM
-open FormalEVM.V1 (StorageRep Custody Committed arg)
-open FormalEVM.DSL.Examples.V1 (Direction settledPlan exactIn exactOut input_bound)
+open Hence.EVM
+open Hence.V1 (StorageRep Custody Committed arg)
+open Hence.DSL.Examples.V1 (Direction settledPlan exactIn exactOut input_bound)
 set_option maxHeartbeats 1400000
 set_option maxRecDepth 18000
 
@@ -149,4 +149,4 @@ theorem trade.sound (h : trade s (Slots.project s) d buy (z d.input) (z d.output
   · exact postA.same (other 30 (by rw [env,mounted.self];decide))
   · exact postB.same (other 40 (by rw [env,mounted.self];decide))
 
-end FormalEVM.Bridge.ERC20.Pool
+end Hence.Bridge.ERC20.Pool

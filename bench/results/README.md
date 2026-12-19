@@ -37,7 +37,7 @@
 * В `summary` колонка `n` показывает число измерений в строке. `wins` и `ties` считаются по каждому входу в сравнении с лучшей из 17 настроек. Строки `creation_bytes` и `runtime_bytes` сравнивают длины в байтах. Все остальные значения выражены в полном `gasUsed` квитанции, включая базовую стоимость транзакции и calldata. `deploy_with_value` означает отказ при создании с 1 wei.
 * В столбцах `solc`, `solar` и `lithe` приведены минимумы по настройкам данного компилятора. Для группы транзакций сначала суммируется расход каждой настройки на всей группе. Выбирается наименьшая из этих сумм. Поэтому суммирование по отдельным ячейкам `calls` может дать другой итог. В `calls` отрицательный `candidate_minus_best` означает экономию.
 * `previous` показывает восстановленный предыдущий код из [variants.py](../variants.py). `experiment` показывает исходный токен из [эксперимента](../../experiment/token/README.md). Эти столбцы и исторический ETH/ERC‑20 не участвуют в подсчёте побед. Прочерк обозначает отсутствие измерения.
-* Отказы учтены отдельно. По ним V1 и Stable дешевле всех настроек в 11 из 11 и 13 из 13 случаев. ERC‑20 дешевле в 29 из 47. Liquidity выигрывает 26 из 27, отказ на некорректном адресе `transfer.dirty` дороже на 118 газа. Все семь чистых методов уступают на вызовах с ETH, усечённых запросах и неизвестных селекторах. Идентификаторы случаев арифметики и формул отсчитываются с нуля внутри каждой группы в порядке [cases](../run.py) и [FORMULAS](../fem.py).
+* Отказы учтены отдельно. По ним V1 и Stable дешевле всех настроек в 11 из 11 и 13 из 13 случаев. ERC‑20 дешевле в 29 из 47. Liquidity выигрывает 26 из 27, отказ на некорректном адресе `transfer.dirty` дороже на 118 газа. Все семь чистых методов уступают на вызовах с ETH, усечённых запросах и неизвестных селекторах. Идентификаторы случаев арифметики и формул отсчитываются с нуля внутри каждой группы в порядке [cases](../run.py) и [FORMULAS](../hence.py).
 
 ## Ограничения
 
@@ -51,10 +51,10 @@
 
 ```sh
 python3 bench/toolchain.py
-lake build FormalEVM.IR FormalEVM.Examples.Binary
+lake build Hence.IR Hence.Examples.Binary
 lake env lean --run scripts/Emit.lean
 python3 bench/run.py --operation all --require-win --output .work/arithmetic.json
-python3 bench/fem.py
+python3 bench/hence.py
 python3 bench/erc20.py --output .work/token.original.json
 python3 bench/variants.py --output .work/variants.json
 python3 bench/liquidity.py --output .work/liquidity.gas.json

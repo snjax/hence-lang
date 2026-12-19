@@ -130,7 +130,7 @@ def child(frame):
 
 def cache_source():
     """Factor opcode fetch out of EVM.step. The generated decoded_is must still close by rfl."""
-    machine = (ROOT / "FormalEVM/EVM/Machine.lean").read_text()
+    machine = (ROOT / "Hence/EVM/Machine.lean").read_text()
     start = "def step (code : Bytes) (i : Input) (f : Frame) : Action :=\n"
     body = machine.split(start, 1)[-1].split("\n\n", 1)[0].rstrip()
     if start not in machine or not body.endswith("else .unsupported"):
@@ -159,7 +159,7 @@ def receipts_source(doc, rows):
 
 def prove(doc, folder, *, receipts=False):
     text = source(doc)
-    subprocess.run(["lake", "build", "FormalEVM.Liquidity.HistoryWorld"], cwd=ROOT, check=True)
+    subprocess.run(["lake", "build", "Hence.Liquidity.HistoryWorld"], cwd=ROOT, check=True)
     env = dict(os.environ, LEAN_PATH=os.pathsep.join([str(folder), str(ROOT / ".lake/build/lib/lean")]))
     env.setdefault("LEAN_NUM_THREADS", "2")
 
@@ -173,7 +173,7 @@ def prove(doc, folder, *, receipts=False):
         path = folder / (module + ".lean")
         path.write_text(src)
         log = run("lean", "--trust=0", f"--root={folder}", "-o", path.with_suffix(".olean"), path)
-        axioms = re.findall(rf"^'FormalEVM\.Liquidity\.Trace\.{theorem}' depends on axioms: \[([^\]]*)\]$", log, re.M)
+        axioms = re.findall(rf"^'Hence\.Liquidity\.Trace\.{theorem}' depends on axioms: \[([^\]]*)\]$", log, re.M)
         if len(axioms) != 1 or set(axioms[0].split(", ")) - ALLOWED:
             raise ValueError("Unexpected axioms\n" + log)
         log = run("leanchecker", "-v", module)

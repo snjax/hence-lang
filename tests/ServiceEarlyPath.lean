@@ -1,6 +1,6 @@
-import FormalEVM.IR.Auto.ServiceEarlyBody
+import Hence.IR.Auto.ServiceEarlyBody
 
-open FormalEVM.DSL Service Conjunction
+open Hence.DSL Service Conjunction
 
 #print axioms Conjunction.failsOnPath
 

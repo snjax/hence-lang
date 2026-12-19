@@ -14,13 +14,13 @@ from backend.pipeline import compile_method, layout_keys
 
 def build():
     checked.WORK.mkdir(exist_ok=True)
-    lake_build.build("FormalEVM.IR.Checked.Update.Contract",
-                     "FormalEVM.IR.Checked.Update.Json", "FormalEVM.DSL.Json")
+    lake_build.build("Hence.IR.Checked.Update.Contract",
+                     "Hence.IR.Checked.Update.Json", "Hence.DSL.Json")
 
 
 def describe(source):
     with TemporaryDirectory(dir=checked.WORK) as folder:
-        f = Path(folder) / "source.fem"
+        f = Path(folder) / "source.hence"
         f.write_bytes(source)
         return json.loads(lake_build.read(
             ["lean", "--run", "scripts/CheckedUpdateSource.lean", f], cwd=checked.ROOT,
@@ -72,8 +72,8 @@ def controls(source, package):
     plan = checked.loads(package["plan.json"])
     plan["pipe"]["result"].append(["pop"])
     tests.append((source, rt, tag, count, checked.update_hint(checked.dumps(plan))))
-    lines = ["import FormalEVM.IR.Checked.Update.Contract", checked.SETTINGS,
-             "open FormalEVM.IR.Checked.Update"]
+    lines = ["import Hence.IR.Checked.Update.Contract", checked.SETTINGS,
+             "open Hence.IR.Checked.Update"]
     for raw, code, t, l, p in tests:
         lines.append(f"example : validates {list(raw)} {list(code)} {t} {l} {p} = false := by decide +kernel")
     with TemporaryDirectory(dir=checked.WORK) as tmp:

@@ -69,8 +69,8 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 def interface(a, b, *, keep_abi=False, keep_behavior=False):
     flags = " ".join(str(x.parameterized).lower() for x in (a, b))
     if keep_abi or keep_behavior:
-        return "FormalEVM.IR.Auto.Retention", f"RetainedVersion {str(keep_behavior).lower()} {flags}"
-    return "FormalEVM.IR.Auto.Version", "ReplacementFor " + flags
+        return "Hence.IR.Auto.Retention", f"RetainedVersion {str(keep_behavior).lower()} {flags}"
+    return "Hence.IR.Auto.Version", "ReplacementFor " + flags
 
 
 def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
@@ -81,9 +81,9 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
-    imports = {"import " + module, "import FormalEVM.DSL.Conservation"}
+    imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
-        imports.add("import FormalEVM.Automation.Solver")
+        imports.add("import Hence.Automation.Solver")
     extra = ""
     header = ""
     if keep_abi or keep_behavior:
@@ -99,15 +99,15 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
     stableEarlier, stableLater, compatible{extra}⟩"""
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
-        prefix, body = item.proof.split("namespace FormalEVM.Generated\n", 1)
+        prefix, body = item.proof.split("namespace Hence.Generated\n", 1)
         imports.update(line for line in prefix.splitlines() if line)
-        code.append(f"namespace FormalEVM.{name}\n" +
-                    body.replace("end FormalEVM.Generated", f"end FormalEVM.{name}"))
+        code.append(f"namespace Hence.{name}\n" +
+                    body.replace("end Hence.Generated", f"end Hence.{name}"))
     fresh = sorted(set(b.slots.values()) - set(a.slots.values()))
     hints = "\n".join(f"  have free{k} := zero {k} (by unfold Allocated; {tactics.closed})" for k in fresh)
     facts = "".join(f", free{k}" for k in fresh)
     proof = f"""
-namespace FormalEVM.AutoUpgrade
+namespace Hence.AutoUpgrade
 open DSL IR.Auto
 set_option maxHeartbeats 8000000
 set_option maxRecDepth 32000
@@ -158,7 +158,7 @@ theorem verified : {claim} Earlier.source Earlier.creation Earlier.code
     Later.source Later.creation Later.code :=
   {witness}
 
-end FormalEVM.AutoUpgrade
+end Hence.AutoUpgrade
 """
     return "\n".join([*sorted(imports), "", *code, proof])
 
@@ -166,8 +166,8 @@ end FormalEVM.AutoUpgrade
 def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
     expected = f"""import {module}
-import FormalEVM.DSL.Source.Json
-namespace FormalEVM.Request
+import Hence.DSL.Source.Json
+namespace Hence.Request
 set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
@@ -177,16 +177,16 @@ def Delivery : Prop :=
 #eval match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
-end FormalEVM.Request
+end Hence.Request
 """
     binding = """import Expected
 import Certificate
-namespace FormalEVM.Request
+namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery := AutoUpgrade.verified
 #print axioms delivered
-end FormalEVM.Request
+end Hence.Request
 """
     with TemporaryDirectory(dir=checker.WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
@@ -200,7 +200,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior)
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
-        imports.append("FormalEVM.Automation.Solver")
+        imports.append("Hence.Automation.Solver")
     checker.dependencies(*imports)
     proof = assemble(a, b, trust=trust, **policy)
     print("Checking both code images and storage compatibility", flush=True)

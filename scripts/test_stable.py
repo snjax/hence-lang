@@ -85,7 +85,7 @@ class StableTests(unittest.TestCase):
             modules = write(folder, LINK, self.images, ORIGIN)
             self.assertEqual(set(modules), {".".join(k.with_suffix("").parts)
                              for k in files(folder) if k.suffix == ".lean"})
-            for f in ("StableLink.lean", "lakefile.toml", "link.fem", "token.runtime.hex"):
+            for f in ("StableLink.lean", "lakefile.toml", "link.hence", "token.runtime.hex"):
                 path = folder / f
                 data = path.read_bytes()
                 path.write_bytes(data[:-3] + b"ef\n" if f.endswith(".hex") else data+b"\n")

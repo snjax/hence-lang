@@ -38,17 +38,17 @@ def revision(number, item):
     if not root.startswith("Proof.Account"):
         raise ValueError("Account package required")
     spec += f"""
-namespace FormalEVM.{ns}
+namespace Hence.{ns}
 def image : Proof.Account.Revision :=
   ⟨{name}, {list(init)}, {list(runtime)}, {root}.prices{flag},
    {meter["creationIntrinsic"]}, {meter["deployment"]}, {meter["inlineGas"]}⟩
-end FormalEVM.{ns}
+end Hence.{ns}
 """
     # Namespacing is only for the witness. The independent specification above
     # is elaborated before either witness module is imported.
     witness = item.package["Certificate.lean"]
-    witness = witness.replace("FormalEVM.Certificates.", f"FormalEVM.{proofs}.")
-    witness = witness.replace("FormalEVM.Examples", f"FormalEVM.Models{number}")
+    witness = witness.replace("Hence.Certificates.", f"Hence.{proofs}.")
+    witness = witness.replace("Hence.Examples", f"Hence.Models{number}")
     witness = witness.replace(f"Examples.{name}", f"Models{number}.{name}")
     if not link.startswith("import Expected\nimport Certificate\n"):
         raise ValueError("Unrecognized delivery module")
@@ -59,16 +59,16 @@ def modules(first, second):
     left, right = revision(1, first), revision(2, second)
     result = {}
     for number, (spec, witness, _, _) in enumerate((left, right), 1):
-        result[f"Spec{number}"] = "import FormalEVM.Proof.Account.Pair\n" + spec
+        result[f"Spec{number}"] = "import Hence.Proof.Account.Pair\n" + spec
         result[f"Witness{number}"] = witness
     result["Required"] = """import Spec1
 import Spec2
 
-namespace FormalEVM
+namespace Hence
 def UpgradeClaim : Prop :=
   Revision1.Delivery ∧ Revision2.Delivery ∧
   Proof.Account.Revision.Compatible Revision1.image Revision2.image
-end FormalEVM
+end Hence
 """
     a, b = left[3], right[3]
     result["Upgrade"] = f"""import Required
@@ -82,7 +82,7 @@ section
 {right[2]}
 end
 
-namespace FormalEVM
+namespace Hence
 set_option maxRecDepth 8000
 set_option maxHeartbeats 3000000
 
@@ -101,8 +101,8 @@ theorem upgradeChecked : UpgradeClaim := by
   exact Proof.Account.pair Revision1.delivered.1 Revision2.delivered.1
     {a}.shape upgradedShape
 
-#print axioms FormalEVM.upgradeChecked
-end FormalEVM
+#print axioms Hence.upgradeChecked
+end Hence
 """
     return result
 
@@ -140,7 +140,7 @@ def prove(first, second, folder):
         list(pool.map(compile_one, ("Required", "Witness1", "Witness2")))
     output = compile_one("Upgrade")
     seen = re.findall(r"^'(\S+)' depends on axioms: \[([^\]]*)\]$", output, re.M)
-    roots = ["FormalEVM.Revision1.delivered", "FormalEVM.Revision2.delivered", "FormalEVM.upgradeChecked"]
+    roots = ["Hence.Revision1.delivered", "Hence.Revision2.delivered", "Hence.upgradeChecked"]
     if [name for name, _ in seen] != roots or any(
             set(values.split(", ")) - verify.ALLOWED for _, values in seen):
         raise SystemExit("Unexpected axioms or theorem names\n" + output)
@@ -181,7 +181,7 @@ def compare(files, folder):
 
 def suite():
     examples = verify.ROOT / "examples/accounts"
-    total, guarded, mean = [Input.read(examples / (name + ".fem"))
+    total, guarded, mean = [Input.read(examples / (name + ".hence"))
                             for name in ("SumAccount", "CheckedAccount", "SampleAccount")]
     import account_proxy
     proxy = account_proxy.suite(total, guarded)

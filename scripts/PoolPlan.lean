@@ -1,6 +1,6 @@
 /- The CLI and the delivered theorem use this same parser on the original file
    bytes. No fragment of the source is interpreted as a Lean term or command. -/
-namespace FormalEVM.PoolPlan
+namespace Hence.PoolPlan
 
 inductive Family where
   | v1 | liquidity | stable
@@ -102,13 +102,13 @@ def accepts (src : List Nat) (family : Family) (links : List Nat)
     (r.maxPoolGas == 0 || gas ≤ r.maxPoolGas) &&
     (r.maxPoolBytes == 0 || size ≤ r.maxPoolBytes)
 
-end FormalEVM.PoolPlan
+end Hence.PoolPlan
 
 -- CLI
 def main (paths : List String) : IO Unit := do
   for path in paths do
     let src ← IO.FS.readBinFile path
-    match FormalEVM.PoolPlan.parse (src.data.toList.map UInt8.toNat) with
+    match Hence.PoolPlan.parse (src.data.toList.map UInt8.toNat) with
     | .error message => IO.println ("error " ++ message)
     | .ok r =>
       let values := [r.creator, r.nonce, r.maxPoolGas, r.maxPoolBytes] ++ r.pins

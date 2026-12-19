@@ -2,9 +2,9 @@ import Transport
 
 /-! Reuse a proof of arbitrary library bytecode inside a real Cancun child
     message. The reference interpreter allocates its own frame and fuel. -/
-namespace FormalEVM.Bridge.Pure
+namespace Hence.Bridge.Pure
 open Ethereum (UInt256 State AccountMap Account AccountAddress Substate ExecutionEnv)
-open FormalEVM.EVM
+open Hence.EVM
 
 def packed (bs : Bytes) : ByteArray := ⟨bs.toArray⟩
 
@@ -170,4 +170,4 @@ theorem Implements.message (lib : Implements code quote) (h : Installed σ targe
       · have zero := Bool.eq_false_iff.mpr rev
         simp only [low, zero, inhabited h, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
 
-end FormalEVM.Bridge.Pure
+end Hence.Bridge.Pure

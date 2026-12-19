@@ -3,7 +3,7 @@ from auto_spec import seq
 from segments import SHAPES, boundaries
 
 
-IMPORT = "import FormalEVM.IR.Auto.Instruction"
+IMPORT = "import Hence.IR.Auto.Instruction"
 
 
 class Replay:

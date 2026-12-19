@@ -1,10 +1,10 @@
-import FormalEVM.IR.Auto.Batch.JournalProbe
-import FormalEVM.IR.Auto.Batch.ProjectInputs
-import FormalEVM.CurveLP.Bootstrap
+import Hence.IR.Auto.Batch.JournalProbe
+import Hence.IR.Auto.Batch.ProjectInputs
+import Hence.CurveLP.Bootstrap
 
 /-! A writer can change its STATICCALL target through a preceding request.
     Reachability depends on settlement and gas, not just the new address. -/
-namespace FormalEVM.TestJournalProbe
+namespace Hence.TestJournalProbe
 open World World.Execution IR.Auto IR.Auto.Batch ServiceReplay JournalReplay
 
 private def renameID := EVM.methodID "set_name(string,string)"
@@ -76,4 +76,4 @@ private def test : Except String Unit := do
     throw "invalid deployment admitted"
 
 example : test.toOption.isSome = true := by native_decide
-end FormalEVM.TestJournalProbe
+end Hence.TestJournalProbe

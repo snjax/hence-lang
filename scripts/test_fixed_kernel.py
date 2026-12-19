@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 from backend import constructor, fixed, fixed_kernel, fixed_kernel_image as link, generate, three_math, three_pool
 
 SAMPLE = """
-namespace FormalEVM.Sample
+namespace Hence.Sample
 open DSL.Fixed DSL.ThreePool IR.Auto EVM
 open scoped DSL.Fixed
 set_option maxRecDepth 32000
@@ -46,7 +46,7 @@ def entries : List (Endpoint Pool) := api (s, msg) {
 
 def group := infer_kernel entries selecting [0,1,2] using cells with_fn DSL.ThreePool.Math.ramp
 """
-IMPORTS = "import FormalEVM.ThreePool.Storage\n"
+IMPORTS = "import Hence.ThreePool.Storage\n"
 
 
 def candidate(sample):
@@ -66,7 +66,7 @@ def deployment(rt):
 
 
 def certificate(rt, group, deploy=None):
-    imports = (*link.IMPORTS, "FormalEVM.ThreePool.Math.Ramp")
+    imports = (*link.IMPORTS, "Hence.ThreePool.Math.Ramp")
     return (IMPORTS + "".join(f"import {module}\n" for module in imports) + SAMPLE
             + link.certificate(rt, group, link.ramp, methods="entries", storage="cells",
                                events="Events.all", rules=("Pool.amp", "emit"), deployment=deploy))
@@ -120,7 +120,7 @@ def check_split(group):
 
 
 def run(linked):
-    fixed._lake("build", "FormalEVM.ThreePool.Storage", "FormalEVM.EVM.Keccak")
+    fixed._lake("build", "Hence.ThreePool.Storage", "Hence.EVM.Keccak")
     group = candidate(SAMPLE)
     assert group["operands"] == [["slot", i] for i in [1, 3, 4, 0]] + [["time", 0]]
     rt = assemble(group)
@@ -138,7 +138,7 @@ def run(linked):
     else:
         raise AssertionError("accepted trailing byte")
     if linked:
-        fixed._lake("build", *link.IMPORTS, "FormalEVM.ThreePool.Math.Ramp", "FormalEVM.IR.Auto.Batch.Infer")
+        fixed._lake("build", *link.IMPORTS, "Hence.ThreePool.Math.Ramp", "Hence.IR.Auto.Batch.Infer")
         fixed._lake("env", "lean", "--trust=0", "--stdin", source=certificate(rt, group, deployment(rt)))
         check_split(group)
         negative(rt, group)
@@ -160,7 +160,7 @@ def run(linked):
         raise AssertionError("asymmetric guards folded together")
     rt, labels, _ = three_pool.runtime()
     assert three_pool.regions.image(rt, min(labels[k] for k in ("getD", "solveY", "ramp"))) in (
-        ROOT / "FormalEVM/ThreePool/Code.lean").read_text()
+        ROOT / "Hence/ThreePool/Code.lean").read_text()
     print(f"Relocated kernel and three users in {len(code)} bytes. Matched {len(rt)} linked ThreePool bytes.")
 
 

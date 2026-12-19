@@ -21,9 +21,9 @@ from experiment.curve.bench import anvil
 
 def build(name, folder):
     print(f'Checking Auto gas limits for {name}', flush=True)
-    source = ROOT / f'examples/auto/{name}.fem'
+    source = ROOT / f'examples/auto/{name}.hence'
     output = subprocess.check_output([
-        sys.executable, "-B", "scripts/fem.py", "build", source,
+        sys.executable, "-B", "scripts/hence.py", "build", source,
         folder, "--engine", "auto", "--gas"], cwd=ROOT, text=True)
     prefix = "Frame gas  "
     report, = [json.loads(line[len(prefix):]) for line in output.splitlines() if line.startswith(prefix)]

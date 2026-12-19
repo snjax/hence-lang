@@ -1,8 +1,8 @@
-import FormalEVM.IR.Auto.ProxyAdmin
+import Hence.IR.Auto.ProxyAdmin
 
 /- Execute the bytes in both proxy modes. The check uses neither the
    computed cost nor the generated receipt for its expectations. -/
-namespace FormalEVM.TestProxyAdmin
+namespace Hence.TestProxyAdmin
 open World World.Execution Proof.Account.Proxy
 
 def host : Address := 100
@@ -36,4 +36,4 @@ def casesFor (wide : Bool) : Bool := Id.run do
 
 example : [false,true].all casesFor = true := by native_decide
 
-end FormalEVM.TestProxyAdmin
+end Hence.TestProxyAdmin

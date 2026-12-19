@@ -5,7 +5,7 @@ import market_replay as replay
 
 
 CHECKS = """
-namespace FormalEVM.TestLiquidityFrame
+namespace Hence.TestLiquidityFrame
 open Candidate World World.Execution IR.Auto ServiceLiquidityEntry
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
@@ -155,7 +155,7 @@ def prices (b : Branch) :=
 def branches : List Branch := [.seed,.add,.remove]
 #eval IO.println s!"LP gas (metered, unmetered, used) {branches.map prices}"
 #guard initial == MINIMUM && branches.all checkBudget
-end FormalEVM.TestLiquidityFrame
+end Hence.TestLiquidityFrame
 """
 
 
@@ -170,7 +170,7 @@ def variant(source):
 
 
 def main():
-    replay.lake_build.build("FormalEVM.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
+    replay.lake_build.build("Hence.World.CodeProbe", replay.MODULE, replay.ROUTER, replay.BOOT, *replay.REPLAY_MODULES)
     source = replay.DEFAULT.read_text()
     sources = [source, variant(source)]
     reports = set()
@@ -178,7 +178,7 @@ def main():
     for raw, plan, minimum in zip(sources, plans, (1000000000, 16), strict=True):
         code, labels, _ = replay.market.link_runtime(plan)
         probes = CHECKS.replace("MINIMUM", str(minimum)).replace("STRICT", str(raw != source).lower())
-        text = "import FormalEVM.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + probes
+        text = "import Hence.World.CodeProbe\n" + replay.certificate(raw, plan, code, labels) + probes
         try:
             report = replay.check(text)
         except subprocess.CalledProcessError as err:

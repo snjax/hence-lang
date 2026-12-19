@@ -1,12 +1,12 @@
-import FormalEVM.Examples.FixedVault
-import FormalEVM.IR.Auto.Batch.Invariant
-import FormalEVM.IR.Auto.Batch.Layout
-import FormalEVM.IR.Auto.ActionTable
+import Hence.Examples.FixedVault
+import Hence.IR.Auto.Batch.Invariant
+import Hence.IR.Auto.Batch.Layout
+import Hence.IR.Auto.ActionTable
 
 /-! Width inference runs at the source specification, before bytecode replay.
 Each table uses the same automation with no hints about its actions. -/
 namespace FixedInvariant
-open FormalEVM DSL.Fixed IR.Auto Examples.FixedVault
+open Hence DSL.Fixed IR.Auto Examples.FixedVault
 open scoped DSL.Fixed
 
 def noViews := infer_reads (FrameProof.pick methods []) using store

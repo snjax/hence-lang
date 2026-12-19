@@ -11,15 +11,15 @@
 | Локальные переходы со скалярами и сущностями в текстовом DSL | [Auto](../examples/auto/README.md) | `auto` |
 | Обмен ETH и токенов, маршруты через второй пул | [Exchange на DSL.Service](../examples/historical/Exchange.md) | `market` или `market-slices` |
 
-У профилей разные грамматики и границы автоматической проверки. Расширение `.fem` встречается и у Auto, и у специализированных протоколов. Полный список профилей и условий есть в [справочнике CLI](../scripts/fem.md).
+У профилей разные грамматики и границы автоматической проверки. Расширение `.hence` встречается и у Auto, и у специализированных протоколов. Полный список профилей и условий есть в [справочнике CLI](../scripts/hence.md).
 
 ## Первый контракт Fixed
 
 [Count.lean](../examples/fixed/Count.lean) хранит одно число. Любой адрес может увеличить его и прочитать результат.
 
 ```lean
-import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract Count (s, _msg) {
   state total : Nat
@@ -31,9 +31,9 @@ contract Count (s, _msg) {
 Запускайте команды из корня репозитория. Для `build` выберите пустой или ещё не существующий каталог. **Используйте только доверенные исходники Lean**. При загрузке `.lean` могут выполняться команды, в том числе в `explain` и `verify`.
 
 ```sh
-python3 scripts/fem.py explain examples/fixed/Count.lean --engine fixed
-python3 scripts/fem.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
-python3 scripts/fem.py verify examples/fixed/Count.lean .work/Count --engine fixed --trust native
+python3 scripts/hence.py explain examples/fixed/Count.lean --engine fixed
+python3 scripts/hence.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
+python3 scripts/hence.py verify examples/fixed/Count.lean .work/Count --engine fixed --trust native
 ```
 
 `explain` показывает распознанные методы, в этом примере `count()` и `increase(uint256)`. `build` создаёт пакет. `verify` заново получает проверяемое утверждение из локального исходника, сверяет файлы пакета и повторяет проверку. При `--trust native` в доверенную базу входят нативные вычисления Lean.
@@ -48,8 +48,8 @@ python3 scripts/fem.py verify examples/fixed/Count.lean .work/Count --engine fix
 В [SpendingLimit.lean](../examples/fixed/SpendingLimit.lean) конструктор задаёт доступную и общую суммы. Для `spent` действует начальный ноль.
 
 ```lean
-import FormalEVM.DSL.Fixed.Contract
-open FormalEVM DSL.Fixed DSL.Fixed.Concise
+import Hence.DSL.Fixed.Contract
+open Hence DSL.Fixed DSL.Fixed.Concise
 
 contract SpendingLimit (s, msg) {
   state available, spent, total : Nat
@@ -94,9 +94,9 @@ contract SpendingLimit (s, msg) {
 [Collection.lean](../examples/fixed/Collection.lean) читает баланс коллектора и запрашивает перевод со счёта вызывающего. Адрес токена приходит в конструктор.
 
 ```lean
-import FormalEVM.DSL.Fixed.Contract
-import FormalEVM.DSL.Fixed.Peer
-open FormalEVM DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
+import Hence.DSL.Fixed.Contract
+import Hence.DSL.Fixed.Peer
+open Hence DSL.Fixed DSL.Fixed.Concise DSL.Fixed.Peer
 
 interface Asset {
   view balanceOf(address) : uint256
@@ -120,7 +120,7 @@ contract Collection (s, msg) {
 Различайте три основания для вывода о внешнем контракте.
 
 1. **Интерфейс** определяет форму запроса и проверяемый ответ. Произвольный токен может вернуть `true` без перевода средств.
-2. **Предположение** позволяет опереться на явно заданное свойство успешного ответа `view` длиной в одно слово. См. [Assumed.lean](../FormalEVM/DSL/Fixed/Assumed.lean). Вывод зависит от истинности предположения.
+2. **Предположение** позволяет опереться на явно заданное свойство успешного ответа `view` длиной в одно слово. См. [Assumed.lean](../Hence/DSL/Fixed/Assumed.lean). Вывод зависит от истинности предположения.
 3. **Проверенный код** можно связать с вызывающим через `link-roles --peer` или проект. В [Pool.json](../examples/fixed/Pool.json) указаны клиент [SharePool](../examples/fixed/SharePool.lean) и провайдеры. Проверьте привязку адресов к коду, область запросов и условия истории в отчёте. Опция `--token` использует специальную модель `Token.code` и отличается от привязки пакета `Token.lean` через `--peer`.
 
 В профилях Fixed с блокировкой повторный вход во время защищённого участка отклоняется, в том числе для `view`. Оптимизация `--direct-entry` предназначена для проверенных локальных методов без внешних обращений. Успех проверки интерфейса сам по себе не даёт гарантии безопасности произвольного callback или флеш-займа.
@@ -129,7 +129,7 @@ contract Collection (s, msg) {
 
 ## Текстовый DSL Auto
 
-Тот же счётчик в [Count.fem](../examples/auto/Count.fem) обходится без импорта Lean. В этом синтаксисе `external view` объявляет чтение, поля доступны по имени, тип `uint256` задаёт диапазон.
+Тот же счётчик в [Count.hence](../examples/auto/Count.hence) обходится без импорта Lean. В этом синтаксисе `external view` объявляет чтение, поля доступны по имени, тип `uint256` задаёт диапазон.
 
 ```text
 contract Count {
@@ -141,15 +141,15 @@ contract Count {
 ```
 
 ```sh
-python3 scripts/fem.py build examples/auto/Count.fem .work/CountAuto --engine auto
-python3 scripts/fem.py verify examples/auto/Count.fem .work/CountAuto --engine auto
+python3 scripts/hence.py build examples/auto/Count.hence .work/CountAuto --engine auto
+python3 scripts/hence.py verify examples/auto/Count.hence .work/CountAuto --engine auto
 ```
 
-В [FixedUnits.fem](../examples/auto/FixedUnits.fem) запись `entity Wallet(owner: address) { units: Nat }` задаёт семейство счетов. Выражение `Wallet(msg.sender)` выбирает счёт, а параметр `to: Wallet` кодируется в ABI адресом. Инвариант `sum(Wallet.units)` позволяет вывести `to.units = ?` после списания. Профиль `auto` проверяет локальные операции. Для вызовов по интерфейсу используйте соответствующий профиль из справочника CLI.
+В [FixedUnits.hence](../examples/auto/FixedUnits.hence) запись `entity Wallet(owner: address) { units: Nat }` задаёт семейство счетов. Выражение `Wallet(msg.sender)` выбирает счёт, а параметр `to: Wallet` кодируется в ABI адресом. Инвариант `sum(Wallet.units)` позволяет вывести `to.units = ?` после списания. Профиль `auto` проверяет локальные операции. Для вызовов по интерфейсу используйте соответствующий профиль из справочника CLI.
 
 ## DSL.Service и обменник
 
-В [Exchange.fem](../examples/historical/Exchange.fem) описаны связи с другими контрактами и расчёт цены. Пул наследует доли из [LiquidityToken.fem](../examples/historical/LiquidityToken.fem). В [ExchangeActions.fem](../examples/historical/ExchangeActions.fem) внутренний `transition` используют и при получении ETH, и при вызове метода ABI.
+В [Exchange.hence](../examples/historical/Exchange.hence) описаны связи с другими контрактами и расчёт цены. Пул наследует доли из [LiquidityToken.hence](../examples/historical/LiquidityToken.hence). В [ExchangeActions.hence](../examples/historical/ExchangeActions.hence) внутренний `transition` используют и при получении ETH, и при вызове метода ABI.
 
 ```text
   transition ethInput(minTokens: Nat, deadline: Nat, recipient: address) {
@@ -173,8 +173,8 @@ python3 scripts/fem.py verify examples/auto/Count.fem .work/CountAuto --engine a
 `self.balance` при входе уже учитывает платёж. Вычитая `msg.value`, получаем резерв до этого платежа. `call` задаёт запрос к связанному контракту, `require call` проверяет положительный ответ. `receive()` принимает пустые входные данные, `payable` разрешает передавать ETH методу. В соседнем `ethOutput` операция `send` возвращает сдачу.
 
 ```sh
-python3 scripts/fem.py build examples/historical .work/MarketSlices --engine market-slices --trust native
-python3 scripts/fem.py verify examples/historical .work/MarketSlices --engine market-slices --trust native
+python3 scripts/hence.py build examples/historical .work/MarketSlices --engine market-slices --trust native
+python3 scripts/hence.py verify examples/historical .work/MarketSlices --engine market-slices --trust native
 ```
 
-`market-slices` поддерживает изменения в пределах распознаваемых схем Exchange. Проверка **частичная**. [Правило для конечных историй](../FormalEVM/Market/Universal.lean) требует условий на установленный код, исходное состояние, участников и средства. Соответствие хранилища модели зависит от разделения затронутых ключей. Условия перечислены в `coverage.networks`. Опция `--replay` проверяет конкретную историю. Её успешное прохождение не доказывает свойства всех возможных сетей. Для [ThreePool](../examples/historical/ThreePool.md) действуют отдельные модели и условия.
+`market-slices` поддерживает изменения в пределах распознаваемых схем Exchange. Проверка **частичная**. [Правило для конечных историй](../Hence/Market/Universal.lean) требует условий на установленный код, исходное состояние, участников и средства. Соответствие хранилища модели зависит от разделения затронутых ключей. Условия перечислены в `coverage.networks`. Опция `--replay` проверяет конкретную историю. Её успешное прохождение не доказывает свойства всех возможных сетей. Для [ThreePool](../examples/historical/ThreePool.md) действуют отдельные модели и условия.
