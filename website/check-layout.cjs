@@ -17,27 +17,37 @@ async function check(browser) {
     await Promise.all(Array.from(document.images, img => img.decode()));
   });
   assert.equal(await page.locator('.sample pre').count(), 2);
+  assert.match(await page.locator('.sample h3').first().textContent(), /^Solidity/);
+  assert.match(await page.locator('.sample h3').last().textContent(), /^Hence/);
   for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
     const errors = await page.evaluate(() => {
       const failures = [];
-      for (const e of document.querySelectorAll('html, .bar, h1, .actions, .ledger div, .sample, pre, pre code, .numbers')) {
+      for (const e of document.querySelectorAll('html, .bar, h1, .actions, .ledger div, .sample, pre, pre code, .result, .proof, .numbers')) {
         if (e.scrollWidth > e.clientWidth || (e.matches('pre, pre code') && e.scrollHeight > e.clientHeight))
           failures.push((e.className || e.tagName) + ' overflows');
       }
+      for (const selector of ['.sample h3', '.sample pre', '.result', '.detail']) {
+        const [left, right] = Array.from(document.querySelectorAll(selector), e => e.getBoundingClientRect());
+        if (left.right >= right.left || Math.abs(left.top - right.top) > 1)
+          failures.push('misaligned columns at ' + selector);
+      }
       for (const mark of document.querySelectorAll('.sample mark')) {
         const box = mark.closest('.sample').getBoundingClientRect();
+        if (mark.getClientRects().length !== 1 || parseFloat(getComputedStyle(mark).fontSize) < 12)
+          failures.push('split or unreadable expression ' + mark.textContent);
         for (const rect of mark.getClientRects()) {
           if (rect.left < box.left + 5 || rect.right > box.right - 5)
             failures.push('clipped highlight ' + mark.textContent);
         }
       }
-      // Keep the product together when breaking after the comparison sign.
-      const rhs = document.querySelector('.rhs').nextSibling;
-      const range = document.createRange();
-      range.selectNodeContents(rhs);
-      if (range.getClientRects().length !== 1) failures.push('split product');
-      if (innerWidth === 1280 && document.querySelector('.correct mark').getBoundingClientRect().bottom > innerHeight)
+      const chart = document.querySelector('.figure svg').getBoundingClientRect();
+      for (const label of document.querySelectorAll('.figure text')) {
+        const rect = label.getBoundingClientRect();
+        if (rect.left < chart.left || rect.right > chart.right || rect.top < chart.top || rect.bottom > chart.bottom)
+          failures.push('clipped chart label ' + label.textContent);
+      }
+      if (innerWidth === 1280 && document.querySelector('.correct code').getBoundingClientRect().bottom > innerHeight)
         failures.push('invariant below the fold');
       return failures;
     });

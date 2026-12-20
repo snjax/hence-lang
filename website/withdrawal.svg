@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 356" role="img" aria-labelledby="burn-title burn-desc">
+  <title id="burn-title">Minimum shares to burn for a withdrawal</title>
+  <desc id="burn-desc">Each share covers 500 assets. The dashed line shows the exact cost and the steps show the smallest whole number of shares that covers it. Withdrawing 999 costs 1.998 shares. Burning two covers the withdrawal. Burning one leaves 499 assets uncovered.</desc>
+  <defs>
+    <linearGradient id="tread" x2="0" y2="1">
+      <stop stop-color="#70ffe1" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#70ffe1" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="rise" x2="0" y2="1">
+      <stop stop-color="#88f6ff" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#4289ff" stop-opacity=".3"/>
+    </linearGradient>
+    <pattern id="mesh" width="9" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 0H9V6" fill="none" stroke="#bbfff2" stroke-width="1.6"/>
+    </pattern>
+    <g id="step" stroke="#aaffee">
+      <g transform="matrix(1 -.66667 0 1 0 -102)">
+        <path d="M0 0H72V102H0Z" fill="url(#rise)"/>
+        <path d="M0 0H72V102H0Z" fill="url(#mesh)"/>
+      </g>
+      <g transform="matrix(1 0 -1.5 1 72 -150)">
+        <path d="M0 0H162V48H0Z" fill="url(#tread)"/>
+        <path d="M0 0H162V48H0Z" fill="url(#mesh)"/>
+      </g>
+    </g>
+  </defs>
+  <g transform="translate(40 40)" font-size="20" font-weight="600" fill="white">
+    <path d="M0 -6H32" stroke="#8effe5" stroke-width="4"/>
+    <text x="45">Shares to burn</text>
+    <path d="M0 27H32" stroke="white" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <text x="45" y="33">Exact cost</text>
+  </g>
+  <!-- Front face maps 500 assets to 162 units and one share to 102 units. -->
+  <g transform="translate(55 284)">
+    <path d="M0 0H337M162 0V-102M324 0V-204" fill="none" stroke="#ccdfff" stroke-width="1.5" stroke-dasharray="3 5"/>
+    <use href="#step"/>
+    <use href="#step" x="162" y="-102"/>
+    <path d="M0 0V-102H162V-204H324" fill="none" stroke="#8effe5" stroke-width="4"/>
+    <path d="M0 0L324 -204" fill="none" stroke="white" stroke-width="2.5" stroke-dasharray="7 7"/>
+    <g fill="#9affea" stroke="#182fbd" stroke-width="3">
+      <circle r="6"/><circle cx="162" cy="-102" r="6"/>
+    </g>
+    <g transform="translate(323.676)">
+      <circle cy="-204" r="13" fill="#182fbd" stroke="#8effe5" stroke-width="2"/>
+      <circle cy="-204" r="7.5" fill="#8effe5"/>
+      <path d="M-8 -110L8 -94M-8 -94L8 -110" stroke="#ffab84" stroke-width="5" stroke-linecap="round"/>
+      <g font-size="21" font-weight="750">
+        <text x="24" y="-197" fill="#9affea">2 shares</text>
+        <text x="24" y="-95" fill="#ffb798">1 share</text>
+      </g>
+    </g>
+    <g font-size="19" fill="white" text-anchor="middle">
+      <text y="28">0</text>
+      <text x="162" y="28">500</text>
+      <text x="323.676" y="28">999</text>
+      <text x="162" y="62">Assets withdrawn</text>
+    </g>
+  </g>
+</svg>

@@ -51,17 +51,16 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .hero h1 {font-size:clamp(38px,4.85vw,68px);letter-spacing:-.054em;line-height:1.1;text-wrap:nowrap}
 .hero em {font-style:normal;color:#9ef6eb}
 .hero p {max-width:515px;font-size:clamp(17px,1.35vw,19px);margin-top:18px}
-.figure {position:relative;background:radial-gradient(#ffffff40 1px,transparent 1px) center/18px 18px}
-.figure::before,.figure::after {content:"+";position:absolute;font:18px var(--mono);color:white}
-.figure::after {right:0;bottom:0}
-.figure img {display:block;width:77%;height:auto;margin:auto}
+.figure {background:radial-gradient(#ffffff31 1px,transparent 1px) center/18px 18px}
+.figure svg {display:block;width:100%;margin:auto}
+.figure [text-anchor] {font-family:var(--mono)}
 .actions {display:flex;align-items:center;gap:32px;margin-top:24px}
 .actions a,.more {display:inline-flex;align-items:center;gap:12px;font-weight:740}
 .primary {background:white;color:#152cb3;border-radius:6px;padding:13px 20px}
 .sheet .primary:hover {background:#a1ffed;color:#101b36}
 .actions span {font:21px/1 system-ui}
 .kicker {font:14px/1.4 var(--mono);color:var(--blue)}
-.kicker a:hover,.more:hover,.detail a:hover,.studies a:hover,.sample a:hover {text-decoration:underline;text-underline-offset:4px}
+.kicker a:hover,.more:hover,.proof a:hover,.studies a:hover,.sample a:hover {text-decoration:underline;text-underline-offset:4px}
 .home h2 {font-size:clamp(32px,3.4vw,48px);letter-spacing:-.048em;margin:8px 0 11px}
 .case {border-bottom:1px solid var(--line);padding:40px 0 52px}
 .overview {display:grid;grid-template-columns:1.5fr 1fr;gap:8%;align-items:end}
@@ -71,12 +70,13 @@ code,pre,.kicker,.tag {font-family:var(--mono)}
 .ledger strong {color:#b2350f}
 .strip {height:42px;border:1px solid var(--blue);margin:9px 0;background:linear-gradient(to right,var(--blue) calc(100% * 500 / 999),transparent 0),repeating-linear-gradient(-58deg,#ffeae2 0 4px,#f27c45 4px 6px)}
 .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:26px}
-.sample {background:#fff;border:1px solid #d9dfec;border-radius:10px;display:flex;flex-direction:column;container-type:inline-size;--highlight:#ffede4;--accent:#b6390c}
+.sample {grid-row:1;background:#fff;border:1px solid #d9dfec;border-radius:10px;display:flex;flex-direction:column;container-type:inline-size;--highlight:#ffede4;--accent:#b6390c}
 .sample h3,.result {display:flex;align-items:center;justify-content:space-between;padding:13px 24px;gap:8px}
 .sample h3 {font-size:19px;letter-spacing:-.035em;border-bottom:1px solid var(--line)}
 .sample h3 :is(a,span) {font:14px var(--mono);color:var(--muted);letter-spacing:0}
-.sample pre {flex:1;line-height:1.65;font-size:clamp(14px,2.8cqi,16px);display:flex;align-items:center;padding:22px 24px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible}
-.sample mark {background:var(--highlight);box-shadow:5px 0 var(--highlight),-5px 0 var(--highlight);color:inherit;box-decoration-break:clone}
+.sample pre {flex:1;line-height:1.65;font-size:clamp(12px,7.32cqi,16px);display:flex;align-items:center;padding:22px 24px;white-space:normal;overflow:visible}
+.sample code span {display:block;padding-left:1.5ch;text-indent:-1.5ch}
+.sample mark {white-space:nowrap;background:var(--highlight);box-shadow:5px 0 var(--highlight),-5px 0 var(--highlight);color:inherit}
 .result {border-top:1px solid var(--line);font:15px var(--mono)}
 .result strong {font:750 18px Manrope,sans-serif;letter-spacing:-.025em;color:var(--accent)}
 .correct {background:#101b36;border-color:#101b36;color:#fff;--line:#354465;--highlight:#193d56;--accent:#73f2cd;--muted:#c0d0fc}
@@ -87,20 +87,32 @@ article pre b {color:#a7baff}
 @container (width < 515px) {
   .sample pre {padding:18px 16px}
 }
-@container (width < 410px) {
-  .rhs::after {content:"\A    ";white-space:pre}
-}
 @container (width < 391px) {
-  .sample pre {font-size:clamp(12px,3.85cqi,14px);padding:16px 12px}
+  .sample pre {padding:16px 12px}
   .sample h3,.result {padding:12px 13px}
   .sample h3 {font-size:17px}
   .sample h3 :is(a,span) {font-size:12px}
   .result {font-size:clamp(11px,3.6cqi,14px)}
   .result strong {font-size:clamp(14px,4.3cqi,17px)}
 }
-.home .detail {font-size:17px;padding-right:2%}
-.detail a,.more {color:var(--blue);font-weight:740}
-.detail a {display:block;margin-top:10px}
+@container (width < 290px) {
+  .sample h3 :is(a,span) {display:none}
+}
+@container (width < 255px) {
+  .sample pre {padding:14px 8px}
+  .sample h3,.result {padding:10px}
+  .result {flex-direction:column;align-items:start;gap:3px;font-size:14px}
+  .result strong {font-size:16px}
+}
+@container (width < 202px) {
+  .sample code span {padding-left:1ch;text-indent:-1ch}
+}
+@container (width < 156px) {
+  .sample code span {padding-left:0;text-indent:0}
+}
+.home .detail {grid-row:2;font-size:17px;padding-right:2%}
+.home .proof {font-size:16px;margin-top:22px}
+.proof a,.more {color:var(--blue);font-weight:740;white-space:nowrap}
 .costs {padding:80px 0;display:grid;grid-template-columns:1fr 1.8fr;gap:6%;align-items:center}
 .costs p {margin:16px 0}
 .costs .fine {font-size:15px;color:var(--muted)}
@@ -137,34 +149,33 @@ article pre b {color:#a7baff}
 }
 @media(min-width:781px) and (max-height:850px) {
   .hero {padding:26px 0 32px}
-  .figure img {width:min(77%,350px)}
+  .figure svg {max-width:460px}
   .case {padding-top:32px}
   .pair {margin-top:22px}
   .hero p {line-height:1.45}
 }
-@media(min-width:781px) {
-  .sample {grid-row:1}
-  .detail {grid-row:2}
-}
 @media(max-width:780px) {
   .home .container {width:min(90%,580px)}
   .home .bar nav {gap:19px}
-  .hero,.overview,.pair {grid-template-columns:minmax(0,1fr);gap:26px}
+  .hero,.overview {grid-template-columns:minmax(0,1fr);gap:26px}
   .hero {padding:36px 0 20px}
   .hero h1 {font-size:clamp(28px,9.45vw,59px)}
   .hero p {max-width:510px;margin-top:18px}
   .figure {width:100%}
-  .figure img {width:min(62%,215px)}
+  .figure svg {max-width:360px}
   .home p {font-size:16px}
   .actions {margin-top:22px;flex-wrap:wrap}
   .case {padding:40px 0}
   .ledger {font-size:clamp(12px,3.85vw,16px)}
   .kicker {font-size:clamp(12px,3.4vw,14px)}
   .pair {margin-top:20px;row-gap:15px}
-  .detail+.sample {margin-top:10px}
   .home .detail {font-size:16px}
   .studies a {grid-template-columns:1fr auto;gap:2px;font-size:15px}
   .studies a::after {grid-area:1/2}
+}
+@media(max-width:560px) {
+  .pair {margin-inline:-2.75vw;column-gap:8px}
+  .home .detail {padding:0 5px;font-size:clamp(14px,3.8vw,16px);line-height:1.5}
 }
 @media(max-width:400px) {
   .home .tag span {display:none}

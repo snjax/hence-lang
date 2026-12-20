@@ -16,10 +16,8 @@ from markdown_it import MarkdownIt
 
 if __package__:
     from .gas import checked_tables
-    from .knot import trefoil
 else:
     from gas import checked_tables
-    from knot import trefoil
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -107,8 +105,13 @@ def share_burn_example(docs):
         raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
     # Show the two rules verbatim. The linked guide retains arguments and guards.
     rules = dedent(snippet.split("{", 1)[1].rsplit("}", 1)[0]).strip()
-    code = "\n".join(f"<mark>{highlight(line)}</mark>" for line in rules.splitlines())
-    return code.replace("&gt;= ", '&gt;= <span class="rhs"></span>')
+    # Allow line breaks after the keyword and before the comparison, never inside a product.
+    lines = []
+    for rule in rules.splitlines():
+        parts = re.split(r"(?<=invariant) | (?=>= )", rule)
+        marks = " ".join(f"<mark>{highlight(part)}</mark>" for part in parts)
+        lines.append(f"<span>{marks}</span>")
+    return "\n".join(lines)
 
 
 def highlight(snippet):
@@ -262,7 +265,6 @@ def build(out, base, repo, revision):
     order = list(docs)
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
-    (out/"assets/knot.svg").write_text(trefoil())
 
     def write(path, title, description, body, kind):
         prefix = "../" * path.count("/") or "./"
@@ -281,6 +283,7 @@ def build(out, base, repo, revision):
 
     gas = checked_tables()
     landing = fill((HERE/"home.html").read_text(), BURN=share_burn_example(docs),
+                   CHART=(HERE/"withdrawal.svg").read_text(),
                    GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
           "Specify contract behavior in Hence and verify EVM bytecode in Lean. See how an invariant prevents a withdrawal from burning too few shares.",

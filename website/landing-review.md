@@ -38,4 +38,4 @@ Each round used three fresh AI reviewers with no project conversation. They saw 
 | 4 | Compact hero and excerpts vs an annotation over the illustration | 2–1 for compact. Show just the arithmetic and both rules, then link the complete method. |
 | 5 | Revised excerpts vs the same three reference screenshots | Two ranked Hence first and one ranked Bun first. All three put Hence ahead of Lithe and Certora. Enlarge the chart labels and check narrow widths. |
 
-The [browser check](check-layout.cjs) guards against overflow and a split right-hand side on phones. The [proof command](../docs/incidents.md#verify-the-quote) tests the implementation separately.
+After these reviews the hero illustration changed to a [withdrawal chart](withdrawal.svg). The examples now stay side by side on phones. The [browser check](check-layout.cjs) checks their order, row alignment, arithmetic line breaks and chart labels. The [proof command](../docs/incidents.md#verify-the-quote) tests the implementation separately.
