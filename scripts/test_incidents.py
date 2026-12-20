@@ -76,17 +76,18 @@ CASES = {
     "Solvency": (solvency, b"headroom -= amount\n    collateral = ?",
                  b"headroom = collateral - amount\n    collateral -= amount"),
     "ShareBurn": (burn, b"invariant burned * assets >= amount * shares\n    minimize burned",
-                  b"require assets > 0\n    burned = amount * shares / assets"),
+                  b"burned = amount * shares / assets"),
     "Ballot": (ballot, b"votes = snapshot", b"votes = live"),
     "Exercise": (exercise, b"unspent -= a", b"require a <= unspent"),
 }
 
 
-def main(gas, out):
+def main(gas, out, case=None):
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp)
-        for name, (cases, before, after) in CASES.items():
+        for name in ([case] if case else CASES):
+            cases, before, after = CASES[name]
             raw = sample("incidents/" + name)
             assert raw.count(before) == 1
             parsed = parse(raw)
@@ -105,6 +106,7 @@ def main(gas, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gas", action="store_true", help="also run both versions on Anvil")
-    parser.add_argument("--out", type=Path, help="keep the four verified packages here")
+    parser.add_argument("--case", choices=CASES, help="run only the selected accounting rule")
+    parser.add_argument("--out", type=Path, help="keep verified packages here")
     args = parser.parse_args()
-    main(args.gas, args.out)
+    main(args.gas, args.out, args.case)

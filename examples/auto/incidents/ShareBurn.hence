@@ -2,7 +2,7 @@ contract ShareBurn {
   state burned: UInt
 
   external quote(amount: UInt, assets: UInt, shares: UInt)
-    where shares > 0 && amount <= assets
+    where assets > 0 && shares > 0 && amount <= assets
   {
     invariant burned * assets >= amount * shares
     minimize burned
