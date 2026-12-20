@@ -431,6 +431,7 @@ def main():
     incidents.add_argument("--case", choices=("Solvency", "ShareBurn", "Ballot", "Exercise"))
     incidents.add_argument("--out", type=Path, help="keep the verified packages here")
     demos.add_parser("exact-out", help="check scaling and rounding faults")
+    demos.add_parser("arbitrage", help="check a no-arbitrage theorem on the Stable specification alone")
 
     def build_options(cmd):
         cmd.add_argument("--optimize", action="store_true",
@@ -736,6 +737,16 @@ def main():
         parser.error("--expected-calls must be nonnegative")
     try:
         if args.command == "demo":
+            if args.demo == "arbitrage":
+                from check import check_axioms
+                from verify_fixed import run
+                run(ROOT, "build", "Hence.DSL.Examples.StableTriangle")
+                report = run(ROOT, "env", "lean", "-DwarningAsError=true", "examples/pools/NoArbitrage.lean")
+                check_axioms(report, ["Examples.NoArbitrage.roundTrip", "Examples.NoArbitrage.route"])
+                print("Proved for the Stable model. If traders recover B and C after one or more swaps,")
+                print("they lose at least one base unit of A in aggregate.")
+                print(report, end="")
+                return
             if args.demo == "incidents":
                 import test_incidents
                 return test_incidents.main(False, args.out, args.case)

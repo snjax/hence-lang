@@ -51,4 +51,6 @@ The landing page uses static HTML and CSS. Edit `website/home.html` for the layo
 
 The builder checks the full method against the incidents guide and extracts the two rules from [ShareBurn.hence](../examples/auto/incidents/ShareBurn.hence). After changing it, [verify the quote](../docs/incidents.md#verify-the-quote). The hero embeds [withdrawal.svg](withdrawal.svg) directly so its labels use the page fonts. Its steps show the minimum burn at 500 assets per share. Keep the chart, worked example and link preview in sync when changing the numbers.
 
+The [no-arbitrage guide](../docs/no-arbitrage.md) quotes a theorem from [NoArbitrage.lean](../examples/pools/NoArbitrage.lean). The builder checks the excerpt. Run `hence demo arbitrage` to check the proof and the route in the installed package. The browser test follows the landing page link and checks that searching for “arbitrage” finds the guide first.
+
 Run `python3 website/gas.py` to check the tables against recorded receipts. After refreshing the [benchmarks](../docs/gas.md), run `python3 website/gas.py --write` and review the totals, labels and copy before committing. The builder checks all eight workloads on every build. The landing table uses the same pool data as the guide.

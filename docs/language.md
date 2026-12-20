@@ -1,5 +1,9 @@
 # Language guide
 
+Write a machine-readable whitepaper for your protocol. Define the state, public interface and rules for each action. Lean can prove [economic properties](no-arbitrage.md) from these rules before you compile anything.
+
+An AI agent can generate and optimize the implementation. The verifier checks the resulting bytes against the same specification. A new build can reuse the economic proofs as long as it meets the same assumptions and preserves the observations they rely on.
+
 Start with a `.hence` file and the Auto profile for local state. Use [Fixed](fixed.md) for external calls. Fixed contracts live in Lean files and have a different syntax. The examples below use Auto.
 
 ## State and values

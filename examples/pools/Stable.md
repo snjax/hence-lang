@@ -5,6 +5,10 @@ For a single source file with optional CREATE and deployment limits, see
 
 [Specification](../../Hence/DSL/Contracts/Stable.lean) declares a reserve and accrued fee on each coin. It specifies the ratio 1, 10¹², 10¹², one initial allocation of shares, six directions of exchange and three requests. Invariant parameters and division rules are set in the same file. This is a limited-edition StableSwap. It does not include liquidity withdrawals, re-deposits, pool parameters management or external oracles.
 
+## Prove a rule before compiling
+
+Can a trader swap A for B, B for C and C for more A? Run `hence demo arbitrage` to check [NoArbitrage.lean](NoArbitrage.lean) against the Stable model alone. The [walkthrough](../../docs/no-arbitrage.md) explains why every nonempty sequence of swaps costs traders at least one base unit of some token in aggregate, including when the fee rounds to zero.
+
 ## How to Collect and Check
 
 From the root of the project, execute

@@ -34,6 +34,8 @@ cp "$src" original.hence
 if hence examples 2>error; then exit 1; fi
 grep -q 'File exists' error
 cmp "$src" original.hence
+hence demo arbitrage | tee arbitrage.log
+grep -q 'A sent 10000000000000000000, A received 9988004194104307008' arbitrage.log
 if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi
 grep -q 'use --engine fixed' error
 

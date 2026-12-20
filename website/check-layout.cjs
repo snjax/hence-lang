@@ -23,7 +23,7 @@ async function check(browser) {
     await page.setViewportSize({ width, height: 800 });
     const errors = await page.evaluate(() => {
       const failures = [];
-      for (const e of document.querySelectorAll('html, .bar, h1, .actions, .ledger div, .sample, pre, pre code, .result, .proof, .numbers')) {
+      for (const e of document.querySelectorAll('html, .bar, h1, .actions, .ledger div, .sample, pre, pre code, .result, .proof, .cycle, .route, .numbers')) {
         if (e.scrollWidth > e.clientWidth || (e.matches('pre, pre code') && e.scrollHeight > e.clientHeight))
           failures.push((e.className || e.tagName) + ' overflows');
       }
@@ -54,6 +54,15 @@ async function check(browser) {
     assert.deepEqual(errors, [], width + 'px ' + errors.join(', '));
   }
   console.log('Checked fonts, images and layout at ' + widths.length + ' widths');
+  await page.locator('#protocol-proofs .more').click();
+  assert.match(new URL(page.url()).pathname, /\/docs\/no-arbitrage\/$/);
+  assert.match(await page.locator('article .language-lean').innerText(), /theorem roundTrip/);
+  await page.locator('#find').click();
+  await page.locator('dialog input').fill('arbitrage');
+  const result = page.locator('dialog a').first();
+  await result.waitFor();
+  assert.match(await result.getAttribute('href'), /\/docs\/no-arbitrage\/#/);
+  console.log('Checked the no-arbitrage example and search result');
 }
 
 (async () => {

@@ -32,11 +32,20 @@ Supply the source you reviewed independently. The verifier uses that file to rec
 
 ## Prove a property
 
+The first command checks the specification alone. The second connects the same claim to the verified build.
+
 ```sh
+hence prove "$src" --nondecreasing fees
 hence prove "$src" --nondecreasing fees --package "$out"
 ```
 
-This asks whether the fees can decrease across an allowed transition and ties the result to this package. For a model-only check omit `--package "$out"`. For an example with two variables see [swap pricing](pool.md#swaps-at-fixed-supply).
+Both ask whether fees can decrease across an allowed transition. For an example with two variables see [swap pricing](pool.md#swaps-at-fixed-supply).
+
+To check a theorem about any finite sequence of swaps, run the bundled [no-arbitrage example](no-arbitrage.md). This checks the supplied Lean proof against the Stable model alone.
+
+```sh
+hence demo arbitrage
+```
 
 ## Change a requirement
 

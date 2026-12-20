@@ -3,7 +3,7 @@
     <div class="container hero">
       <div class="intro">
         <h1>Write the rules.<br><em>Prove the bytecode.</em></h1>
-        <p>Hence is a declarative language for smart contracts. Write an invariant and Lean checks that the compiled EVM bytecode preserves it.</p>
+        <p>Hence is a declarative language for smart contracts. Prove the economics from your specification, then verify the EVM bytecode against it.</p>
         <div class="actions">
           <a class="primary" href="docs/">First contract <span>→</span></a>
           <a href="#example">See the code <span>↓</span></a>
@@ -42,6 +42,25 @@
         <p class="detail">The shares must cover all 999 assets. <code>min ?</code> picks the smallest whole number that works.</p>
       </div>
       <p class="proof">Lean checks the quote bytecode for all valid inputs. <a href="docs/incidents/#verify-the-quote">Reproduce the proof →</a></p>
+    </div>
+  </section>
+
+  <section class="economics" id="protocol-proofs">
+    <div class="container">
+      <div>
+        <div class="kicker">Protocol proofs</div>
+        <h2>Prove the economics first.</h2>
+        <p>You write a machine-readable whitepaper. Lean checks economic claims before any bytecode exists. An LLM agent can then generate the code and run the verifier against the same rules.</p>
+        <p>Auditors can focus on those rules and their assumptions. With one specification, <strong>M builds</strong> and <strong>N properties</strong> need <strong>M + N</strong> proofs instead of <strong>M × N</strong> pairwise checks.</p>
+      </div>
+      <div class="cycle">
+        <h3>Can a round trip turn a profit?</h3>
+        <div class="route">
+          <span>10 A</span> → <span><span>9.995995 </span>B</span> → <span><span>9.991996 </span>C</span> → <strong>9.988004… A</strong>
+        </div>
+        <p>Try any sequence of swaps in this Stable pool. If traders collectively recover all the B and C they put in, they always end up with less A.</p>
+        <a class="more" href="docs/no-arbitrage/">Run the no-arbitrage proof →</a>
+      </div>
     </div>
   </section>
 

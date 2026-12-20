@@ -69,10 +69,16 @@ The second request fits the amount check. Its fee would put the budget one unit 
 
 ## Prove an extra rule
 
-Can another successful call reduce fees? Check this property separately, keeping the same package.
+Can another successful call reduce fees? Ask Lean about the specification alone. You can run this even before `hence build`.
+
+```sh
+hence prove "$src" --nondecreasing fees
+```
+
+Once you have a build, connect the rule to its verified bytecode.
 
 ```sh
 hence prove "$src" --nondecreasing fees --package "$out"
 ```
 
-The rule compares the fee balance before and after each allowed transition. It says nothing about who can spend the budget. Learn [how to restrict the caller](language.md#caller-and-abi) or [how to split a payment](transfers.md#split-a-payment).
+The rule compares fees before and after each allowed transition. It says nothing about [who can spend the budget](language.md#caller-and-abi). Next, try [splitting a payment](transfers.md#split-a-payment) or [proving a no-arbitrage rule](no-arbitrage.md) across many calls.

@@ -113,6 +113,20 @@ article pre b {color:#a7baff}
 .home .detail {grid-row:2;font-size:17px;padding-right:2%}
 .home .proof {font-size:16px;margin-top:22px}
 .proof a,.more {color:var(--blue);font-weight:740;white-space:nowrap}
+.economics {background:var(--paper);border-bottom:1px solid var(--line)}
+.economics .container {display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center;padding:56px 0}
+.economics p+p {margin-top:14px}
+.economics strong {white-space:nowrap;color:var(--ink)}
+.cycle {background:white;border:1px solid var(--line);border-radius:10px;padding:clamp(18px,2.2vw,32px);container-type:inline-size}
+.cycle h3 {font-size:clamp(21px,2vw,26px)}
+.route {display:flex;justify-content:space-between;align-items:baseline;margin:22px 0;white-space:nowrap;font:clamp(13px,3.35cqi,16px) var(--mono)}
+.route strong {font-weight:400;color:var(--blue)}
+.home .cycle p {font-size:16px}
+.cycle .more {margin-top:16px}
+@container (width < 400px) {
+  .route {font-size:clamp(13px,5.6cqi,16px)}
+  .route span span {display:none}
+}
 .costs {padding:80px 0;display:grid;grid-template-columns:1fr 1.8fr;gap:6%;align-items:center}
 .costs p {margin:16px 0}
 .costs .fine {font-size:15px;color:var(--muted)}
@@ -157,7 +171,8 @@ article pre b {color:#a7baff}
 @media(max-width:780px) {
   .home .container {width:min(90%,580px)}
   .home .bar nav {gap:19px}
-  .hero,.overview {grid-template-columns:minmax(0,1fr);gap:26px}
+  .hero,.overview,.economics .container {grid-template-columns:minmax(0,1fr);gap:26px}
+  .economics .container {padding:40px 0}
   .hero {padding:36px 0 20px}
   .hero h1 {font-size:clamp(28px,9.45vw,59px)}
   .hero p {max-width:510px;margin-top:18px}

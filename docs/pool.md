@@ -131,4 +131,4 @@ hence prove "$src" --nondecreasing 'x * y' --package "$out"
 
 The first two commands check the implementation against the contract. The last checks an additional property of the transition and connects it to that package. The model only updates reserves. Actual swaps also need token settlement, minimum output, caller authorization where applicable and [callback safety](reentrancy-guide.md).
 
-For the opposite trade direction, where the trader chooses the payout, see [Balancer V2](amm.md#balancer-v2).
+Can a trader profit by cycling through three assets? The [no-arbitrage example](no-arbitrage.md) proves a rule about entire trading histories in a Stable pool. For trades where the trader chooses the payout, see [Balancer V2](amm.md#balancer-v2).

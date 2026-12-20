@@ -2,7 +2,9 @@
 
 [Website](https://hence-lang.org/) · [Documentation and npm download](https://hence-lang.org/docs/#install-hence)
 
-Hence is a declarative language for the EVM. Write the state transitions and invariants of a contract, compile it and verify the resulting bytecode in Lean. [Quickstart](docs/index.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
+Hence is a declarative language for the EVM. Write a machine-readable whitepaper and prove economic properties before any bytecode exists. An AI agent can generate an implementation and run the verifier. Lean checks it against the same specification.
+
+[Quickstart](docs/index.md) · [Prove no profitable round trip](docs/no-arbitrage.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
 **[0.1.0-alpha.2](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
 

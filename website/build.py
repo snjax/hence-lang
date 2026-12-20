@@ -28,6 +28,7 @@ SECTIONS = {
     "Start here": {"docs/index.md": "First contract", "docs/language.md": "Language guide",
                    "docs/cli.md": "CLI commands"},
     "Examples": {"docs/transfers.md": "Token transfers", "docs/pool.md": "AMM invariants",
+                 "docs/no-arbitrage.md": "No-arbitrage proof",
                  "docs/amm.md": "Balancer and Bunny", "docs/incidents.md": "DeFi incidents",
                  "docs/fixed.md": "Calling a token",
                  "docs/flash-policy.md": "Flash loans"},
@@ -81,6 +82,7 @@ def check_examples(docs):
         "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
         "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
+        "no-arbitrage": ["pools/NoArbitrage.lean"],
         "amm": ["auto/curves/ExactOut.hence"],
         "incidents": ["auto/incidents/" + name + ".hence"
                       for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
@@ -307,7 +309,7 @@ def build(out, base, repo, revision, with_cli=False):
                    CHART=(HERE/"withdrawal.svg").read_text(),
                    GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
-          "Specify contract behavior in Hence and verify EVM bytecode in Lean. See how an invariant prevents a withdrawal from burning too few shares.",
+          "Specify a smart contract in Hence. Prove economic properties in Lean before compiling, then verify the EVM bytecode against the same specification.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]

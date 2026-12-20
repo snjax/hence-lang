@@ -2,6 +2,8 @@
 
 A successful verification ties the source you approved to specific creation and runtime bytes. The alpha models a subset of the Cancun EVM. Read the profile, theorem assumptions and trust mode with the result.
 
+You can also [prove properties of the protocol](no-arbitrage.md#one-specification-two-proofs) before there is any bytecode. A model theorem applies to a build once its conformance proof covers the same assumptions and observations.
+
 ## What to check
 
 | Question | Where to look |
