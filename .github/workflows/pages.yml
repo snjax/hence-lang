@@ -41,6 +41,11 @@ jobs:
           python website/build.py --with-cli --base-url "${BASE_URL:-https://preview.invalid/hence/}" \
             --repository "https://github.com/$GITHUB_REPOSITORY" --revision "$GITHUB_SHA"
           python website/check.py
+      - name: Verify the published CLI matches the tested package
+        run: |
+          cmp dist/hence-lang-cli-*.tgz dist/site/downloads/*/hence-lang-cli-*.tgz
+          cd dist/site/downloads/*/
+          sha256sum --check *.tgz.sha256
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request'
         with:
