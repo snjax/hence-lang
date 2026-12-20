@@ -31,15 +31,14 @@ Take a market with 1,000 units of assets and just two share units. Withdrawing 9
 
 ```hence
 external quote(amount: UInt, assets: UInt, shares: UInt)
-  where fits(uint112, amount, assets, shares)
-     && shares > 0 && amount <= assets
+  where shares > 0 && amount <= assets
 {
   invariant burned * assets >= amount * shares
   minimize burned
 }
 ```
 
-The inequality rules out burning one share for 999. The minimum rules out burning two for 500. [ShareBurn.hence](../examples/auto/incidents/ShareBurn.hence) gives both results without choosing a division algorithm. A zero asset balance reverts.
+The inequality rules out burning one share for 999. The minimum rules out burning two for 500. [ShareBurn.hence](../examples/auto/incidents/ShareBurn.hence) gives both results without choosing a division algorithm. A zero asset balance reverts. The product can require 512 bits. Because `amount <= assets`, the rounded burn cannot exceed `shares`, so the compiler can store it in one word.
 
 This proves the quote for the supplied totals. A vault must read authoritative totals and burn the quoted shares as part of the same withdrawal.
 

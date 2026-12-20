@@ -11,6 +11,10 @@ inductive Represents (d : DSL.Contract) (l : Layout) (k : Nat) : List DSL.Key �
   | direct (x : String) (decl : x ∈ d.scalars ++ d.addresses)
       (read : ∀ s : Storage.State, state l s (.scalar x) = s.current k) :
       Represents d l k [.scalar x]
+  /-- Each word is recoverable independently from the one logical value. -/
+  | limb (x : String) (decode : Nat → Nat) (decl : x ∈ d.scalars)
+      (read : ∀ s : Storage.State, s.Valid → decode (state l s (.scalar x)) = s.current k) :
+      Represents d l k [.scalar x]
   | account (x : String) (a : Nat) (decl : x ∈ d.fields) (bound : a < 2^160)
       (read : ∀ s : Storage.State, state l s (.field x a) = s.current k) :
       Represents d l k [.field x a]
@@ -56,7 +60,8 @@ structure Unchanged (d : DSL.Contract) (l : Layout) (s t : Storage.State)
   high : ∀ k bits bias y, (∀ a : Storage.State, state l a (.scalar y) = a.current k / 2^bits + bias) →
     (∀ u ∈ writes, u.target ≠ .scalar y) → t.current k / 2^bits = s.current k / 2^bits
 
-theorem StorageMap.frame (plan : StorageMap d l) (keep : Preserves l s t)
+theorem StorageMap.frame (plan : StorageMap d l) (vs : s.Valid) (vt : t.Valid)
+    (keep : Preserves l s t)
     (eq : DSL.Equations writes (state l s) (state l t)) : Unchanged d l s t writes := by
   have low : ∀ k bits x, (∀ a : Storage.State, state l a (.scalar x) = a.current k % 2^bits) →
       (∀ u ∈ writes, u.target ≠ .scalar x) → t.current k % 2^bits = s.current k % 2^bits :=
@@ -78,6 +83,8 @@ theorem StorageMap.frame (plan : StorageMap d l) (keep : Preserves l s t)
   cases view with
   | direct _ _ read | account _ _ _ _ read =>
     exact (read t).symm.trans ((eq.frame (untouched _ (List.Mem.head _))).trans (read s))
+  | limb _ decode _ read =>
+    rw [← read t vt, ← read s vs, eq.frame (untouched _ (List.Mem.head _))]
   | packed x y bits bias _ _ lo hi =>
     have hl := low i bits x lo (untouched _ (by simp))
     have hh := high i bits bias y hi (untouched _ (by simp))
@@ -107,6 +114,6 @@ theorem Runtime.footprint (cert : Runtime d l c) (plan : StorageMap d l)
   have status : p.result = .success n := (congrArg DSL.Outcome.result result).symm
   unfold DSL.Plan.realizes at real
   rw [status] at real
-  exact ⟨m,mem,hit,p,applied,plan.frame post.preserved real.1⟩
+  exact ⟨m,mem,hit,p,applied,plan.frame h.good.1 post.ready.good.1 post.preserved real.1⟩
 
 end Hence.IR.Auto

@@ -23,14 +23,17 @@ def solvency(bad):
 
 
 def burn(bad):
-    cap = 2**112 - 1
+    cap = 2**256 - 1
     result = 0
     for amount, assets, shares in [(999, 1000, 2), (500, 1000, 2), (1, 1000, 2),
                                    (0, 1000, 2), (cap, cap, cap), (0, 0, 2),
-                                   (1, 1, 0), (2, 1, 1), (1, cap+1, 1), (1, 1, cap+1)]:
+                                   (1, 1, 0), (2, 1, 1), (1, cap, 1), (1, 1, cap),
+                                   (cap-1, cap, cap-1), (cap-1, cap-1, cap)]:
         ok = amount <= assets and 0 < assets <= cap and 0 < shares <= cap
         if ok:
-            result, fraction = divmod(amount * shares, assets)
+            # The faulty candidate also loses the high product word.
+            n = amount * shares
+            result, fraction = divmod(n & cap if bad else n, assets)
             if fraction and not bad:
                 result += 1
         state = dict(burned=result)

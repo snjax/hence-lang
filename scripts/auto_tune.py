@@ -58,6 +58,8 @@ def measure(rpc, users, profile, creation, image):
     def state():
         fields = {k: int(rpc.call("eth_getStorageAt", address, f"0x{v:064x}", "latest"), 16)
                   for k, v in image.slots.items()}
+        for k, v in image.wide.items():
+            fields[k] += int(rpc.call("eth_getStorageAt", address, f"0x{v:064x}", "latest"), 16) << 256
         state = dict(balance=int(rpc.call("eth_getBalance", address, "latest"), 16), fields=fields)
         if image.packing:
             state["words"] = fields.copy()
@@ -210,6 +212,8 @@ def select(tmp, raw, parsed, workload, *, pack=False, auto_pack=False):
             if base is None:
                 base = image
             layout = dict(slots=image.slots, packing=[vars(p) for p in image.packing])
+            if image.wide:
+                layout["wide"] = image.wide
             if (layouts.setdefault(scheme, layout) != layout or image.derived != base.derived or
                     (scheme == "default" and image.packing != base.packing) or
                     (scheme != "default" and image.packing != options["pinned"].packing)):

@@ -29,16 +29,15 @@ For any balance `B ≥ q` and nonnegative rate `r`, let `a = (B - q) * r` and `b
 [ExactOut.hence](../examples/auto/curves/ExactOut.hence) specifies the least normalized output that covers the requested raw transfer. `WAD = 10^18` is the fixed-point unit. The rate 1.0375 is represented by `1037500000000000000`. The harness stores the result so the test can read it through `normalized()`.
 
 ```hence
-external quote(amountOut: UInt, rate: UInt)
-  where fits(uint112, amountOut, rate)
-     && rate > 0
+external quote(amountOut: UInt@uint256, rate: UInt@uint256)
+  where rate > 0
 {
   invariant scaledOut * WAD >= amountOut * rate
   minimize scaledOut
 }
 ```
 
-The `where` clause limits each input to 112 bits and requires a positive rate. The `invariant` sets a lower bound without discarding a fraction. The `minimize` objective sets a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
+The only entry condition is a positive rate. Both inputs may use all 256 bits. The `invariant` sets a lower bound without discarding a fraction. The `minimize` objective sets a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
 
 **T ≤ z · WAD < T + WAD**
 
@@ -53,7 +52,9 @@ bin/hence verify "$src" .work/ExactOut --engine auto
 python3 -B scripts/test_exact_out.py
 ```
 
-The checked build has 121 creation bytes and 108 runtime bytes. The [regression test](../scripts/test_exact_out.py) changes the rounding adjustment in the runtime and rebuilds the deployment around each variant. Add `--gas` to run 20 calls per variant on [Anvil](../bench/README.md), including boundary values, reads and reverts.
+The full-range build has 239 creation bytes and 226 runtime bytes. The compiler computes the product across two words. The rounded result can also exceed one word. Both storage slots belong to `scaledOut`. A successful quote always stores the entire result. The one-word getter `normalized()` reverts if the high word is nonzero.
+
+Run `python3 scripts/test_exact_out.py --gas` to check boundary values, reads and reverts on [Anvil](../bench/README.md). The [test](../scripts/test_exact_out.py) also uses a narrower fixture to isolate two changes to the rounding adjustment in a single-word implementation.
 
 | Adjustment before division | 40 out | 80 out | Certificate |
 | --- | ---: | ---: | --- |

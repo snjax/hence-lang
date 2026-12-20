@@ -32,7 +32,7 @@ def term(x):
 
 
 def types(ts):
-    return seq({"uint": ".uint", "address": ".address", "bool": ".bool"}[t] for t in ts)
+    return seq({"uintHi": ".uintHi", "uintLo": ".uintLo", "uint": ".uint", "address": ".address", "bool": ".bool"}[t] for t in ts)
 
 
 def error(name, ts):

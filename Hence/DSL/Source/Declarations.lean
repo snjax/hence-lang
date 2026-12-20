@@ -94,7 +94,7 @@ private def constant (d : Declarations) (name : String) (ts : Tokens) :
   let some n := e.eval {} | throw ("undefined constant " ++ name)
   -- Keep a folded value within the size attained by a literal power.
   -- This also bounds repeated squaring across constant declarations.
-  unless n >>> 20480 == 0 do throw "constant exceeds 20480 bits"
+  unless n >>> constantBits == 0 do throw s!"constant exceeds {constantBits} bits"
   return ((name,⟨.nat,.lit n,false⟩) :: d.env,rest)
 
 /-- Bind and typecheck a definition at declaration time, independent of

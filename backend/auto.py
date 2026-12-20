@@ -8,6 +8,7 @@ bounds and the equivalence to simultaneous updates from the entry invariant.
 from collections import Counter
 from dataclasses import dataclass, replace
 from itertools import combinations
+from scripts import auto_fullmath
 from scripts.auto_ast import (Image, Split, expr, fold_nat, initial, invariant_terms,
                               obligations, paths, preconditions, rules, unconditional)
 from backend import bucket, auto_affine, auto_compact, auto_stack, auto_guards, auto_lanes, auto_word
@@ -368,6 +369,10 @@ def expressions(slots, derived, entry=()):
 
     def compute(x):
         k = x[0]
+        if k == "mul" and all(auto_word.pair(v) for v in x[1:]):
+            raise ValueError("Auto cannot yet multiply two 512-bit inputs")
+        if auto_word.pair(x):
+            raise ValueError("Auto cannot lower this expression on a two-word UInt input")
         if x in stack[:16] and (k != "lit" or x[1] > 255):
             emit(f"DUP{stack.index(x)+1}")
         elif k in ("lit", "addr", "boolean"):
@@ -541,22 +546,33 @@ def check_owners(writes, facts):
             raise ValueError("multiple owners of one field may alias on the same path")
 
 
-def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debit_heads=None,
-             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(), totals=(),
-             inherited=()):
-    """Produce an initial candidate. Unproved domain conditions fail the build."""
-    words = {"uint", "address", "bool"}
-    if set(m["inputs"]) - words or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
-        raise ValueError("expected at most seven static Nat/address/bool inputs and an optional word result")
-    reasons, implicit, assignments = conditions(m, invariants) if needed is None else needed
+def full_product(t, premises):
+    """Recover ceil(x*y/d) after constraint solving and constant folding."""
+    match t:
+        case ("div", ("add", ("mul", x, y), ("lit", b)), ("lit", k) as d) if k == b + 1:
+            pass
+        case ("div", ("sub", ("add", ("mul", x, y), k), ("lit", 1)), d) if k == d:
+            pass
+        case _:
+            return
+    bounds = auto_word.ranges(premises)
+    if (auto_word.upper(t[1], bounds) > auto_word.MAX
+            and all(auto_word.upper(v, bounds) <= auto_word.MAX for v in (x, y, d))):
+        return x, y, d
+
+
+def split_product(t, premises):
+    if t[0] == "mul":
+        bounds = auto_word.ranges(premises)
+        if (auto_word.upper(t, bounds) > auto_word.MAX
+                and all(auto_word.upper(v, bounds) <= auto_word.MAX for v in t[1:])):
+            return t[1:]
+
+
+def resolve_writes(m, needed, invariants, derived, packing, totals):
+    """Solve each transition once, before choosing storage or scheduling reads."""
+    reasons, implicit, assignments = needed
     checks, writes = list(reasons), assignments.copy()
-    emissions = []
-    for op, name, _ in rules(m["body"]):
-        if op == "emit":
-            mask, tag = events[name.name]
-            if len(mask) != len(name.args) or sum(mask) > 3:
-                raise ValueError("invalid event fields")
-            emissions.append((mask, tag, name.args))
     lanes = {field for p in packing for field in (p.low, p.high)}
     if any(x is None and (name not in derived or name in lanes) for name, x in writes.items()):
         writes.update(infer(rules(m["body"]), writes, invariants, checks, totals))
@@ -564,13 +580,78 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
         writes.pop(name, None)
     auto_lanes.merge(writes, packing)
     check_owners(writes, (*m.get("path_conditions", ()), *checks))
-    code, stack, emit, compute = expressions(slots, derived, entry)
+    premises = (*invariants, *m.get("path_conditions", ()), *checks, *implicit)
+    writes = {k: auto_word.quotient(fold_nat(t, guarded=True), premises) for k, t in writes.items()}
+    return writes, premises
+
+
+def reserve_limbs(writes, premises, slots, wide, spare):
+    """Every arm writing a field has to agree on its representation."""
+    for name, term in writes.items():
+        if name not in slots or name in wide:
+            continue
+        if parts := full_product(term, premises):
+            x, y, d = parts
+            if any(v == d or ("le", v, d) in premises for v in (x, y)):
+                continue
+        elif not auto_word.pair(term) and not split_product(term, premises):
+            continue
+        if (hi := next(spare, None)) is None:
+            raise ValueError("two-word field exceeds the scalar slot budget")
+        wide[name] = hi
+
+
+def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_heads=None,
+             failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(),
+             inherited=(), wide_slots=None):
+    """Produce an initial candidate. Unproved domain conditions fail the build."""
+    words = {"uint", "address", "bool"}
+    wide_slots = wide_slots or {}
+    if set(m["inputs"]) - words - {"uintHi", "uintLo"} or len(m["inputs"]) > 7 or m["output"] not in words | {"unit"}:
+        raise ValueError("expected at most seven static ABI input words and an optional one-word result")
+    reasons, implicit, writes = needed
+    checks = list(reasons)
+    emissions = []
+    for op, name, _ in rules(m["body"]):
+        if op == "emit":
+            mask, tag = events[name.name]
+            if len(mask) != len(name.args) or sum(mask) > 3:
+                raise ValueError("invalid event fields")
+            emissions.append((mask, tag, name.args))
+    physical = slots | {("high", name): slot for name, slot in wide_slots.items()}
+    code, stack, emit, compute = expressions(physical, derived, entry)
+
+    def limbs(value):
+        if value[0] == "scalar" and value[1] in wide_slots:
+            return ("word", ("high", value[1])), value
+        return auto_word.pair(value)
 
     # Implicit debit checks occur after the static-write check in the DSL.
     # On static calls, failure must be exceptional even if underfunded.
     def guard(test, static_sensitive=False):
-        unary = auto_guards.short_guard(test, m["inputs"]) if fast_guards else None
-        if unary:
+        op = test[0]
+        left = right = None
+        if op in ("le", "lt", "eq", "ne"):
+            x, y = test[1:]
+            left, right = limbs(x), limbs(y)
+        unary = auto_guards.short_guard(test, m["inputs"]) if fast_guards or left or right else None
+        if unary and (parts := limbs(unary[0])):
+            compute(parts[0])
+            compute(parts[1])
+            emit("OR")
+            if unary[1]:
+                emit("ISZERO")
+            del stack[:2]
+        elif op in ("le", "lt") and (left or right):
+            # A failed x < y is y <= x. Zero-extend a single word.
+            a, b = left or (("lit", 0), x), right or (("lit", 0), y)
+            for term in reversed(a+b if op == "le" else b+a):
+                compute(term)
+            code.extend(auto_fullmath.GE)
+            if op == "le":
+                emit("ISZERO")
+            del stack[:4]
+        elif unary:
             x, inverted = unary
             compute(x)
             if inverted:
@@ -611,9 +692,13 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     answers = [auto_word.quotient(t, premises) for t in answers]
     # Apply the same Nat reductions after inference and packing, without
     # erasing the original expression's debit checks or static barrier.
-    writes = {k: auto_word.quotient(fold_nat(t, guarded=True), premises) for k, t in writes.items()}
     fields = [auto_word.quotient(fold_nat(t, guarded=True), premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
+
+    products = {t: parts for t in writes.values() if (parts := full_product(t, premises))}
+    multi = bool(products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
+                 or any(limbs(t) for test in checks + implicit for t in test[1:])
+                 or any(x[0] == "scalar" and x[1] in wide_slots for x in answers))
 
     # For a large binary radix, the remainder can use a short generated
     # mask (smaller init code) or PUSHn (lower execution cost). Compare
@@ -622,6 +707,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
     wide = auto_stack.wide_radices(outputs) if not packing else set()
 
     def attempt(order, **opts):
+        if multi:
+            return None, set(), []
         heads, exits = set(), []
         plan = auto_stack.plan(slots, order, implicit, writes, answers, denied, reject, heads,
                                fields=fields, reasons=reasons, edges=exits, entry=entry,
@@ -681,7 +768,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                     planned, heads, edges = trial, warmed, exits
     # A short bounded addition can avoid an entire mask literal. Keep the
     # direct path available to workloads which prioritize early rejections.
-    if (not early_exits and len(checks) == 1 and not reasons[checks[0]]
+    if (not multi and not early_exits and len(checks) == 1 and not reasons[checks[0]]
             and not (implicit or entry or emissions or derived or packing)):
         fused = auto_stack.capacity_plan(slots, checks[0], writes, answers, reject,
                                          auto_word.ranges(prior), wide)
@@ -732,6 +819,8 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
                 compute(t)
 
     def cache(roots):
+        if multi:
+            return
         for root in roots:
             for k in leaves(root):
                 if uses[k] >= (2 if k[0] == "scalar" else 3) and k not in stack and len(stack) < 10:
@@ -749,12 +838,38 @@ def schedule(m, slots, denied, invariants, reject, derived, needed=None, *, debi
             cache(condition[1:] if condition[0] == "product" else [test])
             guard(test, test in implicit)
         cache(outputs)
-        for x in outputs:
+        for x in answers:
+            if x[0] == "scalar" and x[1] in wide_slots:
+                emit(wide_slots[x[1]], "SLOAD", reject, "JUMPI")
+            compute(pair[1] if (pair := auto_word.pair(x)) else x)
+        for x in reversed(fields):
             compute(x)
+        for name, x in reversed(writes.items()):
+            keep = name in wide_slots
+            if x in products:
+                for term in reversed(products[x]):
+                    compute(term)
+                code.extend(auto_fullmath.block(keep))
+                stack[:3] = [("low", x), ("high", x)] if keep else [x]
+            elif keep and (operands := split_product(x, premises)):
+                for term in reversed(operands):
+                    compute(term)
+                code.extend(auto_fullmath.WIDE)
+                emit("SWAP1")
+                stack[:2] = [("low", x), ("high", x)]
+            elif keep and (pair := auto_word.pair(x)):
+                compute(pair[0])
+                compute(pair[1])
+            else:
+                if keep:
+                    compute(("lit", 0))
+                compute(x)
         for name in writes:
             code.extend(auto_stack.slot_address(slots, name)[0])
             emit("SSTORE")
-    if not early_exits:
+            if name in wide_slots:
+                emit(wide_slots[name], "SSTORE")
+    if not early_exits and not multi:
         auto_stack.reuse_keys(code, edges, slots, writes, len(entry), inherited)
     offset = 0
     for mask, tag, _ in emissions:
@@ -867,7 +982,7 @@ def prefix(tags, entries, mode):
     return bucket.prefix(dict(zip(tags, entries)), None, mode, sized_arms=True)
 
 
-def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=()):
+def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=(), reserved=()):
     """Keep physical slots by field name. This proposes a layout, not an upgrade proof."""
     names = spec["scalars"] + spec["addresses"]
     if not isinstance(pinned, dict) or not set(pinned) <= set(names):
@@ -882,7 +997,7 @@ def allocate(spec, invariants, compact, pinned, *, pack=False, fixed=()):
         fields = [k for k in spec["scalars"] if k not in derived]
         packing = auto_lanes.choose(fields, invariants, fixed)
     omitted = {p.high for p in packing}
-    free = iter(i for i in range(256) if i not in pinned.values())
+    free = iter(i for i in range(256) if i not in pinned.values() and i not in reserved)
     slots = {}
     for name in names:
         if name in pinned:
@@ -908,7 +1023,7 @@ def field_layout(slots, fields, inputs):
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
                 weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None,
-                banks=()):
+                banks=(), existing_wide=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -926,13 +1041,18 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         raise ValueError("automatic packing is not available with a pinned layout")
     if (pack or fixed) and "constructor" in data:
         raise ValueError("packing requires literal initializers")
+    existing_wide = existing_wide or {}
+    if not set(existing_wide) <= set(spec["scalars"]):
+        raise ValueError("an earlier two-word scalar is missing")
     slots, logical, packing = allocate(spec, invariants, compact, {} if pinned is None else pinned,
-                                       pack=pack, fixed=fixed)
+                                       pack=pack, fixed=fixed, reserved=existing_wide.values())
     declared = spec.get("fields", [])
     if not set(banks) <= set(declared):
         raise ValueError("an earlier entity field is missing")
     fields = [*banks, *(name for name in declared if name not in banks)]
     methods = spec["methods"]
+    wide_slots = dict(existing_wide)
+    spare = iter(sorted(set(range(256)) - set(slots.values()) - set(wide_slots.values())))
     layouts = [field_layout(slots, fields, m["inputs"]) for m in methods]
     derived = auto_lanes.decoders(logical, packing)
     skip = None
@@ -950,19 +1070,25 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                           plan(tree.on, inputs, slots, live, reuse=reuse))
         m, needed = tree
         if needed[1]:
-            schedule(m, slots, 1, invariants, 1, derived, needed, debit_heads=heads, events=events,
-                     fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing, totals=totals)
+            schedule(m, slots, 1, invariants, 1, derived, needed, wide_slots=wide_slots, debit_heads=heads, events=events,
+                     fast_guards=fast_guards, early_exits=early_exits, entry=entry, packing=packing)
         return m, needed, entry
 
     def leaf(m, samples):
         checks, sensitive, writes = conditions(m, invariants, skip, totals=totals if fast_guards else ())
         if samples:
             checks = auto_guards.preflight(checks, samples)
+        writes, premises = resolve_writes(m, (checks, sensitive, writes), invariants, derived, packing, totals)
+        reserve_limbs(writes, premises, slots, wide_slots, spare)
         return m, (checks, sensitive, writes)
 
+    # A getter may precede the only path that requires a high word.
+    trees = [paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None))
+             for m, tag in zip(methods, tags, strict=True)]
+    if wide_slots and packing:
+        raise ValueError("two-word fields need an unpacked layout")
     tests, shared = [], []
-    for m, layout, tag in zip(methods, layouts, tags):
-        tree = paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None))
+    for m, layout, tree in zip(methods, layouts, trees, strict=True):
         common = shared_debits(m, tree, layout, early_exits=early_exits) if fast_guards else None
         prefix_code, tree, entry = common or (None, tree, ())
         if common:
@@ -1001,9 +1127,9 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                 return
             method, needed, entry = tree
             failures = []
-            block = schedule(method, layouts[k], denied, invariants, reject, derived, needed,
+            block = schedule(method, layouts[k], denied, invariants, reject, derived, needed, wide_slots=wide_slots,
                              failures=failures, events=events, fast_guards=fast_guards,
-                             early_exits=early_exits, entry=entry, packing=packing, totals=totals,
+                             early_exits=early_exits, entry=entry, packing=packing,
                              inherited=inherited)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
@@ -1025,7 +1151,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         if (not any(handlers) and tail["output"] == "unit" and code.endswith(b"\x55\x00")
                 and not any("emit" in r["clause"] for r in tail["body"])):
             code = code[:-1]
-        return link_errors(Image(code, slots, mode, entries, starts, logical, packing, tuple(fields)), handlers, errors,
+        return link_errors(Image(code, slots, mode, entries, starts, logical, packing, tuple(fields), wide=wide_slots), handlers, errors,
                            fast_guards=fast_guards)
 
     precheck = router == "precheck"

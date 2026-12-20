@@ -203,7 +203,17 @@ def storage_bounds(result, premises):
     yield "le", result, ("lit", MAX)
 
 
+def pair(t):
+    """Static ABI tuple decoded by the DSL as high * 2^256 + low."""
+    match t:
+        case ("add", ("mul", ("arg", i) as hi, ("lit", base)), ("arg", j) as lo) if base == MAX + 1 and j == i+1:
+            return hi, lo
+
+
 def checks(result, premises):
+    if parts := pair(result):
+        yield "le", parts[0], ("lit", 0)
+        return
     if result[0] not in ("add", "mul", "div"):
         return
     bounds = ranges(premises)

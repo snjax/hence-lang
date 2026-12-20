@@ -32,7 +32,7 @@ private def scan : List Nat → Bool → List Char → Tokens → Except String 
     let c := Char.ofNat b
     if c.isAlphanum || c == '_' then return ← scan bs false (c :: word) ts
     let rest := push word ts
-    unless ['[',']','{','}','(',')',':',',','=','?','+','-','*','/','.','^','>','<'].contains c do
+    unless ['[',']','{','}','(',')',':',',','=','?','+','-','*','/','.','^','>','<','@'].contains c do
       throw "unexpected character in contract"
     scan bs false [] (String.singleton c :: rest)
 
@@ -83,11 +83,16 @@ def resolve (env : Bindings) (name : String) : Except String Value :=
 def Value.nat (x : Value) : Except String Expr :=
   if x.kind == .nat then .ok x.expr else .error "expected UInt"
 
+/-- Resource limit on constant folding, independent of ABI types. -/
+def constantBits : Nat := 20480
+
 def literal (token : String) : Except String Nat := do
   let digits := token.toList
-  unless !digits.isEmpty && digits.length ≤ 78 && digits.all Char.isDigit do
+  unless !digits.isEmpty && digits.all Char.isDigit do
     throw "expected a decimal number"
-  return digits.foldl (fun n c => 10*n + (c.toNat - 48)) 0
+  let value := digits.foldl (fun n c => 10*n + (c.toNat - 48)) 0
+  unless value >>> constantBits == 0 do throw "decimal constant too large"
+  return value
 
 /-- A fixed-width Solidity byte string is left aligned. The lexer admits
     printable ASCII only, so every character contributes exactly one byte. -/
@@ -182,8 +187,13 @@ private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
         else
           let b ← literal base
           let e ← literal exp
-          unless b < 2^80 && e ≤ 256 do throw "literal power out of range"
-          pure (⟨.nat,.lit (b^e),false⟩,more)
+          -- Reject oversized powers before evaluating them. The estimate is
+          -- a lower bound, so check the exact result against the same budget.
+          unless e ≤ constantBits && b.log2 * e < constantBits do
+            throw "literal power out of range"
+          let n := b^e
+          unless n >>> constantBits == 0 do throw "literal power out of range"
+          pure (⟨.nat,.lit n,false⟩,more)
       | name :: "(" :: more => do
         let some f := types.formulas.lookup name | atom types env ts
         let (args,after) ← argumentsM (expression types env 1 fuel) ("(" :: more)

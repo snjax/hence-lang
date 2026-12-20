@@ -5,10 +5,13 @@ namespace Hence.DSL
 
 inductive Ty where
   | uint | address | bool | unit | uint8 | string
+  /-- Adjacent words of one static ABI tuple. They keep their individual
+      offsets in the execution context. Only a complete pair is valid. -/
+  | uintHi | uintLo
   deriving Repr, DecidableEq
 
 def Ty.abi : Ty → String
-  | .uint => "uint256"
+  | .uint | .uintHi | .uintLo => "uint256"
   | .address => "address"
   | .bool => "bool"
   | .unit => ""
@@ -16,7 +19,7 @@ def Ty.abi : Ty → String
   | .string => "string"
 
 def Ty.fits : Ty → Nat → Bool
-  | .uint, n => decide (n < 2^256)
+  | .uint, n | .uintHi, n | .uintLo, n => decide (n < 2^256)
   | .address, n => decide (n < 2^160)
   | .bool, n => decide (n < 2)
   | .unit, n => n == 0
@@ -136,8 +139,22 @@ structure Signature where
   mutability : Mutability
   deriving Repr, DecidableEq
 
+def Ty.word : Ty → Ty
+  | .uintHi | .uintLo => .uint
+  | t => t
+
+def Ty.validInputs : List Ty → Bool
+  | [] => true
+  | .uintHi :: .uintLo :: rest => validInputs rest
+  | t :: rest => t.word == t && t != .unit && t != .string && validInputs rest
+
+def Ty.parameters : List Ty → List String
+  | [] => []
+  | .uintHi :: .uintLo :: rest => "(uint256,uint256)" :: parameters rest
+  | t :: rest => t.abi :: parameters rest
+
 def Signature.canonical (sig : Signature) : String :=
-  sig.name ++ "(" ++ String.intercalate "," (sig.inputs.map Ty.abi) ++ ")"
+  sig.name ++ "(" ++ String.intercalate "," (Ty.parameters sig.inputs) ++ ")"
 
 structure Interaction where
   target : Expr

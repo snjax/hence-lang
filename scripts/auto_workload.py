@@ -25,11 +25,19 @@ def record(x, keys, kind):
         raise ValueError(f"invalid {kind} or unknown field")
 
 
+def canonical(types):
+    return "(" + ",".join(canonical(t["components"]) if t["type"] == "tuple" else t["type"]
+                          for t in types) + ")"
+
+
 def arguments(types, args, users):
     if not isinstance(args, list) or len(args) != len(types):
         raise ValueError(f"expected {len(types)} arguments")
     words = []
     for ty, x in zip(types, args):
+        if ty["type"] == "tuple":
+            words.append(arguments(ty["components"], x, users))
+            continue
         ty = ty["type"]
         if ty == "bool" and type(x) is bool:
             n = int(x)
@@ -67,7 +75,7 @@ def decode(raw, parsed, users, source):
     functions = [m for m in abi if m["type"] == "function"]
     methods = {}
     for m, tag in zip(functions, parsed["selectors"], strict=True):
-        signature = m["name"] + "(" + ",".join(a["type"] for a in m["inputs"]) + ")"
+        signature = m["name"] + canonical(m["inputs"])
         for key in (m["name"], signature):
             methods[key] = None if key in methods else (tag, m["inputs"])
     if not isinstance(data.get("calls"), list) or len(data["calls"]) > 128:

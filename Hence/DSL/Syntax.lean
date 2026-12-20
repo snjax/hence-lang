@@ -140,6 +140,8 @@ private def asRemote (s : Env) (id : Ident) (kind : Name) (fixed : Bool := false
 
 private def tyTerm : Ty → MacroM Term
   | .uint => `(Ty.uint)
+  | .uintHi => `(Ty.uintHi)
+  | .uintLo => `(Ty.uintLo)
   | .uint8 => `(Ty.uint8)
   | .string => `(Ty.string)
   | .bool => `(Ty.bool)

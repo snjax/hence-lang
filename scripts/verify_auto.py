@@ -17,7 +17,7 @@ from verify_inventory import WORK, literal, obj
 
 FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
-SUPPORT = ("Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
+SUPPORT = ("Hence.IR.Auto.FullMathCode", "Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
            "Hence.IR.Auto.Grouped", "Hence.IR.Auto.Indexed",
            "Hence.IR.Auto.Events", "Hence.IR.Auto.Arguments", "Hence.IR.Auto.Leaf",
            "Hence.IR.Auto.Instruction")
@@ -48,7 +48,7 @@ def parse(raw):
 def checked_image(package, parsed):
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
-    if (not isinstance(plan, dict) or set(plan) - {"packing", "banks"} != {"slots", "mode", "entries", "derived"}
+    if (not isinstance(plan, dict) or set(plan) - {"packing", "banks", "wide"} != {"slots", "mode", "entries", "derived"}
             or raw != obj(plan)):
         raise ValueError("invalid plan")
     if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
@@ -60,6 +60,9 @@ def checked_image(package, parsed):
     if not isinstance(slots, dict) or not isinstance(derived, dict):
         raise ValueError("invalid layout")
     packing = auto_pack.read(plan)
+    wide = auto_pack.read_wide(plan, packing)
+    if not set(wide) <= set(spec["scalars"]):
+        raise ValueError("invalid two-word scalar")
     if packing and ("constructor" in parsed or any(
             k not in spec["scalars"] for p in packing for k in (p.low, p.high))):
         raise ValueError("packing requires scalar fields with literal initialization")
@@ -85,7 +88,7 @@ def checked_image(package, parsed):
     # that layout and the original DSL, including the constructor writes.
     return Image(rt, {k: slots[k] for k in names if k in slots}, mode, entries,
                  starts, {k: formula(v, fields) for k, v in derived.items()}, packing,
-                 auto_pack.bank_order(plan, spec.get("fields", ())))
+                 auto_pack.bank_order(plan, spec.get("fields", ())), wide=wide)
 
 
 def deployment(abi, batch):

@@ -1,5 +1,5 @@
 """Check two deployments and an in-place storage upgrade in one replay."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import sys
@@ -22,6 +22,7 @@ class Artifact:
     batch: bool = False
     packing: tuple = ()
     contract: dict | None = None
+    wide: dict = field(default_factory=dict)
 
     @property
     def parameterized(self):
@@ -42,7 +43,7 @@ class Artifact:
         init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
         image = checker.checked_image(package, parsed)
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
-                   auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"])
+                   auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide)
 
 
 def differences(a, b, *, keep_abi=False, keep_behavior=False):
@@ -103,7 +104,8 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
         imports.update(line for line in prefix.splitlines() if line)
         code.append(f"namespace Hence.{name}\n" +
                     body.replace("end Hence.Generated", f"end Hence.{name}"))
-    fresh = sorted(set(b.slots.values()) - set(a.slots.values()))
+    fresh = sorted((set(b.slots.values()) | set(b.wide.values())) -
+                   (set(a.slots.values()) | set(a.wide.values())))
     hints = "\n".join(f"  have free{k} := zero {k} (by unfold Allocated; {tactics.closed})" for k in fresh)
     facts = "".join(f", free{k}" for k in fresh)
     proof = f"""

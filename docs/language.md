@@ -10,9 +10,9 @@ constructor() { free = 10000 }
 invariant free + reserved + fees == 10000
 ```
 
-A `UInt` is a mathematical nonnegative integer. Its arithmetic never wraps. At the ABI boundary it maps to `uint256`. The older DSL spelling `Nat` remains a compatibility alias with the same arithmetic rules. For Lean functions used by Fixed contracts see [importing Lean helpers](fixed.md#importing-lean-helpers).
+A `UInt` is a nonnegative integer with no upper bound. Its arithmetic never wraps. The default ABI encoding is `uint256`. The older DSL spelling `Nat` remains a compatibility alias with the same arithmetic rules. For Lean functions used by Fixed contracts see [importing Lean helpers](fixed.md#importing-lean-helpers).
 
-Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. A computed result must fit its chosen representation.
+Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. The compiler must prove that the chosen storage representation can hold every required result.
 
 `a - b` requires `b ≤ a`. Integer division `a / b` requires `b > 0` and rounds down. Both `3 - 3` and `3 / 4` yield zero. Neither `3 - 5` nor `3 / 0` has a value. Even `0 * (3 - 5)` is undefined.
 
@@ -38,9 +38,8 @@ The alpha recognizes specific forms of constraints. If it cannot derive a suppor
 A contract invariant holds after deployment and each successful call. A method invariant constrains the result of a single action. For an [exact-output conversion](amm.md#exactout-in-hence), the result must cover the full payout at the stated rate.
 
 ```hence
-external quote(amountOut: UInt, rate: UInt)
-  where fits(uint112, amountOut, rate)
-     && rate > 0
+external quote(amountOut: UInt@uint256, rate: UInt@uint256)
+  where rate > 0
 {
   invariant scaledOut * WAD >= amountOut * rate
   minimize scaledOut
@@ -107,6 +106,29 @@ bin/hence explain examples/auto/Guardian.hence --engine auto
 
 ## Numeric boundaries
 
-Use `UInt` in the model and inspect `abi.json` for the encoded types. In [ExactOut](amm.md#exactout-in-hence) both inputs are ABI `uint256` values. The domain bounds them to 112 bits each, leaving room for the product and the rounding adjustment. The proof must still cover rejection outside that range.
+Use `where` for protocol rules such as a positive exchange rate. The ABI describes how a caller supplies each value. An annotation on an external input leaves arithmetic and invariants unchanged.
+
+| External input | ABI type | Value in the model |
+| --- | --- | --- |
+| `x: UInt` or `x: UInt@uint256` | `uint256` | The supplied word |
+| `x: UInt@{uint256, uint256}` | `(uint256,uint256)` | `high * 2^256 + low` |
+
+[WideBid.hence](../examples/auto/WideBid.hence) compares two amounts. Each argument occupies two consecutive calldata words, most significant first.
+
+```hence
+external quote(amountOut: UInt@{uint256, uint256}, rate: UInt@{uint256, uint256})
+  where rate > 0 && amountOut <= rate
+{
+  accepted = amountOut
+}
+```
+
+The canonical signature is `quote((uint256,uint256),(uint256,uint256))`. In `abi.json` each input is a static tuple with two components. For example, `[1, 0]` represents `2^256`, which exceeds every value encoded as `[0, low]`. A short request reverts. Extra bytes after the last word have no effect.
+
+You can write `invariant accepted < 2^512` or use the equivalent decimal constant. Auto limits the size of a folded constant to 20,480 bits to bound compilation work. The arithmetic in the invariant has no such limit.
+
+In [ExactOut](amm.md#exactout-in-hence) two one-word arguments can produce a two-word result. In [ShareBurn](incidents.md#hundred-finance) a two-word product leads to a one-word result. Lean checks both the arithmetic and the storage mapping. Reading a value through a one-word return type reverts if it cannot fit.
+
+Auto currently supports up to seven input words, including static pairs. Pair annotations apply to external inputs only. The compiler can assign a pair and compare it with another pair or a stored value using `<`, `<=`, `>` and `>=`. For two one-word factors it can store the full product or round the quotient up in a minimum constraint. Other operations, such as multiplying two 512-bit inputs, can fail to compile. A failed proof prevents publication.
 
 For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

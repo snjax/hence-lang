@@ -10,6 +10,13 @@ private def namedArg (ty : String) (indexed : Option Bool := none) : Json :=
 
 private def arg (ty : Ty) (indexed : Option Bool := none) : Json := namedArg ty.abi indexed
 
+private def inputs : List Ty → List Json
+  | [] => []
+  | .uintHi :: .uintLo :: rest =>
+    Json.mkObj [("type","tuple"), ("name",""),
+      ("components", toJson [namedArg "uint256",namedArg "uint256"])] :: inputs rest
+  | t :: rest => arg t :: inputs rest
+
 private def mutability : Mutability → String
   | .view => "view"
   | .pure => "pure"
@@ -19,7 +26,7 @@ def abiJsonWith (spec : Interface) (output : Signature → String) : Json :=
   let functions := spec.functions.map fun f =>
     Json.mkObj [("type","function"), ("name", toJson f.name),
       ("stateMutability", toJson (mutability f.mutability)),
-      ("inputs", toJson (f.inputs.map fun t => arg t)),
+      ("inputs", toJson (inputs f.inputs)),
       ("outputs", toJson (if f.output == .unit then [] else [namedArg (output f)]))]
   let events := spec.events.map fun e =>
     Json.mkObj [("type","event"), ("name",toJson e.name), ("anonymous",toJson false),

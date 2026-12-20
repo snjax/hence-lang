@@ -14,7 +14,7 @@ private def matchTy (x : Option Ty) (a b : Ty) : Option Ty :=
 
 /-- Independent type checking of the expanded terms. -/
 def Expr.typeOf : Expr → Scope → Option Ty
-  | .arg i, s => s.inputs[i]?
+  | .arg i, s => s.inputs[i]?.map Ty.word
   | .response i, s => s.responses[i]?
   | .boundary slot upper predicate, s =>
     if slot ≤ s.inputs.length && upper.typeOf s == some .uint then
@@ -67,14 +67,14 @@ private def Policy.valid (contract : Contract) : Policy → Bool
       contract.methods.any (fun m => m.name == name && m.mutability == .nonpayable)
 
 def Signature.valid (sig : Signature) : Bool :=
-  !sig.name.isEmpty && sig.inputs.all (fun t => t != .unit && t != .string)
+  !sig.name.isEmpty && Ty.validInputs sig.inputs && sig.output.word == sig.output
 
 def Interface.valid (api : Interface) : Bool :=
   unique (api.functions.map (·.name)) && api.functions.all Signature.valid &&
   unique (api.events.map (·.name)) && api.events.all (fun e =>
-    e.inputs.all (fun t => t != .unit && t != .string) && e.indexed.length == e.inputs.length &&
+    e.inputs.all (fun t => t.word == t && t != .unit && t != .string) && e.indexed.length == e.inputs.length &&
     e.indexed.count true ≤ 3) &&
-  unique (api.errors.map (·.name)) && api.errors.all (fun e => e.inputs.all (fun t => t != .unit && t != .string))
+  unique (api.errors.map (·.name)) && api.errors.all (fun e => e.inputs.all (fun t => t.word == t && t != .unit && t != .string))
 
 /-- The selected method must exist, be unique in the imported interface and
     return the type declared by the receiving binding. -/

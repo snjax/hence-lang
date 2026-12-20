@@ -5,6 +5,7 @@ from itertools import permutations
 import sys
 
 import auto_pack
+import auto_workload
 from auto_ast import invariant_terms
 from verify_auto import ROOT, obj
 
@@ -18,7 +19,8 @@ def samples(raw, parsed):
     def arguments(entry, n):
         values = {"uint256": n, "bool": bool(n), "address": f"0x{n:040x}"}
         try:
-            return [values[arg["type"]] for arg in entry["inputs"]]
+            return [[n, n] if arg["type"] == "tuple" else values[arg["type"]]
+                    for arg in entry["inputs"]]
         except KeyError as exc:
             raise ValueError(f"no generated arguments for {exc}") from exc
 
@@ -27,7 +29,7 @@ def samples(raw, parsed):
         if entry["type"] == "constructor":
             ctor = arguments(entry, 1)
         elif entry["type"] == "function":
-            sig = entry["name"] + "(" + ",".join(a["type"] for a in entry["inputs"]) + ")"
+            sig = entry["name"] + auto_workload.canonical(entry["inputs"])
             for n in ((0, 1) if entry["inputs"] else (0,)):
                 calls.append(dict(name=f"m{len(calls)}-{entry['name'][:60]}-{n}",
                                   method=sig, args=arguments(entry, n)))
@@ -50,8 +52,8 @@ def fields(node):
 
 def proposals(parsed, image, calls):
     """Include the --pack layout, then try individual pairs in co-access order."""
-    if "constructor" in parsed:
-        return  # Argument-dependent creation does not yet support packing.
+    if "constructor" in parsed or image.wide:
+        return  # Both layouts require unpacked scalar slots.
     sys.path.insert(0, str(ROOT))
     try:
         from backend import auto_lanes

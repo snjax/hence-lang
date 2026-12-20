@@ -99,6 +99,34 @@ private def body (types : Catalog) (arity : Nat) (base env : Bindings) (defs : L
     return {b with rules := checks ++ b.rules, rest := i.rest}
   | _,_ => throw "expected an external method body"
 
+/-- Wire annotations are allowed only on external inputs. A pair is
+    one ABI tuple and one mathematical UInt, occupying two calldata words. -/
+private def externalParam (types : Catalog) (ts : Tokens) :
+    Except String ((Param × Bool) × Tokens) := do
+  let (p,rest) ← parameter types ts
+  match rest with
+  | "@" :: wire =>
+    unless p.kind == .nat && !p.storage do throw "expected UInt before @"
+    match wire with
+    | "uint256" :: more => return ((p,false),more)
+    | "{" :: "uint256" :: "," :: "uint256" :: "}" :: more => return ((p,true),more)
+    | _ => throw "expected uint256 or {uint256,uint256} after @"
+  | _ => return ((p,false),rest)
+
+private def externalArgs (types : Catalog) (base : Bindings) (ps : List (Param × Bool)) :
+    Except String (Bindings × List Ty) := do
+  let _ ← parameters types base (ps.map Prod.fst) false
+  let mut env := base
+  let mut inputs := []
+  let mut offset := 0
+  for (p,pair) in ps do
+    let value := if pair then Expr.add (.mul (.arg offset) (.lit (2^256))) (.arg (offset+1))
+                 else .arg offset
+    env := (p.name,⟨p.kind,value,false⟩) :: env
+    inputs := if pair then Ty.uintLo :: Ty.uintHi :: inputs else p.kind.wire :: inputs
+    offset := offset + if pair then 2 else 1
+  return (env,inputs.reverse)
+
 private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs : List Transition) (ts : Tokens) :
     Parsing ((Method × Bool) × Tokens) := do
   let (mutability,ts) := match ts with
@@ -107,18 +135,18 @@ private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs 
     | _ => (Mutability.nonpayable,ts)
   let name :: ts := ts | throw "expected an external method name"
   fresh types base name
-  let (ps,more) ← arguments (parameter types) ts
-  let env ← parameters types base ps false
+  let (ps,more) ← arguments (externalParam types) ts
+  let (env,inputs) ← externalArgs types base ps
   let (domain,more) ← match more with
     | "where" :: ts => do
       let (tests,rest) ← requireChain types env 128 ts
       pure (tests.map (fun p => Rule.mk [] (.require p none)),rest)
     | _ => pure ([],more)
-  let b ← body types ps.length base env defs (mutability != .nonpayable) more
+  let b ← body types inputs.length base env defs (mutability != .nonpayable) more
   let (ty,result) := match b.result with
     | some v => (v.kind.wire,v.expr)
     | none => (Ty.unit,Expr.lit 0)
-  let sig : Signature := ⟨name,ps.map (·.kind.wire),ty,mutability⟩
+  let sig : Signature := ⟨name,inputs,ty,mutability⟩
   let rules := if transient then guardCalls b.rules else b.rules
   unless domain.length + rules.length ≤ 128 do throw "method exceeds 128 clauses"
   return ((⟨sig,domain ++ rules,result⟩,b.result.any (·.kind == .bytes32)),b.rest)

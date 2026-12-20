@@ -238,7 +238,7 @@ def main():
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
                    "test_property_factory.py",
-                   "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
+                   "test_auto_tuple.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     for name in ("dispatch", "sized"):
         subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name}.py"], cwd=ROOT,

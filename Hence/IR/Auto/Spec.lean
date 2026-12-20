@@ -7,6 +7,7 @@ open EVM
 inductive Location where
   | direct (index : Nat)
   | bank (base : Nat)
+  | wide (lo hi : Nat)
   /-- A physical word owned by the low field. The upper field is derived
       from the same word, so there is one write authority per pair. -/
   | low (index radix : Nat)
@@ -17,10 +18,11 @@ abbrev Layout := List (String × Location)
 /-- Physical addresses occupied by this implementation. A derived field
 is a decoder and grants no write authority. -/
 def occupied (layout : Layout) : List Nat :=
-  layout.filterMap fun (_,location) =>
+  layout.flatMap fun (_,location) =>
     match location with
-    | .direct k | .low k _ => some k
-    | .derived _ | .bank _ => none
+    | .direct k | .low k _ => [k]
+    | .wide lo hi => [lo,hi]
+    | .derived _ | .bank _ => []
 
 /-- A field has a separate word for every address. The low 160 bits
 are the caller or decoded address. No hash assumption is needed. -/
@@ -56,6 +58,7 @@ def state (layout : Layout) (s : Storage.State) : DSL.State
   | .scalar field => match layout.lookup field with
     | none | some (.bank _) => 0
     | some (.direct k) => s.current k
+    | some (.wide lo hi) => s.current lo + modulus * s.current hi
     | some (.low k radix) => s.current k % radix
     | some (.derived f) => f s
   | .field x owner => match (banks layout).lookup x with

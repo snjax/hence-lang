@@ -15,22 +15,26 @@ import verify_auto as checker
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
             weights=None, early_exits=False, pack=False, balance=True, failures=None, tails=False):
     fixed = banks = ()
+    wide = {}
     if isinstance(pinned, auto_pack.Locked):
+        wide = pinned.wide
         pinned, fixed, banks = pinned.slots, pinned.packing, pinned.banks
     if "constructor" in parsed:
-        pinned = auto_parameter.reserve(parsed, pinned)
+        pinned = auto_parameter.reserve(parsed, pinned, wide.values())
     sys.path.insert(0, str(checker.ROOT))
     try:
         from backend.auto import compile_ast
         image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
                             weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
-                            balance=balance, failures=failures, banks=banks)
+                            balance=balance, failures=failures, banks=banks, existing_wide=wide)
         if tails:
             from backend import auto_tails
             image = auto_tails.merge(image, parsed["ast"]["contract"]["methods"])
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
+    if image.wide:
+        plan["wide"] = image.wide
     if image.banks:
         plan["banks"] = list(image.banks)
     if image.packing:
@@ -54,9 +58,10 @@ def previous(package):
     if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
         raise ValueError("expected a scalar layout in plan.json")
     pairs = auto_pack.read(plan)
+    wide = auto_pack.read_wide(plan, pairs)
     declared = checker.parse((package / "source.hence").read_bytes())["ast"]["contract"]["fields"]
     banks = auto_pack.bank_order(plan, declared)
-    return auto_pack.Locked(plan["slots"], pairs, banks) if pairs or banks else plan["slots"]
+    return auto_pack.Locked(plan["slots"], pairs, banks, wide) if pairs or banks or wide else plan["slots"]
 
 
 def frontend(raw, candidate=None):

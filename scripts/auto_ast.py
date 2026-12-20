@@ -301,6 +301,7 @@ class Image:
     banks: tuple = ()
     totals: tuple = ()
     fees: tuple = ()
+    wide: dict = field(default_factory=dict)
 
     @property
     def terminal(self):

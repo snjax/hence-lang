@@ -4,6 +4,7 @@ import Hence.IR.Interaction
 import Hence.IR.FixedTail
 import Hence.IR.Auto.Batch.PairStorageFrame
 import Hence.IR.Auto.Footprint
+import Hence.IR.Auto.FullMathCode
 import Hence.Flash.Policy
 import Hence.Automation.Checked
 import Hence.CurveLP.Bootstrap

@@ -8,7 +8,7 @@ from graphlib import CycleError, TopologicalSorter
 
 _REJECT = bytes.fromhex("5b5f5ffd")
 _FIXED = {
-    0x01: 3, 0x02: 5, 0x03: 3, 0x04: 5, 0x06: 5,
+    0x01: 3, 0x02: 5, 0x03: 3, 0x04: 5, 0x06: 5, 0x09: 8,
     0x10: 3, 0x11: 3, 0x14: 3, 0x15: 3, 0x16: 3, 0x17: 3,
     0x19: 3, 0x1b: 3, 0x1c: 3, 0x33: 2, 0x35: 3, 0x50: 2,
     0x54: 2100, 0x55: 22100, 0x5b: 1,
@@ -36,7 +36,7 @@ def _entry(code, after, pc, method):
         raise ValueError(f"invalid Auto method start at {pc}")
     cap = 235
     for j, ty in enumerate(method["inputs"]):
-        if ty == "uint":
+        if ty in ("uint", "uintHi", "uintLo"):
             continue
         width = {"bool": 1, "address": 160}.get(ty)
         if width is None or pc + 9 > len(code):

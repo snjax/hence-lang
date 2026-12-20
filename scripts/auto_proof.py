@@ -1,6 +1,7 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules
+import auto_fullmath as fm
 import auto_totals
 import auto_instruction
 from auto_instruction import step
@@ -28,10 +29,16 @@ theorem storageMap : StorageMap spec layout := by
     simp [occupied, layout] at mem"""
     if not image.slots:
         return
-    yield "    rcases mem with " + " | ".join("rfl" for _ in image.slots)
+    yield "    rcases mem with " + " | ".join("rfl" for _ in range(len(image.slots) + len(image.wide)))
     packed = {p.low: p for p in image.packing}
     for key in image.slots:
-        if pair := packed.get(key):
+        if key in image.wide:
+            lo, hi = image.slots[key], image.wide[key]
+            for op in ("%", "/"):
+                yield (f"    · exact ⟨_, .limb {quote(key)} (fun v => v {op} modulus) (by decide +kernel) "
+                       f"(by intro s valid; change (s.current {lo}+modulus*s.current {hi}) {op} modulus = _; "
+                       f"have low := valid {lo} (by decide); simp only [modulus,Nat.reducePow] at low ⊢; omega)⟩")
+        elif pair := packed.get(key):
             yield (f"    · exact ⟨_, .packed {quote(key)} {quote(pair.high)} {pair.bits} {pair.bias}"
                    " (by decide +kernel) (by decide +kernel) (fun _ => rfl) (fun _ => rfl)⟩")
         else:
@@ -41,6 +48,8 @@ theorem storageMap : StorageMap spec layout := by
 def header(raw, data, image, closed, *, leaves=True):
     d = data["ast"]["contract"]
     ms = d["methods"]
+    if fm.WIDE in image.runtime or fm.GE in image.runtime:
+        yield "import Hence.IR.Auto.FullMathCode"
     def decode(t):
         if t[0] == "lit":
             return str(t[1])
@@ -54,7 +63,8 @@ def header(raw, data, image, closed, *, leaves=True):
         yield "import Hence.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
-    locations = [f"({quote(k)}, .low {i} {lows[k]})" if k in lows else f"({quote(k)}, .direct {i})"
+    locations = [f"({quote(k)}, .wide {i} {image.wide[k]})" if k in image.wide else
+                 f"({quote(k)}, .low {i} {lows[k]})" if k in lows else f"({quote(k)}, .direct {i})"
                  for k, i in image.slots.items()]
     for p in image.packing:
         locations.append(f"({quote(p.high)}, .derived (fun s => {auto_pack.decoded(image, p.high)}))")
@@ -214,11 +224,15 @@ def load(n):
     return f"(read 32 (i.data.drop {4+32*n}))"
 
 
-WIDTH = {"uint": 256, "address": 160, "bool": 1}
+WIDTH = {"uintHi": 256, "uintLo": 256, "uint": 256, "address": 160, "bool": 1}
+
+
+def tuple_args(m):
+    return "uintHi" in m["inputs"]
 
 
 def checks(m):
-    return [(n, WIDTH[ty]) for n, ty in enumerate(m["inputs"]) if ty != "uint"]
+    return [(n, WIDTH[ty]) for n, ty in enumerate(m["inputs"]) if WIDTH[ty] != 256]
 
 
 def binders(lemma, m, proofs, facts):
@@ -248,7 +262,7 @@ def hypotheses(image, facts, proofs, method):
     if not (image.replay and image.replay.trivial):
         proofs.append("  simp [spec, Contract.invariant, Invariant.holdsAt, Ty.fits, Expr.eval, state, layout, List.lookup, bind, Option.bind, pure] at inv")
     proofs.append(f"  have word : modulus = {2**256} := rfl")
-    for slot in image.slots.values():
+    for slot in (*image.slots.values(), *image.wide.values()):
         proofs.append(f"  have v{slot} := good.1 {slot} (by decide)")
     owners = ["e.caller", *(argument(n) for n, ty in enumerate(method["inputs"]) if ty == "address")]
     for i, _ in enumerate(image.banks, 1):
@@ -260,6 +274,11 @@ def hypotheses(image, facts, proofs, method):
         if name is None:
             proofs.append("  " + pred)
         else:
+            if "|||" in pred:
+                proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Nat.or_eq_zero_iff, Decidable.not_not] at {name}")
+                continue
+            if "modulus*" in pred:
+                proofs.append(f"  simp only [word] at {name}")
             if pred.startswith("(((flag ") and "%modulus" in pred:
                 proofs.append(f"  simp (disch := omega) only [ne_eq, productFits] at {name}")
                 proofs.append(f"  have {name}Rev := {name}")
@@ -441,7 +460,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         handler = "Auto.Preload.Handler"
         extra = f" dispatch.cache {str(j == image.terminal).lower()}"
     tests = checks(m)
-    if tests:
+    if tests or tuple_args(m):
         pairs = seq(f"({4+32*k}, {bits})" for k, bits in tests)
         yield f"""theorem screen{j} : Screen code m{j} {pc} {image.reject} {pairs} where
   complete := by
@@ -465,7 +484,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
     short = leaves and simple_return(j, m, image, pc + 9*len(tests), closed)
     if not short:
         yield f"  have inputs : StaticABI.args m{j} i = {inputs} := rfl"
-    if tests:
+    if tests or tuple_args(m):
         yield f"  obtain ⟨ranges,start⟩ := screen{j}.clean accepted start (by simp)"
         pc += 9*len(tests)
         yield f"  change Reached code i e s {235+25*len(tests)} ⟨{pc},{seq(stack)},[]⟩ s at start"
@@ -474,7 +493,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         return
     prev = 0
     for n, ty in enumerate(m["inputs"]):
-        if ty == "uint":
+        if WIDTH[ty] == 256:
             yield f"  have a{n} := uintArg i {4+32*n}"
         else:
             yield f"  have a{n} : {load(n)} < 2^{WIDTH[ty]} := ranges{'.2'*prev}.1"
@@ -638,7 +657,87 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 shifted, op = ("tickLeft", 2) if op == 0x1b else ("tickRight", 4)
                 if op == 4:
                     stack[:2] = stack[1::-1]
-        if shifted == "tickLeft" and stack[1].isdigit() and image.banks:
+        if code.startswith((fm.GE, fm.START, fm.WIDE), pc):
+            arith = Arithmetic(j, pc, m, image, facts)
+            if via is not None:
+                arith.name += f"_via{via}"
+
+            def require(label, pred, proof="omega"):
+                name = f"{label}{pc}"
+                arith.goals[name] = pred
+                arith.facts.append((None, f"have {name} : {pred} := by {proof}"))
+                return name
+
+            if code.startswith(fm.WIDE, pc):
+                x, y = stack[:2]
+                hx = require("wx", f"{x} < modulus")
+                hy = require("wy", f"{y} < modulus")
+                yield arith
+                ops = ",".join(["rfl"]*len(fm.WIDE) + ["trivial"])
+                yield f"  have {hyp} := {path}.fixed (Wide.widePath ⟨{ops}⟩ {x} {y} (by simp))"
+                yield f"  rw [Wide.high_eq {hx} {hy}] at {hyp}"
+                n = f"({x}*{y})"
+                stack[:2] = [f"({n}/modulus)", f"({n}%modulus)"]
+                facts.append((None, f"have low{pc} : {n}%modulus < modulus := Nat.mod_lt _ (by decide)"))
+                facts.append((None, f"have high{pc} : {n}/modulus < modulus := by "
+                              f"rw [← Wide.high_eq (show {x} < modulus by omega) (show {y} < modulus by omega)]; "
+                              "exact Nat.mod_lt _ (by decide)"))
+                nxt = pc + len(fm.WIDE)
+            elif code.startswith(fm.GE, pc):
+                k, n, h, l = stack[:4]
+                a = require("loA", f"{n} < modulus")
+                b = require("loB", f"{l} < modulus")
+                yield arith
+                ops = ",".join(["rfl"]*len(fm.GE) + ["trivial"])
+                yield f"  have {hyp} := {path}.fixed (Wide.gePath ⟨{ops}⟩ {k} {n} {h} {l} (by simp))"
+                yield f"  rw [FullMath.geFlag {a} {b}, Nat.mul_comm {k} modulus, Nat.mul_comm {h} modulus] at {hyp}"
+                stack[:4] = [f"(flag (modulus*{k}+{n} ≤ modulus*{h}+{l}))"]
+                nxt = pc + len(fm.GE)
+            else:
+                pair = code.startswith(fm.block(True), pc)
+                block = fm.block(pair)
+                if not code.startswith(block, pc):
+                    raise ValueError("unrecognized full-width division sequence")
+                x, y, d = stack[:3]
+                n = f"({x}*{y})"
+                q = f"(FullMath.rounded {n} {d})"
+                hints.rounded[pc] = q, d
+                hx = require("wx", f"{x} < modulus")
+                hy = require("wy", f"{y} < modulus")
+                hd = require("wd", f"{d} < modulus")
+                pos = require("positive", f"0 < {d}")
+                if not pair:
+                    fit = require("small", f"{q} < modulus",
+                                  f"apply (FullMath.fits {pos}).mpr; first "
+                                  "| exact FullMath.scaleDown (by omega) (by omega) "
+                                  "| rw [Nat.mul_comm]; exact FullMath.scaleDown (by omega) (by omega) "
+                                  "| omega")
+                    facts.extend(arith.facts[len(facts):])
+                yield arith
+                arg = f"(by {closed}) (by simp)"
+                yield f"  have {hyp} := FullMath.start {path} {arg} {pos}"
+                if pair:
+                    yield f"  have {hyp} := FullMath.keepHigh {hyp} {arg} {hx} {hy}"
+                yield f"  have {hyp} := FullMath.prepare {hyp} {arg}"
+                for r in range(8):
+                    yield f"  have {hyp} := FullMath.refineInv (n := {r}) {hyp} {arg}"
+                args = f"(x := {x}) (y := {y}) (d := {d})"
+                yield f"  have {hyp} := FullMath.divide {args} {hyp} {arg} {hx} {hy} {hd} {pos}"
+                if pair:
+                    yield f"  have {hyp} := FullMath.both {args} {hyp} {arg} {hx} {hy}"
+                    stack[:3] = [f"({q}%modulus)", f"({q}/modulus)"]
+                else:
+                    yield f"  have {hyp} := FullMath.up (n := {n}) (d := {d}) {hyp} {arg} {fit}"
+                    stack[:3] = [q]
+                if pair:
+                    facts.append((None, f"have low{pc} : {q}%modulus < modulus := Nat.mod_lt _ (by decide)"))
+                    facts.append((None, f"have high{pc} : {q}/modulus < modulus := FullMath.boundedHigh (by omega) (by omega)"))
+                    facts.append((None, f"have joined{pc} := Nat.mod_add_div {q} modulus"))
+                facts += [(None, f"have band{pc} := FullMath.band (n := {n}) (d := {d}) (by omega)"),
+                          (None, f"have lower{pc} := band{pc}.1"), (None, f"have upper{pc} := band{pc}.2")]
+                nxt = pc + len(block)
+            cost = math = None
+        elif shifted == "tickLeft" and stack[1].isdigit() and image.banks:
             # Evaluate the shift from the two actual stack words. It is
             # checked independently of the expected layout and owner.
             literal = stack[1]
@@ -1193,7 +1292,7 @@ def field_equations(image, indent, pure="", *, initial=False, owners=(), field_o
         # can otherwise unfold Nat.add recursively while comparing two stores.
         yield indent + ("  all_goals simp [-Nat.reduceEqDiff, layout, state, List.lookup, banks, List.filterMap, Update.target, "
                         "equation, Equation.holds, Storage.State.store, Storage.State.touch, "
-                        f"bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
+                        f"Nat.mod_add_div, bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
         yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
         yield indent + "  all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
         if image.totals and variant.startswith("field") and not initial:
@@ -1329,6 +1428,8 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         yield indent + f"  | (simp [equation, Update.target{commute}]; done)"
         yield from solve()
         pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if hints.constrained else ""
+        if hints.image.wide:
+            pure += ", Nat.mod_add_div, word"
         if hints.image.banks:
             yield from field_equations(hints.image, indent, pure, owners=hints.owners)
         else:
@@ -1339,6 +1440,16 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         # projects the final value of each field, including inferred fields.
         if hints.constrained:
             yield indent + "all_goals repeat' apply And.intro"
+            # Keep the proven rounding band, but prevent omega from unfolding
+            # the division and its rounding bit on a mismatched implementation.
+            for pc, (q, _) in hints.rounded.items():
+                yield indent + f"all_goals generalize {q} = rounded{pc} at *"
+            # A common scale in the goal and the band can stay abstract.
+            # This also stops omega from eliminating huge coefficients when
+            # the actual PUSH and the scale in the spec disagree.
+            for d, pc in {d: pc for pc, (_, d) in hints.rounded.items()}.items():
+                if d.isdigit() and wide_coefficient(d):
+                    yield indent + f"all_goals generalize {d} = denominator{pc} at *"
             # For scaled inequalities, keep the divisor symbolic in the
             # products while retaining its value as a linear hypothesis.
             # Eliminating DIV by a large literal directly can exhaust omega.
@@ -1423,7 +1534,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
         opts = f"(keep := {str(keep).lower()})"
         if image.preload:
             yield f"    · {closed}"
-        elif checks(m):
+        elif checks(m) or tuple_args(m):
             yield f"    · exact screen{j}.dirty {opts}"
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) {opts} m{j} (by {closed})"

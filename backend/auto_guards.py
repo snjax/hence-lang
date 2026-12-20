@@ -219,7 +219,7 @@ def path_charges(code):
     SSTORE costs and the first cold charge per distinct accessed key are
     common. Include every jump, PUSH width and repeated storage read.
     """
-    fee = {0x02: 5, 0x04: 5, 0x06: 5, 0x33: 2, 0x54: 100, 0x55: 0, 0x57: 10, 0x5f: 2}
+    fee = {0x09: 8, 0x50: 2, 0x02: 5, 0x04: 5, 0x06: 5, 0x33: 2, 0x54: 100, 0x55: 0, 0x57: 10, 0x5f: 2}
     total = pc = 0
     while pc < len(code):
         op = code[pc]

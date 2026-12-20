@@ -1,5 +1,5 @@
 """The packed scalar plan format, independent of search and code generation."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,21 @@ class Locked:
     slots: dict
     packing: tuple[Pair, ...]
     banks: tuple[str, ...] = ()
+    wide: dict = field(default_factory=dict)
+
+
+def read_wide(plan, packing):
+    slots = plan["slots"]
+    wide = plan.get("wide", {})
+    if "wide" not in plan:
+        return {}
+    if (not wide or not isinstance(wide, dict) or not set(wide) <= set(slots)
+            or any(type(i) is not int or not 0 <= i < 256 for i in wide.values())
+            or any(type(i) is not int for i in slots.values())
+            or len(set(wide.values()) | set(slots.values())) != len(slots) + len(wide)
+            or (wide and packing)):
+        raise ValueError("invalid two-word storage layout")
+    return wide
 
 
 def bank_order(plan, fields):
@@ -83,6 +98,10 @@ def decoded(image, key, stored=None):
         i = image.slots[name]
         return (stored or {}).get(str(i), f"(s.current {i})")
 
+    if key in image.wide:
+        i = image.wide[key]
+        hi = (stored or {}).get(str(i), f"(s.current {i})")
+        return f"({word(key)} + modulus*{hi})"
     for p in image.packing:
         if key == p.low:
             return p.low_lean(word(key))
