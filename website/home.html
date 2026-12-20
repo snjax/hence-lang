@@ -1,80 +1,68 @@
 <main id="main">
-  <section class="container hero">
-    <div class="intro">
-      <h1>Specify the contract.<br><em>Prove the bytecode.</em></h1>
-      <p>Hence is a declarative language for the EVM. You specify valid state changes. Lean checks that the compiled bytecode follows your rules.</p>
-      <div class="actions">
-        <a class="primary" href="docs/">First contract <span>→</span></a>
-        <a href="#amm">See the code <span>↓</span></a>
+  <section class="sheet">
+    <div class="container hero">
+      <div class="intro">
+        <h1>Write the rules.<br><em>Prove the bytecode.</em></h1>
+        <p>Hence is a declarative language for smart contracts. Write an invariant and Lean checks that the compiled EVM bytecode preserves it.</p>
+        <div class="actions">
+          <a class="primary" href="docs/">First contract <span>→</span></a>
+          <a href="#example">See the code <span>↓</span></a>
+        </div>
       </div>
-      <small>Linux · Python 3.11+ · Lean 4 &nbsp; <a href="docs/#build-and-verify">Setup ↗</a></small>
+      <div class="figure"><img src="assets/knot.svg" alt="" width="522" height="492"></div>
     </div>
-    <a class="figure" href="#amm">
-      <img src="assets/rounding.svg" alt="For 40 units out at a rate of 1.0375, 42 is the only integer in the interval from 41.5 up to, but excluding, 42.5." width="520" height="336">
-    </a>
   </section>
-  <section id="amm" class="case">
+
+  <section id="example" class="case">
     <div class="container">
-      <div class="kicker">Balancer V2 <span>/</span> Exact-output swaps</div>
-      <h2>42 units debited. Only 41 priced.</h2>
-      <p>A trader requests 40 from a balance of 800, both in the token’s smallest unit. At a rate of 1.0375, here’s how the payout changes the normalized balance used by Balancer V2’s StableMath.</p>
-      <div class="equation" aria-label="Normalized balances rounded down">
-        <span>Before &nbsp; ⌊800 × 1.0375⌋ = 830</span>
-        <span>After &nbsp; ⌊760 × 1.0375⌋ = 788</span>
-        <span>Debit &nbsp; 830 − 788 = 42</span>
+      <div class="overview">
+        <div>
+          <div class="kicker"><a href="docs/incidents/#hundred-finance">Hundred Finance ↗</a> &nbsp;/&nbsp; April 2023</div>
+          <h2>Withdraw 999. Pay for 500.</h2>
+          <p>A borrower withdrew nearly all the assets in a market but burned just half the shares. Here’s the calculation with smaller numbers.</p>
+        </div>
+        <div class="ledger">
+          <div>1,000 assets · 2 shares <span>999 withdrawn</span></div>
+          <div class="strip" aria-hidden="true"></div>
+          <div><b>500 covered by 1 share</b><strong>499 short</strong></div>
+        </div>
       </div>
       <div class="pair">
         <div class="sample">
-          <div class="file"><b>Solidity</b> <span>Balancer V2, simplified</span></div>
-          <pre><code><b>uint</b> scaledOut =
-<mark>  amountOut.mulDown(rate);</mark>
-
-<b>uint</b> scaledIn = inGivenOut(
-  balances, scaledOut
-);
-
-<b>return</b> scaledIn.divUp(rateIn);</code></pre>
-          <div class="result"><span>40 × 1.0375 = 41.5</span><strong>41 priced</strong></div>
+          <h3>Solidity <span>Simplified quote</span></h3>
+          <pre><code><mark>burned = amount * shares / assets;</mark></code></pre>
+          <div class="result"><span>1.998 → 1</span><strong>Burn 1 share</strong></div>
         </div>
+        <p class="detail">The exact cost is 999 × 2 ÷ 1,000 = 1.998 shares. Integer division drops the fraction. In Solidity you have to choose to round up here.</p>
         <div class="sample correct">
-          <div class="file"><b>Hence</b> <a href="docs/amm/#exactout-in-hence">Verified conversion ↗</a></div>
-          <pre><code>@@EXACTOUT@@</code></pre>
-          <div class="result"><span>41.5 ≤ scaledOut &lt; 42.5</span><strong>42 priced</strong></div>
+          <h3>Hence <a href="docs/incidents/#hundred-finance">ShareBurn.hence ↗</a></h3>
+          <pre><code>@@BURN@@</code></pre>
+          <div class="result"><span>1.998 → 2</span><strong>Burn 2 shares</strong></div>
         </div>
+        <p class="detail"><code>invariant</code> requires the shares to cover the withdrawal. <code>minimize</code> picks the smallest whole number that works. Lean checks the quote bytecode for all valid inputs. <a href="docs/incidents/#verify-the-quote">Reproduce the proof →</a></p>
       </div>
-      <div class="proof">
-        <div>
-          <h3>Rounding up came too late.</h3>
-          <p>Balancer rounded the payout down before pricing the swap. StableMath saw 41 units. Rounding the final payment up could still leave the trader paying for less than the pool gave up.</p>
-        </div>
-        <div>
-          <h3>Only 42 satisfies both rules.</h3>
-          <p>The <code>invariant</code> covers the full payout. <code>minimize</code> picks the smallest integer that does. Lean checks the conversion bytecode for every allowed input. Rates use <code>WAD = 10¹⁸</code>.</p>
-          <a href="docs/amm/#exactout-in-hence" class="run"><code>python3 scripts/test_exact_out.py</code> ↗</a>
-        </div>
-      </div>
-      <p class="pool-rule"><strong>Full swap invariant</strong> &nbsp; <i>D</i><sub>after</sub> ≥ <i>D</i><sub>before</sub> on settled balances at fixed rates, amplification and share supply. <a href="docs/amm/#what-a-pool-certificate-would-need">What remains to prove →</a></p>
-      <nav class="studies" aria-label="DeFi case studies">
-        <h3>DeFi case studies</h3>
-        <div>
-          <a href="docs/amm/#balancer-v2"><strong>Balancer V2</strong> A swap prices too little output</a>
-          <a href="docs/amm/#pancakebunny"><strong>PancakeBunny</strong> A fee includes someone else’s LP tokens</a>
-          <a href="docs/incidents/#euler"><strong>Euler</strong> A donation leaves debt uncovered</a>
-          <a href="docs/incidents/#hundred-finance"><strong>Hundred Finance</strong> A withdrawal burns too few shares</a>
-          <a href="docs/incidents/#beanstalk"><strong>Beanstalk</strong> The loan is repaid. The votes stay.</a>
-          <a href="docs/incidents/#opyn"><strong>Opyn</strong> Two vaults count the same payment</a>
-        </div>
-      </nav>
     </div>
   </section>
+
   <section class="container costs" id="gas">
     <div>
-      <div class="kicker">Gas used <span>/</span> Anvil Cancun</div>
-      <h2>One pool. <br>Two tokens.</h2>
-      <p>Deployment and 62 calls cost @@SAVING@@ less gas with Hence than with solc. Solar won the standalone token benchmark.</p>
-      <p class="fine">One build per compiler. Selected transactions and totals for the full run, including five reverts. Lowest gas in <strong>bold</strong>.</p>
+      <div class="kicker">Gas benchmark &nbsp;/&nbsp; Anvil Cancun</div>
+      <h2>One pool.<br> Two tokens.</h2>
+      <p>Deployment and 62 calls used <strong>@@SAVING@@ less gas</strong> with Hence than with solc. Solar won the standalone token benchmark.</p>
+      <p class="fine">Selected transactions and totals for the full run, including five reverts. One build per compiler. Lowest gas in <strong>bold</strong>.</p>
       <a class="more" href="docs/gas/">Compare all eight workloads →</a>
     </div>
     <div class="numbers">@@GAS@@</div>
   </section>
+
+  <nav class="container studies" id="amm" aria-label="DeFi case studies">
+    <h2>More DeFi cases</h2>
+    <div>
+      <a href="docs/amm/#balancer-v2"><strong>Balancer V2</strong> A swap prices too little output</a>
+      <a href="docs/amm/#pancakebunny"><strong>PancakeBunny</strong> A fee includes someone else’s LP tokens</a>
+      <a href="docs/incidents/#euler"><strong>Euler</strong> A donation leaves debt uncovered</a>
+      <a href="docs/incidents/#beanstalk"><strong>Beanstalk</strong> Votes outlive a flash loan</a>
+      <a href="docs/incidents/#opyn"><strong>Opyn</strong> Two vaults count the same payment</a>
+    </div>
+  </nav>
 </main>

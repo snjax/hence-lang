@@ -16,8 +16,10 @@ from markdown_it import MarkdownIt
 
 if __package__:
     from .gas import checked_tables
+    from .knot import trefoil
 else:
     from gas import checked_tables
+    from knot import trefoil
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -97,16 +99,16 @@ def check_examples(docs):
                 raise ValueError(f"Update the example from {src} in {doc.file}")
 
 
-def exact_out_example(docs):
-    source = (ROOT/"examples/auto/curves/ExactOut.hence").read_text()
+def share_burn_example(docs):
+    source = (ROOT/"examples/auto/incidents/ShareBurn.hence").read_text()
     snippet = dedent(source[source.index("  external quote"):source.index("  external view")]).strip()
     if not any(t.type == "fence" and t.info == "hence" and t.content.strip() == snippet
-               for t in docs["docs/amm.md"].tokens):
-        raise ValueError("Update the example in docs/amm.md to match ExactOut.hence")
-    code = re.sub(r"(?m)^  <b>(?:invariant|minimize)</b>.*$",
-                  lambda m: f"<mark>{m[0]}</mark>", highlight(snippet))
-    # Give narrow cards line breaks at argument and comparison boundaries.
-    return re.sub(r"(quote\(|fits\(|&gt;=)", r'\1<span class="wrap"></span>', code)
+               for t in docs["docs/incidents.md"].tokens):
+        raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
+    # Show the two rules verbatim. The linked guide retains arguments and guards.
+    rules = dedent(snippet.split("{", 1)[1].rsplit("}", 1)[0]).strip()
+    code = "\n".join(f"<mark>{highlight(line)}</mark>" for line in rules.splitlines())
+    return code.replace("&gt;= ", '&gt;= <span class="rhs"></span>')
 
 
 def highlight(snippet):
@@ -260,6 +262,7 @@ def build(out, base, repo, revision):
     order = list(docs)
     urls, search = [], []
     shutil.copytree(HERE/"assets", out/"assets")
+    (out/"assets/knot.svg").write_text(trefoil())
 
     def write(path, title, description, body, kind):
         prefix = "../" * path.count("/") or "./"
@@ -270,16 +273,17 @@ def build(out, base, repo, revision):
         html = fill(DOC_LAYOUT if path else HOME_LAYOUT, ROOT=prefix,
                     TITLE=escape(title), DESCRIPTION=escape(desc),
                     URL=escape(canonical), BASE=escape(base), BODY=body, KIND=kind, REPO=repo_link,
+                    THEME="#ffffff" if path else "#182fbd",
                     ACTIVE=' aria-current="page"' if path else "")
         folder = out / path
         folder.mkdir(parents=True, exist_ok=True)
         (folder/"index.html").write_text(html)
 
     gas = checked_tables()
-    landing = fill((HERE/"home.html").read_text(), EXACTOUT=exact_out_example(docs),
+    landing = fill((HERE/"home.html").read_text(), BURN=share_burn_example(docs),
                    GAS=MD.render(gas["home"]), SAVING=gas["saving"])
     write("", "Hence — A declarative language for verified EVM contracts",
-          "Specify contract behavior in Hence and verify EVM bytecode in Lean. Explore the Balancer V2 rounding error and a verified exact-output conversion.",
+          "Specify contract behavior in Hence and verify EVM bytecode in Lean. See how an invariant prevents a withdrawal from burning too few shares.",
           landing, "home")
     for i, f in enumerate(order):
         d = docs[f]
