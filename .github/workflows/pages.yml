@@ -38,7 +38,9 @@ jobs:
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
-          python website/build.py --with-cli --base-url "${BASE_URL:-https://preview.invalid/hence/}" \
+          # Pages can return HTTP while provisioning a custom domain certificate.
+          base_url="${BASE_URL:-https://preview.invalid/hence/}"
+          python website/build.py --with-cli --base-url "${base_url/#http:/https:}" \
             --repository "https://github.com/$GITHUB_REPOSITORY" --revision "$GITHUB_SHA"
           python website/check.py
       - name: Verify the published CLI matches the tested package
