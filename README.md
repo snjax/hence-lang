@@ -1,5 +1,7 @@
 # Hence
 
+[Website](https://snjax.github.io/hence-lang/) · [Documentation and npm download](https://snjax.github.io/hence-lang/docs/#install-hence)
+
 Hence is a declarative language for the EVM. Write the state transitions and invariants of a contract, compile it and verify the resulting bytecode in Lean. [Quickstart](docs/index.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
 **[0.1.0-alpha.2](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
@@ -18,9 +20,11 @@ Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lea
 
 On Linux x86-64 with glibc, install Node.js 18+ with npm and [Elan](https://lean-lang.org/install/). The [npm package](npm/README.md) includes the generator and both solvers. Elan downloads the [pinned Lean and Lake toolchain](lean-toolchain) on first use.
 
-From a Git checkout, install the CLI and try the included contract.
+For the prebuilt CLI, use the [npm install command](https://snjax.github.io/hence-lang/docs/#install-hence). To build the CLI from this repository and try the included contract, run
 
 ```sh
+git clone https://github.com/snjax/hence-lang.git
+cd hence-lang
 npm install --global .
 hence --version
 hence explain examples/auto/Claim.hence --engine auto
