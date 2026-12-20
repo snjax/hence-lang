@@ -12,13 +12,14 @@ deriving instance Lean.ToExpr for Interface
 deriving instance Lean.ToExpr for Contract
 deriving instance Lean.ToExpr for Source.Kind
 deriving instance Lean.ToExpr for Source.Formula
+deriving instance Lean.ToExpr for Source.Curve
 deriving instance Lean.ToExpr for Source.Catalog
 deriving instance Lean.ToExpr for Source.Value
 deriving instance Lean.ToExpr for Source.Param
 deriving instance Lean.ToExpr for Source.Transition
 deriving instance Lean.ToExpr for Source.Ratio
 deriving instance Lean.ToExpr for Source.Declarations
-deriving instance DecidableEq for Source.Kind, Source.Formula, Source.Catalog,
+deriving instance DecidableEq for Source.Kind, Source.Formula, Source.Curve, Source.Catalog,
   Source.Value, Source.Param, Source.Transition, Source.Ratio, Source.Declarations
 
 namespace Source

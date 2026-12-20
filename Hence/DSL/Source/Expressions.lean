@@ -49,10 +49,22 @@ def Kind.wire : Kind → Ty
   | .text => .string
   | .address | .entity _ => .address
 
+/-- A checked family of implicit liquidity functions. The equation is
+    increasing in the level. Comparisons never round an intermediate root. -/
+structure Curve where
+  arity : Nat
+  slope : Nat
+  rate : Nat
+  multiplier : Nat
+  degree : Nat
+
 structure Catalog where
   entities : List (String × List String) := []
   relations : List (String × String × String) := []
   formulas : List (String × Formula) := []
+  curves : List (String × Curve) := []
+  /-- Higher powers are confined to the checked polynomial grammar. -/
+  curveEquation : Bool := false
   endpoints : List (String × Interface × Dependency) := []
   /-- Only method tables with a checked minimum constraint accept this objective. -/
   ratioMinimum : Bool := false
@@ -68,7 +80,7 @@ abbrev Bindings := List (String × Value)
 def fresh (types : Catalog) (env : Bindings) (name : String) : Except String Unit := do
   unless BinarySource.identifier name && (env.lookup name).isNone &&
       (types.entities.lookup name).isNone && (types.relations.lookup name).isNone &&
-      (types.formulas.lookup name).isNone &&
+      (types.formulas.lookup name).isNone && (types.curves.lookup name).isNone &&
       !["zero","true","false","let","msg","storage","address","call","emit","view","return",
         "state","require","transition","invariant","event","const","boundary","links","endpoint",
         "distinct","entity","relation","uint8","bytes32","if","else","constructor","error",
@@ -181,9 +193,14 @@ private def expression (types : Catalog) (env : Bindings) (prec : Nat) :
         pure (v,after)
       | base :: "^" :: exp :: more => do
         if let some v := env.lookup base then
-          unless exp == "2" do throw "only squares are supported for named values"
+          unless exp == "2" || types.curveEquation do throw "only squares are supported for named values"
           let x ← v.nat
-          pure (⟨.nat,.mul x x,false⟩,more)
+          let power ← match exp with
+            | "2" => pure (Expr.mul x x)
+            | "3" => pure (.mul (.mul x x) x)
+            | "4" => pure (.mul (.mul (.mul x x) x) x)
+            | _ => throw "expected exponent 2, 3 or 4"
+          pure (⟨.nat,power,false⟩,more)
         else
           let b ← literal base
           let e ← literal exp

@@ -27,6 +27,8 @@ def invariantP (types : Catalog) (env : Bindings) : Tokens → Parsing (Invarian
     let (rhs,rest) ← valueP types env ts
     return (.sum field (← rhs.nat),rest)
   | ts => do
+    if let name :: "(" :: _ := ts then
+      if (types.curves.lookup name).isSome then return ← Curve.invariantP types env ts
     let (p,rest) ← conditionP types env ts
     return (.holds p,rest)
 
@@ -127,6 +129,22 @@ private def externalArgs (types : Catalog) (base : Bindings) (ps : List (Param �
     offset := offset + if pair then 2 else 1
   return (env,inputs.reverse)
 
+/-- A short external signature forwards the exact named suffix of a
+    transition. Its prefix is bound in contract scope, outside the ABI. -/
+private def forward (types : Catalog) (base : Bindings) (defs : List Transition)
+    (ts : Tokens) : Parsing (List Ty × Block) := do
+  let word : Tokens → Except String (String × Tokens)
+    | x :: more => .ok (x,more)
+    | [] => .error "expected a forwarded parameter"
+  let (names,"=" :: fn :: more) ← arguments word ts | throw "expected a transition alias"
+  let some tr := defs.find? (·.name == fn) | throw ("unknown transition " ++ fn)
+  let ps := tr.params.drop (tr.params.length - names.length)
+  unless ps.map (·.name) == names do throw "expected the trailing transition parameters in order"
+  let (env,inputs) ← externalArgs types base (ps.map (·,false))
+  let i ← instantiateP types base base defs fn more (← names.mapM (fun n => do return ← resolve env n))
+  let b ← blockP types base inputs.length 63 i.bindings i.earlier 0 i.body
+  return (inputs,{b with rules := i.checked b,rest := i.rest})
+
 private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs : List Transition) (ts : Tokens) :
     Parsing ((Method × Bool) × Tokens) := do
   let (mutability,ts) := match ts with
@@ -135,14 +153,22 @@ private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs 
     | _ => (Mutability.nonpayable,ts)
   let name :: ts := ts | throw "expected an external method name"
   fresh types base name
-  let (ps,more) ← arguments (externalParam types) ts
-  let (env,inputs) ← externalArgs types base ps
-  let (domain,more) ← match more with
-    | "where" :: ts => do
-      let (tests,rest) ← requireChain types env 128 ts
-      pure (tests.map (fun p => Rule.mk [] (.require p none)),rest)
-    | _ => pure ([],more)
-  let b ← body types inputs.length base env defs (mutability != .nonpayable) more
+  let short := match ts with
+    | "(" :: _ :: "," :: _ | "(" :: _ :: ")" :: _ => true
+    | _ => false
+  let (inputs,domain,b) ← if short && mutability == .nonpayable then do
+      let (inputs,b) ← forward types base defs ts
+      pure (inputs,[],b)
+    else do
+      let (ps,more) ← arguments (externalParam types) ts
+      let (env,inputs) ← externalArgs types base ps
+      let (domain,more) ← match more with
+        | "where" :: ts => do
+          let (tests,rest) ← requireChain types env 128 ts
+          pure (tests.map (fun p => Rule.mk [] (.require p none)),rest)
+        | _ => pure ([],more)
+      let b ← body types inputs.length base env defs (mutability != .nonpayable) more
+      pure (inputs,domain,b)
   let (ty,result) := match b.result with
     | some v => (v.kind.wire,v.expr)
     | none => (Ty.unit,Expr.lit 0)

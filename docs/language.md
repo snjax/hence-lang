@@ -74,6 +74,19 @@ If the pool holds 999 assets against two shares, one share pays 499. Paying 500 
 
 Auto supports one writable `UInt` field `z` multiplied by a positive constant or a `UInt` input `d`. A zero input scale reverts, even when the target is zero. The target `n` must be independent of `z`. Put the assignment immediately after the invariant. The parser rejects a missing bound or a choice in the wrong direction.
 
+### Local choices and curves
+
+Use `let` when a choice is needed only during a call. In [the three-token pool](no-arbitrage.md#one-curve-six-swaps), the same liquidity function prices all six trades.
+
+```hence
+let d = min ? { d >= liquidity(x, y, z) }
+let dy = max ? { dy > 0 && liquidity(x+dx, y-dy, z) >= d }
+```
+
+Each choice binds a read-only `UInt`. Later choices can refer to it. A scaled minimum rounds up. A maximum can combine positive scales and fixed charges, as in `let paid = max ? { paid * unitOut + fee <= dy }`. A zero scale, an undefined operand or an empty feasible set reverts. Unsupported constraints fail during translation.
+
+The source parser recognizes implicit curves of the form `a*d*w + d^k == b*sum*w`. Here `w` is a positive integer multiple of the product of all reserves, `sum` adds those reserves in declaration order, `0 < a < b <= 2*a` and `k` is 2, 3 or 4. For a maximum, exactly one reserve has the form `y-dy`. The verified Stable implementation accepts the specific equation and trade rules in [FullStable.hence](../examples/pools/projects/FullStable.hence). Changing the curve requires a matching implementation and proof.
+
 ### Preserving a fraction
 
 A transition invariant can also compare a quantity across a call. In a constant product pool with reserves `x`, `y` and share supply `s`, write

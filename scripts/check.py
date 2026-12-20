@@ -634,7 +634,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "V1.Seed.prepare", "V1.Seed.denied", "V1.Seed.readonly", "V1.Seed.success_iff",
     "V1.Commit.seedExec", "V1.Commit.tradeExec", "V1.Site.checkedCall", "V1.StorageRep.call",
     "DSL.Examples.StableMath.no_dilution", "DSL.Examples.Stable.swap_success_iff",
-    "DSL.Examples.Stable.Priced.level",
+    "DSL.Examples.Stable.Priced.level", "DSL.Examples.Stable.Priced.extrema",
     "DSL.Examples.Token.total", "DSL.Examples.Token.Reachable.positive_allowance",
     "Token.Creation.attached", "Token.Creation.cell", "Token.Creation.complete",
     "Token.binding", "Token.complete", "Token.unambiguous", "Token.decoded",

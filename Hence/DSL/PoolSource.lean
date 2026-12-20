@@ -67,6 +67,7 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
   else
     {entities := [("Coin",fields)],endpoints := [("Coin",Standard.TokenABI,.certified "Token")]}
   let (xs,addrs,env,ts) ← state types 16 base ts
+  let (types,ts) ← runParser (Curve.declarations types env 16 ts)
   let (is,ts) ← invariants types env 16 ts
   let (es,ts) ← events 16 ts
   let ms ← plainMethods types true env 32 ts

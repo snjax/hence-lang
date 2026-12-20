@@ -92,6 +92,62 @@ private def extrema : IO Unit := do
       "invariant due * WAD >= q r = min ?", "invariant due * WAD >= q missing = min ?"] do
     reject (entry ++ "{ " ++ bad ++ " }")
 
+private def localPrices : IO Unit := do
+  let pair := "curve pool(x: UInt, y: UInt) = k {
+    let w = 4*x*y
+    9*k*w + k^3 == 10*(x+y)*w
+  } "
+  let head := "external quote(a: UInt, b: UInt, n: UInt) { "
+  let pricing := "let level = min ? { level >= pool(a,b) }
+    let payout = max ? { payout > 0 && pool(a+n,b-payout) >= level }
+    return payout }"
+  same (pair ++ head ++ pricing) (head ++ "
+    let w = 4*a*b
+    let d = boundary t <= 2*(a+b) { 10*(a+b)*w <= 9*t*w+t*t*t }
+    let u = a+n
+    let v = boundary t <= d*d*d { 9*d*(4*u*t) + d*d*d <= 10*(u+t)*(4*u*t) }
+    require v < b
+    return b-v }")
+  -- Search the finite payout domain directly, independent of the generated solver.
+  let p ← readOk (Source.parse (bytes ("contract C { " ++ pair ++ head ++ pricing ++ " }")))
+  let some m := p.contract.method "quote" | throw (IO.userError "missing pair quote")
+  for a in [1:7] do
+    for b in [1:7] do
+      for n in [:7] do
+        let some plan := m.execute {args := [a,b,n]} | throw (IO.userError "no pair quote plan")
+        let some d := (List.range (2*(a+b)+1)).find? (fun t =>
+          10*(a+b)*(4*a*b) ≤ 9*t*(4*a*b)+t^3) | throw (IO.userError "no level")
+        let choices := ((List.range b).map (·+1)).filter fun q =>
+          let w := 4*(a+n)*(b-q)
+          9*d*w+d^3 ≤ 10*(a+n+(b-q))*w
+        let ok : Bool := match choices.getLast? with
+          | some q => plan.result == .success q
+          | none => plan.result == .failure .empty
+        unless ok do throw (IO.userError s!"wrong optimal payout {a} {b} {n}")
+  let locals := "let f = max ? { f*3 <= a }
+    let pay = max ? { f + b*pay <= a }
+    let due = min ? { due*n >= pay } return due }"
+  same (head ++ locals) (head ++ "let f = a/3 let pay = (a-f)/b let due = (pay+n-1)/n return due }")
+  -- Even discarded choices must have a defined optimum.
+  for bound in ["max ? { q*b <= a }", "min ? { q*b >= a }", "max ? { q+n <= a }"] do
+    let src := "contract C { " ++ head ++ "let q = " ++ bound ++ " return 7 } }"
+    let contract ← readOk (Source.parse (bytes src))
+    let some quote := contract.contract.method "quote" | throw (IO.userError "missing local quote")
+    for (args,ok) in [([0,0,1],false),([0,1,0],true),([7,3,1],true)] do
+      let some plan := quote.execute {args} | throw (IO.userError "missing local plan")
+      unless plan.result == (if ok then .success 7 else .failure .empty) do
+        throw (IO.userError ("unchecked local optimum " ++ bound))
+  let tr := "transition sum(k: UInt, n: UInt) { return k+n } "
+  same (tr ++ "external run(n) = sum(3)") (tr ++ "external run(n: UInt) { let tmp = sum(3,n) return tmp }")
+  for bad in ["external run(k) = sum(3)", "external run(n) = sum(n)",
+      "external run(n) = sum(3,4)", "external run(n,k) = sum()"] do reject (tr ++ bad)
+  for bad in ["q+q <= a", "a <= q", "q*q <= b", "q*b <= q", "a <= b", "q/b <= n"] do
+    reject (head ++ "let q = max ? { " ++ bad ++ " } return q }")
+  for (a,b) in [("4*x*y","4*x*x"), ("9*k*w","4*k*w"), ("10*","9*"),
+      ("4*x*y","0*x*y"), ("k^3","k^5"), ("pool(a,b)","pool(a)"),
+      ("pool(a,b)","pool(true,b)"), ("b-payout","b-payout*2")] do
+    reject ((pair ++ head ++ pricing).replace a b)
+
 private def ratios : IO Unit := do
   let fields := "state assets, rate, shares, fee: Nat invariant 0 < assets
     invariant 0 < shares invariant rate <= 80 invariant rate <= 60 "
@@ -150,6 +206,7 @@ private def ratios : IO Unit := do
 
 def main : IO Unit := do
   extrema
+  localPrices
   ratios
   limits
   -- Direct transition calls keep argument checks even for discarded results.

@@ -144,6 +144,9 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
       let checked := d.checked.map (· ++ words)
       let spec := {c with scalars := c.scalars ++ xs,addresses := c.addresses ++ as}
       declarationsP i n {d with spec,env,checked} ts
+    | "curve" :: name :: ts =>
+      let (types,rest) ← Curve.declare types d.env name ts
+      declarationsP i n {d with types} rest
     | "formula" :: name :: ts =>
       let (types,rest) ← formula d name ts
       declarationsP i n {d with types} rest

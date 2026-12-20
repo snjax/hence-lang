@@ -9,7 +9,7 @@ def main():
     variants = {
         "V1": (b"997 * dx", b"998 * dx"),
         "Liquidity": (b"shares - 1", b"shares - 2"),
-        "Stable": (b"dy / 2500", b"dy / 2501"),
+        "Stable": (b"fee * 2500", b"fee * 2501"),
     }
     imports = ["Hence.DSL.PoolSource", *("Hence.DSL.Examples." + k for k in variants)]
     lp.run(lp.ROOT, "build", *imports)

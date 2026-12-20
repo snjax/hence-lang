@@ -59,6 +59,19 @@ class Projects(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "exact project source"):
                     project.prove(replace(plan, source=source + b"\n"), folder, check=True)
 
+    def test_stable_constraints(self):
+        source = (EXAMPLES / "FullStable.hence").read_bytes()
+        edits = [(b"5999*d", b"5998*d"), (b"d^4", b"d^3"), (b">= shares", b">= shares+1"),
+                 (b"dy = max ?", b"dy = min ?"), (b"fee * 2500", b"fee * 2501"),
+                 (b"+ fee <= dy", b"+ admin <= dy"), (b"unitOut * 2", b"unitOut * 3"),
+                 (b"swapAB(amount, minimum)", b"swapAB(minimum, amount)")]
+        bad = [source.replace(old, new) for old, new in edits]
+        first, *rest = project.check_contracts(self.plans["Stable"], [source] + bad)
+        self.assertEqual(first, "ok")
+        for edit, result in zip(edits, rest, strict=True):
+            with self.subTest(edit=edit):
+                self.assertTrue(result.startswith("error "), result)
+
     def test_fee_source(self):
         for name in ("V1", "Liquidity"):
             with self.subTest(profile=name):

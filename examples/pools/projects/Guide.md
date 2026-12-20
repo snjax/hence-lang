@@ -107,12 +107,26 @@ transition exactInput(x: Nat, y: Nat, dx: Nat, minimum: Nat) {
 
 An `external` method defines an ABI entry. A `transition` has lexical scope
 and may invoke earlier transitions. Arguments and local bindings are
-read-only values. A `storage Nat` parameter can refer to a named scalar
+read-only values. A `storage UInt` parameter can refer to a named scalar
 state variable. Two such parameters in one invocation must refer to
 different variables. The `guard transient` policy closes the pool to
 callbacks while it interacts with the linked ERC20s. Calls use their
-certified ABI. The Stable contract uses `boundary` to specify local
-integer choices inside the pricing formula.
+certified ABI.
+
+[FullStable](FullStable.hence) defines the liquidity curve once. Each swap
+chooses the least integer level above or equal to the current liquidity,
+then the largest debit that preserves it. Local `min ?` and `max ?` choices
+also express the rounding policy for fees and transfers.
+See [the pricing rules](../../../docs/no-arbitrage.md#one-curve-six-swaps).
+
+```hence
+external swapAB(amount, minimum) = exchange(coinA, coinB, coinC, 1, scale)
+```
+
+The five fixed arguments bind the route and units. The two names on the left
+must match the final parameters of `exchange` in order. They inherit their
+types, so the ABI signature is `swapAB(uint256,uint256)`. An omitted, extra
+or reordered name fails translation.
 
 The [contract parser](../../../Hence/DSL/PoolSource.lean) builds the
 typed DSL contract from the full source, substituting the linked addresses.

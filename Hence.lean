@@ -433,6 +433,7 @@ import Hence.Flash.AnvilHistory
 import Hence.Proof.Cell.Automatic
 import Hence.Proof.Cell.Deferred.Certified
 import Hence.DSL.Examples.StableTriangle
+import Hence.DSL.Examples.StableExtrema
 import Hence.Flash.GrantIsolation
 import Hence.Proof.Cell.Smoother
 import Hence.Flash.GrantAddress

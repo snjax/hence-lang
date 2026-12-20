@@ -85,7 +85,7 @@ def changed (text : String) (contract : Contract) (edits : List (String × Strin
     ("collect(input, dx)", "collect(lp, dx)"), ("return dx", "return dx return dx"),
     ("let lp = Provider(msg.sender)", "let lp = pool")].all fun (a,b) => (decode (v1.replace a b)).isNone
 #guard [("reserveB, amount, minimum)", "reserveA, amount, minimum)"),
-    ("x: storage Nat", "x: Nat"), ("y: storage Nat", "y: storage Provider"),
+    ("x: storage UInt", "x: UInt"), ("y: storage UInt", "y: storage Provider"),
     ("reserveA, reserveB, amount", "reserveA, amount, amount")].all fun (a,b) =>
   (decode (lp.replace a b)).isNone
 #guard (decode (v1 ++ "\n#eval IO.println 42")).isNone
@@ -98,17 +98,21 @@ def coins := [257,30,40,50]
 #guard decode stable [41,42,43,44] == some (Examples.Stable.bind ⟨41,42,43,44⟩ (by decide +kernel))
 #guard (decode stable).isNone
 #guard changed stable Examples.Stable [
-  ("2500", "2000"), ("10^12", "10^11"), ("fee / 2", "fee / 3"),
+  ("2500", "2000"), ("10^12", "10^11"), ("unitOut * 2", "unitOut * 3"),
   ("output.accrued += admin", "input.accrued += admin"),
-  ("provider = msg.sender", "provider = pool"), ("t*t*t*t", "t*t*t"),
-  ("boundary t <= 2*", "boundary t <= 3*"), ("27*u*t*z", "28*u*t*z"),
-  ("5999*shares", "5998*shares"), ("coinC, 1, scale", "coinC, 1, 1"),
+  ("provider = msg.sender", "provider = pool"), ("d^4", "d^3"),
+  ("x+dx", "x+dx+1"), ("27*x*y*z", "28*x*y*z"), (">= shares", ">= shares+1"),
+  ("5999*d", "5998*d"), ("coinC, 1, scale", "coinC, 1, 1"),
+  ("+ fee <= dy", "+ admin <= dy"),
   ("adminFees(token: Coin) = token.accrued", "adminFees(token: Coin) = token.reserve")] coins
-#guard [("boundary t", "boundary x"), ("boundary t", "boundary w"),
-    ("let u = x+dx", "let u = x+t"), ("input.reserve", "input.units"),
+#guard [("let w =", "let x ="), ("27*x*y*z", "27*x*x*z"),
+    ("d = min ?", "d = max ?"), ("dy = max ?", "dy = min ?"),
+    ("dy > 0", "dy >= 0"), ("x+dx", "x+dy"), ("y-dy", "dy-y"),
+    ("y-dy", "y-dy-dy"), (">= d }", ">= dy }"), ("input.reserve", "input.units"),
+    ("swapAB(amount, minimum)", "swapAB(minimum, amount)"),
     ("provider = msg.sender", "provider = quantity"),
     ("asset: Coin", "asset: Asset"), ("token: Coin", "token: Provider"),
-    ("5999*t*w", "5999*t*unknown"), ("27*u*t*z", "27*u*t*y*dx*third"),
+    ("5999*d*w", "5999*d*unknown"), ("5999*d*w", "5999*d*w+1"),
     ("require call asset.transferFrom", "require call pool.transferFrom")].all fun (a,b) =>
   (decode (stable.replace a b) coins).isNone
 

@@ -79,10 +79,11 @@ def check_examples(docs):
     # Complete contracts and indented excerpts both come from runnable sources.
     examples = {
         "index": ["auto/Allocation.hence"],
-        "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence"],
+        "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence",
+                     "pools/projects/FullStable.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
         "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
-        "no-arbitrage": ["pools/NoArbitrage.lean"],
+        "no-arbitrage": ["pools/NoArbitrage.lean", "pools/projects/FullStable.hence"],
         "amm": ["auto/curves/ExactOut.hence"],
         "incidents": ["auto/incidents/" + name + ".hence"
                       for name in ("Solvency", "ShareBurn", "Ballot", "Exercise")],
@@ -94,10 +95,16 @@ def check_examples(docs):
     for name, sources in examples.items():
         doc = docs[f"docs/{name}.md"]
         blocks = [t.content.strip() for t in doc.tokens if t.type == "fence" and t.info in {"hence", "lean"}]
+        matched = set()
         for src in sources:
             code = (ROOT/"examples"/src).read_text()
-            if not any(block in code or indent(block, "  ") in code for block in blocks):
+            excerpts = {block for block in blocks if any(
+                indent(block, " " * depth) in code for depth in (0, 2, 4))}
+            if not excerpts:
                 raise ValueError(f"Update the example from {src} in {doc.file}")
+            matched.update(excerpts)
+        if name == "no-arbitrage" and set(blocks) != matched:
+            raise ValueError(f"Unmatched pricing or theorem excerpt in {doc.file}")
 
 
 def share_burn_example(docs):
@@ -118,7 +125,7 @@ def share_burn_example(docs):
 
 
 def highlight(snippet):
-    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|(?:min|max)(?=\s*\?)|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
+    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|(?:min|max)(?=\s*\?)|nondecreasing|require|let|contract|curve|transition|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
                   r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 

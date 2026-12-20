@@ -47,10 +47,11 @@ structure Invocation where
 /-- A transition can see globals and earlier definitions, never locals of
     its caller. Storage parameters require distinct named scalar slots. -/
 def instantiateP (types : Catalog) (base env : Bindings) (defs : List Transition) (fn : String)
-    (ts : Tokens) : Parsing Invocation := do
+    (ts : Tokens) (forward : List Value := []) : Parsing Invocation := do
   Work.step
   let tr :: earlier := defs.dropWhile (·.name != fn) | throw ("unknown transition " ++ fn)
   let (args,rest) ← argumentsM (valueP types env) ts
+  let args := args ++ forward
   unless args.length == tr.params.length do throw "wrong transition arity"
   let mut inner := base
   let mut slots := []
@@ -69,6 +70,10 @@ structure Block where
   result : Option Value
   calls : Nat
   rest : Tokens
+
+def Invocation.checked (i : Invocation) (b : Block) : List Rule :=
+  let checks := fun vs : List Value => vs.map (fun v => Rule.mk [] (.check v.expr))
+  checks i.args ++ b.rules ++ checks b.result.toList
 
 private def bindLocal (types : Catalog) (env : Bindings) (x : String) (v : Value) : Except String Bindings := do
   fresh types env x
@@ -206,6 +211,9 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
   | "let" :: x :: "=" :: "?" :: "{" :: more =>
     let (rules,inner,rest) ← Round.localP types env x more
     return (rules,inner,calls,rest)
+  | "let" :: x :: "=" :: op :: "?" :: "{" :: more =>
+    let (rules,inner,rest) ← Round.chooseP types arity env x op more
+    return (rules,inner,calls,rest)
   | "let" :: x :: "=" :: more =>
     let (v,rest) ← localValueP arity types env more
     return ([⟨[],.check v.expr⟩],← bindLocal types env x v,calls,rest)
@@ -259,8 +267,7 @@ def blockP (types : Catalog) (base : Bindings) (arity : Nat) : Nat → Bindings 
           | none,_ => pure env
           | some x,some v => bindLocal types env x v
           | some _,none => throw ("no result from " ++ fn)
-        let checks := fun vs : List Value => vs.map (fun v => Rule.mk [] (.check v.expr))
-        pure (checks i.args ++ b.rules ++ checks b.result.toList,outer,b.calls,i.rest)
+        pure (i.checked b,outer,b.calls,i.rest)
     let b ← blockP types base arity n env defs calls rest
     let all := rules ++ b.rules
     unless all.length ≤ 128 do throw "expanded transition exceeds 128 clauses"

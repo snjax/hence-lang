@@ -26,11 +26,49 @@ The trader finishes even in B and C and loses **0.011995805895692992 A**. A has 
 A sent 10000000000000000000, A received 9988004194104307008 (base units)
 ```
 
+## One curve, six swaps
+
+Open [FullStable.hence](../examples/pools/projects/FullStable.hence). The pool defines liquidity by an equation. The same function sets a floor for the issued shares and prices every swap.
+
+```hence
+curve liquidity(x: UInt, y: UInt, z: UInt) = d {
+  let w = 27*x*y*z
+  5999*d*w + d^4 == 6000*(x+y+z)*w
+}
+invariant liquidity(coinA.reserve, coinB.reserve, coinC.reserve) >= shares
+```
+
+The reserves use a common scale. When all three hold 100 units each, the equation gives `d = 300`. Unequal reserves can give a root between integers. Hence compares the two sides of the polynomial at an integer candidate, so it never has to store a fractional root.
+
+```hence
+transition gross(x: UInt, y: UInt, z: UInt, dx: UInt) {
+  require x > 0 && y > 0 && z > 0
+  let d = min ? { d >= liquidity(x, y, z) }
+  let dy = max ? { dy > 0 && liquidity(x+dx, y-dy, z) >= d }
+  return dy
+}
+```
+
+The first choice rounds the current liquidity level **up**. The second finds the largest positive output that keeps the pool at or above that level. Using just `shares` here would let a trader spend liquidity accumulated since the initial deposit. If no positive output works, the swap reverts.
+
+The pool then splits the gross output. `unitOut` is the number of normalized units in one base unit of the output token.
+
+```hence
+let fee   = max ? { fee * 2500 <= dy }
+let admin = max ? { admin * unitOut * 2 <= fee }
+let paid  = max ? { paid * unitOut + fee <= dy }
+require paid >= minimum
+```
+
+The fee is four basis points rounded down. The administrator receives at most half of that fee in whole token base units. The trader gets the largest whole payout the remaining amount covers. The pool keeps conversion remainders. [Priced.extrema](../Hence/DSL/Examples/StableExtrema.lean) proves these five choices for every valid quote, in all six directions.
+
+This StableSwap example has a single initial liquidity provider, three linked tokens and fixed parameters. It covers the swap phase. Deposits after initialization and withdrawals are outside the model.
+
 ## What if the trader tries a different route?
 
 **Every nonempty sequence of swaps in this pool costs traders at least one base unit of some token in aggregate.** If they recover at least as much B and C as they spent, that token must be A.
 
-Here is the rule in [NoArbitrage.lean](../examples/pools/NoArbitrage.lean). Read `sent` and `received` from the traders’ side. `Journal` records the transfers that the [Stable specification](../Hence/DSL/Contracts/Stable.lean) allows between two pool states. Transfers inside a reverted call contribute zero.
+Here is the rule in [NoArbitrage.lean](../examples/pools/NoArbitrage.lean). Read `sent` and `received` from the traders’ side. `Journal` records the transfers that the [expanded Lean model](../Hence/DSL/Contracts/Stable.lean) allows between two pool states. Transfers inside a reverted call contribute zero.
 
 ```lean
 theorem roundTrip {s t : State} {log : List Effect}

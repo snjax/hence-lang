@@ -15,10 +15,11 @@ contract Stable {
   state provider: address
   state shares: UInt
 
-  invariant 5999*shares*(27*coinA.reserve*coinB.reserve*coinC.reserve)
-          + shares*shares*shares*shares
-         <= 6000*(coinA.reserve+coinB.reserve+coinC.reserve)
-          * (27*coinA.reserve*coinB.reserve*coinC.reserve)
+  curve liquidity(x: UInt, y: UInt, z: UInt) = d {
+    let w = 27*x*y*z
+    5999*d*w + d^4 == 6000*(x+y+z)*w
+  }
+  invariant liquidity(coinA.reserve, coinB.reserve, coinC.reserve) >= shares
 
   event Seed(indexed address, UInt)
   event Exchange(indexed address, indexed address, indexed address, UInt, UInt, UInt)
@@ -32,9 +33,7 @@ contract Stable {
   }
 
   external seed(lots: UInt) {
-    require shares == 0
-    require lots > 0
-    require msg.sender != pool
+    require shares == 0 && lots > 0 && msg.sender != pool
     let quantity = scale*lots
     collect(coinA, quantity)
     collect(coinB, lots)
@@ -48,32 +47,22 @@ contract Stable {
   }
 
   transition gross(x: UInt, y: UInt, z: UInt, dx: UInt) {
-    require x > 0
-    require y > 0
-    require z > 0
-    let w = 27*x*y*z
-    let d = boundary t <= 2*(x+y+z) {
-      6000*(x+y+z)*w <= 5999*t*w + t*t*t*t
-    }
-    let u = x+dx
-    let v = boundary t <= d*d*d*d {
-      5999*d*(27*u*t*z) + d*d*d*d <= 6000*(u+t+z)*(27*u*t*z)
-    }
-    require v < y
-    return y-v
+    require x > 0 && y > 0 && z > 0
+    let d = min ? { d >= liquidity(x, y, z) }
+    let dy = max ? { dy > 0 && liquidity(x+dx, y-dy, z) >= d }
+    return dy
   }
 
   transition exchange(input: Coin, output: Coin, third: Coin, unitIn: UInt, unitOut: UInt,
       amount: UInt, minimum: UInt) {
-    require amount > 0
-    require minimum > 0
-    require msg.sender != pool
+    require amount > 0 && minimum > 0 && msg.sender != pool
     let dx = amount*unitIn
     let dy = gross(input.reserve, output.reserve, third.reserve, dx)
-    let fee = dy / 2500
-    let admin = fee / 2 / unitOut
-    let paid = (dy-fee) / unitOut
+    let fee   = max ? { fee * 2500 <= dy }
+    let admin = max ? { admin * unitOut * 2 <= fee }
+    let paid  = max ? { paid * unitOut + fee <= dy }
     require paid >= minimum
+
     collect(input, amount)
     require call output.transfer(msg.sender, paid)
     input.reserve += dx
@@ -83,28 +72,10 @@ contract Stable {
     return paid
   }
 
-  external swapAB(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinA, coinB, coinC, 1, scale, amount, minimum)
-    return payout
-  }
-  external swapAC(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinA, coinC, coinB, 1, scale, amount, minimum)
-    return payout
-  }
-  external swapBA(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinB, coinA, coinC, scale, 1, amount, minimum)
-    return payout
-  }
-  external swapBC(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinB, coinC, coinA, scale, scale, amount, minimum)
-    return payout
-  }
-  external swapCA(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinC, coinA, coinB, scale, 1, amount, minimum)
-    return payout
-  }
-  external swapCB(amount: UInt, minimum: UInt) {
-    let payout = exchange(coinC, coinB, coinA, scale, scale, amount, minimum)
-    return payout
-  }
+  external swapAB(amount, minimum) = exchange(coinA, coinB, coinC, 1, scale)
+  external swapAC(amount, minimum) = exchange(coinA, coinC, coinB, 1, scale)
+  external swapBA(amount, minimum) = exchange(coinB, coinA, coinC, scale, 1)
+  external swapBC(amount, minimum) = exchange(coinB, coinC, coinA, scale, scale)
+  external swapCA(amount, minimum) = exchange(coinC, coinA, coinB, scale, 1)
+  external swapCB(amount, minimum) = exchange(coinC, coinB, coinA, scale, scale)
 }

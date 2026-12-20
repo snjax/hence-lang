@@ -1,4 +1,4 @@
-import Hence.DSL.Source.Expressions
+import Hence.DSL.Source.Curve
 
 namespace Hence.DSL.Source.Round
 
@@ -57,6 +57,88 @@ def localP (types : Catalog) (env : Bindings) (x : String) (ts : Tokens) :
   let inner := bind q
   let (left,right,rest) ← bounds types inner ts
   return ([⟨[],.check q⟩,⟨[],.require left none⟩,⟨[],.require right none⟩],inner,rest)
+
+/-- Check independence even through fields and previously solved roots.
+    The private marker is outside the source identifier alphabet. -/
+private def fixed : Expr → Bool
+  | .scalar x => x != "$round"
+  | .field _ a => fixed a
+  | .relation _ a b | .boundary _ a b | .add a b | .sub a b | .mul a b | .div a b
+  | .le a b | .lt a b | .eq a b | .ne a b => fixed a && fixed b
+  | _ => true
+
+/-- Invert positive factors from the outside in. A zero factor leaves no
+    greatest solution and a negative remainder leaves no feasible solution.
+    Both fail the partial arithmetic check, even for unused bindings. -/
+private def budget (target : Expr) : Expr → Except String Expr
+  | .mul a b => do
+    if fixed b then budget (.div target b) a
+    else if fixed a then budget (.div target a) b
+    else throw "nonlinear payout"
+  | .add a b => do
+    if fixed b then budget (.sub target b) a
+    else if fixed a then budget (.sub target a) b
+    else throw "multiple uses of the payout"
+  | e => do
+    unless e == marker do throw "missing payout in the upper bound"
+    return target
+
+/-- Emit the same partial value checks as explicit lets. They also keep
+    the arguments defined when no later rule reads the result. -/
+private def solution (x : String) (env : Bindings) (checks : List Expr) (q : Expr)
+    (rest : Tokens) : Parsing (List Rule × Bindings × Tokens) := do
+  let rules ← (checks ++ [q]).mapM fun e => do
+    Work.expression e
+    pure (Rule.mk [] (.check e))
+  return (rules,(x,⟨.nat,q,false⟩) :: env,rest)
+
+/-- The local level is the least integer on or above the implicit root.
+    At twice the sum, 2*a >= b suffices for the upper bracket. -/
+private def level (types : Catalog) (arity : Nat) (env : Bindings) (x : String)
+    (ts : Tokens) : Parsing (List Rule × Bindings × Tokens) := do
+  let (c,xs,"}" :: rest) ← Curve.call types env ts | throw "expected one curve lower bound"
+  let test ← c.test xs (.arg arity) false
+  let d := Expr.boundary arity (.mul (.lit 2) (Curve.sum xs)) test
+  solution x env [c.product xs] d rest
+
+/-- Maximize a positive debit by solving for the least remaining reserve.
+    Exactly one reserve may depend on the proposed debit, as y - debit.
+    Failure to reach the level, or a minimum >= y, gives no solution. -/
+private def debit (types : Catalog) (arity : Nat) (env : Bindings) (x : String)
+    (ts : Tokens) : Parsing (List Rule × Bindings × Tokens) := do
+  let inner := (x,Value.mk .nat marker false) :: env
+  let (c,xs,">=" :: more) ← Curve.call types inner ts | throw "expected curve(reserves) >= level"
+  let (d,"}" :: rest) ← valueP types env more | throw "expected one curve lower bound"
+  let d ← d.nat
+  let [.sub y q] := xs.filter (!fixed ·) | throw "expected exactly one reserve minus the payout"
+  unless q == marker && fixed y do throw "expected reserve minus the payout"
+  let args := xs.map (fun e => if fixed e then e else .arg arity)
+  let test ← c.test args d true
+  let v := Expr.boundary arity (c.power d) test
+  let inputs := xs.filter fun e => fixed e && (match e with | .add .. => true | _ => false)
+  let (rules,_,_) ← solution x env inputs v rest
+  Work.expression (.lt v y)
+  let result := (x,Value.mk .nat (.sub y v) false) :: env
+  -- Keep positivity before the enclosing transition's return check.
+  return (rules ++ [⟨[],.require (.lt v y) none⟩],result,rest)
+
+def chooseP (types : Catalog) (arity : Nat) (env : Bindings) (x op : String)
+    (ts : Tokens) : Parsing (List Rule × Bindings × Tokens) := do
+  fresh types env x
+  if let head :: ">=" :: fn :: "(" :: _ := ts then
+    if head == x && op == "min" && (types.curves.lookup fn).isSome then
+      return ← level types arity env x (ts.drop 2)
+  if let head :: ">" :: "0" :: "&&" :: more := ts then
+    if head == x && op == "max" then return ← debit types arity env x more
+  let inner := (x,Value.mk .nat marker false) :: env
+  let (.le lhs rhs,"}" :: rest) ← conditionP types inner ts
+    | throw "expected one non-strict bound on the local result"
+  if op == "max" && fixed rhs then
+    return ← solution x env [] (← budget rhs lhs) rest
+  if op == "min" && fixed lhs then
+    let some d := factor rhs | throw "expected a scaled local minimum"
+    return ← solution x env [] (.div (.sub (.add lhs d) (.lit 1)) d) rest
+  throw "bound has the wrong direction or depends on the result"
 
 inductive Choice where
   | least

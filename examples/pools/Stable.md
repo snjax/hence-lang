@@ -3,7 +3,7 @@
 For a single source file with optional CREATE and deployment limits, see
 [deploying a pool from one file](projects/Guide.md).
 
-[Specification](../../Hence/DSL/Contracts/Stable.lean) declares a reserve and accrued fee on each coin. It specifies the ratio 1, 10¹², 10¹², one initial allocation of shares, six directions of exchange and three requests. Invariant parameters and division rules are set in the same file. This is a limited-edition StableSwap. It does not include liquidity withdrawals, re-deposits, pool parameters management or external oracles.
+[FullStable.hence](projects/FullStable.hence) declares the curve, the reserve and accrued fee on each coin, one initial allocation of shares, six swaps and three views. The pool normalizes token amounts with factors 1, 10¹² and 10¹². It uses `min ?` and `max ?` to specify the price, fees and payout. Lean checks the translation against the [expanded model](../../Hence/DSL/Contracts/Stable.lean). This example excludes liquidity withdrawals, re-deposits, parameter changes and external oracles.
 
 ## Prove a rule before compiling
 
