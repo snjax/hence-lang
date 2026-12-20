@@ -31,9 +31,7 @@ def burn(bad):
                                    (cap-1, cap, cap-1), (cap-1, cap-1, cap)]:
         ok = amount <= assets and 0 < assets <= cap and 0 < shares <= cap
         if ok:
-            # The faulty candidate also loses the high product word.
-            n = amount * shares
-            result, fraction = divmod(n & cap if bad else n, assets)
+            result, fraction = divmod(amount * shares, assets)
             if fraction and not bad:
                 result += 1
         state = dict(burned=result)
@@ -75,8 +73,8 @@ def exercise(bad):
 CASES = {
     "Solvency": (solvency, b"headroom -= amount\n    collateral = ?",
                  b"headroom = collateral - amount\n    collateral -= amount"),
-    "ShareBurn": (burn, b"invariant burned * assets >= amount * shares\n    minimize burned",
-                  b"burned = amount * shares / assets"),
+    "ShareBurn": (burn, b"invariant burned * assets >= amount * shares\n    burned = min ?",
+                  b"invariant burned * assets <= amount * shares\n    burned = max ?"),
     "Ballot": (ballot, b"votes = snapshot", b"votes = live"),
     "Exercise": (exercise, b"unspent -= a", b"require a <= unspent"),
 }

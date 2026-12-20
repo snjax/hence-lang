@@ -42,9 +42,9 @@ private def limits : IO Unit := do
   let lets := String.join ((List.range 30).map fun k => s!"let a{k+1} = a{k} + a{k} ")
   exhausted (Source.parse (bytes ("contract C { external f(a0: Nat) { " ++ lets ++ "return a30 } }")))
 
-private def minima : IO Unit := do
+private def extrema : IO Unit := do
   let entry := "state due: Nat const WAD = 100 external quote(q: Nat, r: Nat) "
-  let rule := "invariant due * WAD >= q * r minimize due"
+  let rule := "invariant due * WAD >= q * r due = min ?"
   let domain := "where fits(uint112, q, r) && r > 0 "
   let p ← readOk (Source.parse (bytes ("contract C { " ++ entry ++ domain ++ "{ " ++ rule ++ " } }")))
   let some m := p.contract.method "quote" | throw (IO.userError "missing quote")
@@ -60,25 +60,36 @@ private def minima : IO Unit := do
         let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
         unless ok == (y == (q*r+99)/100) do throw (IO.userError s!"wrong minimum for {q} {r} {y}")
   same (entry ++ domain ++ "{ " ++ rule ++ " }")
-    (entry ++ "{ require fits(uint112, q, r) && r > 0 invariant q * r <= WAD * due minimize due }")
-  let priced ← readOk (Source.parse (bytes ("contract C { " ++ entry ++
-    "{ invariant due * r >= q minimize due } }")))
-  let some price := priced.contract.method "quote" | throw (IO.userError "missing priced quote")
-  for (q,r) in [(0,0),(1,0),(0,3),(9,3),(10,3),(2,100)] do
-    let some plan := price.execute {args := [q,r]} | throw (IO.userError "no priced plan")
-    if r == 0 then
-      unless plan.result == .failure .empty do throw (IO.userError "accepted zero scale")
-    else
-      let eq := equation (.scalar "due") plan.updates
-      unless plan.result == .success 0 && eq.constraints.length == 2 do
-        throw (IO.userError "missing variable bounds")
-      for y in [:12] do
-        let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
-        unless ok == (y == (q+r-1)/r) do throw (IO.userError s!"wrong price for {q} {r} {y}")
-  for bad in ["invariant due * WAD >= q", "minimize due", "invariant due * WAD <= q minimize due",
-      "invariant due * WAD >= due + q minimize due", "invariant due * 0 >= q minimize due",
-      "invariant q * WAD >= r minimize q", "invariant due * (r + 1) >= q minimize due",
-      "invariant due * WAD >= q minimize r", "invariant due * WAD >= q minimize missing"] do
+    (entry ++ "{ require fits(uint112, q, r) && r > 0 invariant q * r <= WAD * due due = min ? }")
+  same (entry ++ "{ invariant due * WAD <= q * r due = max ? }")
+    (entry ++ "{ invariant q * r >= WAD * due due=max? }")
+  for (op,choice) in [(">=","min"),("<=","max")] do
+    let priced ← readOk (Source.parse (bytes ("contract C { " ++ entry ++
+      "{ invariant due * r " ++ op ++ " q due = " ++ choice ++ " ? } }")))
+    let some price := priced.contract.method "quote" | throw (IO.userError "missing priced quote")
+    for (q,r) in [(0,0),(1,0),(0,3),(9,3),(10,3),(2,100),(10,1)] do
+      let some plan := price.execute {args := [q,r]} | throw (IO.userError "no priced plan")
+      if r == 0 then
+        unless plan.result == .failure .empty do throw (IO.userError "accepted zero scale")
+      else
+        let eq := equation (.scalar "due") plan.updates
+        unless plan.result == .success 0 && eq.bases == [none] && eq.constraints.length == 2 do
+          throw (IO.userError "missing variable bounds")
+        let expected := if choice == "min" then (q+r-1)/r else q/r
+        for y in [:12] do
+          let ok := eq.constraints.all fun (args,test) => test.eval {args := y :: args} == some 1
+          unless ok == (y == expected) do throw (IO.userError s!"wrong {choice} for {q} {r} {y}")
+  -- The two operators are contextual. Ordinary names remain valid.
+  same (entry ++ "{ let max = q let min = r due = max + min }")
+    (entry ++ "{ let a = q let b = r due = a + b }")
+  for bad in ["invariant due * WAD >= q minimize due", "invariant due * WAD <= q maximize due",
+      "due = max ?", "invariant due * WAD >= q due = max ?", "invariant due * WAD <= q due = max",
+      "invariant due * WAD <= q due = ?", "invariant due * WAD <= q due = mid ?",
+      "invariant due * WAD <= due + q due = max ?", "invariant due * 0 <= q due = max ?",
+      "invariant due * WAD <= q r = max ?", "invariant due * WAD >= q", "due = min ?", "invariant due * WAD <= q due = min ?",
+      "invariant due * WAD >= due + q due = min ?", "invariant due * 0 >= q due = min ?",
+      "invariant q * WAD >= r q = min ?", "invariant due * (r + 1) >= q due = min ?",
+      "invariant due * WAD >= q r = min ?", "invariant due * WAD >= q missing = min ?"] do
     reject (entry ++ "{ " ++ bad ++ " }")
 
 private def ratios : IO Unit := do
@@ -93,10 +104,12 @@ private def ratios : IO Unit := do
     external view read() = rate"
   let natural := "invariant nondecreasing(rate * assets / shares) "
   let positive := fields ++ "invariant 0 < rate "
-  same (positive ++ natural ++ actions.replace "rate = ?" "minimize rate")
+  same (positive ++ natural ++ actions.replace "rate = ?" "rate = min ?")
     (positive ++ rule ++ actions)
   same (positive ++ "invariant nondecreasing(rate * assets / shares^2) " ++ actions)
     (positive ++ rule.replace ", shares)" ", shares * shares)" ++ actions)
+  reject (positive ++ natural ++ actions.replace "rate = ?" "rate = max ?")
+  reject (positive ++ natural ++ actions.replace "rate = ?" "minimize rate")
   reject (fields ++ natural ++ actions)
   for bad in ["rate * assets / rate", "rate * assets / shares^3", "rate * assets / 0",
       "assets * shares / 1", "assets * rate / shares / shares"] do
@@ -136,7 +149,7 @@ private def ratios : IO Unit := do
   reject (fields ++ rule.replace "< 1" "<= 1" ++ actions)
 
 def main : IO Unit := do
-  minima
+  extrema
   ratios
   limits
   -- Direct transition calls keep argument checks even for discarded results.

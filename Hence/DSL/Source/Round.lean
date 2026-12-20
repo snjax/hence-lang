@@ -58,33 +58,45 @@ def localP (types : Catalog) (env : Bindings) (x : String) (ts : Tokens) :
   let (left,right,rest) ← bounds types inner ts
   return ([⟨[],.check q⟩,⟨[],.require left none⟩,⟨[],.require right none⟩],inner,rest)
 
-/-- The least integer z satisfying T ≤ z*U, expressed as two bounds
-    on the result, independently of the candidate's implementation. -/
-def minimum (z unit target : Expr) : Parsing (List Rule) := do
+inductive Choice where
+  | least
+  | greatest
+
+/-- Require feasibility and exclude the adjacent better integer. For
+    positive U these bounds pick a unique result without choosing a
+    division algorithm. Arguments are the result, U and T, respectively. -/
+def extremum (choice : Choice) (z unit target : Expr) : Parsing (List Rule) := do
   let value := Expr.mul (.arg 0) (.arg 1)
-  [Expr.le (.arg 2) value, .lt value (.add (.arg 2) (.arg 1))].mapM fun p => do
+  let tests := match choice with
+    | .least => [Expr.le (.arg 2) value, .lt value (.add (.arg 2) (.arg 1))]
+    | .greatest => [Expr.le value (.arg 2), .lt (.arg 2) (.add value (.arg 1))]
+  tests.mapM fun p => do
     for e in [unit,target,p] do Work.expression e
     return Rule.mk [] (.write z (.constrain [unit,target] p))
 
-/-- A method invariant may bind one result. Every other operand comes
-    from the entry frame. A zero scale cannot define a price, even if
-    the target is zero. Reject it before evaluating the result. -/
-def minimumP (types : Catalog) (env : Bindings) (ts : Tokens) :
+/-- A method invariant binds one result. All other operands come from
+    the entry frame. A zero scale reverts even for a zero target. -/
+def extremumP (types : Catalog) (env : Bindings) (ts : Tokens) :
     Parsing (List Rule × Tokens) := do
-  let (_, "minimize" :: name :: rest) ← conditionP types env ts
-    | throw "expected minimize after a method invariant"
+  let (_, name :: "=" :: op :: "?" :: rest) ← conditionP types env ts
+    | throw "expected field = min ? or field = max ? after a method invariant"
   let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable UInt field"
   let inner := (name,Value.mk .nat marker false) :: env
-  let (.le target scaled,_) ← conditionP types inner ts
-    | throw "expected a lower bound on the minimized field"
-  let some unit := factor scaled | throw "expected a multiple of the minimized field"
+  let (.le left right,_) ← conditionP types inner ts
+    | throw "expected <= or >= in the method invariant"
+  let (choice,scaled,target) ← match op with
+    | "min" => pure (Choice.least,right,left)
+    | "max" => pure (Choice.greatest,left,right)
+    | _ => throw "expected min ? or max ?"
+  let some unit := factor scaled
+    | throw ("expected a lower bound for min or an upper bound for max on " ++ name)
   let domain : List Rule ← match unit with
     | .lit (_+1) => pure []
     | .arg _ => pure [⟨[],.require (.lt (.lit 0) unit) none⟩]
     | _ => throw "expected a positive constant or input scale"
-  unless independent target do throw "the lower bound must be independent of the result"
+  unless independent target do throw "the bound must be independent of the result"
   let z := Expr.scalar k
-  return (domain ++ (⟨[],.write z .unknown⟩ :: (← minimum z unit target)),rest)
+  return (domain ++ (⟨[],.write z .unknown⟩ :: (← extremum choice z unit target)),rest)
 
 end Hence.DSL.Source.Round
 
@@ -176,7 +188,7 @@ private def lower (r : Ratio) (invs : List Invariant) (m : Method) : Parsing Met
   let scale := after writes r.scale
   let some name := output | do
     if after writes r.numerator == r.numerator && scale == r.scale then return m
-    throw (m.name ++ " must minimize a numerator field")
+    throw (m.name ++ " requires a numerator field = min ?")
   let base ← r.factor name
   validate invs name base
   validate invs name r.scale
@@ -188,7 +200,7 @@ private def lower (r : Ratio) (invs : List Invariant) (m : Method) : Parsing Met
     let fits := Expr.le target (.mul (.lit cap) unit)
     Work.expression fits
     guards := [Rule.mk [] (.require fits none)]
-  let constraints ← Round.minimum y unit target
+  let constraints ← Round.extremum .least y unit target
   let (pre,body) := m.body.span fun rule => match rule.clause with
     | .require .. | .check .. => true
     | _ => false

@@ -26,7 +26,7 @@ external mint(dx: UInt, m: UInt)
 {
   x += dx
   s += m
-  minimize y
+  y = min ?
 }
 ```
 
@@ -34,7 +34,7 @@ external mint(dx: UInt, m: UInt)
 
 `nondecreasing` compares the exact ratio at the end of each successful mint with its value at the start of **that call**. After Alice’s deposit the next mint must preserve at least 152/101, even though the pool started at 150/100. Truncating both ratios to integers would hide the loss.
 
-`minimize y` selects the smallest final reserve that protects the LPs. For a new supply `t = s + m`, the exact reserve that preserves V is
+`y = min ?` selects the smallest final reserve that protects the LPs. For a new supply `t = s + m`, the exact reserve that preserves V is
 
 **Y\* = x · y · t² / ((x + dx) · s²)**
 

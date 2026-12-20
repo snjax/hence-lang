@@ -170,13 +170,15 @@ def requireChain (types : Catalog) (env : Bindings) :
 
 def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts : Tokens) :
     Parsing (List Rule × Bindings × Nat × Tokens) := do
-  if let "minimize" :: name :: rest := ts then
-    if types.minimize && BinarySource.identifier name then
+  if let name :: "=" :: op :: "?" :: rest := ts then
+    if op == "min" || op == "max" then
+      unless types.ratioMinimum do throw "expected a method invariant before min ? or max ?"
+      unless op == "min" do throw "a nondecreasing ratio requires a numerator field = min ?"
       let ⟨.nat,.scalar k,true⟩ ← resolve env name | throw "expected a writable UInt field"
       return ([⟨[],.write (.scalar k) .unknown⟩],env,calls,rest)
   match ts with
   | "invariant" :: more =>
-    let (rules,rest) ← Round.minimumP types env more
+    let (rules,rest) ← Round.extremumP types env more
     return (rules,env,calls,rest)
   | "let" :: x :: ":" :: ty :: "=" :: "call" :: target :: "." :: method :: more =>
     let k ← kind types ty

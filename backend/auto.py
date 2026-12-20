@@ -547,18 +547,21 @@ def check_owners(writes, facts):
 
 
 def full_product(t, premises):
-    """Recover ceil(x*y/d) after constraint solving and constant folding."""
+    """Recover full-width floor or ceiling after solving and folding."""
+    round_up = True
     match t:
         case ("div", ("add", ("mul", x, y), ("lit", b)), ("lit", k) as d) if k == b + 1:
             pass
         case ("div", ("sub", ("add", ("mul", x, y), k), ("lit", 1)), d) if k == d:
             pass
+        case ("div", ("mul", x, y), d):
+            round_up = False
         case _:
             return
     bounds = auto_word.ranges(premises)
     if (auto_word.upper(t[1], bounds) > auto_word.MAX
             and all(auto_word.upper(v, bounds) <= auto_word.MAX for v in (x, y, d))):
-        return x, y, d
+        return (x, y, d), round_up
 
 
 def split_product(t, premises):
@@ -591,7 +594,7 @@ def reserve_limbs(writes, premises, slots, wide, spare):
         if name not in slots or name in wide:
             continue
         if parts := full_product(term, premises):
-            x, y, d = parts
+            (x, y, d), _ = parts
             if any(v == d or ("le", v, d) in premises for v in (x, y)):
                 continue
         elif not auto_word.pair(term) and not split_product(term, premises):
@@ -847,9 +850,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
         for name, x in reversed(writes.items()):
             keep = name in wide_slots
             if x in products:
-                for term in reversed(products[x]):
+                operands, round_up = products[x]
+                for term in reversed(operands):
                     compute(term)
-                code.extend(auto_fullmath.block(keep))
+                code.extend(auto_fullmath.block(keep, round_up=round_up))
                 stack[:3] = [("low", x), ("high", x)] if keep else [x]
             elif keep and (operands := split_product(x, premises)):
                 for term in reversed(operands):

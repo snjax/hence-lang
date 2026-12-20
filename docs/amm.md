@@ -8,7 +8,7 @@ In an exact-input swap the pool chooses how much to pay out. Rounding that amoun
 
 [Balancer's November 2025 postmortem](https://medium.com/balancer-protocol/nov-3-exploit-post-mortem-51dcbeb6b020) describes how the affected pools rounded down the scaled output before passing it to StableMath. Rounding the required payment up at the end could leave part of the payout unpriced. The [OpenZeppelin analysis](https://www.openzeppelin.com/news/understanding-the-balancer-v2-exploit) explains how low liquidity and changing ratios made the discrepancy significant.
 
-In the [V2 swap code](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/pool-utils/contracts/BaseGeneralPool.sol), `_swapGivenOut` calls `_upscale` before `_onSwapGivenOut` and `_downscaleUp` afterwards. The [scaling helper](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/solidity-utils/contracts/helpers/ScalingHelpers.sol) uses `mulDown`. The landing page condenses those calls and omits fees. Its example isolates the loss of precision in that first conversion.
+In the [V2 swap code](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/pool-utils/contracts/BaseGeneralPool.sol), `_swapGivenOut` calls `_upscale` before `_onSwapGivenOut` and `_downscaleUp` afterwards. The [scaling helper](https://github.com/balancer/balancer-v2-monorepo/blob/master/pkg/solidity-utils/contracts/helpers/ScalingHelpers.sol) uses `mulDown`. The example below omits fees to isolate the loss of precision in that first conversion.
 
 ### Where one unit goes
 
@@ -33,11 +33,11 @@ external quote(amountOut: UInt@uint256, rate: UInt@uint256)
   where rate > 0
 {
   invariant scaledOut * WAD >= amountOut * rate
-  minimize scaledOut
+  scaledOut = min ?
 }
 ```
 
-The only entry condition is a positive rate. Both inputs may use all 256 bits. The `invariant` sets a lower bound without discarding a fraction. The `minimize` objective sets a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
+The only entry condition is a positive rate. Both inputs may use all 256 bits. The `invariant` sets a lower bound without discarding a fraction. Choosing `scaledOut = min ?` adds a strict upper bound. Write **T = amountOut × rate** and **z = scaledOut**. Lean checks both inequalities on every successful call.
 
 **T ≤ z · WAD < T + WAD**
 

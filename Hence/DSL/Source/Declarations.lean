@@ -32,7 +32,7 @@ structure Declarations where
   ratio : Option Ratio := none
 
 def Declarations.methodTypes (d : Declarations) : Catalog :=
-  {d.types with minimize := d.ratio.isSome}
+  {d.types with ratioMinimum := d.ratio.isSome}
 
 def Declarations.methods (d : Declarations) (ms : List (Method × Bool)) :
     Parsing (List (Method × Bool)) := do

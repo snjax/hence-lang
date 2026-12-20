@@ -12,13 +12,16 @@ START = bytes.fromhex("828282099190") + WIDE   # x y d -> high low rem d
 HIGH = bytes.fromhex("83810493929190")         # keep high/d below those four
 BASE = bytes.fromhex("828210900390829003835f038416809104815f19046001900183029001915083046001")
 INV = bytes.fromhex("8082026002039002")
-END = bytes.fromhex("9050900291501515")      # q % M and the rounding bit
+END = bytes.fromhex("905090029150")          # remainder, q % M
+DOWN = END + bytes.fromhex("50")              # discard remainder
+CEIL = END + bytes.fromhex("1515")            # convert remainder to a rounding bit
 UP = bytes.fromhex("9001")
 BOTH = bytes.fromhex("80910180159091901690910190")
 
 
-def block(pair):
-    return START + (HIGH if pair else b"") + BASE + INV*8 + END + (BOTH if pair else UP)
+def block(pair, *, round_up=True):
+    tail = CEIL + (BOTH if pair else UP) if round_up else DOWN
+    return START + (HIGH if pair else b"") + BASE + INV*8 + tail
 
 
 def steps(code):
@@ -89,7 +92,12 @@ def normalized (h l r d : Nat) :=
     yield from path("refineInv", INV, "v n", "inverse v n::v", "inverse v (n+1)::v")
     pre = f"inverse (d/twos d) 8::(d/twos d)::normalized (Wide.high x y) (x*y%modulus) (x*y%d) d::(x*y%d)::d"
     inc = "flag (flag (x*y%d = 0) = 0)::(x*y/d%modulus)"
-    yield from path("divide", END, args, pre, inc, extra=bounds+" (hd : d < modulus) (pos : 0 < d)",
+    yield from path("down", DOWN, args, pre, "(x*y/d%modulus)",
+                    extra=bounds+" (hd : d < modulus) (pos : 0 < d)",
+                    finish="""  change Reached c i e s _ ⟨_,quot (Wide.high x y) (x*y%modulus) (x*y%d) d::xs,[]⟩ t at p
+  rw [quotCorrect hx hy hd pos] at p
+  exact p""")
+    yield from path("divide", CEIL, args, pre, inc, extra=bounds+" (hd : d < modulus) (pos : 0 < d)",
                     finish=f"""  change Reached c i e s _ ⟨_,flag (flag (x*y%d = 0) = 0)::quot (Wide.high x y) (x*y%modulus) (x*y%d) d::xs,[]⟩ t at p
   rw [quotCorrect hx hy hd pos] at p
   exact p""")

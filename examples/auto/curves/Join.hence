@@ -16,7 +16,7 @@ contract Join {
   {
     x += dx
     s += m
-    minimize y
+    y = min ?
   }
 
   external view reserveX() = x

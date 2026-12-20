@@ -79,7 +79,7 @@ def check_examples(docs):
     # Complete contracts and indented excerpts both come from runnable sources.
     examples = {
         "index": ["auto/Allocation.hence"],
-        "language": ["auto/Guardian.hence"],
+        "language": ["auto/Guardian.hence", "auto/curves/ExactOut.hence", "auto/curves/Redemption.hence"],
         "transfers": ["auto/FixedUnits.hence", "auto/SplitPay.hence", "fixed/Token.lean"],
         "pool": ["auto/curves/Join.hence", "auto/curves/ProductBand.hence"],
         "amm": ["auto/curves/ExactOut.hence"],
@@ -112,7 +112,7 @@ def share_burn_example(docs):
 
 
 def highlight(snippet):
-    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|minimize|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
+    code = re.sub(r"\b(external|view|uint256|UInt|bool|where|(?:min|max)(?=\s*\?)|nondecreasing|require|let|contract|invariant|state|constructor|entity|event|emit|error|else|return|address|indexed|const|if|true|do|update|interface)\b",
                   r"<b>\1</b>", escape(snippet))
     return code.replace("?", "<strong>?</strong>")
 

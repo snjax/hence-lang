@@ -111,6 +111,22 @@ theorem refineInv {v n : Nat} (p : Reached c i e s cap ⟨pc,inverse v n::v::xs,
   have p := p.fixed (Storage.one (Region.op02 o7) (by simp; omega))
   exact p
 
+theorem down {x y d : Nat} (p : Reached c i e s cap ⟨pc,inverse (d/twos d) 8::(d/twos d)::normalized (Wide.high x y) (x*y%modulus) (x*y%d) d::(x*y%d)::d::xs,[]⟩ t)
+    (ops : sees c pc [144, 80, 144, 2, 145, 80, 80] = true) (room : xs.length ≤ 990) (hx : x < modulus) (hy : y < modulus) (hd : d < modulus) (pos : 0 < d) :
+    Reached c i e s (cap+20) ⟨pc+7,(x*y/d%modulus)::xs,[]⟩ t := by
+  simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at ops
+  rcases ops with ⟨o0,o1,o2,o3,o4,o5,o6,_⟩
+  have p := p.fixed (Storage.one (Region.op90 o0) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op50 o1) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op90 o2) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op02 o3) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o4) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op50 o5) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op50 o6) (by simp; omega))
+  change Reached c i e s _ ⟨_,quot (Wide.high x y) (x*y%modulus) (x*y%d) d::xs,[]⟩ t at p
+  rw [quotCorrect hx hy hd pos] at p
+  exact p
+
 theorem divide {x y d : Nat} (p : Reached c i e s cap ⟨pc,inverse (d/twos d) 8::(d/twos d)::normalized (Wide.high x y) (x*y%modulus) (x*y%d) d::(x*y%d)::d::xs,[]⟩ t)
     (ops : sees c pc [144, 80, 144, 2, 145, 80, 21, 21] = true) (room : xs.length ≤ 990) (hx : x < modulus) (hy : y < modulus) (hd : d < modulus) (pos : 0 < d) :
     Reached c i e s (cap+24) ⟨pc+8,flag (flag (x*y%d = 0) = 0)::(x*y/d%modulus)::xs,[]⟩ t := by

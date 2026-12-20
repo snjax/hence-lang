@@ -22,7 +22,7 @@ Run the [exact-output example](amm.md#exactout-in-hence) from the source directo
 python3 -B scripts/test_exact_out.py
 ```
 
-Lean first verifies the 108-byte runtime. The test then replaces the eight-byte rounding adjustment `WAD - 1` with zero and with `WAD`. It rebuilds the deployment for each variant and checks the same specification. Look for two lines ending in `rejected by Lean`. Add `--gas` to replay all three versions on Anvil and see the lower and upper bounds fail on different inputs.
+Lean first verifies the 226-byte runtime. The test then changes the scale and, in a separate build, swaps the two output words. A narrower fixture tests two more faults by replacing the rounding adjustment `WAD - 1` with zero and with `WAD`. Look for four lines ending in `rejected by Lean`. Add `--gas` to replay the verified contract and both rounding faults on Anvil.
 
 ## Trust modes
 

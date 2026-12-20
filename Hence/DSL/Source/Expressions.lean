@@ -55,7 +55,7 @@ structure Catalog where
   formulas : List (String × Formula) := []
   endpoints : List (String × Interface × Dependency) := []
   /-- Only method tables with a checked minimum constraint accept this objective. -/
-  minimize : Bool := false
+  ratioMinimum : Bool := false
 
 structure Value where
   kind : Kind

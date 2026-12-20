@@ -6,7 +6,7 @@ contract ExactOut {
     where rate > 0
   {
     invariant scaledOut * WAD >= amountOut * rate
-    minimize scaledOut
+    scaledOut = min ?
   }
 
   external view normalized() = scaledOut

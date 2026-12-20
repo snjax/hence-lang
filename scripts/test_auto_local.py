@@ -38,11 +38,49 @@ def wrong_rounding(image):
     image.runtime = image.runtime.replace(prefix, bytes.fromhex("6002600154"))
 
 
+def payouts(_):
+    cap = 2**256 - 1
+    paid = 0
+    for units, assets, shares in [(1, 999, 2), (1, 1000, 2), (1, 1, 2), (0, 0, 1),
+                                  (cap, cap, cap), (cap-1, cap-1, cap), (0, 1, 0), (2, 1, 1)]:
+        ok = units <= shares and shares > 0
+        if ok:
+            paid = units * assets // shares
+        state = dict(paid=paid)
+        yield "redeem", [units, assets, shares], "success" if ok else "revert", None, state
+        yield "payout", [], "success", paid, state
+
+
+def redemption(base, linked, gas):
+    raw = source("Redemption")
+    parsed = parse(raw)
+    folder = base / "Redemption"
+    folder.mkdir()
+    auto.prepare(folder, raw, parsed)
+    image = checked_image(folder, parsed)
+    assert not image.wide
+    if gas:
+        measure("Redemption", raw, parsed, image, literal(folder, "creation.hex", 49152), payouts)
+    if linked:
+        audit(folder, raw, parsed, create=True)
+        ceiling = raw.replace(b"shares <= units", b"shares >= units").replace(b"max ?", b"min ?")
+        trial(base / "overpay", "Redemption with ceiling", raw, candidate=ceiling, reject=True)
+        # Without the share cap, the quotient itself can need two words.
+        wide = raw.replace(b"where units <= shares", b"")
+        assert trial(base / "wide", "Two-word maximum", wide).wide == {"paid": 1}
+        # With explicit division, a static write can fail before the zero
+        # divisor check. The generator must prove that path as well.
+        direct = raw.replace(b"invariant paid * shares <= units * assets\n    paid = max ?",
+                             b"paid = units * assets / shares")
+        trial(base / "direct", "Explicit full-width floor", direct)
+
+
 def main(linked, gas):
     WORK.mkdir(exist_ok=True)
     negative()
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
+        redemption(base, linked, gas)
         if linked:
             trial(base / "counter", "Captured affine total", COUNTER)
             bad = COUNTER.replace(b"groups + 1) }", b"groups + 1) && count <= 9999 }")

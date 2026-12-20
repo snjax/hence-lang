@@ -694,21 +694,28 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 stack[:4] = [f"(flag (modulus*{k}+{n} ≤ modulus*{h}+{l}))"]
                 nxt = pc + len(fm.GE)
             else:
-                pair = code.startswith(fm.block(True), pc)
+                pair = code.startswith(fm.START + fm.HIGH, pc)
                 block = fm.block(pair)
-                if not code.startswith(block, pc):
-                    raise ValueError("unrecognized full-width division sequence")
+                round_up = code.startswith(block, pc)
+                if not round_up:
+                    block = fm.block(pair, round_up=False)
+                    if not code.startswith(block, pc):
+                        raise ValueError("unrecognized full-width division sequence")
                 x, y, d = stack[:3]
                 n = f"({x}*{y})"
-                q = f"(FullMath.rounded {n} {d})"
+                q = f"(FullMath.rounded {n} {d})" if round_up else f"({n}/{d})"
                 hints.rounded_terms[pc] = q, d
                 hx = require("wx", f"{x} < modulus")
                 hy = require("wy", f"{y} < modulus")
                 hd = require("wd", f"{d} < modulus")
                 pos = require("positive", f"0 < {d}")
                 if not pair:
+                    # A bound on the ceiling also bounds the floor.
+                    to_ceil = "" if round_up else (
+                        f"apply Nat.lt_of_le_of_lt (show {q} ≤ FullMath.rounded {n} {d} "
+                        "from Nat.le_add_right _ _); ")
                     fit = require("small", f"{q} < modulus",
-                                  f"apply (FullMath.fits {pos}).mpr; first "
+                                  to_ceil + f"apply (FullMath.fits {pos}).mpr; first "
                                   "| exact FullMath.scaleDown (by omega) (by omega) "
                                   "| rw [Nat.mul_comm]; exact FullMath.scaleDown (by omega) (by omega) "
                                   "| omega")
@@ -722,18 +729,22 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 for r in range(8):
                     yield f"  have {hyp} := FullMath.refineInv (n := {r}) {hyp} {arg}"
                 args = f"(x := {x}) (y := {y}) (d := {d})"
-                yield f"  have {hyp} := FullMath.divide {args} {hyp} {arg} {hx} {hy} {hd} {pos}"
-                if pair:
+                divide_path = "divide" if round_up else "down"
+                yield f"  have {hyp} := FullMath.{divide_path} {args} {hyp} {arg} {hx} {hy} {hd} {pos}"
+                if round_up and pair:
                     yield f"  have {hyp} := FullMath.both {args} {hyp} {arg} {hx} {hy}"
-                    stack[:3] = [f"({q}%modulus)", f"({q}/modulus)"]
-                else:
+                elif round_up:
                     yield f"  have {hyp} := FullMath.up (n := {n}) (d := {d}) {hyp} {arg} {fit}"
-                    stack[:3] = [q]
+                elif not pair:
+                    yield f"  rw [Nat.mod_eq_of_lt {fit}] at {hyp}"
+                stack[:3] = [f"({q}%modulus)", f"({q}/modulus)"] if pair else [q]
                 if pair:
+                    high = "boundedHigh" if round_up else "floorHigh"
                     facts.append((None, f"have low{pc} : {q}%modulus < modulus := Nat.mod_lt _ (by decide)"))
-                    facts.append((None, f"have high{pc} : {q}/modulus < modulus := FullMath.boundedHigh (by omega) (by omega)"))
+                    facts.append((None, f"have high{pc} : {q}/modulus < modulus := FullMath.{high} (by omega) (by omega)"))
                     facts.append((None, f"have joined{pc} := Nat.mod_add_div {q} modulus"))
-                facts += [(None, f"have band{pc} := FullMath.band (n := {n}) (d := {d}) (by omega)"),
+                band = "band" if round_up else "floorBand"
+                facts += [(None, f"have band{pc} := FullMath.{band} (n := {n}) (d := {d}) (by omega)"),
                           (None, f"have lower{pc} := band{pc}.1"), (None, f"have upper{pc} := band{pc}.2")]
                 nxt = pc + len(block)
             cost = math = None
@@ -1355,10 +1366,11 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     if kind in ("empty", "typed", "static"):
         # An exit can be dead by the entry invariant and the path alone.
         yield indent + "all_goals try (exfalso; omega)"
-    if kind in ("empty", "typed"):
-        # d = 0 can reduce k <= d to k = 0 in a preceding guard.
+        # d = 0 can reduce k <= d to k = 0 in a preceding guard,
+        # including when a static write fails before division.
         if hints.bound_pair:
             yield indent + "all_goals try simp (disch := omega) [ite_eq_left, ite_eq_right]"
+    if kind in ("empty", "typed"):
         for n, pred in enumerate(hints.cases):
             yield indent + f"all_goals by_cases gcase{n} : {pred} <;> try simp [gcase{n}]"
             if hints.image.banks and " = " in pred:

@@ -27,6 +27,8 @@ An undefined calculation in a view or an update reverts the call. An undefined i
 | `free -= amount + fee` | Debit both amounts. Insufficient funds cause a revert. |
 | `admin = next` | Replace the administrator. |
 | `fees = ?` | Infer the resulting balance from the invariant. |
+| `burned = min ?` | Choose the smallest number of shares that covers the withdrawal. |
+| `paid = max ?` | Choose the largest payout the redeemed shares can cover. |
 | `owed = ? { exact <= owed * scale && owed * scale < exact + scale }` | Constrain the result directly, here to the smallest integer that covers the exact value. |
 
 Think of the updates as constraints on one transition. The compiler chooses the storage layout and instruction order. In [Allocation](index.md) it can omit a slot. In a [self-transfer](transfers.md) two names can refer to the same wallet. Fields outside the declared changes must keep their values.
@@ -42,13 +44,31 @@ external quote(amountOut: UInt@uint256, rate: UInt@uint256)
   where rate > 0
 {
   invariant scaledOut * WAD >= amountOut * rate
-  minimize scaledOut
+  scaledOut = min ?
 }
 ```
 
 `where` restricts the inputs at entry. Invalid inputs revert. `scaledOut` denotes the final value of the field. The right-hand side uses the arguments of the current call. With `WAD = 10^18`, the two lines inside the method select the least integer covering the scaled payout. This gives both bounds without prescribing any division instructions.
 
-Auto supports this method form for one writable `UInt` field multiplied by a positive constant or a `UInt` argument. A zero scale reverts, even when the target is zero. The lower bound must be independent of that field. Changing the chosen field or dropping the bound is a source error. See [redeeming shares](incidents.md#hundred-finance) for a variable scale.
+The direction depends on what the caller fixes. [ShareBurn](incidents.md#hundred-finance) fixes the withdrawal and asks for the fewest shares to burn. [Redemption](../examples/auto/curves/Redemption.hence) fixes the number of shares and asks for the largest payout.
+
+```hence
+external redeem(units: UInt, assets: UInt, shares: UInt)
+  where units <= shares
+{
+  invariant paid * shares <= units * assets
+  paid = max ?
+}
+```
+
+If the pool holds 999 assets against two shares, one share pays 499. Paying 500 would break the invariant. Paying 498 would satisfy the inequality but violate `max ?`. With 1,000 assets the payout is exactly 500.
+
+| Method invariant | Assignment | What Lean checks |
+| --- | --- | --- |
+| `z * d >= n` | `z = min ?` | `n <= z * d < n + d` |
+| `z * d <= n` | `z = max ?` | `z * d <= n < z * d + d` |
+
+Auto supports one writable `UInt` field `z` multiplied by a positive constant or a `UInt` input `d`. A zero input scale reverts, even when the target is zero. The target `n` must be independent of `z`. Put the assignment immediately after the invariant. The parser rejects a missing bound or a choice in the wrong direction.
 
 ### Preserving a fraction
 
@@ -62,13 +82,13 @@ external mint(dx: UInt, m: UInt)
 {
   x += dx
   s += m
-  minimize y
+  y = min ?
 }
 ```
 
-The outer fraction in `nondecreasing` is exact. Lean checks it by cross multiplication. Ordinary `UInt` division still rounds down. The constructor sets the initial reference value. Each successful mint preserves at least the entry value of the fraction. `minimize y` selects the smallest admissible final reserve. The updates are simultaneous.
+The outer fraction in `nondecreasing` is exact. Lean checks it by cross multiplication. Ordinary `UInt` division still rounds down. The constructor sets the initial reference value. Each successful mint preserves at least the entry value of the fraction. `y = min ?` selects the smallest admissible final reserve. The updates are simultaneous.
 
-Auto supports one such fraction on a local scalar contract. Numerator and denominator are products of positive constants and fields with explicit positivity invariants. The minimized field must be a single factor of the numerator. Each updated field gets one unconditional write. A read or an update to an unrelated field leaves the fraction unchanged. If no integer fits the declared cap, the mint reverts. See [minting shares](pool.md#minting-shares) for the full example.
+Auto supports one such fraction on a local scalar contract. Numerator and denominator are products of positive constants and fields with explicit positivity invariants. The chosen field must be a single factor of the numerator. This form supplies a lower bound, so only `= min ?` is available. Each updated field gets one unconditional write. A read or an update to an unrelated field leaves the fraction unchanged. If no integer fits the declared cap, the mint reverts. See [minting shares](pool.md#minting-shares) for the full example.
 
 ## Caller and ABI
 
@@ -129,6 +149,6 @@ You can write `invariant accepted < 2^512` or use the equivalent decimal constan
 
 In [ExactOut](amm.md#exactout-in-hence) two one-word arguments can produce a two-word result. In [ShareBurn](incidents.md#hundred-finance) a two-word product leads to a one-word result. Lean checks both the arithmetic and the storage mapping. Reading a value through a one-word return type reverts if it cannot fit.
 
-Auto currently supports up to seven input words, including static pairs. Pair annotations apply to external inputs only. The compiler can assign a pair and compare it with another pair or a stored value using `<`, `<=`, `>` and `>=`. For two one-word factors it can store the full product or round the quotient up in a minimum constraint. Other operations, such as multiplying two 512-bit inputs, can fail to compile. A failed proof prevents publication.
+Auto currently supports up to seven input words, including static pairs. Pair annotations apply to external inputs only. The compiler can assign a pair and compare it with another pair or a stored value using `<`, `<=`, `>` and `>=`. For two one-word factors it can store the full product or round the quotient up for `min ?` and down for `max ?`. Other operations, such as multiplying two 512-bit inputs, can fail to compile. A failed proof prevents publication.
 
 For a result that needs division, state the whole acceptable interval. A one-sided lower bound leaves the compiler free to charge too much. See the [swap pricing example](pool.md#swaps-at-fixed-supply).

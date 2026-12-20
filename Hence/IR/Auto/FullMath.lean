@@ -147,6 +147,12 @@ theorem quotCorrect {x y d : Nat} (hx : x < modulus) (hy : y < modulus)
 
 def rounded (n d : Nat) := n/d + flag (n%d ≠ 0)
 
+theorem floorBand {n d : Nat} (pos : 0 < d) :
+    n/d * d ≤ n ∧ n < n/d * d + d := by
+  have h := Nat.lt_mul_div_succ n pos
+  rw [Nat.mul_add, Nat.mul_one, Nat.mul_comm d] at h
+  exact ⟨Nat.div_mul_le_self n d, h⟩
+
 theorem band {n d : Nat} (pos : 0 < d) :
     n ≤ rounded n d * d ∧ rounded n d * d < n + d := by
   have h := Nat.div_add_mod n d
@@ -202,6 +208,11 @@ theorem boundedHigh {x y d : Nat} (hx : x < modulus) (hy : y < modulus) :
     rounded (x*y) d / modulus < modulus := by
   rw [← roundedHigh hx hy]
   exact Nat.mod_lt _ (by decide)
+
+theorem floorHigh {x y d : Nat} (hx : x < modulus) (hy : y < modulus) :
+    x*y/d / modulus < modulus := by
+  exact Nat.lt_of_le_of_lt (Nat.div_le_div_right (Nat.le_add_right _ _))
+    (boundedHigh (d := d) hx hy)
 
 theorem geFlag {k n h l : Nat} (lowN : n < modulus) (lowL : l < modulus) :
     flag (h > k ∨ h = k ∧ l ≥ n) = flag (k*modulus+n ≤ h*modulus+l) := by

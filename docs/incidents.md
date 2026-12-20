@@ -34,7 +34,7 @@ external quote(amount: UInt, assets: UInt, shares: UInt)
   where assets > 0 && shares > 0 && amount <= assets
 {
   invariant burned * assets >= amount * shares
-  minimize burned
+  burned = min ?
 }
 ```
 
@@ -48,9 +48,9 @@ From a [source checkout](../) with [Lean installed](index.md#build-and-verify), 
 python3 -B scripts/test_incidents.py --case ShareBurn --out .work/burn-demo
 ```
 
-The [test](../scripts/test_incidents.py) checks creation and runtime bytecode against the method above. It then builds a second implementation using `burned = amount * shares / assets` and tries to certify it against the same invariant. Look for `Verified ShareBurn` followed by `ShareBurn with fault` and `rejected by Lean`.
+The [test](../scripts/test_incidents.py) checks creation and runtime bytecode against the method above. It then builds a second implementation using `burned * assets <= amount * shares` and `burned = max ?`. It tries to certify that bytecode against the original minimum. Look for `Verified ShareBurn` followed by `ShareBurn with fault` and `rejected by Lean`.
 
-Add `--gas` to run both versions on [Anvil](../bench/README.md). For the inputs `(999, 1000, 2)`, the two implementations store 2 and 1 respectively. At `(500, 1000, 2)` both store 1. These examples isolate rounding because both products fit one word. For larger products the faulty EVM implementation also loses the high word. The simplified Solidity excerpt on the landing page assumes the product fits. Checked Solidity multiplication would revert on overflow.
+Add `--gas` to run both versions on [Anvil](../bench/README.md). For the inputs `(999, 1000, 2)`, the two implementations store 2 and 1 respectively. At `(500, 1000, 2)` both store 1. Both implementations keep the full product, so the comparison isolates rounding even on large inputs. The simplified Solidity excerpt on the landing page assumes the product fits. Checked Solidity multiplication would revert on overflow.
 
 The proof covers the quote for the supplied totals in the [Auto EVM profile](verification.md). A vault must read authoritative totals and burn the quoted shares as part of the same withdrawal.
 

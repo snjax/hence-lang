@@ -5,7 +5,7 @@ contract ShareBurn {
     where assets > 0 && shares > 0 && amount <= assets
   {
     invariant burned * assets >= amount * shares
-    minimize burned
+    burned = min ?
   }
 
   external view sharesToBurn() = burned
