@@ -109,14 +109,14 @@ Selective access supports direct scalar getters alongside methods that store an 
 From the repository root, with the pinned version of Lean installed, run the following commands.
 
 ```sh
-python3 scripts/hence.py explain examples/fixed/Settlement.lean
-python3 scripts/hence.py build examples/fixed/Token.lean .work/local-token --trust native
-python3 scripts/hence.py verify examples/fixed/Token.lean .work/local-token --trust native
-python3 scripts/hence.py build examples/fixed/OracleCache.lean .work/selective-cache --trust native
-python3 scripts/hence.py build examples/fixed/Settlement.lean .work/pub --engine fixed --trust native
-python3 scripts/hence.py verify examples/fixed/Settlement.lean .work/pub --trust native
-python3 scripts/hence.py build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
-python3 scripts/hence.py verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json
+hence explain examples/fixed/Settlement.lean --engine fixed
+hence build examples/fixed/Token.lean .work/local-token --trust native --engine fixed
+hence verify examples/fixed/Token.lean .work/local-token --trust native --engine fixed
+hence build examples/fixed/OracleCache.lean .work/selective-cache --trust native --engine fixed
+hence build examples/fixed/Settlement.lean .work/pub --engine fixed --trust native
+hence verify examples/fixed/Settlement.lean .work/pub --trust native --engine fixed
+hence build examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json --engine fixed
+hence verify examples/fixed/PublishBatch.lean .work/batch --trust native --closed-peers examples/fixed/PublishBatch.peers.json --engine fixed
 python3 scripts/test_publication.py --anvil
 ```
 

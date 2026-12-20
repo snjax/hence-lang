@@ -1,5 +1,6 @@
 """Static HTML, local search index and crawler metadata. No client-side router."""
 import argparse
+import hashlib
 import json
 import posixpath
 import re
@@ -121,10 +122,18 @@ def highlight(snippet):
 
 
 class Document:
-    def __init__(self, file):
+    def __init__(self, file, cli_url=None):
         self.file = file
         self.path = route(file)
         source = (ROOT/file).read_text()
+        if file == "docs/index.md":
+            before, install = source.split("<!-- npm-install -->\n")
+            install, after = install.split("<!-- /npm-install -->")
+            if cli_url:
+                install = (f"Install the [npm package]({cli_url}) directly from this site "
+                           f"([SHA-256]({cli_url}.sha256)).\n\n"
+                           f"```sh\nnpm install --global '{cli_url}'\n```\n")
+            source = before + install + after
         if file == "docs/gas.md":
             source = re.sub(r"^<!-- (pool|token|matrix|images|end) -->$", "", source, flags=re.M)
         self.tokens = MD.parse(source)
@@ -174,14 +183,14 @@ class Document:
         self.description = self.description or self.title
 
 
-def load_docs(files):
+def load_docs(files, cli_url=None):
     # An explicit reader's guide. Repository notes are sources, never search results.
     docs = {}
     for group in SECTIONS.values():
         for f in group:
             if f not in files or f in docs:
                 raise ValueError(f"Missing or duplicate Markdown page {f}")
-            docs[f] = Document(f)
+            docs[f] = Document(f, cli_url)
     if len({doc.path for doc in docs.values()}) != len(docs):
         raise ValueError("Conflicting output routes")
     return docs
@@ -258,9 +267,21 @@ def render(doc, docs, files, out, repo, revision, prefix):
     return content
 
 
-def build(out, base, repo, revision):
+def build(out, base, repo, revision, with_cli=False):
     files = tracked()
-    docs = load_docs(files)
+    cli_url = None
+    if with_cli:
+        version = json.loads((ROOT/"package.json").read_text())["version"]
+        name = f"hence-lang-cli-{version}.tgz"
+        package = ROOT/"dist"/name
+        with package.open("rb") as archive:
+            digest = hashlib.file_digest(archive, "sha256").hexdigest()
+        dest = out/"downloads"/digest[:16]/name
+        dest.parent.mkdir(parents=True)
+        shutil.copyfile(package, dest)
+        dest.with_suffix(".tgz.sha256").write_text(f"{digest}  {name}\n")
+        cli_url = base + dest.relative_to(out).as_posix()
+    docs = load_docs(files, cli_url)
     check_examples(docs)
     order = list(docs)
     urls, search = [], []
@@ -315,6 +336,7 @@ def build(out, base, repo, revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000/")
+    parser.add_argument("--with-cli", action="store_true", help="include the npm archive built by npm run bundle")
     parser.add_argument("--repository", default="", help="https://github.com/owner/repo")
     parser.add_argument("--revision", default="main")
     args = parser.parse_args()
@@ -328,7 +350,7 @@ def main():
     OUTPUT.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as tmp:
         candidate = Path(tmp)/"site"
-        build(candidate, args.base_url.rstrip("/")+"/", args.repository, args.revision)
+        build(candidate, args.base_url.rstrip("/")+"/", args.repository, args.revision, args.with_cli)
         if OUTPUT.exists():
             shutil.rmtree(OUTPUT)
         candidate.rename(OUTPUT)

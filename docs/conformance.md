@@ -47,7 +47,7 @@ In [Fixed](../Hence/IR/Auto/Batch/StorageFrame.lean), the response and all chang
 
 The [publication profile](reentrancy.md) proves that exposed reads agree on one snapshot, or that a closed call graph prevents reentry to the owner. Look for `profile = publication` in `assumptions.json`.
 
-For Fixed, run `python3 scripts/hence.py explain examples/fixed/OracleCache.lean --engine fixed` to inspect the compiler's choice for methods with external calls.
+For Fixed, run `hence explain examples/fixed/OracleCache.lean --engine fixed` to inspect the compiler's choice for methods with external calls.
 
 | Method | Protection |
 | --- | --- |

@@ -115,15 +115,15 @@ The pool comparison uses Hence's compact layout, solc via IR with one optimizer 
 
 ## How to reproduce
 
-Run `python3 website/gas.py` to check the tables against the stored measurements. To repeat the pool network experiment, use a clean Linux x86-64 checkout with the [quickstart tools](index.md). The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
+Run `python3 website/gas.py` to check the tables against the stored measurements. To repeat the pool network experiment, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
 
 ```sh
 python3 -B bench/toolchain.py
 for name in PoolAuto PoolMinimax PoolLeanOps; do
-  bin/hence build examples/fixed/$name.json .work/$name --engine project --trust native
+  hence build examples/fixed/$name.json .work/$name --engine project --trust native
 done
 spec=bench/results/project_pool/holdout/PoolLeanOps.json
-bin/hence build "$spec" .work/PoolBoth --engine project --trust native
+hence build "$spec" .work/PoolBoth --engine project --trust native
 python3 -B bench/project_pool_compilers.py .work --holdout --check \
   --linked .work/PoolBoth --lean .work/PoolHeld.lean
 ```

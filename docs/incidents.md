@@ -42,15 +42,15 @@ The inequality rules out burning one share for 999. The minimum rules out burnin
 
 ### Verify the quote
 
-From a [source checkout](../) with [Lean installed](index.md#build-and-verify), run the following command with a fresh output path.
+After [installing Hence](index.md#install-hence), choose a fresh output path. The demo includes its own copy of the contract.
 
 ```sh
-python3 -B scripts/test_incidents.py --case ShareBurn --out .work/burn-demo
+hence demo incidents --case ShareBurn --out .work/burn-demo
 ```
 
 The [test](../scripts/test_incidents.py) checks creation and runtime bytecode against the method above. It then builds a second implementation using `burned * assets <= amount * shares` and `burned = max ?`. It tries to certify that bytecode against the original minimum. Look for `Verified ShareBurn` followed by `ShareBurn with fault` and `rejected by Lean`.
 
-Add `--gas` to run both versions on [Anvil](../bench/README.md). For the inputs `(999, 1000, 2)`, the two implementations store 2 and 1 respectively. At `(500, 1000, 2)` both store 1. Both implementations keep the full product, so the comparison isolates rounding even on large inputs. The simplified Solidity excerpt on the landing page assumes the product fits. Checked Solidity multiplication would revert on overflow.
+From a source checkout, use `python3 scripts/test_incidents.py --case ShareBurn --gas` to run both versions on [Anvil](../bench/README.md). For the inputs `(999, 1000, 2)`, the two implementations store 2 and 1 respectively. At `(500, 1000, 2)` both store 1. Both implementations keep the full product, so the comparison isolates rounding even on large inputs. The simplified Solidity excerpt on the landing page assumes the product fits. Checked Solidity multiplication would revert on overflow.
 
 The proof covers the quote for the supplied totals in the [Auto EVM profile](verification.md). A vault must read authoritative totals and burn the quoted shares as part of the same withdrawal.
 
@@ -94,12 +94,12 @@ The model starts with a funded balance. Proving an ETH settlement also requires 
 
 ## Run the checks
 
-From the [source directory](../), choose a fresh output directory and run
+To check all four examples with the installed CLI, choose a fresh output directory and run
 
 ```sh
-python3 -B scripts/test_incidents.py --out .work/incidents-demo
+hence demo incidents --out .work/incidents-demo
 ```
 
 The [test](../scripts/test_incidents.py) builds each contract, checks its creation and runtime bytecode in Lean, then compiles a faulty implementation and checks it against the original source. Expect four verified packages and four lines ending in `rejected by Lean`.
 
-Add `--gas` to execute both versions on [Anvil](../bench/README.md). The test checks return values, storage and reverts. These runs show concrete counterexamples. The [certificates](verification.md) cover the four model contracts within the Auto EVM profile. They make no claim about the full historical deployments.
+From a source checkout, use `python3 scripts/test_incidents.py --gas` to execute both versions on [Anvil](../bench/README.md). The test checks return values, storage and reverts. These runs show concrete counterexamples. The [certificates](verification.md) cover the four model contracts within the Auto EVM profile. They make no claim about the full historical deployments.

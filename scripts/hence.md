@@ -1,11 +1,11 @@
 # CLI reference
 
-Run the following commands from the project root with Python 3.11 or later and the Lean and Lake versions selected by [lean-toolchain](../lean-toolchain).
+[Install the npm package](../docs/index.md#install-hence) and run `hence examples` once in an empty directory. Run `hence --help` for the full list of commands. Commands invoking repository test scripts separately require a source checkout.
 
 ```sh
-python3 scripts/hence.py explain examples/checked/Square.hence
-python3 scripts/hence.py build examples/checked/Square.hence .work/Square
-python3 scripts/hence.py verify examples/checked/Square.hence .work/Square
+hence explain examples/checked/Square.hence
+hence build examples/checked/Square.hence .work/Square
+hence verify examples/checked/Square.hence .work/Square
 ```
 
 `explain` parses the source and lists the selected profile and methods. A successful parse alone says nothing about the existence of a verified implementation.
@@ -16,12 +16,12 @@ python3 scripts/hence.py verify examples/checked/Square.hence .work/Square
 
 ## Publishing state before an external call
 
-Fixed chooses reentrancy protection automatically in `explain`, `build` and `verify`. The `--engine cei` option remains an alias for `--engine fixed`. Lean can execute commands in source files. Review your source before selecting `--engine fixed`. In a Git checkout, the CLI recognizes unmodified `examples/fixed/*.lean` files by comparing their bytes with `HEAD` and passing the checked copy to Lean. In a release archive, explicitly select `--engine fixed` for trusted sources.
+Fixed chooses reentrancy protection automatically in `explain`, `build` and `verify`. The `--engine cei` option remains an alias for `--engine fixed`. Lean can execute commands in source files. Review your source before selecting `--engine fixed`. When invoked through the development script in a Git checkout, the CLI recognizes unmodified `examples/fixed/*.lean` files by comparing their bytes with `HEAD` and passing the checked copy to Lean. With the npm package or a release archive, explicitly select `--engine fixed` for trusted sources.
 
 ```sh
-python3 scripts/hence.py explain examples/fixed/Settlement.lean
-python3 scripts/hence.py build examples/fixed/Settlement.lean .work/Settlement --trust native
-python3 scripts/hence.py verify examples/fixed/Settlement.lean .work/Settlement --trust native
+hence explain examples/fixed/Settlement.lean --engine fixed
+hence build examples/fixed/Settlement.lean .work/Settlement --trust native --engine fixed
+hence verify examples/fixed/Settlement.lean .work/Settlement --trust native --engine fixed
 ```
 
 Publication lets a callee observe a consistent new state before confirming the operation. If all callbacks must fail, pass `--guarded` at both build and verification time. This mode preserves the earlier history certificate format and is incompatible with `--optimize`, `--direct-entry` and `--closed-peers`. Ordinary `verify` also supports older packages. It uses the package format as a hint, reconstructs the statement, checks every file and stops on any error.
@@ -43,19 +43,19 @@ Pass the source directory or the pool fee file and select a profile explicitly. 
 | `three-pool-linked` | The same sources and two external code images | [ThreePool.Linked](../Hence/ThreePool/Linked.lean) links the pool to its LP token and three instances of the same ERC-20 implementation. Verification requires `--trust native`. |
 
 ```sh
-python3 scripts/hence.py explain examples/historical --engine market
-python3 scripts/hence.py build examples/historical .work/V1 --engine market
-python3 scripts/hence.py verify examples/historical .work/V1 --engine market
+hence explain examples/historical --engine market
+hence build examples/historical .work/V1 --engine market
+hence verify examples/historical .work/V1 --engine market
 
-python3 scripts/hence.py explain examples/historical --engine market-factory --trust native
-python3 scripts/hence.py build examples/historical .work/Factory --engine market-factory --trust native
-python3 scripts/hence.py verify examples/historical .work/Factory --engine market-factory --trust native
+hence explain examples/historical --engine market-factory --trust native
+hence build examples/historical .work/Factory --engine market-factory --trust native
+hence verify examples/historical .work/Factory --engine market-factory --trust native
 
-python3 scripts/hence.py build Hence/DSL/ThreePool .work/Pool --engine three-pool
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/Pool --engine three-pool
+hence build Hence/DSL/ThreePool .work/Pool --engine three-pool
+hence verify Hence/DSL/ThreePool .work/Pool --engine three-pool
 
-python3 scripts/hence.py build Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
+hence build Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
+hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
 ### Cancun receipts and gas comparison
@@ -67,11 +67,11 @@ To check the specific history, enter the catalog of receipts in both teams. The 
 ```sh
 market=bench/results/v1-market/replay
 pool=bench/results/three_pool
-python3 scripts/hence.py build examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
-python3 scripts/hence.py verify examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
-python3 scripts/hence.py build examples/historical .work/MarketSlices --engine market-slices --trust native --replay "$market" --compare
-python3 scripts/hence.py build Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+hence build examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
+hence verify examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
+hence build examples/historical .work/MarketSlices --engine market-slices --trust native --replay "$market" --compare
+hence build Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+hence verify Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
 ```
 
 In field `replay` of the final JSON, the number of transactions, the number of enclosed calls and the total gas on receipts are indicated. Child Gas Calls are already included in transactions. The `replay.certificateSHA256` field is the same as `trust.sourceProofSHA256` and contains SHA-256 text of the newly built Lean certificate. When you recheck with the same data and tool version, compare this hash and `sha256` field to the build report. The `trust.additional` lists the facts accepted through `native_decide`. To save the certificate, run [verify_market_history.py](verify_market_history.py) with the same receipts and comparison mode, or [verify_three_pool.py](verify_three_pool.py) with `--link-peers`, `--native-images` and `--replay`.
@@ -112,9 +112,9 @@ In `market-slices`, the `--replay` and `--compare` flags work after the DSL edit
 For example, if you raise the minimum down payment to 7 000 000 001 wei in a copy of the `examples/historical` source, you get another code, so you can write a new pair of histories on Anvil and check the package again.
 
 ```sh
-python3 scripts/hence.py build .work/Edited .work/Issued --engine market-slices --trust native
+hence build .work/Edited .work/Issued --engine market-slices --trust native
 python3 bench/v1_market_history.py --package .work/Issued --minimum-initial 7000000001 --output .work/EditedHistory
-python3 scripts/hence.py verify .work/Edited .work/Issued --engine market-slices --trust native --replay .work/EditedHistory --compare
+hence verify .work/Edited .work/Issued --engine market-slices --trust native --replay .work/EditedHistory --compare
 ```
 
 The `--minimum-initial` setting sets the expectation of the Anvil scenario. Lean derives the condition from the original DSL. In this scenario, gas cost is compared on five deployments and 166 matched calls. When the pool is reopened in transaction #172, the amended contract rejects the 10⁹ wei contribution. There is no gas in comparison from this place. The whole experiment, including editing the source code, reproduces `python3 scripts/test_market_recompile.py`.
@@ -180,9 +180,9 @@ When referring to the issuer, the engine executes the LP method with a decoded r
 The [stand-alone](../examples/pools/ThreePool.requests.json) has enough input, no node and no receipt archive.
 
 ```sh
-python3 scripts/hence.py build Hence/DSL/ThreePool .work/PoolScenario \
+hence build Hence/DSL/ThreePool .work/PoolScenario \
   --engine three-pool-linked --trust native --requests examples/pools/ThreePool.requests.json
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/PoolScenario \
+hence verify Hence/DSL/ThreePool .work/PoolScenario \
   --engine three-pool-linked --trust native --requests examples/pools/ThreePool.requests.json
 ```
 
@@ -193,11 +193,11 @@ JSON has two arrays. In `deployments`, once specify the roles of `coin0`, `coin1
 To test [quotations](../examples/pools/ThreePoolRules.lean) on the model itself, run the next command from the dependency environment in `requirements-solvers.txt`. Specify the new name of the output file. Use only trusted local Lean files, as Lean executes commands in them.
 
 ```sh
-python3 scripts/hence.py prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean \
   --relation ThreePoolRules.quoteBound --trust z3 --out .work/QuoteBound.lean
-python3 scripts/hence.py prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean \
   --relation ThreePoolRules.noOvershoot --trust z3 --out .work/Bounds.lean
-python3 scripts/hence.py prove examples/pools/ThreePoolRules.lean \
+hence prove examples/pools/ThreePoolRules.lean \
   --relation ThreePoolRules.monotoneRamp --trust z3 --out .work/Monotone.lean
 ```
 
@@ -213,10 +213,10 @@ The `hence build` and `hence verify` commands also accept `--requests` along wit
 cat >.work/requests.json <<'JSON'
 [{"from":"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266","to":"0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9","input":"0x06fdde03","frameGas":400000,"timestamp":1700000060,"keep":true}]
 JSON
-python3 scripts/hence.py build Hence/DSL/ThreePool .work/LinkedInputs \
+hence build Hence/DSL/ThreePool .work/LinkedInputs \
   --engine three-pool-linked --trust native \
   --replay bench/results/three_pool --requests .work/requests.json
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/LinkedInputs \
+hence verify Hence/DSL/ThreePool .work/LinkedInputs \
   --engine three-pool-linked --trust native \
   --replay bench/results/three_pool --requests .work/requests.json
 ```
@@ -254,7 +254,7 @@ for call in calls:
 calls.append(dict(calls[0], value=1))
 Path(".work/priced.json").write_text(json.dumps(data))
 PYTHON
-python3 scripts/hence.py verify Hence/DSL/ThreePool .work/LinkedInputs \
+hence verify Hence/DSL/ThreePool .work/LinkedInputs \
   --engine three-pool-linked --trust native --requests .work/priced.json
 ```
 
@@ -300,9 +300,9 @@ python3 scripts/test_three_pool_payout_gas.py .work/PoolTrace
 In both pool profiles, you can select [Liquidity change fee](../examples/historical/ThreePool.hence) as one file. All other rules are taken from the local model. The external interface remains the same.
 
 ```sh
-python3 scripts/hence.py explain examples/historical/ThreePool.hence --engine three-pool-linked
-python3 scripts/hence.py build examples/historical/ThreePool.hence .work/Priced --engine three-pool-linked --trust native
-python3 scripts/hence.py verify examples/historical/ThreePool.hence .work/Priced --engine three-pool-linked --trust native
+hence explain examples/historical/ThreePool.hence --engine three-pool-linked
+hence build examples/historical/ThreePool.hence .work/Priced --engine three-pool-linked --trust native
+hence verify examples/historical/ThreePool.hence .work/Priced --engine three-pool-linked --trust native
 ```
 
 [file-file](../Hence/DSL/ThreePool/ThreePool.hence) is given an `checked lpRate(fee: UInt) = fee * 3 / 8`. In the formula `x * n / d`, you can specify `n` and `d` constant expressions, for example `fee * (300 + 1) / (8 * 100)`. Each intermediate value must be placed in 256 bits and the denominator must be positive. [The Lean kernel checks](../Hence/DSL/Checked/Scale.lean) matches the calculation to the original bytes for any argument, including multiplication overflow. For example, replacing `3 / 8` with `6 / 16` changes the overflow limit. The certificate does not establish the economic feasibility of the selected rate.
@@ -327,9 +327,9 @@ In the pool directory, next to the five Lean modules, you can put the `ThreePool
 mkdir .work/PoolSource
 cp Hence/DSL/ThreePool/{Contract,Assets,Liquidity,State,Math}.lean .work/PoolSource/
 cp examples/checked/solvers/factored/*.hence .work/PoolSource/
-python3 scripts/hence.py explain .work/PoolSource --engine three-pool
-python3 scripts/hence.py build .work/PoolSource .work/Factored --engine three-pool
-python3 scripts/hence.py verify .work/PoolSource .work/Factored --engine three-pool
+hence explain .work/PoolSource --engine three-pool
+hence build .work/PoolSource .work/Factored --engine three-pool
+hence verify .work/PoolSource .work/Factored --engine three-pool
 ```
 
 When checking the package, Lean analyzes the selected files. After substituting the names, the number of arguments, the order of operations, the constants, the accuracy and the limit of iterations must match. In particular, the transfer of division through multiplication can change rounding or cause overflow. [Rule of verification](../Hence/IR/Checked/Replacement.lean) does not allow such a replacement. In both profiles, the correspondence of the formulas is checked by the Lean kernel.
@@ -438,9 +438,9 @@ To reduce the fee from 0.3% to 0.2%, replace all three `997` multipliers with `9
 mkdir -p .work/NewPrice
 cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.hence .work/NewPrice/
 sed -i 's/997/998/g' .work/NewPrice/Exchange.hence
-python3 scripts/hence.py explain .work/NewPrice --engine market-slices
-python3 scripts/hence.py build .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
-python3 scripts/hence.py verify .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
+hence explain .work/NewPrice --engine market-slices
+hence build .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
+hence verify .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
 ```
 
 [Through-test](test_market_fee.py) checks for ABI matching, failure to replace both images with original and exchange results in both directions to Cancun Anvil.
@@ -457,13 +457,13 @@ cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.hence .work/Edi
 sed -i 's/move(/reallocate(/g' .work/Edited/LiquidityToken.hence
 sed -i 's/numerator/dividend/g' .work/Edited/Exchange.hence
 sed -i 's/inputPrice(/quoteIn(/g' .work/Edited/{Exchange,ExchangeActions}.hence
-python3 scripts/hence.py explain .work/Edited --engine market --trust native
-python3 scripts/hence.py build .work/Edited .work/Renamed --engine market --trust native
-python3 scripts/hence.py verify .work/Edited .work/Renamed --engine market --trust native
+hence explain .work/Edited --engine market --trust native
+hence build .work/Edited .work/Renamed --engine market --trust native
+hence verify .work/Edited .work/Renamed --engine market --trust native
 sed -i 's/addLiquidity/issueUnits/g' .work/Edited/ExchangeActions.hence
-python3 scripts/hence.py explain .work/Edited --engine market-slices
-python3 scripts/hence.py build .work/Edited .work/Issued --engine market-slices --trust native
-python3 scripts/hence.py verify .work/Edited .work/Issued --engine market-slices --trust native
+hence explain .work/Edited --engine market-slices
+hence build .work/Edited .work/Issued --engine market-slices --trust native
+hence verify .work/Edited .work/Issued --engine market-slices --trust native
 ```
 
 ### Checking a specific history of Exchange
@@ -471,8 +471,8 @@ python3 scripts/hence.py verify .work/Edited .work/Issued --engine market-slices
 The `--history` flag, when assembled or re-checked, adds to `Request.delivered`'s approval a conjunction with [`Market.Replay.Replayed`](../Hence/Market/TotalHistory.lean). Example [Exchange.history.json](../examples/historical/Exchange.history.json) specifies the deployment and five direct requests to the received address. The token in the example always returns the word 60. Such a history verifies the preservation of the state and cancellation of the record at `keep: false`. It does not establish the compliance of the ERC-20 token.
 
 ```sh
-python3 scripts/hence.py build examples/historical .work/History --engine market-slices --trust native --history examples/historical/Exchange.history.json
-python3 scripts/hence.py verify examples/historical .work/History --engine market-slices --trust native --history examples/historical/Exchange.history.json
+hence build examples/historical .work/History --engine market-slices --trust native --history examples/historical/Exchange.history.json
+hence verify examples/historical .work/History --engine market-slices --trust native --history examples/historical/Exchange.history.json
 ```
 
 The package contains the previous six files. The history is presented separately at each launch. The `coverage.replayed` report contains SHA-256 of the original JSON, the number of requests and the search limit. In the `trust.additional` list, a native `Candidate.historyAccepted` test must appear for this statement. Without a flag, only the general contract approval is verified.
@@ -496,8 +496,8 @@ Successful verification allows for reverts and exceptions provided by the model.
 ```sh
 mkdir -p .work
 python3 scripts/example_market_token.py --certified-token > .work/token.json
-python3 scripts/hence.py build examples/historical .work/MarketToken --engine market-slices --trust native --history .work/token.json
-python3 scripts/hence.py verify examples/historical .work/MarketToken --engine market-slices --trust native --history .work/token.json
+hence build examples/historical .work/MarketToken --engine market-slices --trust native --history .work/token.json
+hence verify examples/historical .work/MarketToken --engine market-slices --trust native --history .work/token.json
 ```
 
 At the start of the example, the pool owns 20 units of ETH and 60 units of the token. In nine requests, the first purchase is canceled by an external call, the second is saved. The quotation for 5 ETH units varies from 11 to 8. The sale without permission then reverts ETH payments. [Regression test](test_example_market_token.py) separates the amounts, events and reasons for revert.
@@ -517,8 +517,8 @@ The `coverage.replayed.certifiedTokens` report lists the verified addresses. The
 Choose the `--engine fixed` explicitly. The input file must be a local Lean trusted source. His commands are carried out even in the analysis. [Examples](../examples/fixed/README.md) shows simultaneous assignments, events, and automatic invariant preservation verification.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Limits.lean .work/Limits --engine fixed
-python3 scripts/hence.py verify examples/fixed/Limits.lean .work/Limits --engine fixed --gas
+hence build examples/fixed/Limits.lean .work/Limits --engine fixed
+hence verify examples/fixed/Limits.lean .work/Limits --engine fixed --gas
 ```
 
 In builds with scalar fields and single tables, `Delivery` includes [FixedNetwork.Deployments](../Hence/IR/Auto/Batch/FixedNetwork.lean). When linking roles, this conclusion is added for each such external contract. It is applied to a network with established images, proven origin of the tracked contract from the constructor, and coverage of instructions for all calls reached. An arbitrary sequence of direct requests is submitted to network participants with sufficient funds and without recourse to precompiled contracts. For each instance tracked, DSL history and storage compliance are checked. Alien behavior is limited only by the terms of the interface, until a separate certificate of the external contract is presented.
@@ -542,9 +542,9 @@ The `--gas` flag displays [gas conditions and limits for local Fixed methods and
 In Fixed, the `--requests` flag, along with `--gas --trust native`, checks [Independent calls with specified balances and permissions](../examples/fixed/README.md#independent-token-calls) by default. For example, for [Collection](../examples/fixed/Collection.requests.json), both `balance()` requests return 7, although in between the two in the file is `collect(100)`.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Collection.lean .work/CollectionForecast \
+hence build examples/fixed/Collection.lean .work/CollectionForecast \
   --engine fixed --gas --trust native --requests examples/fixed/Collection.requests.json
-python3 scripts/hence.py verify examples/fixed/Collection.lean .work/CollectionForecast \
+hence verify examples/fixed/Collection.lean .work/CollectionForecast \
   --engine fixed --gas --trust native --requests examples/fixed/Collection.requests.json
 ```
 
@@ -569,9 +569,9 @@ To read [balances and permits](../examples/fixed/README.md#reading-allowances-fr
 [Portfolio](../examples/fixed/Portfolio.lean) has two different external contracts. `link-roles` receives one binding for each address field. Specify `--peer` for the verified Fixed contract with local getters and `--token` for the built-in ERC–20 image. Both options can be repeated.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/Portfolio.lean .work/Portfolio --engine fixed --trust native
-python3 -B scripts/hence.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
-python3 -B scripts/hence.py link-roles examples/fixed/Portfolio.lean .work/Portfolio \
+hence build examples/fixed/Portfolio.lean .work/Portfolio --engine fixed --trust native
+hence build examples/fixed/Count.lean .work/Count --engine fixed --trust native
+hence link-roles examples/fixed/Portfolio.lean .work/Portfolio \
   --peer counter examples/fixed/Count.lean .work/Count --token token \
   --trust native --out .work/PortfolioLink.lean
 python3 -B scripts/test_fixed_roles.py .work/Portfolio .work/Count
@@ -586,8 +586,8 @@ For transfer chains without intermediate reads in this profile, the `Timed.Bound
 For [Receipts](../examples/fixed/Receipts.lean), one method reads the balance, calls `transferFrom`, and reads the balance again. For a new assembly, `certify --token asset` is enough. The finished package can be linked to the token via `link-roles`. The `link-token` command and the `certify --link-token` parameter are designed for translation chains with only `true` responses.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Receipts.lean .work/Receipts --engine fixed --trust native
-python3 scripts/hence.py link-roles examples/fixed/Receipts.lean .work/Receipts --token asset --trust native --out .work/ReceiptsLink.lean
+hence build examples/fixed/Receipts.lean .work/Receipts --engine fixed --trust native
+hence link-roles examples/fixed/Receipts.lean .work/Receipts --token asset --trust native --out .work/ReceiptsLink.lean
 ```
 
 `Timed.ThreadedRoles` associates sequential observations with actual child calls, and `Timed.TokenThread` transfers balances and allowances between them. Each read sees the state in its step.
@@ -620,16 +620,16 @@ For [address-balance](../examples/fixed/README.md#balances-by-address), specify 
 
 In the `fixed` profile, you can add scalar fields to the end of the [counter](../examples/fixed/README.md#updating-without-moving-data) record. The names, types and order of the existing fields must be the same. Even replacing `address` with `UInt` with `< 2^160` is rejected. For table entries at [Leave a reserve for new fields](#fixed-upgrades-with-balances). [Example of SharePool update](../examples/fixed/README.md#upgrading-a-pool-with-allowances) shows how to test the invariant of a new version, maintaining balances, allowances, and behaviors of previous methods.
 
-For [Count](../examples/auto/Count.hence), range verification is built into the `state total: uint256` declaration. The `python3 scripts/hence.py build examples/auto/Count.hence .work/Count --engine auto` command checks the transitions, saving invariants and [result of each call](../Hence/IR/Auto/World.lean) for any gas budget already open frame. The `verify` command builds this target from the source and bytes of the package. The `auto` profile includes local operations only. Conditions for external reads are given by [separately](#external-reads).
+For [Count](../examples/auto/Count.hence), range verification is built into the `state total: uint256` declaration. The `hence build examples/auto/Count.hence .work/Count --engine auto` command checks the transitions, saving invariants and [result of each call](../Hence/IR/Auto/World.lean) for any gas budget already open frame. The `verify` command builds this target from the source and bytes of the package. The `auto` profile includes local operations only. Conditions for external reads are given by [separately](#external-reads).
 
 ## Sufficient gas for deployment and Auto calls
 
 For the `auto` profile, the `--gas` flag asks for additional proof for the constructor and each method, which can be obtained for the package already assembled.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
-python3 scripts/hence.py verify examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
-python3 scripts/hence.py build examples/auto/Grant.hence .work/GrantGas --engine auto --gas
+hence build examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
+hence verify examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
+hence build examples/auto/Grant.hence .work/GrantGas --engine auto --gas
 ```
 
 When assembled from `--gas` to `AutoProof.lean`, proof of the gas boundary is preserved along with proof of the behavior of bytecode. The `verify` command checks them all in one pass, even without a flag. When checking, the flag includes the seal of the report. If the package contained only proof of behavior, `verify --gas` additionally builds and verifies proof of boundaries in the temporal directory. The package and its `trust.json` remain the same.
@@ -646,14 +646,13 @@ The numbers are [bytecode analyzer](auto_gas.py). Lean rechecks the execution an
 
 ## Solver trust
 
+The npm package includes the [pinned solver versions](../requirements-solvers.txt). Installing the CLI does not enable either solver as a proof authority.
+
 For a scalar profile, `auto`, [Invariant contracts for Lean](../examples/fixed/README.md), and [Client with Certified Scalar Contract](#external-reads), you can allow native computations of Lean (`--trust native`) and additionally select one solver (`--trust z3` or `--trust cvc5`). Without the `--trust` parameter, only standard `propext`, `Quot.sound`, and `Classical.choice` can be checked. A separate `--smt` parameter gives the optimizer hints and does not expand the trusted base by itself.
 
 ```sh
-python3 -m venv .work/solvers
-. .work/solvers/bin/activate
-python -m pip install -r requirements-solvers.txt
-python scripts/hence.py build examples/auto/Matching.hence .work/Matching --engine auto --trust z3
-python scripts/hence.py verify examples/auto/Matching.hence .work/Matching --engine auto --trust z3
+hence build examples/auto/Matching.hence .work/Matching --engine auto --trust z3
+hence verify examples/auto/Matching.hence .work/Matching --engine auto --trust z3
 ```
 
 In [Matching](../examples/auto/Matching.hence), the two non-negative values in the sum do not exceed 100. The product is not superior to the 2500. When 2500 is replaced by 2499, the case of `50 × 50` refutes invariant. The obligation comes from verifying a specific bytecode. The solver obtains arithmetic presuppositions and the negation of the goal. Only `unsat` gives Lean the right to accept the corresponding named axiom. An `unknown` response, timeout, or solver error does not confirm the goal. Rejection of the request does not preclude separate proof by Lean’s standard tactics.
@@ -663,14 +662,14 @@ In this mode, trust the native compiler and Lean compiler. For SMT, we also rely
 To test one method in an `fixed` profile, use `--post`. Names without a prefix denote fields at the entry. The `result.x` record sets the field value after a successful call. The names `args.dx` and `args.minY` refer to the parameters of the chosen method. The `uint256` and `address` parameters are supported. When calculating their positions, the previous fixed-length arrays are taken into account. `msg.sender` and `msg.self` are taken from the current call frame. `+`, `-`, `*`, `/`, brackets, `==`, `!=`, `<`, `<=`, `>`, `>=` and `&&` are supported. In `--post`, the division is rounded down. For each `a / b` Lean additionally requires `0 < b`, for each `a - b` requires `b <= a`. These conditions are tested for all successful transitions, even if the expression is multiplied by zero. Intermediate results in a property are not limited to machine word width. The name should definitely choose the method. Unknown name or overload leads to rejection. In the absence of successful transitions, the condition is met trivially. Verification does not establish that there is a successful call.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
+hence prove examples/fixed/Buckets.lean --engine fixed \
   --post move 'manager == msg.sender && result.left + args.amount == left && result.right == right + args.amount'
 ```
 
 For example, the exact quote of [Product](../examples/fixed/Product.lean) and the minimum output can be compared to the change in reserve. In [check of exchange with a fee of 0.3%](test_fixed_certify.py), the quote formula is replaced by `args.dx * 997 * y / (x * 1000 + args.dx * 997)`. Starting `python3 scripts/test_fixed_certify.py --fee` checks both directions and the wrong factor of 998.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --trust z3 \
+hence prove examples/fixed/Product.lean --engine fixed --trust z3 \
   --post sellX 'y - result.y == args.dx * y / (x + args.dx) && args.minY <= y - result.y'
 ```
 
@@ -679,7 +678,7 @@ The `certify` command combines build, property validation, and binding to byteco
 To automatically verify all methods, it is enough to specify the token bytecode through `--link-token`. By default, ERC‐20 from this repository is used.
 
 ```sh
-python3 scripts/hence.py certify examples/fixed/Product.lean .work/ProductTokens \
+hence certify examples/fixed/Product.lean .work/ProductTokens \
   --engine fixed --link-token --trust z3 --expected-calls 100
 ```
 
@@ -688,7 +687,7 @@ In [certificate](../Hence/IR/Auto/Batch/TokenCoverage.lean), `Timed.BoundTokenEf
 If the method alternates between balance reads and payments, specify one `--token` for each token address field. For example, for [DistinctMarket](../examples/fixed/DistinctMarket.lean), one command checks both sides of the exchange, different token addresses when deployed, and sufficient gas supply.
 
 ```sh
-python3 scripts/hence.py certify examples/fixed/DistinctMarket.lean .work/MarketChecks \
+hence certify examples/fixed/DistinctMarket.lean .work/MarketChecks \
   --engine fixed --token coinX --token coinY --distinct coinX coinY \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --funded --trust native
@@ -705,10 +704,10 @@ In addition, you can independently specify the expected order of payments, recip
 For [Product](../examples/fixed/Product.lean), all five conditions are collected in [Product.rules](../examples/fixed/Product.rules). The first run only tests them on the model and produces one rule conjunction theorem. The second checks the same build conditions and links calls to the bytecode of two ERC-20 instances.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --trust z3 \
+hence prove examples/fixed/Product.lean --engine fixed --trust z3 \
   --rules examples/fixed/Product.rules --out .work/ProductModel.lean
 
-python3 scripts/hence.py certify examples/fixed/Product.lean .work/ProductChecks \
+hence certify examples/fixed/Product.lean .work/ProductChecks \
   --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
 ```
 
@@ -783,7 +782,7 @@ In v5, a separate conditional proof `composition.FixedAssumed` for [CountCache](
 For a separate repeat in a trusted revision, specify `--package` from the unpacked release catalog. In the `artifacts/Trusted/FixedAssumed` folder are `FixedAssumed.lean` and two accompanying files with the suffixes `.assumptions.json` and `.trust.json`. Both contain SHA-256 proof. When fully verified, the archive does not set a boundary or assumptions, they are selected by the audited audit.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/CountCache.lean --engine fixed --trust native \
+hence prove examples/fixed/CountCache.lean --engine fixed --trust native \
   --bound 'saved <= 100' --assume 'count() <= 100' \
   --package "$unpacked/$name/artifacts/Trusted/CountCache-native" --out .work/FixedAssumed.lean
 ```
@@ -809,21 +808,21 @@ The `--compiler-only` flag requires `--trusted` and excludes `--linked` in the r
 ## Model property
 
 ```sh
-python3 scripts/hence.py prove examples/auto/Product.hence --nondecreasing 'x * y' --out .work/PoolPolicy.lean
-python3 scripts/hence.py build examples/auto/Product.hence .work/Pool
-python3 scripts/hence.py prove examples/auto/Product.hence --nondecreasing 'x * y' --package .work/Pool
+hence prove examples/auto/Product.hence --nondecreasing 'x * y' --out .work/PoolPolicy.lean
+hence build examples/auto/Product.hence .work/Pool
+hence prove examples/auto/Product.hence --nondecreasing 'x * y' --package .work/Pool
 ```
 
 The first command tests the formula on the DSL model. It takes expression over scalar fields. If successful, the `--out` retains proof of the model. The last command checks the same formula along with the `auto` package and transfers the result to the final series of calls. For [history](../Hence/IR/Auto/WorldProperty.lean), each pair of neighboring states and the result relative to the onset are checked. All frames have a storage address and a code address, the two addresses may differ. Arbitrary inputs, senders and gas budgets are allowed. At the transaction boundary, the result of decoding the computed fields should depend only on the persistent storage. The checker outputs this condition for package layout. Calls presuppose an already open frame and an acceptable initial state. Each test re-examines the approved text. [Boundaries of approval and tests](../examples/auto/README.md).
 
-In argument contracts, `prove` checks transitions after creation at all acceptable initial values. For example, `python3 scripts/hence.py prove examples/auto/Initial.hence --nonincreasing held`. The formula shows the fields and the definitions of the contract. The parameters of the constructor are not included in its scope of visibility. With the `--package`, the specific constructor and its ABI are also re-checked.
+In argument contracts, `prove` checks transitions after creation at all acceptable initial values. For example, `hence prove examples/auto/Initial.hence --nonincreasing held`. The formula shows the fields and the definitions of the contract. The parameters of the constructor are not included in its scope of visibility. With the `--package`, the specific constructor and its ABI are also re-checked.
 
 ## Upgrades without data migration
 
 ```sh
-python3 scripts/hence.py build examples/auto/Reserve.hence .work/First
-python3 scripts/hence.py build examples/auto/ReserveV2.hence .work/Next --layout-from .work/First
-python3 scripts/hence.py upgrade examples/auto/Reserve.hence .work/First \
+hence build examples/auto/Reserve.hence .work/First
+hence build examples/auto/ReserveV2.hence .work/Next --layout-from .work/First
+hence upgrade examples/auto/Reserve.hence .work/First \
   examples/auto/ReserveV2.hence .work/Next --keep-abi --out .work/Replacement.lean
 ```
 
@@ -836,8 +835,8 @@ Without additional flags, you can change the interface. `--keep-abi` requires yo
 To preserve the logic of the old methods, use `--keep-behavior`. It includes `--keep-abi`. For [ExtendedReserve](../examples/auto/ExtendedReserve.hence), it passes, for [ReserveV2](../examples/auto/ReserveV2.hence), it indicates the first invariant and methods `available` and `book`.
 
 ```sh
-python3 scripts/hence.py build examples/auto/ExtendedReserve.hence .work/Extended --layout-from .work/First
-python3 scripts/hence.py upgrade examples/auto/Reserve.hence .work/First \
+hence build examples/auto/ExtendedReserve.hence .work/Extended --layout-from .work/First
+hence upgrade examples/auto/Reserve.hence .work/First \
   examples/auto/ExtendedReserve.hence .work/Extended --keep-behavior --out .work/Retained.lean
 ```
 
@@ -863,10 +862,10 @@ For two implementations with both tables, no external calls, and up to one word 
 
 ```sh
 token=examples/fixed/Token.lean
-python3 -B scripts/hence.py build "$token" .work/FirstToken --engine fixed --trust native
-python3 -B scripts/hence.py build "$token" .work/SecondToken --engine fixed --trust native \
+hence build "$token" .work/FirstToken --engine fixed --trust native
+hence build "$token" .work/SecondToken --engine fixed --trust native \
   --zero-transfer-percent 20 --expected-calls 100
-python3 -B scripts/hence.py upgrade "$token" .work/FirstToken "$token" .work/SecondToken \
+hence upgrade "$token" .work/FirstToken "$token" .work/SecondToken \
   --engine fixed --trust native --keep-behavior \
   --proxy-config 0x0000000000000000000000000000000000000066 \
     0x0000000000000000000000000000000000000068 0x0000000000000000000000000000000000000067 \
@@ -903,9 +902,9 @@ For a related deployment plan, explicitly specify `--engine bundle`. The entry i
 By default, Lean checks all instructions and call addresses in the final bytes, including places missed in `links`. Fixed goals within the plan, cycles, and self-challenges are allowed. Theorem `executes` gives the result for each call in any finite sequence with entry points within the plan. The result may be revert or exhaustion of the gas. This is a frame-level test. If you only need to check for deployment and connections, such as when you dynamically select an address, point `"closed": false` at the root of JSON. Then CLI clearly communicates the remaining assumption of feasibility. The old-format packages need to be reassembled.
 
 ```sh
-python3 scripts/hence.py explain input.json --engine bundle
-python3 scripts/hence.py build input.json .work/Release --engine bundle
-python3 scripts/hence.py verify input.json .work/Release --engine bundle
+hence explain input.json --engine bundle
+hence build input.json .work/Release --engine bundle
+hence verify input.json .work/Release --engine bundle
 ```
 
 `python3 scripts/test_hence.py` is available to check the interface itself. You can limit the launch to one profile, like `python3 scripts/test_hence.py --engine checked`.
@@ -929,10 +928,10 @@ For a certified [scalar](../examples/static/Limits.hence), the source `--peer` a
 at=0x5fbdb2315678afecb367f032d93f642f64180aa3
 peer=examples/static/Limits.hence
 client=examples/static/LimitsView.hence
-python3 scripts/hence.py build "$peer" .work/Limits --engine auto
-python3 scripts/hence.py build "$client" .work/LimitsView --engine static \
+hence build "$peer" .work/Limits --engine auto
+hence build "$client" .work/LimitsView --engine static \
   --at "$at" --peer "$peer" --peer-package .work/Limits
-python3 scripts/hence.py verify "$client" .work/LimitsView --engine static \
+hence verify "$client" .work/LimitsView --engine static \
   --at "$at" --peer "$peer" --peer-package .work/Limits
 cat .work/LimitsView/assumptions.json
 ```
@@ -946,8 +945,8 @@ The `assumptions.json` file from the `LimitsView` client lists the conditions th
 With methods 1–64, the `fixed` profile can be [pick up dispatcher](../examples/fixed/README.md#dispatch-gas-costs) based on call prediction. With `--expected-calls 100`, the compiler takes into account the cost of deployment and 100 calls, which are equally likely by default. Indicate the frequency of each expected method. In this example, the probability of `sellX` is 60%, `sellY` is 30%, `supply` is 10%.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Product.lean .work/Weighted --engine fixed --expected-calls 100   --call-weight sellX=6 --call-weight sellY=3 --call-weight supply=1
-python3 scripts/hence.py verify examples/fixed/Product.lean .work/Weighted --engine fixed
+hence build examples/fixed/Product.lean .work/Weighted --engine fixed --expected-calls 100   --call-weight sellX=6 --call-weight sellY=3 --call-weight supply=1
+hence verify examples/fixed/Product.lean .work/Weighted --engine fixed
 ```
 
 Without `--expected-calls`, the number of calls equals the sum of the weights. By specifying weights, the missing methods are weighted 0 and remain available in ABI. Frequent selectors are checked first inside each table basket and in a linear list. Only a linear list is used for 1-3 methods. A rare method can go up in price. `certify` takes the same parameters. `verify` restores the order of checks from the final bytecode and checks it without predicting.
@@ -978,8 +977,8 @@ The `expectedCalls` field can be omitted or given a number for only one role. Th
 If the contract calls other contracts at the same time and stores the `UInt[address,address]` table, the optimizer also looks for common address and debit checks, shortens the calculation of keys, and combines the completion of operations with the same event format. Entry protection is maintained even in the absence of external calls in the forecast.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Token.lean .work/OptimizedToken --engine fixed --optimize --call-history examples/fixed/Token.scope.json --skip-unlimited --gas --trust native
-python3 scripts/hence.py verify examples/fixed/Token.lean .work/OptimizedToken --engine fixed --gas --trust native
+hence build examples/fixed/Token.lean .work/OptimizedToken --engine fixed --optimize --call-history examples/fixed/Token.scope.json --skip-unlimited --gas --trust native
+hence verify examples/fixed/Token.lean .work/OptimizedToken --engine fixed --gas --trust native
 ```
 
 `--skip-unlimited` and `build` and `certify` include an additional branch for translations with indexed event and unlimited allowance over DSL. At `2^256 - 1` allowance, it skips the slot permission entry. Balance checks and the event are saved. For a project with explicit settings, specify `optimization.providers.skipUnlimited` for tokens and `optimization.client.skipUnlimited` for a client with a `UInt[address, address]` table. Options are independent. Deploying and debiting the final allowance can go up in price, so both options are turned off by default.
@@ -991,15 +990,15 @@ The `--call-weight` weights set the frequency of the methods. The proportion of 
 `--share-payments` allows you to combine `CALL` code and response checks for payments with different calldata lengths. Selector, arguments and return address remain for each call. When selecting a markup, the compiler takes into account additional transitions and the forecast of the number of calls. To build the project, specify `optimization.client.sharePayments` as in [MarketShared](../examples/fixed/MarketShared.json). When checking the finished bytecode, the engine itself restores the routes. Example for Fixed without shared arithmetic
 
 ```bash
-python3 -B scripts/hence.py build examples/fixed/SharePool.lean .work/pool-shared --engine fixed --trust native --expected-calls 50 --mixed-jumps --share-payments
-python3 -B scripts/hence.py verify examples/fixed/SharePool.lean .work/pool-shared --engine fixed --trust native
+hence build examples/fixed/SharePool.lean .work/pool-shared --engine fixed --trust native --expected-calls 50 --mixed-jumps --share-payments
+hence verify examples/fixed/SharePool.lean .work/pool-shared --engine fixed --trust native
 ```
 
 `--zero-transfer-percent 20` can be added to transfer between indexed event balances. This is a forecast of the proportion of zero sums among transfers, from 0 to 100. By default, the fraction is zero. The compiler compares the normal code to a zero-sum variant that immediately records the event and returns the ABI response. Changing the allowance through `approve` remains a complete record, even if the new allowance is zero. For evaluation, it is considered that when a transfer is made for the first time per transaction, one balance key and, for a delegated transfer, one permission key is affected. In package calls, the keys may already be warmed up. Lean verifies selected bytes for any amount, including non-zero, without assumptions about frequencies.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native --expected-calls 100 --zero-transfer-percent 20 --gas
-python3 scripts/hence.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
+hence build examples/fixed/Token.lean .work/Token --engine fixed --trust native --expected-calls 100 --zero-transfer-percent 20 --gas
+hence verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
 ```
 
 A local Fixed contract with `UInt[address]` and `UInt[address,address]` tables can remove the lock check at the input. To do this, specify `--direct-entry` at `build` or `certify --pair-scope`. Lean will check for no external calls and prove that once created and every call in a valid history, the lock is free. The regular `verify` recognizes this mode by bytecode. For a full re-check through `verify_pair_bundle.py`, specify the same flags as for certification. By default, the input checks the lock.
@@ -1007,17 +1006,17 @@ A local Fixed contract with `UInt[address]` and `UInt[address,address]` tables c
 A direct-in package can be transferred to `link-roles --peer` as a provider with balance sheets and permissions. The command checks the package and proves from the executable code of the vendor that the provider does not call other contracts. The `PairHistory.FromActivation` Certificate begins with a client deployment. At this point, the temporary vault is cleared. For each subsequent input, the engine displays the freedom to block, taking into account successful calls, reverts and the start of a new transaction. The arbitrary initial state of the temporary repository is not covered by this proof. For the client, `--token`, `--gas`, and `upgrade` keep the standard input.
 
 ```sh
-python3 scripts/hence.py certify examples/fixed/Token.lean .work/LocalToken --engine fixed --trust native --direct-entry --pair-scope examples/fixed/Token.scope.json
-python3 scripts/hence.py verify examples/fixed/Token.lean .work/LocalToken/package --engine fixed --trust native
+hence certify examples/fixed/Token.lean .work/LocalToken --engine fixed --trust native --direct-entry --pair-scope examples/fixed/Token.scope.json
+hence verify examples/fixed/Token.lean .work/LocalToken/package --engine fixed --trust native
 python3 scripts/verify_pair_bundle.py examples/fixed/Token.lean .work/LocalToken --trust native --direct-entry --pair-scope examples/fixed/Token.scope.json
 ```
 
-For the `auto` scalar profile contract, you can specify [set of transactions](../examples/auto/Redemption.workload.json). If Anvil is not already installed in `.work/bench`, run `python3 bench/toolchain.py` first. The command establishes the tools of the comparative stand. By default, the build does without a stand and retains the previous policy.
+For scalar Auto contracts you can supply a [transaction history](../examples/auto/Redemption.workload.json). This optional benchmark uses the checkout CLI and the pinned Anvil executable in `.work/bench`. From the checkout root, run `export PATH="$PWD/bin:$PATH"` and `python3 bench/toolchain.py` before the commands below. Ordinary builds do not need Anvil.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Redemption.hence .work/Tuned \
+hence build examples/auto/Redemption.hence .work/Tuned \
   --engine auto --workload examples/auto/Redemption.workload.json
-python3 scripts/hence.py verify examples/auto/Redemption.hence .work/Tuned \
+hence verify examples/auto/Redemption.hence .work/Tuned \
   --engine auto --workload examples/auto/Redemption.workload.json
 ```
 

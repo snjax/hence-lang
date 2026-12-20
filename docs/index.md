@@ -22,17 +22,36 @@ contract Allocation {
 
 `fees = ?` asks Hence to infer the new balance. The invariant leaves one answer, `10000 - (free + reserved)`. Anyone can call this example. It tracks a budget without moving ETH.
 
+## Install Hence
+
+Use Linux x86-64 with glibc, Node.js 18+ with npm, tar, gzip and [Elan](https://lean-lang.org/install/). The package includes the compiler, verifier and both solvers. No system Python installation is required.
+
+<!-- npm-install -->
+From a Git checkout, run `npm install --global .`. With the prebuilt package, run the command below in the download directory.
+
+```sh
+npm install --global ./hence-lang-cli-0.1.0-alpha.2.tgz
+```
+<!-- /npm-install -->
+
+Start in an empty directory. Skip `hence examples` if you already have the examples in a checkout.
+
+```sh
+hence --version
+hence examples
+```
+
 ## Build and verify
 
-Use Linux, Python 3.11+ and [Elan](https://lean-lang.org/install/). Get the [source](../) and open a terminal in the project directory. The first run downloads the [pinned Lean toolchain](../lean-toolchain) and builds dependencies. No wallet or RPC endpoint is needed.
+Elan downloads the [pinned Lean toolchain](../lean-toolchain) on first use. Building the Lean modules can take several minutes. Hence caches them for future runs. No wallet or RPC endpoint is needed.
 
 The code above is already in [Allocation.hence](../examples/auto/Allocation.hence). Run it with a fresh output directory.
 
 ```sh
 src=examples/auto/Allocation.hence
 out=.work/Allocation
-bin/hence build "$src" "$out" --engine auto
-bin/hence verify "$src" "$out" --engine auto
+hence build "$src" "$out" --engine auto
+hence verify "$src" "$out" --engine auto
 ```
 
 Look for `Verified Allocation`. The alpha produces 96 creation bytes and 78 runtime bytes. Open `plan.json` in the output directory. The `slots` object lists `free` and `reserved`. Look under `derived` for the formula for `fees`.
@@ -53,7 +72,7 @@ The second request fits the amount check. Its fee would put the budget one unit 
 Can another successful call reduce fees? Check this property separately, keeping the same package.
 
 ```sh
-bin/hence prove "$src" --nondecreasing fees --package "$out"
+hence prove "$src" --nondecreasing fees --package "$out"
 ```
 
 The rule compares the fee balance before and after each allowed transition. It says nothing about who can spend the budget. Learn [how to restrict the caller](language.md#caller-and-abi) or [how to split a payment](transfers.md#split-a-payment).

@@ -3,9 +3,9 @@
 To change a contract, edit its `.hence` file. To verify [Allocation](Allocation.hence), run the following from the repository root with a fresh output path.
 
 ```sh
-python3 scripts/hence.py explain examples/auto/Allocation.hence
-python3 scripts/hence.py build examples/auto/Allocation.hence .work/AllocationTest
-python3 scripts/hence.py verify examples/auto/Allocation.hence .work/AllocationTest
+hence explain examples/auto/Allocation.hence
+hence build examples/auto/Allocation.hence .work/AllocationTest
+hence verify examples/auto/Allocation.hence .work/AllocationTest
 ```
 
 In [Points](Points.hence), each `Wallet` has a `points: UInt` field. The ABI encodes the `user: Wallet` argument as an `address`. In `redeem`, `Wallet(msg.sender)` identifies the owner on each call. Anyone can call `grant` in this tutorial.
@@ -39,8 +39,8 @@ To select one image for deployment cost, successful calls and failures, add `--w
 For a small contract, two options for a compact dispatcher can be measured. Both check the full selector of each method. Variant `local` allows no more than one method without argument. Replacement of methods in the source is not required. Both options require one to eight methods, up to seven arguments in each, a non-zero minor byte of each selector, and `PUSH1`-addressable controller targets. Error handler addresses are encoded via `PUSH2` if necessary.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Redemption.hence .work/RedemptionLocal --engine auto --router local
-python3 scripts/hence.py build examples/auto/Redemption.hence .work/RedemptionFused --engine auto --router fused
+hence build examples/auto/Redemption.hence .work/RedemptionLocal --engine auto --router local
+hence build examples/auto/Redemption.hence .work/RedemptionFused --engine auto --router fused
 ```
 
 If the two method names support the old and new ABI with the same body, the compiler may output a single handler for both selectors. The comparison includes input checks, arguments, and error types. For each method, Lean separately checks the relationship between bytes and its declaration.
@@ -67,7 +67,7 @@ In arguments and fields, the compiler removes, for example, `x + 0`, `x * 1`, an
 The calculation of `let share = reserve / parts` ends with an empty revert at `parts == 0`. If the division is allowed and the fraction is rounded to zero, the next `require` will return `Dust(parts)`. For the named error in dividing by zero, it is enough to put `require parts != 0 else Zero()` before this `let` and declare `error Zero()`. If the first attempt to record has already met, the static call ends with an exception.
 
 ```sh
-python3 -B scripts/hence.py build examples/auto/Payout.hence .work/Payout
+hence build examples/auto/Payout.hence .work/Payout
 python3 -B scripts/test_auto_domains.py
 python3 -B bench/auto_domains.py .work/Payout
 ```
@@ -79,8 +79,8 @@ In [Authority](Authority.hence), the right to appoint the next administrator is 
 For `rotate(address,bool)`, the decoder requires two full words, the first less than `2^160`, the second equals `0` or `1`. Additional bytes at the end are acceptable. Poor encoding gives you an empty revert until you run `require`. [Proof](../../Hence/IR/Auto/Arguments.lean) connects checks in bytecode to all of ABI's arguments, including unused ones.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Authority.hence .work/Authority
-python3 scripts/hence.py verify examples/auto/Authority.hence .work/Authority
+hence build examples/auto/Authority.hence .work/Authority
+hence verify examples/auto/Authority.hence .work/Authority
 python3 scripts/test_auto_arguments.py
 python3 scripts/test_auto_address_upgrade.py
 python3 bench/auto_arguments.py .work/Authority
@@ -144,8 +144,8 @@ The test changes the names, divisor terms, and multiplier order, checks bytecode
 For [ProductBand](curves/ProductBand.hence), it can be separately proved that the product of reserves does not decrease along any finite history of the verified bytecode.
 
 ```sh
-python3 scripts/hence.py build examples/auto/curves/ProductBand.hence .work/ProductBand --engine auto
-python3 scripts/hence.py prove examples/auto/curves/ProductBand.hence --nondecreasing 'x * y' --package .work/ProductBand
+hence build examples/auto/curves/ProductBand.hence .work/ProductBand --engine auto
+hence prove examples/auto/curves/ProductBand.hence --nondecreasing 'x * y' --package .work/ProductBand
 ```
 
 In [Boundary](curves/Boundary.hence), this property is broken. An increase in the first reserve by 1 gives the product 5 000 000 999 996, and the next increase on 999 999 returns it to 5 000 000 000 000. In `ProductBand`, both transitions are based on the product at the input. To check for this difference, add `--history` to the test command.
@@ -167,8 +167,8 @@ Inside the curly brackets, only `b` indicates the desired value at the output. T
 The methods only change the numbers in the reserve model. A check in Anvil compares them to an independent calculation of the `amount * output / (input + amount)` payout rounded down. The [StoredBand](curves/StoredBand.hence) control version also stores `k` and `width`. On one 33 call sequence, the transition to local conditions reduced the code from 286 to 258 bytes, the deployment gas from 203 902 to 153 354, the gas of all successful calls from 820 845 to 751 789. Three failures in total cost the 71 056 in both versions.
 
 ```sh
-python3 scripts/hence.py build examples/auto/curves/TwoWay.hence .work/TwoWay --engine auto
-python3 scripts/hence.py prove examples/auto/curves/TwoWay.hence --nondecreasing 'x * y' --package .work/TwoWay
+hence build examples/auto/curves/TwoWay.hence .work/TwoWay --engine auto
+hence prove examples/auto/curves/TwoWay.hence --nondecreasing 'x * y' --package .work/TwoWay
 python3 scripts/test_auto_local.py --linked --gas
 ```
 
@@ -194,8 +194,8 @@ scale * ((a + amount) * b′ - a * b) = amount * fee * b′ + r
 The `prove` test proves that `x * y` does not decrease on every finite history of the verified bytes. The rounding interval is included in the transition specification itself. The increment decomposition formula is verified on specific calls in Anvil along with an independent calculation of the payout through rounding down. This is a model of two numerical reserves up to `2^112 - 1`. There are no transfers of external tokens.
 
 ```sh
-python3 scripts/hence.py build examples/auto/curves/FeeBand.hence .work/FeeBand --engine auto
-python3 scripts/hence.py prove examples/auto/curves/FeeBand.hence --nondecreasing 'x * y' --package .work/FeeBand
+hence build examples/auto/curves/FeeBand.hence .work/FeeBand --engine auto
+hence prove examples/auto/curves/FeeBand.hence --nondecreasing 'x * y' --package .work/FeeBand
 python3 scripts/test_auto_fees.py --linked --gas
 ```
 
@@ -217,11 +217,11 @@ The test changes the bet on 25/10000 and rearranges the factors. For each option
 ### Separate test of properties
 
 ```sh
-python3 scripts/hence.py prove examples/auto/Allocation.hence --nondecreasing fees
-python3 scripts/hence.py prove examples/auto/formulas/Seats.hence --constant 'total()'
-python3 scripts/hence.py prove examples/auto/Claim.hence --nonincreasing reserve
-python3 scripts/hence.py prove examples/auto/Product.hence --nondecreasing 'x * y'
-python3 scripts/hence.py prove examples/auto/Allocation.hence --nondecreasing fees --package .work/AllocationTest
+hence prove examples/auto/Allocation.hence --nondecreasing fees
+hence prove examples/auto/formulas/Seats.hence --constant 'total()'
+hence prove examples/auto/Claim.hence --nonincreasing reserve
+hence prove examples/auto/Product.hence --nondecreasing 'x * y'
+hence prove examples/auto/Allocation.hence --nondecreasing fees --package .work/AllocationTest
 python3 scripts/test_property.py --linked
 ```
 
@@ -232,9 +232,9 @@ First, all methods and transitions allowed by invariants are considered. This te
 For [Initial](Initial.hence), it can be proved that for any amount given at creation, the remainder will never increase after deployment. At [Treasury](Treasury.hence), the change of treasury address saves the amount. [Properties.](../../Hence/DSL/FactoryProperty.lean) is linked to the entire source, including the constructor. The `amount` argument is only available when created. In the formula, use the field in which the amount is stored.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Initial.hence .work/InitialProof
-python3 scripts/hence.py prove examples/auto/Initial.hence --nonincreasing held --package .work/InitialProof
-python3 scripts/hence.py prove examples/auto/Treasury.hence --constant funds
+hence build examples/auto/Initial.hence .work/InitialProof
+hence prove examples/auto/Initial.hence --nonincreasing held --package .work/InitialProof
+hence prove examples/auto/Treasury.hence --constant funds
 python3 scripts/test_property_factory.py --linked
 ```
 
@@ -244,23 +244,20 @@ The test removes the lower bound on the product from the model before proving it
 
 ### Additional optimization
 
-In a conventional assembly, Lean and Python are sufficient. For more complex linear consequences, you can separately turn on Z3 or cvc5 from the conditions. Python `z3-solver==5.5.0.0` and `cvc5==1.5.0` packages have been tested.
+The [npm CLI](../../docs/index.md#install-hence) includes Z3 and cvc5. Use either solver to suggest optimizations.
 
 ```sh
-python3 -m venv .work/solvers
-.work/solvers/bin/pip install z3-solver==5.5.0.0 cvc5==1.5.0
-.work/solvers/bin/python scripts/hence.py build examples/auto/Product.hence .work/ProductZ --smt z3
-python3 scripts/hence.py verify examples/auto/Product.hence .work/ProductZ
-.work/solvers/bin/python scripts/test_auto_smt.py
+hence build examples/auto/Product.hence .work/ProductZ --smt z3
+hence verify examples/auto/Product.hence .work/ProductZ
 ```
 
-With `--smt`, the solver may suggest removing the implicit verification. When `unknown` is answered, the check is maintained. Re-checking the package works without a solver. The test changes the denominator, compares the decisions of both optimizers and causes one of them to give a false answer for `cancel`. In the latter case, the Lean test must end in error.
+With `--smt`, the solver may suggest removing the implicit verification. When `unknown` is answered, the check is maintained. Re-checking the package works without a solver. The [optimizer test](../../scripts/test_auto_smt.py) changes the denominator, compares the decisions of both optimizers and causes one of them to give a false answer for `cancel`. In the latter case, the Lean test must end in error.
 
-Other tasks may require additional trust. [Matching](Matching.hence) from `left + right <= 100` needs to output `left * right <= 2500`. This is a nonlinear consequence. You can test it with confidence in Z3 in the same Python environment.
+Other tasks may require additional trust. [Matching](Matching.hence) from `left + right <= 100` needs to output `left * right <= 2500`. This is a nonlinear consequence. The following commands explicitly trust Z3 for that step.
 
 ```sh
-.work/solvers/bin/python scripts/hence.py build examples/auto/Matching.hence .work/MatchingZ --engine auto --trust z3
-.work/solvers/bin/python scripts/hence.py verify examples/auto/Matching.hence .work/MatchingZ --engine auto --trust z3
+hence build examples/auto/Matching.hence .work/MatchingZ --engine auto --trust z3
+hence verify examples/auto/Matching.hence .work/MatchingZ --engine auto --trust z3
 cat .work/MatchingZ/trust.json
 ```
 
@@ -287,8 +284,8 @@ In [Owner](Owner.hence), the expression `constructor() { admin = msg.sender }` a
 The constructor can write the address of the creator in several address fields and set constants in other slots. You cannot initialize one field twice. Missed fields get zero values. For this example, Lean verifies a creation with an arbitrary sender, gas budget, amount, and access list. The Anvil test uses the same bytes with two senders, an exact deployment budget, and a budget one less.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Owner.hence .work/Owner
-python3 scripts/hence.py verify examples/auto/Owner.hence .work/Owner
+hence build examples/auto/Owner.hence .work/Owner
+hence verify examples/auto/Owner.hence .work/Owner
 python3 scripts/test_auto_creator.py
 python3 bench/auto_creator.py .work/Owner
 ```
@@ -304,10 +301,10 @@ The `creation.hex` file contains the creation code prior to the argument. For In
 [Parameterized](../../Hence/IR/Auto/Parameter.lean) associates one image with arbitrary data at the end. For each valid argument, Lean derives a sufficient gas budget and post-created state. The Anvil test compares costs down to a unit of gas, including when the slot is heated.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Initial.hence .work/Initial
-python3 scripts/hence.py build examples/auto/Guardian.hence .work/Guardian
-python3 scripts/hence.py verify examples/auto/Initial.hence .work/Initial
-python3 scripts/hence.py verify examples/auto/Guardian.hence .work/Guardian
+hence build examples/auto/Initial.hence .work/Initial
+hence build examples/auto/Guardian.hence .work/Guardian
+hence verify examples/auto/Initial.hence .work/Initial
+hence verify examples/auto/Guardian.hence .work/Guardian
 python3 scripts/test_auto_parameter.py
 python3 bench/auto_parameter.py .work/Initial .work/Guardian
 ```
@@ -357,15 +354,15 @@ If the addresses are different, the owners will receive 40 and 60 points. If you
 [General certificate](../../Hence/IR/Auto/Batch.lean) links the exact source bytes, the creation code, and the executable code. For an arbitrary sequence of bytes of arguments, it determines the result of the creation taking into account the gas budget and the access list. For each correct set of arguments, it provides a sufficient budget and proves initialization or rejection according to DSL. For `require` failure, the certificate only takes into account checks prior to the first match.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Treasury.hence .work/Treasury
-python3 scripts/hence.py build examples/auto/TreasuryV2.hence .work/TreasuryV2 --layout-from .work/Treasury
+hence build examples/auto/Treasury.hence .work/Treasury
+hence build examples/auto/TreasuryV2.hence .work/TreasuryV2 --layout-from .work/Treasury
 python3 scripts/test_auto_batch.py
 python3 scripts/test_auto_bank_constructor.py
-python3 scripts/hence.py build examples/auto/Funded.hence .work/Funded
+hence build examples/auto/Funded.hence .work/Funded
 python3 bench/auto_funded.py .work/Funded
-python3 scripts/hence.py build examples/auto/Grant.hence .work/Grant
+hence build examples/auto/Grant.hence .work/Grant
 python3 bench/auto_grant.py .work/Grant
-python3 scripts/hence.py build examples/auto/SharedGrant.hence .work/SharedGrant
+hence build examples/auto/SharedGrant.hence .work/SharedGrant
 python3 bench/auto_grant.py .work/SharedGrant --credits
 python3 scripts/test_auto_batch.py --packages .work/Treasury .work/TreasuryV2
 python3 bench/auto_batch.py .work/Treasury
@@ -378,8 +375,8 @@ In [TreasuryV2](TreasuryV2.hence), the announcement of fields and arguments is r
 In [GuardianV2](GuardianV2.hence), an `previous` field appears for the address of the previous owner. Between the last call of the old version and the first call of the new version, the value of `admin` is stored, and `previous` is read as zero. The second version of the constructor is not started with such a replacement.
 
 ```sh
-python3 scripts/hence.py build examples/auto/GuardianV2.hence .work/GuardianV2 --layout-from .work/Guardian
-python3 scripts/hence.py upgrade examples/auto/Guardian.hence .work/Guardian \
+hence build examples/auto/GuardianV2.hence .work/GuardianV2 --layout-from .work/Guardian
+hence upgrade examples/auto/Guardian.hence .work/Guardian \
   examples/auto/GuardianV2.hence .work/GuardianV2 --out .work/GuardianUpgrade.lean
 python3 scripts/test_auto_parameter_upgrade.py
 ```

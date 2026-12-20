@@ -1,6 +1,6 @@
 # Development workflow
 
-Developers and agents follow the same workflow. Read the [release requirements](../TASK.md). Use Python 3.11 or later and the Lean and Lake versions selected by [lean-toolchain](../lean-toolchain). Run commands from the project root. For parallel work, give each branch its own `git worktree`, `.lake` and `.work` directories.
+Developers and agents follow the same workflow. Read the [release requirements](../TASK.md). For contract development, follow the [npm quickstart](index.md#install-hence). To change the engine itself, use Python 3.11+ and the Lean and Lake versions selected by [lean-toolchain](../lean-toolchain). From the project root, run `export PATH="$PWD/bin:$PATH"` to test working-tree edits. Rebuild and [test the npm package](../npm/README.md) before distributing changes. For parallel work, give each branch its own `git worktree`, `.lake` and `.work` directories.
 
 Review [bytecode conformance](conformance.md) for each profile's guarantees about trailing calldata, storage preservation and reentrancy.
 
@@ -10,9 +10,9 @@ Choose a fresh directory for each build. Keep the previous package for compariso
 
 ```sh
 export LEAN_NUM_THREADS=3
-python3 -B scripts/hence.py explain examples/checked/Square.hence
-python3 -B scripts/hence.py build examples/checked/Square.hence .work/Square
-python3 -B scripts/hence.py verify examples/checked/Square.hence .work/Square
+hence explain examples/checked/Square.hence
+hence build examples/checked/Square.hence .work/Square
+hence verify examples/checked/Square.hence .work/Square
 ```
 
 `explain` reports the profile and methods recognized by the parser. The `build` command creates a package with a checked certificate. For independent verification, run `verify` with the approved source from your branch and the same flags. Avoid executing Lean files from an incoming package directly.
@@ -22,8 +22,8 @@ For changes to external calls, run `python3 scripts/test_publication.py --anvil`
 For [Fixed contracts](../examples/fixed/README.md), specify the engine and trust mode explicitly.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
-python3 -B scripts/hence.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
+hence build examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
+hence verify examples/fixed/Token.lean .work/Token --engine fixed --trust native --gas
 ```
 
 Inspect `creation.hex`, `runtime.hex`, `abi.json`, hashes and certificate premises. Review each entry in `assumptions.json` if present. The release permits Lean native evaluation and trusted answers from Z3 and cvc5. Record the mechanisms that the verification report actually lists.
@@ -37,17 +37,17 @@ src=examples/fixed/SpendingLimit.lean
 mkdir -p .work/v2
 next=.work/v2/SpendingLimit.lean
 sed 's/n ≤ 10/n ≤ 9/' "$src" > "$next"
-python3 -B scripts/hence.py build "$src" .work/Limit10 --engine fixed --trust native
-python3 -B scripts/hence.py verify "$src" .work/Limit10 --engine fixed --trust native
+hence build "$src" .work/Limit10 --engine fixed --trust native
+hence verify "$src" .work/Limit10 --engine fixed --trust native
 # The next command should fail.
-python3 -B scripts/hence.py verify "$next" .work/Limit10 --engine fixed --trust native
+hence verify "$next" .work/Limit10 --engine fixed --trust native
 ```
 
 Build and verify the revised contract in the same shell.
 
 ```sh
-python3 -B scripts/hence.py build "$next" .work/Limit9 --engine fixed --trust native
-python3 -B scripts/hence.py verify "$next" .work/Limit9 --engine fixed --trust native
+hence build "$next" .work/Limit9 --engine fixed --trust native
+hence verify "$next" .work/Limit9 --engine fixed --trust native
 ```
 
 Start both versions with 12 available units. After `spend(10)`, the original has 2 left. The revision returns `AboveLimit(10)` and keeps all 12. Repeat from a fresh balance of 3. In the revision both limits fail, so check error precedence. Both versions must return `Insufficient(sender, 3, 10)`. Compare the complete revert data, check that state is unchanged and confirm that no logs survive the revert.

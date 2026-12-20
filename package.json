@@ -1,0 +1,18 @@
+{
+  "name": "@hence-lang/cli",
+  "version": "0.1.0-alpha.2",
+  "description": "Compile declarative EVM contracts and verify the resulting bytecode with Lean.",
+  "private": true,
+  "license": "UNLICENSED",
+  "bin": { "hence": "npm/hence.cjs" },
+  "files": ["npm/hence.cjs", "npm/engine.tar.gz", "npm/engine.sha256", "npm/README.md"],
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "libc": ["glibc"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "prepare": "bash npm/pack.sh",
+    "bundle": "mkdir -p dist && npm pack --pack-destination dist",
+    "test": "bash npm/test.sh"
+  }
+}

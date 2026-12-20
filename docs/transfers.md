@@ -41,8 +41,8 @@ Each row starts from the same balances. Removing the explicit guard loses the ty
 
 ```sh
 src=examples/auto/FixedUnits.hence
-bin/hence build "$src" .work/Units --engine auto
-bin/hence verify "$src" .work/Units --engine auto
+hence build "$src" .work/Units --engine auto
+hence verify "$src" .work/Units --engine auto
 ```
 
 ## Split a payment
@@ -71,8 +71,8 @@ If Bob is also the referrer, he receives 9. If Alice is the referrer, she gets 2
 
 ```sh
 src=examples/auto/SplitPay.hence
-bin/hence build "$src" .work/SplitPay --engine auto
-bin/hence verify "$src" .work/SplitPay --engine auto
+hence build "$src" .work/SplitPay --engine auto
+hence verify "$src" .work/SplitPay --engine auto
 ```
 
 ## Spending an allowance in Fixed

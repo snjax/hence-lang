@@ -412,18 +412,25 @@ def perform(args, source):
 
 def main():
     parser = argparse.ArgumentParser(prog="hence", description=__doc__, epilog="""Examples
-  python3 scripts/hence.py explain examples/checked/Square.hence
-  python3 scripts/hence.py build examples/checked/Square.hence .work/Square
-  python3 scripts/hence.py verify examples/checked/Square.hence .work/Square
-  python3 scripts/hence.py build examples/checked/update/Pair.hence .work/Pair --engine update
-  python3 scripts/hence.py build examples/fixed/Registry.lean .work/Registry --engine fixed --trust native
-  python3 scripts/hence.py build examples/historical .work/Exchange --engine market
-  python3 scripts/hence.py verify Hence/DSL/ThreePool .work/Pool --engine three-pool
-  python3 scripts/hence.py build examples/historical/ThreePool.hence .work/Linked --engine three-pool-linked --trust native --gas
-  python3 scripts/hence.py build plan.json .work/Release --engine bundle
-  python3 scripts/hence.py build examples/fixed/Market.json .work/Market --engine project --trust native
+  hence examples
+  hence explain examples/checked/Square.hence
+  hence build examples/checked/Square.hence .work/Square
+  hence verify examples/checked/Square.hence .work/Square
+  hence build examples/checked/update/Pair.hence .work/Pair --engine update
+  hence build examples/fixed/Registry.lean .work/Registry --engine fixed --trust native
+  hence build examples/historical .work/Exchange --engine market
+  hence build examples/historical/ThreePool.hence .work/Linked --engine three-pool-linked --trust native --gas
+  hence build plan.json .work/Release --engine bundle
+  hence build examples/fixed/Market.json .work/Market --engine project --trust native
 """, formatter_class=argparse.RawDescriptionHelpFormatter)
     actions = parser.add_subparsers(dest="command", required=True)
+    actions.add_parser("examples", help="copy the bundled contracts into a new ./examples directory")
+    demo = actions.add_parser("demo", help="check bundled DeFi examples and reject faulty implementations")
+    demos = demo.add_subparsers(dest="demo", required=True)
+    incidents = demos.add_parser("incidents", help="check four accounting rules")
+    incidents.add_argument("--case", choices=("Solvency", "ShareBurn", "Ballot", "Exercise"))
+    incidents.add_argument("--out", type=Path, help="keep the verified packages here")
+    demos.add_parser("exact-out", help="check scaling and rounding faults")
 
     def build_options(cmd):
         cmd.add_argument("--optimize", action="store_true",
@@ -639,6 +646,14 @@ def main():
         command.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="allow native Lean evaluation and optionally trust one SMT solver")
     args = parser.parse_args()
+    if args.command == "examples":
+        import shutil
+        try:
+            shutil.copytree(ROOT / "examples", "examples", ignore=shutil.ignore_patterns("__pycache__"))
+        except OSError as exc:
+            parser.exit(1, f"hence: {exc}\n")
+        print("Created examples/")
+        return
     approved = None
     if args.command in ("explain", "build", "verify"):
         if args.engine == "cei":
@@ -720,6 +735,12 @@ def main():
     if getattr(args, "expected_calls", None) is not None and args.expected_calls < 0:
         parser.error("--expected-calls must be nonnegative")
     try:
+        if args.command == "demo":
+            if args.demo == "incidents":
+                import test_incidents
+                return test_incidents.main(False, args.out, args.case)
+            import test_exact_out
+            return test_exact_out.main(False)
         if args.command == "certify":
             import fixed_certify
             import fixed_views

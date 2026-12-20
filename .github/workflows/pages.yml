@@ -23,6 +23,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r website/requirements.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Package and smoke-test the CLI
+        run: |
+          npm run bundle
+          npm install --global --prefix "$RUNNER_TEMP/hence" --offline --ignore-scripts ./dist/hence-lang-cli-*.tgz
+          "$RUNNER_TEMP/hence/bin/hence" --help
       - id: pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
@@ -30,7 +38,7 @@ jobs:
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
-          python website/build.py --base-url "${BASE_URL:-https://preview.invalid/hence/}" \
+          python website/build.py --with-cli --base-url "${BASE_URL:-https://preview.invalid/hence/}" \
             --repository "https://github.com/$GITHUB_REPOSITORY" --revision "$GITHUB_SHA"
           python website/check.py
       - uses: actions/upload-pages-artifact@v4

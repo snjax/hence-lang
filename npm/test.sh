@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Exercise the installed product outside the checkout, with no global Python.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(node -p "require('./package.json').version")
+package="$PWD/dist/hence-lang-cli-$version.tgz"
+if [[ $# == 0 ]]; then
+    npm run bundle
+elif [[ $1 != --packed ]]; then
+    echo "usage: npm test [-- --packed]" >&2
+    exit 2
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export XDG_CACHE_HOME="$PWD/.work/npm-cli/cache"
+export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-4}
+mkdir "$tmp/no-python" "$tmp/my project"
+for cmd in python python3 pip pip3; do
+    printf '#!/bin/sh\necho "unexpected system Python" >&2\nexit 99\n' > "$tmp/no-python/$cmd"
+    chmod +x "$tmp/no-python/$cmd"
+done
+export PATH="$tmp/no-python:$tmp/global/bin:$PATH"
+cd "$tmp/my project"
+npm install --prefix "$tmp/global" --cache "$tmp/npm-cache" --global --offline --ignore-scripts "$package"
+[[ $(command -v hence) == "$tmp/global/bin/hence" ]]
+export PYTHONHOME=/missing PYTHONPATH=/missing HENCE_SOLVER_PYTHON=/missing
+export ELAN_TOOLCHAIN=invalid LEAN_PATH=/missing LEAN_SRC_PATH=/missing
+[[ $(hence --version) == "hence $version" ]]
+hence --help > help.txt
+grep -q 'hence build' help.txt
+hence examples
+src=examples/auto/Allocation.hence
+cp "$src" original.hence
+if hence examples 2>error; then exit 1; fi
+grep -q 'File exists' error
+cmp "$src" original.hence
+if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi
+grep -q 'use --engine fixed' error
+
+out="output directory/Allocation"
+hence explain "$src" --engine auto
+hence build "$src" "$out" --engine auto
+hence verify "$src" "$out" --engine auto
+hence prove "$src" --nondecreasing fees --package "$out"
+[[ ! -e "$out/trust.json" ]]
+sed 's/10000/9000/g' "$src" > changed.hence
+if hence verify changed.hence "$out" --engine auto 2>error; then exit 1; fi
+grep -q 'source mismatch' error
+for solver in z3 cvc5; do
+    src=examples/auto/Matching.hence
+    hence build "$src" "$solver" --engine auto --trust "$solver"
+    hence verify "$src" "$solver" --engine auto --trust "$solver"
+    node -e '
+      const s = process.argv[1];
+      const report = require("./" + s + "/trust.json");
+      if (report.policy !== s || !report.additional.some(e => e.provider === s && e.result === "unsat"))
+        throw Error("Expected a solver-backed proof from " + s);
+    ' "$solver"
+done
+cmp z3/creation.hex cvc5/creation.hex
+cmp z3/runtime.hex cvc5/runtime.hex
+hence demo incidents --case ShareBurn --out demo | tee demo.log
+grep -q 'ShareBurn with fault.*rejected by Lean' demo.log
+echo 'Installed Hence CLI passed.'

@@ -6,3 +6,7 @@
 *.trace
 __pycache__/
 /dist/
+/node_modules/
+/npm/engine.tar.gz
+/npm/engine.sha256
+/hence-lang-cli-*.tgz

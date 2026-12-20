@@ -52,12 +52,11 @@ The domain condition `dx * s <= x * m` limits X to its proportional contribution
 ```sh
 src=examples/auto/curves/Join.hence
 out=.work/Join
-bin/hence build "$src" "$out" --engine auto
-bin/hence verify "$src" "$out" --engine auto
-python3 scripts/test_join.py --gas
+hence build "$src" "$out" --engine auto
+hence verify "$src" "$out" --engine auto
 ```
 
-The build and verify commands generate and check a certificate for the 276-byte runtime and its deployment. The [regression test](../scripts/test_join.py) changes the rounding arithmetic in the bytecode and checks that Lean rejects both variants against the same specification. With `--gas`, it also deploys all three versions on Anvil and reads the resulting reserves and share counts.
+The build and verify commands generate and check a certificate for the 276-byte runtime and its deployment. The [regression test](../scripts/test_join.py) changes the rounding arithmetic in the bytecode and checks that Lean rejects both variants against the same specification. From a source checkout, `python3 scripts/test_join.py --gas` also deploys all three versions on Anvil and reads the resulting reserves and share counts.
 
 | Implementation | First mint, 1 X for 1 share | Next proportional mint, 101 X for 101 shares |
 |---|---|---|
@@ -125,9 +124,9 @@ After `sell(123)`, the X reserve is 1,000,123. Compare three possible Y reserves
 ```sh
 src=examples/auto/curves/ProductBand.hence
 out=.work/ProductBand
-bin/hence build "$src" "$out" --engine auto
-bin/hence verify "$src" "$out" --engine auto
-bin/hence prove "$src" --nondecreasing 'x * y' --package "$out"
+hence build "$src" "$out" --engine auto
+hence verify "$src" "$out" --engine auto
+hence prove "$src" --nondecreasing 'x * y' --package "$out"
 ```
 
 The first two commands check the implementation against the contract. The last checks an additional property of the transition and connects it to that package. The model only updates reserves. Actual swaps also need token settlement, minimum output, caller authorization where applicable and [callback safety](reentrancy-guide.md).

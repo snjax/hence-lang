@@ -5,8 +5,8 @@ The `--pack` option of the `auto` engine includes searching for pairs among the 
 For example, [Rate](curves/Rate.hence) takes `rate` out of the confines to the particular. There are two fields left. Both do not exceed `2^112 - 1`, and `units` is always positive.
 
 ```sh
-python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
-python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/PackedRate
+hence build examples/auto/curves/Rate.hence .work/PackedRate --engine auto --pack
+hence verify examples/auto/curves/Rate.hence .work/PackedRate
 ```
 
 `plan.json` specifies physical slots and a decoding scheme.
@@ -27,8 +27,8 @@ With the `--auto-pack` flag, the compiler compares the usual placement with a ma
 To measure, you need a fixed Anvil from `python3 bench/toolchain.py`.
 
 ```sh
-python3 scripts/hence.py build examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
-python3 scripts/hence.py verify examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
+hence build examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
+hence verify examples/auto/curves/Rate.hence .work/ChosenRate --engine auto --auto-pack
 python3 scripts/test_auto_select.py --linked
 ```
 
@@ -52,8 +52,8 @@ The table shows [test results](../../scripts/test_auto_select.py). Each cell con
 `--layout-from` fixes the numbers of occupied slots, pair composition, bit size and offset. Advertising permutation is permissible. If the boundaries of the new version go beyond the available range, the build stops. Changing the boundary within the range still requires proof of state compatibility. For the new version, specify only `--layout-from .work/PackedRate`. It is impossible to search for pairs again with a compatible update.
 
 ```sh
-python3 scripts/hence.py build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
-python3 scripts/hence.py upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
+hence build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
+hence upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
 ```
 
 The `upgrade` command retests both programs and transitions for all achievable states with unchanging store words. The implementation change mechanism, administrator rights, and repository recoding migration go beyond this certificate.

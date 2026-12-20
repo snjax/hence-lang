@@ -121,7 +121,7 @@ If Alice owns the contract and Bob calls `nominate(Carol)`, the error is `Unauth
 - `indexed` places an event argument in a log topic. A reverted call leaves no event.
 
 ```sh
-bin/hence explain examples/auto/Guardian.hence --engine auto
+hence explain examples/auto/Guardian.hence --engine auto
 ```
 
 ## Numeric boundaries

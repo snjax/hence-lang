@@ -1,0 +1,45 @@
+# Hence CLI
+
+Install the prebuilt archive on Linux x86-64 with glibc 2.27 or later. You need Node.js 18+, npm, tar, gzip and [Elan](https://lean-lang.org/install/) with `lake` on your PATH. Check the download against a trusted SHA-256 digest before installing.
+
+```sh
+npm install --global ./hence-lang-cli-0.1.0-alpha.2.tgz
+hence --version
+hence --help
+```
+
+The archive contains the compiler, verifier, examples, a private CPython 3.12 runtime and the Z3 and cvc5 bindings. You can install the archive offline with `--offline --ignore-scripts`. No system Python, pip, virtual environment or npm registry account is needed. The first build may need network access for Elan to fetch Lean and Lake 4.35.0.
+
+## Try a contract
+
+In a new directory, run
+
+```sh
+hence examples
+src=examples/auto/Allocation.hence
+out=.work/Allocation
+hence build "$src" "$out" --engine auto
+hence verify "$src" "$out" --engine auto
+hence prove "$src" --nondecreasing fees --package "$out"
+```
+
+The first build compiles Lean modules and can take several minutes. `hence examples` refuses to overwrite an existing `examples/` directory. For a negative test, run `hence demo incidents --case ShareBurn`. Lean should accept the reference implementation and reject a change in rounding.
+
+Lean files can run code. Review them and their imports before passing `--engine fixed`. The default verification policy uses the Lean kernel. Pass the same `--trust z3` or `--trust cvc5` to both build and verify to admit solver results. Inspect `trust.json` for actual dependencies. The separate Anvil benchmarks and workload tools require a source checkout and the benchmark toolchain.
+
+## Cache and removal
+
+On first use the launcher checks the bundled engine's SHA-256 and extracts it into `$XDG_CACHE_HOME/hence/<digest>` or `~/.cache/hence/<digest>`. Each revision has its own writable Lake workspace. Keep this directory private. An absolute `XDG_CACHE_HOME` overrides the default. Run `npm uninstall --global @hence-lang/cli` to remove the command. You can delete unused cache directories while Hence is stopped.
+
+## Build from Git
+
+On a Linux x86-64 builder with Git, Bash, curl, GNU tar, gzip, unzip and sha256sum, run `npm install --global .` from a Git checkout. For a portable installation on another machine with the same platform, build the archive first.
+
+```sh
+npm run bundle
+npm test -- --packed
+```
+
+The archive is written to `dist/`. The prepare script packs tracked engine inputs from your working tree. It checks the SHA-256 of the pinned python-build-standalone distribution and solver wheels and checks their versions against `requirements-solvers.txt`. It caches downloads under `.work/npm-cli/`. The runtime license is in `python/lib/python3.12/LICENSE.txt`. Solver notices are in its `site-packages` directory.
+
+`npm test` builds a new archive and tests it in a temporary npm prefix. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.

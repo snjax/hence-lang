@@ -59,10 +59,10 @@ scopes and input journal.
 
 ```sh
 python3 -B scripts/test_fixed_project_inputs.py --write .work/requests
-python3 -B scripts/hence.py build .work/requests/Pool.json .work/requestPool --engine project --trust native
-python3 -B scripts/hence.py verify .work/requests/Pool.json .work/requestPool --engine project --trust native
-python3 -B scripts/hence.py build .work/requests/Market.json .work/requestMarket --engine project --trust native
-python3 -B scripts/hence.py verify .work/requests/Market.json .work/requestMarket --engine project --trust native
+hence build .work/requests/Pool.json .work/requestPool --engine project --trust native
+hence verify .work/requests/Pool.json .work/requestPool --engine project --trust native
+hence build .work/requests/Market.json .work/requestMarket --engine project --trust native
+hence verify .work/requests/Market.json .work/requestMarket --engine project --trust native
 ```
 
 The `history.execution` array in `project.json` reports each transaction in

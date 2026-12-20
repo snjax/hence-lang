@@ -86,8 +86,8 @@ Fixed follows dependencies through transparent definitions, abbreviations and im
 ```sh
 src=examples/fixed/Collection.lean
 out=.work/Collection
-bin/hence build "$src" "$out" --engine fixed --trust native
-bin/hence verify "$src" "$out" --engine fixed --trust native
+hence build "$src" "$out" --engine fixed --trust native
+hence verify "$src" "$out" --engine fixed --trust native
 ```
 
 This run trusts Lean's native evaluator. To bind a client to known runtime bytes, see [linked contracts](network.md).

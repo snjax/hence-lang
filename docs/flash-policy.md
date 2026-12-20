@@ -49,6 +49,8 @@ Suppose a borrower returns `true` after the first installment and sends nothing 
 
 ## Check the example
 
+This specialized certificate uses the [source archive](../) and Python 3.11+.
+
 ```sh
 python3 scripts/test_flash_source.py
 python3 scripts/land_flash.py examples/flash/FullFlash.hence --out .work/FlashChecked

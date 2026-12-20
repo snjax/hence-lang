@@ -18,9 +18,9 @@ The factory rejects zero address and re-registration. For a new token, it execut
 You're going to need Python 3.11+ and [Lean with Lake](../../lean-toolchain). Run commands from the root of the repository. Specify a new directory for `build`.
 
 ```sh
-python3 -B scripts/hence.py explain examples/historical --engine market-factory --trust native
-python3 -B scripts/hence.py build examples/historical .work/Factory --engine market-factory --trust native
-python3 -B scripts/hence.py verify examples/historical .work/Factory --engine market-factory --trust native
+hence explain examples/historical --engine market-factory --trust native
+hence build examples/historical .work/Factory --engine market-factory --trust native
+hence verify examples/historical .work/Factory --engine market-factory --trust native
 ```
 
 `explain` shows the methods of both contracts. For `verify`, pass independently selected source [Factory.hence](Factory.hence), [Exchange.hence](Exchange.hence), [ExchangeActions.hence](ExchangeActions.hence), and [LiquidityToken.hence](LiquidityToken.hence) in one directory. [Checker](../../scripts/verify_atomic_factory.py) builds a statement on these texts and bytes from the package. It runs a local Lean check and checks the contents of the package, including `Certificate.lean` and `Certificate.lean.trust.json`. In `--trust native` mode, the trusted computing base includes native Lean computations. Field `trust.additional` lists the statements thus accepted.
@@ -50,8 +50,8 @@ For reference sources, [Anvil](../../scripts/test_atomic_factory.py) records the
 ```sh
 python3 bench/toolchain.py
 PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_atomic_factory.py --compact > .work/Factory.history.json
-python3 -B scripts/hence.py build examples/historical .work/FactoryHistory --engine market-factory --trust native --history .work/Factory.history.json
-python3 -B scripts/hence.py verify examples/historical .work/FactoryHistory --engine market-factory --trust native --history .work/Factory.history.json
+hence build examples/historical .work/FactoryHistory --engine market-factory --trust native --history .work/Factory.history.json
+hence verify examples/historical .work/FactoryHistory --engine market-factory --trust native --history .work/Factory.history.json
 ```
 
 [History check.](../../Hence/IR/Auto/AtomicFactory.lean) begins with the deployment of a factory with a limit of 1 000 000 gas without the transmission of ETH. The address of the factory is displayed from the address of the sender and nonce 0. Once deployed, the check will specify the sender 10²⁴ wei and nonce 1. The price of gas in the model is zero. Before each request, the next `CREATE` address must be free, with zero balance and nonce. There must be at least one successful registration in the series.

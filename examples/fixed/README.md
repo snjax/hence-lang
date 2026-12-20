@@ -3,9 +3,9 @@
 The `fixed` profile combines the constructor, views, state changes and events in a single file. [Settings.lean](Settings.lean) stores two bounds and a manager address. [Buckets.lean](Buckets.lean) distributes a fixed amount among three fields. Both examples omit tactics and proofs.
 
 ```sh
-python3 scripts/hence.py explain examples/fixed/Settings.lean --engine fixed
-python3 scripts/hence.py build examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
-python3 scripts/hence.py verify examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
+hence explain examples/fixed/Settings.lean --engine fixed
+hence build examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
+hence verify examples/fixed/Settings.lean .work/Settings --engine fixed --trust native
 ```
 
 Only load a trusted local Lean file. Its commands run during parsing, including in `explain` and `verify`. The `build` directory must be empty or absent. During `verify`, the package files serve as data. The verifier regenerates the statement and proof from local sources, compares the files and checks the proof again in Lean.
@@ -35,8 +35,8 @@ The order of checks determines the answer. If 5 is left and 11 is requested, the
 By default, a constructor requires just as many bytes as it takes to encode an ABI argument. If additional data is allowed after it, pass `--allow-constructor-suffix` to `build` or `certify`.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --allow-constructor-suffix
-python3 scripts/hence.py verify examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --gas
+hence build examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --allow-constructor-suffix
+hence verify examples/fixed/Limits.lean .work/LimitsPrefix --engine fixed --gas
 ```
 
 For [Limits](Limits.lean), you need two 32 byte words. With a flag, the constructor reads the first 64 bytes and ignores the rest. The number of additional bytes can be any within the 49 152 byte limit for all argument-creating code. Their transfer is accounted for in the transaction value. All checks of the arguments themselves and the prohibition on ETH translation are maintained. The composition of ABI, bytecode methods and their gas estimates remain the same.
@@ -56,8 +56,8 @@ In [Schedule.lean](Schedule.lean), the getter `current` and the actions `schedul
 The following commands collect the package and re-receive the report during verification. The Anvil test checks both layouts. For each call that satisfies the evaluation conditions, the test limits the gas to `frame` plus the base price of the transaction and its data. It compares the result to the model, including events and post-revert state.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
-python3 scripts/hence.py verify examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
+hence build examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
+hence verify examples/fixed/Schedule.lean .work/ScheduleGas --engine fixed --gas
 python3 bench/toolchain.py
 python3 scripts/test_fixed_ramp_gas.py
 ```
@@ -67,8 +67,8 @@ In [Collection.lean](Collection.lean), one report covers the local getter, balan
 These assessments are valid for **Only on a successful path through the model** if conditions `token.conditions` are met. Bytes with `token.runtime.sha256` hash must be deployed at token addresses, and the state must satisfy `Calls.Ready`. Detailed [preconditions for gas sufficiency](#sufficient-gas-for-erc20-calls) matches `--funded`. The `--gas` command is not polling the network. The package retains the `abi-only` profile. For a separate token link certificate, use `link-token --funded`. If ABI or query order is not maintained, the method receives `unknown`, the rest of the scores are retained. In earlier packages without separate `readSemantics` and `moveSemantics` certificates, re-checking also leaves external methods without numerical evaluation.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
-python3 scripts/hence.py verify examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
+hence build examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
+hence verify examples/fixed/Collection.lean .work/CollectionFrame --engine fixed --gas
 python3 scripts/test_fixed_token_gas.py --swaps
 ```
 
@@ -80,9 +80,9 @@ The `--requests` parameter specifies specific inputs for methods with `predictio
 
 ```sh
 for name in Collection SharePool; do
-  python3 scripts/hence.py build "examples/fixed/$name.lean" ".work/${name}Forecast" \
+  hence build "examples/fixed/$name.lean" ".work/${name}Forecast" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.requests.json"
-  python3 scripts/hence.py verify "examples/fixed/$name.lean" ".work/${name}Forecast" \
+  hence verify "examples/fixed/$name.lean" ".work/${name}Forecast" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.requests.json"
 done
 ```
@@ -97,9 +97,9 @@ With `"sequential": true` at the root of the file, each request receives the sta
 
 ```sh
 for name in Collection SharePool; do
-  python3 scripts/hence.py build "examples/fixed/$name.lean" ".work/${name}Series" \
+  hence build "examples/fixed/$name.lean" ".work/${name}Series" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.sequential.json"
-  python3 scripts/hence.py verify "examples/fixed/$name.lean" ".work/${name}Series" \
+  hence verify "examples/fixed/$name.lean" ".work/${name}Series" \
     --engine fixed --trust native --gas --requests "examples/fixed/$name.sequential.json"
 done
 ```
@@ -138,9 +138,9 @@ To transfer the result to another state, you need to check the terms `gas.condit
 Import `Hence.DSL.Fixed.Ramp` selects a narrow profile of the overall arithmetic function. The contract declares one `view` without argument, which returns the result of `ramp`. Actions with this calculation take `uint256` arguments and use the same operands until the state update. The order of declarations is arbitrary. In the same contract, field getters and local actions without interpolation can be added. For growth and decrease, the part of the interval traveled down is rounded down. When the deadline is reached, the target rate is returned. Errors in the arithmetic test interrupt the operation.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Schedule.lean .work/Schedule --engine fixed --expected-calls 100 --call-weight freeze=70
-python3 scripts/hence.py verify examples/fixed/Schedule.lean .work/Schedule --engine fixed
-python3 scripts/hence.py prove examples/fixed/Schedule.lean --engine fixed --constant owner --package .work/Schedule
+hence build examples/fixed/Schedule.lean .work/Schedule --engine fixed --expected-calls 100 --call-weight freeze=70
+hence verify examples/fixed/Schedule.lean .work/Schedule --engine fixed
+hence prove examples/fixed/Schedule.lean --engine fixed --constant owner --package .work/Schedule
 ```
 
 The last command separately checks the owner’s constancy and transfers the property to each step of the final history of direct calls after successful deployment. All three commands use a local trusted source. From the package directory, the checking code reads the data and checks it against the result of repeated generation.
@@ -174,8 +174,8 @@ If different operations read the same field or argument, the compiler compares t
 In one contract, several such getters, common field getters, and local actions are allowed. `+`, `-`, `*`, `/`, state fields, integer constants, `uint256`, `msg.sender` and `msg.time` arguments are available for calculations. A profile requires at least one computable getter. Sharing with the `Ramp` profile or external calls is not yet supported.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
-python3 scripts/hence.py verify examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
+hence build examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
+hence verify examples/fixed/Amounts.lean .work/Amounts --engine fixed --gas
 python3 -B scripts/test_fixed_calculations.py
 ```
 
@@ -193,15 +193,15 @@ external send(dst : address, n : uint256) =>
 Both deltas form a single translation, regardless of the order of writing. When the addresses match, the adequacy of funds is checked, then the balance is maintained. The sums must match syntactically. For complex expressions, you can enter a name via `let`. When there is a shortage of funds, the call reverts.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Shares.lean .work/Shares --engine accounts
-python3 scripts/hence.py verify examples/fixed/Shares.lean .work/Shares --engine accounts
+hence build examples/fixed/Shares.lean .work/Shares --engine accounts
+hence verify examples/fixed/Shares.lean .work/Shares --engine accounts
 ```
 
 The same [Shares.lean](Shares.lean) is assembled by the common `fixed` compiler. It supports the release and redemption on the `msg.sender` account along with the change of several scalar fields. For example, with `invariant sumsTo s.balance (s.base + s.total)` and fixed `base`, you can write `update s { balance[msg.sender] += n, total = ? }`. In [check-out](../../scripts/test_fixed_issuance.py), Lean also rejects bytecode with the substitution of slot recordings.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
-python3 scripts/hence.py verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+hence build examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
+hence verify examples/fixed/Shares.lean .work/SharesFixed --engine fixed --trust native --gas
 ```
 
 The `accounts` profile supports exactly one `UInt` field and one `UInt[address]` field. Their names and order are arbitrary. The total amount is slot 1, the balance is slot `2 + address`. Verification covers zero initialization, ABI, and saving the sum in any finite direct call history after successful deployment off-precompilate addresses, including reverts and any gas reserve. The obligation to retain the amount is valid even if the invariant is missed. The additional invariant compiler must be removed from this property, otherwise the build will end in error.
@@ -267,10 +267,10 @@ In equality, fields and numerical constants can be added. An unknown field must 
 `Points` provides `totalSupply`, `balanceOf` and `transfer`. A successful translation returns `true` and publishes `Transfer`. Even when translating, you need a balance. [Token.lean](Token.lean) adds a table of `UInt[address, address]` allowances with zero initial values and methods `allowance`, `approve`, `transferFrom`. The `approve` call replaces the limit and publishes `Approval`. Translation by allowance reduces the limit, except for the maximum `uint256` (`unless max`).
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
-python3 -B scripts/hence.py verify examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
-python3 -B scripts/hence.py build examples/fixed/Token.lean .work/Token --engine fixed --trust native
-python3 -B scripts/hence.py verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
+hence build examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+hence verify examples/fixed/Points.lean .work/Points --engine fixed --trust native --gas
+hence build examples/fixed/Token.lean .work/Token --engine fixed --trust native
+hence verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
 python3 -B scripts/test_fixed_credit_replay.py .work/Token
 ```
 
@@ -296,8 +296,8 @@ The last command re-checks the `Token` certificate and requires five design chan
 `fixed` and `accounts` profiles support load optimization. If you know the expected number of contract calls over the life of the contract, pass `--expected-calls N` to `build` or `certify`.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Buckets.lean .work/Buckets100 --engine fixed --expected-calls 100
-python3 scripts/hence.py verify examples/fixed/Buckets.lean .work/Buckets100 --engine fixed
+hence build examples/fixed/Buckets.lean .work/Buckets100 --engine fixed --expected-calls 100
+hence verify examples/fixed/Buckets.lean .work/Buckets100 --engine fixed
 ```
 
 For 1–3 methods, the compiler selects the order of linear comparisons. For 4–22 methods, it also compares a regular dispatcher and additional index tables, where the basket has no more than two selectors. For 23–64 methods, he compares a regular table with variants of up to eight selectors in the basket. In this range, the line manager no longer guarantees that the general revert address will fit in one byte. The goal is to minimize the cost of deploying and dispatching `N` Cancun requests among the options considered. With equality, a lower average call expense is preferred.
@@ -369,9 +369,9 @@ external sync() => do
 ```
 
 ```sh
-python3 scripts/hence.py build examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
-python3 scripts/hence.py verify examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
-python3 scripts/hence.py prove examples/fixed/OracleCache.lean --engine fixed --constant token
+hence build examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
+hence verify examples/fixed/OracleCache.lean .work/OracleCache --engine fixed
+hence prove examples/fixed/OracleCache.lean --engine fixed --constant token
 python3 scripts/test_oracle_cache.py .work/OracleCache
 ```
 
@@ -386,8 +386,8 @@ In `view`, you can perform several requests in a row. The address of each contra
 [ReserveQuotes](ReserveQuotes.lean) reads both reserves through `balanceOf` for each exchange direction. Both quotes use the same formula. The compiler compares the total body deployment to individual copies based on the number of calls forecast. [Measurements on Cancun](../../bench/results/reserve_quotes/README.md) includes both quotes and cost of creation.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
-python3 scripts/hence.py verify examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
+hence build examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
+hence verify examples/fixed/VaultPreview.lean .work/VaultPreview --engine fixed --trust native
 python3 scripts/test_vault_preview_evm.py .work/VaultPreview
 ```
 
@@ -400,8 +400,8 @@ In `quoteOut`, the `n < y` condition ensures that `y - n` is positive. The compi
 [AdjustedBalance](AdjustedBalance.lean) shows how to send an address from ABI to `balanceOf`, use a different argument in arithmetic, and store a value separately through `sync`.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
-python3 scripts/hence.py verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+hence build examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
+hence verify examples/fixed/RemoteQuotes.lean .work/Quotes --engine fixed --trust native
 python3 scripts/test_remote_quote_evm.py .work/Quotes
 python3 bench/remote_quotes.py .work/Quotes
 ```
@@ -421,7 +421,7 @@ When predicting 100 calls, the compiler allocates a common block of arithmetic. 
 In [QuotedMarket.rules](QuotedMarket.rules), the roles of the two ERC-20s are specified separately, their different addresses are different, the coefficient for each exchange direction is specified, and the requirement to check the gas supply.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/QuotedMarket.lean .work/MarketFlow \
+hence certify examples/fixed/QuotedMarket.lean .work/MarketFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/QuotedMarket.rules
 lake env lean --trust=0 .work/MarketFlow/RoleLink.lean
 python3 -B scripts/test_quoted_market_evm.py .work/MarketFlow/package
@@ -438,7 +438,7 @@ At this forecast, the sufficient gas at the input to the frame is 14 568 for eac
 For additional shares, the pool rounds up the required contributions and checks the user’s maximums. When the shares are returned, the pool rounds the payouts down and checks their positivity and set minimums. New shares can only be obtained from available stock. A direct transfer of the `shares` pool to bypass the `removeLiquidity` leaves the `totalShares()` unchanged. Therefore, the counter may differ from the number of shares on the hands of users.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
+hence certify examples/fixed/LiquidityMarket.lean .work/LiquidityFlow \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/LiquidityMarket.rules
 python3 -B scripts/test_liquidity_market_evm.py .work/LiquidityFlow/package
 ```
@@ -493,7 +493,7 @@ If successful, the method returns `true`. Remove the `: bool` for an empty answe
 ```sh
 mkdir -p .work
 python3 -B scripts/test_mobile_pool_evm.py --source --ack > .work/MobilePool.lean
-python3 -B scripts/hence.py certify .work/MobilePool.lean .work/MobilePool \
+hence certify .work/MobilePool.lean .work/MobilePool \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
 python3 -B scripts/test_mobile_pool_evm.py --ack .work/MobilePool/package
 ```
@@ -501,9 +501,9 @@ python3 -B scripts/test_mobile_pool_evm.py --ack .work/MobilePool/package
 Local methods can change the scalar fields of the same contract. In [FixedVaultAdmin.lean](../../tests/FixedVaultAdmin.lean), the `handoff` method changes the manager after checking the sender. The autoprover checks the safety of the entire balance and reuses the proven semantics of the method when calculating the gas boundary. The `python3 -B scripts/test_fixed_vault_admin.py --anvil` command checks for a change of manager between two replenishments and a revert to the previous manager. The second variant of the test adds a translation with the `true` answer next to `handoff`, which has an empty answer. Each call receives a gas limit calculated for it.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/PoolShares.lean .work/PoolShares \
+hence certify examples/fixed/PoolShares.lean .work/PoolShares \
   --engine fixed --trust native --expected-calls 100 --rules examples/fixed/PoolShares.rules
-python3 -B scripts/hence.py verify examples/fixed/PoolShares.lean .work/PoolShares/package \
+hence verify examples/fixed/PoolShares.lean .work/PoolShares/package \
   --engine fixed --trust native --gas
 python3 -B scripts/test_pool_shares_evm.py .work/PoolShares/package
 ```
@@ -523,7 +523,7 @@ In [rules](PoolShares.rules), the `shares[msg.sender]` entry connects the local 
 Another example with the same invariant is [AssetVault](AssetVault.lean), where `mint` and `burn` change balance and output by the same number once the ERC–20 translation is confirmed.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/AssetVault.lean .work/AssetVault \
+hence certify examples/fixed/AssetVault.lean .work/AssetVault \
   --engine fixed --trust native --link-token --funded
 python3 -B scripts/test_asset_vault_evm.py .work/AssetVault/package
 ```
@@ -548,10 +548,10 @@ external transferFrom(owner : address, dst : address, n : uint256) : bool =>
 By default, all permissions are zero. If the owner and the recipient match, the balance does not change, the adequacy of funds is still checked. The final limit is going down. Reservation `unless max` retains a allowance equal to the maximum `uint256`. Without this reservation, debit shall apply to all values. The order of deltas within `update` does not specify the order of operations of EVM.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/ShareScope \
+hence certify examples/fixed/SharePool.lean .work/ShareScope \
   --engine fixed --trust native --expected-calls 100 \
   --pair-scope examples/fixed/SharePool.calls.json
-python3 -B scripts/hence.py verify examples/fixed/SharePool.lean .work/ShareScope/package \
+hence verify examples/fixed/SharePool.lean .work/ShareScope/package \
   --engine fixed --trust native
 python3 -B scripts/test_share_pool_evm.py .work/ShareScope/package
 ```
@@ -565,7 +565,7 @@ In [list](SharePool.calls.json), for each call, specify `from` as 20 bytes and `
 The [SharePool.rules](SharePool.rules) specifies two verified ERC-20s, the requirement for different addresses, and five economic rules. The first command assembles the package. The second builds it from trusted inputs and bytes all the files, including the proof and report.
 
 ```sh
-python3 -B scripts/hence.py certify examples/fixed/SharePool.lean .work/ShareTokens \
+hence certify examples/fixed/SharePool.lean .work/ShareTokens \
   --engine fixed --trust native --expected-calls 100 \
   --rules examples/fixed/SharePool.rules \
   --pair-scope examples/fixed/SharePool.calls.json
@@ -616,9 +616,9 @@ For Fixed pair table contracts, `Expected.lean` includes [PairHistory.Callbacks]
 In [PoolInferred.json](PoolInferred.json) and [MarketInferred.json](MarketInferred.json), it is sufficient to specify `"rules": {"infer": true}`. The first pool maintains the share table, the second uses an external LP token. The compiler extracts roles and parameters from state declarations, arguments, and dependencies between external calls. The names of the methods and positions of the fields may change.
 
 ```sh
-python3 -B scripts/hence.py explain examples/fixed/PoolInferred.json --engine project
-python3 -B scripts/hence.py build examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+hence explain examples/fixed/PoolInferred.json --engine project
+hence build examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
+hence verify examples/fixed/PoolInferred.json .work/Inferred --engine project --trust native
 ```
 
 In `explain`, you can check the exchange rate and field for each operation. In `project.json`, they are written together with `flowCoverage`. In `Linked.lean`, [CompleteFlows](../../Hence/IR/Auto/Batch/FlowCoverage.lean) maps each `sequence` entry point from the bytecode certificate to exactly one rule. For two examples, there are five methods – initial issuance, depositing and withdrawing liquidity, exchange in both directions. Local operations and reading requests are checked separately. If the payment method is not recognized, the build stops.
@@ -626,7 +626,7 @@ In `explain`, you can check the exchange rate and field for each operation. In `
 [CompleteQuotes](../../Hence/IR/Auto/Batch/QuoteCoverage.lean) covers all methods of the `remote` group. For each of them, Lean checks two balance requests at the pool address, the direction of the exchange, the returned bytes and the maximum integer result at the same rate as the corresponding exchange. If the reserves are the same and the amount actually received by the pool is transferred to the quotation, both successful calls give the same number. Changing the reserves between calls or the token fee when transferring can change the payout. If there is a remote reading of another type or multiple exchanges in the same direction, the automatic mode stops. In this case, you can set your own rule file. For ready-made packages, the same automatic check is performed by the team
 
 ```sh
-python3 -B scripts/hence.py link-roles examples/fixed/SharePool.lean .work/Inferred/client \
+hence link-roles examples/fixed/SharePool.lean .work/Inferred/client \
   --peer coinX examples/fixed/Token.lean .work/Inferred/provider1 \
   --peer coinY examples/fixed/Token.lean .work/Inferred/provider1 \
   --infer-flows --trust native --out .work/InferredLink.lean
@@ -641,9 +641,9 @@ Rule-inference examples do not specify the permission key area. For an arbitrary
 In [Market.json](Market.json), the field `client` indicates [pool](LiquidityMarket.lean) and `providers` indicates [Token](Token.lean). Role names are taken from [rules](LiquidityMarket.peers.rules). For `coinX`, `coinY`, and `shares`, the compiler builds the token executable code once. When deploying, you will need three copies with different addresses and their own balances.
 
 ```sh
-python3 -B scripts/hence.py explain examples/fixed/Market.json --engine project
-python3 -B scripts/hence.py build examples/fixed/Market.json .work/Market --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/Market.json .work/Market --engine project --trust native
+hence explain examples/fixed/Market.json --engine project
+hence build examples/fixed/Market.json .work/Market --engine project --trust native
+hence verify examples/fixed/Market.json .work/Market --engine project --trust native
 python3 -B scripts/test_liquidity_interleave.py .work/Market/client .work/Market/provider1 --check-scope examples/fixed
 ```
 
@@ -678,8 +678,8 @@ With `history.optimize = true`, the compiler counts the methods frequencies by f
 To call the client or direct child call in the receipt, an `"error": "out of gas"` with an empty `"output": "0x"` is permissible. When the client stops, `ok=false`, no events, and an entire limit are required. The [Verification of execution](../../Hence/IR/Auto/Batch/ModelReplay.lean) restores the condition before stopping, double-checks the last instruction with the extra gas, and checks the revert records. The token calls already made should match with the beginning of the sequence from DSL. If after the token failure, the client continued execution, its result and events are checked with DSL in full. The [Anvil test](../../bench/project_pool_gas.py) takes the path to build the `Pool.json` and compares repeated attempts to make the first contribution at different limits.
 
 ```bash
-python3 -B scripts/hence.py build examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
+hence build examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
+hence verify examples/fixed/MarketReplay.json .work/MarketReplay --engine project --trust native
 ```
 
 If a project with a history omits `clientScope` for a pair table or `peerScope`, the compiler collects unique queries from all series, including additional checks. In the absence of `replay`, a single profile history is used. Lean outputs permission keys from DSL queries. Multiple requests can address a single pair of addresses. Each explicitly specified list remains a limitation and does not automatically expand.
@@ -695,8 +695,8 @@ In [MarketChecks.json](MarketChecks.json), the basic check uses eight queries. N
 The `four-keys` Verification uses six queries with four different pairs. The `owners` [pair](Market.allowances.json) is set directly. In each pair, first specify the address of the owner, then the address of the recipient of the permit. Lean verifies the presence of the `allowance(address,address)` method with the expected result, the exact equality of the output keys to the specified list and the separability of their cells. The list serves as a condition of the theorem. Bytecode does not limit users to this list.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
-python3 -B scripts/hence.py verify examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
+hence build examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
+hence verify examples/fixed/MarketChecks.json .work/Checks --engine project --trust native
 ```
 
 ## Pool and two tokens from DSL
@@ -706,12 +706,12 @@ Both addresses in [SharePool](SharePool.lean) can be linked to independent [Toke
 To remove the lock check from the token only, add `--direct-entry` when building `.work/TokenLocal`. The `link-roles` command itself recognizes the mode bytecode. You can specify the usual build for `coinX` and the build with direct input for `coinY`. Pool keeps a lock check. For direct entry, Lean proves that the token’s lock is free every time a pool is circulated since the pool is deployed.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/SharePool.lean .work/PoolLocal \
+hence build examples/fixed/SharePool.lean .work/PoolLocal \
   --engine fixed --trust native --expected-calls 100
-python3 -B scripts/hence.py build examples/fixed/Token.lean .work/TokenLocal \
+hence build examples/fixed/Token.lean .work/TokenLocal \
   --engine fixed --trust native --allow-constructor-suffix \
   --expected-calls 100 --zero-transfer-percent 20
-python3 -B scripts/hence.py link-roles examples/fixed/SharePool.lean .work/PoolLocal \
+hence link-roles examples/fixed/SharePool.lean .work/PoolLocal \
   --peer coinX examples/fixed/Token.lean .work/TokenLocal \
   --peer coinY examples/fixed/Token.lean .work/TokenLocal \
   --flow-rules examples/fixed/SharePool.rules \
@@ -746,11 +746,11 @@ For a successful [exchange](../../Hence/IR/Auto/Batch/PairExchange.lean), user d
 [LiquidityMarket](LiquidityMarket.lean) stores addresses and a share counter. Each of the three tokens has its own balance and permissions, and the same [Token](Token.lean) build can serve all three roles at different addresses.
 
 ```sh
-python3 -B scripts/hence.py build examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+hence build examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --engine fixed --trust native
-python3 -B scripts/hence.py build examples/fixed/Token.lean .work/PaymentLocal \
+hence build examples/fixed/Token.lean .work/PaymentLocal \
   --engine fixed --trust native
-python3 -B scripts/hence.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+hence link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --peer coinX examples/fixed/Token.lean .work/PaymentLocal \
   --peer coinY examples/fixed/Token.lean .work/PaymentLocal \
   --peer shares examples/fixed/Token.lean .work/PaymentLocal \
@@ -779,7 +779,7 @@ Lean considers any finite sequence in the model after successful deployment with
 For example, with external shares, use already collected packages and an expanded set of keys.
 
 ```sh
-python3 -B scripts/hence.py link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
+hence link-roles examples/fixed/LiquidityMarket.lean .work/MarketLocal \
   --peer coinX examples/fixed/Token.lean .work/PaymentLocal \
   --peer coinY examples/fixed/Token.lean .work/PaymentLocal \
   --peer shares examples/fixed/Token.lean .work/PaymentLocal \
@@ -825,11 +825,11 @@ The `python3 -B scripts/test_fixed_call_batches.py` command compares both layout
 When verified on ABI only, the token can return `true` and transfer nothing. The success of the `collect` proves that the expected response has been met. To conclude the amount credited, a specification of the behavior of the token is required. `hence.py link` is still supporting reading the external contract fields and rejecting clients with such changing calls.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Collection.lean .work/Collection --engine fixed
+hence build examples/fixed/Collection.lean .work/Collection --engine fixed
 python3 scripts/test_fixed_collection.py .work/Collection
-python3 scripts/hence.py build examples/fixed/Treasury.lean .work/Treasury --engine fixed
+hence build examples/fixed/Treasury.lean .work/Treasury --engine fixed
 python3 scripts/test_fixed_treasury.py .work/Treasury
-python3 scripts/hence.py build examples/fixed/BatchPay.lean .work/BatchPay --engine fixed --trust native
+hence build examples/fixed/BatchPay.lean .work/BatchPay --engine fixed --trust native
 python3 scripts/test_fixed_batchpay.py .work/BatchPay
 ```
 
@@ -881,21 +881,21 @@ Calculation's going over `UInt`. The `checked` operator is disclosed in each `+`
 The [Product.rules](Product.rules) file specifies five properties on top of the model. The first command can check all five before selecting a view in EVM. The second command uses the same file to verify bytecode with a specific ERC–20. If the `sends` rule confuses `coinX` and `coinY`, the issuance of the certificate will be interrupted.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --trust z3 --rules examples/fixed/Product.rules --out .work/ProductModel.lean
-python3 scripts/hence.py certify examples/fixed/Product.lean .work/ProductChecks --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
+hence prove examples/fixed/Product.lean --engine fixed --trust z3 --rules examples/fixed/Product.rules --out .work/ProductModel.lean
+hence certify examples/fixed/Product.lean .work/ProductChecks --engine fixed --trust z3 --link-token --rules examples/fixed/Product.rules
 ```
 
 To test a particular property or link it to an already assembled package, you can specify an expression directly in the command line.
 
 ```sh
-python3 scripts/hence.py explain examples/fixed/Product.lean --engine fixed
-python3 scripts/hence.py build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
-python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+hence explain examples/fixed/Product.lean --engine fixed
+hence build examples/fixed/Product.lean .work/Product --engine fixed --trust z3
+hence prove examples/fixed/Product.lean --engine fixed --package .work/Product \
   --trust z3 --nondecreasing 'x * y' --out .work/ProductBound.lean
-python3 scripts/hence.py prove examples/fixed/Product.lean --engine fixed --package .work/Product \
+hence prove examples/fixed/Product.lean --engine fixed --package .work/Product \
   --trust z3 --post sellX 'x*y <= result.x*result.y && result.x*result.y < x*y + result.x' \
   --out .work/ProductRounding.lean
-python3 scripts/hence.py link-token examples/fixed/Product.lean .work/Product \
+hence link-token examples/fixed/Product.lean .work/Product \
   --trust z3 --out .work/ProductTokens.lean
 FIXED_ANVIL=1 python3 -B scripts/test_fixed_product.py --linked
 ```
@@ -924,8 +924,8 @@ external record(n : uint256) => do
 `requireTrue` requires a successful `CALL` with a single word `true`. Arguments can be `msg.sender`, `msg.self` and input parameters of the corresponding type (`address` or `uint256`), and for `uint256` also the results of `checked`. The compiler compares the types before encoding, even if both numbers in the model have `UInt` type. The address of the service is taken from the state. At the time of the call, the same lock is in effect as for transfers.
 
 ```sh
-python3 scripts/hence.py explain examples/fixed/Settlement.lean --engine fixed
-python3 scripts/hence.py build examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
+hence explain examples/fixed/Settlement.lean --engine fixed
+hence build examples/fixed/Settlement.lean .work/Settlement --engine fixed --trust native
 ```
 
 In `assumptions.json` for each `CALL`, the full signature, selector, address field and sources of values are indicated. For `Settlement`, it is checked that the recording only occurs after confirmation. What exactly the service did, nothing follows from its answer.
@@ -935,8 +935,8 @@ In `assumptions.json` for each `CALL`, the full signature, selector, address fie
 For `Collection`, `Deposits`, `Treasury`, `Product`, and `BatchPay`, you can check for specific [token](../../Hence/IR/Auto/Batch/TokenPeer.lean) requests. The command takes the creation and execution code from `backend/token.creation.hex` and `backend/token.runtime.hex`. To check your copies of these bytes, specify `--creation` and `--runtime`. The certificate only applies to this ERC-20 implementation.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Collection.lean .work/Client --engine fixed --trust native
-python3 scripts/hence.py link-token examples/fixed/Collection.lean .work/Client --trust native --out .work/LinkedToken.lean
+hence build examples/fixed/Collection.lean .work/Client --engine fixed --trust native
+hence link-token examples/fixed/Collection.lean .work/Client --trust native --out .work/LinkedToken.lean
 ```
 
 `link-token` re-verifies the client package and outputs destination addresses, method names, types of arguments and results, read or write mode from DSL. Lean associates the transferred arguments with the decoded values of the token. For a successful changing call under the conditions specified below, the transition to the token specification with events is proved. The decision on the success of a particular call depends on gas, balance and transfer permission.
@@ -946,7 +946,7 @@ The address given when creating the client must contain this code and not be a p
 Collect and verify the entire contract with payments can be one team.
 
 ```sh
-python3 scripts/hence.py certify examples/fixed/BatchPay.lean .work/BatchPay \
+hence certify examples/fixed/BatchPay.lean .work/BatchPay \
   --engine fixed --link-token --trust native
 ```
 
@@ -957,9 +957,9 @@ For the outbound payment method (`NoSends`), the [connects token responses](../.
 ## Sufficient gas for ERC20 calls
 
 ```sh
-python3 scripts/hence.py certify examples/fixed/Collection.lean .work/CollectionGas \
+hence certify examples/fixed/Collection.lean .work/CollectionGas \
   --engine fixed --link-token --funded --trust native
-python3 scripts/hence.py link-token examples/fixed/Collection.lean .work/CollectionGas/package \
+hence link-token examples/fixed/Collection.lean .work/CollectionGas/package \
   --funded --trust native --out .work/CollectionLinked.lean
 ```
 
@@ -978,7 +978,7 @@ For independent verification, run `python3 scripts/test_fixed_funding.py .work/C
 For example, in all successful responses, `count()` does not exceed 100. Then, for [CountCache](CountCache.lean), you can check that after creating and after each `saved ≤ 100` call. The [Count](Count.lean) itself does not guarantee such a restriction. The command tests the consequence of a hypothesis that needs to be separately substantiated for a particular environment.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/CountCache.lean --engine fixed \
+hence prove examples/fixed/CountCache.lean --engine fixed \
   --bound 'saved <= 100' --assume 'count() <= 100' --out .work/Bound.lean
 ```
 
@@ -991,9 +991,9 @@ Without `--package`, the constructor and all DSL methods are tested. To check by
 [CountCache](CountCache.lean) retains the `count()` value of [Count](Count.lean). Both source and both packages are needed to verify.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/CountCache.lean .work/CountCache --engine fixed --trust native
-python3 scripts/hence.py build examples/fixed/Count.lean .work/CountFixed --engine fixed --trust native
-python3 scripts/hence.py link examples/fixed/CountCache.lean .work/CountCache \
+hence build examples/fixed/CountCache.lean .work/CountCache --engine fixed --trust native
+hence build examples/fixed/Count.lean .work/CountFixed --engine fixed --trust native
+hence link examples/fixed/CountCache.lean .work/CountCache \
   examples/fixed/Count.lean .work/CountFixed --trust native --out .work/FixedLink.lean
 lake env lean --trust=0 .work/FixedLink.lean
 ```
@@ -1009,10 +1009,10 @@ The command rechecks the build from trusted sources and links the requests to th
 In [Buckets](Buckets.lean), one operation can transfer some of the funds to the reserve. Check that the sum of the three fields is retained. The first command uses only the specification. The following commands collect the contract and test the same property with byte binding.
 
 ```sh
-python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
+hence prove examples/fixed/Buckets.lean --engine fixed \
   --constant 'left + right + reserve' --out .work/Sum.lean
-python3 scripts/hence.py build examples/fixed/Buckets.lean .work/Buckets --engine fixed --trust native
-python3 scripts/hence.py prove examples/fixed/Buckets.lean --engine fixed \
+hence build examples/fixed/Buckets.lean .work/Buckets --engine fixed --trust native
+hence prove examples/fixed/Buckets.lean --engine fixed \
   --constant 'left + right + reserve' --package .work/Buckets --trust native --out .work/Calls.lean
 ```
 
@@ -1025,12 +1025,10 @@ Without a package, [Claim](../../Hence/DSL/Fixed/Property.lean) proves the prope
 [Bounds.lean](Bounds.lean) specifies `s.low * s.low ≤ s.high * s.high`. The constructor needs to take `1 ≤ ceiling²` out of the non-zero upper boundary. `set` needs to take `lo² ≤ hi²` out of `lo ≤ hi`. Both problems arise when checking the specification and don't require squared in bytecode.
 
 ```sh
-python3 -m venv .work/solvers
-.work/solvers/bin/python -m pip install -r requirements-solvers.txt
 for solver in z3 cvc5
 do
-  .work/solvers/bin/python scripts/hence.py build examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
-  .work/solvers/bin/python scripts/hence.py verify examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
+  hence build examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
+  hence verify examples/fixed/Bounds.lean .work/Bounds-$solver --engine fixed --trust "$solver"
 done
 cmp .work/Bounds-z3/creation.hex .work/Bounds-cvc5/creation.hex
 ```
@@ -1048,9 +1046,9 @@ Linear targets are first handled by `omega`. The `--trust z3` or `--trust cvc5` 
 [CountV2](CountV2.lean) adds an `checkpoint` field to the counter and an invariant `checkpoint ≤ total`. Prepare both packages and check the transition.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Count.lean .work/Count --engine fixed --trust native
-python3 scripts/hence.py build examples/fixed/CountV2.lean .work/CountV2 --engine fixed --trust native
-python3 scripts/hence.py upgrade examples/fixed/Count.lean .work/Count \
+hence build examples/fixed/Count.lean .work/Count --engine fixed --trust native
+hence build examples/fixed/CountV2.lean .work/CountV2 --engine fixed --trust native
+hence upgrade examples/fixed/Count.lean .work/Count \
   examples/fixed/CountV2.lean .work/CountV2 --engine fixed --keep-behavior --trust native --out .work/Switch.lean
 ```
 
@@ -1074,11 +1072,11 @@ Add to [SharePool](SharePool.lean) a second way to read the total issue of share
 mkdir -p .work/PoolUpgrade
 sed '/^  view totalShares()/a\  view totalSupply() : uint256 => s.supply' \
   examples/fixed/SharePool.lean > .work/PoolUpgrade/SharePool.lean
-python3 scripts/hence.py build examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+hence build examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
   --engine fixed --trust native --expected-calls 100
-python3 scripts/hence.py build .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 \
+hence build .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 \
   --engine fixed --trust native --expected-calls 100 --allow-constructor-suffix
-python3 scripts/hence.py upgrade examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
+hence upgrade examples/fixed/SharePool.lean .work/PoolUpgrade/v1 \
   .work/PoolUpgrade/SharePool.lean .work/PoolUpgrade/v2 --engine fixed --trust native \
   --keep-behavior --pair-scope bench/results/share_pool_compilers/strict/requests.json \
   --out .work/PoolUpgrade/Switch.lean
@@ -1100,8 +1098,8 @@ The last command requires an Anvil. It changes the code through `anvil_setCode` 
 [MeasuredSwap](MeasuredSwap.lean) shows you how to test results between external calls. The contract accepts one token and issues another at a ratio of 1:1 from the pre-replenished stock. Balance increase is used for payment. If the increase is less than the minimum or the transfer of the output token failed, the input transfer is also rolled back. It is a training exchange without liquidity management.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/MeasuredSwap.lean .work/MeasuredSwap --engine fixed --trust native
-python3 scripts/hence.py link-roles examples/fixed/MeasuredSwap.lean .work/MeasuredSwap \
+hence build examples/fixed/MeasuredSwap.lean .work/MeasuredSwap --engine fixed --trust native
+hence link-roles examples/fixed/MeasuredSwap.lean .work/MeasuredSwap \
   --token asset --token output --trust native --out .work/SwapLinked.lean
 python3 -B scripts/test_fixed_measured_swap.py --package .work/MeasuredSwap --anvil
 ```
@@ -1125,8 +1123,8 @@ The names and expressions for `x` and `y` must be the same for each repetition. 
 If successful, [`Checked.div_product_iff`](../../Hence/DSL/Fixed/CheckedMax.lean) proves to any integer `r ≥ 0` that both constraints are met exactly at `r ≤ dy`. Operands, their intermediate calculations, `dx * y` and `x + dx` should be placed in one word. Products of reserves in inequality do not need to be calculated in EVM, they can be more than one word. In example `x = first * 1000`, `dx = net`, `y = reserve`. Limitation refers to the selected payment taking into account the observed values. The actual change in balances depends on the behavior of the tokens.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
-python3 scripts/hence.py link-roles examples/fixed/MeasuredMarket.lean .work/MeasuredMarket \
+hence build examples/fixed/MeasuredMarket.lean .work/MeasuredMarket --engine fixed --trust native
+hence link-roles examples/fixed/MeasuredMarket.lean .work/MeasuredMarket \
   --token coinX --token coinY --trust native \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --out .work/MarketLinked.lean
@@ -1156,8 +1154,8 @@ constructor(token : address, other : address) => do
 ```
 
 ```sh
-python3 scripts/hence.py build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
-python3 scripts/hence.py link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
+hence build examples/fixed/DistinctMarket.lean .work/DistinctMarket --engine fixed --trust native
+hence link-roles examples/fixed/DistinctMarket.lean .work/DistinctMarket \
   --token coinX --token coinY --distinct coinX coinY --funded --trust native \
   --product sellX coinX coinY 997 1000 --product sellY coinY coinX 997 1000 \
   --out .work/DistinctLinked.lean
@@ -1185,8 +1183,8 @@ Budgets are taken from verified certificates. The flow is measured before gas re
 The [Permissions](Permissions.lean) has permission stored by a couple of addresses. [AllowanceQuery](AllowanceQuery.lean) can read any pair, while `sync` can read the second key as the client address. The `link` command verifies ABI, destination address, code of both participants, and compliance of the response with the supplier’s DSL method. The values of the getters require the correct presentation of the provider's book of accounts, including the consistency of the requested pair when reading.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Permissions.lean .work/Permissions --engine accounts
-python3 scripts/hence.py build examples/fixed/AllowanceQuery.lean .work/AllowanceQuery --engine fixed --trust native
-python3 scripts/hence.py link examples/fixed/AllowanceQuery.lean .work/AllowanceQuery \
+hence build examples/fixed/Permissions.lean .work/Permissions --engine accounts
+hence build examples/fixed/AllowanceQuery.lean .work/AllowanceQuery --engine fixed --trust native
+hence link examples/fixed/AllowanceQuery.lean .work/AllowanceQuery \
   examples/fixed/Permissions.lean .work/Permissions --peer-engine accounts --trust native --out .work/Pair.lean
 ```

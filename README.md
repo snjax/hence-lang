@@ -16,15 +16,19 @@ Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lea
 
 ## Quickstart
 
-Text contracts use the `.hence` extension, Lean modules use the `Hence` namespace and environment variables start with `HENCE_`. When migrating an older checkout, update paths and imports and rebuild packages. To run `hence` directly, use `export PATH="$PWD/bin:$PATH"`.
+On Linux x86-64 with glibc, install Node.js 18+ with npm and [Elan](https://lean-lang.org/install/). The [npm package](npm/README.md) includes the generator and both solvers. Elan downloads the [pinned Lean and Lake toolchain](lean-toolchain) on first use.
 
-Install Python 3.11 or later and the Lean and Lake versions selected by [lean-toolchain](lean-toolchain). Run these commands from the project root with a fresh output path. This example requires no Mathlib, Anvil or SMT solver.
+From a Git checkout, install the CLI and try the included contract.
 
 ```sh
-python3 scripts/hence.py explain examples/auto/Claim.hence --engine auto
-python3 scripts/hence.py build examples/auto/Claim.hence .work/Claim --engine auto
-python3 scripts/hence.py verify examples/auto/Claim.hence .work/Claim --engine auto
+npm install --global .
+hence --version
+hence explain examples/auto/Claim.hence --engine auto
+hence build examples/auto/Claim.hence .work/Claim --engine auto
+hence verify examples/auto/Claim.hence .work/Claim --engine auto
 ```
+
+With the prebuilt archive, run `npm install --global ./hence-lang-cli-0.1.0-alpha.2.tgz` instead of installing from Git. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
 
 [Claim](examples/auto/Claim.hence) starts with 10,000 units. For a nonzero claim with `pay == true`, `redeem` debits the reserve and emits `Sent` or reverts with `Insufficient(amount)`.
 

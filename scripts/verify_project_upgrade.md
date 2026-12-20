@@ -7,8 +7,8 @@
 Run the root repository around the project, you need two new directories to build, and you need the free `PoolUpgrade.lean` file names and `PoolUpgrade.lean.trust.json` report names to output the proof.
 
 ```sh
-python3 scripts/hence.py build examples/fixed/Pool.json .work/pool-old --engine project --trust native
-python3 scripts/hence.py build examples/fixed/PoolV2.json .work/pool-new --engine project --trust native
+hence build examples/fixed/Pool.json .work/pool-old --engine project --trust native
+hence build examples/fixed/PoolV2.json .work/pool-new --engine project --trust native
 python3 scripts/verify_project_upgrade.py \
   examples/fixed/Pool.json .work/pool-old \
   examples/fixed/PoolV2.json .work/pool-new \

@@ -4,11 +4,11 @@ Use this alpha to develop and verify contracts locally. The verifier models a [s
 
 ## Verify a contract
 
-Install Python 3.11 or later and the [pinned Lean toolchain](../lean-toolchain). Choose a fresh output path and run the following commands from the project root.
+Follow the [npm quickstart](index.md#install-hence). Choose a fresh output path.
 
 ```sh
-python3 scripts/hence.py build examples/auto/Claim.hence .work/Claim --engine auto
-python3 scripts/hence.py verify examples/auto/Claim.hence .work/Claim --engine auto
+hence build examples/auto/Claim.hence .work/Claim --engine auto
+hence verify examples/auto/Claim.hence .work/Claim --engine auto
 ```
 
 [Claim](../examples/auto/Claim.hence) demonstrates an event, a conditional debit and a typed error. Give `verify` the approved source independently of the package. The certificate binds that source to specific creation and runtime bytes. Check [economic properties](../scripts/hence.md#model-property) separately. Bytecode can faithfully implement an unsafe specification.

@@ -43,18 +43,18 @@ The only entry condition is a positive rate. Both inputs may use all 256 bits. T
 
 Equivalently, **z = ⌈T / WAD⌉**. The maximum excess is strictly less than one normalized unit. For 40 units out, the interval is **41.5 ≤ z < 42.5**. For 80 it is **83 ≤ z < 84**. In both cases exactly one integer fits.
 
-Run the following from the repository root with the [quickstart tools](index.md). Choose an unused package path.
+After [installing the CLI and examples](index.md#install-hence), run the following commands. Choose an unused package path.
 
 ```sh
 src=examples/auto/curves/ExactOut.hence
-bin/hence build "$src" .work/ExactOut --engine auto
-bin/hence verify "$src" .work/ExactOut --engine auto
-python3 -B scripts/test_exact_out.py
+hence build "$src" .work/ExactOut --engine auto
+hence verify "$src" .work/ExactOut --engine auto
+hence demo exact-out
 ```
 
 The full-range build has 239 creation bytes and 226 runtime bytes. The compiler computes the product across two words. The rounded result can also exceed one word. Both storage slots belong to `scaledOut`. A successful quote always stores the entire result. The one-word getter `normalized()` reverts if the high word is nonzero.
 
-Run `python3 scripts/test_exact_out.py --gas` to check boundary values, reads and reverts on [Anvil](../bench/README.md). The [test](../scripts/test_exact_out.py) also uses a narrower fixture to isolate two changes to the rounding adjustment in a single-word implementation.
+From a source checkout, run `python3 scripts/test_exact_out.py --gas` to check boundary values, reads and reverts on [Anvil](../bench/README.md). The [test](../scripts/test_exact_out.py) also uses a narrower fixture to isolate two changes to the rounding adjustment in a single-word implementation.
 
 | Adjustment before division | 40 out | 80 out | Certificate |
 | --- | ---: | ---: | --- |

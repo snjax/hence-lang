@@ -16,8 +16,8 @@ In [Rates](Rates.hence), the formula `x * 997 / 1000` is defined, among other th
 The package can be assembled and independently verified from the original file.
 
 ```sh
-python3 scripts/hence.py build examples/rates/Fraction.hence .work/Fraction --engine auto
-python3 scripts/hence.py verify examples/rates/Fraction.hence .work/Fraction --engine auto
+hence build examples/rates/Fraction.hence .work/Fraction --engine auto
+hence verify examples/rates/Fraction.hence .work/Fraction --engine auto
 ```
 
 A fixed set of tools is used for Anvil tests and comparisons with other compilers.

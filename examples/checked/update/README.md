@@ -23,13 +23,13 @@ The public signature is `get_dy(int128,int128,uint256)`, selector `0x5e0d443f`.
 Run in a checkout with the pinned Lean toolchain. Each build needs a new output directory.
 
 ```sh
-python3 scripts/hence.py explain examples/checked/update/Clock.hence
-python3 scripts/hence.py build examples/checked/update/Pair.hence .work/Pair
-python3 scripts/hence.py verify examples/checked/update/Pair.hence .work/Pair
-python3 scripts/hence.py build examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
-python3 scripts/hence.py verify examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
-python3 scripts/hence.py build examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
-python3 scripts/hence.py verify examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
+hence explain examples/checked/update/Clock.hence
+hence build examples/checked/update/Pair.hence .work/Pair
+hence verify examples/checked/update/Pair.hence .work/Pair
+hence build examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
+hence verify examples/checked/update/Clock.hence .work/Clock --engine update --layout examples/checked/update/Clock.layout.json
+hence build examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
+hence verify examples/checked/update/PoolView.hence .work/PoolView --layout examples/checked/update/PoolView.layout.json
 python3 scripts/test_hence.py --engine update
 ```
 

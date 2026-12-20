@@ -33,8 +33,8 @@ If the observer must never call back, choose a full guard for the supported Fixe
 ```sh
 src=examples/fixed/PublishPair.lean
 out=.work/GuardedPair
-bin/hence build "$src" "$out" --engine fixed --guarded --trust native
-bin/hence verify "$src" "$out" --engine fixed --guarded --trust native
+hence build "$src" "$out" --engine fixed --guarded --trust native
+hence verify "$src" "$out" --engine fixed --guarded --trust native
 ```
 
 A full guard blocks reads and writes while held. In a [flash loan](flash-policy.md), an explicit callback phase instead permits the named borrower to invoke the repayment handler. Neither policy protects data that another contract exposes independently.

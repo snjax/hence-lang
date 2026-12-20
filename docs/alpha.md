@@ -1,6 +1,6 @@
 # Hence 0.1.0-alpha.2
 
-This research alpha runs on Linux with Python 3.11 or later, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
+Use the [npm CLI](index.md#install-hence) for contract development. The separate source archive and its release tests require Linux, Python 3.11+, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
 
 Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](gas.md).
 
@@ -39,13 +39,14 @@ The [release test](../untrusted/replay_alpha.py) verifies both packages against 
 
 ## Build an archive from Git
 
-From a clean worktree at the selected commit, run
+From a clean worktree at the selected commit, use the checkout CLI to build the reference packages.
 
 ```sh
+export PATH="$PWD/bin:$PATH"
 mkdir -p .work/alpha
-python3 -B scripts/hence.py build examples/auto/Claim.hence .work/alpha/Claim --engine auto
-python3 -B scripts/hence.py build examples/fixed/Count.lean .work/alpha/Count --engine fixed
-python3 -B scripts/hence.py prove examples/fixed/Count.lean --engine fixed --post increase 'result.total == total + args.n' --package .work/alpha/Count --out .work/alpha/CountProof.lean
+hence build examples/auto/Claim.hence .work/alpha/Claim --engine auto
+hence build examples/fixed/Count.lean .work/alpha/Count --engine fixed
+hence prove examples/fixed/Count.lean --engine fixed --post increase 'result.total == total + args.n' --package .work/alpha/Count --out .work/alpha/CountProof.lean
 python3 -B untrusted/alpha.py pack .work/alpha
 ```
 

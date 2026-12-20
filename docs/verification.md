@@ -16,13 +16,13 @@ A successful verification ties the source you approved to specific creation and 
 
 Try the [four DeFi cases](incidents.md#run-the-checks) to compare implementations at the source level. To test a change to a single bytecode operand, use the rounding example below.
 
-Run the [exact-output example](amm.md#exactout-in-hence) from the source directory.
+Run the bundled [exact-output example](amm.md#exactout-in-hence).
 
 ```sh
-python3 -B scripts/test_exact_out.py
+hence demo exact-out
 ```
 
-Lean first verifies the 226-byte runtime. The test then changes the scale and, in a separate build, swaps the two output words. A narrower fixture tests two more faults by replacing the rounding adjustment `WAD - 1` with zero and with `WAD`. Look for four lines ending in `rejected by Lean`. Add `--gas` to replay the verified contract and both rounding faults on Anvil.
+Lean first verifies the 226-byte runtime. The test then changes the scale and, in a separate build, swaps the two output words. A narrower fixture tests two more faults by replacing the rounding adjustment `WAD - 1` with zero and with `WAD`. Look for four lines ending in `rejected by Lean`. From a source checkout, use `python3 scripts/test_exact_out.py --gas` to replay the verified contract and both rounding faults on Anvil.
 
 ## Trust modes
 
