@@ -9,6 +9,7 @@ import auto_pack
 import auto_tune
 import auto_upgrade
 import auto_workload
+from auto_bounds import Hints
 from test_auto import WORK, auto, checked_image, literal, parse, sample, trial
 from verify_auto import audit, obj
 
@@ -61,6 +62,11 @@ def unit():
             continue
         raise AssertionError("accepted invalid high-word slot")
     assert auto_fullmath.block(True) != auto_fullmath.block(False)
+    # Generating a full-width quotient must leave ordinary DIV hints available.
+    hints = Hints({"invariants": []}, {"inputs": ["uint", "uint"], "body": []}, {}, ("x", "y").__getitem__)
+    hints.inferred = True
+    list(hints.add(1, 2, "x", "y", "xy"))
+    assert any("rounded" in line for line in hints.add(2, 4, "xy", "x", "q"))
 
 
 def on_chain(raw, data, image, init, cases):

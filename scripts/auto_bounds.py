@@ -92,7 +92,7 @@ class Hints:
             self.terms[argument(n)] = ("arg", n)
         self.products = {}
         self.quotients = {}
-        self.rounded = {}
+        self.rounded_terms = {}
         self.div_args = {}
         self.stored = {}
         self.seen = set()

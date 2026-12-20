@@ -701,7 +701,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 x, y, d = stack[:3]
                 n = f"({x}*{y})"
                 q = f"(FullMath.rounded {n} {d})"
-                hints.rounded[pc] = q, d
+                hints.rounded_terms[pc] = q, d
                 hx = require("wx", f"{x} < modulus")
                 hy = require("wy", f"{y} < modulus")
                 hd = require("wd", f"{d} < modulus")
@@ -1442,12 +1442,12 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             yield indent + "all_goals repeat' apply And.intro"
             # Keep the proven rounding band, but prevent omega from unfolding
             # the division and its rounding bit on a mismatched implementation.
-            for pc, (q, _) in hints.rounded.items():
+            for pc, (q, _) in hints.rounded_terms.items():
                 yield indent + f"all_goals generalize {q} = rounded{pc} at *"
             # A common scale in the goal and the band can stay abstract.
             # This also stops omega from eliminating huge coefficients when
             # the actual PUSH and the scale in the spec disagree.
-            for d, pc in {d: pc for pc, (_, d) in hints.rounded.items()}.items():
+            for d, pc in {d: pc for pc, (_, d) in hints.rounded_terms.items()}.items():
                 if d.isdigit() and wide_coefficient(d):
                     yield indent + f"all_goals generalize {d} = denominator{pc} at *"
             # For scaled inequalities, keep the divisor symbolic in the
