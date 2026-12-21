@@ -10,6 +10,7 @@ DSL/Fixed/Core
 DSL/Fixed/Json
 DSL/Fixed/Post
 DSL/Fixed/Preservation
+DSL/Fixed/Property
 DSL/Fixed/Protocol
 DSL/Fixed/Requests
 DSL/Fixed/Source

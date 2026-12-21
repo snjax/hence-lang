@@ -558,6 +558,8 @@ def main():
                          help="prove storage key separation for all direct calls using only pairs in the sample")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
+    orders.add_argument("--conserves-supply", action="store_true",
+                        help="prove initial issuance and conservation for every account book history")
     orders.add_argument("--no-round-trip", action="store_true",
                         help="prove the aggregate token loss property of a full Stable .hence model")
     orders.add_argument("--relation", metavar="NAME",
@@ -839,6 +841,11 @@ def main():
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior)
         if args.command == "prove":
+            if args.conserves_supply:
+                if args.package or args.assume or args.trust or args.engine != "auto":
+                    raise ValueError("--conserves-supply accepts only an account book source and optional --out")
+                import book_property
+                return book_property.prove(args.source.read_bytes(), args.out)
             if args.no_round_trip:
                 if args.package or args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--no-round-trip accepts only a pool source and optional --out")

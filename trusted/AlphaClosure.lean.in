@@ -19,6 +19,7 @@ import Hence.IR.Auto.Batch.FixedNetwork
 import Hence.IR.Auto.Batch.Post
 
 import Hence.DSL.Fixed.Source
+import Hence.DSL.Fixed.Property
 import Hence.IR.Auto.Batch.PairLayout
 import Hence.IR.Auto.Batch.PairStorageFrame
 import Hence.IR.Auto.Batch.Reentry
@@ -55,6 +56,7 @@ run_meta do
     ``IR.Auto.Explains, ``World.Execution.run, ``DSL.Fixed.Interface.json,
     ``IR.Auto.Batch.Timed.Certified, ``IR.Auto.Batch.Timed.Total,
     ``IR.Auto.Batch.Timed.FixedNetwork.Deployments, ``IR.Auto.Batch.Timed.Postcondition,
+    ``DSL.Fixed.Property.History,
     ``HenceSourceBook.Bound, ``HenceSourceBook.init, ``HenceSourceBook.invariant,
     ``DSL.Fixed.Interface.jsonWithErrors, ``IR.Auto.Batch.AddressTail.encode,
     ``IR.Auto.Batch.PairCertificate, ``IR.Auto.Batch.PairHistory.Total,

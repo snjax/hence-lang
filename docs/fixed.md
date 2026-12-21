@@ -46,6 +46,16 @@ If a delegated payment exceeds both the permission and the balance, the caller r
 
 Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the proposed endpoints to the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality. This specialized interpretation of the source is part of the trust boundary. Equivalence with the general relational interpreter remains open. The certificate records any native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
+### Proving conservation before choosing an implementation
+
+```sh
+hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean
+```
+
+For each valid constructor amount `n`, the proof establishes successful initialization. After any finite history of calls, both the supply and the sum of the balances still equal `n`. This excludes a method that quietly mints matching amounts of supply and balance while preserving the equality between them. The sum covers **all** addresses, including those receiving their first transfer. A call that reverts leaves the previous state in the history.
+
+Lean checks the exact source bytes and every endpoint of the parsed account book. The proof works with either allowance policy and with typed errors. It needs no EVM image or storage assumptions. It uses the specialized [account book interpretation](../Hence/DSL/Fixed/Source.lean). The separate build and verification steps above check deployment and execution under the reported storage assumptions.
+
 ## External calls and trust
 
 [Collection.lean](../examples/fixed/Collection.lean) reads its own token balance and requests a transfer from the caller's account. The constructor receives the token address.

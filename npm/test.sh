@@ -40,6 +40,9 @@ grep -q '"pool_runtime_bytes": 1871' stable.json
 hence prove "$pool" --no-round-trip --out Flow.lean | tee flow.log
 grep -q 'Hence.SourceClaim.noRoundTrip' flow.log
 grep -q 'TokenFlow.NoRoundTrip c' Flow.lean
+hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean | tee issuance.log
+grep -q "Hence.SourceClaim.issuedSupply" issuance.log
+test -s Supply.lean
 hence explain examples/fixed/Token.hence > token.log
 grep -q 'transferFrom' token.log
 hence demo arbitrage | tee arbitrage.log

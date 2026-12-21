@@ -1,6 +1,6 @@
 import Hence.IR.Auto.Batch.AccountDeploy
 import Hence.DSL.Conservation
-import Hence.DSL.Fixed.Bounds
+import Hence.DSL.Fixed.BalanceRules
 
 /-! Infer conservation of a local book from the actual Fixed methods.
 A finite support may include zero entries. The sum must agree for *every*
@@ -31,21 +31,10 @@ theorem Ready.physicalSum (h : Ready cols a s) (ok : Issued cols a) :
   rw [eq,h.shares]
   exact ok
 
-/-- A move is the composition of two resizing steps. The second
-uses the intermediate balance even when sender and recipient coincide. -/
 theorem Sum.transfer {funds : Nat → Nat} {supply sender to n : Nat}
     (prev : Sum supply funds) (src : sender < 2^160) (dst : to < 2^160) :
-    Optional (Sum supply) (transferUnits funds sender to n) := by
-  have bound : funds sender ≤ supply := prev.1.bound sender
-  unfold transferUnits
-  refine Optional.chain Optional.exactSub ?_
-  intro paid debit
-  have mid := prev.resize (amount := paid) (total := supply - n) src (by omega)
-  refine Optional.chain Optional.exactAdd ?_
-  intro credited credit
-  exact Optional.ret (mid.resize dst (by
-    rw [credit.1, Nat.add_comm _ n, ← Nat.add_assoc, Nat.sub_add_cancel (Nat.le_trans debit.2 bound)]
-    try rfl))
+    Optional (Sum supply) (transferUnits funds sender to n) :=
+  BalanceRules.Sum.transfer prev src dst
 
 /-- Reuse the primitive bind rules and check exact supply deltas, including
 underflow premises, on all successful branches of every action. -/

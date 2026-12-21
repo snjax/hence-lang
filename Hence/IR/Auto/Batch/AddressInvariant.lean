@@ -11,7 +11,7 @@ open DSL.Fixed EVM Lean Elab Tactic
 
 theorem issued {owner supply : Nat} (h : owner < 2^160) :
     sumsTo (fun k => if k = owner then supply else 0) supply :=
-  Accounts.Sum.resize Accounts.Sum.zero h (by simp)
+  BalanceRules.issued h
 
 theorem resize {funds : Nat → Nat} {supply owner amount total : Nat}
     (prev : sumsTo funds supply) (width : owner < 2^160)
@@ -22,7 +22,7 @@ theorem resize {funds : Nat → Nat} {supply owner amount total : Nat}
 theorem movement {funds : Nat → Nat} {supply owner dst amount : Nat}
     (prev : sumsTo funds supply) (src : owner < 2^160) (dest : dst < 2^160) :
     Optional (fun f => sumsTo f supply) (transferUnits funds owner dst amount) :=
-  Accounts.Sum.transfer prev src dest
+  sumsTo.transfer prev src dest
 
 /-- A transfer may alias its sender and destination. Let the standard
     checked-arithmetic dataflow infer the two bounds in execution order. -/
