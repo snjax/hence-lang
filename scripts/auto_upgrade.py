@@ -350,7 +350,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     if migration_code is not None:
         import auto_migration
-        code = auto_migration.runtime(a, b)
+        code = auto_migration.runtime(a, b, proxy=migration_proxy)
         if migration_proxy is not None:
             policy["migration_proxy"] = migration_proxy
             code = auto_proxy.runtime(migration_proxy, code)

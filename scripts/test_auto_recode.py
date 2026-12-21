@@ -24,7 +24,7 @@ def model(before, after, label, *, change=None, reject=None, bad_code=None, prox
         text, marker, _ = a.proof.partition("theorem parsed")
         return replace(a, proof=text + ("end Hence.Generated\n" if marker else ""))
 
-    code = auto_migration.runtime(before, after) if bad_code is None else bad_code
+    code = auto_migration.runtime(before, after, proxy=proxy) if bad_code is None else bad_code
     if proxy is not None:
         code = auto_proxy.runtime(proxy, code)
     text = assemble(declarations(before), declarations(after), migrate_layout=True, execution=code,
@@ -172,6 +172,13 @@ def relay():
     code = auto_proxy.runtime(ADDRESSES, auto_migration.runtime(a, b))
     assert len(code) == 141
     model(a, b, "single word and version switch", proxy=ADDRESSES)
+    source, dest = layout({"units": SIZE}), layout({"units": SIZE, "reserved": 2*SIZE})
+    model(source, dest, "version switch with bank-only state", proxy=ADDRESSES)
+    decline(lambda: auto_migration.runtime(source, dest), "at least one scalar write")
+    version = auto_proxy.runtime(ADDRESSES, auto_migration.runtime(source, dest, proxy=ADDRESSES))
+    assert version[auto_proxy.ENTRY:] == auto_proxy.COMMIT
+    decline(lambda: auto_migration.trace(version[:-5]+b"\x00"+version[-4:], proxy=ADDRESSES),
+            "version commit")
     model(layout({"rows": SIZE}, ("x", 0)), layout({"rows": SIZE}, ("x", 1)),
           "switch next to a bank", proxy=ADDRESSES)
     for bad in [(0, 301, 302), (303, 1, 302), (303, 303, 302), (303, 301, SIZE), (303, 301, 301)]:

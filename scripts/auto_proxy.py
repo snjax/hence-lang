@@ -50,7 +50,7 @@ def runtime(addresses, body):
 
 def local(addresses, code):
     validate(addresses)
-    if (len(code) > 24576 or len(code) <= ENTRY + len(COMMIT)
+    if (len(code) > 24576 or len(code) < ENTRY + len(COMMIT)
             or code[:ENTRY] != prefix(*addresses) or not code.endswith(COMMIT)):
         raise ValueError("invalid migration proxy, guard, addresses or version commit")
     return code[ENTRY:-len(COMMIT)] + b"\x00"

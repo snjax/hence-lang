@@ -37,9 +37,11 @@ def emit(image, expr):
     raise ValueError("unknown migration encoding")
 
 
-def runtime(a, b):
+def runtime(a, b, *, proxy=None):
     plan = rows(a, b)
-    if not plan:
+    # A bank-only upgrade can preserve every address in place. The proxy
+    # still commits its one-shot version update as a real storage write.
+    if not plan and proxy is None:
         raise ValueError("migration code requires at least one scalar write")
     # Save all values on the stack before any write, including cyclic moves.
     values = b"".join(emit(a, expr) for _, expr in plan)
@@ -58,6 +60,11 @@ def trace(code, *, proxy=None):
     if (not code or len(code) > 24576 or pcs[-1] != len(code) or code[pcs[-2]] != 0):
         raise ValueError("expected a complete migration runtime ending in STOP")
     steps, gas, reads, writes = [], 0, 0, 0
+    def first_write(prev):
+        if not writes:
+            steps.extend(["  cases ro : e.static", f"  case true => exact {prev}.staticWrite rfl ro",
+                          "  case false =>"])
+
     for i, pc in enumerate(pcs[:-2]):
         op, prev = code[pc], f"h{i}"
         if op == 0x54 and not writes:
@@ -65,9 +72,7 @@ def trace(code, *, proxy=None):
             gas += 2100
             reads += 1
         elif op == 0x55:
-            if not writes:
-                steps += ["  cases ro : e.static", f"  case true => exact {prev}.staticWrite rfl ro",
-                          "  case false =>"]
+            first_write(prev)
             term = f"{prev}.store rfl ro (of_decide_eq_true rfl)"
             gas += 22100
             writes += 1
@@ -95,7 +100,7 @@ def trace(code, *, proxy=None):
             term = f"instruction {prev} _ _ ({step}) (of_decide_eq_true rfl)"
             gas += 2 if op == 0x5f else 3
         steps.append(("    " if writes else "  ") + f"have h{i+1} := {term}")
-    if not writes:
+    if not writes and proxy is None:
         raise ValueError("migration code has no SSTORE")
     # Bind each touch explicitly. Definitional normalization of a nested
     # warmed storage record scales poorly as the number of reads grows.
@@ -105,13 +110,15 @@ def trace(code, *, proxy=None):
         # SSTORE, including the stipend check, is part of the same path.
         reads += 1
         gas += 2190 + 3 + 2 + 3 + 22100
+        indent = "    " if writes else "  "
         steps += [
-            f"    have v := instruction {last} _ _ (Storage.step_next (Proof.Steps.push1 "
+            f"{indent}have v := instruction {last} _ _ (Storage.step_next (Proof.Steps.push1 "
             "(a := 1) rfl rfl)) (of_decide_eq_true rfl)",
-            "    have z := instruction v _ _ (Region.op5f rfl) (of_decide_eq_true rfl)",
-            "    have k := instruction z _ _ (Region.op19 rfl) (of_decide_eq_true rfl)",
-            "    have switched := k.store rfl ro (of_decide_eq_true rfl)",
+            f"{indent}have z := instruction v _ _ (Region.op5f rfl) (of_decide_eq_true rfl)",
+            f"{indent}have k := instruction z _ _ (Region.op19 rfl) (of_decide_eq_true rfl)",
         ]
+        first_write("k")
+        steps.append("    have switched := k.store rfl ro (of_decide_eq_true rfl)")
         last = "switched"
     touched = ".touch (" * reads + "⟨rfl,rfl⟩" + ")" * reads
     stores = ".store (" * writes + touched + ") ?_" * writes
