@@ -56,6 +56,6 @@ hence build RateV2.hence .work/PackedRateV2 --layout-from .work/PackedRate
 hence upgrade examples/auto/curves/Rate.hence .work/PackedRate RateV2.hence .work/PackedRateV2
 ```
 
-The `upgrade` command retests both programs and transitions for all achievable states with unchanging store words. The implementation change mechanism, administrator rights, and repository recoding migration go beyond this certificate.
+By default, `upgrade` checks that the same storage words work for both versions. To change the packing, build both layouts independently and [prove a snapshot migration](../../scripts/hence.md#migrating-an-auto-storage-layout) with `--migrate-layout`. The proof covers the transformation on every admissible old state. Migration bytecode, the implementation switch and administrator rights remain outside its scope.
 
 A full example of a field-shifting and slot-addition update generates `python3 scripts/test_auto_packing.py --linked --gas`. The `--gas` flag will need Anvil from `python3 bench/toolchain.py`. The [Table of comparisons](../../bench/results/auto_affine/README.md) includes both a conventional Rate build and a packed variant.

@@ -1,4 +1,4 @@
-"""Check two deployments and an in-place storage upgrade in one replay."""
+"""Check two deployments and their storage upgrade in one replay."""
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -23,6 +23,8 @@ class Artifact:
     packing: tuple = ()
     contract: dict | None = None
     wide: dict = field(default_factory=dict)
+    derived: dict = field(default_factory=dict)
+    banks: tuple = ()
 
     @property
     def parameterized(self):
@@ -43,7 +45,8 @@ class Artifact:
         init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
         image = checker.checked_image(package, parsed)
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
-                   auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide)
+                   auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
+                   image.derived, image.banks)
 
 
 def differences(a, b, *, keep_abi=False, keep_behavior=False):
@@ -67,21 +70,27 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
             yield f"changed DSL body or result of {name}"
 
 
-def interface(a, b, *, keep_abi=False, keep_behavior=False):
+def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, expected=False):
     flags = " ".join(str(x.parameterized).lower() for x in (a, b))
+    if migrate_layout:
+        import auto_recode
+        params = auto_recode.request(a, b) if expected else "Earlier.layout Later.layout migration"
+        abi = str(keep_abi or keep_behavior).lower()
+        return "Hence.IR.Auto.Recode", f"MigratedVersion {params} {abi} {str(keep_behavior).lower()} {flags}"
     if keep_abi or keep_behavior:
         return "Hence.IR.Auto.Retention", f"RetainedVersion {str(keep_behavior).lower()} {flags}"
     return "Hence.IR.Auto.Version", "ReplacementFor " + flags
 
 
-def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
-    if (set(a.packing) != set(b.packing)
+def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
+    if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
     tactics = Tactics(trust)
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
-    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
+    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
+                              migrate_layout=migrate_layout)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -94,20 +103,28 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False):
   exact """
         steps = (f"fun _ => Retention.KeepsBehavior.checked abi (by {tactics.closed})"
                  if keep_behavior else "by intro h; contradiction")
-        extra = f", abi, {steps}"
-    witness = f"""{header}⟨Earlier.spec, Earlier.layout, Later.spec, Later.layout,
+        abi = "fun _ => abi" if migrate_layout else "abi"
+        extra = f", {abi}, {steps}"
+    elif migrate_layout:
+        extra = ", by intro h; contradiction, by intro h; contradiction"
+    if migrate_layout:
+        import auto_recode
+        args = "Earlier.spec, Later.spec"
+        evidence = "Earlier.storageMap, Later.storageMap"
+        compatibility = auto_recode.proof(a, b, tactics)
+    else:
+        args = "Earlier.spec, Earlier.layout, Later.spec, Later.layout"
+        evidence = "stableEarlier, stableLater"
+        compatibility = in_place(a, b, tactics)
+    witness = f"""{header}⟨{args},
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
-    stableEarlier, stableLater, compatible{extra}⟩"""
+    {evidence}, compatible{extra}⟩"""
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
         prefix, body = item.proof.split("namespace Hence.Generated\n", 1)
         imports.update(line for line in prefix.splitlines() if line)
         code.append(f"namespace Hence.{name}\n" +
                     body.replace("end Hence.Generated", f"end Hence.{name}"))
-    fresh = sorted((set(b.slots.values()) | set(b.wide.values())) -
-                   (set(a.slots.values()) | set(a.wide.values())))
-    hints = "\n".join(f"  have free{k} := zero {k} (by unfold Allocated; {tactics.closed})" for k in fresh)
-    facts = "".join(f", free{k}" for k in fresh)
     proof = f"""
 namespace Hence.AutoUpgrade
 open DSL IR.Auto
@@ -115,7 +132,22 @@ set_option maxHeartbeats 8000000
 set_option maxRecDepth 32000
 set_option linter.unusedSimpArgs false
 
-theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.layout := by
+{compatibility}
+theorem verified : {claim} Earlier.source Earlier.creation Earlier.code
+    Later.source Later.creation Later.code :=
+  {witness}
+
+end Hence.AutoUpgrade
+"""
+    return "\n".join([*sorted(imports), "", *code, proof])
+
+
+def in_place(a, b, tactics):
+    fresh = sorted((set(b.slots.values()) | set(b.wide.values())) -
+                   (set(a.slots.values()) | set(a.wide.values())))
+    hints = "\n".join(f"  have free{k} := zero {k} (by unfold Allocated; {tactics.closed})" for k in fresh)
+    facts = "".join(f", free{k}" for k in fresh)
+    return f"""theorem compatible : Compatible Earlier.spec Earlier.layout Later.spec Later.layout := by
   refine ⟨by unfold BankLayout; {tactics.closed}, ?_⟩
   intro s ready
   obtain ⟨⟨valid,inv⟩,zero⟩ := ready
@@ -155,22 +187,17 @@ theorem stableEarlier : Durable Earlier.layout := by
 
 theorem stableLater : Durable Later.layout := by
   simp [Durable, Later.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
-
-theorem verified : {claim} Earlier.source Earlier.creation Earlier.code
-    Later.source Later.creation Later.code :=
-  {witness}
-
-end Hence.AutoUpgrade
 """
-    return "\n".join([*sorted(imports), "", *code, proof])
 
 
-def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False):
-    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior)
+def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
+    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
+                              migrate_layout=migrate_layout, expected=True)
+    scope = "open EVM\n" if migrate_layout else ""
     expected = f"""import {module}
 import Hence.DSL.Source.Json
 namespace Hence.Request
-set_option maxRecDepth 32000
+{scope}set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
@@ -195,11 +222,11 @@ end Hence.Request
                                 Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
     auto_trust.check_output(out, trust)
     a = Artifact.read(old, first, trust=trust)
     b = Artifact.read(new, second, trust=trust)
-    policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior)
+    policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("Hence.Automation.Solver")
@@ -209,11 +236,15 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     try:
         report = certify(a, b, proof, trust=trust, **policy)
     except SystemExit:
-        for difference in differences(a, b, **policy):
+        for difference in differences(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior):
             print(f"upgrade: {difference}", file=sys.stderr)
         raise
     auto_trust.publish(out, proof, report)
-    print("Proved in-place storage compatibility for all reachable states.")
+    if migrate_layout:
+        print("Proved the snapshot migration for every admissible state of the earlier layout.")
+        print("This certificate covers the storage transform only. It does not execute migration bytecode.")
+    else:
+        print("Proved in-place storage compatibility for all reachable states.")
     if keep_abi or keep_behavior:
         print("Proved retention of the runtime ABI, events and errors.")
     if keep_behavior:

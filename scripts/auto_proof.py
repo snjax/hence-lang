@@ -45,11 +45,8 @@ theorem storageMap : StorageMap spec layout := by
             yield f"    · exact ⟨_, .direct {quote(key)} (by decide +kernel) (fun _ => rfl)⟩"
 
 
-def header(raw, data, image, closed, *, leaves=True):
-    d = data["ast"]["contract"]
-    ms = d["methods"]
-    if fm.WIDE in image.runtime or fm.GE in image.runtime:
-        yield "import Hence.IR.Auto.FullMathCode"
+def render_layout(d, image):
+    """Render only validated locations and formulas from a checked image."""
     def decode(t):
         if t[0] == "lit":
             return str(t[1])
@@ -57,10 +54,6 @@ def header(raw, data, image, closed, *, leaves=True):
             return auto_pack.decoded(image, t[1])
         return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
 
-    if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
-        yield "import Hence.IR.Auto.Word"
-    if image.packing or any(op in (0x16, 0x1b, 0x1c) for op in opcodes(image.runtime, min(image.starts))):
-        yield "import Hence.IR.Auto.Power"
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
     locations = [f"({quote(k)}, .wide {i} {image.wide[k]})" if k in image.wide else
@@ -75,7 +68,19 @@ def header(raw, data, image, closed, *, leaves=True):
     for name in d.get("fields", ()):
         tag = 1 + image.banks.index(name)
         locations.append(f"({quote(name)}, .bank {tag << 160})")
-    layout = seq(locations)
+    return seq(locations)
+
+
+def header(raw, data, image, closed, *, leaves=True):
+    d = data["ast"]["contract"]
+    ms = d["methods"]
+    if fm.WIDE in image.runtime or fm.GE in image.runtime:
+        yield "import Hence.IR.Auto.FullMathCode"
+    if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
+        yield "import Hence.IR.Auto.Word"
+    if image.packing or any(op in (0x16, 0x1b, 0x1c) for op in opcodes(image.runtime, min(image.starts))):
+        yield "import Hence.IR.Auto.Power"
+    layout = render_layout(d, image)
     if image.mode not in ("linear", "compact", "fused", "local", "grouped"):
         yield "import Hence.IR.Auto.Indexed"
     if image.mode == "grouped":

@@ -898,7 +898,23 @@ The algorithm compares disassembled bodies and the results of methods. The order
 
 In the release archive, the `pair.json` file links the migration certificate to the hashes of both manifestos. The `retention` field contains `abi` or `behavior` if the pair is checked accordingly. In the absence of a field, only the compatibility of the state is checked.
 
-### Fixed upgrades with balances
+## Migrating an Auto storage layout
+
+Build each layout independently and request a migration proof with `--migrate-layout`. Without this flag, `upgrade` requires the old storage words to work in place.
+
+```sh
+rate=examples/auto/curves/Rate.hence
+hence build "$rate" .work/RatePacked --engine auto --pack
+hence build "$rate" .work/RatePlain --engine auto
+hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
+  --migrate-layout --keep-behavior --out .work/Unpack.lean
+```
+
+[Rate](../examples/auto/curves/Rate.hence) stores both values in word `w` at slot 0. The generated plan writes `w % 2^112` to slot 0 and `w / 2^112 + 1` to slot 1. Both expressions read the original snapshot. Reading slot 0 after overwriting it would lose the number of units. Reversing the packages proves repacking and clears slot 1.
+
+The [certificate](../Hence/IR/Auto/Recode.lean) binds both programs, both layouts, the exact write plan and the retention flags. For every valid old state with unused slots zero, Lean checks word bounds, distinct write targets, preservation of every old logical value including the derived rate, zero initialization of new fields and all new invariants. Existing address banks must stay in place. Writes cannot touch any bank. The proof covers the mathematical transformation between transactions. Executing it on chain, proxy service slots and upgrade authorization remain outside its scope.
+
+## Fixed upgrades with balances
 
 In a contract with a single `UInt[address]` table or with an additional `UInt[address, address]` allowance table, you can leave zero cells for new fields in advance. After the last line of `state` before the invariants, add `reserve 2`. In the second version, keep the names, types, and order of all previous fields. Add to the end of `state fee : UInt` and reduce the reserve to `reserve 1`. When the reserve is exhausted, the line can be removed. The [Test Points and Grants](test_fixed_pair_reserve.py) assembles both versions by adding `fee` reading and writing techniques.
 
