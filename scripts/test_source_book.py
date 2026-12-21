@@ -152,6 +152,50 @@ def with_errors(text, *, balance_first=False, after_move=False):
                 .replace("    move(owner, to, amount)", permission + "    move(owner, to, amount)"))
 
 
+def check_static_barrier(src):
+    """Replay two real bodies against one parsed source. Only the right barrier may pass."""
+    import fixed_views as compiler
+
+    ns = compiler.fixed_source.NAMESPACE
+    source = compiler.fixed_source.declarations(src)
+    plan, getters, updates, methods, *_ = compiler.propose(compiler._prelude(ns, source), ns)
+    idx = list(methods).index("transfer")
+
+    def propose():
+        out = compiler.fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
+                                                           order=list(methods), guarded=True, creation_plan=plan)
+        return compiler.lift.guarded_reason(out.code, out.body_pc[idx], delayed=True)
+
+    valid = propose()
+    assert updates.rows["transfer"]["probe"] == 1
+    updates.rows["transfer"]["probe"] = 0
+    invalid = propose()
+    assert valid != invalid
+    prop = f"obligations (PairWrites.DeferredBody false ({ns}.barrier {ns}.model) events slots pairBase) (pick {ns}.methods [{idx}])"
+    replay = (f"replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase, {ns}.barrier, "
+              f"{ns}.Row.barrier, {ns}.model, List.find?, List.take] errors pairErrors nativeHashes")
+    req = ("import Hence.IR.Auto.Batch.PairWrites\nimport Hence.IR.Auto.Batch.PairLayout\n"
+           + source + compiler.declarations(ns, address=True, pairs=True) + f"""
+namespace Hence.FixedRequest
+open EVM IR DSL.Fixed IR.Auto IR.Auto.Batch IR.Auto.FrameProof
+set_option maxHeartbeats 16000000
+set_option maxRecDepth 64000
+def pairErrors : List ErrorDecl := declared_errors {ns}
+def valid : List Deferred.Trace := [{valid}]
+def invalid : List Deferred.Trace := [{invalid}]
+theorem checked : {prop} valid := by
+  {replay}
+#print axioms checked
+example : {prop} invalid ∨ True := by
+  fail_if_success (left; {replay}; done)
+  exact Or.inr True.intro
+end Hence.FixedRequest
+""")
+    out = compiler.fixed._lake("env", "lean", "--trust=0", "--stdin", source=req)
+    assert "sorryAx" not in out and "FixedRequest.checked" in out, out
+    print("Rejected premature STATICCALL barrier in lifted transfer", flush=True)
+
+
 def check_edits(folder, package):
     renamed = folder / "Renamed.hence"
     text = SOURCE.read_text()
@@ -187,6 +231,7 @@ def check_edits(folder, package):
     check_chain(out, "send", unlimited=False)
     checked = folder / "Checked.hence"
     checked.write_text(with_errors(text))
+    check_static_barrier(checked.read_bytes())
     typed = folder / "errors"
     cli("build", checked, typed)
     result = cli("verify", checked, typed)
@@ -205,7 +250,7 @@ def check_edits(folder, package):
     assert "STATICCALL entry agrees" in result
     for name in ("creation.hex", "runtime.hex"):
         assert (typed / name).read_bytes() != (exact / name).read_bytes()
-    cli("verify", late, typed, reject="runtime.hex differs")
+    cli("verify", late, typed, reject="creation.hex differs")
     check_chain(exact, typed=True, after_move=True)
     reordered = folder / "Reordered.hence"
     reordered.write_text(with_errors(text, balance_first=True))
