@@ -696,6 +696,11 @@ def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=Fa
     # The indexed LOG frame already has both constants at depth 3
     # when needed to store the spender and hash the two address words.
     emit(fixed.pair_key(owner, "CALLER", window_depth=3 if compact and framed else 0))
+    _spend_at_key(row, emit, reject, compact=compact, quotient=quotient, branch=branch, invert_max=invert_max)
+
+
+def _spend_at_key(row, emit, reject, *, compact=False, quotient=False, branch=None, invert_max=False):
+    """Spend at the key on top of the amount. Preserve the amount for the balance move."""
     if row["tests"][0][0] == "subFinite":
         # Both guards are zero exactly at MAX. Only the zero test is shared.
         guard = "NOT" if invert_max else "1 ADD"
@@ -748,18 +753,22 @@ def _pair_effects(row, emit, reject, prefix):
     if not row["tests"]:
         emit(f"36 LOAD {fixed.pair_key('CALLER', '4 LOAD')} SSTORE")
         return ()
-    base = row["pairBase"]
     emit("68 LOAD")
     faults = ()
     if row.get("errors"):
         faults = _guarded_spend(row, emit, reject, prefix)
     else:
         _spend(row, emit, reject, "4 LOAD")
+    _pair_move(row["pairBase"], emit, reject)
+    return faults
+
+
+def _pair_move(base, emit, reject):
+    """Move the amount on top of the stack between the first two address arguments."""
     debit = f"{checked.GUARDS['SUB!']} {reject} SWAP1 SSTORE"
     emit(f"4 LOAD {base} ADD DUP2 DUP2 SLOAD {debit}")
     # Read after debit, including when owner == dst. All failed checks revert.
     emit(f"36 LOAD {base} ADD SWAP1 DUP2 SLOAD {checked.GUARDS['ADD!']} {reject} SWAP1 SSTORE")
-    return faults
 
 
 def indexed_log(row):
