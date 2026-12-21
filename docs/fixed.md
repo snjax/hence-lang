@@ -4,6 +4,30 @@ A user calls `collect(50)` after approving the collection contract. The user is 
 
 Use the **Fixed** profile for this example. It embeds the contract in a Lean file. Only load trusted Lean sources, which can execute code even during verification.
 
+## Building the token from a specification
+
+[Token.hence](../examples/fixed/Token.hence) declares the six ERC-20 methods, the two events and a constructor that issues the initial supply to its caller. The compiler recognizes the shape of each transition after resolving the bindings. Names and source order determine the ABI. The checks follow the declared effects.
+
+```sh
+hence build examples/fixed/Token.hence .work/token --trust native
+hence verify examples/fixed/Token.hence .work/token --trust native
+```
+
+```hence
+invariant sum(Account.balance) = supply
+
+transition move(src: Account, dst: Account, amount: UInt) {
+  src.balance -= amount
+  dst.balance = ?
+}
+```
+
+Only these two balances may change. The sum fixes the credit to the recipient. If both names denote the same account, the debit still requires sufficient funds. The balance then stays unchanged. Spending a finite allowance reduces it even on a self-transfer. Removing the example's conditional around the permission debit makes the largest allowance finite too.
+
+This path supports one supply, one balance field, one ordered permission table and a single sum invariant. It accepts the three getter shapes, a permission assignment, direct and delegated moves, event arguments drawn from the caller or inputs, and optional success acknowledgements. It has no fallback or external calls. A failed checked subtraction reverts with empty data.
+
+Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the proposed endpoints to the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality. This specialized interpretation of the source is part of the trust boundary. Equivalence with the general relational interpreter remains open. The certificate records any native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
+
 ## External calls and trust
 
 [Collection.lean](../examples/fixed/Collection.lean) reads its own token balance and requests a transfer from the caller's account. The constructor receives the token address.

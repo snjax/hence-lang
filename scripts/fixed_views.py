@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import fixed_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend import constructor, fixed, fixed_dispatch, fixed_remote, fixed_update_image, fixed_updates, generate, lift, lift_remote
@@ -51,13 +52,15 @@ def prelude(path):
 
 
 def pair_layout(program):
+    if fixed_source.profile(program):
+        return True
     return bool(re.search(r"\bstate\s+\w+\s*:\s*(?:UInt|Nat)\s*\[\s*address\s*,\s*address\s*\]", program))
 
 
 def address_modules(program):
     # Only a profile hint. Lean checks the complete State type and the
     # resulting theorems refer to the original endpoints and invariant.
-    if re.search(r"\bstate\s+\w+\s*:\s*(?:UInt|Nat)\s*\[\s*address\s*\]", program):
+    if fixed_source.profile(program) or re.search(r"\bstate\s+\w+\s*:\s*(?:UInt|Nat)\s*\[\s*address\s*\]", program):
         extra = ("IR.Auto.Batch.PairLayout", "IR.Auto.Batch.PairMoves",
                  "IR.Auto.Batch.PairNetwork", "IR.Auto.Batch.PairStorageFrame") if pair_layout(program) else ()
         return ("IR.Auto.Batch.AddressLayout", "IR.Auto.Batch.AddressInit",

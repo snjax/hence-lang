@@ -157,6 +157,12 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
     inputs = f"""{images} p {dsl}.init slots pairBase condition
       router events {dsl}.methods gs reads writes{mode}"""
     imports, claim, witness = local_claim(dsl, local, source)
+    import fixed_source
+    if fixed_source.profile(source):
+        if ns != fixed_source.NAMESPACE:
+            raise ValueError("invalid source model namespace")
+        claim += f"{dsl}.Bound {dsl}.raw {dsl}.model {dsl}.methods events ∧\n    "
+        witness += "⟨by decide +kernel, rfl, rfl⟩, "
     module = "Reentry" if callbacks else "PairNetwork"
     isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
     evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""
@@ -179,7 +185,7 @@ end Hence.Request
     binding = f"""import Expected
 import Certificate
 namespace Hence.Request
-set_option maxHeartbeats 4000000
+set_option maxHeartbeats {16000000 if fixed_source.profile(source) else 4000000}
 set_option maxRecDepth 64000
 theorem delivered : Delivery := by
   refine ⟨FixedRequest.creationPlan, FixedRequest.router, FixedRequest.groups,

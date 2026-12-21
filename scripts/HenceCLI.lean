@@ -1,4 +1,5 @@
 import Hence.DSL.Source.CheckedUpdate
+import Hence.DSL.Fixed.Source
 import Hence.DSL.Inventory.Source
 import Hence.DSL.Ledger.Core
 import Hence.IR.Auto.Export
@@ -47,7 +48,10 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
               match Source.parse raw with
               | .error e =>
                 match Source.Factory.parse raw with
-                | .ok f => scalar raw candidate f.program f.entry
+                | .ok f =>
+                  match HenceSourceBook.lower f with
+                  | .ok model => profile "book" f.program.contract.name (model.rows.map (·.name))
+                  | .error _ => scalar raw candidate f.program f.entry
                 | .error _ =>
                   match StaticForward.parse raw with
                   | .ok s =>

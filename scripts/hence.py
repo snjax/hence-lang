@@ -35,7 +35,7 @@ def discover(source: Path, *, candidate=False, engine=None):
     if candidate and engine == "auto":
         from verify_auto import SUPPORT
         support = SUPPORT
-    run(ROOT, "build", "Hence.DSL.Source.CheckedUpdate", "Hence.DSL.Inventory.Source",
+    run(ROOT, "build", "Hence.DSL.Fixed.Source", "Hence.DSL.Source.CheckedUpdate", "Hence.DSL.Inventory.Source",
         "Hence.DSL.Ledger.Core", "Hence.IR.Auto.Export", "Hence.DSL.LibraryForward",
         "Hence.Proof.ViewRouter.Report", *support)
     opts = ["--candidate"] if candidate else []
@@ -328,6 +328,13 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
+        if engine == "book" and args.engine in (None, "auto"):
+            import fixed_source
+            from verify_fixed import run
+            run(ROOT, "build", fixed_source.MODULE)
+            print(f"Contract  {info['name']}\nMethods  {', '.join(info['methods'])}", flush=True)
+            return perform(argparse.Namespace(**(vars(args) | {"engine": "fixed"})),
+                           fixed_source.materialize(source))
         if engine == "static":
             if len(info["methods"]) > 1:
                 views = info

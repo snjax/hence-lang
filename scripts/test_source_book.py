@@ -1,0 +1,124 @@
+"""Regenerate a source-only account book, mutate the input and run its exact deployment on Cancun."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "examples/fixed/Token.hence"
+MAX = 2**256 - 1
+
+
+def cli(command, source, folder, *, reject=None):
+    args = [sys.executable, "-B", "scripts/hence.py", command, str(source), str(folder), "--trust", "native"]
+    result = subprocess.run(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if reject is not None:
+        assert result.returncode and reject in result.stdout, result.stdout
+        print(f"Rejected {reject}", flush=True)
+    elif result.returncode:
+        raise RuntimeError(result.stdout)
+    else:
+        print(result.stdout, end="", flush=True)
+
+
+def check_chain(package, transfer="transfer", *, unlimited=True):
+    from allowance_fixture import chain, create, encode, hexfile, signature, word
+
+    abi = json.loads((package / "abi.json").read_bytes())
+    with chain.anvil() as rpc:
+        assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
+        owner, spender, other = rpc.call("eth_accounts")[:3]
+        tags = {e["name"]: rpc.keccak(signature(e).encode()) for e in abi if "name" in e}
+        assert set(tags) == {"totalSupply", "balanceOf", "allowance", transfer, "approve",
+                             "transferFrom", "Transfer", "Approval"}
+        runtime = hexfile(package / "runtime.hex")
+        init = hexfile(package / "creation.hex") + bytes.fromhex(word(100))
+        dst = create(rpc, owner, runtime, init)
+
+        def call(name, actor, args=(), expected=1, *, log=None, suffix=""):
+            data = tags[name][:10] + encode(args) + suffix
+            tx = {"from": actor, "to": dst, "gas": hex(500_000), "data": data}
+            actual = rpc.query(tx)
+            if expected is None:
+                assert actual == (False, "0x"), (name, actual)
+                receipt = rpc.send(tx)
+                assert receipt["status"] == "0x0" and not receipt["logs"]
+                return
+            assert actual == (True, "0x" + word(expected)), (name, actual)
+            if log is not None:
+                kind, src, target, amount = log
+                receipt = rpc.send(tx)
+                assert receipt["status"] == "0x1"
+                event, = receipt["logs"]
+                assert event["topics"] == [tags[kind], "0x" + word(src), "0x" + word(target)]
+                assert event["address"].lower() == dst and event["data"] == "0x" + word(amount)
+
+        for bad in ("0x", "0x00", "0xffffffff", tags[transfer][:10] + word(0),
+                    tags["balanceOf"][:10] + word(2**160)):
+            assert rpc.query({"from": owner, "to": dst, "data": bad}) == (False, "0x")
+        call("totalSupply", spender, expected=100)
+        call("balanceOf", other, [owner], 100)
+        call(transfer, owner, [owner, 100], log=("Transfer", owner, owner, 100))
+        call(transfer, owner, [owner, 101], None)
+        call(transfer, spender, [owner, 0], log=("Transfer", spender, owner, 0))
+        call(transfer, owner, [other, 5], log=("Transfer", owner, other, 5), suffix="ff0011")
+        call("balanceOf", spender, [owner], 95)
+        call("transferFrom", spender, [owner, other, 0], log=("Transfer", owner, other, 0))
+        call("approve", owner, [spender, 10], log=("Approval", owner, spender, 10))
+        call("transferFrom", spender, [owner, other, 101], None)
+        call("transferFrom", spender, [owner, other, 11], None)
+        call("allowance", other, [owner, spender], 10)
+        call("allowance", other, [spender, owner], 0)
+        call("transferFrom", spender, [owner, owner, 7], log=("Transfer", owner, owner, 7))
+        call("allowance", owner, [owner, spender], 3)
+        call("balanceOf", spender, [owner], 95)
+        call("approve", owner, [spender, MAX], log=("Approval", owner, spender, MAX))
+        call("transferFrom", spender, [owner, other, 96], None)
+        call("transferFrom", spender, [owner, other, 95], log=("Transfer", owner, other, 95))
+        call("allowance", other, [owner, spender], MAX if unlimited else MAX - 95)
+        call("balanceOf", spender, [owner], 0)
+        call("balanceOf", owner, [other], 100)
+        call("totalSupply", owner, expected=100)
+    print("Cancun deployment, ABI, aliases, self-transfers, logs, debit failures and allowances passed", flush=True)
+
+
+def check_edits(folder, package):
+    renamed = folder / "Renamed.hence"
+    text = SOURCE.read_text()
+    renamed.write_text(text.replace("Account", "Holder"))
+    cli("verify", renamed, package, reject="Expected.lean differs")
+    copied = folder / "tampered"
+    shutil.copytree(package, copied)
+    image = copied / "runtime.hex"
+    image.write_text(image.read_text().strip() + "00\n")
+    cli("verify", SOURCE, copied, reject="runtime.hex differs")
+    # Rename one endpoint and change the rule for maximum allowances.
+    finite = folder / "Finite.hence"
+    finite.write_text(renamed.read_text().replace("external transfer(", "external send(").replace(
+        "if limit(owner, spender) != 2^256 - 1 {\n      limit(owner, spender) -= amount\n    }",
+        "limit(owner, spender) -= amount"))
+    out = folder / "variant"
+    cli("build", finite, out)
+    cli("verify", finite, out)
+    check_chain(out, "send", unlimited=False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", type=Path, help="reuse a build and run the Cancun checks only")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("assertions are required")
+    if args.package:
+        check_chain(args.package)
+    else:
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            package = folder / "package"
+            cli("build", SOURCE, package)
+            cli("verify", SOURCE, package)
+            check_chain(package)
+            check_edits(folder, package)
