@@ -83,9 +83,9 @@ def model(d, constructor=None, *, closed="decide +kernel"):
         if kind == "sum":
             inv.append(f".sum {quote(fields['field'])} {term(expr(fields['total']))}")
             continue
-        if kind != "holds":
-            raise ValueError("expected scalar invariant")
-        inv.append(".holds " + term(expr(fields["predicate"])))
+        if kind not in ("holds", "every"):
+            raise ValueError("expected a scalar, sum or per-entity invariant")
+        inv.append(f".{kind} " + term(expr(fields["predicate"])))
     ids = range(len(ms))
     meth = seq(f"m{j}" for j in ids)
     errors = seq(error(e["name"], e["inputs"]) for e in d["errors"])

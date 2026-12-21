@@ -1,0 +1,49 @@
+contract LoanBook {
+  entity Position(owner: address) { locked: UInt owed: UInt }
+  state deposits, cash, outstanding: UInt
+  const liquidity = 1000
+  const limit = 3000
+  const debtUnits = 2
+  const collateralUnits = 3
+  invariant sum(Position.locked) = deposits
+  invariant sum(Position.owed) = outstanding
+  invariant each p: Position, p.owed * collateralUnits <= p.locked * debtUnits
+  invariant deposits <= limit
+  invariant cash + outstanding == liquidity
+
+  constructor() { cash = liquidity }
+
+  external pledge(n: UInt) {
+    let p = Position(msg.sender)
+    require n <= limit - deposits
+    deposits += n
+    p.locked += n
+  }
+
+  external draw(n: UInt) {
+    let p = Position(msg.sender)
+    let ceiling = max ? { ceiling * collateralUnits <= p.locked * debtUnits }
+    require n <= ceiling - p.owed
+    p.owed += n
+    cash -= n
+    outstanding += n
+  }
+
+  external repay(n: UInt) {
+    let p = Position(msg.sender)
+    p.owed -= n
+    outstanding -= n
+    cash += n
+  }
+
+  external release(n: UInt) {
+    let p = Position(msg.sender)
+    require p.owed * collateralUnits <= (p.locked - n) * debtUnits
+    p.locked -= n
+    deposits -= n
+  }
+
+  external view collateralOf(p: Position) = p.locked
+  external view debtOf(p: Position) = p.owed
+  external view available() = cash
+}

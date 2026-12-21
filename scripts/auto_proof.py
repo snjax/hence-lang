@@ -12,7 +12,7 @@ import auto_probe
 from copy import deepcopy
 from dataclasses import replace
 import re
-from auto_spec import quote, seq, model, error, event
+from auto_spec import quote, seq, model, error, event, term
 from auto_trust import Tactics
 
 
@@ -257,6 +257,10 @@ def owner_comparison(pred):
     return re.search(r"flag \((e\.caller|param\d+) = (e\.caller|param\d+)\)", pred)
 
 
+ENTITY_SIMP = ("Expr.eval, bind, Option.bind, pure, -Nat.reduceEqDiff, "
+               "state, layout, banks, List.filterMap, List.lookup")
+
+
 def hypotheses(image, facts, proofs, method):
     proofs.append("  have inv := good.2")
     if not (image.replay and image.replay.trivial):
@@ -270,6 +274,11 @@ def hypotheses(image, facts, proofs, method):
             proofs.append(f"  have field{i}_{j} := good.1 ({i << 160}+{owner}) (by omega)")
     if image.totals:
         proofs.extend(auto_totals.entry(image, owners))
+    for i, test in enumerate(image.individual):
+        for j, owner in enumerate(owners):
+            fact = f"bound{i}_{j}"
+            proofs.append(f"  have {fact} := good.2.2 {test} (by simp [spec]) {owner} (by omega)")
+            proofs.append(f"  simp [{ENTITY_SIMP}, *] at {fact}")
     for name, pred in facts:
         if name is None:
             proofs.append("  " + pred)
@@ -797,9 +806,20 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
             cost = None
         elif op == 0x54:
             slot = stack[0]
-            stack[0] = f"(s.current {slot})"
+            # Predict the most recent syntactically matching write. For
+            # address-indexed keys the kernel must also rule out aliases
+            # with any intervening stores before using this value.
+            prior = st
+            stack[0] = hints.stored.get(slot, f"(s.current {slot})")
             st = f"({st}.touch {slot})"
             yield f"  have {hyp} := {path}.load (by rfl) (by simp)"
+            if hints.stored and image.banks:
+                yield f"  have read{pc} : {prior}.current {slot} = {stack[0]} := by"
+                yield "    have callerBound := env.1"
+                yield "    simp [-Nat.reduceEqDiff, Storage.State.store, Storage.State.touch]"
+                yield "    all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+                yield "    all_goals omega"
+                yield f"  rw [read{pc}] at {hyp}"
             cost = None
         elif op == 0x55:
             slot, value = stack[:2]
@@ -1346,6 +1366,24 @@ def field_equations(image, indent, pure="", *, initial=False, owners=(), field_o
         yield indent + "  all_goals try omega"
 
 
+def individual(image, owners):
+    """Prove the postcondition at an arbitrary address, including untouched owners."""
+    yield "    intro owner within"
+    facts = []
+    for i, test in enumerate(image.individual):
+        fact = f"before{i}"
+        facts.append(fact)
+        yield f"    have {fact} := good.2.2 {test} (by simp [spec]) owner within"
+    for j, target in enumerate(owners):
+        # On an alias branch finish() may already have substituted this
+        # address argument. The split is optional, the goal still must close.
+        attempt = "" if target == "e.caller" else "try "
+        yield f"    all_goals {attempt}by_cases same{j} : owner = {target}"
+    yield f"    all_goals simp [{ENTITY_SIMP}, *] at {' '.join(facts)} ⊢"
+    yield "    all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+    yield "    all_goals omega"
+
+
 def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     if factors:
         # Keep large constants opaque while checking Method.execute. Using
@@ -1462,6 +1500,9 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
             if hints.image.totals:
                 yield indent + "  | assumption"
             yield indent + "  | unfold DSL.Equations"
+            if hints.image.individual:
+                yield indent + "  |"
+                yield from (indent + line for line in individual(hints.image, hints.owners))
         else:
             yield indent + f"  | apply namedEquations{layout} rfl"
         # A positive guard can expose a delayed underfunded equation in
@@ -1544,7 +1585,9 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
     image = replace(image)
     enabled = instructions and leaves and any(m["body"] for m in contract["methods"])
     image.replay = auto_instruction.Replay(contract) if enabled else None
-    image.totals = tuple(i["sum"] for i in data["ast"]["contract"]["invariants"] if "sum" in i)
+    image.totals = tuple(i["sum"] for i in contract["invariants"] if "sum" in i)
+    image.individual = tuple(f'(.every {term(expr(i["every"]["predicate"]))})'
+                             for i in contract["invariants"] if "every" in i)
     if image.totals:
         yield "import Hence.DSL.Conservation"
     yield from header(raw, data, image, closed, leaves=leaves)
@@ -1607,6 +1650,14 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
             field_owners = {key[1]: "sender" for key, n in pairs if isinstance(key, tuple) and n}
             addresses += "\n".join(auto_totals.preserve(image, genesis, owners, extra, initial=True,
                                                         field_owners=field_owners)) + "\n"
+        bank_defs = ""
+        initial_proof = "omega"
+        if image.totals or image.individual:
+            initial_proof = "(repeat' apply And.intro) <;> first | assumption | omega"
+        if image.individual:
+            bank_defs = " banks, List.filterMap,"
+            initial_proof += (" | (intro owner within; by_cases same : owner = sender <;> "
+                              "simp (disch := omega) [*, ite_eq_left, ite_eq_right] <;> omega)")
         execute = "rfl" if not owners else """simp [spec, Contract.initializer, Method.execute,
       Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply, enabled, Change.update, Expr.key,
       Expr.eval, DSL.Frame.close, underfunded, Equation.underfunded, equation, Update.target,
@@ -1632,10 +1683,10 @@ theorem verified : Verified source spec layout assignments creation code := by
         Deployment.initial, Storage.State.touch, slot, layout, List.lookup, modulus]
       all_goals intro k _ <;> repeat' first | split | decide | omega
     · simp [Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, spec, Contract.invariant, Ty.fits,
-        Invariant.holdsAt, Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
+        Invariant.holdsAt,{bank_defs} Expr.eval, state, layout, slot, List.lookup, Storage.State.store,
         Storage.State.touch, Deployment.initial, bind, Option.bind, pure, valid, *]
       all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]
-      all_goals {"(repeat' apply And.intro) <;> first | assumption | omega" if image.totals else "omega"}
+      all_goals {initial_proof}
   refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0, updates := {updates}}},
     ?_,rfl,?_,good.2⟩,good⟩
   · {execute}

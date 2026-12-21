@@ -34,24 +34,32 @@ def full_width(source):
             + b"  external withdraw" + exits)
 
 
-def deploy(rpc, folder, data):
+def deploy_ledger(rpc, folder, data):
     sender, guest = rpc.call("eth_accounts")[:2]
     tx = {"from": sender, "gas": hex(GAS), "data": (folder / "creation.hex").read_text().strip()}
     _, address, init = send(rpc, tx)
     runtime = (folder / "runtime.hex").read_text().strip()
     assert init["output"] == rpc.call("eth_getCode", address, "latest") == runtime
-    selectors = {m["name"]: tag for m, tag in zip(data["abi"], data["selectors"])}
+    methods = [m for m in data["abi"] if m["type"] == "function"]
+    selectors = {m["name"]: tag for m, tag in zip(methods, data["selectors"], strict=True)}
+    writes = {m["name"] for m in methods if m["stateMutability"] not in ("view", "pure")}
 
     def call(name, *args, expected=None, caller=sender, suffix=""):
         payload = f"0x{selectors[name]:08x}" + "".join(f"{v:064x}" for v in args) + suffix
         req = {"from": caller, "to": address, "gas": hex(GAS), "data": payload}
-        if name in ("mint", "withdraw", "redeem", "quote"):
+        if name in writes:
             _, _, result = send(rpc, req)
             got = result["result"] == "success", result["output"]
         else:
             got = rpc.query(req)
         output = "0x" if expected in (None, ()) else f"0x{expected:064x}"
         assert got == (expected is not None, output), (name, args, got, expected)
+
+    return address, sender, guest, call
+
+
+def deploy(rpc, folder, data):
+    address, sender, guest, call = deploy_ledger(rpc, folder, data)
 
     def balances(assets, owner_units, guest_units):
         call("totalAssets", expected=assets)

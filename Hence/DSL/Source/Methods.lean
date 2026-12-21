@@ -21,6 +21,14 @@ def events : Nat → Tokens → Except String (List Event × Tokens)
   | _, ts => .ok ([],ts)
 
 def invariantP (types : Catalog) (env : Bindings) : Tokens → Parsing (Invariant × Tokens)
+  | "each" :: name :: ":" :: entityName :: "," :: more => do
+    fresh types env name
+    unless (types.entities.lookup entityName).isSome do
+      throw ("unknown entity " ++ entityName)
+    -- Invariant.every supplies the bound address in argument 0.
+    let scope := (name,Value.mk (.entity entityName) (.arg 0) false) :: env
+    let (p,rest) ← conditionP types scope more
+    return (.every p,rest)
   | "sum" :: "(" :: owner :: "." :: field :: ")" :: "=" :: ts => do
     unless ((types.entities.lookup owner).getD []).contains field do
       throw ("unknown field " ++ owner ++ "." ++ field)

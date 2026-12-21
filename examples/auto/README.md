@@ -22,6 +22,16 @@ In [Shares](Shares.hence), the right side of the sum is the variable field `supp
 
 The example models accounting only. It makes no external token transfers. Its cap of `10^18` on assets and issuance is an explicit policy. Run `python3 scripts/test_auto_share_ledger.py --linked --gas` to check the example, an uncapped exit model with 512-bit intermediate products and a stored result computed with `burned = min ?`. The test also checks that Lean rejects a candidate that rounds the burn down.
 
+[LoanBook](LoanBook.hence) tracks collateral and debt at a fixed rate. A portfolio can be solvent in aggregate while one borrower has too little collateral. State the borrowing limit once for every position.
+
+```hence
+invariant each p: Position, p.owed * collateralUnits <= p.locked * debtUnits
+```
+
+The proof covers all addresses at deployment and after every successful call, including untouched positions. The compiler adds no runtime check for this invariant. The `require` clauses define when a draw or release succeeds. With 5 collateral units and a 3:2 ratio, `draw(3)` is allowed if the pool has cash. A subsequent `release(1)` reverts even if another borrower has plenty of unused collateral.
+
+The example models ledger entries only. It omits external token transfers, price changes and interest. Run `python3 scripts/test_auto_loan_book.py --linked --gas` to check the ledger in Lean and exercise two borrowers on Anvil. The test also checks that the proof fails for an insolvent initial position and for a repayment that mistakenly reduces collateral.
+
 For each field, the compiler allocates a non-intersecting slots range. Within the range, the offset is the address. The zero initial value and the retention of the records of the other owners are checked for any address.
 
 When updating, transfer the old build catalog to `build --layout-from`. Then you can change the order of the fields and insert new ones anywhere. For example, in `Wallet` of [Shares](Shares.hence), you can put `reserved: UInt` in front of `balance: UInt`. Balances will remain in the first range, while `reserved` will receive the second. The [`upgrade`](../../scripts/hence.md#upgrades-without-data-migration) command separately checks the retention of values for each owner and the zero initialization of the new range.
