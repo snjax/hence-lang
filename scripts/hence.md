@@ -1048,6 +1048,8 @@ The upgrade preserves every logical read, including each owner's balance. Later 
 
 Run `python3 -B scripts/test_auto_rights.py --anvil --controls` to exercise transfers, self-transfers, events, rejection paths and both call depths. The controls cover a changed transfer with an unchanged ABI, a lower quoted budget and an incomplete certificate.
 
+Run `python3 -B scripts/test_auto_rights.py --anvil --move` for a second case. Both implementations use [Shares](../examples/auto/Shares.hence). The upgrade moves `supply` from slot 0 to slot 4 and clears the original slot. The balance keys stay in place. The test checks the sum of balances after each call and exercises minting up to the maximum word, rejection above it and burns exceeding the caller's balance. The certified budgets for `mint` and `burn` rise by two gas each. The `transfer` budget stays at 54,356.
+
 ### Rechecking a reader across an upgrade
 
 `--migration-reader SOURCE PACKAGE` adds one existing certified scalar view router to a `--migration-create` proof. Repeat it for every reader you want to check. In this example [LimitsView](../examples/static/LimitsView.hence) reads `available()` and `remaining(amount)` from [Limits](../examples/static/Limits.hence). The new version changes the return value of `book(amount)`, which neither view calls.

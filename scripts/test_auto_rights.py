@@ -1,4 +1,4 @@
-"""Check successful access to previous methods through a version-only Auto upgrade."""
+"""Check successful access to previous methods through an additive or storage-moving Auto upgrade."""
 import argparse
 from contextlib import nullcontext
 from pathlib import Path
@@ -19,21 +19,27 @@ SIZE = 1 << 160
 SUPPLY = 10**24
 
 
-def package(base, tag, raw, previous=None):
+def package(base, tag, raw, pinned=None):
     folder = base / tag
     folder.mkdir()
     parsed = verify_auto.parse(raw)
-    auto.prepare(folder, raw, parsed, pinned=auto.previous(previous))
+    auto.prepare(folder, raw, parsed, pinned=pinned)
     (_, _, _, manifest), _ = verify_auto._evidence(folder, raw, parsed, create=True, gas=True)
     (folder / "manifest.json").write_bytes(manifest)
     return folder
 
 
-def exercise(base, rpc, controls):
+def exercise(base, rpc, controls, move):
     samples = ROOT / "examples/auto"
-    first = package(base, "before", (samples / "FixedUnits.hence").read_bytes())
-    updated = (samples / "FixedUnitsV2.hence").read_bytes()
-    second = package(base, "after", updated, first)
+    if move:
+        updated = (samples / "Shares.hence").read_bytes()
+        first = package(base, "before", updated, {"supply": 0})
+        pin = {"supply": 4}
+    else:
+        first = package(base, "before", (samples / "FixedUnits.hence").read_bytes())
+        updated = (samples / "FixedUnitsV2.hence").read_bytes()
+        pin = auto.previous(first)
+    second = package(base, "after", updated, pin)
     sender, admin, nonce = "0xabcde", "0x12345", 128
     if rpc:
         sender, admin = rpc.call("eth_accounts")[:2]
@@ -52,15 +58,18 @@ def exercise(base, rpc, controls):
     result = run(base, *upgrade(second), *creator, contains="Sufficient proxy frame gas")
     limits = {name: (int(a), int(b)) for name, a, b in
               re.findall(r"proxy  (\w+)  before (\d+)  after (\d+)", result)}
-    assert set(limits) == {"balanceOf", "transfer"}, result
-    assert bytes.fromhex((base / "proxy.hex").read_text())[auto_proxy.ENTRY:] == auto_proxy.COMMIT
-    print("Proved original operations under both layouts, even after writes to new fields", limits, flush=True)
-    depth(base, first, second, route, target, limits)
+    if move:
+        assert set(limits) == {"balanceOf", "transfer", "totalSupply", "mint", "burn"}, result
+    else:
+        assert set(limits) == {"balanceOf", "transfer"}, result
+        assert bytes.fromhex((base / "proxy.hex").read_text())[auto_proxy.ENTRY:] == auto_proxy.COMMIT
+    print("Proved original operations under both layouts", limits, flush=True)
+    depth(base, first, second, route, target, limits, move)
     if rpc:
-        deploy(rpc, sender, admin, first, second, route, target, base, limits)
+        deploy(rpc, sender, admin, first, second, route, target, base, limits, move)
     if controls:
         reject(base, first, second, route, placement, limits)
-        changed = package(base, "changed", updated.replace(b"return true", b"return false"), first)
+        changed = package(base, "changed", updated.replace(b"return true", b"return false"), pin)
         assert (changed / "abi.json").read_bytes() == (second / "abi.json").read_bytes()
         bad = run(base, *upgrade(changed, "bad-"), *creator, success=False,
                   contains="changed DSL body or result of transfer")
@@ -71,19 +80,21 @@ def exercise(base, rpc, controls):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--move", action="store_true", help="use Shares and relocate the supply slot")
     parser.add_argument("--anvil", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(dir=verify_auto.WORK) as folder:
         with auto_tune.sandbox() if args.anvil else nullcontext((None, None, None)) as (rpc, _, _):
-            exercise(Path(folder), rpc, args.controls)
+            exercise(Path(folder), rpc, args.controls, args.move)
 
 
-def depth(base, first, second, route, target, limits):
+def depth(base, first, second, route, target, limits, move):
     """Execute the transfer path at the last admissible depth and one deeper."""
     def code(path):
         return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
 
     low, high = limits["transfer"]
+    supply = f"else if key = 4*v then {SUPPLY}" if move else ""
     script = base / "Depth.lean"
     script.write_text(f"""import Hence.IR.Auto.MigrationRights
 open Hence Hence.World Hence.World.Execution
@@ -96,6 +107,7 @@ def check (v depth gas : Nat) : Bool :=
   let cells (a : Address) (key : Nat) :=
     if a.val != {target} then 0
     else if key = EVM.modulus-1 then v
+    {supply}
     else if key = 2^160 + 42 then {SUPPLY} else 0
   let j : State := {{ledger := {{state := {{current := cells,original := cells}},code}},depth}}
   let data := EVM.write 4 (EVM.methodID "transfer(address,uint256)") ++ EVM.write 32 99 ++ EVM.write 32 17
@@ -109,7 +121,7 @@ def check (v depth gas : Nat) : Bool :=
       out.observed.map (·.kind) == (if ok then [Kind.delegateCall] else []) &&
       post.current {target} (2^160 + 42) == (if ok then {SUPPLY-17} else {SUPPLY}) &&
       post.current {target} (2^160 + 99) == (if ok then 17 else 0) &&
-      post.logs.length == (if ok then 1 else 0)
+      post.logs.length == (if ok then {0 if move else 1} else 0)
 #eval do
   for (v,gas) in [(0,{low}),(1,{high})] do
     for d in [1023,1024] do
@@ -119,7 +131,7 @@ def check (v depth gas : Nat) : Bool :=
     print("Both epochs committed a transfer at depth 1023 and rolled back at depth 1024", flush=True)
 
 
-def deploy(rpc, sender, admin, first, second, route, target, base, limits):
+def deploy(rpc, sender, admin, first, second, route, target, base, limits, move):
     def image(folder, file):
         return "0x" + (folder / file).read_text().strip().removeprefix("0x")
 
@@ -134,6 +146,7 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits):
     at = install(image(base, "proxy.init.hex"), image(base, "proxy.hex"))
     assert int(at, 16) == target
     _, _, alice, bob = rpc.call("eth_accounts")[:4]
+    supply = SUPPLY
     balances = {sender: SUPPLY, admin: 0, alice: 0, bob: 0}
     goals = {owner: 0 for owner in balances}
     epoch = 0
@@ -161,23 +174,44 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits):
         for owner, balance in balances.items():
             assert rpc.query(tx(owner, "balanceOf(address)", owner)) == (True, "0x" + word(balance))
             assert slot(SIZE + int(owner, 16)) == balance
+            if move:
+                continue
             assert slot(2 * SIZE + int(owner, 16)) == goals[owner]
             expected = (True, "0x" + word(goals[owner])) if epoch else (False, "0x")
             assert rpc.query(tx(owner, "targetOf(address)", owner)) == expected
-        assert sum(balances.values()) == SUPPLY
+        assert sum(balances.values()) == supply
+        if move:
+            assert slot(4 * epoch) == supply and slot(4 * (1 - epoch)) == 0
+            assert rpc.query(tx(sender, "totalSupply()")) == (True, "0x" + word(supply))
+
+    def issue(user, delta):
+        nonlocal supply
+        op = "mint" if delta > 0 else "burn"
+        request = tx(user, op + "(uint256)", abs(delta))
+        ok = balances[user] + delta >= 0 and supply + delta < 2**256
+        assert rpc.query(request) == (ok, "0x")
+        assert rpc.send(request)["status"] == hex(int(ok))
+        if ok:
+            supply += delta
+            balances[user] += delta
+        check()
 
     def transfer(user, dst, n, suffix=b""):
         request = tx(user, "transfer(address,uint256)", dst, n, suffix=suffix)
         response = rpc.query(request)
         receipt = rpc.send(request)
         if balances[user] < n:
-            assert response == (False, digest("InsufficientBalance(uint256)")[:10] + word(n))
+            error = "0x" if move else digest("InsufficientBalance(uint256)")[:10] + word(n)
+            assert response == (False, error)
             assert receipt["status"] == "0x0" and receipt["logs"] == []
         else:
             assert response == (True, "0x" + word(1)) and receipt["status"] == "0x1"
-            log, = receipt["logs"]
-            assert log["address"] == at and log["data"] == "0x" + word(n)
-            assert log["topics"] == [digest("Transfer(address,address,uint256)"), "0x" + word(user), "0x" + word(dst)]
+            if move:
+                assert receipt["logs"] == []
+            else:
+                log, = receipt["logs"]
+                assert log["address"] == at and log["data"] == "0x" + word(n)
+                assert log["topics"] == [digest("Transfer(address,address,uint256)"), "0x" + word(user), "0x" + word(dst)]
             balances[user] -= n
             balances[dst] += n
         check()
@@ -187,21 +221,31 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits):
     transfer(alice, bob, 17, b"\xcd" * 400)
     transfer(bob, bob, 17)
     transfer(alice, bob, 34)
+    if move:
+        issue(alice, 77)
+        issue(alice, -30)
+        issue(bob, -18)
     assert rpc.send(tx(sender, "upgrade()"))["status"] == "0x0"
     check()
     assert rpc.send(tx(admin, "upgrade()"))["status"] == "0x1"
     epoch = 1
     check()
-    for owner, goal in ((alice, 37), (bob, 2**256-1)):
-        assert rpc.send(tx(owner, "setTarget(uint256)", goal))["status"] == "0x1"
-        goals[owner] = goal
+    if move:
+        issue(alice, -60)
+        issue(alice, 2**256 - supply)
+        issue(alice, 2**256 - 1 - supply)
+        issue(bob, 1)
+    else:
+        for owner, goal in ((alice, 37), (bob, 2**256-1)):
+            assert rpc.send(tx(owner, "setTarget(uint256)", goal))["status"] == "0x1"
+            goals[owner] = goal
     transfer(bob, alice, 12, b"\xaa" * 400)
     transfer(alice, alice, 11)
     transfer(sender, bob, 0)
     transfer(bob, alice, 6)
     assert rpc.send(tx(admin, "upgrade()"))["status"] == "0x0"
     check()
-    print("Anvil checked balances, fresh fields, logs, typed failures, suffixes and one-shot authorization", flush=True)
+    print("Anvil checked supply, balances, failure paths, suffixes and one-shot authorization", flush=True)
 
 
 def reject(base, first, second, route, placement, limits):
