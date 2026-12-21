@@ -118,24 +118,11 @@ def policy(package, trust):
     return auto_trust.Audit(trust, ("Generated",))
 
 
-def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False, trust=None):
-    if peer is None or peer_package is None:
-        raise ValueError("certified scalar views require --peer and --peer-package")
-    address = static_forward.target(at)
-    if int(address, 16) in range(1, 11):
-        raise ValueError("the scalar peer must occupy a non-precompile address")
-    audit = policy(peer_package, trust)
-    raw, other = source.read_bytes(), peer.read_bytes()
-    parsed = verify_auto.parse(other)
-    select(views, parsed)
-    # The selected verifier, never the presence of a receipt, sets the policy.
-    inspect = verify_auto.audit if audit is not None else verify_auto.evidence
-    boot, server, proof, _ = inspect(peer_package, other, parsed, trust=trust)
+def compose(raw, address, views, other, boot, server, proof, abi, *, kind=None, trust=None):
+    """Reconstruct the reader and all peer bindings from checked input bytes."""
     report = conditions(views, address, server, trust)
-    kind = None
-    if "constructor" in parsed:
-        kind = "batch" if auto_parameter.batch(parsed) else "parameter"
-        constructor = next(row for row in parsed["abi"] if row["type"] == "constructor")
+    if kind:
+        constructor = next(row for row in abi if row["type"] == "constructor")
         width = 32 * len(constructor["inputs"])
         report.update(
             theorem="Hence.Proof.ViewRouter.Link.resolve",
@@ -151,10 +138,31 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
     package.update({
         "peer-runtime.hex": "0x" + server.hex() + "\n",
         "peer-creation.hex": "0x" + boot.hex() + "\n",
-        "peer-abi.json": checked.dumps(parsed["abi"]),
+        "peer-abi.json": checked.dumps(abi),
     })
-    if audit is not None:
+    if trust:
         binding = "import Lean\n" + binding + auto_trust.REPORT
+    return package, expected, binding, total
+
+
+def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=False, trust=None):
+    if peer is None or peer_package is None:
+        raise ValueError("certified scalar views require --peer and --peer-package")
+    address = static_forward.target(at)
+    if int(address, 16) in range(1, 11):
+        raise ValueError("the scalar peer must occupy a non-precompile address")
+    audit = policy(peer_package, trust)
+    raw, other = source.read_bytes(), peer.read_bytes()
+    parsed = verify_auto.parse(other)
+    select(views, parsed)
+    # The selected verifier, never the presence of a receipt, sets the policy.
+    inspect = verify_auto.audit if audit is not None else verify_auto.evidence
+    boot, server, proof, _ = inspect(peer_package, other, parsed, trust=trust)
+    kind = None
+    if "constructor" in parsed:
+        kind = "batch" if auto_parameter.batch(parsed) else "parameter"
+    package, expected, binding, total = compose(
+        raw, address, views, other, boot, server, proof, parsed["abi"], kind=kind, trust=trust)
     view_router.deliver(folder, views, VERSION if kind else MODULE, package, expected, binding, verify_only=verify_only,
                         audit=audit)
     if audit is not None:
@@ -163,6 +171,7 @@ def execute(source, folder, at, peer, views, *, peer_package=None, verify_only=F
     print(f"{trust or 'Strict'} replay completed for both contracts. Target  {address}\nGas  client deployment {total}")
     print(f"Peer package matched  {peer_package}")
     if kind:
-        print(f"Peer deployment  append {width} ABI argument bytes to peer-creation.hex")
+        constructor = next(row for row in parsed["abi"] if row["type"] == "constructor")
+        print(f"Peer deployment  append {32 * len(constructor['inputs'])} ABI argument bytes to peer-creation.hex")
     print("Assumes installed runtimes, valid peer storage and 256-bit original values.")
     print("No runtime code check. See assumptions.json for the full conditions.")

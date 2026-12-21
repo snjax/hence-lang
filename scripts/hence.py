@@ -629,6 +629,10 @@ def main():
     up.add_argument("--migration-init", type=Path, metavar="FILE.hex",
                     help="prove and emit proxy initcode using the first version's initial state. "
                          "Both implementation constructors must take no ABI arguments")
+    up.add_argument("--migration-reader", action="append", nargs=2, type=Path, default=[],
+                    metavar=("SOURCE", "PACKAGE"),
+                    help="with --migration-create, recheck a certified scalar view router through both "
+                         "proxy versions. Repeat for each reader")
     up.add_argument("--keep-behavior", action="store_true",
                     help="include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",
@@ -869,6 +873,8 @@ def main():
                         trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
+                if args.migration_reader:
+                    raise ValueError("--migration-reader requires --engine auto")
                 if args.migration_create is not None:
                     raise ValueError("--migration-create requires --engine auto")
                 if args.migration_init is not None:
@@ -903,7 +909,8 @@ def main():
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
                            migrate_layout=args.migrate_layout, migration_code=args.migration_code,
-                           migration_proxy=addresses, migration_init=args.migration_init, migration_create=creation)
+                           migration_proxy=addresses, migration_init=args.migration_init, migration_create=creation,
+                           migration_readers=args.migration_reader)
         if args.command == "prove":
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":

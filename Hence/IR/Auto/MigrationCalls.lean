@@ -87,6 +87,9 @@ theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.pr
     (iso : Isolated a l) (stable : Durable l) (cert : Runtime a l rt) :
     ∃ r, ProxyJournal.route d j f = some r ∧ run j f = some (r.result d j f) ∧
       Typed a l v (project (r.result d j f).pending f.owner) ∧
+      WorldReady a l rt (Proxy.ticket d j f).entry (Proxy.child d j f) ∧
+      (project (Proxy.ticket d j f).entry f.owner).current = (project j f.owner).current ∧
+      state l (project (Proxy.ticket d j f).entry f.owner) = state l (project j f.owner) ∧
       ∀ o, r = .delegated o → Explains a l (Proxy.ticket d j f).entry (Proxy.child d j f) o := by
   have selected : (Proxy.message d j f).target = if v then d.second else d.first := by
     change Fin.ofNat _ (d.word ((project j f.owner).current Proxy.tag)) = _
@@ -122,7 +125,7 @@ theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.pr
   suffices path : ∃ r, ProxyJournal.route d j f = some r ∧
       Typed a l v (project (r.result d j f).pending f.owner) by
     obtain ⟨r,route,done⟩ := path
-    refine ⟨r,route,Proxy.Recode.runs (d := d) proxy native miss route,done,?_⟩
+    refine ⟨r,route,Proxy.Recode.runs (d := d) proxy native miss route,done,child,current,stable.same current,?_⟩
     rintro result rfl
     exact cert.explains child (ProxyJournal.entered route).2.1
   unfold ProxyJournal.route
@@ -163,6 +166,9 @@ def Serves (d : Proxy.Recode.Image) (v : Bool) (a : DSL.Contract) (l : Layout) (
     j.ledger.code (if v then d.second else d.first) = rt → read 4 f.data ≠ Proxy.selector →
     ∃ r, ProxyJournal.route d j f = some r ∧ run j f = some (r.result d j f) ∧
       Typed a l v (project (r.result d j f).pending f.owner) ∧
+      WorldReady a l rt (Proxy.ticket d j f).entry (Proxy.child d j f) ∧
+      (project (Proxy.ticket d j f).entry f.owner).current = (project j f.owner).current ∧
+      state l (project (Proxy.ticket d j f).entry f.owner) = state l (project j f.owner) ∧
       ∀ o, r = .delegated o → Explains a l (Proxy.ticket d j f).entry (Proxy.child d j f) o
 
 /-- The complete partition of entered frames. Deployment of the relay and

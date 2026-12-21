@@ -1,0 +1,94 @@
+"""Recheck existing scalar view routers against both epochs of a CREATE proxy."""
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import auto_trust
+import checked
+import verify_auto
+import view_link
+import view_router
+
+
+@dataclass(frozen=True)
+class Reader:
+    source: bytes
+    creation: bytes
+    runtime: bytes
+    abi: list
+    base: int
+    total: int
+
+    @classmethod
+    def read(cls, source, package, peer, target, trust):
+        """Reconstruct the original link for comparison. Never import a supplied proof."""
+        from hence import discover
+        raw = source.read_bytes()
+        verify_auto.require_source(raw)
+        with TemporaryDirectory(dir=verify_auto.WORK) as tmp:
+            snapshot = Path(tmp) / "reader.hence"
+            snapshot.write_bytes(raw)
+            views = discover(snapshot)
+        if (views["engine"] != "static" or not views.get("evidence") or
+                any(r["mode"] != "certified" for r in views["evidence"])):
+            raise ValueError("--migration-reader requires certified scalar views")
+        view_link.select(views, {"abi": peer.abi, "ast": {"contract": peer.contract}})
+        address = f"0x{target:040x}"
+        if package.is_symlink() or not package.is_dir() or any(
+                p.is_symlink() or not p.is_file() for p in package.iterdir()):
+            raise ValueError("expected a regular scalar reader package")
+        files, expected, binding, total = view_link.compose(
+            raw, address, views, peer.raw, peer.creation, peer.runtime, peer.proof.encode(), peer.abi, trust=trust)
+        # The proxy theorem discharges the forwarding proof from scratch. If
+        # the peer used native or solver assumptions, additionally replay the
+        # original direct link to check its independent historical receipt.
+        if trust:
+            view_router.deliver(package, views, view_link.MODULE, files, expected, binding, verify_only=True,
+                                audit=auto_trust.Audit(trust, ("Generated",)))
+        else:
+            view_router.compare(package, files)
+        init = bytes.fromhex(files["creation.hex"])
+        rt = bytes.fromhex(files["runtime.hex"])
+        base = checked.loads(files["meter.json"])["creationIntrinsic"]
+        abi = checked.loads((package / "abi.json").read_text())
+        if not isinstance(abi, list) or any(not isinstance(m, dict) or m.get("type") != "function" or
+                                            not isinstance(m.get("name"), str) for m in abi):
+            raise ValueError("malformed reader ABI")
+        return cls(raw, init, rt, abi, base, total)
+
+    def client(self, index, target):
+        proof = view_router.client(self.source, f"0x{target:040x}", self.creation, self.runtime,
+                                   self.base, self.total, linked=True)
+        return proof.replace("Hence.StaticViews", f"Hence.MigrationReader{index}")
+
+    def request(self, index, expected):
+        ns = f"MigrationReader{index}"
+        fields = (f"{list(self.source)}, {list(self.creation)}, {list(self.runtime)}" if expected else
+                  f"{ns}.source, {ns}.init, {ns}.rt")
+        return f"⟨{fields}, {self.base}, {self.total}⟩"
+
+
+def request(readers, expected):
+    return "[" + ", ".join(r.request(i, expected) for i, r in enumerate(readers)) + "]"
+
+
+def proof(readers, tactics):
+    # Each branch compares only its own method set. A global plan equality
+    # would incorrectly reject an unrelated change to a public method.
+    branches = " | ".join("rfl" for _ in readers)
+    obligations = "\n".join(f"  · exact ⟨MigrationReader{i}.certified,by {tactics.closed}⟩"
+                            for i in range(len(readers)))
+    return f"""by
+  refine ProxySequence.withReaders sequence (.fixed Earlier.verified) (.fixed Later.verified) ?_
+  intro reader member
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at member
+  rcases member with {branches}
+{obligations}"""
+
+
+def differences(readers, a, b):
+    wanted = {m["name"] for reader in readers for m in reader.abi if m["type"] == "function"}
+    later = {m["name"]: m for m in b.contract["methods"]}
+    for m in a.contract["methods"]:
+        if m["name"] in wanted and m != later.get(m["name"]):
+            yield f"reader dependency changed or missing: {m['name']}"

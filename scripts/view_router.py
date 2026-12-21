@@ -112,16 +112,20 @@ def compile_router(raw, address, views, assumptions, statements, *peer):
     return package, expected, binding, total
 
 
+def compare(folder, package, audit=None):
+    files = {"abi.json"} if audit is None else {"abi.json", "trust.json"}
+    if {p.name for p in folder.iterdir()} != set(package) | files:
+        raise ValueError("unexpected or missing forwarding package files")
+    for k, v in package.items():
+        if (folder / k).read_bytes() != v.encode():
+            raise ValueError(f"forwarding package differs from reconstruction in {k}")
+
+
 def deliver(folder, views, module, package, expected, binding, *, verify_only, audit=None):
     """Compare bytes before replay, then match every ABI and premise with the
     independent Lean report before writing or accepting the package."""
     if verify_only:
-        files = {"abi.json"} if audit is None else {"abi.json", "trust.json"}
-        if {p.name for p in folder.iterdir()} != set(package) | files:
-            raise ValueError("unexpected or missing forwarding package files")
-        for k, v in package.items():
-            if (folder / k).read_bytes() != v.encode():
-                raise ValueError(f"forwarding package differs from reconstruction in {k}")
+        compare(folder, package, audit)
     checked.WORK.mkdir(exist_ok=True)
     lake_build.build(module, REPORT)
     with TemporaryDirectory(dir=checked.WORK) as tmp:

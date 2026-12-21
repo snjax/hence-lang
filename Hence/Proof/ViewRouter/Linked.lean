@@ -54,7 +54,7 @@ private theorem indices (n off : Nat) (i : EVM.Input) :
     simp only [Nat.mul_zero,Nat.add_zero,Function.comp_def]
     simp only [show ∀ k : Nat, off + 32*k.succ = off+32+32*k by intro; omega]
 
-private theorem childArgs (ins : m.inputs = s.signature.inputs) :
+theorem childArgs (ins : m.inputs = s.signature.inputs) :
     IR.StaticABI.args m (Pure.input (remote s.arity a j f).child) = (ctx s f).args := by
   simp only [IR.StaticABI.args,ctx,Surface.args,ins,Spec.signature,List.length_replicate,indices]
   apply List.map_congr_left
@@ -63,7 +63,7 @@ private theorem childArgs (ins : m.inputs = s.signature.inputs) :
   change EVM.read 32 ((f.data.take (4+32*s.arity)).drop (4+32*k)) = EVM.read 32 (f.data.drop _)
   rw [List.drop_take,LibraryClient.readTake (by omega)]
 
-private theorem childDecodes (name : m.name = s.method) (ins : m.inputs = s.signature.inputs)
+theorem childDecodes (name : m.name = s.method) (ins : m.inputs = s.signature.inputs)
     (small : s.arity ≤ 7) (sent : Requested s.arity (selector s) a j f) :
     IR.StaticABI.Decodes m (Pure.input (remote s.arity a j f).child) := by
   have long : (widths s.arity).wire.toNat ≤ f.data.length := sent.1.1.2

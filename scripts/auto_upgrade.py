@@ -71,7 +71,9 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 
 
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-              migration_proxy=None, deployment=None, placement=None, expected=False):
+              migration_proxy=None, deployment=None, placement=None, readers=(), expected=False):
+    if readers and placement is None:
+        raise ValueError("--migration-reader requires --migration-create")
     if placement is not None:
         if deployment is None:
             raise ValueError("--migration-create requires --migration-init")
@@ -106,7 +108,12 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                     init = list(deployment) if expected else "proxyCreation"
                     subject = ("ProxyDeployment" if placement is None else
                                f"ProxySequence {sender} {nonce} {target}")
-                    return "Hence.IR.Auto.MigrationDeploy", f"{subject} {init} {code} {addresses} {cap} {params}"
+                    module = "Hence.IR.Auto.MigrationDeploy"
+                    if readers:
+                        import auto_reader
+                        module = "Hence.IR.Auto.MigrationReader"
+                        subject = f"ProxyReaders {auto_reader.request(readers, expected)} {sender} {nonce} {target}"
+                    return module, f"{subject} {init} {code} {addresses} {cap} {params}"
                 return "Hence.IR.Auto.MigrationCalls", f"ProxyMigration {code} {addresses} {cap} {params}"
             return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
         return "Hence.IR.Auto.Recode", f"MigratedVersion {params}"
@@ -116,16 +123,16 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
 
 
 def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None):
+            migration_proxy=None, deployment=None, placement=None, readers=()):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
     tactics = Tactics(trust)
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
-    module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, execution=execution,
-                              migration_proxy=migration_proxy, deployment=deployment, placement=placement)
+    policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout,
+                  execution=execution, migration_proxy=migration_proxy, deployment=deployment, placement=placement)
+    module, claim = interface(a, b, **policy, readers=readers)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -176,6 +183,16 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
         imports.update(line for line in prefix.splitlines() if line)
         code.append(f"namespace Hence.{name}\n" +
                     body.replace("end Hence.Generated", f"end Hence.{name}"))
+    if readers:
+        import auto_reader
+        code.extend(r.client(i, placement[2]) for i, r in enumerate(readers))
+        _, sequence = interface(a, b, **policy)
+        compatibility += f"""
+theorem sequence : {sequence} Earlier.source Earlier.creation Earlier.code
+    Later.source Later.creation Later.code :=
+  {witness}
+"""
+        witness = auto_reader.proof(readers, tactics).replace("\n", "\n  ")
     proof = f"""
 namespace Hence.AutoUpgrade
 open DSL IR.Auto
@@ -242,11 +259,13 @@ theorem stableLater : Durable Later.layout := by
 
 
 def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None):
+            migration_proxy=None, deployment=None, placement=None, readers=()):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
                               migrate_layout=migrate_layout, execution=execution,
                               migration_proxy=migration_proxy, deployment=deployment, placement=placement,
-                              expected=True)
+                              readers=readers, expected=True)
+    abi = "".join(f' ++ "," ++ (DSL.abiJson ((DSL.ViewRouter.description {list(r.source)}).contract '
+                  f'{placement[2]}).abi).compress' for r in readers)
     scope = "open EVM\n" if migrate_layout else ""
     expected = f"""import {module}
 import Hence.DSL.Source.Json
@@ -258,7 +277,7 @@ def Delivery : Prop :=
   IR.Auto.{claim} firstSource {list(a.creation)} {list(a.runtime)}
     secondSource {list(b.creation)} {list(b.runtime)}
 #eval match {a.parser} firstSource, {b.parser} secondSource with
-  | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
+  | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress{abi} ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
 end Hence.Request
 """
@@ -272,13 +291,16 @@ theorem delivered : Delivery := AutoUpgrade.verified
 end Hence.Request
 """
     with TemporaryDirectory(dir=checker.WORK) as tmp:
-        return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
+        interfaces = [a.abi, b.abi, *(r.abi for r in readers)]
+        return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(interfaces)},
                                 Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
             migrate_layout=False, migration_code=None, migration_proxy=None, migration_init=None,
-            migration_create=None):
+            migration_create=None, migration_readers=()):
+    if migration_readers and migration_create is None:
+        raise ValueError("--migration-reader requires --migration-create")
     placement = None
     if migration_create is not None:
         import auto_proxy
@@ -322,6 +344,11 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
                 policy["deployment"] = auto_proxy.creation(a, code)
                 policy["placement"] = placement
         policy["execution"] = code
+    if migration_readers:
+        import auto_reader
+        peer_trust = trust if (first / "trust.json").is_file() else None
+        policy["readers"] = tuple(auto_reader.Reader.read(src, package, a, placement[2], peer_trust)
+                                  for src, package in migration_readers)
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("Hence.Automation.Solver")
@@ -331,6 +358,9 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     try:
         report = certify(a, b, proof, trust=trust, **policy)
     except SystemExit:
+        if migration_readers:
+            for difference in auto_reader.differences(policy["readers"], a, b):
+                print(f"upgrade: {difference}", file=sys.stderr)
         for difference in differences(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior):
             print(f"upgrade: {difference}", file=sys.stderr)
         raise
@@ -370,6 +400,10 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         print("This certificate covers the storage transform only. It does not execute migration bytecode.")
     else:
         print("Proved in-place storage compatibility for all reachable states.")
+    if migration_readers:
+        print(f"Proved successful replies through both proxy versions for {len(migration_readers)} supplied "
+              "reader(s). Requires installed reader, proxy and active implementation and valid proxy storage. "
+              "Reader placement and call availability are outside this proof.")
     if keep_abi or keep_behavior:
         print("Proved retention of the runtime ABI, events and errors.")
     if keep_behavior:
