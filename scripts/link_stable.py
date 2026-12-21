@@ -91,10 +91,30 @@ def record(folder, link, images, origin, modules, out, replay, *, extra_roots=()
     print(f"Verified {len(modules)} modules and {len(dependencies)} roots, deployment {total} gas")
 
 
+def inspect_delivery(folder, theorem_names):
+    """Query the same private modules that leanchecker replays, including on a cache hit."""
+    queries = [
+        "import StableLink",
+        "namespace Hence.Stable",
+        '#eval IO.println ("POOLABI " ++ (DSL.abiJson DSL.Examples.Stable.abi).compress)',
+        '#eval IO.println ("TOKENABI " ++ (DSL.abiJson DSL.Examples.Token.abi).compress)',
+        '#eval IO.println ("SIXABI " ++ (DSL.abiJson Request.StableB.abi).compress)',
+        "end Hence.Stable",
+    ]
+    for name in theorem_names:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", name):
+            raise ValueError("invalid local audit target")
+        queries.append(f"#print axioms {name}")
+    with TemporaryDirectory() as tmp:
+        probe = Path(tmp).resolve() / "StableAudit.lean"
+        probe.write_text("\n".join(queries) + "\n")
+        return run(folder, "env", "lean", "--trust=0", str(probe))
+
+
 def audit(folder, link, images, origin, modules, *, extra_roots=()):
     print(f"Building {len(modules)} linked Stable modules", flush=True)
     run(folder, "--rehash", "--no-cache", "build")
-    out = run(folder, "env", "lean", "--trust=0", "StableLink.lean")
+    out = inspect_delivery(folder, [*roots(origin), *extra_roots])
     print("Replaying StableLink and FixedStableB", flush=True)
     replay = run(folder, "env", "leanchecker", "-v", "StableLink", "FixedStableB")
     record(folder, link, images, origin, modules, out, replay, extra_roots=extra_roots)

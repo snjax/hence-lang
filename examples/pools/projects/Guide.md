@@ -309,9 +309,12 @@ toolchain, Lake configuration, host sources, declared inputs or generated
 module names trigger a fresh build. Changing generated Lean source bytes
 invalidates that module and its importers using the previous local Lake
 dependency graph. Lake rehashes all inputs with downloads disabled.
-Every check still runs `lean --trust=0 StableLink.lean` and replays every
-generated module using `leanchecker -v StableLink FixedStableB`. The final
-manifest and delivery checks are identical on cache hits and misses.
+Every check runs a local `lean --trust=0` query that imports the rebuilt
+`StableLink` module and reads all three ABIs and the axioms of each
+required theorem. The verifier supplies the query and the list of theorem
+names. It then replays every generated module using
+`leanchecker -v StableLink FixedStableB`. The final manifest and delivery
+checks are identical on cache hits and misses.
 
 To measure the effect on the same package, use a new output directory.
 The first command builds it and warms the snapshot. The second bypasses

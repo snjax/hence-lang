@@ -16,6 +16,16 @@ MODULES = {"StableLink", "FixedStableB"}
 IMAGE = Path("build/lib/lean/FixedStableB.olean")
 
 
+ABI_FIXTURE = """namespace Hence
+def DSL.Examples.Stable.abi := "pool"
+def DSL.Examples.Token.abi := "first"
+def Request.StableB.abi := "second"
+def DSL.abiJson (abi : String) := abi
+def _root_.String.compress (s : String) := s
+end Hence
+"""
+
+
 class StableCache(unittest.TestCase):
     def setUp(self):
         work = ws.ROOT / ".work"
@@ -53,7 +63,7 @@ class StableCache(unittest.TestCase):
             (folder / "FixedStableB.lean").write_text(
                 f"import Hence.Model\ndef fee : Nat := rate + {add}\n")
             (folder / "StableLink.lean").write_text(
-                "import FixedStableB\ntheorem amount : fee = 3 := rfl\n#print axioms amount\n")
+                "import FixedStableB\n" + ABI_FIXTURE + "theorem amount : fee = 3 := rfl\n")
             with ws.stable_build(folder, self.package, modules):
                 self.assertFalse((folder / ".lake/build/host-only").exists())
                 yield folder
@@ -64,10 +74,11 @@ class StableCache(unittest.TestCase):
             start = monotonic()
             with patch.dict(os.environ, HENCE_STABLE_CACHE=enabled), self.project() as folder:
                 self.assertEqual((folder / ".lake" / IMAGE).exists(), mode == "warm")
-                with patch.object(stable, "record") as record:
+                with patch.object(stable, "record") as record, patch.object(stable, "roots", return_value=["amount"]):
                     stable.audit(folder, None, None, None, MODULES)
                     source, replay = record.call_args.args[-2:]
                     self.assertIn("'amount'", source)
+                    self.assertIn("POOLABI pool\nTOKENABI first\nSIXABI second", source)
                     self.assertEqual({line.split()[-1] for line in replay.splitlines()
                                       if line.startswith("replaying ")}, MODULES)
             print(f"Two modules, cache {mode}, {monotonic() - start:.2f}s", flush=True)
