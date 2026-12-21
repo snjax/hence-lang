@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from auto_tune import GAS, sandbox, send
 from test_affine import compile_ast
-from backend.auto import local_divisions
+from backend.auto import local_divisions, simplify_bias
 from test_auto import WORK, auto, checked_image, parse, sample, trial
 from test_property import rejected
 from verify_auto import audit
@@ -122,11 +122,39 @@ def quote(rpc, folder, data, image):
         call("cost", expected=cost)
 
 
+CEILING = b"""contract Exit {
+  state cost: UInt
+  external charge(n: UInt, d: UInt) where n <= 100 && d <= 100 {
+    let c = min ? { c * d >= n }
+    cost = c
+  }
+  external view amount() = cost
+}"""
+
+
+def ceiling(rpc, folder, data, image):
+    _, _, _, call = deploy_ledger(rpc, folder, data)
+    last = 0
+    for n, d in [(7, 3), (0, 0), (1, 0), (0, 7), (9, 3), (100, 99)]:
+        call("charge", n, d, expected=() if d else None)
+        if d:
+            last = (n + d - 1) // d
+        call("amount", expected=last)
+
+
 def guard_order():
     # A later condition cannot justify a one-word result inside an earlier guard.
     x, y, d = ("arg", 0), ("arg", 1), ("arg", 2)
     n = "mul", x, y
     bound = "le", x, d
+    for den in (d, ("add", x, d)):
+        positive = "le", ("lit", 1), ("add", n, den)
+        nonzero = "ne", den, ("lit", 0)
+        assert simplify_bias({positive: None, nonzero: None}) == {nonzero: None}
+        for tests in ({positive: 1, nonzero: None}, {positive: None, nonzero: 2},
+                      {positive: None, bound: 3, nonzero: None},
+                      {positive: None, ("ne", x, ("lit", 0)): None}):
+            assert simplify_bias(tests) == tests
     for numerator in (n, ("sub", ("add", n, d), ("lit", 1))):
         q = "div", numerator, d
         price = "le", q, ("arg", 3)
@@ -147,7 +175,8 @@ def main(linked, gas):
                              b" && burned * assets < out * issued + assets }")
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
-        for name, source, test in (("quote", QUOTE, quote), ("ledger", raw, ledger),
+        for name, source, test in (("ceiling", CEILING, ceiling), ("quote", QUOTE, quote),
+                                   ("ledger", raw, ledger),
                                    ("wide", full_width(raw), wide)):
             folder = base / name
             folder.mkdir()

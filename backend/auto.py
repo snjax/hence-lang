@@ -623,7 +623,10 @@ def simplify_bias(reasons):
     """Drop 1 <= n+d immediately before d != 0 with the same empty error."""
     result = {}
     for test, why in reasons.items():
-        if result and why is None and (d := nonzero_sum(test)):
+        if result and why is None and test[0] == "ne" and test[2] == ("lit", 0):
+            # Both failures revert empty. For d > 0 the mathematical sum
+            # n + d is positive even when it would wrap in a single word.
+            d = test[1]
             previous = next(reversed(result))
             if (previous[:2] == ("le", ("lit", 1)) and previous[2][0] == "add"
                     and previous[2][2] == d and result[previous] is None):

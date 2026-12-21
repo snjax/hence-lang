@@ -71,17 +71,17 @@ def render_layout(d, image):
     return seq(locations)
 
 
-def sum_guard(method):
+def quotient_guard(method, *, sum_only=False):
     # A local choice must remain defined even if its value is discarded.
     # Consult the checked source instead of looking for a surviving DIV.
-    return any(op == "check" and t[0] == "div" and t[2][0] == "add"
+    return any(op == "check" and t[0] == "div" and (not sum_only or t[2][0] == "add")
                for op, _, t in rules(unconditional(method["body"])))
 
 
 def header(raw, data, image, closed, *, leaves=True):
     d = data["ast"]["contract"]
     ms = d["methods"]
-    if (any(sum_guard(m) for m in ms)
+    if (any(quotient_guard(m) for m in ms)
             or any(block in image.runtime for block in (fm.WIDE, fm.GE, fm.SUM_DOWN))):
         yield "import Hence.IR.Auto.FullMathCode"
     if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
@@ -297,7 +297,7 @@ def hypotheses(image, facts, proofs, method):
             proofs.append("  " + pred)
         else:
             if "|||" in pred:
-                algebra = ", ← Nat.add_eq_zero_iff" if pred.startswith("(flag ((") and sum_guard(method) else ""
+                algebra = ", ← Nat.add_eq_zero_iff" if pred.startswith("(flag ((") and quotient_guard(method, sum_only=True) else ""
                 proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Nat.or_eq_zero_iff, Decidable.not_not{algebra}] at {name}")
                 continue
             if "modulus*" in pred:
@@ -529,7 +529,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
 
     def scoped(leaf):
         hints = Hints(contract, leaf, image.slots, argument)
-        hints.sum_guard = sum_guard(leaf)
+        hints.quotient_guard = quotient_guard(leaf)
         hints.tactics = tactics
         hints.image = image
         hints.owners = []
@@ -1432,7 +1432,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
     if hints.constrained:
         wire += "List.mapM_cons, List.mapM_nil, "
-    if kind == "empty" and hints.sum_guard:
+    if kind == "empty" and hints.quotient_guard:
         wire += "↓FullMath.undefinedDiv, "
     # Keep the goal and the DIV bounds in polynomial() on the same quotient.
     # Once omega proves 0 < d, simp would rewrite (d + x) / d to x / d + 1
