@@ -22,6 +22,7 @@ def cli(command, source, folder, *, reject=None):
         raise RuntimeError(result.stdout)
     else:
         print(result.stdout, end="", flush=True)
+        return result.stdout
 
 
 def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, balance_first=False):
@@ -57,6 +58,7 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
 
         static("totalSupply", [], True, 100)
         static(transfer, [owner, 0], False)
+        static(transfer, [other, 1], False)
         static("transferFrom", [owner, other, 101], False)
 
         def call(name, actor, args=(), expected=1, *, log=None, suffix="", error=None):
@@ -112,13 +114,19 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
     print("Cancun deployment, ABI, STATICCALL, aliases, self-transfers, logs, debit failures and allowances passed", flush=True)
 
 
-def with_errors(text, *, balance_first=False):
+def with_errors(text, *, balance_first=False, after_move=False):
     declarations = ("  error InsufficientBalance(address, UInt, UInt)\n"
                     "  error InsufficientAllowance(address, UInt, UInt)\n")
     balance = ("    require amount <= src.balance else "
                "InsufficientBalance(src, src.balance, amount)\n")
     permission = ("    require amount <= limit(owner, spender) else "
                   "InsufficientAllowance(spender, limit(owner, spender), amount)\n")
+    if after_move:
+        funds = balance.replace("src", "owner")
+        checks = funds + permission if balance_first else permission + funds
+        return (text.replace("  constructor(", declarations + "  constructor(")
+                    .replace("    emit Transfer(sender", balance.replace("src", "sender") + "    emit Transfer(sender")
+                    .replace("    if limit(", checks + "    if limit("))
     if balance_first:
         text = text.replace("    move(sender, to, amount)",
                             balance.replace("src", "sender") + "    move(sender, to, amount)")
@@ -159,8 +167,22 @@ def check_edits(folder, package):
     checked.write_text(with_errors(text))
     typed = folder / "errors"
     cli("build", checked, typed)
-    cli("verify", checked, typed)
+    result = cli("verify", checked, typed)
+    assert "Conditional STATICCALL" in result and "error in transfer, transferFrom." in result
     check_chain(typed, typed=True)
+
+    # Both sources yield identical code and ordinary error order. Only the
+    # latter has an unconditional static entry theorem for each writer.
+    late = folder / "Late.hence"
+    late.write_text(with_errors(text, after_move=True))
+    exact = folder / "late"
+    cli("build", late, exact)
+    result = cli("verify", late, exact)
+    assert "STATICCALL entry agrees" in result
+    for name in ("creation.hex", "runtime.hex"):
+        assert (typed / name).read_bytes() == (exact / name).read_bytes()
+    cli("verify", late, typed, reject="Expected.lean differs")
+    check_chain(exact, typed=True)
     reordered = folder / "Reordered.hence"
     reordered.write_text(with_errors(text, balance_first=True))
     alt = folder / "balance-first"
@@ -187,6 +209,7 @@ if __name__ == "__main__":
             folder = Path(tmp)
             package = folder / "package"
             cli("build", SOURCE, package)
-            cli("verify", SOURCE, package)
+            result = cli("verify", SOURCE, package)
+            assert "STATICCALL entry agrees" in result
             check_chain(package)
             check_edits(folder, package)

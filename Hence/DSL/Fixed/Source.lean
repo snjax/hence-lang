@@ -54,6 +54,7 @@ structure Model where
   rows : List Row
   events : List Event
   errors : List ErrorDecl
+  staticExceptions : List String
   deriving Repr, DecidableEq
 
 private def field : DSL.Ty → Except String Field
@@ -76,10 +77,24 @@ private def emission (events : List Event) (inputs : List DSL.Ty) (n : DSL.Notic
 
 /-- Bindings and transition arguments get explicit evaluation checks in the parser.
 Erase only reads known to be defined at every ABI-admitted entry. -/
-private def trivial (inputs : List DSL.Ty) : DSL.Rule → Bool
+def knownRead (inputs : List DSL.Ty) : DSL.Rule → Bool
   | ⟨[], .check .sender⟩ => true
   | ⟨[], .check (.arg i)⟩ => i < inputs.length
   | _ => false
+
+open DSL in
+/-- The Fixed static check can be moved to entry if the first rule after
+    total input reads always attempts an effect. List every other writer. -/
+def unconditional : Rule → Bool
+  | ⟨[], .write ..⟩ | ⟨[], .emit ..⟩ | ⟨[], .enterTransient⟩ => true
+  | _ => false
+
+open DSL in
+def firstEffect (rs : List Rule) := rs.head?.any unconditional
+
+open DSL in
+def staticExceptions (ms : List Method) := (ms.filter fun m =>
+  m.mutability == .nonpayable && !firstEffect (m.body.dropWhile (knownRead m.inputs))).map (·.name)
 
 private def payment (book : String) (src dst n : DSL.Expr) (writes : List DSL.Rule) : Bool :=
   let debit := DSL.Rule.mk [] (.write (.field book src) (.debit n))
@@ -141,10 +156,10 @@ private def row (total book table : String) (events : List Event) (errors : List
   for rule in m.body do
     match rule with
     | ⟨[], .require p (some e)⟩ =>
-      unless body.isEmpty && emissions.isEmpty do throw "debit checks must precede effects"
+      unless emissions.isEmpty do throw "debit checks must precede events"
       checks := (p,e) :: checks
     | ⟨[], .emit notice⟩ => emissions := (← emission events m.inputs notice) :: emissions
-    | other => unless trivial m.inputs other do body := other :: body
+    | other => unless knownRead m.inputs other do body := other :: body
   if m.mutability == .view && !emissions.isEmpty then throw "unexpected view log"
   let op ← classify total book table m body.reverse
   let guards ← checks.reverse.mapM fun (p,e) => guardOf book table errors op p e
@@ -159,7 +174,7 @@ def lower (f : DSL.Source.Factory) : Except String Model := do
       f.program.bytes32Outputs.isEmpty do
     throw "expected a single sum invariant with no extra state"
   let ctor := f.entry
-  let writes := ctor.body.filter fun r => !trivial ctor.inputs r
+  let writes := ctor.body.filter fun r => !knownRead ctor.inputs r
   let amount := DSL.Change.assign (.arg 0)
   let issue := DSL.Rule.mk [] (.write (.field book .sender) amount)
   unless ctor.inputs == [.uint] && ctor.output == .unit && ctor.result == .lit 0 &&
@@ -170,7 +185,8 @@ def lower (f : DSL.Source.Factory) : Except String Model := do
     let fields ← e.inputs.mapM field
     return Event.mk e.name (fields.zip e.indexed)
   let errors ← c.errors.mapM fun e => do return ErrorDecl.mk e.name (← e.inputs.mapM field)
-  return ⟨← c.methods.mapM (row total book table events errors), events, errors⟩
+  return ⟨← c.methods.mapM (row total book table events errors), events, errors,
+    staticExceptions c.methods⟩
 
 def parse (raw : List Nat) : Except String Model := DSL.Source.Factory.parse raw >>= lower
 
@@ -276,14 +292,26 @@ def Admissions {σ : Type} : List DSL.Method → List (Endpoint σ) → Prop
   | m::ms, d::ds => Admission m d ∧ Admissions ms ds
   | _, _ => False
 
+/-- The static barrier preserves the actual interpreter plan outside an
+    explicitly checked exception list. The exception is only for well-formed
+    static calls. Even for listed methods normal calls retain error order. -/
+def EntryAgreement (ms : List DSL.Method) (excluded : List String) : Prop :=
+  excluded = staticExceptions ms ∧
+  ∀ m ∈ ms, ∀ c : DSL.Context,
+    (c.static = false ∨ m.toSignature.accepts c.args = false ∨ m.name ∉ excluded) →
+    execute m c = m.execute c
+
 /-- Check both the closed denotation and the original ABI in the kernel.
 Successful parsing in the first conjunct rules out two failed decodings. -/
 def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
     (errors : List ErrorDecl) :=
   ((parse raw).toOption = some model ∧
    (DSL.Source.Factory.parse raw).toOption.map (fun f => (f.entry.inputs, f.program.contract.abi)) =
-      interfaceOf methods events errors) ∧
+      interfaceOf methods events errors ∧
+   (DSL.Source.Factory.parse raw).toOption.map (fun f => staticExceptions f.program.contract.methods) =
+      some model.staticExceptions) ∧
   methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors ∧
-  ∀ f, (DSL.Source.Factory.parse raw).toOption = some f → Admissions f.program.contract.methods methods
+  ∀ f, (DSL.Source.Factory.parse raw).toOption = some f →
+    Admissions f.program.contract.methods methods ∧ EntryAgreement f.program.contract.methods model.staticExceptions
 
 end HenceSourceBook

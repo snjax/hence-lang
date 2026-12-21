@@ -37,6 +37,26 @@ def typed := ((token.replace "  constructor("
     ("    require amount <= limit(owner, spender) else Denied(spender, limit(owner, spender), amount)\n" ++
       "    move(owner, to, amount)")
 
+def typedLate := (((typed.replace
+    "    require amount <= src.balance else InsufficientBalance(src, src.balance, amount)\n" "").replace
+    "    require amount <= limit(owner, spender) else Denied(spender, limit(owner, spender), amount)\n" "").replace
+    "    move(sender, to, amount)"
+    "    move(sender, to, amount)\n    require amount <= sender.balance else InsufficientBalance(sender, sender.balance, amount)").replace
+    "    move(owner, to, amount)"
+    ("    move(owner, to, amount)\n" ++
+     "    require amount <= limit(owner, spender) else Denied(spender, limit(owner, spender), amount)\n" ++
+     "    require amount <= owner.balance else InsufficientBalance(owner, owner.balance, amount)")
+
+def excluded (s : String) := (check s).map Model.staticExceptions
+#guard excluded token == some []
+#guard excluded typed == some ["transfer","transferFrom"]
+#guard excluded typedLate == some []
+#guard (check typedLate).map Model.rows == (check typed).map Model.rows
+#guard excluded (typed.replace "external transfer(" "external send(") == some ["send","transferFrom"]
+#guard !unconditional ⟨[.boolean false],.write (.scalar "n") .unknown⟩
+#guard !knownRead [.address] ⟨[],.check (.arg 1)⟩
+#guard !knownRead [.address] ⟨[],.check (.div (.arg 0) (.lit 0))⟩
+
 def reasons (s : String) (i : Nat) :=
   ((check s).bind fun m => m.rows[i]?).map fun row =>
     row.checks.map fun
@@ -140,6 +160,7 @@ def replay (text : String) : Except String Nat := do
   unless f.abiJson == publicABI.jsonWithErrors b.errors do throw "serialized interface differs"
   unless c.methods.length == b.rows.length do throw "method count differs"
   let mut total := 0
+  let mut differing := 0
   for sender in addresses.take 2 do
     let emptyState : S := ⟨0, fun _ => 0, fun _ _ => 0⟩
     for xs in matrix f.entry.inputs ++ [[], [1, 1]] do
@@ -157,7 +178,14 @@ def replay (text : String) : Except String Nat := do
         for static in [false,true] do
           for args in matrix m.inputs ++ [[], [1], [1,2,3,4]] do
             let ctx : DSL.Context := {sender, static, args, read := read c s}
-            let some p := HenceSourceBook.execute m ctx | throw "invalid plan"
+            let some source := m.execute ctx | throw "invalid source plan"
+            let some p := HenceSourceBook.execute m ctx | throw "invalid Fixed plan"
+            if source != p then
+              unless static && b.staticExceptions.contains m.name do
+                throw s!"{m.name} has an unreported plan difference"
+              unless (match source.result with | .failure (.typed ..) => true | _ => false) do
+                throw s!"{m.name} has an unexpected static failure"
+              differing := differing + 1
             let some answer := row.endpoint.run s ⟨sender,0,0⟩ args false static []
               | throw "unexpected calls"
             let words := match p.result with
@@ -166,9 +194,11 @@ def replay (text : String) : Except String Nat := do
             total := total + 1
             unless agree c s p words answer do
               throw s!"{m.name} {args}, sender {sender}, allowance {allowance}, static {static}"
+  if b.staticExceptions.isEmpty != (differing == 0) then
+    throw "expected a concrete static difference in every conditional fixture"
   return total
 
-def sources := [token, typed, alternate, balanceOnly, permissionOnly, balanceFirst,
+def sources := [token, typed, typedLate, alternate, balanceOnly, permissionOnly, balanceFirst,
   token.replace "dst.balance = ?" "dst.balance += amount",
   token.replace "src.balance -= amount\n    dst.balance = ?" "dst.balance = ?\n    src.balance -= amount",
   typed.replace "emit Transfer(owner, to, amount)"

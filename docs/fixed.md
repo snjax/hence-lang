@@ -26,29 +26,39 @@ Only these two balances may change. The sum fixes the credit to the recipient. I
 
 This path supports one supply, one balance field, one ordered permission table and a single sum invariant. It accepts the three getter shapes, a permission assignment, direct and delegated moves, event arguments drawn from the caller or inputs, and optional success acknowledgements. It has no fallback or external calls. A failed checked subtraction reverts with empty data by default.
 
-To return a typed error, declare the errors alongside the events. Put the balance check first in `move` so both transfer methods use it. Check the permission in `transferFrom` before calling `move`.
+To return typed errors, declare them alongside the events. Put the following checks after the call to `move` and before `emit`. This placement also preserves the source behavior under `STATICCALL`.
 
 ```hence
 error InsufficientBalance(address, UInt, UInt)
 error InsufficientAllowance(address, UInt, UInt)
 ```
 
-```hence
-require amount <= src.balance else InsufficientBalance(src, src.balance, amount)
-```
+In `transfer`, check the sender's balance.
 
 ```hence
-require amount <= limit(owner, spender) else InsufficientAllowance(spender, limit(owner, spender), amount)
+move(sender, to, amount)
+require amount <= sender.balance else InsufficientBalance(sender, sender.balance, amount)
+```
+
+In `transferFrom`, place the two checks in the order you want their errors to take priority.
+
+```hence
 move(owner, to, amount)
+require amount <= limit(owner, spender) else InsufficientAllowance(spender, limit(owner, spender), amount)
+require amount <= owner.balance else InsufficientBalance(owner, owner.balance, amount)
 ```
 
-If both checks fail, this version returns `InsufficientAllowance`. To give `InsufficientBalance` priority, move its check out of `move` and into each caller. In `transferFrom`, put it above the permission check. Explicit checks run in source order before implicit solvency checks. Omitting a check keeps the underlying debit safe. Failed transfers commit no writes or logs.
+The equations in `move` describe simultaneous changes. The checks read the opening balances. If both checks fail, this version returns `InsufficientAllowance`. Reverse them to return `InsufficientBalance` instead. Omitting a check keeps the implicit debit safe. Failed transfers commit no writes or logs.
 
-Fixed checks the ABI first and then blocks static entry to writers. A `STATICCALL` to a writer fails with empty data before any typed check, even for a transfer of zero. Getters remain available. This ordering is specific to Fixed. The general interpreter checks the static flag on the first attempted effect, so an earlier typed check can fail first there. The [end-to-end test](../scripts/test_source_book.py) exercises nested static calls on Cancun and checks both orders of typed errors in ordinary calls.
+### Static entry
 
-Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the generated interface with the parsed constructor inputs, method signatures, mutability, event fields, indexed flags and error declarations. The [admission proof](../Hence/IR/Auto/SourceBook.lean) covers every argument list and static flag for each unlocked local call. Both entry checks agree on invalid ABI data, static rejection and when to run the method. Lean checks each generated endpoint against the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality.
+For an ABI-valid writer, the interpreter raises a static violation at the first attempted effect. Fixed rejects the static call at entry. The compiler proves that moving this barrier preserves the interpreter plan when only total input reads precede the first unconditional effect. Getters remain available. The [end-to-end test](../scripts/test_source_book.py) exercises nested static calls on Cancun.
 
-This specialized interpretation of the source is part of the trust boundary. A [differential test](../tests/SourceBook.lean) compares the parsed rules under the Fixed static policy with the generated endpoints on a finite sample. Universal equivalence with the general relational interpreter remains open. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
+An earlier `require` can produce a typed error before a static violation. In that case `hence verify` prints **Conditional STATICCALL agreement** and lists the affected methods. A static call to one of those methods can return empty data in Fixed where the interpreter would return an error selector and its arguments. Lean checks the exception list against the parsed rules. The entry theorem still covers ordinary calls and malformed arguments. Moving the checks as shown above removes the exceptions without changing the generated bytecode in this example.
+
+Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the generated interface with the parsed constructor inputs, method signatures, mutability, event fields, indexed flags and error declarations. The [admission proof](../Hence/IR/Auto/SourceBook.lean) covers every argument list and static flag for each unlocked local call. It relates ABI validation and static entry to the parsed method under the conditions above. Lean checks each generated endpoint against the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality.
+
+This specialized interpretation of the source is part of the trust boundary. A [differential test](../tests/SourceBook.lean) compares interpreter plans, Fixed admission and generated endpoints on a finite sample. Universal equivalence with the general relational interpreter remains open. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
 ### Proving conservation before choosing an implementation
 

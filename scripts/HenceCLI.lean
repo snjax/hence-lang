@@ -51,6 +51,7 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                 | .ok f =>
                   match HenceSourceBook.lower f with
                   | .ok model => profile "book" f.program.contract.name (model.rows.map (·.name))
+                      [("staticExceptions",toJson model.staticExceptions)]
                   | .error why =>
                     -- Auto has no pair layout. A rejected table must never
                     -- reach the scalar interpreter's zero-valued projection.

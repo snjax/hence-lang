@@ -339,8 +339,15 @@ def perform(args, source):
             from verify_fixed import run
             run(ROOT, "build", fixed_source.MODULE)
             print(f"Contract  {info['name']}\nMethods  {', '.join(info['methods'])}", flush=True)
-            return perform(argparse.Namespace(**(vars(args) | {"engine": "fixed"})),
-                           fixed_source.materialize(source))
+            result = perform(argparse.Namespace(**(vars(args) | {"engine": "fixed"})),
+                             fixed_source.materialize(source))
+            if info["staticExceptions"]:
+                print("Conditional STATICCALL agreement. Fixed rejects static entry before "
+                      "source checks can return an error in " + ", ".join(info["staticExceptions"]) + ".")
+            else:
+                print("STATICCALL entry agrees with the parsed rules for all decoded methods.")
+            print("Body proofs target Fixed. Equivalence of all bodies to the source interpreter remains open.")
+            return result
         if engine == "static":
             if len(info["methods"]) > 1:
                 views = info
