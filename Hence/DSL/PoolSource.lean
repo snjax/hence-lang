@@ -16,30 +16,44 @@ def tokens (raw : List Nat) : Except String Tokens := do
   unless prefixBytes.length ≤ 1024 do throw "deploy block exceeds 1024 bytes"
   tokenize (raw.drop prefixBytes.length)
 
-private def schema (addresses : List Nat) (ts : Tokens) :
-    Except String (List String × Bindings × Tokens) := do
+/-- Link labels and order come from the deployment plan. Type names are local
+    to the source. Check all link annotations against their declaration before
+    erasing entity names from the contract and the ABI. -/
+private def schema (addresses : List Nat) (base : Bindings) (ts : Tokens) :
+    Except String (Catalog × Bindings × Tokens) := do
   unless addresses.all (fun n => 10 < n && n < 2^160) && decide addresses.Nodup do
     throw "pool needs distinct nonzero addresses outside Cancun precompiles"
   match addresses, ts with
-  | [pool,a,b], "endpoint" :: "Asset" :: "using" :: "TokenABI" :: "certified" :: "Token" ::
+  | [pool,a,b], "endpoint" :: asset :: "using" :: "TokenABI" :: "certified" :: "Token" ::
       "links" :: "distinct" :: "{" :: "pool" :: ":" :: "address" ::
-      "assetA" :: ":" :: "Asset" :: "assetB" :: ":" :: "Asset" :: "}" ::
-      "entity" :: "Provider" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
+      "assetA" :: ":" :: ta :: "assetB" :: ":" :: tb :: "}" ::
+      "entity" :: provider :: "(" :: "owner" :: ":" :: "address" :: ")" ::
       "{" :: "units" :: ":" :: "UInt" :: "}" :: rest =>
-    return (["units"],[("pool",⟨.address,.addr pool,false⟩),("assetA",⟨.entity "Asset",.addr a,false⟩),
-            ("assetB",⟨.entity "Asset",.addr b,false⟩)],rest)
+    unless ta == asset && tb == asset do throw ("expected two links of type " ++ asset)
+    let bindings : Bindings := ("pool",⟨.address,.addr pool,false⟩) ::
+      ("assetA",⟨.entity asset,.addr a,false⟩) :: ("assetB",⟨.entity asset,.addr b,false⟩) :: base
+    fresh {} bindings asset
+    let types : Catalog :=
+      {entities := [(asset,[])],endpoints := [(asset,Standard.TokenABI,.certified "Token")]}
+    fresh types bindings provider
+    return ({types with entities := (provider,["units"]) :: types.entities},bindings,rest)
   | [pool,a,b,c], "const" :: scale :: "=" :: more =>
-    let (factor, "entity" :: "Coin" :: "(" :: "owner" :: ":" :: "address" :: ")" ::
+    let (factor, "entity" :: coin :: "(" :: "owner" :: ":" :: "address" :: ")" ::
         "using" :: "TokenABI" :: "certified" :: "Token" :: "{" :: "reserve" :: ":" :: "UInt" ::
         "accrued" :: ":" :: "UInt" :: "}" :: "links" :: "distinct" :: "{" ::
-        "pool" :: ":" :: "address" :: "coinA" :: ":" :: "Coin" :: "coinB" :: ":" :: "Coin" ::
-        "coinC" :: ":" :: "Coin" :: "}" :: rest) ← value {} [] more
-      | throw "expected a Coin schema and three certified links"
-    let bindings : Bindings := [("pool",⟨.address,.addr pool,false⟩),("coinA",⟨.entity "Coin",.addr a,false⟩),
-      ("coinB",⟨.entity "Coin",.addr b,false⟩),("coinC",⟨.entity "Coin",.addr c,false⟩)]
-    fresh {} bindings scale
+        "pool" :: ":" :: "address" :: "coinA" :: ":" :: ta :: "coinB" :: ":" :: tb ::
+        "coinC" :: ":" :: tc :: "}" :: rest) ← value {} [] more
+      | throw "expected a token entity and three certified links"
+    unless ta == coin && tb == coin && tc == coin do throw ("expected three links of type " ++ coin)
+    let bindings : Bindings := ("pool",⟨.address,.addr pool,false⟩) :: ("coinA",⟨.entity coin,.addr a,false⟩) ::
+      ("coinB",⟨.entity coin,.addr b,false⟩) :: ("coinC",⟨.entity coin,.addr c,false⟩) :: base
+    fresh {} bindings coin
+    let types : Catalog :=
+      {entities := [(coin,["reserve","accrued"])],
+       endpoints := [(coin,Standard.TokenABI,.certified "Token")]}
+    fresh types bindings scale
     unless factor.kind == .nat do throw "expected UInt scale"
-    return (["reserve","accrued"],(scale,factor) :: bindings,rest)
+    return (types,(scale,factor) :: bindings,rest)
   | _,_ => throw "expected a certified token schema with matching link count"
 
 /-- Parse the contract after the deployment block and specialize its links.
@@ -57,15 +71,11 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
       unless 343 ≤ n && n < 1000 do throw "netPermille must be between 343 and 999"
       pure (some n,rest)
     | _,_ => pure (none,ts)
-  let (fields,base,ts) ← schema addresses ts
-  let base := match rate with
-    | some n => ("netPermille",⟨.nat,.lit n,false⟩) :: base
-    | none => base
-  let types : Catalog := if addresses.length == 3 then
-    {entities := [("Asset",[]),("Provider",fields)],
-     endpoints := [("Asset",Standard.TokenABI,.certified "Token")]}
-  else
-    {entities := [("Coin",fields)],endpoints := [("Coin",Standard.TokenABI,.certified "Token")]}
+  let constants : Bindings := match rate with
+    | some n => [("netPermille",⟨.nat,.lit n,false⟩)]
+    | none => []
+  let (types,base,ts) ← schema addresses constants ts
+  let fields := types.entities.flatMap Prod.snd
   let (xs,addrs,env,ts) ← state types 16 base ts
   let (types,ts) ← runParser (Curve.declarations types env 16 ts)
   let (is,ts) ← invariants types env 16 ts
