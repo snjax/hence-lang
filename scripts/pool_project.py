@@ -304,6 +304,9 @@ def audit(folder, plan, images, modules, *, portable_config):
         lp.audit(folder, plan.declaration, images, plan.link, modules, origin, extra_roots=roots)
     path = folder / "manifest.json"
     info = json.loads(path.read_bytes())
+    if plan.full and plan.stable and origin is not None:
+        import stable_closure
+        stable_closure.check(folder, info["axioms"])
     info["sha256"]["project.hence"] = hashlib.sha256(plan.source).hexdigest()
     if portable_config is not None:
         info["sha256"]["lakefile.toml"] = hashlib.sha256(portable_config).hexdigest()
