@@ -54,6 +54,22 @@ def compile_guard(ns, source, book, pairs, first_write, debit):
                             [debit, ["slot", 2], ["arg", 2]]]
     assert row["writes"] == [[2, ["temp", 0]]]
     assert row["errors"]["1"]["args"] == [["arg", 0], ["slot", 0], ["arg", 2]]
+    # A compiler proposal may reorder complete guards, never just the
+    # comparisons or their failure operands. Do not accept the same cell twice.
+    table = row["errors"]
+    tests = row["tests"]
+    rev = [tests[1], tests[0], tests[2]]
+    swapped = {"0": table["1"], "1": table["0"]}
+    v.fixed_updates._indexed_row(dict(row, tests=rev, errors=swapped))
+    v.fixed_updates._indexed_row(dict(row, tests=tests[1:], errors={"0": table["1"]}))
+    for bad in (dict(row, tests=rev), dict(row, errors=swapped),
+                dict(row, tests=[tests[0], tests[0], tests[2]], errors={"0": table["0"], "1": table["0"]})):
+        try:
+            v.fixed_updates._indexed_row(bad)
+        except ValueError as exc:
+            assert "unsupported typed delegated guards" in str(exc), exc
+        else:
+            raise AssertionError("accepted a mismatched guard")
     runtime = v.fixed_update_image.compile_runtime(
         updates, getters=getters, methods=methods, order=list(methods),
         remotes=list(v.fixed_remote.plans(remotes)), sends=sends,

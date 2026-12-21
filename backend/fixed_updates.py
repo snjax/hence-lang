@@ -653,15 +653,15 @@ def _indexed_row(row):
              and row["writes"] == [[2, ["arg", 1]]])
     tests = row["tests"]
     if errors := row.get("errors"):
-        # Only the source balance and the owner's grant are available on
-        # their respective failure edges. Never compile a pseudo-slot as
-        # a scalar storage key, or change the order of the two guards.
-        checks = (["le", ["arg", 2], ["slot", 2]], ["le", ["arg", 2], ["slot", 0]])
-        args = ([["caller", 0], ["slot", 2], ["arg", 2]],
-                [["arg", 0], ["slot", 0], ["arg", 2]])
-        if (len(errors) > 2 or tuple(tests[:len(errors)]) != checks[:len(errors)]
-                or any(errors.get(str(i), {}).get("args") != args[i] for i in range(len(errors)))):
-            raise ValueError("unsupported typed delegated guards")
+        # Preserve the check order, including a single check on either
+        # debit. Each failure edge exposes only the tested cell and actor.
+        allowed = [(["le", ["arg", 2], ["slot", 2]], [["caller", 0], ["slot", 2], ["arg", 2]]),
+                   (["le", ["arg", 2], ["slot", 0]], [["arg", 0], ["slot", 0], ["arg", 2]])]
+        for i, test in enumerate(tests[:len(errors)]):
+            check = (test, errors.get(str(i), {}).get("args"))
+            if check not in allowed:
+                raise ValueError("unsupported typed delegated guards")
+            allowed.remove(check)
         tests = tests[len(errors):]
         grant = False
     delegated = (row["types"] == ["address", "address", "uint256"]
@@ -720,10 +720,11 @@ def _guarded_spend(row, emit, reject, prefix):
     for i in range(len(row["errors"])):
         err = row["errors"][str(i)]
         label = f"{prefix}_{i}"
-        if i:
+        balance = row["tests"][i][2] == ["slot", 0]
+        if balance:
             emit(f"4 LOAD {row['pairBase']} ADD SLOAD")
         emit(f"DUP1 68 LOAD GT @{label} JUMPI")
-        if i:
+        if balance:
             emit("POP")
         owner = source_word(err["args"][0])
         faults.append(f"{label}: DEST {err['selector']} 64 STORE {owner} 96 STORE "

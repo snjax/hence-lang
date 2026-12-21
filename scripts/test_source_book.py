@@ -24,8 +24,9 @@ def cli(command, source, folder, *, reject=None):
         print(result.stdout, end="", flush=True)
 
 
-def check_chain(package, transfer="transfer", *, unlimited=True, typed=False):
+def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, balance_first=False):
     from allowance_fixture import chain, create, encode, hexfile, signature, word
+    from backend.generate import Image
 
     abi = json.loads((package / "abi.json").read_bytes())
     with chain.anvil() as rpc:
@@ -38,6 +39,25 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False):
         runtime = hexfile(package / "runtime.hex")
         init = hexfile(package / "creation.hex") + bytes.fromhex(word(100))
         dst = create(rpc, owner, runtime, init)
+
+        # A top-level eth_call can write. Use an actual nested STATICCALL
+        # and expose both its status and return length to distinguish a
+        # failed static entry from a typed revert with nonempty data.
+        probe = Image()
+        for offset in range(0, 128, 32):
+            probe.emit(f"{offset} LOAD {offset} STORE")
+        probe.emit(f"32 128 SIZE 0 {dst} 200000 STATICCALL "
+                   "0 STORE RETURNDATASIZE 32 STORE 128 MLOAD 64 STORE 96 0 RETURN")
+        proxy = create(rpc, owner, probe.link())
+
+        def static(name, args, success, value=0):
+            data = tags[name][:10] + encode(args)
+            tx = {"from": owner, "to": proxy, "gas": hex(500_000), "data": data}
+            assert rpc.query(tx) == (True, "0x" + encode([int(success), 32 if success else 0, value]))
+
+        static("totalSupply", [], True, 100)
+        static(transfer, [owner, 0], False)
+        static("transferFrom", [owner, other, 101], False)
 
         def call(name, actor, args=(), expected=1, *, log=None, suffix="", error=None):
             data = tags[name][:10] + encode(args) + suffix
@@ -70,9 +90,10 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False):
         call("balanceOf", spender, [owner], 95)
         call("transferFrom", spender, [owner, other, 0], log=("Transfer", owner, other, 0))
         call("approve", owner, [spender, 10], log=("Approval", owner, spender, 10))
-        # Both conditions fail. The permission test occurs first in the typed source.
+        # Both conditions fail. The first source check determines the payload.
         call("transferFrom", spender, [owner, other, 101], None,
-             error=("InsufficientAllowance", spender, 10, 101))
+             error=("InsufficientBalance", owner, 95, 101) if balance_first
+             else ("InsufficientAllowance", spender, 10, 101))
         call("transferFrom", spender, [owner, other, 11], None,
              error=("InsufficientAllowance", spender, 10, 11))
         call("allowance", other, [owner, spender], 10)
@@ -88,16 +109,21 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False):
         call("balanceOf", spender, [owner], 0)
         call("balanceOf", owner, [other], 100)
         call("totalSupply", owner, expected=100)
-    print("Cancun deployment, ABI, aliases, self-transfers, logs, debit failures and allowances passed", flush=True)
+    print("Cancun deployment, ABI, STATICCALL, aliases, self-transfers, logs, debit failures and allowances passed", flush=True)
 
 
-def with_errors(text):
+def with_errors(text, *, balance_first=False):
     declarations = ("  error InsufficientBalance(address, UInt, UInt)\n"
                     "  error InsufficientAllowance(address, UInt, UInt)\n")
     balance = ("    require amount <= src.balance else "
                "InsufficientBalance(src, src.balance, amount)\n")
     permission = ("    require amount <= limit(owner, spender) else "
                   "InsufficientAllowance(spender, limit(owner, spender), amount)\n")
+    if balance_first:
+        text = text.replace("    move(sender, to, amount)",
+                            balance.replace("src", "sender") + "    move(sender, to, amount)")
+        permission = balance.replace("src", "owner") + permission
+        balance = ""
     return (text.replace("  constructor(", declarations + "  constructor(")
                 .replace("    src.balance -=", balance + "    src.balance -=")
                 .replace("    move(owner, to, amount)", permission + "    move(owner, to, amount)"))
@@ -135,17 +161,27 @@ def check_edits(folder, package):
     cli("build", checked, typed)
     cli("verify", checked, typed)
     check_chain(typed, typed=True)
+    reordered = folder / "Reordered.hence"
+    reordered.write_text(with_errors(text, balance_first=True))
+    alt = folder / "balance-first"
+    cli("build", reordered, alt)
+    cli("verify", reordered, alt)
+    check_chain(alt, typed=True, balance_first=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="reuse a build and run the Cancun checks only")
+    parser.add_argument("--balance-first", action="store_true", help="expect the balance-first typed variant with --package")
     args = parser.parse_args()
+    if args.balance_first and not args.package:
+        parser.error("--balance-first requires --package")
     if not __debug__:
         parser.error("assertions are required")
     if args.package:
         abi = json.loads((args.package / "abi.json").read_bytes())
-        check_chain(args.package, typed=any(e["type"] == "error" for e in abi))
+        check_chain(args.package, typed=any(e["type"] == "error" for e in abi),
+                    balance_first=args.balance_first)
     else:
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
