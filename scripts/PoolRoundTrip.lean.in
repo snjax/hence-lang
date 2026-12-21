@@ -6,7 +6,7 @@ set_option maxRecDepth 96000
 def source : List Nat := @SOURCE@
 
 private theorem journal {s t : State} {log : List Effect}
-    (run : TokenFlow.Runs Stable s log t) : Journal s log t := by
+    (run : TokenFlow.Runs DSL.Examples.Stable s log t) : Journal s log t := by
   induction run with
   | start => exact .start _
   | call _ h ih => exact ih.call h
@@ -28,7 +28,7 @@ theorem noRoundTrip :
     inputs = true ∧
     ∃ c, PoolSource.Translation source @LINKS@ c ∧
       TokenFlow.NoRoundTrip c @POOL@ @A@ @B@ @C@ := by
-  refine ⟨by decide +kernel, Stable, ⟨by decide +kernel⟩, ?_⟩
+  refine ⟨by decide +kernel, DSL.Examples.Stable, @TRANSLATION@, ?_⟩
   intro s t log run active traded
   unfold TokenFlow.loss
   simp only [debit_eq]

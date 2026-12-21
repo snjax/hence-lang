@@ -871,10 +871,10 @@ def main():
                 import book_property
                 return book_property.prove(args.source.read_bytes(), args.out)
             if args.no_round_trip:
-                if args.package or args.assume or args.trust or args.engine != "auto":
-                    raise ValueError("--no-round-trip accepts only a pool source and optional --out")
+                if args.assume or args.trust or args.engine != "auto":
+                    raise ValueError("--no-round-trip accepts only a pool source and optional --out and --package")
                 import pool_property
-                return pool_property.prove(args.source.read_bytes(), args.out)
+                return pool_property.prove(args.source.read_bytes(), args.out, args.package)
             if args.relation is not None:
                 if args.package or args.assume or args.engine != "auto":
                     raise ValueError("--relation uses the local Lean model alone, without --package, --assume or --engine fixed")

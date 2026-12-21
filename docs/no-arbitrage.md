@@ -22,6 +22,24 @@ any explicit address pins. Constructor placement, gas and correspondence
 to bytecode are separate claims checked by `hence verify`. See the
 [pool guide](../examples/pools/projects/Guide.md) for supported edits.
 
+### Check actual exchange receipts
+
+```sh
+pool=examples/pools/projects/FullStable.hence
+hence build "$pool" .work/Stable
+hence prove "$pool" --no-round-trip --package .work/Stable
+```
+
+The second command replays the supplied package against the approved
+source. It checks the same model theorem and projects any contiguous
+interval of the deployment's receipts to committed model effects.
+`Hence.SourceClaim.deployed` applies the theorem to the exact native token
+amounts in those receipts. Empty intervals and reverted exchanges create
+no fills. This covers the four-contract histories admitted by
+`Stable.applicable`, including its deployment gas, caller and storage key
+conditions. A trader can still profit at the expense of other traders.
+The bound is aggregate and makes no assumption about external prices.
+
 For a worked example on the original pool, [install the CLI](index.md#install-hence)
 and run the bundled demo.
 

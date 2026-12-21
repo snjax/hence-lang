@@ -27,13 +27,16 @@ hence explain "$pool"
 hence prove "$pool" --no-round-trip --out .work/Claim.lean
 hence build "$pool" .work/Pool
 hence verify "$pool" .work/Pool
+hence prove "$pool" --no-round-trip --package .work/Pool
 ```
 
 The [round-trip property](../docs/no-arbitrage.md) requires a full Stable
 contract. The proof binds its literal bytes to a parsed model and uses the
-three linked token addresses. It accepts no packages or solver assumptions.
-Build and verification cover the deployment separately. For pool projects
-the CLI always checks proofs in Lean with the standard axiom policy.
+three linked token addresses. By default the proof needs no bytecode.
+With `--package` the CLI also verifies the deployment and checks the bound
+on each interval of exchange receipts under `Stable.applicable`. An optional
+`--out` saves the standalone model proof in either case. Both paths check
+Lean proofs with the standard axiom policy and accept no solver assumptions.
 
 Pool packages can move between directories. Keep all files together and
 use the same Hence version to verify them. The manifest binds the portable
@@ -49,8 +52,8 @@ hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lea
 ```
 
 For the [account model](../docs/fixed.md), this checks initial issuance and
-preservation of the sum of balances over every admitted history. Like
-`--no-round-trip`, this command works on the source alone. Use `verify`
+preservation of the sum of balances over every admitted history. This
+command works on the source alone. Use `verify`
 separately for a particular deployment.
 
 ## Publishing state before an external call

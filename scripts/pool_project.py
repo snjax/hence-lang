@@ -315,7 +315,7 @@ def audit(folder, plan, images, modules, *, portable_config):
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
 
 
-def prove(plan, target, *, check):
+def prove(plan, target, *, check, after_replay=None):
     """Check only freshly reconstructed local proof sources, even for --check."""
     if plan.stable:
         ws.separate_package(target)
@@ -352,6 +352,8 @@ def prove(plan, target, *, check):
         with ws.stable_build(folder, target, modules) if plan.stable else nullcontext():
             with local_engine(folder):
                 audit(folder, plan, images, modules, portable_config=None if legacy else canonical)
+                if after_replay is not None:
+                    after_replay(folder)
             if supplied is not None:
                 compare(supplied, files(folder))
             else:

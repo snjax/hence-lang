@@ -1,4 +1,4 @@
-"""Prove a property against one approved pool specification without assembling an image."""
+"""Prove a pool property from source and optionally transfer it to a verified deployment."""
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,9 +6,23 @@ from tempfile import TemporaryDirectory
 import auto_trust
 from check import check_axioms
 from pool_project import lp, resolve
+import pool_project
 from stable_proof import MODEL, specialize_model
 
 ROOTS = ("SourceClaim.noRoundTrip", "DSL.Examples.Stable.Priced.extrema")
+
+
+def claim(plan, linked):
+    pool, a, b, c = plan.addresses
+    params = dict(SOURCE=lp.literal(plan.source), LINKS=lp.literal(plan.addresses), POOL=pool, A=a, B=b, C=c,
+                  TRANSLATION="Hence.Stable.requested.2.1" if linked else "⟨by decide +kernel⟩")
+    template = (lp.ROOT / "scripts/PoolRoundTrip.lean.in").read_text()
+    if linked:
+        # The deployment has already proved the exact translation. Lean checks
+        # the type again against the independently supplied literal source.
+        template = ("import StableLink\nimport Hence.DSL.TokenFlow\n" + template +
+                    (lp.ROOT / "scripts/PoolFlowLift.lean.in").read_text())
+    return re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), template)
 
 
 def certificate(plan):
@@ -32,25 +46,40 @@ def certificate(plan):
 
     include(MODEL + "Extrema")
     include(MODEL + "Cycle")
-    pool, a, b, c = plan.addresses
-    params = dict(SOURCE=lp.literal(plan.source), LINKS=lp.literal(plan.addresses), POOL=pool, A=a, B=b, C=c)
     parser, _ = (lp.ROOT / "scripts/PoolPlan.lean").read_text().split("-- CLI\n")
-    template = (lp.ROOT / "scripts/PoolRoundTrip.lean.in").read_text()
-    claim = re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), template)
     header = "\n".join("import " + name for name in imports)
-    return list(imports), "\n\n".join((header, *sections.values(), parser, claim))
+    return list(imports), "\n\n".join((header, *sections.values(), parser, claim(plan, False)))
 
 
-def prove(source, out):
+def check(folder, proof, roots):
+    with TemporaryDirectory(dir=lp.WORK) as tmp:
+        path = Path(tmp).resolve() / "PoolProof.lean"
+        path.write_text(proof)
+        report = lp.run(folder, "env", "lean", "--trust=0", str(path))
+    check_axioms(report, roots)
+    return report
+
+
+def prove(source, out, package=None):
     auto_trust.check_output(out, None)
     plan = resolve(source)
     modules, proof = certificate(plan)
     lp.run(lp.ROOT, "build", *modules)
-    with TemporaryDirectory(dir=lp.WORK) as tmp:
-        path = Path(tmp) / "PoolProof.lean"
-        path.write_text(proof)
-        report = lp.run(lp.ROOT, "env", "lean", "--trust=0", str(path))
-    check_axioms(report, ROOTS)
+    if package is None:
+        report = check(lp.ROOT, proof, ROOTS)
+    else:
+        reports = []
+
+        def transfer(folder):
+            roots = (*ROOTS, "SourceClaim.lift", "SourceClaim.deployed")
+            reports.append(check(folder, claim(plan, True), roots))
+
+        pool_project.prove(plan, package.absolute(), check=True, after_replay=transfer)
+        report, = reports
+        # An exported model file stays independently usable without the package.
+        if out is not None:
+            check(lp.ROOT, proof, ROOTS)
+        print("Verified the aggregate bound on every interval of Exchange receipts under Stable.applicable.")
     auto_trust.publish(out, proof, None)
     print("Proved for the specified pool after seeding. Across any nonempty sequence of committed")
     print("swaps, traders in aggregate lose at least one base unit of some token.")

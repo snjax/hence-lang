@@ -48,13 +48,26 @@ class PoolCLI(unittest.TestCase):
                 cli("verify", self.file, package, "--engine", "pool", error="missing input package")
             cli("build", self.file, package, "--trust", "native", error="pool does not accept --trust")
 
+    def test_transfer_rejects_stale_source_before_proof(self):
+        with TemporaryDirectory() as tmp, patch.object(prop, "resolve", return_value=self.plan), \
+                patch.object(pool.lp, "run", return_value=""), patch.object(prop, "check") as check:
+            folder = Path(tmp)
+            out = folder / "claim.lean"
+            (folder / "project.hence").write_bytes(self.plan.source + b" ")
+            cli("prove", self.file, "--no-round-trip", "--package", folder, "--out", out,
+                error="does not match the exact project source")
+            check.assert_not_called()
+            self.assertFalse(out.exists())
+
     def test_property_boundary(self):
         with TemporaryDirectory() as tmp, patch.object(pool, "compile_images", side_effect=AssertionError("assembled")):
             out = Path(tmp) / "claim.lean"
             with patch.object(prop, "prove") as prove:
                 cli("prove", self.file, "--no-round-trip", "--out", out)
-                prove.assert_called_once_with(self.file.read_bytes(), out)
-            for flag in (("--package", tmp), ("--assume", "x<=2"), ("--trust", "native"), ("--engine", "fixed")):
+                prove.assert_called_once_with(self.file.read_bytes(), out, None)
+                cli("prove", self.file, "--no-round-trip", "--package", tmp)
+                prove.assert_called_with(self.file.read_bytes(), None, Path(tmp))
+            for flag in (("--assume", "x<=2"), ("--trust", "native"), ("--engine", "fixed")):
                 cli("prove", self.file, "--no-round-trip", *flag, error="accepts only a pool source")
             out.write_text("mine")
             with self.assertRaises(FileExistsError):
@@ -67,6 +80,13 @@ class PoolCLI(unittest.TestCase):
             self.assertIn("PoolSource.Translation source", proof)
             self.assertIn("def source : List Nat := " + pool.lp.literal(self.plan.source), proof)
             self.assertNotIn(self.plan.source.decode(), proof)
+            linked = prop.claim(self.plan, True)
+            self.assertIn("import StableLink", linked)
+            self.assertIn("def source : List Nat := " + pool.lp.literal(self.plan.source), linked)
+            self.assertIn("TokenFlow.Runs DSL.Examples.Stable", linked)
+            self.assertIn("Cycle.Volume.bounded cut (observed law w)", linked)
+            self.assertNotIn("@", linked)
+            self.assertNotIn("StableLink", proof)
             short = pool.resolve((EXAMPLES / "Stable.hence").read_bytes())
             with self.assertRaisesRegex(ValueError, "full Stable"):
                 prop.certificate(short)
