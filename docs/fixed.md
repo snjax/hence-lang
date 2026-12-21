@@ -2,7 +2,7 @@
 
 A user calls `collect(50)` after approving the collection contract. The user is the caller of `collect`. The token sees the collection contract as the caller of `transferFrom`. Mixing up the two addresses spends the wrong allowance.
 
-Use the **Fixed** profile for this example. It embeds the contract in a Lean file. Only load trusted Lean sources, which can execute code even during verification.
+The **Fixed** profile accepts a plain `.hence` file for the account book below. The later examples use embedded Lean. Only load trusted Lean sources, which can execute code even during verification.
 
 ## Building the token from a specification
 
@@ -42,9 +42,13 @@ require amount <= limit(owner, spender) else InsufficientAllowance(spender, limi
 move(owner, to, amount)
 ```
 
-If a delegated payment exceeds both the permission and the balance, the caller receives `InsufficientAllowance`. The certificate checks the selector and arguments of the first failing check. The [end-to-end test](../scripts/test_source_book.py) builds this variant, verifies it, and compares the complete revert data on Cancun.
+If both checks fail, this version returns `InsufficientAllowance`. To give `InsufficientBalance` priority, move its check out of `move` and into each caller. In `transferFrom`, put it above the permission check. Explicit checks run in source order before implicit solvency checks. Omitting a check keeps the underlying debit safe. Failed transfers commit no writes or logs.
 
-Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the proposed endpoints to the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality. This specialized interpretation of the source is part of the trust boundary. Equivalence with the general relational interpreter remains open. The certificate records any native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
+After ABI validation, a `STATICCALL` to a writer fails with empty data before any typed check, even for a transfer of zero. Getters remain available. The [end-to-end test](../scripts/test_source_book.py) exercises nested static calls on Cancun and checks both orders of typed errors in ordinary calls.
+
+Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the generated interface with the parsed constructor inputs, method signatures, mutability, event fields, indexed flags and error declarations. It also checks each endpoint against the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality.
+
+This specialized interpretation of the source is part of the trust boundary. A [differential test](../tests/SourceBook.lean) compares the parsed rules under the Fixed static policy with the generated endpoints on a finite sample. Universal equivalence with the general relational interpreter remains open. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
 ### Proving conservation before choosing an implementation
 

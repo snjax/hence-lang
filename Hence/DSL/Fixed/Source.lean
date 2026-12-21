@@ -223,11 +223,43 @@ def Row.endpoint (r : Row) : Endpoint State :=
           logs := logs r msg.sender [owner,dst,n]
         } : Flow (Result State))
 
-/-- The parser and the closed denotation are both pinned by the delivery theorem.
-The elaborator merely proposes a normal form convenient for automatic replay. -/
+private def wire (fields : List Field) : Option (List DSL.Ty) :=
+  fields.mapM fun
+    | .scalar .address => some .address
+    | .scalar .uint => some .uint
+    | .scalar .bool => some .bool
+    | _ => none
+
+private def signatureOf (h : Header) : Option DSL.Signature := do
+  let ret ← wire h.outputs
+  guard (ret.length ≤ 1)
+  return ⟨h.name, ← wire h.inputs, ret.headD .unit, if h.view then .view else .nonpayable⟩
+
+/-- Reconstruct the complete DSL interface from the generated endpoints,
+independently of operation recognition. Unsupported wire types fail closed. -/
+def interfaceOf (methods : List (Endpoint State)) (events : List Event) (errors : List ErrorDecl) :
+    Option (List DSL.Ty × DSL.Interface) := do
+  let ms ← methods.mapM (signatureOf ∘ Endpoint.header)
+  let es ← events.mapM fun e => do
+    return DSL.Event.mk e.name (← wire (e.inputs.map Prod.fst)) (e.inputs.map Prod.snd)
+  let xs ← errors.mapM fun e => do return DSL.ErrorDef.mk e.name (← wire e.inputs)
+  return (← wire init.inputs, ⟨ms,es,xs⟩)
+
+/-- Fixed admits only views in a static frame. The ABI check precedes this
+barrier, which in turn precedes any user guard. Ordinary requests and all
+views use the parsed rules, including their simultaneous update equations. -/
+def execute (m : DSL.Method) (c : DSL.Context) : Option DSL.Plan :=
+  if c.static && m.toSignature.accepts c.args && m.mutability == .nonpayable then
+    some {result := .failure .staticViolation}
+  else m.execute c
+
+/-- Check both the closed denotation and the original ABI in the kernel.
+Successful parsing in the first conjunct rules out two failed decodings. -/
 def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
     (errors : List ErrorDecl) :=
-  (parse raw).toOption = some model ∧ methods = model.rows.map Row.endpoint ∧
-    events = model.events ∧ errors = model.errors
+  ((parse raw).toOption = some model ∧
+   (DSL.Source.Factory.parse raw).toOption.map (fun f => (f.entry.inputs, f.program.contract.abi)) =
+      interfaceOf methods events errors) ∧
+  methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors
 
 end HenceSourceBook
