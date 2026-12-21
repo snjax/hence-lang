@@ -12,7 +12,7 @@ from auto_trust import Tactics
 from auto_upgrade import Artifact, assemble, certify, interface, upgrade
 import lake_build
 from test_auto_bank_upgrade import SIZE, layout
-from test_auto_packing import stage
+from test_auto_packing import decline, stage
 from verify_auto import ROOT, WORK, SUPPORT
 from verify_fixed import ALLOWED
 
@@ -160,6 +160,14 @@ ADDRESSES = (303, 301, 302)
 
 
 def relay():
+    for bad in (-1, 2**64 - 3, True):
+        decline(lambda: auto_proxy.derive(301, 302, bad), "nonce space")
+    for bad in (0, 10, 2**160):
+        decline(lambda: auto_proxy.derive(301, bad, 0), "160-bit")
+        decline(lambda: auto_proxy.derive(bad, 302, 0), "160-bit")
+    decline(lambda: upgrade(None, None, None, None, migration_create=(301, 302, 0)), "requires --migration-init")
+    decline(lambda: upgrade(None, None, None, None, migration_create=(301, 302, 0),
+                            migration_proxy=ADDRESSES), "choose either")
     a, b = layout({}, ("x", 0)), layout({}, ("x", 1))
     code = auto_proxy.runtime(ADDRESSES, auto_migration.runtime(a, b))
     assert len(code) == 141
@@ -356,6 +364,84 @@ def linked_proxy(old, new):
         raise AssertionError("unbound proxy " + reason)
 
 
+def launches(base, linked, anvil):
+    """Bind constructor CALLER, a bank endowment and three derived addresses."""
+    from contextlib import nullcontext
+    from auto_creation_gas import limit
+    import auto_tune
+
+    raw = b"""contract Founder {
+  state admin: address
+  entity Wallet(owner: address) { units: UInt }
+  constructor() {
+    admin = msg.sender
+    let wallet = Wallet(msg.sender)
+    wallet.units = 100
+  }
+  external view founder() = admin
+  external view balanceOf(user: Wallet) = user.units
+}
+"""
+
+    def build(tag, pins):
+        folder = stage(base, tag, raw, pins)[0]
+        return Artifact.read(folder / "source.hence", folder)
+
+    old, new = build("founder", {}), build("moved", {"admin": 5})
+    assert old.slots["admin"] == 0 and new.slots["admin"] == 5
+    nonce = 128  # first RLP nonce with a length byte
+    with (auto_tune.sandbox() if anvil else nullcontext((None, None, None))) as (rpc, _, _):
+        if anvil:
+            sender, admin = rpc.call("eth_accounts")[:2]
+            caller, owner = int(sender, 16), int(admin, 16)
+        else:
+            caller, owner = 301, 303
+        route, placement = auto_proxy.derive(owner, caller, nonce)
+        target = placement[2]
+        opts = proxy_policy(old, new, route) | dict(placement=placement)
+        decline(lambda: auto_proxy.derive(target, caller, nonce), "Invalid CREATE")
+        if anvil:
+            rpc.call("anvil_setNonce", sender, hex(nonce))
+            for addr, init, code in ((route[1], old.creation, old.runtime), (route[2], new.creation, new.runtime),
+                                     (target, opts["deployment"], opts["execution"])):
+                cap = limit(init, code)
+                used, at, _ = auto_tune.send(rpc, {"from": sender, "data": "0x" + init.hex(), "gas": hex(cap)})
+                assert used <= cap and int(at, 16) == addr
+                assert rpc.call("eth_getCode", at, "latest") == "0x" + code.hex()
+
+            def selector(sig):
+                return rpc.call("web3_sha3", "0x" + sig.encode().hex())[:10]
+
+            def view(sig, data=""):
+                return int(rpc.call("eth_call", {"to": at, "data": selector(sig) + data}, "latest"), 16)
+
+            def read():
+                assert view("founder()") == caller
+                assert view("balanceOf(address)", f"{caller:064x}") == 100
+                assert view("balanceOf(address)", f"{owner:064x}") == 0
+                return tuple(int(rpc.call("eth_getStorageAt", at, f"0x{i:064x}", "latest"), 16)
+                             for i in (0, 5, auto_proxy.TAG))
+
+            tx = {"to": at, "data": selector("upgrade()"), "gas": hex(150000)}
+            assert read() == (caller, 0, 0)
+            assert rpc.send(tx | {"from": sender})["status"] == "0x0" and read() == (caller, 0, 0)
+            assert rpc.send(tx | {"from": admin})["status"] == "0x1" and read() == (0, caller, 1)
+            print("Three CREATE addresses, caller grant and distinct administrator checked on Anvil", flush=True)
+
+    if linked:
+        proof = assemble(old, new, **opts)
+        certify(old, new, proof, **opts)
+        print("Verified deployment and upgrade for three derived addresses", flush=True)
+        other = opts | dict(placement=(caller, nonce + 1, target))
+        try:
+            certify(old, new, proof, **other)
+        except SystemExit as exc:
+            assert all(x in str(exc) for x in ("Request.lean:", "AutoUpgrade.verified", "mismatch")), exc
+            print("Rejected substitution of starting nonce", flush=True)
+        else:
+            raise AssertionError("unbound starting nonce")
+
+
 def rates(base, linked, anvil):
     raw = (ROOT / "examples/auto/curves/Rate.hence").read_bytes()
 
@@ -440,3 +526,5 @@ if __name__ == "__main__":
         banks()
         words()
         rates(Path(tmp), args.linked, args.anvil)
+        if args.linked or args.anvil:
+            launches(Path(tmp), args.linked, args.anvil)

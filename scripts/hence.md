@@ -939,7 +939,7 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
   --migrate-layout --migration-code .work/unpack.hex --keep-behavior --out .work/UnpackCode.lean
 ```
 
-**Never expose the unguarded runtime as a public upgrade.** Without `--migration-proxy`, the hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
+**Never expose the unguarded runtime as a public upgrade.** Without `--migration-proxy` or `--migration-create`, the hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
 
 The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. A plan with no scalar writes or one that must materialize a previously derived formula is rejected in this mode. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
 
@@ -978,7 +978,22 @@ Use each package's `creation.hex` for its own implementation. Use `repack.init.h
 
 The [deployment theorem](../Hence/IR/Auto/MigrationDeploy.lean) starts with three fresh, distinct addresses outside the precompile range. Given zero value and sufficient gas, it proves that all three launches succeed, that the proxy meets the earlier DSL's initial condition, that unused slots and the version are zero and that the call protocol applies immediately. Access lists can differ between transactions. The command writes files locally. The transaction envelope, fee settlement, address derivation and availability of the chosen addresses are external to this mode.
 
-Run `python3 -B scripts/test_auto_recode.py --linked --anvil` to check both layouts on a local Cancun node. It tests both directions, a failed final version store, unauthorized and repeated attempts, and the first quote before and after the switch. Independent checks reject a missing constructor store, a changed deployed image, an altered administrator and substitution of the requested initcode.
+### Deriving the addresses for three consecutive deployments
+
+Use `--migration-create ADMIN SENDER NONCE` when one sender will deploy both implementations followed by the proxy. The addresses are hexadecimal and the starting nonce is decimal. This example uses a separate administrator.
+
+```sh
+hence upgrade "$rate" .work/RatePlain "$rate" .work/RatePacked \
+  --migrate-layout --migration-code .work/three.hex \
+  --migration-create 0x12f 0x12d 128 --migration-init .work/three.init.hex \
+  --keep-behavior --out .work/Three.lean
+```
+
+Lean recomputes the three [CREATE addresses](../Hence/EVM/CreateAddress.lean) from the sender and nonces 128, 129 and 130. The certificate binds them to the two implementations and the proxy in that order. The proxy constructor sees the same sender as both implementation constructors. The administrator controls `upgrade()`.
+
+The CLI prints the verified addresses and sends no transactions. The proof assumes the three addresses are vacant, all three transactions carry zero value, access lists are empty and gas is sufficient. The sender is responsible for signatures, fees and the actual nonce sequence. A transaction inserted between deployments changes later addresses and requires a new plan.
+
+Run `python3 -B scripts/test_auto_recode.py --linked --anvil` to check both layouts on a local Cancun node. It tests both directions, a failed final version store, unauthorized and repeated attempts, and the first quote before and after the switch. Independent checks reject a missing constructor store, a changed deployed image, an altered administrator and substitution of the requested initcode. The CREATE test checks the three addresses on a fresh node, preserves a grant to the constructor caller and rejects a substituted nonce.
 
 ## Fixed upgrades with balances
 

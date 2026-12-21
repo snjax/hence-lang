@@ -609,13 +609,17 @@ def main():
                     help="auto only, prove a snapshot storage transformation for the new layout")
     up.add_argument("--migration-code", type=Path, metavar="FILE.hex",
                     help="with --migrate-layout, prove and emit migration runtime. Unguarded unless "
-                         "--migration-proxy is also supplied")
-    up.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
-                    help="with --migration-code, emit one-time upgrade() proxy runtime for initialized "
-                         "storage and two installed implementations. Use three distinct hex addresses")
+                         "--migration-proxy or --migration-create is supplied")
+    route = up.add_mutually_exclusive_group()
+    route.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
+                       help="with --migration-code, emit one-time upgrade() proxy runtime for initialized "
+                            "storage and two installed implementations. Use three distinct hex addresses")
+    route.add_argument("--migration-create", nargs=3, metavar=("ADMIN", "SENDER", "NONCE"),
+                       help="with --migration-init and --migration-code, prove three consecutive CREATE "
+                            "addresses. Use hex addresses and a decimal starting nonce")
     up.add_argument("--migration-init", type=Path, metavar="FILE.hex",
-                    help="with --migration-proxy, prove and emit proxy initcode using the first version's "
-                         "initial state. Both implementation constructors must take no ABI arguments")
+                    help="prove and emit proxy initcode using the first version's initial state. "
+                         "Both implementation constructors must take no ABI arguments")
     up.add_argument("--keep-behavior", action="store_true",
                     help="include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",
@@ -854,6 +858,8 @@ def main():
                         trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
+                if args.migration_create is not None:
+                    raise ValueError("--migration-create requires --engine auto")
                 if args.migration_init is not None:
                     raise ValueError("--migration-init requires --engine auto")
                 if args.migration_proxy is not None:
@@ -872,7 +878,13 @@ def main():
             if args.pair_scope is not None:
                 raise ValueError("--pair-scope requires --engine fixed")
             from auto_upgrade import upgrade
-            addresses = None
+            addresses = creation = None
+            if args.migration_create is not None:
+                admin, creator, nonce = args.migration_create
+                if (any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in (admin, creator))
+                        or not re.fullmatch(r"[0-9]{1,20}", nonce)):
+                    raise ValueError("--migration-create expects two hex addresses and a decimal starting nonce")
+                creation = (int(admin, 16), int(creator, 16), int(nonce))
             if args.migration_proxy is not None:
                 if any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in args.migration_proxy):
                     raise ValueError("--migration-proxy expects 0x-prefixed 160-bit addresses")
@@ -880,7 +892,7 @@ def main():
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
                            migrate_layout=args.migrate_layout, migration_code=args.migration_code,
-                           migration_proxy=addresses, migration_init=args.migration_init)
+                           migration_proxy=addresses, migration_init=args.migration_init, migration_create=creation)
         if args.command == "prove":
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":

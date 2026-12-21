@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import account_upgrade as pair
+import lake_build
 import verify
 import verify_cell
 
@@ -43,8 +44,8 @@ class Config:
 
     @staticmethod
     def derive(sender, nonce=0, admin=None):
-        proc = subprocess.run(["lake", "env", "lean", "--run", "scripts/ComputeCreate.lean",
-                               str(sender), str(nonce)], cwd=verify.ROOT, capture_output=True, text=True)
+        proc = lake_build.run(verify.ROOT, "env", "lean", "--run", "scripts/ComputeCreate.lean",
+                              str(sender), str(nonce), capture_output=True, text=True)
         if proc.returncode or len(proc.stdout.splitlines()) != 3:
             raise ValueError(proc.stdout + proc.stderr)
         return Config(sender, nonce, sender if admin is None else admin, *map(int, proc.stdout.splitlines()))

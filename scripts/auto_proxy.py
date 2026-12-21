@@ -26,6 +26,18 @@ def validate(addresses):
         raise ValueError("--migration-proxy requires three distinct, ordinary 160-bit addresses")
 
 
+def derive(admin, sender, nonce):
+    """Propose three CREATE addresses. ProxySequence checks the entire tuple."""
+    if any(type(a) is not int or not 10 < a < 2**160 for a in (admin, sender)):
+        raise ValueError("--migration-create expects ordinary 160-bit ADMIN and SENDER addresses")
+    if type(nonce) is not int or not 0 <= nonce <= 2**64 - 4:
+        raise ValueError("--migration-create needs nonce space for three transactions")
+    import verify_auto
+    verify_auto.dependencies("Hence.EVM.CreateAddress")
+    route = Config.derive(sender, nonce, admin)
+    return (admin, route.first, route.second), (sender, nonce, route.proxy)
+
+
 def runtime(addresses, body):
     validate(addresses)
     if not body.endswith(b"\x00"):

@@ -1,3 +1,4 @@
+import Hence.EVM.CreateAddress
 import Hence.IR.Auto.MigrationCalls
 import Hence.IR.Auto.CreationGas
 import Hence.Proof.Account.Proxy.Certified
@@ -111,4 +112,40 @@ theorem ProxyDeployment.launch {deploy code admin firstAddr secondAddr cap l l' 
       rw [owner]
       exact ready.1.1
 
+/-- Three consecutive CREATE addresses, including the eventual proxy.
+    Submit these zero-value transactions from the same sender and nonce
+    sequence. Signatures and ETH settlement belong to the envelope. -/
+def ProxySequence (sender : Address) (nonce : Nat) (target : Address)
+    (deploy code : Bytes) (admin firstAddr secondAddr : Address) (cap : Nat)
+    (l l' : Layout) (p : Plan) (abi behavior : Bool)
+    (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
+  ProxyDeployment deploy code admin firstAddr secondAddr cap l l' p abi behavior
+    raw init rt raw' init' rt' ∧
+  EVM.Create.Sequence sender nonce firstAddr secondAddr target ∧
+    10 < sender.val ∧ admin ≠ target
+
+theorem ProxySequence.launch {sender nonce target deploy code admin firstAddr secondAddr cap
+    l l' p abi behavior raw init rt raw' init' rt'}
+    (cert : ProxySequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
+      raw init rt raw' init' rt') :
+    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+      d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
+      EVM.Create.Sequence sender nonce d.first d.second target ∧
+      Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
+      Protocol d cap a l rt b l' rt' ∧
+      ∀ {ledger}, Account.vacant ledger d.first → Account.vacant ledger d.second →
+        Account.vacant ledger target →
+        ∃ s t j, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
+          Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
+          Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
+          Installed d a l rt rt' sender target j := by
+  obtain ⟨d,a,b,xs,ys,img,cfg,v,v',boot,protocol,deploys⟩ := cert.1.launch
+  have seq : EVM.Create.Sequence sender nonce d.first d.second target := by rw [cfg]; exact cert.2.1
+  refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,?_⟩
+  intro ledger first second free
+  obtain ⟨_,_,_,_,diff,n1,n2,_,_,_,h1,h2,h3⟩ := seq
+  have away {a : Address} (h : 10 < a.val) : Calls.precompile a = false := by
+    simp [Calls.precompile,Nat.not_le_of_lt h]
+  exact deploys ⟨diff,n1,n2,free,first,second,away h3,away h1,away h2⟩
+    ⟨sender,_,[]⟩ ⟨sender,_,[]⟩ ⟨sender,_,[]⟩ (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
 end Hence.IR.Auto
