@@ -261,7 +261,7 @@ def guarded_reason(code, start, *, delayed=False):
     else:
         raise ValueError("expected transient acquire or static guard")
     path = lift_emit.reasons(code, pc, terminal=terminal, ops=OPS, effects=EFFECTS,
-                             reject=REJECT, calculation=calculation)
+                             reject=REJECT, calculation=calculation, deferred=delayed)
     return f"⟨[{','.join(tests)}], {path}⟩"
 
 

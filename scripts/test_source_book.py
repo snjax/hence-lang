@@ -46,11 +46,11 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
         probe = Image()
         for offset in range(0, 128, 32):
             probe.emit(f"{offset} LOAD {offset} STORE")
-        probe.emit(f"128 128 SIZE 0 {dst} 200000 STATICCALL "
-                   "0 STORE RETURNDATASIZE 32 STORE 256 0 RETURN")
+        probe.emit(f"GAS 256 STORE 128 128 SIZE 0 {dst} 200000 STATICCALL "
+                   "GAS 96 STORE 0 STORE RETURNDATASIZE 32 STORE 256 MLOAD 64 STORE 256 0 RETURN")
         proxy = create(rpc, owner, probe.link())
 
-        def static(name, args, *, value=None, error=None, suffix=""):
+        def static(name, args, *, value=None, error=None, suffix="", malformed=False):
             data = tags[name][:10] + encode(args) + suffix
             tx = {"from": owner, "to": proxy, "gas": hex(500_000), "data": data}
             ok, blob = rpc.query(tx)
@@ -62,14 +62,40 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
             if error and typed and not after_move:
                 expected = tags[error[0]][2:10] + encode(error[1:])
             assert n <= 128 and result[128:128+n].hex() == expected, (name, args, blob, expected)
+            # An exception consumes the entire child budget. Empty REVERT,
+            # typed rejection and read-only success all return unused gas.
+            spent = int.from_bytes(result[64:96]) - int.from_bytes(result[96:128])
+            fault = value is None and not expected and not malformed
+            assert (spent >= 200_000 if fault else spent < 30_000), (name, args, spent, fault)
 
         static("totalSupply", [], value=100)
         static(transfer, [owner, 0])
-        static(transfer, [2**160, 1])
+        static(transfer, [2**160, 1], malformed=True)
+        static(transfer, [owner], malformed=True)
+        static("transferFrom", [owner, other, 0])
         static(transfer, [other, 1], error=("InsufficientBalance", proxy, 0, 1), suffix="abcd")
         static("transferFrom", [owner, other, 101],
                error=("InsufficientBalance", owner, 100, 101) if balance_first
                else ("InsufficientAllowance", proxy, 0, 101))
+
+        if not typed:
+            # Stress rollback with a pre-existing nonzero transient slot in
+            # the caller's storage context. DELEGATECALL here is a test rig,
+            # outside the certified direct-entry idle-slot premise.
+            delegate = Image()
+            delegate.emit("0x1234 0 TSTORE")
+            for offset in range(0, 128, 32):
+                delegate.emit(f"{offset} LOAD {offset} STORE")
+            delegate.emit(f"GAS 128 STORE 0 0 SIZE 0 {dst} 200000")
+            delegate.source.append(b"\xf4")  # DELEGATECALL
+            delegate.emit("GAS 96 STORE 0 STORE 0 TLOAD 32 STORE 128 MLOAD 64 STORE 128 0 RETURN")
+            caller = create(rpc, owner, delegate.link())
+            for name, args in ((transfer, [other, 1]), ("transferFrom", [owner, other, 1])):
+                tx = {"from": owner, "to": caller, "gas": hex(500_000), "data": tags[name][:10] + encode(args)}
+                ok, blob = rpc.query(tx)
+                assert ok
+                status, slot, before, after = [int(blob[i:i+64], 16) for i in range(2, len(blob), 64)]
+                assert status == 0 and slot == 0x1234 and before - after < 30_000, (name, blob)
 
         def call(name, actor, args=(), expected=1, *, log=None, suffix="", error=None):
             data = tags[name][:10] + encode(args) + suffix
@@ -170,6 +196,15 @@ def check_static_barrier(src):
     assert updates.rows["transfer"]["probe"] == 1
     updates.rows["transfer"]["probe"] = 0
     invalid = propose()
+    check_lifted_barrier(source, idx, valid, invalid)
+    print("Rejected premature STATICCALL barrier in lifted transfer", flush=True)
+
+
+def check_lifted_barrier(source, idx, valid, invalid):
+    """Run the Lean body replay even on a candidate rejected by the linker."""
+    import fixed_views as compiler
+
+    ns = compiler.fixed_source.NAMESPACE
     assert valid != invalid
     prop = f"obligations (PairWrites.DeferredBody false ({ns}.barrier {ns}.model) events slots pairBase) (pick {ns}.methods [{idx}])"
     replay = (f"replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase, {ns}.barrier, "
@@ -193,7 +228,6 @@ end Hence.FixedRequest
 """)
     out = compiler.fixed._lake("env", "lean", "--trust=0", "--stdin", source=req)
     assert "sorryAx" not in out and "FixedRequest.checked" in out, out
-    print("Rejected premature STATICCALL barrier in lifted transfer", flush=True)
 
 
 def check_edits(folder, package):

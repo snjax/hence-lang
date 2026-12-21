@@ -5,7 +5,7 @@ slots, guards, assignments and event arguments are rechecked against the public
 Lean definitions. A mixed runtime exposes the action subset to the caller and
 leaves getters and external queries for separate proofs.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 import json
 from . import bucket, fixed, fixed_continuations, fixed_dispatch, fixed_formula, fixed_packed, fixed_placement, fixed_prefix, fixed_read_runs, fixed_remote, fixed_rounding, fixed_sends, fixed_sized, fixed_stack, fixed_updates, generate, lift
@@ -486,7 +486,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
                     size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                    allowance_mix=None, early_allowance=False, late_windows=True):
+                    allowance_mix=None, early_allowance=False, late_windows=True, sink_static=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -518,6 +518,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     subFinite moves. It never changes a plain checked subtraction.
     invert_max uses NOT for the zero test in compact and branching debits.
     early_allowance checks the requested word before masking an unlimited debit.
+    sink_static allows local moves to share an exceptional static barrier on rejection.
     late_windows=False pins the eager memory schedule for cost comparisons.
     Verification always considers both schedules using the submitted bytes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
@@ -549,6 +550,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if allowance_mix is not None and (match_code is not None or skip_unlimited or
                                        not (compact_debits and compact_indexed and invert_max)):
         raise ValueError("allowance_mix requires a compact automatic build")
+    if type(sink_static) is not bool or (sink_static and match_code is not None):
+        raise ValueError("sink_static is a boolean build hint")
     if type(late_windows) is not bool or (not late_windows and match_code is not None):
         raise ValueError("late_windows is a boolean build hint")
     if type(early_allowance) is not bool or (early_allowance and match_code is not None):
@@ -654,7 +657,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
                       minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys,
                       packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
-                      allowance_mix, early_allowance, late_windows)
+                      allowance_mix, early_allowance, late_windows, sink_static)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -665,7 +668,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
             retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers,
             guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
-            allowance_mix, early_allowance, late_windows):
+            allowance_mix, early_allowance, late_windows, sink_static):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     typed = {name for name, row in updates.rows.items() if fixed_updates.needs_sequence(row)}
@@ -679,7 +682,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if packed_entry and match_code is None:
         moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
-    def candidate(lock_local, *, costs=None, windows=False, attach=False, updates=updates, reuse=True, inline=False,
+    def candidate(lock_local, *, costs=None, windows=False, sink=False, attach=False, updates=updates, reuse=True, inline=False,
                   compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
@@ -688,6 +691,16 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                   retain_indexed=False, joins=None, direct=(), compact_debits=False, defer_pairs=False, quotient=None,
                   literals=(), compact_sequences=False, retain_guards=False, reverse_joint=False, skip_unlimited=False, invert_max=False):
         guard_costs = {} if retain_guards else None
+        if sink:
+            # Only locally certified joint moves with a guaranteed LOG on
+            # the no-write path. Keep all precondition and ABI exits intact.
+            moves = {name for name, plan in (joins or {}).items() if plan.joint and plan.late_window}
+            if (not moves or guarded or reads or calls or typed or lock_local or skip_unlimited
+                    or not compact_debits or quotient is not fixed_updates.Quotient.CHECK_FIRST
+                    or any(updates.rows[n].get("before") or "probe" in updates.rows[n] for n in moves)):
+                return None
+            joins = {n: replace(plan, sink_probe=True) if n in moves else plan for n, plan in joins.items()}
+            direct = moves.union(direct)
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -711,9 +724,12 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             _fold_pair_keys(image, names, literals, compact_pairs, size_keys=size_keys, excluded=guarded_pairs)
 
         if windows:
-            image = fixed_stack.schedule(image, names, getters, joins, private_return=not guarded)
+            image = fixed_stack.schedule(image, names, getters, joins, private_return=not (guarded or sink))
             if image is None:
                 return None
+
+        if sink:
+            image.emit("debitFailure: DEST 0 0 TSTORE 0 0 REVERT")
 
         def link(body):
             # Relative tables reorder the arms. Leave order-dependent literal
@@ -1173,6 +1189,9 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             variants.insert(int(legacy), short)
     if replay_stack:
         variants = [dict(v, windows=True) for v in variants] + variants
+    if replay_stack and bytes.fromhex("5b5f5f5d5f5ffd") in match_code:
+        # A hint in a literal cannot prevent replay of any earlier schedule.
+        variants = [dict(v, sink=True) for v in variants if v.get("windows")] + variants
     selected = None
     for options, (layout, gains) in product(variants, layouts):
         if layout.get("prefixes") and options != full and not options.get("compact_sequences") and not (
@@ -1218,6 +1237,22 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 and fixed_dispatch.deployment(faster[0], creation_plan)
                 <= fixed_dispatch.deployment(linked[0], creation_plan)):
             linked = faster
+        if sink_static:
+            # Successful moves save PUSH0 PUSH0 TSTORE. Budget at most
+            # one extra jump plus destination per shared boolean reply.
+            try:
+                moved = candidate(False, windows=True, sink=True, attach=attach, costs={}, **selected)
+            except fixed_dispatch.RuntimeTooLarge:
+                moved = None
+            if (moved and moved[1] == linked[1] and moved[3:] == linked[3:]
+                    and fixed_dispatch.deployment(moved[0], creation_plan)
+                    <= fixed_dispatch.deployment(linked[0], creation_plan)):
+                savings = {n: 103 if m.joint and m.late_window else -12
+                           for n, m in selected["joins"].items() if m.reply or m.joint and m.late_window}
+                if fixed_dispatch.prefer_direct(linked, moved, methods, creation_plan,
+                                                expected_calls, call_weights, savings,
+                                                minimax=minimax_dispatch, price_headers=price_headers):
+                    linked = moved
     if linked is None and match_code is None:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     if match_code is not None and linked is None and sum(bool(c.reads) for c in calls) >= 2:

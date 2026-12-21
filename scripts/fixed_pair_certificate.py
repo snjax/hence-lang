@@ -2,7 +2,7 @@
 import re
 
 import fixed_source
-from backend import lift
+from backend import fixed_updates, lift
 
 
 def select(pairs, reads, writes):
@@ -142,11 +142,23 @@ theorem certified : Batch.PairCertificate boot code creationPlan {dsl}.init slot
    boundedPairs, unchangedPairs, {evidence}, by decide⟩"""
 
 
-def indices(methods, getters, updates):
+def indices(methods, getters, updates, out=None):
     """Indices are in the declared ABI, before any dispatcher permutation."""
     reads = [i for i, name in enumerate(methods) if name in getters.pairs]
     writes = [i for i, name in enumerate(methods) if "pairBase" in updates.rows.get(name, {})]
-    probes = [i for i, name in enumerate(methods) if "probe" in updates.rows.get(name, {})]
+    # The replay gets no optimizer settings. Read the actual barrier
+    # position after the width checks, then certify every path from bytes.
+    probes = []
+    for i, name in enumerate(methods):
+        row = updates.rows.get(name)
+        if not row:
+            continue
+        if "probe" in row:
+            probes.append(i)
+        elif out is not None and fixed_updates.move_amount_offset(row) is not None:
+            _, pc = lift.width_tests(out.code, out.body_pc[i])
+            if not out.code.startswith((lift.LOCAL, lift.ACQUIRE), pc):
+                probes.append(i)
     if probes:
         return reads, writes, [i for i in probes if i not in writes], [i for i in probes if i in writes]
     return reads, writes

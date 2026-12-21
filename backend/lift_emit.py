@@ -39,17 +39,33 @@ def _memory(hints):
     return "[" + ", ".join(steps) + "]"
 
 
-def _prefix(hints):
+def _has_probe(hints):
+    return any(op == ".probe" or isinstance(op, tuple) and _has_probe(op[1]) for op in hints)
+
+
+def _prefix(hints, *, deferred=False):
     """Split typed guards from a conventional memory-path continuation."""
     # Each pair contains the jump target and the taken arm. The fall-through
     # continues in the parent list. Keep plain memory paths in the old IR.
-    prefix = next((i for i, op in enumerate(hints) if isinstance(op, tuple) or op == ".probe"), None)
+    # A delayed path may use the first mandatory SSTORE / LOG as its
+    # static barrier. The checker validates the opcode and both continuations.
+    prefix = next((i for i, op in enumerate(hints) if isinstance(op, tuple) or op == ".probe"
+                   or deferred and (op == ".store" or op.startswith((".log ", ".logFrom ")))), None)
     if prefix is not None and hints[prefix] == ".probe":
         tree = f"(.probe {_prefix(hints[prefix+1:])})"
         steps = hints[:prefix]
+    elif prefix is not None and isinstance(hints[prefix], str):
+        suffix = hints[prefix+1:]
+        # A common exit can probe again after an earlier store on a
+        # different arm. Keep those probes visible for actual byte replay.
+        rest = _prefix(suffix, deferred=True) if _has_probe(suffix) else f"(.continuation {_prefix(suffix)})"
+        tree = f"(.effect ({hints[prefix]}) {rest})"
+        steps = hints[:prefix]
     elif prefix is not None:
         dest, yes = hints[prefix]
-        tree = f"(.branch {dest} {_prefix(hints[prefix+1:])} {_prefix(yes)})"
+        left = _prefix(hints[prefix+1:], deferred=deferred)
+        right = _prefix(yes, deferred=deferred)
+        tree = f"(.branch {dest} {left} {right})"
         steps = hints[:prefix]
     elif hints and hints[-1] == ".reason":
         tree = ".reason"
@@ -63,10 +79,10 @@ def _prefix(hints):
     return tree
 
 
-def reasons(code, pc, *, terminal, ops, effects, reject, calculation):
+def reasons(code, pc, *, terminal, ops, effects, reject, calculation, deferred=False):
     hints, _, _ = _path(code, pc, (), set(), 1024, terminal, ops, effects, False,
                         reject, calculation, 0, reasons=True)
-    return _prefix(hints)
+    return _prefix(hints, deferred=deferred)
 
 
 def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject, calculation, size,

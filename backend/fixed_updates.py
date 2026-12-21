@@ -802,6 +802,7 @@ class MoveLayout:
     empty_exit: str | None = None
     early_topic: bool = False
     late_window: bool = False
+    sink_probe: bool = False
 
 
 @dataclass
@@ -1014,6 +1015,9 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
         # The grant has its own topic. Put [tag, size, offset] on the
         # stack in LOG order, then jump past the joint move's SWAP2.
         window = f"{log['tag']} 32 {offset}"
+    # A balance or allowance debit can reject before the first store.
+    # The credit check always follows a store and uses the ordinary exit.
+    debit_reject = "@debitFailure JUMPI" if layout and layout.sink_probe else reject
     late = layout and layout.late_window
     if late:
         if not (size_keys and zero and join):
@@ -1029,7 +1033,7 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
         branch = None
         if skip_label and row["tests"][0][0] == "subFinite":
             branch = (skip_label + ".finite", join[0] if join else skip_label + ".move")
-        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed and not late, quotient=quotient,
+        _spend(row, emit, debit_reject, f"DUP{src}", compact=compact, framed=framed and not late, quotient=quotient,
                branch=branch, invert_max=invert_max)
         if branch and not join:
             emit(f"{branch[1]}: DEST")
@@ -1053,7 +1057,7 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
         base = row["pairBase"] if row["tests"] else row["senderBase"]
         # Only reuse the key, never the balance. A self-transfer must
         # check the debit and then credit the updated slot.
-        for depth, op in ((src, _debit(reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
+        for depth, op in ((src, _debit(debit_reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
             emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {op} SWAP1 SSTORE")
     # A LOG word is appended at the end of the hash scratch area. Even a
     # shared tail sees the right offset (zero on the path skipping KECCAK).

@@ -1044,10 +1044,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                 print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
             print("    callback policy transient guard through commit")
         return
-    groups = None
     if paired:
         import fixed_pair_certificate
-        groups = fixed_pair_certificate.indices(methods, getters, updates)
     failures = tuple(r for r in updates.rows.values() if fixed_updates.needs_sequence(r))
     failures += tuple(dict(r, logs=r.get("effect", {}).get("logs", [])) for r in sends if r.get("errors"))
     remote = bool(remotes or sends)
@@ -1100,7 +1098,13 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              expected_calls=expected_calls, match_code=match_code,
                                              creation_plan=plan, call_weights=call_weights,
                                              zero_transfer_percent=zero_transfer_percent,
-                                             late_windows=late_windows, **layout)
+                                             late_windows=late_windows,
+                                             sink_static=bool(fixed_source.profile(program) and call_weights
+                                                              and action == "build"), **layout)
+    groups = None
+    if paired:
+        groups = fixed_pair_certificate.indices(methods, getters, updates,
+                                                out if fixed_source.profile(program) else None)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "

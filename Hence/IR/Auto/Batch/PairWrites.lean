@@ -393,6 +393,7 @@ elab_rules : tactic
     withMainContext do
   let es ← elabTerm events none
   let rules := #[store, events] ++ (← Update.eventRules es) ++ extra.getElems
+  let baseRules := rules.size
   let rules ← if let some errs := errors then do
     let check ← if fast.isSome then `(tactic| native_decide) else `(tactic| decide +kernel)
     pure (rules ++ (← FrameProof.errorRules (← elabTerm errs none) check))
@@ -402,7 +403,9 @@ elab_rules : tactic
   let target := (← instantiateMVars (← getMainTarget))
   let immediate := target.find? (fun e => e.isAppOf ``DeferredBody && e.getAppNumArgs ≥ 2 &&
       (e.getAppArgs[1]!).isConstOf ``Bool.false)
-  let debit ← if errors.isNone || immediate.isSome then `(tactic| normalize_debit) else `(tactic| skip)
+  -- A deferred path with an empty error catalog has ordinary checked
+  -- debits, but still needs to certify that its revert data is empty.
+  let debit ← if rules.size == baseRules || immediate.isSome then `(tactic| normalize_debit) else `(tactic| skip)
   -- simp_all clears reflexive error layouts on typed paths. Later
   -- event and denial passes still refer to those local declarations.
   let refinePath ← if errors.isSome then

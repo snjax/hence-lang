@@ -42,6 +42,22 @@ class History(unittest.TestCase):
         self.assertEqual(charge(rows, methods, valid + [(0, 0, call(1, 1, 0))]), 50)
 
 
+def check_debit_barrier(code, broken):
+    from test_source_book import check_lifted_barrier
+    ns = fixed_views.fixed_source.NAMESPACE
+    source = fixed_views.fixed_source.declarations(SOURCE.read_bytes())
+    plan, getters, updates, methods, *_ = fixed_views.propose(fixed_views._prelude(ns, source), ns)
+    out = fixed_views.fixed_update_image.compile_runtime(
+        updates, getters=getters, methods=methods, order=list(methods), guarded=False,
+        creation_plan=plan, match_code=code)
+    idx = list(methods).index("transfer")
+    start = out.body_pc[idx]
+    valid = fixed_views.lift.guarded_reason(code, start, delayed=True)
+    invalid = fixed_views.lift.guarded_reason(broken, start, delayed=True)
+    check_lifted_barrier(source, idx, valid, invalid)
+    print("Lean rejected a lost static exception on the debit failure path.", flush=True)
+
+
 def integration():
     from test_source_book import check_chain
     with TemporaryDirectory() as folder:
@@ -55,7 +71,17 @@ def integration():
         subprocess.run([*cmd, "verify", *args], cwd=ROOT, check=True)
         check_chain(package)
         image = package / "runtime.hex"
-        image.write_text(image.read_text()[:-3] + "fe\n")
+        code = bytes.fromhex(image.read_text())
+        # Every earlier validation must still use the ordinary reject
+        # block. Only the shared debit refusal carries a static barrier.
+        failure = bytes.fromhex("5b5f5f5d5f5ffd")
+        if code.count(failure) != 1 or code.count(bytes.fromhex("5f5f5d")) != 1:
+            raise AssertionError("expected exactly one shared debit refusal probe")
+        # POP in place of TSTORE preserves the empty result of a regular
+        # denial, but STATICCALL would now return unused gas.
+        broken = code.replace(failure, bytes.fromhex("5b5f5f505f5ffd"))
+        check_debit_barrier(code, broken)
+        image.write_text(broken.hex() + "\n")
         bad = subprocess.run([*cmd, "verify", *args], cwd=ROOT, text=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if not bad.returncode or "differs" not in bad.stdout:

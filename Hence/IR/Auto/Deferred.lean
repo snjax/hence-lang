@@ -12,6 +12,10 @@ set_option maxHeartbeats 1200000
 
 inductive Deferred where
   | probe (body : GuardPrefix)
+  /-- A first SSTORE or LOG already enforces the static exception. -/
+  | effect (op : EmitOp) (body : Deferred)
+  /-- The remaining ordinary continuation is only legal outside static mode. -/
+  | continuation (body : GuardPrefix)
   | step (op : EmitOp) (rest : Deferred)
   | branch (dest : Nat) (no yes : Deferred)
   | reason
@@ -21,6 +25,9 @@ namespace Deferred
 def check (c : Bytes) (labels : List Nat) (ack : Bool) : Deferred → Nat → Bool
   | .probe body, pc =>
     Region.sees c pc [.op 95,.op 95,.op 93] && body.check c labels false ack (pc+3)
+  | .effect op body, pc =>
+    op.writes && op.check c labels pc && check c labels ack body (op.after pc)
+  | .continuation body, pc => body.check c labels false ack pc
   | .step op rest, pc => !op.writes && op.check c labels pc && check c labels ack rest (op.after pc)
   | .branch d no yes, pc =>
     Region.sees c pc [.op 87] && check c labels ack no (pc+1) &&
@@ -32,6 +39,10 @@ def eval (ro fault : Bool) (data : Nat → Nat) (i : Input) (e : Storage.Env) (t
     Deferred → List Nat → Storage.State → List Nat → Prop
   | .probe body, xs, t, ws =>
     xs.length ≤ 1022 ∧ fault = ro ∧ body.eval data i e time s Q denial xs t ws
+  | .effect op body, xs, t, ws =>
+    fault = ro ∧ op.eval data i e time (eval false false data i e time s Q denial body) xs t ws
+  | .continuation body, xs, t, ws =>
+    ro = false ∧ fault = false ∧ body.eval data i e time s Q denial xs t ws
   | .step op rest, xs, t, ws =>
     op.eval data i e time (eval ro fault data i e time s Q denial rest) xs t ws
   | .branch d no yes, k::v::xs, t, ws =>
@@ -51,7 +62,7 @@ theorem sound {tr : Deferred} {ack fault : Bool} {denial : Bytes}
     (proof : eval f.readOnly fault (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val (project j f.owner) Q denial tr xs t ws) :
     if fault then Fault j f pc xs t ws else AtMem j f pc xs t ws Q false ack denial := by
-  induction tr generalizing pc xs t ws with
+  induction tr generalizing pc xs t ws fault with
   | probe body =>
     obtain ⟨gate,valid⟩ := Bool.and_eq_true_iff.mp ok
     have gate' : Gate.Release (j.ledger.code f.codeAt) pc := by
@@ -77,13 +88,31 @@ theorem sound {tr : Deferred} {ack fault : Bool} {denial : Bytes}
         (p := proc f ⟨pc,xs,payload ws⟩ (patch j f.owner t) gas) gate' room readOnly
       simp only [Gate.release,Gate.write,World.Execution.next,proc,fresh] at step
       exact step
+  | effect op body ih =>
+    obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨write,first⟩ := Bool.and_eq_true_iff.mp first
+    rw [eval] at proof
+    obtain ⟨same,proof⟩ := proof
+    rw [same]
+    cases readOnly : f.readOnly
+    · exact EmitOp.sound (op := op) readOnly first proof
+        (fun _ _ _ h => by
+          apply ih (fault := false) (by simp) last
+          rw [readOnly]
+          exact h)
+    · exact EmitOp.staticFault (op := op) readOnly first proof
+        (fun pure => by simp [write] at pure)
+  | continuation body =>
+    rw [eval] at proof
+    obtain ⟨readOnly,rfl,proof⟩ := proof
+    exact GuardPrefix.sound free readOnly ok proof
   | step op rest ih =>
     obtain ⟨first,last⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨safe,first⟩ := Bool.and_eq_true_iff.mp first
     cases fault
     · exact EmitOp.soundWhen (op := op) (by intro h; simp [h] at safe) first proof
-        (fun _ _ _ h => ih last h)
-    · exact EmitOp.staticFault (op := op) (ro rfl) first proof (fun _ _ _ _ h => ih last h)
+        (fun _ _ _ h => ih ro last h)
+    · exact EmitOp.staticFault (op := op) (ro rfl) first proof (fun _ _ _ _ h => ih ro last h)
   | branch d no yes ih jh =>
     rcases xs with _|⟨k,_|⟨v,xs⟩⟩ <;> try contradiction
     simp only [check, Region.sees, Bool.and_eq_true, decide_eq_true_eq, and_true] at ok
@@ -95,12 +124,12 @@ theorem sound {tr : Deferred} {ack fault : Bool} {denial : Bytes}
         (s := xs) (x := v) (mem := payload ws) ok.1.1.1 ok.1.2
       by_cases eq : v = 0
       · rw [ite_eq_left eq] at path
-        have tail := ih ok.1.1.2 (proof.1 eq)
+        have tail := ih ro ok.1.1.2 (proof.1 eq)
         cases fault
         · exact AtMem.pureOp tail path (by decide) room
         · exact Fault.pureOp tail path (by decide) room
       rw [ite_eq_right eq] at path
-      have tail := jh ok.2 (proof.2 eq)
+      have tail := jh ro ok.2 (proof.2 eq)
       cases fault
       · exact AtMem.pureOp tail path (by decide) room
       · exact Fault.pureOp tail path (by decide) room
