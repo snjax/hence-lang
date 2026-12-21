@@ -409,6 +409,15 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
+        frame_aborts = dict(
+            signatures=returns, calldata="arbitrary", lockedEntry=True,
+            check="IR.Auto.FrameAbort.probe", demand="IR.Auto.FrameAbort.demand",
+            theorem="Required.interactionFailures", exhausted="inconclusive",
+            completeFor="modeledExceptionalExits", fuel="frame.gas+1",
+            requires=["matchingState", "liveKeys", "separateKeys", "installedDirectRuntime", "validAmbient"],
+            symbolic=["Coverage.Reached", "demandFails"],
+            proves=["exactInstructionThresholdOrPermanentFault", "parentException", "zeroRemainingGas",
+                    "restoredJournal", "noNewObservation", "notFunded"])
         interactions = dict(
             signatures=groups["swap"] + groups["routedResult"] + liquidity + snapshot,
             firstChildOnly=snapshot, check="Market.Replay.rejectedCall", theorem="Required.interactionFailures",
@@ -508,7 +517,7 @@ class MarketAudit(auto_trust.Audit):
                     networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed, routedGuardFailures=routed, interactionFailures=interactions,
-                    localFrameGasCaps=local,
+                    frameAborts=frame_aborts, localFrameGasCaps=local,
                     quoteFrameGas=dict(sufficient=costs("quotes.observed"), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
                                                  "completedChildIfLaunched"],
@@ -602,7 +611,7 @@ structure Required : Prop extends
     ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
       Market.Replay.Checked raw boot body {base} {total} w ∧
         w.interactionFailures raw body p ∧ w.localRefusals raw body p ∧ w.childRejections raw body p ∧
-        w.callAborts raw body p
+        w.callAborts raw body p ∧ w.frameAborts raw body p
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -630,7 +639,8 @@ theorem {main} : Required where
       Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src),
       Candidate.stages.verify.localRefusals Candidate.imageChecks.2 (Candidate.sources.translation.mp src),
       Candidate.stages.verify.childRejections Candidate.imageChecks.2 (Candidate.sources.translation.mp src),
-      Candidate.stages.verify.callAborts (Candidate.sources.translation.mp src)⟩
+      Candidate.stages.verify.callAborts (Candidate.sources.translation.mp src),
+      Candidate.stages.verify.frameAborts (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=

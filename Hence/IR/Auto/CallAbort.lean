@@ -26,7 +26,7 @@ def reason (p : Process) : Option Reason :=
     else if p.env.readOnly && m.transfer != 0 then some (.staticValue m.transfer)
     else none
 
-private theorem forbidden (p : Process) (m : Message) (args gas) :
+theorem forbidden (p : Process) (m : Message) (args gas) :
     p.env.child m.kind m.target args gas = none ↔
       (p.env.readOnly && m.transfer != 0) = true := by
   rcases m with ⟨kind,_⟩

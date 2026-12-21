@@ -116,6 +116,22 @@ def before_launch(rpc):
         assert result["structLogs"]
         return result["failed"], result["structLogs"]
 
+    # SSTORE can require more gas than it spends. The arithmetic
+    # threshold of a no-op cold store is 2301 even though it costs 2200.
+    for prefix, op, pushed, threshold, spent in (
+            ("5f54", "SLOAD", 2, 2100, 2100), ("5f5f55", "SSTORE", 4, 2301, 2200),
+            ("60015f55", "SSTORE", 5, 22100, 22100), ("600151", "MLOAD", 3, 9, 9),
+            ("5f5f5d", "TSTORE", 4, 100, 100), ("5a", "GAS", 0, 2, 2),
+            ("60015fa0", "LOG0", 5, 386, 386)):
+        for delta in (-1, 0, 1):
+            failed, steps = trace(bytes.fromhex(prefix + "00"), pushed + threshold + delta)
+            last = steps[-1]
+            assert failed == (delta < 0) and last["op"] == (op if failed else "STOP")
+            assert int(str(last["gas"]), 0) == threshold + delta - (0 if failed else spent)
+    for prefix in ("54", "55", "5f56", "fe"):
+        for gas in (5000, 100000):
+            assert trace(bytes.fromhex(prefix), gas)[0]
+
     for op, name in ((241, "CALL"), (244, "DELEGATECALL"), (250, "STATICCALL")):
         failed, steps = trace(bytes([op]), 40_000)
         assert failed and [s["op"] for s in steps] == [name]
@@ -218,6 +234,32 @@ def refusal_gas(rpc, handler, reject):
     rpc.call("anvil_setCode", target, "0x")
 
 
+def instruction_cuts(rpc, request, covered):
+    """Cut a gas-independent prefix on both sides of each reachable threshold."""
+    def trace(req):
+        return rpc.call("debug_traceCall", req, "latest", {
+            "disableStorage": True, "disableMemory": True, "disableStack": True})
+
+    floor = 0
+    for index, item in enumerate(trace(request)["structLogs"]):
+        op = item["op"]
+        if op in {"GAS", "CALL", "STATICCALL", "DELEGATECALL", "STOP", "RETURN", "REVERT"}:
+            break
+        cost = int(str(item["gasCost"]), 0)
+        need = max(cost, 2301 if op == "SSTORE" else 0)
+        threshold = int(request["gas"], 16) - int(str(item["gas"]), 0) + need
+        # An earlier SSTORE can already require a larger initial budget.
+        if need and threshold > floor and op not in covered:
+            low = trace(dict(request, gas=hex(threshold - 1)))
+            end = low["structLogs"][-1]
+            assert low["failed"] and len(low["structLogs"]) == index + 1
+            assert end["pc"] == item["pc"] and int(str(end["gas"]), 0) == need - 1
+            paid = trace(dict(request, gas=hex(threshold)))["structLogs"]
+            assert paid[index]["pc"] == item["pc"] and int(str(paid[index+1]["gas"]), 0) == need - cost
+            covered.add(op)
+        floor = max(floor, threshold)
+
+
 def local_denials(rpc, m, tx):
     """All local selectors reject value. Updates can also reject after a storage read."""
     pool, token = m.p[0], m.t[0]
@@ -235,11 +277,15 @@ def local_denials(rpc, m, tx):
         assert all(s["depth"] == 1 for s in steps)
         assert any(s["op"] == "SLOAD" for s in steps) == reads, call
 
+    covered = set()
     for method, values in args.items():
+        instruction_cuts(rpc, tx(pool, method, values), covered)
         assert exhaust(rpc, tx(pool, method, values)) == []
         revert(tx(pool, method, values, value=1))
         if values:
             revert(tx(pool, method, values[:-1]))
+    assert {"TLOAD", "SLOAD", "SSTORE", "KECCAK256", "LOG3", "JUMPI", "MSTORE"} <= covered, covered
+    print(f"Verified both sides of {len(covered)} instruction gas thresholds on local methods")
     # Already initialized. Neither an overdraft on a self-transfer nor
     # a transferFrom against a zero allowance may pass.
     revert(tx(pool, "setup", [token]), reads=True)

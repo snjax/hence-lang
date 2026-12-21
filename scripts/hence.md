@@ -420,10 +420,11 @@ The verified dispatcher chooses which calls to inspect. For guarded methods a ch
 
 #### Which failures force the parent to roll back?
 
-The package binds all four rules below to the same deployed bytes and the same [Market witness](../Hence/Market/InteractionFailure.lean). The bytecode rules apply at the first, last or any intervening direct call. The source-level conclusion additionally assumes an admitted and unlocked parent, the installed runtime, a valid environment, a matching model state and separated live keys. Every rejection restores the full entry journal. A writable frame or a view with the [sufficient gas budget](../Hence/Market/FrameGas.lean) must satisfy the source relation for an empty revert. Otherwise the frame can exhaust its gas or fail on a forbidden static write.
+The package binds the following rules to the same deployed bytes and [Market witness](../Hence/Market/InteractionFailure.lean). The Market conclusions require a direct installation, a valid environment, a matching model state and separated live keys. The call-specific rules additionally require an admitted, unlocked parent. They apply to any direct call, including the first and last. Each rejection restores the full entry journal. In a writable frame or a view with the [sufficient gas budget](../Hence/Market/FrameGas.lean), a rejected interaction must satisfy the source relation for an empty revert.
 
 | State | What the verifier needs | What it establishes |
 | --- | --- | --- |
+| Exception at any instruction, including during ABI or lock checks | [FrameAbort](../Hence/IR/Auto/FrameAbort.lean) finds the failing instruction from byte zero or takes a reached state whose demand fails. | Rollback, zero gas remaining, earlier observations preserved exactly. The frame fails the applicable funding condition. |
 | Before a call | [Scan](../Hence/IR/Auto/InstructionScan.lean) the image, starting at byte zero and skipping PUSH data. Check the shared rejection target. | Every reachable CALL or STATICCALL has a recognized continuation, including after dynamic jumps and earlier child calls. A DELEGATECALL in this image fails the scan. |
 | Parent exception at the call instruction | [CallAbort](../Hence/IR/Auto/CallAbort.lean) reports missing stack arguments, insufficient gas for the call overhead, or a nonzero payment from a read-only frame. | Rollback, zero gas remaining and no new observation. A permitted, sufficiently funded Market entry cannot take this branch. |
 | Local refusal before child launch | [Local refusal](../Hence/IR/Auto/ServiceLocalRefusal.lean) at a reached instruction due to depth or insufficient balance | Rollback, exact rejection gas and no new observation |
@@ -446,7 +447,21 @@ The boolean handler reads memory before branching. Empty memory adds three gas. 
 
 An unrecognized continuation fails the package check. [CallAbort.probe](../Hence/IR/Auto/CallAbort.lean) takes a search budget, journal and frame. It returns the PC and cause for an exception at the call instruction. The check order follows the EVM model. It checks stack arguments first, then the gas charge for memory expansion, warm or cold access, payment and account creation, then the static context. Exactly enough gas clears the cost check, even if no gas remains for the child. Exceeding call depth or paying more than the balance instead returns status zero to the parent.
 
-The [symbolic rule](../Hence/IR/Auto/CallAbort.lean) proves that every exception at a reached CALL, STATICCALL or DELEGATECALL is classified. It works even without a handler, a completed child or a search budget. The Market scan separately excludes DELEGATECALL. Exhaustion before the instruction, e.g. at an earlier SLOAD, is outside this rule.
+The [symbolic rule](../Hence/IR/Auto/CallAbort.lean) proves that every exception at a reached CALL, STATICCALL or DELEGATECALL is classified. It works even without a handler, a completed child or a search budget. The Market scan separately excludes DELEGATECALL.
+
+#### Where did the frame run out of gas?
+
+`coverage.frameAborts` covers all 35 entries, malformed calldata, nonpayable calls with value and attempts to enter a locked contract. [FrameAbort.probe](../Hence/IR/Auto/FrameAbort.lean) returns the state just before the failing instruction. Inspect `cpu.pc`, `env.gas` and `FrameAbort.demand` there. The classifier distinguishes three cases.
+
+| Demand | Meaning for the current instruction |
+| --- | --- |
+| `gas n` | Exactly the remaining budgets below `n` raise an exception. For example, writing zero to an untouched, initially zero cold slot costs 2,200 gas but needs at least 2,301 to clear the SSTORE sentry. |
+| `fault` | No gas budget fixes this instruction in this state. Examples include stack underflow and a forbidden static write. A static CALL with value remains a fault even if the gas check also fails. |
+| `unsupported` | The machine has no rule for this opcode. The checker draws no conclusion about the exit. |
+
+The theorem varies only the gas at that exact PC. Changing the initial gas can change earlier branches, forwarded gas and child outcomes. A threshold for one instruction therefore gives no estimate for the entire transaction. The symbolic rule uses a reached state with the actual preceding calls. It preserves their observations even when the parent later rolls back.
+
+For every modeled execution that ends in a parent exception, Lean proves that `FrameAbort.probe (frame.gas + 1) journal frame` finds a witness. This uses the interpreter’s fuel bound. A shorter search or an unsupported path, including a precompile, may give no result. A child failure handled by the parent does not by itself count as a parent exception. A normal `REVERT` also falls outside this category.
 
 For a first deposit in an empty pool, `coverage.initialPayment` is saved by the comparison operator from DSL (`comparison`), the predetermined threshold in wei (`amount`) and the lowest allowable amount (`effectiveMinimum`). For example, `msg.value > 15` allows contributions from 16 wei. At `msg.value >= 0`, the minimum remains 1 wei due to the overall `msg.value > 0` check. If the minimum amount does not fit into the word EVM, the generator rejects the description. The certificate checks both the initial comparison and the actual threshold in bytecode.
 

@@ -134,11 +134,12 @@ def Witness.fundedHistory (w : Witness) (actions : List Nat) (body : EVM.Bytes)
   ServiceReplay.FundedHistory body p (Inputs live) (StateAt p live) (Applied actions w p live)
     w.protection (w.funded actions body p)
 
-theorem Checked.fundedHistory (h : Checked actions boot body base total w)
-    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
-    w.fundedHistory actions body p live := by
-  apply (h.stateHistory src sep).funded (h.classifiedRule src sep) Applied.result
-  intro j f a o img fit pre gas ran
+theorem Checked.fundedFrame (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live)
+    (img : ServiceReplay.Installed body j f) (fit : Inputs live j f)
+    (pre : StateAt p live (project j f.owner) s) (gas : w.funded actions body p j f)
+    (ran : run j f = some o) :
+    o.exit = .reverted [] ∨ ∃ data, o.exit = .returned data := by
   unfold Witness.funded at gas
   split at gas
   · rename_i locked
@@ -154,6 +155,12 @@ theorem Checked.fundedHistory (h : Checked actions boot body base total w)
       exact .inl rfl
     · rename_i allowed
       exact h.callFunded src img fit sep pre free allowed gas.1 gas.2 ran
+
+theorem Checked.fundedHistory (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live) :
+    w.fundedHistory actions body p live := by
+  apply (h.stateHistory src sep).funded (h.classifiedRule src sep) Applied.result
+  exact fun {_ _ _ _} => h.fundedFrame src sep
 
 theorem Required.fundedHistory {lp exchange}
     (h : Required lp exchange actions boot body base total)

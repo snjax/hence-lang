@@ -1,6 +1,6 @@
 import Hence.IR.Auto.ServiceInteractionProbe
 import Hence.IR.Auto.ServiceChildRejection
-import Hence.IR.Auto.CallAbort
+import Hence.IR.Auto.FrameAbort
 import Hence.Market.FrameGas
 
 /-! A rejected call forces rollback. The executable premise starts at
@@ -239,5 +239,33 @@ theorem Checked.callAborts (h : Checked actions boot body base total w)
   rcases (h.failureResult src sep img fit st free allowed ran rfl).2 with ⟨rev,_⟩ | ⟨_,_,why⟩
   · contradiction
   exact why
+
+/-- Includes locked frames and denied inputs. The gas threshold is local
+    to the exact reached instruction. A frame's remaining budget can be
+    too small even when its entry had enough gas to clear earlier checks. -/
+def Witness.frameAborts (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) : Prop :=
+  ∀ {live j f s}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s →
+    (∀ {o}, run j f = some o → o.exit = .exception →
+      ∃ before, FrameAbort.probe (f.gas+1) j f = some before) ∧
+    (∀ {before}, Coverage.Reached (start j f) before → ∀ gas left,
+      step {before with env := {before.env with gas}} = .halt .exception left ↔
+        (FrameAbort.demand before).fails gas = true ∧ left = 0) ∧
+    ∀ {before}, ((∃ fuel, FrameAbort.probe fuel j f = some before) ∨
+      (Coverage.Reached (start j f) before ∧ (FrameAbort.demand before).fails before.env.gas = true)) →
+      Coverage.Reached (start j f) before ∧ (FrameAbort.demand before).fails before.env.gas = true ∧
+      run j f = some ⟨j,.exception,0,before.observations⟩ ∧ ¬ w.funded actions body p j f
+
+theorem Checked.frameAborts (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) : w.frameAborts actions body p := by
+  intro live j f s sep img fit st
+  refine ⟨fun {_} => FrameAbort.complete, fun {_} _ => FrameAbort.precise _, ?_⟩
+  intro before found
+  obtain ⟨path,bad⟩ := found.elim (fun ⟨_,hit⟩ => FrameAbort.probe_sound hit) id
+  have ran := FrameAbort.rollback img.native path bad
+  refine ⟨path,bad,ran,?_⟩
+  intro paid
+  rcases h.fundedFrame src sep img fit st paid ran with rev | ⟨_,ret⟩ <;> contradiction
 
 end Hence.Market.Replay

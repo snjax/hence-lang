@@ -47,6 +47,15 @@ def main():
         assert set(groups["liquidityRun.success"]) == lp
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
+        frame = coverage["frameAborts"]
+        assert len(frame["signatures"]) == 35 and set(frame["signatures"]) == {
+            sig for signatures in groups.values() for sig in signatures}
+        assert frame["calldata"] == "arbitrary" and frame["lockedEntry"]
+        assert frame["check"] == "IR.Auto.FrameAbort.probe" and frame["demand"] == "IR.Auto.FrameAbort.demand"
+        assert frame["completeFor"] == "modeledExceptionalExits" and frame["fuel"] == "frame.gas+1"
+        assert frame["exhausted"] == "inconclusive" and frame["symbolic"] == ["Coverage.Reached", "demandFails"]
+        assert frame["proves"] == ["exactInstructionThresholdOrPermanentFault", "parentException",
+                                    "zeroRemainingGas", "restoredJournal", "noNewObservation", "notFunded"]
         interactions = coverage["interactionFailures"]
         assert interactions["firstChildOnly"] == groups["quotes.observed"]
         assert interactions["signatures"] == (groups["swap"] + groups["routedResult"] +
@@ -231,6 +240,7 @@ def main():
         assert "Candidate.stages.verify.interactionFailures" in binding
         assert "IR.Auto.ServiceLocalRefusal.Covers body reject" in expected
         assert "Candidate.stages.verify.coveredCalls Candidate.imageChecks.2" in binding
+        assert "w.frameAborts raw body p" in expected and "Candidate.stages.verify.frameAborts" in binding
         assert "w.callAborts raw body p" in expected and "Candidate.stages.verify.callAborts" in binding
         assert "w.childRejections raw body p" in expected and "Candidate.stages.verify.childRejections Candidate.imageChecks.2" in binding
         assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals Candidate.imageChecks.2" in binding

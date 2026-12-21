@@ -790,6 +790,7 @@ Hence.IR.Auto.Access
 Hence.IR.Auto.Batch.FrameCost
 Hence.IR.Auto.CallWord
 Hence.IR.Auto.Events
+Hence.IR.Auto.FrameAbort
 Hence.IR.Auto.FrameSearch
 Hence.IR.Auto.Journal
 Hence.IR.Auto.QuoteReplay

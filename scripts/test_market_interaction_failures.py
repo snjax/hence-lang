@@ -166,7 +166,7 @@ structure Fixture where
 
 def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
   let (sel,args,value,supply,_) := sample
-  let data := if args.isEmpty then [] else EVM.write 4 sel ++ args.flatMap (EVM.write 32)
+  let data := if sel == 0 then [] else EVM.write 4 sel ++ args.flatMap (EVM.write 32)
   let f : Frame := ⟨200,200,100,value,data,gas,c.readOnly⟩
   let slots := fun (a : Address) (k : Nat) =>
     if a != 200 then 0 else if k == 0 then 400 else if k == Exchange.factorySlot then 300 else
@@ -182,6 +182,91 @@ def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
         if a == 201 then stop else c.receiver}
     depth := c.depth}
   (j,f)
+
+-- Verify the cutoff against step, including at equality. Unsupported
+-- instructions stay inconclusive. Zero gas suffices for STOP.
+def threshold (p : Process) : Bool :=
+  let demand := FrameAbort.demand p
+  let values := match demand with
+    | .gas n => [n-1,n,n+1]
+    | _ => [0,10000,1000000]
+  values.all fun gas =>
+    let q := {p with env := {p.env with gas}}
+    FrameAbort.demand q == demand && match step q with
+    | .halt .exception 0 => demand.fails gas
+    | .unsupported => demand == .unsupported
+    | _ => !demand.fails gas && demand != .unsupported
+
+-- Check the actual reached stack and memory both before and after calls.
+def throughFrame : Nat → Process → Bool
+  | 0, _ => false
+  | fuel+1,p =>
+    threshold p && match step p with
+    | .next q => throughFrame fuel q
+    | .enter t =>
+      match run t.entry t.child with
+      | some a => throughFrame fuel (resume t a)
+      | none => false
+    | .halt _ _ => true
+    | .unsupported => false
+
+def frameCuts (sample : Case) : Bool :=
+  let (j,f) := setup sample {} 2000000
+  let short := {f with gas := 3000}
+  throughFrame 1200 (start j f) &&
+    match run j short, FrameAbort.probe (short.gas+1) j short with
+    | some o, some before =>
+      o.exit == .exception && o.gasLeft == 0 && o.observed == before.observations &&
+        (FrameAbort.demand before).fails before.env.gas && threshold before
+    | some o, none => o.exit != .exception
+    | _, _ => false
+
+def blockedCuts : Bool :=
+  let (j,f) := setup (0,[],0,20,0) {} 2000000
+  let bad := {f with data := [1,2,3]}
+  let locked := writeTransient j f.owner 0 1
+  let test (j : State) (f : Frame) := Id.run do
+    let some full := run j f | return false
+    let enough := {f with gas := f.gas - full.gasLeft}
+    let low := {f with gas := enough.gas-1}
+    let some p := FrameAbort.probe (low.gas+1) j low | return false
+    let some out := run j low | return false
+    return full.exit == .reverted [] && out.exit == .exception && p.cpu.pc > 0 &&
+      out.pending.ledger.state.transient f.owner 0 == j.ledger.state.transient f.owner 0 &&
+      (FrameAbort.demand p).fails p.env.gas && (FrameAbort.probe 1 j low).isNone &&
+      (FrameAbort.probe (enough.gas+1) j enough).isNone
+  test locked f && test j bad
+
+def stepCuts : Bool :=
+  let (j,f) := setup (0,[],0,20,0) {} 30000
+  let atOp := fun (op : UInt8) (xs : List Nat) (ro : Bool) =>
+    let j := {j with ledger := {j.ledger with code := fun _ => [op]}}
+    {start j {f with readOnly := ro} with cpu := ⟨0,xs,[]⟩}
+  let check := fun op xs want =>
+    let p := atOp op xs false
+    FrameAbort.demand p == want && threshold p
+  check 84 [10] (.gas 2100) && check 85 [10,0] (.gas 2301) && check 85 [10,1] (.gas 22100) &&
+    check 81 [1] (.gas 9) && check 243 [1,32] (.gas 6) && check 62 [0,1,0] .fault &&
+    check 95 (List.replicate 1024 0) .fault && check 254 [] .fault && check 65 [] .unsupported &&
+    FrameAbort.demand (atOp 85 [10,1] true) == .fault &&
+    (List.range 256).all fun op =>
+      [false,true].all fun ro => [[],[0,1,2,3,4,5,6]].all fun xs =>
+        threshold (atOp (UInt8.ofNat op) xs ro)
+
+-- A nested exception can be caught. If the next instruction fails in
+-- the parent, the direct receipt must remain in the parent's trace.
+def afterChild : Bool :=
+  let (j,f) := setup (0,[],0,20,0) {} 30000
+  let test (last : UInt8) (addr : World.Address := 200) :=
+    let f := {f with codeAt := addr}
+    let j := {j with ledger := {j.ledger with code := fun a =>
+      if a == addr then [95,95,95,95,96,50,90,250,last] else [254]}}
+    FrameAbort.probe (f.gas+1) j f
+  (test 0).isNone && (test 65).isNone && (test 254 1).isNone &&
+    match test 254 with
+    | some p => p.cpu.pc == 8 && FrameAbort.demand p == .fault &&
+      p.observations.map (·.exit) == [.exception]
+    | none => false
 
 -- All entry paths are cut one gas unit before the first external
 -- instruction can run. At equality a child can be launched even if
@@ -247,7 +332,7 @@ def launchEdge (code : Bytes) (pc : Nat) : Bool :=
           let test (gas : Nat) (ro : Bool) (args : List Nat) (expect : Option CallAbort.Reason) :=
             let f : Frame := ⟨200,200,100,0,[],gas,ro⟩
             let p : Process := {start j f with cpu := ⟨pc,args,[]⟩}
-            CallAbort.reason p == expect &&
+            CallAbort.reason p == expect && threshold p &&
               match step p with
               | .halt .exception 0 => expect.isSome
               | .enter _ | .next _ => expect.isNone
@@ -456,6 +541,13 @@ def exercise(plan, extra):
     lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
     quotes = {ids[r["name"]][0] for r in plan["routes"] if r["path"] == "Output"}
     views = [ids[r["name"]][0] for r in plan["surface"]["quotes"]]
+    frame_cases = rows + [(v, [1], 0, 20, 0) for v in views]
+    args = dict(transferFrom=[100, 600, 0], transfer=[600, 1], approve=[600, 2], setup=[400],
+                balanceOf=[100], allowance=[100, 600])
+    named = {r[0] for r in frame_cases}
+    frame_cases.extend((tag, args.get(name, []), 0, 20, 0)
+                       for name, (tag, *_) in ids.items() if tag not in named)
+    assert len(frame_cases) == 36 and {r[0] for r in frame_cases} == {0} | {item[0] for item in ids.values()}
     assert len(lookup) == len(quotes) == len(set(views)) == 4
     tests = ",\n".join(
         f"({row}, {str(row[3] == 0 or row[0] in lookup).lower()}, {str(row[0] in quotes).lower()})"
@@ -478,6 +570,8 @@ example : (([241,244,250] : Bytes).all fun op =>
 example : allSites {sites} = true := by native_decide
 example : ({sites} : List Nat).all (launchEdge code) = true := by native_decide
 {extra}
+example : (stepCuts && afterChild && blockedCuts) = true := by native_decide
+example : ({frame_cases} : List Case).all frameCuts = true := by native_decide
 example : launchControls = true := by native_decide
 example : samples.all (fun row => atLaunch row.1) = true := by native_decide
 example : ({views} : List Nat).all (fun sel => atLaunch (sel,[1],0,20,0)) = true := by native_decide
@@ -507,6 +601,7 @@ def main():
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for index, plan in enumerate(replay.market.trade_plans([source, changed])):
         exercise(plan, "\n".join(other_sites()) if index == 0 else "")
+    print("Verified instruction gas thresholds on all 35 Market entries per runtime and 256 single-byte opcodes.")
     print("Market ABI, parent, child and local failures checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
 
 
