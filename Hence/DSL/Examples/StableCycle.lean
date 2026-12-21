@@ -97,28 +97,6 @@ theorem Priced.accounting (q : Priced p s amount minimum d v) (sender : Nat) :
       omega
     · simp [accounted,post,sent,received,plan,pulled,pushed,reserve,treasury,input,output]
 
-private theorem casesOf {m : Method} {name : String} (found : Stable.method name = some m) :
-    m.body = [] ∨ m = seedMethod ∨ ∃ p, m = Terms.method p := by
-  have member := List.mem_of_find?_eq_some found
-  have all : Stable.methods = Stable.methods.take 3 ++ [seedMethod,Terms.method .ab,
-      Terms.method .ac,Terms.method .ba,Terms.method .bc,Terms.method .ca,Terms.method .cb] := rfl
-  rw [all,List.mem_append] at member
-  rcases member with view|trade
-  · have empty : (Stable.methods.take 3).map (·.body) = [[],[],[]] := rfl
-    left
-    have h := List.mem_map_of_mem (f := Method.body) view
-    simpa only [empty,List.mem_cons,List.not_mem_nil,or_false,or_self] using h
-  · simp only [List.mem_cons,List.not_mem_nil,or_false] at trade
-    right
-    rcases trade with seed|ab|ac|ba|bc|ca|cb
-    · exact Or.inl seed
-    · exact Or.inr ⟨.ab,ab⟩
-    · exact Or.inr ⟨.ac,ac⟩
-    · exact Or.inr ⟨.ba,ba⟩
-    · exact Or.inr ⟨.bc,bc⟩
-    · exact Or.inr ⟨.ca,ca⟩
-    · exact Or.inr ⟨.cb,cb⟩
-
 variable {name : String} {args : List Nat} {sender : Nat} {static locked : Bool}
   {rs : List Reply} {out : Outcome}
 
@@ -149,7 +127,7 @@ theorem accounting (active : 0 < s (.scalar "shares"))
         obtain ⟨r,exec,rfl,realizes⟩ := admitted
         obtain ⟨accept,required⟩ := Method.required exec result
         have length := (beq_iff_eq.mp (Bool.and_eq_true_iff.mp accept).1).symm
-        rcases casesOf found with pure|rfl|⟨p,rfl⟩
+        rcases classify found with pure|rfl|⟨p,rfl⟩
         · simp [pure,Required] at required
           subst rs
           obtain ⟨trace,unchanged⟩ := (Contract.admits_pure_iff run.1 found pure accept

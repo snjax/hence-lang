@@ -9,7 +9,7 @@ set_option maxRecDepth 16000
 set_option maxHeartbeats 300000
 
 def ViewSpec (q : View.Query) (s : DSL.State) (j : State) (f : Frame) :=
-  ∃ n, (method q.method).output = .uint ∧ n < 2^256 ∧
+  ∃ n, (method q.method).output.fits n = true ∧ n < 2^256 ∧
     (∀ out t, q.admits s f out t ↔ out = {result := .success n} ∧ t = s) ∧
     run j f = some (q.receipt j f n) ∧ (q.receipt j f n).pending.ledger = j.ledger
 

@@ -20,6 +20,10 @@ structure StorageRep (st : Storage.State) (s : DSL.State) : Prop where
   shares : s (.scalar "shares") < 2^96
   owner : s (.scalar "provider") < 2^160
 
+theorem unpackUpper {low width : Nat} (high : Nat) (h : low < 2^width) :
+    (low + high * 2^width) >>> width = high := by
+  rw [Nat.shiftRight_eq_div_pow,Nat.add_mul_div_right _ _ (by omega),Nat.div_eq_of_lt h,Nat.zero_add]
+
 theorem unpackSupply {n : Nat} (lp : Nat) (h : n < 2^96) :
     ((supplyWord n lp <<< 160) % modulus) >>> 160 = n := by
   have small := Nat.mul_lt_mul_of_pos_right h (by decide +kernel : 0 < 2^160)

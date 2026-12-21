@@ -2,6 +2,9 @@
 import argparse
 import hashlib
 import json
+import re
+
+import bucket
 
 from generate import HERE, Image, SUPPLY, lean_module
 
@@ -34,18 +37,52 @@ D, U, UZ, WL, WH, S, DH, AUX = range(288, 544, 32)
 PAID, ADMIN = D, UZ
 
 
-def dispatch():
+# Offset from the low bit of the total slot and physical width.
+SCALARS = {"shares": ("uint256", 0, 96), "provider": ("address", 96, 160)}
+
+
+def extract(getter):
+    if getter.field not in SCALARS or getter.output != SCALARS[getter.field][0]:
+        raise ValueError("unsupported Stable scalar or ABI return type")
+    _, offset, bits = SCALARS[getter.field]
+    return [(shift, op) for shift, op in ((256-offset-bits, "SHL"), (256-bits, "SHR")) if shift]
+
+
+def getter_size(getter):
+    # Fixed header, PUSH0 NOT SLOAD, shifts, PUSH1 reply JUMP, ALIGN2.
+    return (10 + 3 + 3*len(extract(getter)) + 3 + 1) & ~1
+
+
+def dispatch(getters=()):
+    rows = [(s.split("(")[0], s, tag) for s, tag in METHODS.items()]
+    names = {name for name, _, _ in rows}
+    previous = -1
+    for i, g in enumerate(getters):
+        extract(g)
+        if (type(g.index) is not int or not previous < g.index <= len(rows) or
+                not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", g.name) or g.name in names):
+            raise ValueError("invalid Stable getter order or name")
+        previous = g.index
+        names.add(g.name)
+        # Source names never enter assembler labels or generated Lean identifiers.
+        rows.insert(g.index, (f"getter{i}", g.name + "()", g.selector))
+    tags = [tag for _, _, tag in rows]
+    if len(set(tags)) != len(tags):
+        raise ValueError("duplicate Stable selector")
+    if any(type(tag) is not int or not 0 <= tag < 2**32 or tag % 256 == 0 for tag in tags):
+        raise ValueError("Stable compact router requires four-byte selectors with a nonzero last byte")
+    mode = bucket.choose(tags, False, max_depth=1) if getters else "low"
     methods = {}
     table = ["reject"] * 32
-    for signature, selector in METHODS.items():
-        name, args = signature[:-1].split("(")
+    for name, signature, selector in rows:
+        args = signature[:-1].split("(")[1]
         size = 4 + 32 * len(args.split(",")) if args else 4
-        slot = selector & 31
-        if table[slot] != "reject" or not selector % 256:
-            raise ValueError("selector collision or zero suffix")
+        slot = bucket.index(mode, selector)
+        if table[slot] != "reject":
+            raise ValueError("Stable selector collision")
         table[slot] = name
         methods[name] = dict(signature=signature, selector=selector, slot=slot, size=size)
-    return methods, table
+    return methods, table, mode
 
 
 def check_limits(rate=6000):
@@ -59,7 +96,7 @@ def check_limits(rate=6000):
         raise ValueError("inconsistent profile constants")
 
 
-def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2):
+def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=()):
     A, B, C = assets if assets is not None else ASSETS.values()
     coins = dict(zip("ABC", (A, B, C)))
     if (any(type(n) is not int for n in (rate, fee, admin)) or
@@ -67,13 +104,15 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2)
         raise ValueError("unsupported Stable arithmetic layout")
     check_limits(rate)
     slope = rate - 1
-    methods, table = dispatch()
+    methods, table, mode = dispatch(getters)
     code = Image()
     emit = code.emit
 
     def method(name):
         m = methods[name]
-        emit(f"ALIGN2 {name}: DEST {m['selector']} XOR")
+        emit(f"ALIGN2 {name}: DEST")
+        code.source.append(b"\x63" + m["selector"].to_bytes(4, "big"))
+        emit("XOR")
         if m["size"] > 4:
             emit(f"{m['size']} SIZE LT OR")
         emit(f"@reject JUMPI {name}.body:")
@@ -141,7 +180,10 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2)
         emit(f"Y.cmp: DEST {DL} MLOAD {DH} MLOAD")
 
     emit("0 TLOAD VALUE OR @reject JUMPI")
-    emit("0 LOAD 224 SHR TABLE DUP2 31 AND BYTE 1 SHL JUMP")
+    if mode != "low" and type(mode) is not int:
+        raise ValueError("unsupported Stable index expression")
+    pick = "DUP2 31 AND" if mode == "low" else f"{mode} DUP3 MOD"
+    emit(f"0 LOAD 224 SHR TABLE {pick} BYTE 1 SHL JUMP")
     emit("ALIGN2 reject: DEST 0 0 REVERT")
     method("adminFees")
     emit("4 LOAD DUP1 160 SHR @reject JUMPI SLOAD 128 SHR @reply JUMP")
@@ -158,6 +200,13 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2)
                     emit(f"{A+B+C-i-j} {j} {i} @exchange JUMP")
                 else:
                     emit(f"@order{a}{b} @coins JUMP")
+
+    for i, getter in enumerate(getters):
+        method(f"getter{i}")
+        emit("0 NOT SLOAD")
+        for shift, op in extract(getter):
+            emit(f"{shift} {op}")
+        emit("@reply JUMP")
 
     method("seed")
     emit("0 NOT SLOAD 4 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
@@ -230,11 +279,12 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2)
     solver()
     raw = code.link(table)
     return raw, dict(methods=methods, table=table, labels=code.labels, pool=pool, assets=[A, B, C],
-                     supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
+                     supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints,
+                     **({"mode": mode} if getters else {}))
 
 
-def artifacts(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2):
-    raw, metadata = runtime(hints, assets=assets, pool=pool, rate=rate, fee=fee, admin=admin)
+def artifacts(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=()):
+    raw, metadata = runtime(hints, assets=assets, pool=pool, rate=rate, fee=fee, admin=admin, getters=getters)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

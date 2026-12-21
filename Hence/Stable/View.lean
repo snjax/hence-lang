@@ -44,11 +44,13 @@ theorem addr (ok : Decodes q.method i) (h : hasAddress q.method) : arg i 4 < 2^1
   rwa [Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff_lt (by decide)] at small
 
 theorem fits (rep : StorageRep st s) (ok : Decodes q.method i) :
-    q.value i s < 2^256 := by
+    (Stable.method q.method).output.fits (q.value i s) = true := by
   cases q with
-  | reserves => exact Nat.lt_trans (rep.balance _ (addr ok (.inl rfl))) (by decide)
-  | adminFees => exact Nat.lt_trans (rep.fees _ (addr ok (.inr rfl))) (by decide)
-  | totalShares => exact Nat.lt_trans rep.shares (by decide)
+  | reserves =>
+    exact decide_eq_true (Nat.lt_trans (rep.balance _ (addr ok (.inl rfl))) (by decide : 2^128 < 2^256))
+  | adminFees =>
+    exact decide_eq_true (Nat.lt_trans (rep.fees _ (addr ok (.inr rfl))) (by decide : 2^128 < 2^256))
+  | totalShares => exact decide_eq_true (Nat.lt_trans rep.shares (by decide : 2^96 < 2^256))
 
 theorem reads (e : Storage.Env) (rep : StorageRep st s) (ok : Decodes q.method i) :
     Storage.Plain code i e (body i q.method) st (q.cost i st)

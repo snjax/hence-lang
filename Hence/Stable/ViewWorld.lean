@@ -71,10 +71,10 @@ def Query.admits (q : Query) (s : DSL.State) (f : Frame) :=
 theorem exactResult (h : Valid s) (rep : StorageRep (project j f.owner) s)
     (ok : Decodes q.method (Pure.input f)) (out : DSL.Outcome) (t : DSL.State) :
     q.admits s f out t ↔ out = {result := .success (q.value (Pure.input f) s)} ∧ t = s := by
-  exact DSL.Contract.uintView DSL.Examples.Stable.checked
+  exact DSL.Contract.wordView DSL.Examples.Stable.checked
     (m := Stable.method q.method)
     (ctx := {args := arguments (Pure.input f) q.method,sender := f.sender.val, read := s,static := f.readOnly})
-    (by cases q <;> rfl) (by cases q <;> rfl) (by cases q <;> rfl)
+    (by cases q <;> rfl) (by cases q <;> rfl) (by cases q <;> decide +kernel)
     ok.2.2 f.sender.isLt h.1 (by cases q <;> rfl) (fits rep ok) out t
 
 /-- The same n is the unique mathematical result and the word returned by
@@ -84,12 +84,14 @@ theorem certified (native : Calls.precompile f.codeAt = false)
     (installed : j.ledger.code f.codeAt = code) (free : Free j f)
     (h : Valid s) (rep : StorageRep (project j f.owner) s)
     (ok : Decodes q.method (Pure.input f)) :
-    ∃ n, (Stable.method q.method).output = .uint ∧ n < 2^256 ∧
+    ∃ n, (Stable.method q.method).output.fits n = true ∧ n < 2^256 ∧
       (∀ out t, q.admits s f out t ↔ out = {result := .success n} ∧ t = s) ∧
       run j f = some (q.receipt j f n) ∧ (q.receipt j f n).pending.ledger = j.ledger := by
-  refine ⟨q.value (Pure.input f) s,by cases q <;> rfl,?_,exactResult h rep ok,
+  refine ⟨q.value (Pure.input f) s,fits rep ok,?_,exactResult h rep ok,
     returned native installed free ok rep,?_⟩
-  · exact fits rep ok
+  · have fit := fits rep ok
+    generalize (Stable.method q.method).output = ty at fit
+    cases ty <;> simp [DSL.Ty.fits] at fit <;> omega
   · unfold Query.receipt
     split
     · rfl

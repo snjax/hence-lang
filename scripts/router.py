@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def methods(contract, names, spec):
+    cost = 42 if type(spec.get("mode")) is int else (40 if spec["shift"] == 0 else 46)
     data, pcs = spec["methods"], spec["labels"]
     if sorted(data) != sorted(names):
         raise ValueError("ABI and declaration order disagree")
@@ -56,7 +57,7 @@ def router : Proof.Router Method where
   bodyPC m := (header m).body
   rejectPC := reject
   entryPC := 7
-  cost := {40 if spec["shift"] == 0 else 46}
+  cost := {cost}
   guardCost m := if (header m).size = 4 then 20 else 31
 
 theorem binding (m : Method) :

@@ -81,26 +81,25 @@ theorem Solved.seed (pre : Valid s) (user : sender < 2^160)
     Progress.seed _ _,fun _ => seed_realizes user⟩
   simp [seeded,reserve,positive]
 
-private theorem classify {m : Method} (found : Stable.method name = some m) :
+theorem classify {m : Method} (found : Stable.method name = some m) :
     m.body = [] ∨ m = seedMethod ∨ ∃ p, m = Terms.method p := by
   have member := List.mem_of_find?_eq_some found
-  have names : Stable.methods.map (·.name) = ["reserves","adminFees","totalShares","seed",
-      "swapAB","swapAC","swapBA","swapBC","swapCA","swapCB"] := rfl
-  have cases : name ∈ Stable.methods.map (·.name) :=
-    List.mem_map.mpr ⟨m,member,by simpa using List.find?_some found⟩
-  rw [names] at cases
-  simp only [List.mem_cons,List.not_mem_nil,or_false] at cases
-  rcases cases with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
-  · cases found; exact .inl rfl
-  · cases found; exact .inl rfl
-  · cases found; exact .inl rfl
-  · exact .inr (.inl (Option.some.inj (found.symm.trans seed_lookup)))
-  · exact .inr (.inr ⟨.ab,Option.some.inj (found.symm.trans (Terms.lookup .ab))⟩)
-  · exact .inr (.inr ⟨.ac,Option.some.inj (found.symm.trans (Terms.lookup .ac))⟩)
-  · exact .inr (.inr ⟨.ba,Option.some.inj (found.symm.trans (Terms.lookup .ba))⟩)
-  · exact .inr (.inr ⟨.bc,Option.some.inj (found.symm.trans (Terms.lookup .bc))⟩)
-  · exact .inr (.inr ⟨.ca,Option.some.inj (found.symm.trans (Terms.lookup .ca))⟩)
-  · exact .inr (.inr ⟨.cb,Option.some.inj (found.symm.trans (Terms.lookup .cb))⟩)
+  by_cases empty : m.body = []
+  · exact .inl empty
+  · have all : Stable.methods.filter (fun f => !f.body.isEmpty) = [seedMethod,Terms.method .ab,
+        Terms.method .ac,Terms.method .ba,Terms.method .bc,Terms.method .ca,Terms.method .cb] := rfl
+    have trade : m ∈ Stable.methods.filter (fun f => !f.body.isEmpty) :=
+      List.mem_filter.mpr ⟨member,by simp [empty]⟩
+    simp only [all,List.mem_cons,List.not_mem_nil,or_false] at trade
+    right
+    rcases trade with seed|ab|ac|ba|bc|ca|cb
+    · exact Or.inl seed
+    · exact Or.inr ⟨.ab,ab⟩
+    · exact Or.inr ⟨.ac,ac⟩
+    · exact Or.inr ⟨.ba,ba⟩
+    · exact Or.inr ⟨.bc,bc⟩
+    · exact Or.inr ⟨.ca,ca⟩
+    · exact Or.inr ⟨.cb,cb⟩
 
 theorem solve (pre : Valid s) (user : sender < 2^160)
     (attempt : Stable.attempt name {args,sender,read := s,static} rs = some result) :
