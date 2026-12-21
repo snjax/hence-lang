@@ -158,6 +158,30 @@ class StableTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stable.dispatch((SHARES, OWNER))
 
+    def test_all_route_orders(self):
+        import stable
+        from stable_proof import route_costs
+        baseline = self.images["stable.runtime"]
+        self.assertEqual(stable.schedule({})[0], tuple(PAIRS))
+        self.assertEqual(assemble(LINK, weights={"swap" + p: 1 for p in PAIRS}), self.images)
+        for weights in ({"seed": 1}, {"swapBA": -1}, {"swapAB": True}, {"swapAX": 2}):
+            with self.assertRaises(ValueError):
+                assemble(LINK, weights=weights)
+        seen = set()
+        for order, _, _ in stable.schedules():
+            weights = {"swap" + order[0]: 10, "swap" + order[1]: 1}
+            code = assemble(LINK, weights=weights)["stable.runtime"]
+            seen.add(code)
+            self.assertEqual(len(code), len(baseline))
+            with patch("stable.schedule", side_effect=AssertionError("verifier used generator")):
+                self.assertEqual(route_costs(LINK, code), {p: 35 + 4*i for i, p in enumerate(order)})
+            altered = bytearray(code)
+            altered[code.rindex(LINK.a.to_bytes(20, "big"), 0, LINK.pc(548)) + 19] ^= 1
+            with self.assertRaisesRegex(ValueError, "asset permutation"):
+                route_costs(LINK, altered)
+        self.assertIn(baseline, seen)
+        self.assertEqual(len(seen), 12)
+
     def test_bytes(self):
         code = self.images["stable.runtime"]
         self.assertEqual(prices(self.images["stable.creation"], code), (391,83188,457779))

@@ -44,6 +44,9 @@ class PoolCLI(unittest.TestCase):
             with patch.object(pool, "prove") as prove:
                 cli("build", self.file, package)
                 prove.assert_called_once_with(self.plan, package, check=False)
+                prove.reset_mock()
+                cli("build", self.file, package, "--call-weight", "swapCB=7")
+                prove.assert_called_once_with(self.plan, package, check=False, weights={"swapCB": 7})
             with patch.object(pool, "compile_images", side_effect=AssertionError("assembled during verification")):
                 cli("verify", self.file, package, "--engine", "pool", error="missing input package")
             cli("build", self.file, package, "--trust", "native", error="pool does not accept --trust")

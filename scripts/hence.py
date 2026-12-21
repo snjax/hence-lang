@@ -261,13 +261,13 @@ def publication_profile(args, source):
 def perform(args, source):
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
+    if args.engine == "pool" or (args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes())):
+        from pool_project import execute
+        return execute(args, source, weights)
     if weights and args.engine not in ("fixed", "accounts"):
         raise ValueError("--call-weight requires --engine fixed or accounts")
     if calls is not None and args.engine not in ("fixed", "accounts"):
         raise ValueError("--expected-calls requires --engine fixed or accounts")
-    if args.engine == "pool" or (args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes())):
-        from pool_project import execute
-        return execute(args, source)
     if args.engine == "project":
         import fixed_project
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -490,7 +490,8 @@ def main():
                          help="Fixed: infer selector frequencies from a list of from/data/value requests. "
                               "A compiler hint only, independent of the proof scope.")
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
-                         help="Fixed or accounts with 1–64 methods: use a method name for known selectors "
+                         help="Stable: optimize the shared address path using swapAB=N etc. "
+                              "Fixed or accounts with 1–64 methods: use a method name for known selectors "
                               "(including reverts) or 0x1234abcd=N for an unknown selector. Right-pad short "
                               "inputs with zeros. Unlisted weights are zero. Total defaults to the count sum.")
         cmd.add_argument("--zero-transfer-percent", type=int, metavar="PCT", default=argparse.SUPPRESS,

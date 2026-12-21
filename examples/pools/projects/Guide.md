@@ -148,6 +148,28 @@ ABI stays the same. In that case the CLI identifies the affected methods
 or declarations and stops. It can also reject mathematically equivalent
 rewrites that yield different trees.
 
+### Optimizing a frequent swap
+
+The six swap methods share the code that arranges the token addresses on the stack.
+If most trades go from C to B or from C to A, try a second build from the same source.
+
+```sh
+pool=examples/pools/projects/FullStable.hence
+hence build "$pool" .work/Weighted --call-weight swapCB=9 --call-weight swapCA=4
+hence prove "$pool" --no-round-trip --package .work/Weighted
+```
+
+The compiler considers 12 orders with the same code size. It minimizes the weighted
+cost of arranging the addresses. Each step adds four gas. Unlisted swaps have zero
+weight. Without weights, the compiler keeps the original order. Verification
+derives the order, token addresses and path costs from the supplied bytes.
+The weights never restrict which swaps a caller may use.
+
+On the nine successful swaps in [the settlement test](../../../scripts/test_pool_settlement.py),
+these weights reduced the total from 792,552 to 792,548 gas. The reverted calls
+cost 36 more gas in total. Both builds used 457,779 gas to deploy the 1,871-byte
+pool runtime. Compare both successful and reverted calls on your own workload.
+
 ### Changing the economics of Stable
 
 To charge 5 basis points, change the fee divisor from `2500` to `2000`.

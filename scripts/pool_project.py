@@ -185,9 +185,11 @@ def resolve(source):
     return plan
 
 
-def compile_images(plan):
+def compile_images(plan, *, weights=None):
     if plan.stable:
-        return stable.assemble(plan.link)
+        return stable.assemble(plan.link, weights=weights)
+    if weights:
+        raise ValueError("pool --call-weight requires Stable")
     from link import compile_images as assemble
     return assemble(plan.link, net_permille=plan.net_permille)
 
@@ -315,8 +317,10 @@ def audit(folder, plan, images, modules, *, portable_config):
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
 
 
-def prove(plan, target, *, check, after_replay=None):
+def prove(plan, target, *, check, after_replay=None, weights=None):
     """Check only freshly reconstructed local proof sources, even for --check."""
+    if check and weights:
+        raise ValueError("pool --call-weight is a build hint only")
     if plan.stable:
         ws.separate_package(target)
     if check and not target.is_dir():
@@ -330,7 +334,7 @@ def prove(plan, target, *, check, after_replay=None):
         if supplied.get(Path("link.hence")) != plan.declaration.encode("utf-8"):
             raise ValueError("package does not match the resolved addresses")
     images = ({key: lp.read_image(target / (key + ".hex")) for key in plan.names}
-              if check else compile_images(plan))
+              if check else compile_images(plan, weights=weights))
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)
@@ -361,8 +365,12 @@ def prove(plan, target, *, check, after_replay=None):
     print(f"Verified {plan.profile} project at {target}")
 
 
-def execute(args, source):
+def execute(args, source, weights=None):
     allowed = {"command", "engine", "source", "package"}
+    if weights:
+        if args.command != "build":
+            raise ValueError("pool --call-weight is a build hint only")
+        allowed.add("call_weight")
     for key, value in vars(args).items():
         if key not in allowed and value is not None and value is not False and value != []:
             raise ValueError(f"pool does not accept --{key.replace('_', '-')}")
@@ -370,6 +378,8 @@ def execute(args, source):
     if args.command == "explain":
         print(json.dumps(plan.preview(compile_images(plan)), indent=2, sort_keys=True))
         return
+    if weights:
+        return prove(plan, args.package.absolute(), check=False, weights=weights)
     prove(plan, args.package.absolute(), check=args.command == "verify")
 
 

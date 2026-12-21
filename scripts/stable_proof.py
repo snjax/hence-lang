@@ -143,7 +143,7 @@ end Hence.Stable
 """
 
 
-def permutation(link, runtime, pair, start):
+def _path(link, runtime, pair, start):
     """Witness each concrete path through the shared PUSH/SWAP tail."""
     stack = []
     pc = link.pc(start)
@@ -153,6 +153,8 @@ def permutation(link, runtime, pair, start):
     for _ in range(32):
         if pc == end:
             break
+        if not 0 <= pc < end:
+            raise ValueError(f"invalid {pair} path")
         op = runtime[pc]
         step = "rfl"
         pc += 1
@@ -167,6 +169,8 @@ def permutation(link, runtime, pair, start):
             pc += size
         elif 0x90 <= op <= 0x92:
             charged, pos = 3, op-0x8f
+            if pos >= len(stack):
+                raise ValueError(f"empty {pair} stack")
             stack[0], stack[pos] = stack[pos], stack[0]
         elif op == 0x56 and stack:
             charged, pc = 8, stack.pop(0)
@@ -178,12 +182,24 @@ def permutation(link, runtime, pair, start):
         lines.append(f"    {step} (by simp) ?_")
     order = pair + next(k for k in "ABC" if k not in pair)
     expected = [link.coins["ABC".index(k)] for k in order]
-    if pc != end or stack != expected or gas != 35 + 4 * PAIRS.index(pair):
+    if pc != end or stack != expected or gas not in range(35, 56, 4):
         raise ValueError(f"Unexpected asset permutation {pair} {order} {stack} {expected} {pc} {end} {gas}")
-    return f"""theorem {pair.lower()} (i : Input) (e : Storage.Env) (s : Storage.State) :
+    return gas, f"""theorem {pair.lower()} (i : Input) (e : Storage.Env) (s : Storage.State) :
     Storage.Plain code i e ⟨{link.pc(start)},[],[]⟩ s {gas}
       ⟨{end},{literal(expected)},[]⟩ s := by
 """ + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n\n"
+
+
+def permutation(link, runtime, pair, start):
+    return _path(link, runtime, pair, start)[1]
+
+
+def route_costs(link, runtime):
+    """Recover actual path costs from the supplied bytes, without forecasts."""
+    costs = {pair: _path(link, runtime, pair, 167+26*i)[0] for i, pair in enumerate(sorted(PAIRS))}
+    if sorted(costs.values()) != list(range(35, 56, 4)):
+        raise ValueError("inconsistent Stable asset paths")
+    return costs
 
 
 def price_paths(part, link, runtime):
@@ -270,8 +286,9 @@ def specialize(module, text, link, init, runtime):
             text += permutation(link, runtime, pair, 167+26*i)
         text += "end Hence.Stable.Seed\n"
     if part == "RouteEntry":
+        costs = route_costs(link, runtime)
         extra = "def permutationFee : Route → Nat\n" + "".join(
-            f"  | .{pair.lower()} => {35+4*i}\n" for i, pair in enumerate(PAIRS))
+            f"  | .{pair.lower()} => {costs[pair]}\n" for pair in PAIRS)
         text = text.replace(" 20", " (permutationFee d)")
         text = text.replace("theorem swapPath", extra + "\ntheorem swapPath")
     if part in ("SetupPaths", "SeedCommitPaths", "SeedPackets"):

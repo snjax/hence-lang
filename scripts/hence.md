@@ -38,6 +38,10 @@ on each interval of exchange receipts under `Stable.applicable`. An optional
 `--out` saves the standalone model proof in either case. Both paths check
 Lean proofs with the standard axiom policy and accept no solver assumptions.
 
+For Stable, `build --call-weight swapCB=9 --call-weight swapCA=4` prioritizes
+the indicated [swap directions](../examples/pools/projects/Guide.md#optimizing-a-frequent-swap).
+The weights are compiler hints. Run `verify` or `prove --package` without them.
+
 Pool packages can move between directories. Keep all files together and
 use the same Hence version to verify them. The manifest binds the portable
 `lakefile.toml`. The verifier regenerates the project in a private directory

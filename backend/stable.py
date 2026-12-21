@@ -1,6 +1,7 @@
 """Untrusted StableSwap profile. Exact 512-bit predicates check all pricing proposals."""
 import argparse
 import hashlib
+from itertools import permutations
 import json
 import re
 
@@ -97,7 +98,38 @@ def check_limits(rate=6000):
         raise ValueError("inconsistent profile constants")
 
 
-def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=()):
+def schedules():
+    """All minimum-length paths through the six permutations of three words.
+
+    Each edge swaps the top with the second or third word. Repeating the
+    same swap would immediately revisit a vertex, so edges alternate.
+    """
+    for start in permutations("ABC"):
+        for first in (1, 2):
+            path = []
+            for i in range(6):
+                stack = list(start)
+                # Each new edge is prepended to the existing shared suffix.
+                for j in reversed(range(i)):
+                    k = 1 + (first - 1 + j) % 2
+                    stack[0], stack[k] = stack[k], stack[0]
+                path.append("".join(stack[:2]))
+            yield tuple(path), start, first
+
+
+def schedule(weights):
+    weights = weights or {}
+    names = {"swap" + a + b for a, b in permutations("ABC", 2)}
+    if any(name not in names or type(w) is not int or w < 0 for name, w in weights.items()):
+        raise ValueError("Stable --call-weight requires swap method names and nonnegative counts")
+
+    def cost(row):
+        return sum(i * weights.get("swap" + pair, 0) for i, pair in enumerate(row[0]))
+
+    return min(schedules(), key=cost)
+
+
+def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=(), weights=None):
     A, B, C = assets if assets is not None else ASSETS.values()
     coins = dict(zip("ABC", (A, B, C)))
     if (any(type(n) is not int for n in (rate, fee, admin)) or
@@ -228,11 +260,12 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2,
     emit("token: DEST GAS CALL ISZERO 32 RETURNDATASIZE LT OR 0 MLOAD 1 XOR OR @reject JUMPI JUMP")
 
     if assets is not None:
-        # Share one address triple between the six selectors. SWAP3 puts the
-        # continuation at the top, with A, B and C directly underneath it.
-        emit(f"coins: DEST {B} {A} {C} SWAP3 JUMP")
-        emit("orderCB: DEST SWAP1 orderCA: DEST SWAP2 orderAC: DEST SWAP1")
-        emit("orderBC: DEST SWAP2 orderBA: DEST SWAP1 orderAB:")
+        # SWAP3 puts the continuation above the initial address triple.
+        order, (x, y, z), first = schedule(weights)
+        emit(f"coins: DEST {coins[y]} {coins[x]} {coins[z]} SWAP3 JUMP")
+        for i in range(5, 0, -1):
+            emit(f"order{order[i]}: DEST SWAP{1 + (first + i - 2) % 2}")
+        emit(f"order{order[0]}:")
     emit("exchange: DEST 4 LOAD ISZERO 36 LOAD ISZERO OR CALLER ADDRESS EQ OR @reject JUMPI")
     emit(f"DUP1 {IN} STORE SLOAD DUP1 {PX} STORE {LOW} DUP1 ISZERO @reject JUMPI {X} STORE")
     emit(f"DUP1 {OUT} STORE SLOAD DUP1 {PY} STORE {LOW} DUP1 ISZERO @reject JUMPI {Y} STORE")
@@ -284,8 +317,8 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2,
                      **({"mode": mode} if getters else {}))
 
 
-def artifacts(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=()):
-    raw, metadata = runtime(hints, assets=assets, pool=pool, rate=rate, fee=fee, admin=admin, getters=getters)
+def artifacts(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2, getters=(), weights=None):
+    raw, metadata = runtime(hints, assets=assets, pool=pool, rate=rate, fee=fee, admin=admin, getters=getters, weights=weights)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

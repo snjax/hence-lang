@@ -29,13 +29,13 @@ def locate(origin):
     return Binding(pool, a, b, c)
 
 
-def assemble(link):
+def assemble(link, *, weights=None):
     import sys
     if str(ROOT / "backend") not in sys.path:
         sys.path.insert(0, str(ROOT / "backend"))
     import fixed_supply as fixed
     from stable import artifacts
-    stable = artifacts(assets=link.coins, pool=link.pool, getters=link.getters, **vars(link.pricing))
+    stable = artifacts(assets=link.coins, pool=link.pool, getters=link.getters, weights=weights, **vars(link.pricing))
     six = fixed.compile_images(fixed.parse((ROOT / "examples/tokens/StableB.hence").read_bytes().decode("utf-8")))
     images = {}
     for i, kind in enumerate(("creation", "runtime")):
