@@ -1,5 +1,6 @@
 import Hence.IR.Auto.ServiceInteractionProbe
 import Hence.IR.Auto.ServiceChildRejection
+import Hence.IR.Auto.CallAbort
 import Hence.Market.FrameGas
 
 /-! A rejected call forces rollback. The executable premise starts at
@@ -212,5 +213,31 @@ theorem Checked.childRejections (h : Checked actions boot body base total w)
       all.childProbe_sound gate img.image img.native found
     exact ⟨before,ticket,child,kind,o,path,atPC,move,ran,seen,bad,fee,receipt,result,
       h.failureResult src sep img fit st free allowed result.1 result.2.1⟩
+
+/-- Exceptions before a call starts consume the entire parent gas
+    budget. No direct or nested observations are appended by that call. -/
+def Witness.callAborts (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) : Prop :=
+  ∀ {live j f s pc why}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    ((∃ fuel, CallAbort.probe fuel j f = some (pc,why)) ∨ CallAbort.At j f pc why) →
+    ∃ before, Coverage.Reached (start j f) before ∧ before.cpu.pc = pc ∧
+      CallAbort.reason before = some why ∧ step before = .halt .exception 0 ∧
+      run j f = some ⟨j,.exception,0,before.observations⟩ ∧
+      ((f.readOnly = true ∧ w.viewFrame f = false) ∨ f.gas < w.callBudget actions body f)
+
+theorem Checked.callAborts (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) : w.callAborts actions body p := by
+  intro live j f s pc why sep img fit st free allowed found
+  have located : CallAbort.At j f pc why := by
+    rcases found with ⟨fuel,hit⟩ | hit
+    · exact CallAbort.probe_sound hit
+    exact hit
+  obtain ⟨before,path,atPC,bad,stop,ran⟩ := located.sound img.native
+  refine ⟨before,path,atPC,bad,stop,ran,?_⟩
+  rcases (h.failureResult src sep img fit st free allowed ran rfl).2 with ⟨rev,_⟩ | ⟨_,_,why⟩
+  · contradiction
+  exact why
 
 end Hence.Market.Replay

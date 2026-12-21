@@ -1,6 +1,6 @@
 import Hence.World.CodeProbe
 
-/-! Untrusted search for a local step or completed direct child. Search
+/-! Untrusted search for a local step, halt or completed direct child. Search
     skips entire subtrees, preserving them in the returned child outcome.
     Only the reached edge enters the proof. The tail is never inspected. -/
 namespace Hence.IR.Auto.FrameSearch
@@ -8,10 +8,12 @@ open World World.Execution
 attribute [local irreducible] step run
 
 inductive Edge where
+  | halted (before : Process) (exit : Exit) (gas : Nat)
   | localStep (before after : Process)
   | returned (before : Process) (ticket : Call) (child : Outcome)
 
 def Edge.reached (root : Process) : Edge → Prop
+  | .halted p ex gas => Coverage.Reached root p ∧ step p = .halt ex gas
   | .localStep p q => Coverage.Reached root p ∧ step p = .next q
   | .returned p t a => Coverage.Reached root p ∧ step p = .enter t ∧ run t.entry t.child = some a
 
@@ -26,7 +28,8 @@ def find (select : Edge → Option α) : Nat → Process → Option α
       else match drive t.entry n (start t.entry t.child) with
         | none => none
         | some a => select (.returned p t a) <|> find select n (resume t a)
-    | _ => none
+    | .halt ex gas => select (.halted p ex gas)
+    | .unsupported => none
 
 theorem sound (path : Coverage.Reached root p) (found : find select n p = some x) :
     ∃ edge, edge.reached root ∧ select edge = some x := by
@@ -52,6 +55,7 @@ theorem sound (path : Coverage.Reached root p) (found : find select n p = some x
           cases matchCall : select (.returned p t a) <;> rw [matchCall] at found
           · exact ih (path.returned move child) found
           exact ⟨.returned p t a,⟨path,move,child⟩,matchCall.trans found⟩
-    all_goals contradiction
+    case halt ex gas => exact ⟨.halted p ex gas,⟨path,move⟩,found⟩
+    case unsupported => contradiction
 
 end Hence.IR.Auto.FrameSearch

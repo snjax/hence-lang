@@ -65,7 +65,7 @@ theorem Covers.failedChild (all : Covers code reject) (gate : Gate.Installed cod
 /-- Search for a rejected direct child. A successful result identifies
     both the call site and the complete child receipt. -/
 def childEdge (reject : Nat) : FrameSearch.Edge → Option (Nat × Nat × Observation)
-  | .localStep .. => none
+  | .halted .. | .localStep .. => none
   | .returned p t a => do
       let kind ← handler (image p) reject p.cpu.pc
       let q := resume t a
@@ -86,7 +86,7 @@ theorem Covers.childProbe_sound {pc cost fuel : Nat} {v : Observation}
       RejectedChild j f p t a kind o := by
   obtain ⟨edge,reached,ok⟩ := FrameSearch.sound .start result
   cases edge with
-  | localStep => contradiction
+  | halted | localStep => contradiction
   | returned p t a =>
     obtain ⟨path,move,ran⟩ := reached
     obtain ⟨kind,seen,settled⟩ := all.returned gate img native path move ran

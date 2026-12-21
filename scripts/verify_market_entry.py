@@ -417,6 +417,12 @@ class MarketAudit(auto_trust.Audit):
                       "installedDirectRuntime", "validAmbient"],
             executable=["supportedPrefix", "rejectedCall", "localTail"],
             symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
+            callAbort=dict(check="IR.Auto.CallAbort.probe", bridge="IR.Auto.CallAbort.inferred",
+                           reasons=["stackUnderflow", "insufficientGas", "staticValueTransfer"],
+                           executable=["supportedPrefix", "callException"],
+                           symbolic=["Coverage.Reached", "callException"],
+                           proves=["parentException", "zeroRemainingGas", "restoredJournal",
+                                   "noNewObservation", "staticWriteOrBelowBudget"]),
             handlerRejection=dict(bridge="ServiceLocalRefusal.Covers.returned",
                                   check="Market.Replay.childRejection",
                                   executable=["supportedPrefix", "completedChild", "checkedHandler"],
@@ -586,7 +592,8 @@ structure Required : Prop extends
   interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
     ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
       Market.Replay.Checked raw boot body {base} {total} w ∧
-        w.interactionFailures raw body p ∧ w.localRefusals raw body p ∧ w.childRejections raw body p
+        w.interactionFailures raw body p ∧ w.localRefusals raw body p ∧ w.childRejections raw body p ∧
+        w.callAborts raw body p
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -612,7 +619,8 @@ theorem {main} : Required where
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
       Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src),
       Candidate.stages.verify.localRefusals Candidate.imageChecks.2 (Candidate.sources.translation.mp src),
-      Candidate.stages.verify.childRejections Candidate.imageChecks.2 (Candidate.sources.translation.mp src)⟩
+      Candidate.stages.verify.childRejections Candidate.imageChecks.2 (Candidate.sources.translation.mp src),
+      Candidate.stages.verify.callAborts (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=

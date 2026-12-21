@@ -66,7 +66,7 @@ def declined (p : Process) : Bool :=
 def localEdge (reject : Nat) : FrameSearch.Edge → Option (Nat × Nat)
   | .localStep p q =>
     if declined p then (check q reject).map (p.cpu.pc,·) else none
-  | .returned .. => none
+  | .halted .. | .returned .. => none
 
 def find (reject : Nat) := FrameSearch.find (localEdge reject)
 
@@ -83,7 +83,7 @@ theorem find_sound (path : Coverage.Reached root p) (found : find reject n p = s
     At root reject pc cost := by
   obtain ⟨edge,reached,ok⟩ := FrameSearch.sound path found
   cases edge with
-  | returned => contradiction
+  | halted | returned => contradiction
   | localStep p q =>
     obtain ⟨path,move⟩ := reached
     simp [localEdge] at ok

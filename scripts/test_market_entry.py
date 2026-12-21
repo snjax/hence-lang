@@ -56,6 +56,13 @@ def main():
         assert interactions["exhausted"] == "inconclusive" and not interactions["parentResultAssumed"]
         assert interactions["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
         assert interactions["check"] == "Market.Replay.rejectedCall"
+        abort = interactions["callAbort"]
+        assert abort["check"] == "IR.Auto.CallAbort.probe" and abort["bridge"] == "IR.Auto.CallAbort.inferred"
+        assert abort["reasons"] == ["stackUnderflow", "insufficientGas", "staticValueTransfer"]
+        assert abort["executable"] == ["supportedPrefix", "callException"]
+        assert abort["symbolic"] == ["Coverage.Reached", "callException"]
+        assert abort["proves"] == ["parentException", "zeroRemainingGas", "restoredJournal",
+                                   "noNewObservation", "staticWriteOrBelowBudget"]
         child = interactions["handlerRejection"]
         assert child["check"] == "Market.Replay.childRejection"
         assert child["executable"] == ["supportedPrefix", "completedChild", "checkedHandler"]
@@ -224,6 +231,7 @@ def main():
         assert "Candidate.stages.verify.interactionFailures" in binding
         assert "IR.Auto.ServiceLocalRefusal.Covers body reject" in expected
         assert "Candidate.stages.verify.coveredCalls Candidate.imageChecks.2" in binding
+        assert "w.callAborts raw body p" in expected and "Candidate.stages.verify.callAborts" in binding
         assert "w.childRejections raw body p" in expected and "Candidate.stages.verify.childRejections Candidate.imageChecks.2" in binding
         assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals Candidate.imageChecks.2" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected

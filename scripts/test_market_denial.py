@@ -106,6 +106,63 @@ def exhaust(rpc, request, steps=None):
     return list(v1.children(low))
 
 
+def before_launch(rpc):
+    """Check the gas and stack boundaries before entering a child."""
+    parent, callee = v1.address(200), v1.address(201)
+
+    def trace(code, gas):
+        rpc.call("anvil_setCode", parent, "0x" + code.hex())
+        result = rpc.call("debug_traceCall", {"to": parent, "gas": hex(21_000 + gas)}, "latest", {})
+        assert result["structLogs"]
+        return result["failed"], result["structLogs"]
+
+    for op, name in ((241, "CALL"), (244, "DELEGATECALL"), (250, "STATICCALL")):
+        failed, steps = trace(bytes([op]), 40_000)
+        assert failed and [s["op"] for s in steps] == [name]
+        for offset, size in ((0, 0), (1, 31), (1, 32), (32, 0), (255, 255)):
+            words = (offset + size + 31) // 32 if size else 0
+            fee = 2600 + 3 * words + words * words // 512
+            pushed = 3 * 3 + 2 * (3 + (op == 241))
+            code = bytes([96, size, 96, offset, 95, 95] + [95] * (op == 241) + [96, 50, 95, op, 0])
+            for left in (-1, 0, 1):
+                failed, steps = trace(code, pushed + fee + left)
+                call = next(s for s in steps if s["op"] == name)
+                assert int(str(call["gas"]), 0) == fee + left
+                assert failed == (left < 0)
+                assert steps[-1]["op"] == (name if failed else "STOP")
+                if not failed:
+                    assert int(str(steps[-1]["gas"]), 0) == left
+    # A value-bearing CALL in a read-only frame aborts that frame. The
+    # outer STATICCALL sees status zero and completes normally.
+    code = bytes([95, 95, 95, 95, 96, 1, 96, 50, 95, 241, 0])
+    rpc.call("anvil_setCode", callee, "0x" + code.hex())
+    failed, steps = trace(bytes([95, 95, 95, 95, 96, 201, 90, 250, 0]), 80_000)
+    assert not failed and [s["op"] for s in steps if s["depth"] == 2][-1] == "CALL"
+    assert steps[-1]["op"] == "STOP" and int(steps[-1]["stack"][-1], 16) == 0
+    for address in (parent, callee):
+        rpc.call("anvil_setCode", address, "0x")
+
+
+def first_launch(rpc, request):
+    """Replay a quote at and one gas below the first cold STATICCALL."""
+    def trace(params):
+        return rpc.call("debug_traceCall", params, "latest", {"disableMemory": True, "disableStorage": True})
+
+    normal = trace(request)
+    site = next(s for s in normal["structLogs"] if s["op"] == "STATICCALL")
+    assert site["depth"] == 1
+    minimum = int(request["gas"], 16) - int(str(site["gas"]), 0) + 2600
+    for left in (-1, 0):
+        candidate = dict(request, gas=hex(minimum + left))
+        low = trace(candidate)
+        steps = [s for s in low["structLogs"] if s["depth"] == 1]
+        call = next(s for s in steps if s["op"] == "STATICCALL")
+        history = rpc.call("debug_traceCall", candidate, "latest", {"tracer": "callTracer"})
+        assert low["failed"] and call["pc"] == site["pc"] and int(str(call["gas"]), 0) == 2600 + left
+        assert len(list(v1.children(history))) == int(left == 0), history
+        assert (steps[-1]["pc"] == site["pc"]) == (left < 0)
+
+
 def refusal_gas(rpc, handler, reject):
     """Check the copied boolean continuation in isolation on Cancun."""
     parent, target = v1.address(200), v1.address(50)
@@ -209,7 +266,9 @@ def quote_denials(rpc, m, tx, balance):
             assert trace["error"] == "execution reverted" and trace.get("output", "0x") == "0x"
             assert not list(v1.children(trace))
             checks += 1
-        normal[name] = rpc.query(tx(m.p[0], name, [v1.UNIT]))
+        request = tx(m.p[0], name, [v1.UNIT])
+        first_launch(rpc, request)
+        normal[name] = rpc.query(request)
         assert normal[name][0]
     try:
         # Repeat each successful quote with a nested getter and the actual reserve.
@@ -598,6 +657,8 @@ def exercise(plan, strict):
     with anvil("--steps-tracing") as node, ExitStack() as cleanup:
         rpc = v1.chain.RPC(node.conn.port)
         cleanup.callback(rpc.conn.close)
+        if strict is None:
+            before_launch(rpc)
         start = labels["perform"] + 7
         refusal_gas(rpc, code[start:start+16], labels["reject"])
         _, image, info = v1.images(rpc)

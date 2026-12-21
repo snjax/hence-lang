@@ -183,6 +183,79 @@ def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
     depth := c.depth}
   (j,f)
 
+-- All entry paths are cut one gas unit before the first external
+-- instruction can run. At equality a child can be launched even if
+-- little or no gas remains for the continuation.
+def firstCost : FrameSearch.Edge → Option (Nat × Nat × Nat)
+  | .returned p t _ => some (p.cpu.pc,p.env.gas,Calls.overhead p t.msg)
+  | _ => none
+
+def atLaunch (sample : Case) : Bool := Id.run do
+  let (j,f) := setup sample {} 2000000
+  let .some (pc,gas,fee) := FrameSearch.find firstCost 1200 (start j f) | return false
+  let exactGas := f.gas - gas + fee
+  let low := {f with gas := exactGas - 1}
+  let .some o := run j low | return false
+  return fee == 2600 && o.exit == .exception && o.gasLeft == 0 && o.observed.isEmpty &&
+    o.pending.ledger.state.transient 200 0 == 0 &&
+    CallAbort.probe 1200 j low == some (pc,.gas fee) &&
+    (CallAbort.probe 1200 j {f with gas := exactGas}).isNone &&
+    (CallAbort.probe 1200 j f).isNone && (CallAbort.probe 1 j low).isNone
+
+-- Empty-stack calls and funded static value transfers are parent
+-- faults. The very same value transfer from a writable, unfunded
+-- contract only refuses locally. A nested exception can be caught.
+def launchControls : Bool :=
+  let test (body : Bytes) (gas : Nat) (ro : Bool) (prior : Nat)
+      (expected : Option (Nat × CallAbort.Reason)) (child : Bytes := []) :=
+    let j : State := {ledger := {
+      code := fun a => if a == 200 then body else child
+      state := {current := fun _ _ => 0, original := fun _ _ => 0}} }
+    let f : Frame := ⟨200,200,100,0,[],gas,ro⟩
+    CallAbort.probe 100 j f == expected &&
+      match run j f with
+      | some o => o.observed.length == prior && if expected.isSome then
+          o.exit == .exception && o.gasLeft == 0 else o.exit.success
+      | none => false
+  let value : Bytes := [95,95,95,95,96,1,96,50,95,241,0]
+  let caught : Bytes := [95,95,95,95,96,50,90,250,0]
+  let step : Bytes := [95,95,95,95,96,50,95,250]
+  let twice := step ++ [80] ++ step ++ [0]
+  test value 80000 true 0 (some (9,.staticValue 1)) &&
+    test value 80000 false 0 none && test caught 80000 false 1 none value &&
+    test twice (13+2600+2+13+99) false 1 (some (16,.gas 100)) &&
+    test twice (13+2600+2+13+100) false 2 none &&
+    ([241,244,250] : Bytes).all (fun op => test [op] 40000 false 0 (some (0,.underflow)))
+
+-- Separate estimate of dynamic gas at arbitrary call PCs. A zero
+-- length ignores the offset. Memory expansion becomes nonlinear.
+def launchEdge (code : Bytes) (pc : Nat) : Bool :=
+  let tag := code[pc]?.getD 0
+  [false,true].all fun warm =>
+    [false,true].all fun alive =>
+      let j : State := {
+        ledger := {code := fun a => if a == 200 then code else if alive then [0] else []
+                   state := {current := fun _ _ => 0, original := fun _ _ => 0}}
+        warm := fun _ => warm }
+      [(0,0),(1,31),(1,32),(32,0),(255,255),(1024,1)].all fun (off,size) =>
+        let words := if size == 0 then 0 else (off+size+31)/32
+        let memory := 3*words + words*words/512
+        let access := if warm then 100 else 2600
+        (if tag == 241 then [0,1] else [0]).all fun value =>
+          let fee := memory + access + (if value == 0 then 0 else if alive then 9000 else 34000)
+          let xs := [0,50] ++ (if tag == 241 then [value] else []) ++ [0,0,off,size]
+          let test (gas : Nat) (ro : Bool) (args : List Nat) (expect : Option CallAbort.Reason) :=
+            let f : Frame := ⟨200,200,100,0,[],gas,ro⟩
+            let p : Process := {start j f with cpu := ⟨pc,args,[]⟩}
+            CallAbort.reason p == expect &&
+              match step p with
+              | .halt .exception 0 => expect.isSome
+              | .enter _ | .next _ => expect.isNone
+              | _ => false
+          test (fee-1) false xs (some (.gas fee)) && test fee false xs none &&
+            test fee true xs (if value == 0 then none else some (.staticValue value)) &&
+            test 0 true xs (some (.gas fee)) && test fee false xs.tail (some .underflow)
+
 def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Option Outcome :=
   let (j,f) := setup sample c gas
   (probe readSignatures c.snapshot c.fuel j f, run j f)
@@ -348,19 +421,36 @@ def controls (sample : Case) : Bool :=
 """
 
 
-def exercise(plan):
-    rows = list(frames(plan))
-    assert len(rows) == 20 and len({r[0] for r in rows}) == 19
-    assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
-    code, labels, _ = replay.market.link_runtime(plan)
-    # Independent decoder for negative controls. Each real site must be
-    # checked, even if none of the runtime fixtures reaches it.
+def call_sites(code):
     pc, sites = 0, []
     while pc < len(code):
         opcode = code[pc]
         if opcode in (0xf1, 0xf4, 0xfa):
             sites.append(pc)
         pc += 1 + (opcode - 0x5f if 0x60 <= opcode <= 0x7f else 0)
+    return sites
+
+
+def other_sites():
+    # Reuse the very same rule on the checked-in images. No dispatch,
+    # handler or Market-specific assumption enters the site test.
+    for index, image in enumerate(sorted((replay.ROOT / "backend").glob("*.runtime.hex"))):
+        code = bytes.fromhex(image.read_text().strip().removeprefix("0x"))
+        pcs = call_sites(code)
+        if pcs and image.name != "market.runtime.hex":
+            name = f"runtime{index}"
+            yield replay.literal(name, "EVM.Bytes", code)
+            yield f"example : ({pcs} : List Nat).all (launchEdge {name}) = true := by native_decide"
+
+
+def exercise(plan, extra):
+    rows = list(frames(plan))
+    assert len(rows) == 20 and len({r[0] for r in rows}) == 19
+    assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
+    code, labels, _ = replay.market.link_runtime(plan)
+    # Independent decoder for negative controls. Each real site must be
+    # checked, even if none of the runtime fixtures reaches it.
+    sites = call_sites(code)
     assert len(sites) == 9 and sum(b in (0xf1, 0xf4, 0xfa) for b in code) > len(sites)
     ids = replay.market.entries(plan)
     lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
@@ -386,6 +476,11 @@ def samples : List (Case × Bool × Bool) := [{tests}]
 example : (([241,244,250] : Bytes).all fun op =>
     (List.range 32).all fun n => [0,7,91].all fun gap => smallScan n gap op) = true := by native_decide
 example : allSites {sites} = true := by native_decide
+example : ({sites} : List Nat).all (launchEdge code) = true := by native_decide
+{extra}
+example : launchControls = true := by native_decide
+example : samples.all (fun row => atLaunch row.1) = true := by native_decide
+example : ({views} : List Nat).all (fun sel => atLaunch (sel,[1],0,20,0)) = true := by native_decide
 example : ({sites} : List Nat).all completedEdge = true := by native_decide
 example : ({sites} : List Nat).all memoryEdge = true := by native_decide
 example : (([0,1,31,32,33] : Bytes).all fun n =>
@@ -410,9 +505,9 @@ def main():
     changed = bounded(source).replace("addLiquidity", "issueUnits").replace(
         "ethToTokenSwapInput", "buyUnits").replace("tokenToTokenSwapInput", "bridgeInput")
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
-    for plan in replay.market.trade_plans([source, changed]):
-        exercise(plan)
-    print("Market ABI, child and local failures checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
+    for index, plan in enumerate(replay.market.trade_plans([source, changed])):
+        exercise(plan, "\n".join(other_sites()) if index == 0 else "")
+    print("Market ABI, parent, child and local failures checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
 
 
 if __name__ == "__main__":
