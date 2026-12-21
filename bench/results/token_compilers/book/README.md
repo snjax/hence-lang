@@ -1,13 +1,13 @@
 # Token.hence on Cancun
 
-The input is [Token.hence](../../../../examples/fixed/Token.hence) at `bc815af5`. The two verified images differ only in the build forecast. The forecast is absent during verification. Each column below prices one unchanged deployment and 47 calls. The positive history changes the seven zero transfer amounts to one, keeping approval amounts unchanged. This changes some outcomes. Compare gas **within** a history.
+The input is [Token.hence](../../../../examples/fixed/Token.hence) at `226b3cfb`. The two verified images differ only in the build forecast. The forecast is absent during verification. Each column below prices one unchanged deployment and 47 calls. The positive history changes the seven zero transfer amounts to one, keeping approval amounts unchanged. This changes some outcomes. Compare gas **within** a history.
 
 | History | Hence forecast | Runtime bytes | Deploy | Successful calls | Reverted calls | Calls | Total |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Strict | None | 427 | 190,526 | 1,179,257 | 279,094 | 1,458,351 | 1,648,877 |
-| Strict | Strict | 438 | 192,904 | 1,138,945 | 279,248 | 1,418,193 | 1,611,097 |
-| Positive | None | 427 | 190,526 | 1,158,317 | 317,582 | 1,475,899 | 1,666,425 |
-| Positive | Strict | 438 | 192,904 | 1,158,744 | 317,764 | 1,476,508 | 1,669,412 |
+| Strict | None | 427 | 190,526 | 1,179,257 | 279,006 | 1,458,263 | 1,648,789 |
+| Strict | Strict | 438 | 192,904 | 1,138,945 | 279,160 | 1,418,105 | 1,611,009 |
+| Positive | None | 427 | 190,526 | 1,158,317 | 317,406 | 1,475,723 | 1,666,249 |
+| Positive | Strict | 438 | 192,904 | 1,158,744 | 317,588 | 1,476,332 | 1,669,236 |
 
 The positive forecast reproduced the default package byte for byte for both creation and runtime. The strict forecast is an in-sample optimization. The positive history is a sensitivity test. Neither is evidence of a universal ranking. The exact constructor takes one uint256. Two untimed constructor probes use exact arguments for Hence and permit suffixes for the archived references. The measured deployments have identical arguments. The runner checks ABI, receipts, logs, state observations and the history digest before reporting costs.
 
@@ -20,7 +20,7 @@ The positive forecast reproduced the default package byte for byte for both crea
 | Positive | Solar | 193,301 v21 | 1,475,808 v56 | 1,670,892 v21 |
 | Positive | Lithe | 202,768 v09 | 1,479,095 v37 | 1,683,120 v09 |
 
-Each minimum is taken over the [pinned settings](../strict/settings.tsv) independently. Each total uses a single image. [Default](default.json) and [guided](guided.json) include hashes and differences from each competitor. On positive calls the default loses 91 gas to Solar. On strict calls it loses 40,061. The strict forecast reduces the latter to a 97 gas win but loses 700 on positive calls. The proof policy uses Lean native evaluation. Exact allowance behavior assumes separation of the storage keys in the history's scope, and coverage of every accessed pair by that scope.
+Each minimum is taken over the [pinned settings](../strict/settings.tsv) independently. Each total uses a single image. [Default](default.json) and [guided](guided.json) include hashes and differences from each competitor. The default saves 85 gas against Solar on positive calls and loses 39,973 on strict calls. The strict forecast saves 185 gas on strict calls and loses 524 on positive calls. Neither image wins both histories on call gas alone. The proof policy uses Lean native evaluation. Exact allowance behavior assumes separation of the storage keys in the history's scope, and coverage of every accessed pair by that scope.
 
 ## Reproduce from the checkout
 

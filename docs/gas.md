@@ -62,10 +62,10 @@ The beta compiler can estimate the frequency of zero transfers from a request hi
 
 | 47 calls on Cancun | Default | Strict forecast | Best Solar total |
 |---|---:|---:|---:|
-| Deploy and run the forecast history | 1,648,877 | **1,611,097** | 1,619,267 |
-| Deploy and replace zero transfers with transfers of one | **1,666,425** | 1,669,412 | 1,670,892 |
+| Deploy and run the forecast history | 1,648,789 | **1,611,009** | 1,619,267 |
+| Deploy and replace zero transfers with transfers of one | **1,666,249** | 1,669,236 | 1,670,892 |
 
-The default runtime is 427 bytes and costs 190,526 gas to deploy. The forecast increases those figures to 438 bytes and 192,904 gas. Excluding deployment, the default loses 91 gas to Solar on the second history. The first history is the forecast itself. The [measurements and reproduction commands](../bench/results/token_compilers/book/README.md) separate successes, reverts, assumptions and all three reference compilers.
+The default runtime is 427 bytes and costs 190,526 gas to deploy. The forecast increases those figures to 438 bytes and 192,904 gas. On calls alone, the default saves 85 gas against Solar on the second history and loses 39,973 on the first. The forecast saves 185 gas on the first and loses 524 on the second. The first history is the forecast itself. The [measurements and reproduction commands](../bench/results/token_compilers/book/README.md) separate successes, reverts, assumptions and all three reference compilers.
 
 ## Eight workloads
 
