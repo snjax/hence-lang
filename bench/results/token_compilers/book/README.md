@@ -6,12 +6,12 @@ Each row measures a single deployment and 47 calls. The positive history changes
 
 | History | Hence build | Runtime bytes | Deploy | Successful calls | Reverted calls | Calls | Total |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Strict | Default | 435 | 192,254 | 1,136,990 | 279,160 | 1,416,150 | 1,608,404 |
-| Strict | Deployment only | 427 | 190,526 | 1,179,257 | 279,006 | 1,458,263 | 1,648,789 |
-| Positive | Default | 435 | 192,254 | 1,156,995 | 317,588 | 1,474,583 | 1,666,837 |
-| Positive | Deployment only | 427 | 190,526 | 1,158,317 | 317,406 | 1,475,723 | 1,666,249 |
+| Strict | Default | 434 | 192,038 | 1,136,951 | 279,160 | 1,416,111 | 1,608,149 |
+| Strict | Deployment only | 426 | 190,310 | 1,179,197 | 279,006 | 1,458,203 | 1,648,513 |
+| Positive | Default | 434 | 192,038 | 1,156,941 | 317,588 | 1,474,529 | 1,666,567 |
+| Positive | Deployment only | 426 | 190,310 | 1,158,263 | 317,406 | 1,475,669 | 1,665,979 |
 
-The automatic build [estimates the cost of a first call](../../../../docs/fixed.md#optimizing-for-a-workload) without reading either history. A fast path skips redundant writes on zero transfers. Both ordinary debit paths share a static failure check on rejection, while successful transfers enforce the static restriction at their first effect. The second history tests sensitivity to the zero frequency. Both histories were available during development. Other workloads can change the ranking.
+The automatic build [estimates the cost of a first call](../../../../docs/fixed.md#optimizing-for-a-workload) without reading either history. A fast path skips redundant writes on zero transfers. The overflow check on a credit reuses the amount kept for the event. It tests the destination balance after the debit, including when both addresses coincide. Both ordinary debit paths share a static failure check on rejection, while successful transfers enforce the static restriction at their first effect. The second history tests sensitivity to the zero frequency. Both histories were available during development. Other workloads can change the ranking.
 
 The exact constructor takes one uint256. Two untimed constructor probes use exact arguments for Hence and permit suffixes for the archived references. The measured deployments have identical arguments. The runner checks ABI, receipts, logs, state observations and the history digest before reporting costs.
 
@@ -24,7 +24,7 @@ The exact constructor takes one uint256. Two untimed constructor probes use exac
 | Positive | Solar | 193,301 v21 | 1,475,808 v56 | 1,670,892 v21 |
 | Positive | Lithe | 202,768 v09 | 1,479,095 v37 | 1,683,120 v09 |
 
-Each minimum is taken over the [pinned settings](../strict/settings.tsv) independently. Each total uses a single image. The default saves 1,047 gas on deployment against Solar, 2,140 and 1,225 on calls alone, and 10,863 and 4,055 on the combined costs for strict and positive respectively. On the positive history, deployment pricing beats the default by 588 gas overall.
+Each minimum is taken over the [pinned settings](../strict/settings.tsv) independently. Each total uses a single image. The default saves 1,263 gas on deployment against Solar, 2,179 and 1,279 on calls alone, and 11,118 and 4,325 on the combined costs for strict and positive respectively. On the positive history, deployment pricing beats the default by 588 gas overall.
 
 The [default](default.json), [strict forecast](guided.json) and [deployment only](deploy.json) records include hashes and differences from each competitor. Proofs use Lean native evaluation. Exact allowance behavior assumes separation of the storage keys in the history's scope and coverage of every accessed pair by that scope. The separate stored-supply proof does not require those two assumptions.
 

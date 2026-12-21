@@ -63,14 +63,14 @@ The beta [source book](../examples/fixed/Token.hence) has the same six methods. 
 <!-- book -->
 | Gas | Default | `--expected-calls 0` | Best Solar |
 |---|---:|---:|---:|
-| Deploy | 192,254 | **190,526** | 193,301 |
-| Strict, 47 calls | **1,416,150** | 1,458,263 | 1,418,290 |
-| Strict, deploy and call | **1,608,404** | 1,648,789 | 1,619,267 |
-| Positive, 47 calls | **1,474,583** | 1,475,723 | 1,475,808 |
-| Positive, deploy and call | 1,666,837 | **1,666,249** | 1,670,892 |
+| Deploy | 192,038 | **190,310** | 193,301 |
+| Strict, 47 calls | **1,416,111** | 1,458,203 | 1,418,290 |
+| Strict, deploy and call | **1,608,149** | 1,648,513 | 1,619,267 |
+| Positive, 47 calls | **1,474,529** | 1,475,669 | 1,475,808 |
+| Positive, deploy and call | 1,666,567 | **1,665,979** | 1,670,892 |
 <!-- end -->
 
-The default runtime is 435 bytes. It saves 10,863 gas against Solar on the strict total and 4,055 on the positive total. Pricing deployment alone produces a 427-byte runtime. On the positive history this saves 1,728 gas at deployment and costs 1,140 more across the calls.
+The default runtime is 434 bytes. It saves 11,118 gas against Solar on the strict total and 4,325 on the positive total. Pricing deployment alone produces a 426-byte runtime. On the positive history this saves 1,728 gas at deployment and costs 1,140 more across the calls.
 
 Passing the strict history at build time reproduced the default bytes. Passing the positive history reproduced the smaller image. Verification uses the source and package alone. Each Solar row reports its own minimum over the pinned settings, with one image per total. See the [receipts, assumptions and reproduction commands](../bench/results/token_compilers/book/README.md) for the comparison with solc, Solar and Lithe.
 
