@@ -227,12 +227,14 @@ def checked_package(action, path, directory, trust, files):
     return result
 
 
-def run(action, path, directory, trust, closed_peers=None, *, optimize=False, history=None):
+def run(action, path, directory, trust, closed_peers=None, *, optimize=False, history=None, deploy_only=False):
     v.validate(action, path, directory, trust)
     targets, peers = catalog(closed_peers)
     program = path.read_text()
-    if history is not None and (action != "build" or not v.fixed_source.profile(program)):
-        raise ValueError("publication history requires a source account book build")
+    if (history is not None or deploy_only) and (action != "build" or not v.fixed_source.profile(program)):
+        raise ValueError("publication pricing requires a source account book build")
+    if history is not None and deploy_only:
+        raise ValueError("choose either --call-history or --expected-calls 0")
     if v.shared_modules(program) or v.address_modules(program):
         if peers:
             raise ValueError("this contract cannot use a closed publication certificate")
@@ -252,10 +254,12 @@ def run(action, path, directory, trust, closed_peers=None, *, optimize=False, hi
                 runtime = v._image(directory, "runtime") if action == "verify" else None
                 files = v.generate_package("build", path, directory, trust, program,
                                            mixed_built=True, proposal=proposal, optimize=runtime is None,
-                                           direct_runtime=runtime, call_history=history, zero_transfer_percent=percent)
+                                           direct_runtime=runtime, call_history=history, zero_transfer_percent=percent,
+                                           expected_calls=0 if deploy_only else None)
                 return local_pair(action, path, directory, trust, files)
-        if history is not None:
-            raise ValueError("--call-history requires a direct local book without staged errors")
+        if history is not None or deploy_only:
+            hint = "--call-history" if history is not None else "--expected-calls 0"
+            raise ValueError(f"{hint} requires a direct local book without staged errors")
         print("No publication candidate for this method set. Using Fixed.")
         return v.run(action, path, directory, trust, optimize=optimize)
     v.build_modules(*MODULES)

@@ -21,6 +21,17 @@ def indexed(*, pair=False, delegated=False):
 
 
 class History(unittest.TestCase):
+    def test_deployment_price_excludes_other_objectives(self):
+        with TemporaryDirectory() as folder:
+            package = Path(folder) / "book"
+            prefix = [sys.executable, "-B", "scripts/hence.py", "build", SOURCE, package,
+                      "--trust", "native", "--expected-calls"]
+            for options in (["1"], ["0", "--call-history", HISTORY], ["0", "--guarded"]):
+                result = subprocess.run([*prefix, *options], cwd=ROOT, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("--expected-calls", result.stderr)
+                self.assertFalse(package.exists())
+
     def test_abi_offsets(self):
         rows = {"send": indexed(), "spend": indexed(pair=True, delegated=True),
                 "grant": indexed(pair=True), "guarded": dict(indexed(), errors=["error"])}

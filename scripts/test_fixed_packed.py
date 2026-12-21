@@ -43,6 +43,45 @@ class Packed(unittest.TestCase):
         with patch.object(fixed_packed, "variants", independent):
             self.assertEqual(getters(TAGS, **args), result)
 
+    def test_cold_debit_pricing(self):
+        # A different selector, storage base and finite or unlimited
+        # allowance exercise the same rule. A wide layout lacks a packed
+        # router and must keep the existing schedule.
+        from test_fixed_pairs import mixed
+        for base, unlimited in ((1, False), (256, True), (2**160, True)):
+            opts = mixed(base, unlimited=unlimited)
+            opts.pop("sends")
+            del opts["methods"]["mint"]
+            opts["updates"].rows["send"]["ack"] = True
+            layout = views.automatic_layout(paired=True, remote=False, require_guard=False, guided=False)
+            baseline = compile_runtime(**opts, **layout)
+            cold = compile_runtime(**opts, **layout, sink_static=True)
+            if baseline.encoding != "packed":
+                self.assertEqual(cold, baseline)
+                continue
+            self.assertNotEqual(cold, baseline)
+            for image in (cold, baseline):
+                self.assertEqual(image, compile_runtime(**opts, guarded=False, match_code=image.code))
+            handler = bytes.fromhex("5b5f5f5d5f5ffd")
+            self.assertEqual(cold.code.count(handler), 1)
+            pc = cold.code.index(handler)
+            self.assertLess(pc, 256)
+            self.assertEqual(cold.code.count(bytes([0x60, pc, 0x57])), 2)
+            damaged = cold.code.replace(handler, bytes.fromhex("5b5f5f505f5ffd"))
+            with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                compile_runtime(**opts, guarded=False, match_code=damaged)
+
+    def test_cold_cost_bound(self):
+        a = (bytes(32), 7, (), "packed", (2, 5))
+        b = (bytes(33), *a[1:])
+        price = fixed_dispatch.deployment(b[0], None) - fixed_dispatch.deployment(a[0], None)
+        # A tie, a higher premium or a different table keeps the smaller
+        # deployment. Just over the break-even point, prefer the shortcut.
+        for offset in (-1, 0, 1):
+            savings = [0, -20, 79, 2 * price + 20 + offset]
+            self.assertEqual(fixed_dispatch.prefer_cold(a, b, None, savings), offset > 0)
+            self.assertFalse(fixed_dispatch.prefer_cold(a, (b[0], 8, *b[2:]), None, savings))
+
     def test_forecast(self):
         out = table()
         self.assertEqual((out.encoding, out.mode), ("packed", 8))

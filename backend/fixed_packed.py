@@ -52,8 +52,9 @@ def _source(body, methods, names):
     return source
 
 
-def link(body, methods, names, n):
-    return next(variants(body, methods, names, (n,)), None)
+def link(body, methods, names, n, *, match=None):
+    return next((image for image in variants(body, methods, names, (n,))
+                 if match is None or image[0] == match), None)
 
 
 def variants(body, methods, names, moduli):
@@ -74,11 +75,22 @@ def variants(body, methods, names, moduli):
         return
     labels = {v + ".landing:" for v in names.values()}
     groups.sort(key=lambda b: (b[0] not in labels, fixed_placement._measure(b, Counter())[0]))
-    prepared = generate.Image([op for b in groups for op in b]).prepared().relocatable()
-    for n in moduli:
-        image = _relocate(prepared, methods, names, tags, n)
-        if image is not None:
-            yield image
+
+    def relocate(order):
+        prepared = generate.Image([op for b in order for op in b]).prepared().relocatable()
+        for n in moduli:
+            image = _relocate(prepared, methods, names, tags, n)
+            if image is not None:
+                yield image
+
+    yield from relocate(groups)
+    # A common exception handler can fit below the PUSH1 boundary
+    # even if the final method extends past it. Only move whole blocks
+    # with no fallthrough. The entry table still has to fit every arm.
+    for i, block in enumerate(groups):
+        if (block[0] not in labels and block[-1] == "REVERT"
+                and source.count("@" + block[0][:-1]) >= 2):
+            yield from relocate([block, *groups[:i], *groups[i+1:]])
 
 
 def _relocate(prepared, methods, names, tags, n):

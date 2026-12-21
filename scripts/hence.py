@@ -229,8 +229,9 @@ def publication_profile(args, source):
                 raise ValueError("--guarded rejects direct entry")
         return False
     common = {"command", "engine", "source", "package", "trust", "closed_peers", "optimize"}
-    if getattr(args, "call_history", None) and fixed_views.fixed_source.profile(source.read_text()):
-        common.add("call_history")
+    deploy_only = getattr(args, "expected_calls", None) == 0
+    if (getattr(args, "call_history", None) or deploy_only) and fixed_views.fixed_source.profile(source.read_text()):
+        common.add("expected_calls" if deploy_only else "call_history")
     extra = [key for key, value in vars(args).items()
              if key not in common and value is not None and value is not False]
     if extra:
@@ -271,7 +272,10 @@ def perform(args, source):
     if weights and args.engine not in ("fixed", "accounts"):
         raise ValueError("--call-weight requires --engine fixed or accounts")
     if calls is not None and args.engine not in ("fixed", "accounts"):
-        raise ValueError("--expected-calls requires --engine fixed or accounts")
+        if calls != 0 or args.engine not in (None, "auto"):
+            raise ValueError("--expected-calls requires --engine fixed or accounts, or 0 for source books")
+        if args.guarded or getattr(args, "gas", False) or getattr(args, "call_history", None):
+            raise ValueError("source account book --expected-calls 0 needs automatic entry without --gas or --call-history")
     if args.engine == "project":
         import fixed_project
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -299,6 +303,8 @@ def perform(args, source):
         if publication_profile(args, source):
             import publication
             hints = {"optimize": True} if getattr(args, "optimize", False) else {}
+            if calls == 0:
+                hints["deploy_only"] = True
             if getattr(args, "call_history", None):
                 hints["history"] = fixed_views.call_rows(args.call_history)
             return publication.run(args.command, source, getattr(args, "package", None),
@@ -340,6 +346,8 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
+        if calls is not None and engine != "book":
+            raise ValueError("--expected-calls requires --engine fixed or accounts, or 0 for source books")
         if getattr(args, "call_history", None) and engine != "book":
             raise ValueError("--call-history requires Fixed or a source account book")
         if getattr(args, "guarded", False) and engine != "book":
@@ -508,7 +516,8 @@ def main():
         cmd.add_argument("--expected-calls", type=int, metavar="N",
                          help="Fixed or accounts with 1–64 methods: optimize deploy + N calls. "
                               "Without weights assume uniform hits. Compare indexed layouts above 22 methods "
-                              "(0 for deploy only, omit for default dispatch)")
+                              "(0 for deploy only, omit for default dispatch). "
+                              "Direct source account books accept 0 for deployment pricing only.")
 
     for name, help_text in (("explain", "show the selected profile without building a package"),
                             ("build", "create a fresh package after kernel replay"),

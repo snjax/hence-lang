@@ -959,6 +959,43 @@ def late_windows(rows, moves, percent):
     return result, adjustment
 
 
+def cold_moves(rows, joins):
+    """Offer a zero bypass on top of a compact joint debit schedule.
+
+    Compare deployment alone, shared grant replies, ordinary debits,
+    rejected debits and zero self-transfers. Reuse the same per-path
+    pricing as a weighted forecast. No estimated event frequencies.
+    """
+    pair = {n: move for n, move in joins.items() if move.joint}
+    if not pair or any(m.zero for m in pair.values()):
+        return None
+    moves = {n: rows[n] for n in pair}
+    grants = [m for m in joins.values() if not m.joint and m.reply]
+    if not grants or not all(m.early_topic for m in grants):
+        return None
+
+    # A cold access with one balance slot even when src == dst.
+    # Include the allowance slot only for delegated debits.
+    savings = [0, -12]  # no call, or PUSH + JUMP + DEST for a grant
+    for percent in (0, 100):
+        direct, gas = zero_moves(moves, pair, percent)
+        late, extra = late_windows(moves, direct, percent)
+        if late.keys() != pair.keys():
+            return None
+        for name in pair:
+            delta = gas[name] + extra[name]
+            # On success replace the entry probe (104) by the first
+            # effect. Shared LOG adds a destination. On a rejection the
+            # probe still runs and the zero bypass still has to be paid.
+            if delta + 103 <= 0:
+                return None
+            savings.append(delta + 103)
+            if percent == 0:
+                savings.append(delta)
+    return joins | {n: replace(m, zero=late[n].zero, late_window=True)
+                    for n, m in pair.items()}, savings
+
+
 def shared_zero(moves, joins, percent):
     """Use a compatible direct move's empty-memory exit before hashing.
 

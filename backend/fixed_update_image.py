@@ -519,6 +519,9 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     invert_max uses NOT for the zero test in compact and branching debits.
     early_allowance checks the requested word before masking an unlimited debit.
     sink_static allows local moves to share an exceptional static barrier on rejection.
+    With no method weights and a zero baseline budget it also compares
+    expected worst losses for the first cold transaction. Explicit
+    deployment-only builds leave sink_static disabled.
     late_windows=False pins the eager memory schedule for cost comparisons.
     Verification always considers both schedules using the submitted bytes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
@@ -695,8 +698,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             # Only locally certified joint moves with a guaranteed LOG on
             # the no-write path. Keep all precondition and ABI exits intact.
             moves = {name for name, plan in (joins or {}).items() if plan.joint and plan.late_window}
+            # Plain checked debits never emit an unlimited mask. The
+            # original build hint cannot be recovered on those paths.
+            masked = any(test[0] == "subFinite" for n in moves for test in updates.rows[n]["tests"])
             if (not moves or guarded or reads or calls or typed or lock_local or skip_unlimited
-                    or not compact_debits or quotient is not fixed_updates.Quotient.CHECK_FIRST
+                    or not compact_debits or (masked and quotient is not fixed_updates.Quotient.CHECK_FIRST)
                     or any(updates.rows[n].get("before") or "probe" in updates.rows[n] for n in moves)):
                 return None
             joins = {n: replace(plan, sink_probe=True) if n in moves else plan for n, plan in joins.items()}
@@ -737,7 +743,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             if packed_entry and match_code is not None:
                 if literals:
                     return None
-                return fixed_packed.link(body, methods, names, fixed_packed.prefix(match_code))
+                return fixed_packed.link(body, methods, names, fixed_packed.prefix(match_code), match=match_code)
             if reverse_joint and (not packed_entry or literals):
                 return None
             original = None if reverse_joint else ordinary(body)
@@ -1237,7 +1243,20 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 and fixed_dispatch.deployment(faster[0], creation_plan)
                 <= fixed_dispatch.deployment(linked[0], creation_plan)):
             linked = faster
-        if sink_static:
+        if sink_static and expected_calls == 0 and call_weights is None and late_windows and size_keys:
+            # With no history the earlier search minimized deployment.
+            # Compare a single cold start against that exact baseline.
+            trial = fixed_updates.cold_moves(updates.rows, selected.get("joins", {}))
+            if trial:
+                joins, savings = trial
+                try:
+                    moved = candidate(False, windows=True, sink=True, attach=attach, costs={},
+                                      **(selected | {"joins": joins}))
+                except fixed_dispatch.RuntimeTooLarge:
+                    moved = None
+                if moved and fixed_dispatch.prefer_cold(linked, moved, creation_plan, savings):
+                    linked = moved
+        elif sink_static:
             # Successful moves save PUSH0 PUSH0 TSTORE. Budget at most
             # one extra jump plus destination per shared boolean reply.
             try:

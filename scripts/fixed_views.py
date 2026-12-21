@@ -1080,6 +1080,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
                   packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry,
                   skip_unlimited=skip_unlimited, invert_max=invert_max, early_allowance=early_allowance)
+    book_build = action == "build" and fixed_source.profile(program)
+    cold = book_build and optimize and expected_calls is None and call_weights is None
     if optimize:
         guided = expected_calls is not None or call_weights is not None
         options = automatic_layout(paired=paired, remote=remote,
@@ -1099,8 +1101,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              creation_plan=plan, call_weights=call_weights,
                                              zero_transfer_percent=zero_transfer_percent,
                                              late_windows=late_windows,
-                                             sink_static=bool(fixed_source.profile(program) and call_weights
-                                                              and action == "build"), **layout)
+                                             sink_static=cold or (book_build and bool(call_weights)), **layout)
     groups = None
     if paired:
         groups = fixed_pair_certificate.indices(methods, getters, updates,
@@ -1109,6 +1110,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "
               f"with method weights {call_weights}")
+    elif cold:
+        print(f"Fixed dispatch {out.encoding} ({out.mode}), automatic cold-start pricing")
     elif expected_calls is not None:
         if fixed_dispatch.supported(len(methods)):
             print(f"Fixed dispatch {out.encoding} ({out.mode}), {expected_calls} expected calls "

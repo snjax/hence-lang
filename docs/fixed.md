@@ -28,9 +28,14 @@ This path supports one supply, one balance field, one ordered permission table a
 
 ### Optimizing for a workload
 
-For a direct local book without staged errors, pass a representative list of requests at build time. The compiler uses the method frequencies, the proportion of zero debits and an estimate of unlimited approvals to compare implementations. A different workload may favor a different layout.
+A direct local account book can use a short transfer path when the amount is zero. The event and return value still have to match the source. For eligible joint debits with a packed selector table, the compiler compares two layouts without a workload. It estimates deployment alone and deployment plus a single call with cold storage. Cases include approval, rejection, regular debits and zero self-transfers, including the delegated form. Each layout is scored by its largest estimated extra cost over the cheaper option for each case. A tie keeps the smaller deployment.
+
+The cold estimate allows one balance key even when sender and recipient coincide, and a separate allowance key for delegated transfers. Warm keys, repeated calls or access lists can change the ranking. The cost comparison is a compiler heuristic. The verifier checks the selected implementation independently.
+
+To optimize deployment alone, pass `--expected-calls 0`. For a direct local book without staged errors, you can also pass a representative list of requests at build time. The compiler uses the method frequencies, the proportion of zero debits and an estimate of unlimited approvals to compare implementations. A different workload may favor a different layout.
 
 ```sh
+hence build examples/fixed/Token.hence .work/compact --trust native --expected-calls 0
 hence build examples/fixed/Token.hence .work/priced --trust native \
   --call-history bench/results/token_compilers/strict/requests.json
 hence verify examples/fixed/Token.hence .work/priced --trust native

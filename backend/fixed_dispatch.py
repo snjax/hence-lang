@@ -352,6 +352,21 @@ def choose(tags, default, assemble, prices, calls, match_code, *, guarded=True, 
     return None
 
 
+def prefer_cold(current, alternative, plan, savings):
+    """Minimize worst estimated regret on deployment and up to one call.
+
+    The two candidates must use identical PC-relative dispatch. The
+    deployment comparison prices the linked constructor, not byte count.
+    Each saving is the old minus new cost for one possible first call.
+    """
+    if current[3] != "packed" or current[3:] != alternative[3:] or current[1] != alternative[1]:
+        return False
+    premium = deployment(alternative[0], plan) - deployment(current[0], plan)
+    keep = max(0, max(savings) - premium)
+    change = max(0, premium - min(savings))
+    return change < keep
+
+
 def prefer_direct(shared, direct, methods, plan, calls, weights, savings, *, minimax=False,
                   price_headers=False):
     """Compare linked images, including the forecast's hit and miss paths.
