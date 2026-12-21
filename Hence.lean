@@ -45,6 +45,7 @@ import Hence.IR.Auto.Batch.RoleNetwork
 import Hence.IR.Auto.ServiceJournalPolicy
 import Hence.IR.Auto.Remote.Scanned
 import Hence.Market.FrameGas
+import Hence.Market.PaymentFailure
 import Hence.Market.TotalHistory
 import Hence.Market.TokenHistory
 import Hence.IR.Auto.ServiceJournal

@@ -56,6 +56,36 @@ def decode (req : DSL.Service.Invocation) (ex : Exit) : Answer :=
   | .abi _ _ sig .. => .abi (Wire.decode sig.output ex).reply
   | .send .. => Exchange.Payment.reply ex
 
+/-- The transfer helper insists on ABI true. Other non-empty requests
+    in this service require a word. A plain value transfer needs only the
+    CALL success bit. The successful receipt proves this classification
+    against the actual calldata, so adding a colliding method requires
+    discharging the same obligation. -/
+def transferTag (data : Bytes) : Bool :=
+  let id := data.take 4
+  id == EVM.write 4 (Transfer.Request.transfer 0 0).id ||
+  id == EVM.write 4 (Transfer.Request.transferFrom 0 0 0).id
+
+def accepted (data : Bytes) (ex : Exit) : Bool :=
+  if data.isEmpty then ex.success
+  else if transferTag data then decide (Wire.decode .bool ex = .value 1)
+  else (PeerCall.result ex).isSome
+
+theorem tag (id : Nat) (payload : Bytes) :
+    transferTag (EVM.write 4 id ++ payload) =
+      (EVM.write 4 id == EVM.write 4 (Transfer.Request.transfer 0 0).id ||
+       EVM.write 4 id == EVM.write 4 (Transfer.Request.transferFrom 0 0 0).id) := by
+  unfold transferTag
+  rw [List.take_left' (EVM.write_length 4 id)]
+
+theorem transferAccepted {ex : Exit} (ack : Wire.decode .bool ex = .value 1) :
+    accepted r.bytes ex = true := by
+  have tag : transferTag r.bytes = true := by
+    rw [Transfer.Request.bytes, tag]
+    cases r <;> simp [Transfer.Request.id]
+  have nonempty : r.bytes.isEmpty = false := by cases r <;> rfl
+  simp only [accepted,nonempty,tag,Bool.false_eq_true,↓reduceIte,ack,decide_true]
+
 /-- Each answer is backed by a launched CALL. The logs at the continuation
     are exactly those committed by the last child, including arbitrary token
     events. The parent's appended logs are handled separately. -/
@@ -68,7 +98,8 @@ inductive Payments (pool : Address) (baseObs : List Observation) :
       (self : p.env.owner = pool) (rw : p.env.readOnly = false)
       (bound : Market.Request.Binds p req f)
       (ran : run j f = some a) (covered : Gate.Covered pool j f a)
-      (ok : a.exit.success = true) (reply : decode req a.exit = ans) :
+      (ok : a.exit.success = true) (reply : decode req a.exit = ans)
+      (ack : accepted f.data a.exit = true) :
       Payments pool baseObs (rs ++ [ans]) (tr ++ [.call req ans])
         (p.observations ++ (⟨.call req.amount,f,a.exit,a.gasLeft⟩ :: a.observed))
         a.pending.ledger.state.logs
@@ -78,7 +109,7 @@ theorem Payments.blocked {pool baseObs rs tr obs logs}
     ∃ extra, obs = baseObs ++ extra ∧ ∀ o ∈ extra, Gate.Blocked pool o := by
   induction h with
   | nil => exact ⟨[],(List.append_nil _).symm,by simp⟩
-  | paid _ _ _ _ _ covered _ _ ih =>
+  | paid _ _ _ _ _ covered _ _ _ ih =>
     obtain ⟨left,eq,safe⟩ := ih
     rw [eq,List.append_assoc]
     exact ⟨_,rfl,fun o mem => (List.mem_append.mp mem).elim (safe o)
@@ -122,6 +153,7 @@ theorem transferred (shared : ServicePayout.Shared code reject perform gas)
       rw [show r.signature.output = .bool by cases r <;> rfl,ack]
       rfl
     exact .paid (p:=u) prior rfl h.rw (Market.Request.transfer u token fit) ran covered ok reply
+      (transferAccepted (r:=r) ack)
   · change (project (patch p.journal p.env.owner ((project p.journal p.env.owner).touch 0))
       p.env.owner).current = _
     rw [project_patch]; rfl
@@ -148,7 +180,7 @@ theorem sent (shared : ServicePayout.Shared code reject perform gas)
     exact held
   · change Payments _ _ _ _ _ (Send.finish p to eth rest a).journal.ledger.state.logs
     rw [Send.commit ok]
-    refine .paid (p:=p) prior rfl h.rw (Market.Request.payment p to eth).1 ran covered ok ?_
+    refine .paid (p:=p) prior rfl h.rw (Market.Request.payment p to eth).1 ran covered ok ?_ ok
     change DSL.Service.Answer.send a.exit.success _ = _
     rw [ok]
 

@@ -47,6 +47,14 @@ def main():
         assert set(groups["liquidityRun.success"]) == lp
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
+        payments = coverage["paymentFailures"]
+        assert payments["signatures"] == groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
+        assert payments["exhausted"] == "inconclusive" and not payments["parentResultAssumed"]
+        assert payments["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
+        assert set(payments["rejected"]["send"]) == {"revert", "exception"}
+        assert set(payments["rejected"]["peer"]) == {"revert", "exception", "empty", "short"}
+        assert all(set(payments["rejected"][key]) == set(payments["rejected"]["peer"]) | {"false", "dirtyBool"}
+                   for key in ("transfer", "transferFrom"))
         history = coverage["storageHistory"]
         assert history["scope"] == "admissibleSequences" and history["fromDeployment"]
         assert history["active"] == dict(
@@ -184,6 +192,8 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import Hence.Market.StateHistory" in expected
+        assert "paymentFailures : ∀ {p}" in expected and "w.paymentFailures raw body p" in expected
+        assert "Candidate.stages.verify.paymentFailures" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"

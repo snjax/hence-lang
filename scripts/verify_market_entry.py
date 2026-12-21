@@ -16,6 +16,7 @@ import verify_market as package
 ENTRY = replay.HISTORY
 ABI = "Hence.DSL.Service.Json"
 TOKEN_HISTORY = "Hence.Market.TokenHistory"
+PAYMENT_FAILURE = "Hence.Market.PaymentFailure"
 
 SOURCE_BINDING = """
 namespace Hence.Candidate
@@ -408,6 +409,19 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
+        payments = dict(
+            signatures=groups["swap"] + groups["routedResult"] + liquidity,
+            check="IR.Auto.ServicePaymentResult.probe", theorem="Required.paymentFailures",
+            parentResultAssumed=False, exhausted="inconclusive",
+            requires=["admittedUnlockedGatedFrame", "matchingState", "liveKeys", "separateKeys",
+                      "installedDirectRuntime", "validAmbient"],
+            executable=["supportedPrefix", "rejectedCall", "localTail"],
+            symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
+            rejected=dict(transfer=child_failures + ["false", "dirtyBool"],
+                          transferFrom=child_failures + ["false", "dirtyBool"],
+                          peer=child_failures, send=["revert", "exception"]),
+            proves=["observedChild", "restoredJournal", "revertOrException"],
+            fundedWritable=["emptyRevert", "sourceFailure", "exactReplyConsumption", "unchangedSourceState"])
         execution = dict(inputs="framesWithoutReceipts", parentResultAssumed=False,
                          carries="ownerPersistentStorage", orderedReceipts=True,
                          requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile",
@@ -467,7 +481,7 @@ class MarketAudit(auto_trust.Audit):
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
-                    initialPayment=seed, routedGuardFailures=routed,
+                    initialPayment=seed, routedGuardFailures=routed, paymentFailures=payments,
                     localFrameGasCaps=local,
                     quoteFrameGas=dict(sufficient=costs("quotes.observed"), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
@@ -540,12 +554,16 @@ import {replay.FRAME_GAS}
 import {module}
 import {ABI}
 import Hence.Market.RootInputs
+import {PAYMENT_FAILURE}
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
-def Required : Prop :=
-  Market.Replay.NetworkCertified shares base actions boot body {base} {total}
+structure Required : Prop extends
+    Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
+  paymentFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
+    ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
+      Market.Replay.Checked raw boot body {base} {total} w ∧ w.paymentFailures raw body p
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -564,8 +582,11 @@ import Certificate
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-theorem {main} : Required :=
-  (Candidate.stages.verify.deliver Candidate.sources).withNetworks
+theorem {main} : Required where
+  toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
+  paymentFailures := fun {{_}} src =>
+    ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
+      Candidate.stages.verify.paymentFailures (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=
@@ -657,7 +678,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", PAYMENT_FAILURE, *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)

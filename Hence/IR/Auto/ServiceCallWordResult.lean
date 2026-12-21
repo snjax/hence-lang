@@ -34,7 +34,7 @@ theorem CallWord.invoke_success (eq : invoke j p target value args xs k = some o
   exact ⟨a,n,ran,word,Nat.le_of_not_lt paid,eq⟩
 
 namespace ServiceCallWordResult
-open ServicePaymentResult (Open Payments decode)
+open ServicePaymentResult (Open Payments decode transferTag accepted)
 
 def ReturnsWord : DSL.Service.Invocation → Prop
   | .abi _ _ sig .. => sig.output = .uint
@@ -70,7 +70,7 @@ variable {code : Bytes} {reject : Nat} {baseObs : List Observation}
 theorem invoke_paid (eq : CallWord.invoke j p target value args xs k = some o)
     (ok : o.exit.success = true) (gate : Gate.Installed code reject) (h : Open code p)
     (req : DSL.Service.Invocation) (bound : Market.Request.Binds p req (PeerCall.child p target value args))
-    (word : ReturnsWord req)
+    (word : ReturnsWord req) (payload : transferTag args = false)
     (prior : Payments p.env.owner baseObs rs tr p.observations p.journal.ledger.state.logs) :
     ∃ q x, let ans : Answer := .abi (.returned x)
       k q x = some o ∧ Open code q ∧
@@ -97,7 +97,9 @@ theorem invoke_paid (eq : CallWord.invoke j p target value args xs k = some o)
   · change Gate.locked u.journal p.env.owner
     rw [Gate.locked,PeerCall.committed paid,covered.root.after.transient,same]
     exact h.busy
-  · have payment := Payments.paid (p:=p) prior rfl h.rw bound ran covered paid (decoded word read)
+  · have ack : accepted args a.exit = true := by
+      simp [accepted,payload,read,paid]
+    have payment := Payments.paid (p:=p) prior rfl h.rw bound ran covered paid (decoded word read) ack
     have amount : req.amount = value := messageAmount bound.1
     rw [amount] at payment
     change Payments _ _ _ _ u.observations u.journal.ledger.state.logs

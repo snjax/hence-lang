@@ -63,7 +63,9 @@ theorem forward_success {e : Exact} {site : ServicePeerPayment.Site} {tail : Lis
   obtain ⟨q,y,finish,_,hist,same,owner,sender,_,data,word⟩ :=
     ServiceCallWordResult.invoke_paid cont ok charge.shared.gate (opened.next _ _)
       (how.request b eth peer to) (ServicePeerPayment.request b site how eth peer to)
-      (ServiceCallWordResult.peerWord how b eth peer to) prior
+      (ServiceCallWordResult.peerWord how b eth peer to) (by
+        simp only [Market.Peer.Mode.data, Market.Peer.first, List.append_assoc, ServicePaymentResult.tag]
+        cases mode e x <;> simp only [Market.Peer.Mode.selector, Transfer.Request.id] <;> decide) prior
   simp only [ServicePeerPayment.ready,nextOwner,nextSender,ServiceSettlement.data_next,
     ServiceSettlement.journal_next] at hist same owner sender data
   rw [who] at hist

@@ -1,0 +1,161 @@
+"""Exercise rejection discovery at PC zero across payment roles and nested failures."""
+import subprocess
+
+import market_replay as replay
+from test_market_word_bounds import bounded
+from verify_market_entry import PAYMENT_FAILURE
+
+
+def frames(plan):
+    # Select by lowered role, including both add-liquidity branches.
+    selectors = replay.market.entries(plan)
+    lp = plan["liquidity"]
+    issue = lp["issue"]["name"]
+    yield 0, [], 5, 20, 0
+    yield selectors[issue][0], [1, 9, 1000], 7, 20, 0
+    yield selectors[issue][0], [1, 9, 1000], lp["minimum"], 0, 0
+    yield selectors[lp["burn"]["name"]][0], [7, 6, 1, 1000], 0, 20, 100
+    for row in plan["direct"]:
+        to = [600] if row["recipient"] is not None else []
+        args, value, other = {
+            "ethInput": ([1, 1000], 5, 0),
+            "ethOutput": ([1, 1000], 5, 100),  # refund to sender even on Transfer
+            "tokenInput": ([5, 1, 1000], 0, 600 if to else 100),
+            "tokenOutput": ([2, 9, 1000], 0, 600 if to else 100),
+        }[row["path"]]
+        yield selectors[row["name"]][0], args + to, value, 20, other
+    for row in plan["routes"]:
+        to = [600] if row["recipient"] is not None else []
+        args = [5, 7, 2, 1000] + to + [700 if row["lookup"] else 500]
+        yield selectors[row["name"]][0], args, 0, 20, 500
+
+
+CHECKS = """
+def reply (n : UInt8) : Bytes := [96,n,95,82,96,32,95,243]
+def dispatch (query pay : Bytes) : Bytes :=
+  [0x36,96,36,0x14,96,UInt8.ofNat (7 + pay.length),0x57] ++ pay ++ [0x5b] ++ query
+
+abbrev Case := Nat × List Nat × Nat × Nat × Nat
+def stop : Bytes := [95,95,253]
+def burn : Bytes := [95,86]
+
+-- The token can catch a failed CALL, a DELEGATECALL inheriting the pool
+-- sender, or an attempted callback to the locked pool, then return true.
+def caught (target : UInt8) (delegate : Bool) : Bytes :=
+  [95,95,95,95] ++ (if delegate then [] else [95]) ++
+    [96,target,0x5a,if delegate then 0xf4 else 0xf1,0x50] ++ reply 1
+
+structure Fixture where
+  transfer : Bytes := reply 1
+  peer : Bytes := reply 0
+  receiver : Bytes := []
+  fuel : Nat := 1200
+  want : Nat := 0
+  nested : Bool := false
+  unsupported : Bool := false
+  depth : Nat := 0
+
+def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Option Outcome :=
+  let (sel,args,value,supply,_) := sample
+  let data := if args.isEmpty then [] else EVM.write 4 sel ++ args.flatMap (EVM.write 32)
+  let f : Frame := ⟨200,200,100,value,data,gas,false⟩
+  let slots := fun (a : Address) (k : Nat) =>
+    if a != 200 then 0 else if k == 0 then 400 else if k == Exchange.factorySlot then 300 else
+    if k == 1 || k == LP.units 100 then supply else 0
+  let j : State := {
+    ledger := {
+      state := {current := slots, original := slots}
+      balance := fun a => if a == 200 then value + supply else 0
+      code := fun a => if a == 200 then code else
+        if a == 300 then (if supply == 0 then reply 200 else [97,1,244,95,82,96,32,95,243]) else
+        if a == 400 then dispatch (reply 20) c.transfer else
+        if a == 500 then dispatch (reply 2) c.peer else
+        if a == 201 then stop else c.receiver}
+    depth := c.depth}
+  (probe c.fuel j f, run j f)
+
+def check (sample : Case) (c : Fixture) : Bool :=
+  let (_,_,value,supply,_) := sample
+  match trial sample c 2000000 with
+  | (some v, some o) =>
+      v.frame.codeAt.val == c.want && v.frame.sender == 200 && o.observed.contains v &&
+        o.exit == .reverted [] && o.pending.ledger.state.logs.isEmpty &&
+        o.pending.ledger.state.transient 200 0 == 0 && o.pending.ledger.state.current 200 1 == supply &&
+        o.pending.ledger.balance 200 == value + supply
+  | (none, some o) =>
+      if c.unsupported then false
+      else if c.fuel == 1 || c.depth == 1024 then o.exit == .reverted []
+      else c.want == 0 && o.exit.success &&
+        (!c.nested || o.observed.any fun v => !v.exit.success)
+  | (none, none) => c.unsupported
+  | (_, _) => false
+
+def matrix (sample : Case) : Bool :=
+  let (_,_,_,_,other) := sample
+  let invalid := [stop,burn,[0],(reply 1).set 5 31]
+  check sample {} &&
+    check sample {transfer := (reply 1).set 5 33, peer := (reply 2).set 5 33, receiver := reply 2} &&
+    (reply 0 :: reply 2 :: invalid).all (fun x => check sample {transfer := x, want := 400}) &&
+    if other == 500 then invalid.all fun x => check sample {peer := x, want := other}
+    else other == 0 || [stop,burn].all fun x => check sample {receiver := x, want := other}
+
+-- A reverting child spends a fixed amount on this path. Use the exact
+-- measured cost so the test survives changes to the dispatcher.
+def edge (sample : Case) : Bool :=
+  let c : Fixture := {transfer := stop, want := 400}
+  match trial sample c 2000000 with
+  | (some _, some full) =>
+    let cost := 2000000 - full.gasLeft
+    match trial sample c cost, trial sample c (cost - 1) with
+    | (some _, some exactCost), (some _, some short) =>
+        exactCost.exit == .reverted [] && exactCost.gasLeft == 0 &&
+          short.exit == .exception && short.gasLeft == 0 &&
+          short.pending.ledger.state.transient 200 0 == 0
+    | _, _ => false
+  | _ => false
+
+def controls (sample : Case) : Bool :=
+  edge sample && check sample {transfer := stop, fuel := 1} &&
+    check sample {transfer := [0x41], unsupported := true} &&
+    check sample {depth := 1024} &&
+    [caught 201 false,caught 201 true,caught 200 false].all fun x =>
+      check sample {transfer := x, nested := true}
+"""
+
+
+def exercise(plan):
+    rows = list(frames(plan))
+    assert len(rows) == 20 and len({r[0] for r in rows}) == 19
+    assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
+    code, _, _ = replay.market.link_runtime(plan)
+    tests = ",\n".join(map(str, rows))
+    text = f"""import {PAYMENT_FAILURE}
+namespace Hence.TestPaymentFailures
+open World World.Execution IR.Auto.ServicePaymentResult
+set_option maxRecDepth 32000
+set_option maxHeartbeats 5000000
+{replay.literal("code", "EVM.Bytes", code)}
+{CHECKS}
+def samples : List Case := [{tests}]
+example : samples.all matrix = true := by native_decide
+example : controls (0,[],5,20,0) = true := by native_decide
+end Hence.TestPaymentFailures
+"""
+    try:
+        replay.check(text)
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(exc.stdout + exc.stderr) from exc
+
+
+def main():
+    source = replay.DEFAULT.read_text()
+    changed = bounded(source).replace("addLiquidity", "issueUnits").replace(
+        "ethToTokenSwapInput", "buyUnits").replace("tokenToTokenSwapInput", "bridgeInput")
+    replay.lake_build.build(PAYMENT_FAILURE, stdout=subprocess.DEVNULL)
+    for plan in replay.market.trade_plans([source, changed]):
+        exercise(plan)
+    print("Market payment discovery checked across 20 paths on each of two linked runtimes.")
+
+
+if __name__ == "__main__":
+    main()
