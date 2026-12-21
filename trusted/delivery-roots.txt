@@ -183,6 +183,7 @@ Hence.World.Series
 
 [auto-Parameter Delivery abi-factory]
 +parameter
+Hence.DSL.Determinism
 Hence.IR.Auto.Extension
 Hence.IR.Auto.Footprint
 Hence.World.GatedStorage
@@ -194,6 +195,7 @@ Hence.IR.Auto.FrameGas
 
 [auto-Deploy Delivery abi-auto]
 +deployment
+Hence.DSL.Determinism
 Hence.IR.Auto.Extension
 Hence.IR.Auto.Footprint
 Hence.World.GatedStorage
@@ -205,6 +207,7 @@ Hence.IR.Auto.FrameGas
 
 [auto-Batch Delivery abi-factory]
 +batch
+Hence.DSL.Determinism
 Hence.IR.Auto.Extension
 Hence.IR.Auto.Footprint
 Hence.World.GatedStorage

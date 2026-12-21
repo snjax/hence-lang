@@ -3,6 +3,7 @@ from auto_bounds import Hints, wide_coefficient
 from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules, unconditional
 import auto_fullmath as fm
 import auto_totals
+import auto_unique
 import auto_instruction
 from auto_instruction import step
 import auto_parameter
@@ -1634,7 +1635,9 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
                              for i in contract["invariants"] if "every" in i)
     if image.totals:
         yield "import Hence.DSL.Conservation"
+    yield "import Hence.DSL.Property.Unique"
     yield from header(raw, data, image, closed, leaves=leaves)
+    yield from auto_unique.certificate(contract, data.get("constructor"), tactics)
     yield from storage_map(image)
     yield from auto_extension.certificate(data, image, closed)
     if image.fees:

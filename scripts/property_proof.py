@@ -53,7 +53,9 @@ def project(tree, quotients):
     if op == "sender":
         return "ctx.sender", "Projects.sender"
     if op == "scalar" and isinstance(args[0], tuple):
-        raise ValueError("arithmetic on an individual account balance is not supported in this proof")
+        _, field, owner = args[0]
+        address, proof = project(owner, quotients)
+        return f"(ctx.read (.field {quote(field)} {address}))", f"(Projects.field {proof})"
     if op == "scalar":
         return f"(ctx.read {key(args[0])})", "Projects.scalar"
     if op not in ("add", "sub", "mul", "div"):
@@ -66,9 +68,15 @@ def project(tree, quotients):
     return f"({a}{symbol}{b})", f"(Projects.{op} {pa} {pb})"
 
 
-def obligation(j, method, fields, tactics, *, relation=None, finish=None):
+def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolve=None):
     statement = (f"StepCheck spec ({relation}) m{j}" if relation else f"Check spec measure m{j} ordering")
-    yield f"""theorem check{j} : {statement} := by
+    method_ref = f"m{j}" if j is not None else "initEntry"
+    if resolve:
+        yield f"""theorem solved{j if j is not None else 'Init'} : DSL.Method.Determined spec {method_ref} := by
+  apply Resolves.sound
+  intro ctx"""
+    else:
+        yield f"""theorem check{j} : {statement} := by
   intro ctx b inv post"""
     # Split once per evaluated expression, short-circuiting inactive prefixes.
     # The DSL also allows partial expressions. Failure to produce 1 does not
@@ -111,20 +119,24 @@ def obligation(j, method, fields, tactics, *, relation=None, finish=None):
             op = "=" if active else "≠"
             yield f"{indent}  have {label} : {goal} {op} some true := {proof}"
             branches[gs] = label, active
-        for block in branch(j, method, fields, tactics, known, branches, finish):
+        for block in branch(method_ref, method, fields, tactics, known, branches, finish, resolve):
             for line in block.splitlines():
                 yield indent + line
 
     yield from visit({}, "")
 
 
-def branch(j, method, fields, tactics, known, branches, finish):
+def branch(method_ref, method, fields, tactics, known, branches, finish, resolve):
     quotients = {}
     constrained = False
     updates, steps, facts, changes = [], [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
 
+    holes, constraints = [], []
+
     def assume(tree, fact):
+        if resolve:
+            return
         if tree[0] in ("lt", "le", "ne", "eq"):
             _, a = project(tree[1], {})
             _, b = project(tree[2], {})
@@ -155,12 +167,21 @@ def branch(j, method, fields, tactics, known, branches, finish):
         if finish and op in ("unknown", "constrain"):
             raise ValueError("ratio proof requires resolved scalar writes")
         if op == "unknown":
+            holes.append(name)
+            if resolve and isinstance(name, tuple):
+                _, field, owner = name
+                address, arg = project(owner, {})
+                updates.append(f".unknown (.field {quote(field)} {address})")
+                steps.append(f"apply Writes.field {arg} Projects.unknown")
+                continue
             updates.append(f".unknown {key(name)}")
             steps.append("apply Writes.write Projects.unknown")
-            expressions[name][0] = None
+            if not resolve:
+                expressions[name][0] = None
             continue
         if op == "constrain":
             constrained = True
+            constraints.append((name, tree))
             caps, test = tree
             terms = [project(cap, quotients) for cap in caps]
             proof = "Projects.captures_nil"
@@ -179,7 +200,7 @@ def branch(j, method, fields, tactics, known, branches, finish):
         changes.append((op, name, tree))
         updates.append(f".{op} {key(name)} {rhs}")
         steps.append(f"apply Writes.write (Projects.{op} {proof})")
-        if finish:
+        if finish or resolve:
             continue
         if op == "assign":
             expressions[name][0] = rhs
@@ -188,11 +209,14 @@ def branch(j, method, fields, tactics, known, branches, finish):
         else:
             raise ValueError(f"unsupported assignment {op}")
     yield f"""  refine ⟨{seq(updates)}, ?_, ?_⟩
-  · unfold m{j}"""
+  · unfold {method_ref}"""
     for step in steps:
         yield "    " + step
-    yield """    exact Writes.nil
-  · intro guards h"""
+    yield "    exact Writes.nil"
+    if resolve:
+        yield from resolve(holes, constraints)
+        return
+    yield "  · intro guards h"
     for fact in facts:
         yield "    " + fact
     if facts:

@@ -33,6 +33,14 @@ Equality covers return data or failure, the state journal, nested observations a
 
 The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows both branches of each conditional jump and checks the bounds of every `CALLDATALOAD`. It rejects unknown read offsets, reads extending even one byte past the argument region and uses of `CALLDATASIZE` in the body. The entry length check has a separate proof. For [loops](../Hence/World/TailLoop.lean), it checks the back edge. Search depth does not bound runtime iterations.
 
+## Unique results
+
+Each Auto delivery requires [Contract.Determined](../Hence/DSL/Determinism.lean) for the selected constructor and every declared method. Fix the entry context and replies. The method determines a plan, including the result and trace. Any two final states realizing that plan must agree on **every** logical key. Failure restores the initial state. The property also covers aliases and fields omitted from physical storage.
+
+Uniqueness alone holds vacuously if no state satisfies the equations. The separate execution proof supplies the witness under its deployment and runtime premises. A failed equation or invariant gives no permission to insert a revert. This check applies to direct Auto deliveries, including parameterized constructors and gas certificates. Other profiles have separate statements.
+
+The [autoprover](../scripts/auto_unique.py) can use an equality, conservation of a field total or a tight integer band. For an explicit method it checks all writes together, without enumerating the guard combinations. Run `python3 -B scripts/test_auto_unique.py --linked` to exercise a weakened invariant and a missing theorem against unchanged bytecode. Rebuild Auto packages created before this requirement.
+
 ## Storage preservation
 
 The verifier compares persistent storage at entry and completion. Reverts restore the input journal. A final-state check alone allows temporary writes followed by restoration, so visibility during external calls needs a separate proof.

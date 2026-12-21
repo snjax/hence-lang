@@ -134,6 +134,7 @@ import Hence.IR.Auto.Batch.PeerProperty
 import Hence.IR.Auto.InferRemote
 import Hence.IR.Auto.InferArithmetic
 import Hence.DSL.FactoryProperty
+import Hence.DSL.Property.Unique
 import Hence.IR.Auto.WorldProperty
 import Hence.IR.Auto.World
 import Hence.IR.Auto.Batch.Property

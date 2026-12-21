@@ -201,6 +201,12 @@ theorem sender : Projects c .sender c.sender := by simp [Projects,Expr.eval]
 theorem scalar {s : String} : Projects c (.scalar s) (c.read (.scalar s)) := by
   simp [Projects,Expr.eval]
 
+theorem field {e : Expr} {i : Nat} {s : String} (h : Projects c e i) :
+    Projects c (.field s e) (c.read (.field s i)) := by
+  intro v hv
+  cases he : e.eval c <;> simp [Expr.eval,he] at hv
+  rw [← hv, h _ he]
+
 theorem add (ha : Projects c a x) (hb : Projects c b y) :
     Projects c (.add a b) (x + y) := by
   simp only [Projects,Expr.eval,bind,Option.bind,pure] at *
@@ -314,7 +320,7 @@ def StepCheck (d : Contract) (rel : State → State → Prop) (m : Method) : Pro
 def Check (d : Contract) (e : Expr) (m : Method) (order : Order := .nondecreasing) : Prop :=
   StepCheck d (fun a b => Ordered e a b order) m
 
-private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
+theorem Writes.success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
     (run : m.execute c rs = some p) (ok : p.result = .success n)
     (h : Writes c m.body us) : p.updates = us ∧ Conditions c m.body := by
   unfold Method.execute at run
@@ -355,7 +361,7 @@ theorem step_sound {rel : State → State → Prop} (same : ∀ s, rel s s)
       rw [ok] at exit
       obtain ⟨equations,post⟩ := exit
       obtain ⟨us,writes,proof⟩ := methods m (List.mem_of_find?_eq_some hm) ctx b inv post
-      obtain ⟨updates,facts⟩ := success run ok writes
+      obtain ⟨updates,facts⟩ := Writes.success run ok writes
       rw [updates] at equations
       exact proof facts equations
 

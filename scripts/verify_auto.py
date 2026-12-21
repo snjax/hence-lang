@@ -17,7 +17,7 @@ from verify_inventory import WORK, literal, obj
 
 FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex", "AutoProof.lean")
 
-SUPPORT = ("Hence.IR.Auto.FullMathCode", "Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
+SUPPORT = ("Hence.DSL.Property.Unique", "Hence.IR.Auto.FullMathCode", "Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
            "Hence.IR.Auto.Grouped", "Hence.IR.Auto.Indexed",
            "Hence.IR.Auto.Events", "Hence.IR.Auto.Arguments", "Hence.IR.Auto.Leaf",
            "Hence.IR.Auto.Instruction")
@@ -125,6 +125,7 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
+    entry = "d.initializer" if dependency == "Deploy" else "entry"
     price_import = price_claim = price_evidence = ""
     deploy_claim = deploy_evidence = ""
     if (fees is None) != (creation_limit is None):
@@ -147,6 +148,7 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
         price_evidence = "Generated.metered.gas h, "
     expected = f"""import Hence.IR.Auto.{dependency}
 import Hence.DSL.Source.Json
+import Hence.DSL.Determinism
 import Hence.IR.Auto.Footprint
 import Hence.IR.Auto.Extension
 {price_import}namespace Hence.Request
@@ -156,6 +158,7 @@ def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
     IR.Auto.StorageMap d l ∧
+    DSL.Contract.Determined d {entry} ∧
     {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧ IR.Auto.Extension.SameReceipt d j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
@@ -172,7 +175,8 @@ namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
-  ⟨Generated.spec, {fields}, Generated.verified, Generated.storageMap, {deploy_evidence}by
+  ⟨Generated.spec, {fields}, Generated.verified, Generated.storageMap,
+    Generated.UniqueState.determined, {deploy_evidence}by
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h

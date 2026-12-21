@@ -37,7 +37,9 @@ An undefined calculation in a view or an update reverts the call. An undefined i
 
 Think of the updates as constraints on one transition. The compiler chooses the storage layout and instruction order. In [Allocation](index.md) it can omit a slot. In a [self-transfer](transfers.md) two names can refer to the same wallet. Fields outside the declared changes must keep their values.
 
-The alpha recognizes specific forms of constraints. If it cannot derive a supported implementation, the build can fail even when your equations have a mathematical solution.
+For `= ?`, write enough constraints to determine a single result. In [Allocation](../examples/auto/Allocation.hence), `free + reserved + fees == 10000` determines the missing value. If you replace `==` with `<=`, the first call to `allocate(0, 1)` leaves `free = 9999` and `reserved = 0`. Both `fees = 0` and `fees = 1` now satisfy the invariant. The Auto verifier rejects a package that picks either answer.
+
+The build can also fail if the prover cannot establish [uniqueness](conformance.md#unique-results) or the compiler cannot implement the equations. A failed proof alone does not establish that two results are possible.
 
 ## Transition invariants
 
