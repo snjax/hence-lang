@@ -1,5 +1,8 @@
 import Hence.DSL.Fixed.Source
 import Hence.DSL.Guards
+import Hence.DSL.Service.Stages
+import Hence.DSL.Fixed.BalanceRules
+import Hence.IR.Auto.Batch.AccountTransfers
 import Lean.Elab.Deriving.ToExpr
 import Lean.Meta.Reduce
 import Lean.Meta.Transform
@@ -11,6 +14,8 @@ open Hence DSL.Fixed
 namespace HenceSourceBook
 open Lean Meta
 
+deriving instance Lean.ToExpr for DSL.Source.Program
+deriving instance Lean.ToExpr for DSL.Source.Factory
 deriving instance Lean.ToExpr for Atom
 deriving instance Lean.ToExpr for Field
 deriving instance Lean.ToExpr for Event
@@ -30,10 +35,18 @@ private def specialize (r : Row) : MetaM Expr := do
       if kept.contains info.name then pure false else canUnfoldDefault cfg info) do
     reduce (mkApp (mkConst ``Row.endpoint) (toExpr r))
 
-private def proposal (id : Ident) : Elab.Term.TermElabM Model := do
+private def bytes (id : Ident) : Elab.Term.TermElabM (List Nat) := do
   let raw ← Elab.Term.elabTerm id none
   let some nums ← getListLitOf? (← zetaReduce (← whnf raw)) getNatValue? | throwError "expected literal bytes"
-  match parse nums.toList with
+  return nums.toList
+
+elab "book_factory% " raw:ident : term => do
+  match DSL.Source.Factory.parse (← bytes raw) with
+  | .ok f => return toExpr f
+  | .error why => throwError "{why}"
+
+private def proposal (id : Ident) : Elab.Term.TermElabM Model := do
+  match parse (← bytes id) with
   | .error why => throwError "{why}"
   | .ok model => return model
 
@@ -259,7 +272,10 @@ theorem bindSource {raw : List Nat} {model : Model} {ds : List (Endpoint State)}
         some model.staticExceptions) ∧
       (DSL.Source.Factory.parse raw).toOption.map (fun f => checksViews f.program.contract model.rows) = some true)
     (methods : ds = model.rows.map Row.endpoint) (logs : events = model.events)
-    (faults : errors = model.errors) : Bound raw model ds events errors := by
+    (faults : errors = model.errors)
+    (factory : DSL.Source.Factory) (input : (DSL.Source.Factory.parse raw).toOption = some factory)
+    (bodies : Initiates factory ∧ Writers factory.program.contract factory.program.contract.methods ds) :
+    Bound raw model ds events errors := by
   obtain ⟨checked,views⟩ := validation
   refine ⟨checked,methods,logs,faults,?_⟩
   intro f decoded
@@ -269,8 +285,151 @@ theorem bindSource {raw : List Nat} {model : Model} {ds : List (Endpoint State)}
   obtain ⟨_,ks,_,_,_,_,_,_,_,h⟩ := shape
   have admitted : Admissions f.program.contract.methods ds :=
     entryAll _ _ (ks.trans (congrArg some (congrArg DSL.Interface.functions h)))
-  refine ⟨admitted,agrees _ (by simpa [decoded] using checked.2.2),?_⟩
+  have eq := Option.some.inj (input.symm.trans decoded)
+  subst factory
+  refine ⟨admitted,agrees _ (by simpa [decoded] using checked.2.2),?_,bodies⟩
   subst ds
   exact viewAll _ _ admitted (by simpa [decoded] using views)
+
+end HenceSourceBook
+
+namespace HenceSourceBook
+/- Symbolic replay of source rules and the generated endpoints. Splits mirror
+   Solidity input widths and simultaneous-write alias classes. They depend on
+   lowered operations, never source names or the order of checks and effects. -/
+def moved (bal : Nat → Nat) (a b n k : Nat) : Nat :=
+  let debited := fun i => if i = a then bal a - n else bal i
+  if k = b then debited b + n else debited k
+
+theorem paymentCases (s : State) (a b n : Nat) (prev : sumsTo s.balances s.supply)
+    (size : s.supply < 2^256) (src : a < 2^160) (dst : b < 2^160) :
+    (n ≤ s.balances a ∧ transferUnits s.balances a b n = some (moved s.balances a b n) ∧
+      sumsTo (moved s.balances a b n) s.supply) ∨
+    (s.balances a < n ∧ transferUnits s.balances a b n = none) := by
+  by_cases h : n ≤ s.balances a
+  · have debit : DSL.Checked.sub (s.balances a) n = some (s.balances a - n) := ite_eq_left h
+    have room := IR.Auto.Batch.Accounts.Sum.credit prev size src b n _ debit
+    have eq : transferUnits s.balances a b n = some (moved s.balances a b n) := by
+      simp [transferUnits,debit,DSL.Checked.add,room]
+      rfl
+    exact .inl ⟨h,eq,sumsTo.transfer prev src dst _ eq⟩
+  · exact .inr ⟨Nat.lt_of_not_ge h,by simp [transferUnits,DSL.Checked.sub,h]⟩
+
+theorem liftNone {α : Type} : (liftM (none : Option α) : Flow α) = .fail := rfl
+theorem liftSome {α : Type} (x : α) : (liftM (some x) : Flow α) = .done x := rfl
+
+/- Delay the relational equation until the key is known. Expanding the
+   full Equation.holds match before alias splitting is exponential. -/
+macro "book_equations" : tactic =>
+  `(tactic| (
+    intro k
+    cases k <;> simp [readAt,DSL.empty,DSL.equation,DSL.Update.target,singleBalance,moved,bne_iff_ne]
+    all_goals (repeat' split) <;> simp [DSL.Equation.holds] <;> grind))
+
+macro "book_issue" : tactic =>
+  `(tactic| (
+    intro msg n owner fit
+    refine ⟨⟨n, singleBalance msg.sender n,fun _ _ => 0⟩,?_,by decide +kernel,by decide +kernel,?_,?_,?_⟩
+    · simp [init,boot,DSL.Fixed.accepts,Field.layout,Atom.accepts,fit,applyArgs,Atom.decode,Field.decode,Pure.pure]
+    · simpa [DSL.Ty.fits] using owner
+    · simpa [DSL.Signature.accepts,DSL.Ty.fits] using fit
+    · simp [DSL.Method.execute,DSL.Signature.accepts,DSL.Ty.fits,fit,List.foldlM_cons,DSL.Frame.step,
+            DSL.enabled,DSL.Frame.apply,DSL.Expr.eval,DSL.Expr.key,DSL.Change.update,DSL.Frame.close,
+            DSL.underfunded,DSL.Equation.underfunded,DSL.equation,DSL.Update.target,
+            DSL.Method.outputValue,DSL.Expr.output,DSL.Plan.realizes,DSL.Contract.invariant,
+            DSL.Invariant.holdsAt,readAt]
+      constructor
+      · book_equations
+      · simpa [DSL.FieldTotal,readAt] using (BalanceRules.issued (supply := n) owner).1))
+
+macro "book_run" : tactic =>
+  `(tactic| simp (config := {decide := true}) [*,requireOr,ErrorDecl.accepts,DSL.Fixed.accepts,
+    Atom.accepts,DSL.Frame.fail,DSL.Failure.fromNotice,finiteDebit,DSL.Checked.sub,liftNone,liftSome,
+    DSL.Method.execute,DSL.Signature.accepts,DSL.Ty.fits,List.foldlM_cons,DSL.Frame.step,DSL.enabled,
+    DSL.Frame.apply,DSL.Expr.eval,DSL.Expr.key,DSL.Change.update,DSL.Frame.close,DSL.wireArgs,
+    DSL.underfunded,DSL.Equation.underfunded,DSL.equation,DSL.Update.target,DSL.Method.outputValue,
+    DSL.Expr.output,DSL.Plan.realizes,DSL.Contract.invariant,DSL.Invariant.holdsAt,readAt,applyArgs,
+    ackAction,action,Atom.decode,Field.decode,Field.layout,Pure.pure,Bind.bind,Flow.bind,Flow.replay,
+    observed,DSL.Outcome.logs,after])
+
+macro "book_grant" : tactic =>
+  `(tactic| (
+    intro s msg args prev size limits sender ok
+    rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [DSL.Signature.accepts,DSL.Ty.fits] at ok
+    obtain ⟨ha,hb⟩ := ok
+    simp only [Nat.reducePow] at sender
+    book_run
+    constructor
+    · book_equations
+    · simpa [DSL.FieldTotal,readAt] using prev.1))
+
+macro "book_permission " s:ident msg:ident x:ident b:ident : tactic =>
+  `(tactic| (
+    have credit := (by assumption : ∀ a d, ($s).limits a d < 2^256) $x ($msg).sender
+    simp only [Nat.reducePow] at credit
+    by_cases max : ($s).limits $x ($msg).sender = 2^256-1
+    all_goals simp only [Nat.reducePow,Nat.reduceSub] at max
+    all_goals first
+      | have isMax : ($s).limits $x ($msg).sender = 2^256-1 := max
+        have allowed : $b ≤ 2^256-1 := by omega
+        simp only [Nat.reducePow,Nat.reduceSub] at allowed
+        have noShortfall := Nat.not_lt.mpr allowed
+      | by_cases allowed : $b ≤ ($s).limits $x ($msg).sender
+        all_goals first
+          | have noShortfall := Nat.not_lt.mpr allowed
+          | have badLimit := Nat.lt_of_not_ge allowed))
+
+macro "book_payment " s:ident x:term:max a:ident b:ident src:ident dst:ident
+    prev:ident size:ident permission:tacticSeq : tactic =>
+  `(tactic| (
+    have funded : ($s).balances $x < 2^256 := Nat.lt_of_le_of_lt (($prev).1.bound $x) $size
+    simp only [Nat.reducePow] at funded
+    rcases paymentCases $s $x $a $b $prev $size $src $dst with
+      ⟨good,pay,hSum⟩ | ⟨bad,pay⟩
+    all_goals
+      first
+        | have low := Nat.not_lt.mpr good
+        | have low := Nat.not_le.mpr bad
+      by_cases alias : $x = $a
+      all_goals first | have other := Ne.symm alias | subst $a
+      all_goals $permission
+    all_goals book_run
+    all_goals
+      constructor
+      · book_equations
+      · simpa [DSL.FieldTotal,readAt, *] using hSum.1))
+
+macro "book_move" : tactic =>
+  `(tactic| (
+    intro s msg args prev size limits sender ok
+    rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [DSL.Signature.accepts,DSL.Ty.fits] at ok
+    obtain ⟨ha,hb⟩ := ok
+    simp only [Nat.reducePow] at sender
+    book_payment s (msg.sender) a b sender ha prev size skip))
+
+macro "book_delegated" : tactic =>
+  `(tactic| (
+    intro s msg args prev size limits sender ok
+    rcases args with _ | ⟨x, _ | ⟨a, _ | ⟨b, _ | _⟩⟩⟩ <;>
+      simp [DSL.Signature.accepts,DSL.Ty.fits] at ok
+    obtain ⟨hx,ha,hb⟩ := ok
+    simp only [Nat.reducePow] at sender
+    book_payment s x a b hx ha prev size book_permission s msg x b))
+
+open Lean Elab Tactic in
+elab "book_bodies " raw:ident table:ident : tactic => withMainContext do
+  let model ← proposal raw
+  evalTactic (← `(tactic| (unfold $table; constructor)))
+  evalTactic (← `(tactic| book_issue))
+  evalTactic (← `(tactic| dsimp only [Writers]))
+  for r in model.rows do
+    evalTactic (← `(tactic| constructor))
+    let discharge ← match r.op with
+      | .grant => `(tactic| (right; book_grant))
+      | .move => `(tactic| (right; book_move))
+      | .delegated _ => `(tactic| (right; book_delegated))
+      | _ => `(tactic| (left; rfl))
+    evalTactic (← `(tactic| focus $discharge:tactic))
+  evalTactic (← `(tactic| exact True.intro))
 
 end HenceSourceBook

@@ -347,10 +347,10 @@ def perform(args, source):
             else:
                 print("STATICCALL entry agrees with the parsed rules for all decoded methods.")
             if args.command == "explain":
-                print("The verifier checks getter bodies against the source interpreter.")
+                print("The verifier checks constructor, getter and writer bodies against the source interpreter.")
             else:
                 print("Getter bodies agree with the source interpreter.")
-            print("Writer and constructor body proofs still target Fixed.")
+                print("Constructor and non-static writes satisfy source equations, events and errors.")
             return result
         if engine == "static":
             if len(info["methods"]) > 1:

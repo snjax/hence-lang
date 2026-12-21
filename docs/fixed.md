@@ -60,7 +60,9 @@ Verification regenerates the Lean target from the exact file bytes. Even a renam
 
 For every getter, Lean also compares its complete body against the parsed rules for every mathematical account book, caller, decoded argument list and static flag. `totalSupply`, `balanceOf` and `allowance` must return the same word without changing state or emitting events. Invalid arguments or a result too large for the ABI must revert with empty data. The validator checks slot names, argument positions, method counts and any extra rules before accepting this proof.
 
-The constructor and writers still rely on the specialized interpretation of the source. A [differential test](../tests/SourceBook.lean) compares interpreter plans, Fixed admission and generated endpoints on a finite sample. Universal equivalence of these bodies with the general relational interpreter remains open. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
+For the constructor, Lean checks every creator and initial amount that fit the ABI against the parsed initializer, starting with all fields zero. For an ordinary write, Lean compares the generated endpoint with the interpreter for every admitted request on an account book whose balances sum to its supply and whose supply and permissions fit their storage words. The return values, ordered events, revert reason and error arguments must agree. Every resulting field must satisfy the simultaneous equations and the invariant. A revert must preserve every field. This check runs again for a changed specification, including changes to the order of guards.
+
+A [differential test](../tests/SourceBook.lean) also compares interpreter plans, Fixed admission and generated endpoints on a finite sample. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
 ### Proving conservation before choosing an implementation
 

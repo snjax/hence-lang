@@ -218,5 +218,7 @@ if __name__ == "__main__":
             result = cli("verify", SOURCE, package)
             assert "STATICCALL entry agrees" in result
             assert "Getter bodies agree with the source interpreter" in result
+            assert "Constructor and non-static writes satisfy source equations" in result
+            assert "book_bodies " in (package / "Request.lean").read_text()
             check_chain(package)
             check_edits(folder, package)

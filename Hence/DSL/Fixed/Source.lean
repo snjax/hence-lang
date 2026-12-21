@@ -323,6 +323,44 @@ def Views (spec : DSL.Contract) (ds : List (Endpoint State)) :=
   spec.methods.length = ds.length ∧
   ∀ p ∈ spec.methods.zip ds, p.1.mutability = .view → ViewAgreement spec p.1 p.2
 
+/-- Every ABI-admissible issue initializes the complete source state. -/
+def Initiates (f : DSL.Source.Factory) :=
+  ∀ (msg : Context) (n : Nat), msg.sender < 2^160 → n < 2^256 →
+    ∃ s, init.init msg [n] = .done s ∧
+      f.initializes msg.sender [n] [] ⟨.success 0,[]⟩ (readAt f.program.contract s)
+
+/-- Failed calls have no committed effects. The declared ABI fixes the types
+    and order of the named events and custom errors. -/
+def observed (ty : DSL.Ty) (out : DSL.Outcome) (a : Answer (Result State)) : Prop :=
+  match out.result, a with
+  | .success n, .success r =>
+    r.values = (if ty == DSL.Ty.unit then [] else [n]) ∧
+    r.logs.map (fun (l : Log) => (l.event.name,l.values)) = out.logs
+  | .failure .empty, .revert none => True
+  | .failure (.typed name args), .revert (some (.custom decl xs _)) => name = decl.name ∧ args = xs
+  | .failure .staticViolation, .staticViolation => True
+  | _,_ => False
+
+def after (s : State) : Answer (Result State) → State
+  | .success r => r.state
+  | _ => s
+
+/-- Compare both interpreters on every admitted non-static request. The
+    supply, book and limits are precisely the preconditions of a loaded
+    account book. Admission handles dirty calldata and the static barrier. -/
+def Writer (c : DSL.Contract) (m : DSL.Method) (d : Endpoint State) :=
+  ∀ (s : State) (msg : Context) (args : List Nat),
+   sumsTo s.balances s.supply → s.supply < 2^256 → (∀ x y, s.limits x y < 2^256) →
+   msg.sender < 2^160 → m.toSignature.accepts args = true →
+    ∃ p a, m.execute {read := readAt c s, sender := msg.sender, args} = some p ∧
+      (d.body s msg args).replay [] = some a ∧ observed m.output p.toOutcome a ∧
+      p.realizes c (readAt c s) (readAt c (after s a))
+
+def Writers (c : DSL.Contract) : List DSL.Method → List (Endpoint State) → Prop
+  | [], [] => True
+  | m::ms, d::ds => (m.mutability = .view ∨ Writer c m d) ∧ Writers c ms ds
+  | _, _ => False
+
 /-- Check both the closed denotation and the original ABI in the kernel.
 Successful parsing in the first conjunct rules out two failed decodings. -/
 def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
@@ -335,6 +373,7 @@ def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (ev
   methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors ∧
   ∀ f, (DSL.Source.Factory.parse raw).toOption = some f →
     Admissions f.program.contract.methods methods ∧
-    EntryAgreement f.program.contract.methods model.staticExceptions ∧ Views f.program.contract methods
+    EntryAgreement f.program.contract.methods model.staticExceptions ∧ Views f.program.contract methods ∧
+    Initiates f ∧ Writers f.program.contract f.program.contract.methods methods
 
 end HenceSourceBook
