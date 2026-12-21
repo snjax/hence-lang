@@ -34,6 +34,38 @@ class Trust(unittest.TestCase):
             with self.subTest(policy=policy, log=log), self.assertRaises(ValueError):
                 Audit(policy).collect({self.name}, log, self.facts(self.name))
 
+    def test_uniqueness_queries(self):
+        for owner, method, provider in (("Generated", "0", "z3"), ("Earlier", "Init", "cvc5"),
+                                        ("Later", "12", "z3")):
+            name = f"Hence.{owner}.UniqueState.solved{method}._hence_{provider}_1_1"
+            with self.subTest(name=name):
+                logged = self.query(provider, name)
+                audit = Audit(provider, (owner,))
+                audit.collect({name}, logged, self.facts(name))
+                row, = audit.report["additional"]
+                self.assertEqual((row["name"], row["provider"]), (name, provider))
+                self.assertEqual(row["sha256"], hashlib.sha256(row["query"].encode()).hexdigest())
+                other = "cvc5" if provider == "z3" else "z3"
+                for policy, record in (("native", logged), (other, logged), (provider, ""),
+                                       (provider, self.query(other, name)),
+                                       (provider, self.query(provider, name, ""))):
+                    with self.assertRaises(ValueError):
+                        Audit(policy, (owner,)).collect({name}, record, self.facts(name))
+
+    def test_uniqueness_scope(self):
+        for owner in ("Generated.Other.solved1", "Generated.UniqueState.determined",
+                      "Generated.UniqueState.solved1.extra", "AutoUpgrade.UniqueState.solved1"):
+            name = f"Hence.{owner}._hence_z3_1_1"
+            with self.subTest(owner=owner), self.assertRaisesRegex(ValueError, "unapproved"):
+                Audit("z3", ("Generated", "AutoUpgrade")).collect(
+                    {name}, self.query(name=name), self.facts(name))
+        name = "Hence.Generated.UniqueState.solved0._native.native_decide.ax_1_1"
+        with self.assertRaisesRegex(ValueError, "unapproved"):
+            Audit("native").collect({name}, "", self.facts(name))
+        name = "Hence.Earlier.UniqueState.solved0._hence_z3_1_1"
+        with self.assertRaisesRegex(ValueError, "unapproved"):
+            Audit("z3").collect({name}, self.query(name=name), self.facts(name))
+
     def test_invalid_name(self):
         for name in ("sorryAx", "choice", self.native + "x", self.name + ".extra", self.name[:-4],
                      "Hence.Generated.any._hence_z3unrelated"):

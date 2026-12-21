@@ -48,6 +48,12 @@ def _rows(text, marker):
     return rows
 
 
+def solver_fact(name, policy):
+    # Uniqueness obligations sit one namespace deeper than ordinary code proofs.
+    owner = r"(?:\w+\.\w+|(?:Generated|Earlier|Later)\.UniqueState\.solved(?:Init|[0-9]+))"
+    return re.fullmatch(rf"Hence\.{owner}\._hence_{policy}(?:_\d+)+", name)
+
+
 class Audit:
     def __init__(self, policy, namespaces=("Generated",)):
         if policy not in POLICIES:
@@ -70,7 +76,7 @@ class Audit:
             if re.fullmatch(r"Hence\.\w+\.\w+\._native\.native_decide\.ax(?:_\d+)+", name):
                 entry["provider"] = "native_decide"
             elif (self.policy != "native" and name in queries
-                  and re.fullmatch(rf"Hence\.\w+\.\w+\._hence_{self.policy}(?:_\d+)+", name)
+                  and solver_fact(name, self.policy)
                   and queries[name]["solver"] == self.policy):
                 query = queries[name]["query"]
                 if not isinstance(query, str) or not query:
