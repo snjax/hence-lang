@@ -268,3 +268,45 @@ subset. The compact dispatcher needs a collision-free mask or modulus for
 its 32 slots and a one-byte half-offset for each method. It checks the full
 selector after selecting a slot. A selector ending in zero also needs an
 explicit length check because EVM zero-extends short inputs.
+
+## Repeating a Stable proof
+
+Each `--out` and `--check` run generates a fresh Lake project. A
+successful run can leave one build in the checkout at
+`.lake/stable-linked-local-v1`.
+The verifier never seeds this project from the delivery's `.lake` or from
+the host build tree. Lake still builds the host library as a dependency.
+Only a successful audit and package comparison or export can update the
+snapshot. The build has a 256 MiB retention limit. The package contains
+no cache files.
+
+The cache belongs to the trusted local checkout. Keep it private. Its
+SHA-256 digest detects corruption and is unsuitable for authenticating a
+snapshot from another machine. Changes to the Lean revision, pinned
+toolchain, Lake configuration, host sources, declared inputs or generated
+module names trigger a fresh build. Changing generated Lean source bytes
+invalidates that module and its importers using the previous local Lake
+dependency graph. Lake rehashes all inputs with downloads disabled.
+Every check still runs `lean --trust=0 StableLink.lean` and replays every
+generated module using `leanchecker -v StableLink FixedStableB`. The final
+manifest and delivery checks are identical on cache hits and misses.
+
+To measure the effect on the same package, use a new output directory.
+The first command builds it and warms the snapshot. The second bypasses
+both reading and writing the snapshot, retaining the normal host library.
+The third allows reuse. Compare the two verification times and confirm
+the same module count, root count and gas figure.
+
+```sh
+source_file=examples/pools/projects/FullStable.hence
+mkdir -p .work
+bundle=$(mktemp -d .work/stable-cache.XXXXXX)/package
+python3 -B scripts/pool_project.py "$source_file" --out "$bundle"
+time env HENCE_STABLE_CACHE=0 python3 -B scripts/pool_project.py "$source_file" --check "$bundle"
+time env HENCE_STABLE_CACHE=1 python3 -B scripts/pool_project.py "$source_file" --check "$bundle"
+```
+
+Run `python3 -B scripts/test_stable_cache.py` for the smaller regression.
+It uses two generated Lean modules and a host dependency. It checks that a
+stale proof fails after changing a definition even with a preserved file
+timestamp, and checks isolation from supplied artifacts and failed runs.

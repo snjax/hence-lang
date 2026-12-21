@@ -7,6 +7,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
+import pool_workspace as ws
 from link_proof import Origin, read_image, run
 from stable_proof import Binding, ROOT, prices, project, roots
 from verify_link import compare, files
@@ -92,7 +93,7 @@ def record(folder, link, images, origin, modules, out, replay, *, extra_roots=()
 
 def audit(folder, link, images, origin, modules, *, extra_roots=()):
     print(f"Building {len(modules)} linked Stable modules", flush=True)
-    run(folder, "build")
+    run(folder, "--rehash", "--no-cache", "build")
     out = run(folder, "env", "lean", "--trust=0", "StableLink.lean")
     print("Replaying StableLink and FixedStableB", flush=True)
     replay = run(folder, "env", "leanchecker", "-v", "StableLink", "FixedStableB")
@@ -100,6 +101,7 @@ def audit(folder, link, images, origin, modules, *, extra_roots=()):
 
 
 def process(origin, target, check):
+    ws.separate_package(target)
     link = locate(origin)
     if check and not target.is_dir():
         raise ValueError("missing input package")
@@ -113,11 +115,12 @@ def process(origin, target, check):
         modules = write(folder, link, images, origin)
         if supplied is not None:
             compare({k:v for k,v in supplied.items() if k not in GENERATED}, files(folder))
-        audit(folder, link, images, origin, modules)
-        if supplied is not None:
-            compare(supplied, files(folder))
-        else:
-            shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+        with ws.stable_build(folder, target, modules):
+            audit(folder, link, images, origin, modules)
+            if supplied is not None:
+                compare(supplied, files(folder))
+            else:
+                shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
 
 
 def main():

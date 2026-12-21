@@ -13,6 +13,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path("Hence/DSL/ThreePool")
+STABLE = b"stable-linked:"
 
 
 def _sources(root, package=None, *, market=False):
@@ -85,8 +86,11 @@ def _locked(mode, key=None):
     lake.mkdir(exist_ok=True)
     with (lake / "hence-build.lock").open("a") as lock:
         fcntl.flock(lock, mode)
-        market = key and key.startswith(b"market-slices:")
-        yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
+        if key and key.startswith(STABLE):
+            yield lake / "stable-linked-local-v1"
+        else:
+            market = key and key.startswith(b"market-slices:")
+            yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
 
 
 def _slots(slot):
@@ -111,6 +115,7 @@ def _stamp(slot):
 def _seed(root, key=None):
     """Take a private copy under the same lock as local Lake writers."""
     expected = None
+    standalone = key and key.startswith(STABLE)
     with _locked(fcntl.LOCK_SH, key) as slot:
         if key:
             for candidate in _slots(slot):
@@ -120,6 +125,10 @@ def _seed(root, key=None):
                     expected = saved[1]
                     break
         if expected is None:
+            # Linked Stable has a separate Lake project. The host's build
+            # contains unrelated modules and must never be its fallback.
+            if standalone:
+                return False
             build = ROOT / ".lake/build"
             if build.is_dir():
                 _copy(build, root)
@@ -131,7 +140,7 @@ def _seed(root, key=None):
     except (ValueError, OSError):
         pass
     shutil.rmtree(root / ".lake/build")
-    return _seed(root)
+    return False if standalone else _seed(root)
 
 
 def _publish(root, key, previous=None):
@@ -172,13 +181,94 @@ def stage(root):
     _seed(root)
 
 
+def separate_package(folder):
+    package = folder.resolve()
+    lake = (ROOT / ".lake").resolve()
+    if package.is_relative_to(lake) or lake.is_relative_to(package):
+        raise ValueError("Keep the package separate from the local Lake cache")
+
+
+def _stable_key(root, modules):
+    """Pin the host, generated library names and toolchain across DSL edits."""
+    h = hashlib.sha256(subprocess.check_output(["lean", "--githash"], cwd=root))
+    h.update(_digest(ROOT / "Hence").encode())
+    config = tomllib.loads((ROOT / "lakefile.toml").read_text())
+    paths = [ROOT / name for name in ("Hence.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain")]
+    paths.extend(ROOT / item["path"] for item in config.get("input_file", ()))
+    paths.extend(root / name for name in ("lakefile.toml", "lean-toolchain"))
+    for path in paths:
+        h.update(hashlib.sha256(path.read_bytes()).digest())
+    h.update(json.dumps(sorted(modules)).encode())
+    return STABLE + h.hexdigest().encode()
+
+
+def _stable_invalidate(build, sources):
+    """Force recompilation of changed modules and their transitive importers."""
+    old = json.loads((build / "hence-sources.json").read_bytes())
+    if old == sources:
+        return
+    if not isinstance(old, dict) or old.keys() != sources.keys():
+        raise ValueError("Different generated modules")
+    changed = {name for name in sources if old[name] != sources[name]}
+    for name in sources:
+        rel = Path(*name.split("."))
+        # Local Lake records every transitive import for this module. Never
+        # open paths from its setup file. The old private project is gone.
+        setup = json.loads((build / "ir" / rel.with_suffix(".setup.json")).read_bytes())
+        if (not isinstance(setup, dict) or setup.get("name") != name
+                or not isinstance(setup.get("importArts"), dict)):
+            raise ValueError("Missing local import metadata")
+        if name in changed or not changed.isdisjoint(setup["importArts"]):
+            for suffix in (".trace", ".olean"):
+                (build / "lib/lean" / rel.with_suffix(suffix)).unlink(missing_ok=True)
+
+
+@contextmanager
+def stable_build(root, package, modules):
+    """Reuse only a previously audited local build in a fresh generated project."""
+    if (root / ".lake").exists() or (root / ".lake").is_symlink():
+        raise ValueError("Expected a fresh Stable workspace")
+    if os.environ.get("HENCE_STABLE_CACHE") == "0" or package.resolve().is_relative_to(ROOT / "Hence"):
+        yield
+        return
+    build = root / ".lake/build"
+    try:
+        key = _stable_key(root, modules)
+        sources = {}
+        for name in modules:
+            path = root / Path(*name.split(".")).with_suffix(".lean")
+            sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        previous = _seed(root, key)
+        if previous:
+            try:
+                _stable_invalidate(build, sources)
+            except (OSError, ValueError):
+                shutil.rmtree(build)
+                previous = False
+    except (ValueError, OSError, subprocess.CalledProcessError):
+        # An unavailable cache or a partial copy must leave a clean build.
+        shutil.rmtree(root / ".lake", ignore_errors=True)
+        if (root / ".lake").exists():
+            raise
+        yield
+        return
+    yield
+    # The caller has completed source checking, replay and package comparison.
+    # Retain one project, even when the caller alternates many DSL edits.
+    try:
+        (build / "hence-sources.json").write_text(json.dumps(sources, sort_keys=True))
+        if sum(p.stat().st_size for p in build.rglob("*")) <= 256 * 1024**2:
+            _publish(root, key, previous)
+    except OSError:
+        pass
+
+
 @contextmanager
 def isolated(engine, folder, configure):
     """Compile only local code. Include the selected parameters in the cache key."""
     package = folder.resolve() if folder is not None else None
-    lake = (ROOT / ".lake").resolve()
-    if package and (package.is_relative_to(lake) or lake.is_relative_to(package)):
-        raise ValueError("Keep the package separate from the local Lake cache")
+    if package:
+        separate_package(package)
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="specialized-", dir=work) as tmp:

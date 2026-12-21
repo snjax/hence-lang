@@ -1,5 +1,6 @@
 """Plan, prove or independently verify a pool deployment from one closed .hence file."""
 import argparse
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -8,6 +9,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
+import pool_workspace as ws
 import link_proof as lp
 import link_stable as stable
 from stable_proof import Pricing
@@ -280,6 +282,8 @@ def audit(folder, plan, images, modules):
 
 def prove(plan, target, *, check):
     """Check only freshly reconstructed local proof sources, even for --check."""
+    if plan.stable:
+        ws.separate_package(target)
     if check and not target.is_dir():
         raise ValueError("missing input package")
     if target.exists() and not (target / "project.hence").is_file():
@@ -301,11 +305,12 @@ def prove(plan, target, *, check):
                 compare({k: v for k, v in supplied.items() if k not in stable.GENERATED}, files(folder))
             else:
                 compare(supplied, files(folder), initial=True)
-        audit(folder, plan, images, modules)
-        if supplied is not None:
-            compare(supplied, files(folder))
-        else:
-            shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
+        with ws.stable_build(folder, target, modules) if plan.stable else nullcontext():
+            audit(folder, plan, images, modules)
+            if supplied is not None:
+                compare(supplied, files(folder))
+            else:
+                shutil.copytree(folder, target, ignore=shutil.ignore_patterns(".lake", "lake-manifest.json"))
     print(f"Verified {plan.profile} project at {target}")
 
 
