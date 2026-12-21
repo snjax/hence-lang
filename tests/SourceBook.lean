@@ -29,6 +29,25 @@ def changed (a b : String) := check (token.replace a b)
 #guard (check (token ++ "\n#eval IO.println 42")).isNone
 #guard (check (token ++ "\nimport Lean")).isNone
 
+section
+open Hence DSL
+
+private def miniBook : Contract := { name := "Mini", methods := [], invariants := [.sum "units" (.scalar "supply")] }
+
+#guard !determined miniBook [.unknown (.field "other" 0)]
+#guard !determined miniBook [.unknown (.field "units" 0), .unknown (.field "units" 1)]
+example (src dst n : Nat) (s : DSL.State) :
+    OnlySolution ⟨⟨.success 1, []⟩, [.debit (.field "units" src) n, .unknown (.field "units" dst)]⟩ miniBook s := by
+  apply oneResult
+  rfl
+
+example (src dst n : Nat) (s : DSL.State) :
+    OnlySolution ⟨⟨.success 1, []⟩, [.unknown (.field "units" src), .debit (.field "units" src) n,
+         .debit (.relation "perms" src dst) n]⟩ miniBook s := by
+  apply oneResult
+  rfl
+end
+
 def typed := ((token.replace "  constructor("
     "  error InsufficientBalance(address, UInt, UInt)\n  error Denied(address, UInt, UInt)\n  constructor(").replace
     "    src.balance -="

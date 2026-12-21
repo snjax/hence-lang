@@ -318,6 +318,67 @@ theorem paymentCases (s : State) (a b n : Nat) (prev : sumsTo s.balances s.suppl
 theorem liftNone {α : Type} : (liftM (none : Option α) : Flow α) = .fail := rfl
 theorem liftSome {α : Type} (x : α) : (liftM (some x) : Flow α) = .done x := rfl
 
+section
+open DSL
+
+/- Compute a sufficient uniqueness condition on the updates in the actual plan.
+   All known keys are fixed by their equations. One unknown is fixed by the
+   sum if the total is also a known key. No distinct-owner assumption is used. -/
+def holes : List Update → List Key
+  | [] => []
+  | .unknown k :: us => k :: holes us
+  | _ :: us => holes us
+
+def determined (c : Contract) (us : List Update) : Bool :=
+  match holes us with
+  | [] => true
+  | [.field f _] => c.invariants.any fun
+    | .sum name (.scalar _) => name == f
+    | _ => false
+  | _ => false
+
+theorem holeMem {k : Key} {us : List Update} (h : Update.unknown k ∈ us) : k ∈ holes us := by
+  induction us with
+  | nil => contradiction
+  | cons u us ih =>
+    cases u <;> simp [holes] at * <;> grind
+
+theorem oneResult (p : Plan) (c : Contract) (s : DSL.State) (det : determined c p.updates = true) :
+    OnlySolution p c s := by
+  intro a b ha hb
+  unfold Plan.realizes at ha hb
+  cases h : p.result <;> simp only [h] at ha hb
+  case failure => exact ha.symm.trans hb
+  obtain ⟨ea,ia⟩ := ha
+  obtain ⟨eb,ib⟩ := hb
+  unfold determined at det
+  split at det
+  · next no =>
+    exact funext fun k => ea.agree eb (fun h => by simpa [no] using holeMem h)
+  · next f addr one =>
+    have same : ∀ (k : Key), k ≠ .field f addr → b k = a k := fun k ne =>
+      eb.agree ea fun h => ne (by simpa [one] using holeMem h)
+    obtain ⟨r,mem,checks⟩ := List.any_eq_true.mp det
+    split at checks <;> try contradiction
+    next _ name supply =>
+    have sameName := eq_of_beq checks
+    subst name
+    obtain ⟨x,xa,ta⟩ := ia.2 _ mem
+    obtain ⟨y,yb,tb⟩ := ib.2 _ mem
+    simp [Expr.eval,same (.scalar supply) (by simp)] at xa yb
+    subst x y
+    obtain ⟨n,tn,totals⟩ := ta.update (owner := addr) (b := b)
+      (fun i ne => same _ (by simp [Ne.symm ne]))
+    rw [tn.unique tb] at totals
+    exact funext fun k => by
+      by_cases atHole : k = .field f addr
+      · subst k
+        exact Nat.add_left_cancel totals
+      · exact (same k atHole).symm
+  · contradiction
+
+end
+
 /- Delay the relational equation until the key is known. Expanding the
    full Equation.holds match before alias splitting is exponential. -/
 macro "book_equations" : tactic =>
@@ -329,7 +390,7 @@ macro "book_equations" : tactic =>
 macro "book_issue" : tactic =>
   `(tactic| (
     intro msg n owner fit
-    refine ⟨⟨n, singleBalance msg.sender n,fun _ _ => 0⟩,?_,by decide +kernel,by decide +kernel,?_,?_,?_⟩
+    refine ⟨⟨n, singleBalance msg.sender n,fun _ _ => 0⟩,?_,⟨by decide +kernel,by decide +kernel,?_,?_,?_⟩,?_⟩
     · simp [init,boot,DSL.Fixed.accepts,Field.layout,Atom.accepts,fit,applyArgs,Atom.decode,Field.decode,Pure.pure]
     · simpa [DSL.Ty.fits] using owner
     · simpa [DSL.Signature.accepts,DSL.Ty.fits] using fit
@@ -340,17 +401,27 @@ macro "book_issue" : tactic =>
             DSL.Invariant.holdsAt,readAt]
       constructor
       · book_equations
-      · simpa [DSL.FieldTotal,readAt] using (BalanceRules.issued (supply := n) owner).1))
+      · simpa [DSL.FieldTotal,readAt] using (BalanceRules.issued (supply := n) owner).1
+    · intro p hp
+      simp [DSL.Method.execute,DSL.Signature.accepts,DSL.Ty.fits,fit,List.foldlM_cons,DSL.Frame.step,
+            DSL.enabled,DSL.Frame.apply,DSL.Expr.eval,DSL.Expr.key,DSL.Change.update] at hp
+      subst p
+      apply oneResult
+      rfl))
 
 macro "book_run" : tactic =>
-  `(tactic| simp (config := {decide := true}) [*,requireOr,ErrorDecl.accepts,DSL.Fixed.accepts,
+  `(tactic| (
+    simp (config := {decide := true}) [*,requireOr,ErrorDecl.accepts,DSL.Fixed.accepts,
     Atom.accepts,DSL.Frame.fail,DSL.Failure.fromNotice,finiteDebit,DSL.Checked.sub,liftNone,liftSome,
     DSL.Method.execute,DSL.Signature.accepts,DSL.Ty.fits,List.foldlM_cons,DSL.Frame.step,DSL.enabled,
     DSL.Frame.apply,DSL.Expr.eval,DSL.Expr.key,DSL.Change.update,DSL.Frame.close,DSL.wireArgs,
     DSL.underfunded,DSL.Equation.underfunded,DSL.equation,DSL.Update.target,DSL.Method.outputValue,
     DSL.Expr.output,DSL.Plan.realizes,DSL.Contract.invariant,DSL.Invariant.holdsAt,readAt,applyArgs,
     ackAction,action,Atom.decode,Field.decode,Field.layout,Pure.pure,Bind.bind,Flow.bind,Flow.replay,
-    observed,DSL.Outcome.logs,after])
+    observed,DSL.Outcome.logs,after]
+    first
+      | exact oneResult _ _ _ (by rfl)
+      | refine ⟨oneResult _ _ _ (by rfl),?_⟩))
 
 macro "book_grant" : tactic =>
   `(tactic| (

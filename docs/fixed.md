@@ -62,6 +62,8 @@ For every getter, Lean also compares its complete body against the parsed rules 
 
 For the constructor, Lean checks every creator and initial amount that fit the ABI against the parsed initializer, starting with all fields zero. For an ordinary write, Lean compares the generated endpoint with the interpreter for every admitted request on an account book whose balances sum to its supply and whose supply and permissions fit their storage words. The return values, ordered events, revert reason and error arguments must agree. Every resulting field must satisfy the simultaneous equations and the invariant. A revert must preserve every field. This check runs again for a changed specification, including changes to the order of guards.
 
+For this deterministic profile, Lean also proves that each constructor and ordinary write has exactly one resulting state. If the recipient balance is implicit, the sum invariant fixes its value once all other balances and the supply are known. A transfer from an account to itself leaves its balance unchanged because the debit and the unknown refer to the same key. Specifications that deliberately allow a range of answers need only prove that the chosen result is allowed.
+
 A [differential test](../tests/SourceBook.lean) also compares interpreter plans, Fixed admission and generated endpoints on a finite sample. The certificate records native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 
 ### Proving conservation before choosing an implementation

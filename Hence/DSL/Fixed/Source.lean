@@ -323,11 +323,18 @@ def Views (spec : DSL.Contract) (ds : List (Endpoint State)) :=
   spec.methods.length = ds.length ∧
   ∀ p ∈ spec.methods.zip ds, p.1.mutability = .view → ViewAgreement spec p.1 p.2
 
+/-- At most one post-state satisfies the relational plan. Unlike realization,
+    this requirement is specific to deterministic account books. -/
+def OnlySolution (p : DSL.Plan) (c : DSL.Contract) (s : DSL.State) : Prop :=
+  ∀ a b, p.realizes c s a → p.realizes c s b → a = b
+
 /-- Every ABI-admissible issue initializes the complete source state. -/
 def Initiates (f : DSL.Source.Factory) :=
   ∀ (msg : Context) (n : Nat), msg.sender < 2^160 → n < 2^256 →
     ∃ s, init.init msg [n] = .done s ∧
-      f.initializes msg.sender [n] [] ⟨.success 0,[]⟩ (readAt f.program.contract s)
+      f.initializes msg.sender [n] [] ⟨.success 0,[]⟩ (readAt f.program.contract s) ∧
+      ∀ p, f.entry.execute {sender := msg.sender, args := [n]} [] = some p →
+        OnlySolution p f.program.contract DSL.empty
 
 /-- Failed calls have no committed effects. The declared ABI fixes the types
     and order of the named events and custom errors. -/
@@ -354,6 +361,7 @@ def Writer (c : DSL.Contract) (m : DSL.Method) (d : Endpoint State) :=
    msg.sender < 2^160 → m.toSignature.accepts args = true →
     ∃ p a, m.execute {read := readAt c s, sender := msg.sender, args} = some p ∧
       (d.body s msg args).replay [] = some a ∧ observed m.output p.toOutcome a ∧
+      OnlySolution p c (readAt c s) ∧
       p.realizes c (readAt c s) (readAt c (after s a))
 
 def Writers (c : DSL.Contract) : List DSL.Method → List (Endpoint State) → Prop
