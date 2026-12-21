@@ -120,9 +120,88 @@ theorem ProxyFunded.withRights {sender nonce target deploy code admin firstAddr 
     Rights.checked native iso refl protocol.before first,
     Rights.checked native iso' (kept rfl) protocol.after second⟩
 
+/-- One budget for callers regardless of which implementation is active. -/
+def jointBudget (m : DSL.Method) (fees fees' : Fees) (width : Nat) :=
+  max (proxyBudget m fees width) (proxyBudget m fees' width)
+
+namespace Migration.Series
+
+/-- The next entered call after an arbitrary prefix can open a new transaction
+    or continue the existing one. The prediction uses the logical snapshot
+    and the old source alone, without a representation or version premise. -/
+def Next (target : Address) (a b : DSL.Contract) (l l' : Layout)
+    (fees fees' : Fees) (j : State) (calls : List Invocation)
+    (receipts : List Outcome) (last : State) (z : Snap) : Prop :=
+  ∀ (i : Invocation) (m : DSL.Method) (n : Nat),
+    let f := i.frame
+    let ctx : DSL.Context :=
+      {read := z.2, sender := f.sender.val, static := f.readOnly, args := StaticABI.args m (Pure.input f)}
+    f.owner = target → f.codeAt = target →
+    m ∈ a.methods → StaticABI.Decodes m (Pure.input f) →
+    jointBudget m fees fees' f.data.length ≤ f.gas → Predict a m.name ctx n →
+    ∃ o, series (calls ++ [i]) j = some (receipts ++ [o],o.pending) ∧
+      run (i.enter last) f = some o ∧ o.exit = .returned (response m n) ∧ remaining f ≤ o.gasLeft ∧
+      ∃ trace entries, (∀ d ∈ [a,if z.1 then b else a],
+        d.admits m.name ctx [] ⟨.success n,trace⟩
+          (state (if z.1 then l' else l) (project o.pending target))) ∧
+        Visible (if z.1 then b else a) (.success n) trace entries ∧
+        o.pending.ledger.state.logs = commitLogs target.val (i.enter last).ledger.state.logs entries
+
+/-- Obtain success from the prior access certificate, then use the unique
+    actual receipt to transfer the successful relay's lower gas bound. -/
+theorem usable {target a b l l' fees fees' j calls receipts last z rt rt' d cap}
+    (start : series calls j = some (receipts,last))
+    (linked : Linked target d a b l l' rt rt' last z)
+    (rights : Rights target d false a a l rt fees) (new : Rights target d true a b l' rt' fees')
+    (persist : Durable l) (persist' : Durable l')
+    (protocol : Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
+    (before : Runtime a l rt) (after : Runtime b l' rt') (iso : Isolated a l)
+    (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) :
+    Next target a b l l' fees fees' j calls receipts last z := by
+  intro i m n f ctx self owner mem dec enough prediction
+  have entry : Linked target d a b l l' rt rt' (i.enter last) z := by
+    unfold Invocation.enter
+    split
+    · exact linked
+    · exact linked.reset persist persist' _
+  subst target
+  let layout := if z.1 then l' else l
+  let active := if z.1 then b else a
+  let prices := if z.1 then fees' else fees
+  have h : Rights f.owner d z.1 a active layout (if z.1 then rt' else rt) prices := by
+    unfold active layout prices
+    cases z.1
+    · exact rights
+    · exact new
+  have paid : proxyBudget m prices f.data.length ≤ f.gas := by
+    unfold prices
+    split
+    · exact Nat.le_trans (Nat.le_max_right _ _) enough
+    · exact Nat.le_trans (Nat.le_max_left _ _) enough
+  have same : context layout (project (i.enter last) f.owner)
+      (World.Execution.context (i.enter last) f) m (Pure.input f) = ctx := by
+    simp only [layout,context,World.Execution.context,entry.reads]
+    rfl
+  obtain ⟨o,ran,_,result⟩ := h (i.enter last) f m n rfl owner entry.live mem dec paid
+    (fun _ => by rw [same]; exact prediction)
+  have shallow : (i.enter last).depth < 1024 := by rw [entry.top]; decide
+  rw [ite_eq_left shallow,same] at result
+  obtain ⟨success,info⟩ := result
+  refine ⟨o,appendOne start ran,ran,success,?_,info⟩
+  obtain ⟨q,_,exec,step,_⟩ := one entry owner protocol keep before after retain
+  have eq := Option.some.inj (ran.symm.trans exec)
+  subst q
+  cases step with
+  | failed bad _ => rw [success] at bad; contradiction
+  | activated _ hit _ _ => exact (iso.selectors _ mem (dec.1.symm.trans hit)).elim
+  | applied _ _ _ bound => exact bound
+
+end Migration.Series
+
 /-- Given the three vacant deployment addresses, the checked CREATE sequence
     establishes the preconditions for any finite list of proxy invocations.
-    No hypothesis about the state after deployment or after each call. -/
+    A sufficiently funded continuation of the original DSL must succeed.
+    No hypothesis about the version, depth, layout or code after the prefix. -/
 theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
     (cert : ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
@@ -132,6 +211,7 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
       EVM.Create.Sequence sender nonce d.first d.second target ∧
       Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
       Protocol d cap a l rt b l' rt' ∧
+      costs = proxyQuotes a fees fees' ∧
       Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
       ∀ {ledger}, Account.vacant ledger d.first → Account.vacant ledger d.second →
         Account.vacant ledger target →
@@ -140,19 +220,35 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
           Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
           Installed d a l rt rt' sender target j ∧
           ∀ calls : List Invocation, (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
-            Series.History target d a b l l' rt rt' j calls := by
+            ∃ receipts final last, series calls j = some (receipts,final) ∧
+              World.Execution.Explains (Series.Linked target d a b l l' rt rt') (Series.Step d a b)
+                calls j (false,state l (project j target)) receipts final last ∧
+              Series.Linked target d a b l l' rt rt' final last ∧
+              Series.Next target a b l l' fees fees' j calls receipts final last := by
   obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
-  obtain ⟨_,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
-  obtain ⟨_,x,y,_,_,_,_,_,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
+  obtain ⟨quotes,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
+  obtain ⟨_,x,y,_,_,_,_,iso,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
   have same : x = a :=
     congrArg DSL.Source.Program.contract (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
   have same' : y = b :=
     congrArg DSL.Source.Program.contract (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
   subst x y
-  refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,old,new,?_⟩
+  refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,?_⟩
   intro ledger free free' freeProxy
   obtain ⟨s,t,j,r,r',rProxy,start⟩ := deploys free free' freeProxy
-  exact ⟨s,t,j,r,r',rProxy,start,
-    Series.histories protocol (keep rfl) v.runtime v'.runtime map.stable map'.stable retain start⟩
+  have top : j.depth = 0 := by
+    have launch := rProxy
+    unfold Account.launch at launch
+    split at launch
+    · split at launch <;> cases launch
+      rfl
+    · contradiction
+  refine ⟨s,t,j,r,r',rProxy,start,?_⟩
+  intro calls ok
+  obtain ⟨receipts,final,last,runSeries,steps,linked⟩ :=
+    Series.histories protocol (keep rfl) v.runtime v'.runtime map.stable map'.stable retain start top calls ok
+  exact ⟨receipts,final,last,runSeries,steps,linked,
+    Series.usable runSeries linked old new map.stable map'.stable protocol (keep rfl)
+      v.runtime v'.runtime iso retain⟩
 
 end Hence.IR.Auto

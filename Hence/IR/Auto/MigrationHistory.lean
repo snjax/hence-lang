@@ -12,6 +12,43 @@ set_option maxHeartbeats 350000
 attribute [local irreducible] run eval drive
 variable {d : Proxy.Recode.Image} {j : State} {target : Address} {r : ProxyJournal.Route} {f : Frame}
 
+/-- The proxy withholds at least 1/64 of the available budget, then
+    spends 20 on its success path. The delegate may consume its whole grant. -/
+def remaining (f : Frame) := (f.gas - Reader.forwarding f.data.length) / 64 - 20
+
+private theorem fuel (d : Proxy.Config) (j : State) (f : Frame) (o : Outcome) :
+    remaining f ≤ (resume (Proxy.ticket d j f) o).env.gas - 20 := by
+  have back : (resume (Proxy.ticket d j f) o).env.gas =
+      Proxy.budget d j f - Proxy.grant d j f + o.gasLeft := by
+    unfold Execution.resume Calls.finishCall Proxy.ticket Proxy.paused
+    simp only
+  rw [back]
+  have bound := Reader.overhead d j f
+  unfold remaining Proxy.grant Proxy.budget
+  omega
+
+/-- Appending a real call leaves all previously returned receipts intact. -/
+theorem appendOne {calls : List Invocation} {j endJ : State} {receipts i o}
+    (start : series calls j = some (receipts,endJ))
+    (next : run (Invocation.enter i endJ) i.frame = some o) :
+    series (calls ++ [i]) j = some (receipts ++ [o],o.pending) := by
+  induction calls generalizing j receipts with
+  | nil =>
+    simp only [series,Option.some.injEq,Prod.mk.injEq] at start
+    simp [series,start.2,next,← start.1]
+  | cons x xs ih =>
+    cases h : run (x.enter j) x.frame with
+    | none => simp [series,h] at start
+    | some out =>
+      cases r : series xs out.pending with
+      | none => simp [series,h,r] at start
+      | some rest =>
+        simp [series,h,r] at start
+        rcases rest with ⟨rest,last⟩
+        simp only at start
+        rw [start.2] at r
+        simp [series,h,ih r,← start.1]
+
 /-- Only a successful relay can publish the delegate's journal and return bytes. -/
 private theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (path : ProxyJournal.route d j f = some r) :
@@ -19,7 +56,7 @@ private theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (a.exit.success = false ∧ a.pending = j) ∨
     ∃ child, run (Proxy.ticket d j f).entry (Proxy.child d j f) = some child ∧
       child.exit.success = true ∧ a.pending = {child.pending with depth := j.depth} ∧
-      a.exit = .returned (Calls.data child.exit) := by
+      a.exit = .returned (Calls.data child.exit) ∧ remaining f ≤ a.gasLeft := by
   cases r with
   | admin =>
     simp only [ProxyJournal.route,ite_eq_right miss] at path
@@ -44,7 +81,7 @@ private theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
       unfold Proxy.accepted
       split
       · exact .inl ⟨rfl,rfl⟩
-      refine .inr ⟨a,ran,ok,?_,rfl⟩
+      refine .inr ⟨a,ran,ok,?_,rfl,fuel d j f a⟩
       change {a.finish (Proxy.paused d j f).journal with depth := j.depth} = _
       rw [World.Attempt.finish,ite_eq_left ok]
     next =>
@@ -60,6 +97,8 @@ variable {a b : DSL.Contract} {l l' : Layout} {rt rt' : Bytes} {z : Snap} {cap :
     invariant even when the active version provides more methods. -/
 structure Linked (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
     (l l' : Layout) (rt rt' : Bytes) (j : State) (z : Snap) : Prop where
+  /-- CREATE opens a fresh transaction. The proxy restores depth after delegation. -/
+  top : j.depth = 0
   ordinary : Calls.precompile target = false
   proxy : j.ledger.code target = d.runtime
   first : j.ledger.code d.first = rt
@@ -90,7 +129,8 @@ inductive Step (d : Proxy.Recode.Image) (a b : DSL.Contract) (j : State) :
   | applied {v : Bool} {s : DSL.State} {f : Frame} {o : Outcome} {t : DSL.State}
       (ok : o.exit.success = true) (miss : EVM.read 4 f.data ≠ Proxy.selector)
       (plan : Admits (if v then b else a) s (Proxy.child d j f).sender (Proxy.child d j f).readOnly
-        (Pure.input (Proxy.child d j f)) o.exit t) :
+        (Pure.input (Proxy.child d j f)) o.exit t)
+      (bound : remaining f ≤ o.gasLeft) :
       Step d a b j (v,s) f o (v,t)
 
 theorem Linked.ready (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner) :
@@ -103,11 +143,11 @@ theorem Linked.reset (h : Linked target d a b l l' rt rt' j z)
   have stable : Durable (if z.1 then l' else l) := by split <;> assumption
   have reads : state (if z.1 then l' else l) (project (op.enter j) target) = z.2 :=
     (stable.same (s := project (op.enter j) target) (t := project j target) rfl).trans h.reads
-  refine ⟨h.ordinary,h.proxy,h.first,h.second,h.typed.1.1,⟨⟨h.typed.1.1,?_⟩,h.typed.2⟩,reads,h.invariant⟩
+  refine ⟨rfl,h.ordinary,h.proxy,h.first,h.second,h.typed.1.1,⟨⟨h.typed.1.1,?_⟩,h.typed.2⟩,reads,h.invariant⟩
   rw [reads,← h.reads]
   exact h.typed.1.2
 
-private def Progress (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout) (rt rt' : Bytes)
+def Progress (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout) (rt rt' : Bytes)
     (j : State) (z : Snap) (f : Frame) :=
   ∃ o t, run j f = some o ∧ Step d a b j z f o t ∧ Linked f.owner d a b l l' rt rt' o.pending t
 
@@ -143,7 +183,7 @@ private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     · exact h.second
     · exact h.first
   obtain ⟨r,path,ran,typed,child,_,reads,_⟩ := serves j f (h.ready (f := f) own) h.typed image miss
-  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,exec,success,post,ok⟩
+  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,exec,success,post,ok,bound⟩
   · refine ⟨_,z,ran,.failed bad rollback,?_⟩; rw [rollback]; exact h
   obtain ⟨history,code,origin⟩ := childStep (start := z.2) (target := f.owner)
     (j := (Proxy.ticket d j f).entry) (f := Proxy.child d j f) (o := o)
@@ -159,9 +199,10 @@ private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     · exact inv
   have applied : Step d a b j z f (r.result d j f) (z.1,u) :=
     .applied (v := z.1) (s := z.2) (t := u) (by rw [ok]; rfl) miss
-      (by rw [ok]; exact history)
+      (by rw [ok]; exact history) bound
   refine ⟨r.result d j f,(z.1,u),ran,
-    applied,h.ordinary,?_,?_,?_,?_,typed,finish,saved⟩
+    applied,?_,h.ordinary,?_,?_,?_,?_,typed,finish,saved⟩
+  · rw [post]; exact h.top
   · rw [post]; dsimp only; rw [code]; exact h.proxy
   · rw [post]; dsimp only; rw [code]; exact h.first
   · rw [post]; dsimp only; rw [code]; exact h.second
@@ -192,12 +233,12 @@ private theorem admin {s : DSL.State} (h : Linked f.owner d a b l l' rt rt' j (f
       obtain ⟨_,_,_,_,ran⟩ := tariff.current
       split at ran
       · exact ⟨_,_,ran,.failed rfl rfl,h⟩
-      refine ⟨_,(true,s),ran,.activated rfl hit auth ro,h.ordinary,h.proxy,h.first,h.second,h.original,?_,?_,h.invariant⟩
+      refine ⟨_,(true,s),ran,.activated rfl hit auth ro,h.top,h.ordinary,h.proxy,h.first,h.second,h.original,?_,?_,h.invariant⟩
       · dsimp only; rw [project_patch]; exact typed
       · dsimp only; rw [project_patch]; exact (retain _ _ retained).trans h.reads
   · exact reject h (protocol.reject j f ready hit auth)
 
-private theorem one (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner)
+theorem one (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner)
     (protocol : Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
     (before : Runtime a l rt) (after : Runtime b l' rt')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) :
@@ -232,13 +273,13 @@ theorem histories {sender} (protocol : Protocol d cap a l rt b l' rt')
     (keep : Retention.KeepsBehavior a b) (before : Runtime a l rt) (after : Runtime b l' rt')
     (persist : Durable l) (persist' : Durable l')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s)
-    (start : Installed d a l rt rt' sender target j)
+    (start : Installed d a l rt rt' sender target j) (top : j.depth = 0)
     (calls : List Invocation) (ok : ∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) :
     History target d a b l l' rt rt' j calls := by
   have first := start.ready ⟨target,target,sender,0,[],0,false⟩ rfl rfl
   refine explainSeries (allowed := fun f => f.owner = target ∧ f.codeAt = target)
     (fun h op => h.reset persist persist' op) ?_
-    ⟨first.ordinary,start.proxy,start.first,start.second,first.original,start.active,rfl,start.active.1.2⟩ ok
+    ⟨top,first.ordinary,start.proxy,start.first,start.second,first.original,start.active,rfl,start.active.1.2⟩ ok
   intro j z f h allowed
   obtain ⟨rfl,own⟩ := allowed
   exact one h own protocol keep before after retain
@@ -259,7 +300,7 @@ theorem tracked {calls receipts final last}
     refine trans _ _ _ ?_ ih
     cases step with
     | failed | activated => exact refl _
-    | applied _ _ plan =>
+    | applied _ _ plan _ =>
       obtain ⟨m,_,_,n,trace,adm,_⟩ := plan
       split at adm
       · exact after _ _ (.next .nil adm)

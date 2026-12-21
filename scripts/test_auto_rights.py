@@ -1,5 +1,6 @@
 """Check successful access to previous methods through an additive or storage-moving Auto upgrade."""
 import argparse
+import json
 from contextlib import nullcontext
 from pathlib import Path
 import re
@@ -58,13 +59,23 @@ def exercise(base, rpc, controls, move):
     result = run(base, *upgrade(second), *creator, contains="Sufficient proxy frame gas")
     limits = {name: (int(a), int(b)) for name, a, b in
               re.findall(r"proxy  (\w+)  before (\d+)  after (\d+)", result)}
+    quotes = {name: (int(budget), int(floor)) for name, budget, floor in
+              re.findall(r"proxy  (\w+)  before \d+  after \d+  joint (\d+)  minimum left (\d+)", result)}
+    widths = {m["name"]: 4 + 32 * len(m["inputs"]) for m in json.loads((first / "abi.json").read_text())
+              if m["type"] == "function"}
+    assert set(quotes) == set(limits) == set(widths), result
+    assert quotes["transfer"] == ((54356, 754) if move else (56175, 782)), result
+    for name, (budget, floor) in quotes.items():
+        assert budget == max(limits[name])
+        assert floor == auto_reader.minimum_left(widths[name], budget)
     if move:
         assert set(limits) == {"balanceOf", "transfer", "totalSupply", "mint", "burn"}, result
     else:
         assert set(limits) == {"balanceOf", "transfer"}, result
         assert bytes.fromhex((base / "proxy.hex").read_text())[auto_proxy.ENTRY:] == auto_proxy.COMMIT
     print("Proved original operations under both layouts", limits, flush=True)
-    depth(base, first, second, route, target, limits, move)
+    checks = [(widths[name], budget, floor) for name, (budget, floor) in quotes.items()]
+    depth(base, first, second, route, target, limits, move, checks)
     if rpc:
         deploy(rpc, sender, admin, first, second, route, target, base, limits, move)
     if controls:
@@ -88,12 +99,14 @@ def main():
             exercise(Path(folder), rpc, args.controls, args.move)
 
 
-def depth(base, first, second, route, target, limits, move):
+def depth(base, first, second, route, target, limits, move, checks):
     """Check both depth boundaries and a mixed series across transaction resets."""
     def code(path):
         return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
 
     low, high = limits["transfer"]
+    joint = max(low, high)
+    floor = auto_reader.minimum_left(68, joint)
     supply = f"else if key = 4*v then {SUPPLY}" if move else ""
     script = base / "Depth.lean"
     script.write_text(f"""import Hence.IR.Auto.MigrationRights
@@ -145,24 +158,29 @@ def lateFailure (v : Nat) : Bool :=
 def mixed : Bool :=
   let upgrade : Frame := ⟨{target},{target},{route[0]},0,EVM.write 4 (EVM.methodID "upgrade()"),100000,false⟩
   let calls : List Invocation := [
-    ⟨transfer {low},none⟩,
+    ⟨transfer {joint},none⟩,
     ⟨{{upgrade with sender := 42}},none⟩,
     ⟨{{upgrade with gas := 100}},some {{}}⟩,
     ⟨{{upgrade with readOnly := true}},none⟩,
     ⟨upgrade,none⟩,
-    ⟨transfer {high},some {{}}⟩,
+    ⟨transfer {joint},some {{}}⟩,
     ⟨upgrade,none⟩,
     ⟨{{upgrade with data := []}},none⟩]
   match series calls (initial 0 0) with
   | none => false
   | some (outs,final) =>
     let cells := final.ledger.state.current {target}
+    (outs.zip calls).all (fun (o,i) => !o.exit.success || i.frame.sender != 42 ||
+      ({floor} == IR.Auto.Migration.Series.remaining i.frame && decide ({floor} ≤ o.gasLeft))) &&
     outs.map (·.exit.success) == [true,false,false,false,true,true,false,false] &&
       outs.map (fun o => o.pending.ledger.state.current {target} (EVM.modulus-1)) == [0,0,0,0,1,1,1,1] &&
       outs.map (fun o => o.pending.ledger.state.current {target} (2^160 + 99)) == [17,17,17,17,17,34,34,34] &&
       cells (2^160 + 42) == {SUPPLY-34} && cells 0 == 0 && cells 4 == {SUPPLY if move else 0} &&
       final.ledger.state.logs.length == {0 if move else 1}
 #eval do
+  for (width,gas,floor) in {list(checks)} do
+    let f : Frame := ⟨0,0,0,0,List.replicate width 0,gas,false⟩
+    unless floor == IR.Auto.Migration.Series.remaining f do throw (IO.userError "incorrect quoted gas floor")
   unless mixed do throw (IO.userError "incorrect migration receipt or state in mixed series")
   for (v,gas) in [(0,{low}),(1,{high})] do
     unless lateFailure v do throw (IO.userError s!"unexpected relay on low gas, version {{v}}")
@@ -201,14 +219,23 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits, move)
     def word(n):
         return f"{int(n, 16) if isinstance(n, str) else n:064x}"
 
-    def tx(user, sig, *args, suffix=b""):
+    def tx(user, sig, *args, suffix=b"", joint=False):
         request = digest(sig)[:10] + "".join(map(word, args))
         data = bytes.fromhex(request[2:])
         n = len(data)
         intrinsic = 21000 + sum(16 if x else 4 for x in data + suffix)
-        gas = limits.get(sig.partition("(")[0], (100000, 100000))[epoch]
+        budget = limits.get(sig.partition("(")[0], (100000, 100000))
+        gas = max(budget) if joint else budget[epoch]
         gas += auto_reader.proxy_budget(n + len(suffix), 0) - auto_reader.proxy_budget(n, 0)
         return {"to": at, "from": user, "gas": hex(intrinsic + gas), "data": request + suffix.hex()}
+
+    def check_gas(request, receipt):
+        data = bytes.fromhex(request["data"][2:])
+        initial = int(request["gas"], 16)
+        frame = initial - 21000 - sum(16 if x else 4 for x in data)
+        # Receipts include refunds. The mixed World series above checks gas before refunds.
+        actual = initial - int(receipt["gasUsed"], 16)
+        assert actual >= auto_reader.minimum_left(len(data), frame), receipt
 
     def slot(i):
         return int(rpc.call("eth_getStorageAt", at, hex(i), "latest"), 16)
@@ -231,11 +258,13 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits, move)
     def issue(user, delta):
         nonlocal supply
         op = "mint" if delta > 0 else "burn"
-        request = tx(user, op + "(uint256)", abs(delta))
+        request = tx(user, op + "(uint256)", abs(delta), joint=(epoch == 0 and delta > 0))
         ok = balances[user] + delta >= 0 and supply + delta < 2**256
         assert rpc.query(request) == (ok, "0x")
-        assert rpc.send(request)["status"] == hex(int(ok))
+        receipt = rpc.send(request)
+        assert receipt["status"] == hex(int(ok))
         if ok:
+            check_gas(request, receipt)
             supply += delta
             balances[user] += delta
         check()
@@ -250,6 +279,7 @@ def deploy(rpc, sender, admin, first, second, route, target, base, limits, move)
             assert receipt["status"] == "0x0" and receipt["logs"] == []
         else:
             assert response == (True, "0x" + word(1)) and receipt["status"] == "0x1"
+            check_gas(request, receipt)
             if move:
                 assert receipt["logs"] == []
             else:

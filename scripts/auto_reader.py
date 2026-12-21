@@ -80,11 +80,27 @@ def reserve(fee, retained):
     return max(retained * 64, fee + fee // 63)
 
 
-def proxy_budget(size, fee):
-    """Enter the proxy with room to copy all calldata and return the child result."""
+def forwarding(size):
     words = (size + 31) // 32
     memory = max(words, 4)  # 100-byte return window
-    return 4769 + 3 * words + 3 * memory + memory**2 // 512 + reserve(fee, 20)
+    return 4769 + 3 * words + 3 * memory + memory**2 // 512
+
+
+def proxy_budget(size, fee):
+    """Enter the proxy with room to copy all calldata and return the child result."""
+    return forwarding(size) + reserve(fee, 20)
+
+
+def minimum_left(size, gas):
+    """Series.remaining, after paying the 20-gas success path of the proxy."""
+    return max(0, (gas - forwarding(size)) // 64 - 20)
+
+
+def joint(a, b):
+    sizes = {m["name"]: 4 + 32 * len(m["inputs"]) for m in a.abi if m["type"] == "function"}
+    for name, left, right in rights(a, b):
+        budget = max(left, right)
+        yield name, left, right, budget, minimum_left(sizes[name], budget)
 
 
 def rights(a, b):
