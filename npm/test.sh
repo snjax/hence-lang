@@ -59,6 +59,20 @@ hence prove "$src" --nondecreasing fees --package "$out"
 sed 's/10000/9000/g' "$src" > changed.hence
 if hence verify changed.hence "$out" --engine auto 2>error; then exit 1; fi
 grep -q 'source mismatch' error
+rate=examples/auto/curves/Rate.hence
+hence build "$rate" "Packed rate" --engine auto --pack
+hence build "$rate" "Plain rate" --engine auto
+if hence upgrade "$rate" "Packed rate" "$rate" "Plain rate" --keep-behavior --out Wrong.lean 2>error; then
+    echo 'Accepted packed storage without a migration.' >&2
+    exit 1
+fi
+test ! -e Wrong.lean
+hence upgrade "$rate" "Packed rate" "$rate" "Plain rate" --keep-behavior \
+    --migrate-layout --migration-code unpack.hex --out Migration.lean | tee upgrade.log
+grep -q 'Proved the exact migration runtime' upgrade.log
+grep -q 'Proved equal DSL plans' upgrade.log
+test -s Migration.lean
+test -s unpack.hex
 for solver in z3 cvc5; do
     src=examples/auto/Matching.hence
     hence build "$src" "$solver" --engine auto --trust "$solver"
