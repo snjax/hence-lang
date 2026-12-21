@@ -38,9 +38,9 @@ The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of eight entr
 
 The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split includes the statement roots of the two reference examples and the source account book profile. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
 
-For [full Stable deployments](../trusted/README.md#stable-deployments-in-the-beta)
+For [full V1, Liquidity and Stable deployments](../trusted/README.md#pool-deployments-in-the-beta)
 with a CREATE sequence, both `build` and `verify` compare the dependencies
-of the theorem statements and ABI exports against a separate module list.
+of theorem statements and ABI exports against a module list for each profile.
 The replay count covers the generated Lean libraries. The dependency count
 also includes definitions in the host library and excludes proof bodies.
 These counts measure different things.

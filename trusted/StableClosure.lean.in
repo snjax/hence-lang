@@ -1,50 +1,26 @@
 import Lean
 import StableLink
 
-/- Inspect the declarations that define the claims, including theorem types,
-   the ABI exports and every constructor. Omit the proof terms. -/
-open Lean
-run_meta do
-  let env ← getEnv
-  let roots : List Name := [
-    ``Hence.Stable.delivered,
-    ``Hence.Stable.deliveryHistory,
-    ``Hence.Stable.deployment,
-    ``Hence.Stable.certified,
-    ``Hence.Stable.Creation.checkedWith,
-    ``Hence.Stable.Cycle.Volume.bounded,
-    ``Hence.Stable.Cycle.interval,
-    ``Hence.Stable.history,
-    ``Hence.Stable.createdAt,
-    ``Hence.Stable.sequential,
-    ``Hence.Token.certified,
-    ``Hence.Token.Creation.ready,
-    ``Hence.StableB.certified,
-    ``Hence.Request.StableB.delivered,
-    ``Hence.StableB.issued,
-    ``Hence.StableB.Creation.ready,
-    ``Hence.DSL.Examples.Stable.Priced.extrema,
-    ``Hence.Stable.requested]
-  for name in roots do
-    IO.println s!"ROOT {name}"
-  let mut pending := roots ++ [
-    ``Hence.DSL.abiJson,
-    ``Hence.DSL.Contract.abi,
-    ``Hence.DSL.Examples.Token,
-    ``Hence.DSL.Examples.Stable,
-    ``Hence.Request.StableB]
-  let mut seen : NameSet := {}
-  while let name :: rest := pending do
-    pending := rest
-    if seen.contains name then continue
-    seen := seen.insert name
-    let some ci := env.find? name | throwError "unknown declaration {name}"
-    let mod := if let some idx := env.getModuleIdxFor? name then env.header.moduleNames[idx.toNat]! else env.mainModule
-    if [`Lean, `Init, `Std].contains mod.getRoot then continue
-    if ci.isTheorem then
-      pending := ci.type.getUsedConstants.toList ++ pending
-      continue
-    IO.println s!"DEF {mod} {name}"
-    pending := ci.getUsedConstantsAsSet.toList ++ pending
-    if let .inductInfo info := ci then
-      pending := info.ctors ++ pending
+private def theoremRoots : List Lean.Name := [
+  ``Hence.Stable.delivered,
+  ``Hence.Stable.deliveryHistory,
+  ``Hence.Stable.deployment,
+  ``Hence.Stable.certified,
+  ``Hence.Stable.Creation.checkedWith,
+  ``Hence.Stable.Cycle.Volume.bounded,
+  ``Hence.Stable.Cycle.interval,
+  ``Hence.Stable.history,
+  ``Hence.Stable.createdAt,
+  ``Hence.Stable.sequential,
+  ``Hence.Token.certified,
+  ``Hence.Token.Creation.ready,
+  ``Hence.StableB.certified,
+  ``Hence.Request.StableB.delivered,
+  ``Hence.StableB.issued,
+  ``Hence.StableB.Creation.ready,
+  ``Hence.DSL.Examples.Stable.Priced.extrema,
+  ``Hence.Stable.requested]
+
+private def contractRoots : List Lean.Name := [
+  ``Hence.DSL.Examples.Stable,
+  ``Hence.Request.StableB]

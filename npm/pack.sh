@@ -64,7 +64,7 @@ PY
 
 # Package tracked engine inputs only. Exclude the builder's caches and proofs.
 git ls-files -z -- Hence Hence.lean scripts backend examples lean-toolchain lakefile.toml \
-    trusted/StableClosure.lean.in trusted/stable-roots.txt \
+    trusted/PoolClosure.lean.in trusted/{Stable,V1,Liquidity}Closure.lean.in trusted/{stable,v1,liquidity}-roots.txt \
     lake-manifest.json requirements-solvers.txt bench/run.py bench/toolchain.py experiment/erc20/chain.py \
     experiment/dispatch/erc20.selectors.json experiment/curve/abi.json experiment/uniswap/original.hex \
     experiment/uniswap/upstream/exchange.txt experiment/uniswap/upstream/uniswap_exchange.json \
