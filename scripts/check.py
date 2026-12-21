@@ -48,6 +48,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Migration.Series.Linked.live", "IR.Auto.Migration.Series.tracked",
     "IR.Auto.Migration.Series.ordered", "IR.Auto.ProxyRights.histories",
     "IR.Auto.ProxyRights.system", "IR.Auto.Migration.Series.keepsCode",
+    "IR.Auto.Migration.Series.Step.code", "IR.Auto.Migration.Series.Linked.observed",
+    "Proof.StaticForward.Refines.restored", "IR.Auto.Migration.Reader.restore", "IR.Auto.Migration.Series.mixed",
     "IR.Auto.Migration.Installed.extend", "IR.Auto.Migration.canRead", "IR.Auto.ProxyClients.histories",
     "IR.Auto.Runtime.world", "IR.Auto.Runtime.receipt", "IR.Auto.WorldReady.reframe",
     "IR.Auto.Runtime.explains", "IR.Auto.Runtime.success", "IR.Auto.Verified.worldHistories",

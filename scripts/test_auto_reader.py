@@ -51,6 +51,60 @@ def check (v depth gas : Nat) : Bool :=
     print("Both epochs succeeded at depth 1022, blocked DELEGATECALL at 1023 and STATICCALL at 1024", flush=True)
 
 
+def mixed(base, first, second, route, target, applicants, installs, limits, book):
+    """Replay both readers and the migrated proxy across fresh and continued transactions."""
+    def code(path):
+        return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
+
+    left, right = (site for site, _ in installs)
+    script = base / "Readers.lean"
+    script.write_text(f"""import Hence.IR.Auto.MigrationClients
+open Hence Hence.World Hence.World.Execution
+
+def table (a : Address) : Bytes :=
+  if a.val = {target} then {code(base / "proxy.hex")}
+  else if a.val = {route[1]} then {code(first / "runtime.hex")}
+  else if a.val = {route[2]} then {code(second / "runtime.hex")}
+  else if a.val = {left} then {code(applicants[0][1] / "runtime.hex")}
+  else if a.val = {right} then {code(applicants[1][1] / "runtime.hex")}
+  else []
+
+def check : Bool :=
+  let proxy : Address := {target}
+  let sig (s : String) := EVM.write 4 (EVM.methodID s)
+  let call (a : Address) (data : Bytes) (gas : Nat) : Frame := ⟨a,a,42,0,data,gas,false⟩
+  let book := call proxy (sig "book(uint256)" ++ EVM.write 32 41) {book}
+  let upgrade := {{call proxy (sig "upgrade()") 100000 with sender := {route[0]}}}
+  let rem (n : Nat) := sig "remaining(uint256)" ++ EVM.write 32 n
+  let a := call {left} (rem 13) {max(limits[1, "remaining"])}
+  let b := call {right} (rem 13) {max(limits[2, "remaining"])}
+  let calls : List Invocation := [
+    ⟨a,none⟩, ⟨book,none⟩, ⟨b,some {{}}⟩,
+    ⟨{{a with data := []}},none⟩, ⟨{{b with gas := 1}},none⟩, ⟨upgrade,none⟩,
+    ⟨{{a with data := rem 13 ++ [255]}},some {{}}⟩, ⟨{{b with data := rem 10001}},none⟩,
+    ⟨upgrade,none⟩, ⟨book,some {{}}⟩, ⟨b,none⟩, ⟨a,none⟩]
+  let initial : State := {{ledger := {{state := {{}},code := table}}}}
+  match series calls initial with
+  | none => false
+  | some (outs,_) =>
+    let value (o : Outcome) := if o.exit.success && (Calls.data o.exit).length == 32 then some (EVM.read 32 (Calls.data o.exit)) else none
+    let slots (o : Outcome) :=
+      let get := o.pending.ledger.state.current proxy
+      (get 0,get 4,get (EVM.modulus-1))
+    outs.map value == [some 9987,some 41,some 9946,none,none,none,some 9946,none,none,some 82,some 9905,some 9905] &&
+      outs.map (·.exit.success) == [true,true,true,false,false,true,true,false,false,true,true,true] &&
+      outs.map slots == ([(0,0,0)] ++ List.replicate 4 (41,0,0) ++ List.replicate 4 (0,41,1) ++
+        List.replicate 3 (0,82,1)) &&
+      (outs.zip calls).all fun (o,i) =>
+        o.pending.depth == 0 && [proxy,{left},{right}].all (fun x => o.pending.ledger.code x == table x) &&
+          (i.frame.owner == proxy || o.observed.all (·.frame.readOnly))
+#eval do
+  unless check do throw (IO.userError "unexpected mixed reader/proxy history")
+""")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", str(script), check=True)
+    print("Mixed history preserved both readers across malformed, low-gas and failed reads and a retry", flush=True)
+
+
 def underquote(base, limits):
     """Lower only the replacement budget in the genuine emitted certificate."""
     proof = (base / "upgrade.lean").read_text()
@@ -215,6 +269,9 @@ def exercise(base, rpc, controls, history=False):
             assert int(n) == nonce + 3 + len(installs) and int(i) == len(installs) + 1
             installs.append((int(site, 16), int(gas)))
         assert len(installs) == len(applicants) and "Reader placement is outside" not in result
+        assert "direct calls to the proxy and these readers" in result
+        book = int(re.search(r"proxy  book  before [0-9]+  after [0-9]+  joint ([0-9]+)", result)[1])
+        mixed(base, first, second, route, target, applicants, installs, limits, book)
         for (i, name), (left, right) in limits.items():
             assert f"reader {i}  {name}  before {left}  after {right}  joint {max(left, right)}" in result
     if rpc:

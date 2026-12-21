@@ -2,10 +2,79 @@ import Hence.IR.Auto.MigrationRights
 import Hence.Proof.Bundle.Launch
 
 /-! Install every supplied reader after the two implementations and their proxy.
-    Deployment uses the actual checked constructor for each site. A finite prefix
-    of direct proxy invocations preserves all reader runtimes. -/
+    After any finite history of calls to these readers and the proxy, the
+    original DSL suffices to predict the next funded result. -/
+namespace Hence.Proof.StaticForward
+open World World.Execution LibraryClient DSL.StaticForward
+set_option maxRecDepth 5000
+attribute [local irreducible] run eval drive
+
+theorem Refines.restored {s a j f actual out}
+    (h : Refines s a j f actual) (ran : run j actual = some out) :
+    out.pending.depth = j.depth := by
+  have rejected (gas fee seen) : (refuse j gas fee seen).pending.depth = j.depth := by
+    unfold refuse
+    split <;> rfl
+  rw [h.cost,result] at ran
+  split at ran
+  · dsimp only at ran
+    split at ran
+    · cases ran; rfl
+    · split at ran
+      · cases ran; exact rejected _ _ _
+      · obtain ⟨b,_,rfl⟩ := Option.map_eq_some_iff.mp ran
+        unfold afterChild
+        dsimp only
+        unfold OracleClient.finish
+        split
+        · split <;> rfl
+        · exact rejected _ _ _
+  · cases ran; exact rejected _ _ _
+
+end Hence.Proof.StaticForward
+
 namespace Hence.IR.Auto.Migration
 open World World.Execution Proof Proof.Account
+open DSL.ViewRouter DSL.StaticForward Proof.ViewRouter
+open Proof.StaticForward (ctx remote)
+set_option maxRecDepth 5000
+attribute [local irreducible] run eval drive
+
+/-- Successful replies remain justified by the original specification
+    even on a changed layout. No gas or well-formed-input premise. -/
+def Reader.Answer (r : Reader) (target : Address) (original active : DSL.Contract) (l : Layout)
+    (j : State) (f : Frame) (o : Outcome) :=
+  ∀ data, o.exit = .returned data →
+    ∃ s, Eligible (description r.source) f s ∧
+      let q := charged (description r.source) f
+      let t := remote s.arity target j q
+      ∃ n, n < 2^256 ∧ data = EVM.write 32 n ∧
+        Peer.Reply active l s.method t.entry t.child (ctx s q).args n ∧
+        Peer.Reply original l s.method t.entry t.child (ctx s q).args n
+
+theorem Reader.restore {target r d a b l l' rt rt' j z}
+    (valid : Reader.Checked r target a b)
+    (linked : Series.Linked target d a b l l' rt rt' j z)
+    (old : Reads r target d false a a l rt) (next : Reads r target d true b a l' rt')
+    (f : Frame) (native : Calls.precompile f.codeAt = false)
+    (code : j.ledger.code f.codeAt = r.code) :
+    ∃ o, run j f = some o ∧ o.pending.ledger = j.ledger ∧ o.pending.depth = j.depth ∧
+      (∀ ev ∈ o.observed, ev.frame.readOnly = true) ∧
+      r.Answer target a (if z.1 then b else a) (if z.1 then l' else l) j f o := by
+  by_cases eligible : Surface.Single ((description r.source).contract target.val) (Pure.input f)
+  · obtain ⟨s,hit⟩ := (valid.client.dispatch _).mp eligible
+    have reads : Reads r target d z.1 (if z.1 then b else a) a
+        (if z.1 then l' else l) (if z.1 then rt' else rt) := by
+      cases z.1
+      · exact old
+      · exact next
+    have ⟨ref,proof⟩ := reads j f s native code hit
+    obtain ⟨o,ran⟩ := (proof linked.live).1
+    have ⟨same,nested⟩ := ref.isolated ran
+    exact ⟨o,ran,same,ref.restored ran,nested,
+      fun data ret => ⟨s,hit,(proof linked.live).2 o data ran ret⟩⟩
+  · rcases valid.client.closed j f native code eligible with bad|⟨_,_,bad⟩
+    all_goals exact ⟨_,bad,rfl,rfl,by simp,by simp [Answer]⟩
 
 def Reader.job (site : Address) (r : Reader) : Bundle.Item :=
   ⟨site,r.init,r.code,max r.base r.total,r.total,EVM.Deployment.initial site.val [],[]⟩
@@ -68,11 +137,6 @@ theorem Installed.extend (h : Installed d a l rt rt' sender target j) (stable : 
   rw [owner,(commit.fresh any).1]
   exact active.1.1
 
-open DSL.ViewRouter DSL.StaticForward Proof.ViewRouter
-open Proof.StaticForward (ctx)
-set_option maxRecDepth 5000
-attribute [local irreducible] run eval drive
-
 def Reader.joint (r : Reader) (fees fees' : Fees) (s : Spec) :=
   let req := fun (table : Fees) => Reader.requirement (description r.source).rows.length
     ((table.lookup s.method).getD 0)
@@ -126,6 +190,79 @@ theorem canRead {r : Reader} {site : Address} {calls receipts z}
   rw [Reader.expected,entry.top,ite_eq_left (by decide)] at ans
   exact ⟨o,Series.appendOne start ran,ran,ans⟩
 
+namespace Series
+
+/-- Extending a proxy history with reads. Readers may warm addresses or slots,
+    but they cannot modify the ledger or expose a mutable descendant frame. -/
+def Endpoint (target : Address) (readers : List Reader) (sites : List Address) (f : Frame) :=
+  f.codeAt = f.owner ∧ (f.owner = target ∨ ∃ r, (r,f.owner) ∈ readers.zip sites)
+
+def Mixed (target : Address) (readers : List Reader) (sites : List Address)
+    (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout)
+    (j : State) (z : Snap) (f : Frame) (o : Outcome) (t : Snap) :=
+  if f.owner = target then Step d a b j z f o t else
+    z = t ∧ o.pending.ledger = j.ledger ∧ o.pending.depth = j.depth ∧
+      (∀ ev ∈ o.observed, ev.frame.readOnly = true) ∧
+      ∃ r, (r,f.owner) ∈ readers.zip sites ∧
+        r.Answer target a (if z.1 then b else a) (if z.1 then l' else l) j f o
+
+def Network (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
+    (l l' : Layout) (rt rt' : Bytes) (code : Address → Bytes) (j : State) (z : Snap) :=
+  Linked target d a b l l' rt rt' j z ∧ j.ledger.code = code
+
+theorem Linked.observed {z} (h : Linked target d a b l l' rt rt' j z)
+    (stable : Durable l) (stable' : Durable l')
+    (same : k.ledger = j.ledger) (depth : k.depth = j.depth) :
+    Linked target d a b l l' rt rt' k z := by
+  have curr : (project k target).current = (project j target).current := by simp [project,same]
+  have keep : Durable (if z.1 then l' else l) := by split <;> assumption
+  have reads := keep.same curr
+  refine ⟨depth.trans h.top,h.ordinary,same.symm ▸ h.proxy,same.symm ▸ h.first,
+    same.symm ▸ h.second,same.symm ▸ h.original,?_,reads.trans h.reads,h.invariant⟩
+  unfold Typed Good
+  rw [reads]
+  unfold EVM.Storage.State.Valid
+  rw [curr]
+  exact h.typed
+
+theorem mixed {cap nonce ledger}
+    (protocol : Protocol d cap a l rt b l' rt')
+    (keep : Retention.KeepsBehavior a b) (before : Runtime a l rt) (after : Runtime b l' rt')
+    (stable : Durable l) (stable' : Durable l')
+    (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s)
+    (installed : Installed d a l rt rt' sender target j) (top : j.depth = 0)
+    (checked : ∀ r ∈ readers, Reader.Checked r target a b)
+    (valid : Bundle.Valid sender nonce (Jobs readers sites))
+    (created : Bundle.Deployed sender ledger (Jobs readers sites) j)
+    (calls : List Invocation) (ok : ∀ i ∈ calls, Endpoint target readers sites i.frame) :
+    ∃ receipts final last, series calls j = some (receipts,final) ∧
+      World.Execution.Explains (Network target d a b l l' rt rt' j.ledger.code) (Mixed target readers sites d a b l l')
+        calls j (false,state l (project j target)) receipts final last ∧
+      Network target d a b l l' rt rt' j.ledger.code final last := by
+  have first := installed.ready ⟨target,target,sender,0,[],0,false⟩ rfl rfl
+  refine explainSeries (allowed := Endpoint target readers sites)
+    (fun h op => ⟨h.1.reset stable stable' op,h.2⟩) ?_
+    ⟨⟨top,first.ordinary,installed.proxy,installed.first,installed.second,first.original,
+      installed.active,rfl,installed.active.1.2⟩,rfl⟩ ok
+  rintro k z f ⟨linked,code⟩ ⟨own,allowed⟩
+  by_cases owner : f.owner = target
+  · subst target
+    obtain ⟨o,t,ran,step,next⟩ := one linked own protocol keep before after retain
+    exact ⟨o,t,ran,by simpa only [Mixed,ite_true] using step,next,step.code.trans code⟩
+  obtain ⟨r,mem⟩ := allowed.resolve_left owner
+  have present : r.job f.owner ∈ Jobs readers sites := List.mem_map.mpr ⟨(r,f.owner),mem,rfl⟩
+  have loaded : k.ledger.code f.codeAt = r.code := by rw [own,code]; exact created.installed _ present
+  have client := checked r (List.of_mem_zip mem).1
+  obtain ⟨old,new⟩ := client.execute linked.ordinary protocol before after
+  obtain ⟨o,ran,same,depth,nested,answer⟩ :=
+    Reader.restore client linked old new f (own.symm ▸ valid.native present) loaded
+  refine ⟨o,z,ran,?_,linked.observed stable stable' same depth,?_⟩
+  · rw [Mixed,ite_eq_right owner]
+    exact ⟨rfl,same,depth,nested,r,mem,answer⟩
+  · rw [same,code]
+
+end Series
+
 end Hence.IR.Auto.Migration
 
 namespace Hence.IR.Auto
@@ -163,9 +300,10 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
           Installed d a l rt rt' sender target j ∧
           Bundle.Deployed sender j.ledger (Jobs readers sites) start ∧
           Installed d a l rt rt' sender target start ∧
-          ∀ calls : List Invocation, (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
+          ∀ calls : List Invocation, (∀ i ∈ calls, Series.Endpoint target readers sites i.frame) →
             ∃ receipts final last, series calls start = some (receipts,final) ∧
-              World.Execution.Explains (Series.Linked target d a b l l' rt rt') (Series.Step d a b)
+              World.Execution.Explains (Series.Network target d a b l l' rt rt' start.ledger.code)
+                (Series.Mixed target readers sites d a b l l')
                 calls start (false,state l (project start target)) receipts final last ∧
               Series.Linked target d a b l l' rt rt' final last ∧
               Series.Next target a b l l' fees fees' start calls receipts final last ∧
@@ -173,10 +311,17 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
               ∀ (r : Reader) site, (r,site) ∈ readers.zip sites →
                 CanRead r site a fees fees' start calls receipts final last := by
   obtain ⟨cert,placed⟩ := cert
-  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,stable,stable',runs,deploys⟩ := cert.system
-  obtain ⟨_,_,_,_,_,_,_,_,clients⟩ := cert.1.1.2
+  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,stable,stable',keep,iso,retain,deploys⟩ := cert.system
+  have checked : ∀ r ∈ readers, Reader.Checked r target a b := by
+    obtain ⟨_,x,y,_,_,w,w',_,clients⟩ := cert.1.1.2
+    have same : x = a := congrArg DSL.Source.Program.contract
+      (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
+    have same' : y = b := congrArg DSL.Source.Program.contract
+      (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
+    subst x y
+    exact fun r hr => (clients r hr).1
   have valid : Bundle.Valid sender (nonce+3) (Jobs readers sites) :=
-    ⟨placed.2.2.1,receipts sender (fun r hr => (clients r hr).1) sites⟩
+    ⟨placed.2.2.1,receipts sender checked sites⟩
   have sep : ∀ x ∈ Bundle.sites (Jobs readers sites), x ∉ [target,d.admin,d.first,d.second] := by
     rw [cfg]
     simpa using placed.2.2.2
@@ -197,8 +342,10 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
   obtain ⟨installed,top⟩ := start.extend stable created any dis3 dis1 dis2
   refine ⟨s,t,j,_,r,r',rProxy,start,created,installed,?_⟩
   intro calls ok
-  obtain ⟨out,final,last,runSeries,steps,linked,next⟩ := runs _ installed top calls ok
-  have preserved := Series.keepsCode steps
+  obtain ⟨out,final,last,runSeries,steps,linked,preserved⟩ :=
+    Series.mixed protocol keep v.runtime v'.runtime stable stable' retain installed top checked valid created calls ok
+  have next := Series.usable runSeries linked old new stable stable' protocol keep
+    v.runtime v'.runtime iso retain
   refine ⟨out,final,last,runSeries,steps,linked,next,preserved,?_⟩
   intro client site mem
   have present : client.job site ∈ Jobs readers sites := List.mem_map.mpr ⟨(client,site),mem,rfl⟩

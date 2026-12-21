@@ -1138,7 +1138,7 @@ For example, with `held = 41`, `remaining(13)` must return 9946 when both calls 
 
 Run `python3 -B scripts/test_auto_reader.py --anvil --controls` to move a live balance between slots, call two readers at their certified frame budgets on Cancun, and test depths 1022 through 1024 using Lean’s EVM. The controls reject changes to the target, reader, peer, ABI and proof obligations.
 
-#### Installing readers and checking the next read after any proxy history
+#### Checking mixed calls to the proxy and its readers
 
 When the replacement preserves **all** original methods, combine `--funded` with `--keep-behavior`. Reuse the first implementation and its reader from the previous example. For a minimal run, build a second instance of the original contract. The version that changes `book` would fail this stronger check.
 
@@ -1152,9 +1152,11 @@ hence upgrade "$ref" .work/LimitsA "$ref" .work/LimitsC \
 
 The [system certificate](../Hence/IR/Auto/MigrationClients.lean) now proves installation of each supplied reader. The two implementations and proxy use nonces 128 through 130. The reader uses nonce 131 at `0xf683d6e2fa133e6ecbca5d5d42f65db937d2493b`. Additional readers use consecutive nonces in command-line order. Each creation uses its package's `creation.hex`, zero value, an empty access list and the printed deployment gas. The sender must submit these transactions in order to vacant addresses without intervening changes. Hence does not sign or send them.
 
-After any finite sequence of direct proxy calls, each reader still has its verified code. For the next call to any one reader, the `joint` frame budget covers both versions. If the original DSL predicts a value on the resulting logical state, the reader returns exactly that value. This history guarantee covers a direct proxy prefix followed by one eligible read. It does not cover arbitrary interleavings with other contracts.
+Apply `Hence.IR.Auto.ProxyClients.histories Hence.AutoUpgrade.verified` to cover any finite sequence of direct calls to the proxy and the listed readers, in any order. A call can continue the transaction or start a new one. Even with malformed calldata or insufficient gas, a reader preserves the entire ledger and restores the frame depth. Every nested frame it enters is static. A read can still warm accounts and slots. Each successful answer satisfies both the original and active specifications.
 
-Run `python3 -B scripts/test_auto_reader.py --history --anvil --controls` to move `held` from slot 0 to slot 4 while retaining `book`, deploy two readers at the quoted gas limits and reject incorrect reader placements.
+For the next eligible call to any listed reader or any original proxy method, the `joint` frame budget covers both versions. If the original DSL predicts success on the resulting logical state, the call must deliver the specified result. This holds even after failures and repeated attempts to upgrade. The guarantee starts at frame entry and excludes unrelated calls between invocations, transaction fees and ETH transfers by the caller.
+
+Run `python3 -B scripts/test_auto_reader.py --history --anvil --controls` to move `held` from slot 0 to slot 4 while retaining `book`, deploy two readers at the quoted gas limits and reject incorrect reader placements. The mixed trace also checks that failed reads leave the next write and read usable.
 
 ## Fixed upgrades with balances
 

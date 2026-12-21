@@ -438,7 +438,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if migration_readers:
         if reader_sites:
             print(f"Proved installation of {len(reader_sites)} supplied reader(s) and availability of each "
-                  "after any finite series of direct proxy calls. Deploy after the proxy in this order.")
+                  "after any finite series of direct calls to the proxy and these readers. "
+                  "Deploy after the proxy in this order.")
             for i, (reader, site) in enumerate(zip(policy["readers"], reader_sites, strict=True), 1):
                 print(f"  nonce {placement[1]+2+i}  READER {i}  0x{site:040x}  gas {max(reader.base, reader.total)}")
         else:
@@ -463,7 +464,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
                   "valid active storage with both proxy and implementation installed. "
                   "Depth <= 1023 commits the specified result, state and events. "
                   "Depth >= 1024 reverts with empty data. Appended bytes can increase the copy budget.")
-            print("After CREATE and any finite series of direct proxy calls, the joint budget covers "
+            scope = "calls to the proxy and these readers" if reader_sites else "proxy calls"
+            print(f"After CREATE and any finite series of direct {scope}, the joint budget covers "
                   "either implementation. Minimum left is a lower bound on gas remaining on success at that budget.")
             for name, left, right, budget, floor in auto_reader.joint(a, b):
                 print(f"  proxy  {name}  before {left}  after {right}  joint {budget}  minimum left {floor}")
