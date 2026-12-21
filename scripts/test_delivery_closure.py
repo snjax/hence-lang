@@ -52,6 +52,19 @@ class Inventories(unittest.TestCase):
             elif profile.startswith("property-"):
                 self.assertNotIn("Hence.DSL.Determinism", groups[profile], profile)
 
+    def test_static_profiles(self):
+        basic, linked, pinned = [closure.policy("static-" + name)
+                                 for name in ("Standalone", "Linked", "Pinned")]
+        claim, abi = "Hence.Request.Delivery", "Hence.Request.exportABI"
+        self.assertLess(basic[claim], linked[claim])
+        self.assertEqual(linked[claim], pinned[claim])
+        self.assertEqual(basic[abi], linked[abi])
+        self.assertLess(linked[abi], pinned[abi])
+        self.assertIn("Hence.DSL.Checked", pinned[abi] - linked[abi])
+        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in linked.items())
+        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+            closure.validate(log, "static-Pinned")
+
     def test_view_profiles(self):
         plain, linked, version = [closure.policy("view-" + name)
                                   for name in ("Package", "Linked", "Version")]

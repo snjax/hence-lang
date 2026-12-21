@@ -160,7 +160,8 @@ namespace Hence.Request
 open Proof.StaticForward
 {checked.SETTINGS}
 def Delivery : Prop := {claim}
-#eval IO.println ("ABI " ++ ({abi}).compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ ({abi}).compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Certificate
@@ -181,11 +182,13 @@ def check(raw, address, peer, package, *, controls=False, approved=None):
     result = {**package, "Certificate.lean":cert}
     with TemporaryDirectory(dir=WORK) as tmp:
         if approved is None:
-            result["abi.json"] = verify.replay(result, Path(tmp), expected, binding)
+            profile = "static-Standalone" if peer is None else "static-Linked"
+            result["abi.json"] = verify.replay(result, Path(tmp), expected, binding, inventory=profile)
         else:
             # The public view and the pure peer have different mutabilities.
             # Recompute and check both ABIs from their own source in one replay.
-            reports = verify.replay({"Certificate.lean": cert}, Path(tmp), expected, binding)
+            reports = verify.replay({"Certificate.lean": cert}, Path(tmp), expected, binding,
+                                    inventory="static-Pinned")
             client_abi, peer_abi = checked.loads(reports)
             verify.compare_abi(package, client_abi)
             if checked.loads(approved["abi.json"]) != peer_abi:

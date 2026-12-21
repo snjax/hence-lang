@@ -70,7 +70,7 @@ Extend the [independent target construction](scripts/verify_auto.py) and [confor
 4. Verify the source, ABI, initcode, runtime, layout, dependencies and trust report independently. Reject tampering even after recomputing the manifest. Include wrong rounding, a hidden write, a missing guard, a weakened theorem, an extra axiom and a stale peer certificate. Solver timeouts, errors and `unknown` leave the obligation open.
 
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 54 delivery and property profiles plus source-only issuance. Three
+checks 57 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.
