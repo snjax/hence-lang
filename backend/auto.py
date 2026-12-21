@@ -380,10 +380,10 @@ def expressions(slots, derived, entry=(), quotients=()):
         if x in stack[:16] and (k != "lit" or x[1] > 255):
             emit(f"DUP{stack.index(x)+1}")
         elif x in quotients:
-            operands, up = quotients[x]
+            operands, block = quotients[x]
             for term in reversed(operands):
                 compute(term)
-            code.extend(auto_fullmath.block(False, round_up=up))
+            code.extend(block)
             del stack[:3]
         elif k in ("lit", "addr", "boolean"):
             emit(int(x[1]))
@@ -580,8 +580,8 @@ def scaled_down(parts, premises):
     return any(v == d or ("le", v, d) in premises for v in (x, y))
 
 
-def local_products(prior, tests, outputs):
-    """Select single-word quotients whose intermediate product can overflow.
+def local_divisions(prior, tests, outputs):
+    """Select word-sized quotients with a wider numerator or divisor.
 
     A local solution can feed both a debit check and several writes. Only
     facts established before its first use can justify the narrower result.
@@ -595,10 +595,41 @@ def local_products(prior, tests, outputs):
             seen.add(term)
             parts = full_product(term, known)
             if parts and scaled_down(parts, known):
-                selected[term] = parts
+                operands, up = parts
+                selected[term] = operands, auto_fullmath.block(False, round_up=up)
+                continue
+            _, numerator, d = term
+            if d[0] != "add":
+                continue
+            # A one-word numerator divided by a two-word sum. Its ceiling
+            # also fits one word, even if n+d-1 would take 258 bits.
+            bounds = auto_word.ranges(known)
+            up = ceiling(term)
+            args = (*d[1:], up[0] if up else numerator)
+            if (all(auto_word.upper(t, bounds) <= auto_word.MAX for t in args)
+                    and any(auto_word.upper(t, bounds) > auto_word.MAX for t in (d, numerator))):
+                selected[term] = args, auto_fullmath.SUM_UP if up else auto_fullmath.SUM_DOWN
         if i < len(tests):
             known.append(root)
     return selected
+
+
+def nonzero_sum(test):
+    if test[0] == "ne" and test[1][0] == "add" and test[2] == ("lit", 0):
+        return test[1]
+
+
+def simplify_bias(reasons):
+    """Drop 1 <= n+d immediately before d != 0 with the same empty error."""
+    result = {}
+    for test, why in reasons.items():
+        if result and why is None and (d := nonzero_sum(test)):
+            previous = next(reversed(result))
+            if (previous[:2] == ("le", ("lit", 1)) and previous[2][0] == "add"
+                    and previous[2][2] == d and result[previous] is None):
+                del result[previous]
+        result[test] = why
+    return result
 
 
 def split_product(t, premises):
@@ -673,7 +704,12 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
             x, y = test[1:]
             left, right = limbs(x), limbs(y)
         unary = auto_guards.short_guard(test, m["inputs"]) if fast_guards or left or right else None
-        if unary and (parts := limbs(unary[0])):
+        if (total := nonzero_sum(test)) and total in wide_checks:
+            compute(total[2])
+            compute(total[1])
+            emit("OR", "ISZERO")
+            del stack[:2]
+        elif unary and (parts := limbs(unary[0])):
             compute(parts[0])
             compute(parts[1])
             emit("OR")
@@ -725,7 +761,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
               for flag, arg in zip(mask, args) if flag == indexed]
     prior = (*invariants, *m.get("path_conditions", ()))
     premises = (*prior, *checks, *implicit)
-    reasons, implicit = lower_tests(reasons, implicit, prior)
+    reasons, implicit = lower_tests(simplify_bias(reasons), implicit, prior)
     checks = list(reasons)
     answers = [auto_word.quotient(t, premises) for t in answers]
     # Apply the same Nat reductions after inference and packing, without
@@ -734,9 +770,12 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
     products = {t: parts for t in writes.values() if (parts := full_product(t, premises))}
-    quotients = local_products(prior, checks + implicit, outputs)
+    quotients = local_divisions(prior, checks + implicit, outputs)
+    bounds = auto_word.ranges(prior)
+    wide_checks = {d for test in checks + implicit if (d := nonzero_sum(test))
+                   and auto_word.upper(d, bounds) > auto_word.MAX}
     code, stack, emit, compute = expressions(physical, derived, entry, quotients)
-    multi = bool(quotients or products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
+    multi = bool(wide_checks or quotients or products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
                  or any(limbs(t) for test in checks + implicit for t in test[1:])
                  or any(x[0] == "scalar" and x[1] in wide_slots for x in answers))
 

@@ -218,4 +218,31 @@ theorem geFlag {k n h l : Nat} (lowN : n < modulus) (lowL : l < modulus) :
     flag (h > k ∨ h = k ∧ l ≥ n) = flag (k*modulus+n ≤ h*modulus+l) := by
   simp only [flag, Wide.ge lowL lowN, Nat.mul_comm modulus, Nat.add_comm n, Nat.add_comm l]
 
+/-- On carry the true divisor exceeds every possible numerator. -/
+theorem sumFloor {a b n : Nat} (ha : a < modulus) (hb : b < modulus) (hn : n < modulus) :
+    (n / ((b+a)%modulus) * flag (flag (a > (b+a)%modulus) = 0)) % modulus = n / (a+b) := by
+  rw [Nat.add_comm b a]
+  by_cases h : a+b < modulus
+  · rw [Nat.mod_eq_of_lt h]
+    have hk := Nat.div_le_self n (a+b)
+    simp [flag, Nat.not_lt.mpr (Nat.le_add_right a b), Nat.mod_eq_of_lt (show n/(a+b) < modulus by omega)]
+  · rw [Nat.mod_eq_sub_mod (by omega : modulus ≤ a+b), Nat.mod_eq_of_lt (show a+b-modulus < modulus by omega)]
+    simp [flag, show a > a+b-modulus by omega, Nat.div_eq_of_lt (show n < a+b by omega)]
+
+theorem ceilBound (n : Nat) {d : Nat} (pos : 0 < d) : (n+d-1)/d ≤ n := by
+  apply Nat.le_of_lt_succ
+  rw [Nat.div_lt_iff_lt_mul pos, Nat.succ_mul]
+  have := Nat.le_mul_of_pos_right n pos
+  omega
+
+theorem sumCeiling {n d : Nat} (hn : n < modulus) (pos : 0 < d) :
+    (((n+modulus-flag (flag (n = 0) = 0))%modulus) / d + flag (flag (n = 0) = 0))%modulus =
+    (n+d-1)/d := by
+  by_cases z : n = 0
+  · simp [z,flag,Nat.div_eq_of_lt (show d-1 < d by omega)]
+  · have h := Nat.div_le_self (n-1) d
+    simp only [flag,z,↓reduceIte, Nat.add_sub_assoc (by omega : 1 ≤ d)]
+    rw [show n+modulus-1 = n-1+modulus by omega, Nat.add_mod_right, Nat.mod_eq_of_lt (show n-1 < modulus by omega)]
+    rw [Nat.mod_eq_of_lt (show (n-1)/d+1 < modulus by omega), show n+(d-1) = n-1+d by omega, Nat.add_div_right _ pos]
+
 end Hence.IR.Auto.FullMath

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from auto_tune import GAS, sandbox, send
 from test_affine import compile_ast
-from backend.auto import local_products
+from backend.auto import local_divisions
 from test_auto import WORK, auto, checked_image, parse, sample, trial
 from test_property import rejected
 from verify_auto import audit
@@ -130,8 +130,8 @@ def guard_order():
     for numerator in (n, ("sub", ("add", n, d), ("lit", 1))):
         q = "div", numerator, d
         price = "le", q, ("arg", 3)
-        assert q not in local_products([], [price, bound], [q])
-        assert q in local_products([], [bound, price], [q])
+        assert q not in local_divisions([], [price, bound], [q])
+        assert q in local_divisions([], [bound, price], [q])
 
 
 def main(linked, gas):

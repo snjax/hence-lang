@@ -67,6 +67,17 @@ private def fixed : Expr → Bool
   | .le a b | .lt a b | .eq a b | .ne a b => fixed a && fixed b
   | _ => true
 
+/-- Sum prices for a single local result. Preserve every coefficient as a
+    strict operand, even when an earlier term is zero. Only homogeneous
+    sums are admissible here. Fixed charges are inverted by budget. -/
+private def price : Expr → Option Expr
+  | .add a b => return .add (← price a) (← price b)
+  | .mul a b =>
+    if a == marker && fixed b then some b
+    else if b == marker && fixed a then some a
+    else none
+  | e => if e == marker then some (.lit 1) else none
+
 /-- Invert positive factors from the outside in. A zero factor leaves no
     greatest solution and a negative remainder leaves no feasible solution.
     Both fail the partial arithmetic check, even for unused bindings. -/
@@ -78,7 +89,9 @@ private def budget (target : Expr) : Expr → Except String Expr
   | .add a b => do
     if fixed b then budget (.sub target b) a
     else if fixed a then budget (.sub target a) b
-    else throw "multiple uses of the payout"
+    else
+      let some d := price (.add a b) | throw "expected a sum of scaled payouts"
+      return .div target d
   | e => do
     unless e == marker do throw "missing payout in the upper bound"
     return target
@@ -136,7 +149,7 @@ def chooseP (types : Catalog) (arity : Nat) (env : Bindings) (x op : String)
   if op == "max" && fixed rhs then
     return ← solution x env [] (← budget rhs lhs) rest
   if op == "min" && fixed lhs then
-    let some d := factor rhs | throw "expected a scaled local minimum"
+    let some d := price rhs | throw "expected a scaled local minimum"
     return ← solution x env [] (.div (.sub (.add lhs d) (.lit 1)) d) rest
   throw "bound has the wrong direction or depends on the result"
 

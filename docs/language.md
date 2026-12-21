@@ -85,6 +85,19 @@ let dy = max ? { dy > 0 && liquidity(x+dx, y-dy, z) >= d }
 
 Each choice binds a read-only `UInt`. Later choices can refer to it. A scaled minimum rounds up. A maximum can combine positive scales and fixed charges, as in `let paid = max ? { paid * unitOut + fee <= dy }`. A zero scale, an undefined operand or an empty feasible set reverts. Unsupported constraints fail during translation.
 
+Two charges can depend on the same quantity. This quote buys as many units as the budget covers, including a fee per unit.
+
+```hence
+external quote(base: UInt, fee: UInt, budget: UInt) {
+  let units = max ? { units*base + units*fee <= budget }
+  return units
+}
+```
+
+With a base price of 5, a fee of 2 and a budget of 20, the quote returns 2. For a minimum that covers a target of 20, `let units = min ? { units*base + units*fee >= target }` gives 3. Either rate can be zero. Their sum must be positive even for a zero target or an unused choice.
+
+Auto handles two full-width input rates and a one-word budget or target. When the sum reaches `2^256`, no positive purchase fits the budget. One unit covers any positive target. These results also hold when the intermediate sum exceeds the ABI width. More general sums can parse and still fail during compilation.
+
 The source parser recognizes implicit curves of the form `a*d*w + d^k == b*sum*w`. Here `w` is a positive integer multiple of the product of all reserves, `sum` adds those reserves in declaration order, `0 < a < b <= 2*a` and `k` is 2, 3 or 4. For a maximum, exactly one reserve has the form `y-dy`. The Stable backend supports [changing the curve coefficients and fee rules](../examples/pools/projects/Guide.md#changing-the-economics-of-stable) in [FullStable.hence](../examples/pools/projects/FullStable.hence). It specializes the implementation and proofs to those values. Other equation shapes can parse successfully and still fail preflight.
 
 ### Preserving a fraction

@@ -153,6 +153,20 @@ private def localPrices : IO Unit := do
     let pay = max ? { f + b*pay <= a }
     let due = min ? { due*n >= pay } return due }"
   same (head ++ locals) (head ++ "let f = a/3 let pay = (a-f)/b let due = (pay+n-1)/n return due }")
+  same (head ++ "let q = max ? { q*a+b*q <= n } return q }")
+    (head ++ "let q = n/(a+b) return q }")
+  same (head ++ "let q = min ? { q*a+b*q >= n } return q }")
+    (head ++ "let q = (n+(a+b)-1)/(a+b) return q }")
+  same (head ++ "let q = max ? { q+q <= n } return q }")
+    (head ++ "let q = n/(1+1) return q }")
+  for bound in ["max ? { q*a+q*(n/b) <= n }", "min ? { a*q+(n/b)*q >= n }",
+                "min ? { q*a+q*b >= n }", "max ? { q*a+q*b <= n }"] do
+    let src := "contract C { " ++ head ++ "let q = " ++ bound ++ " return 7 } }"
+    let contract ← readOk (Source.parse (bytes src))
+    let some quote := contract.contract.method "quote" | throw (IO.userError "missing split quote")
+    let args := if bound.contains "n/b" then [1,0,0] else [0,0,0]
+    let some plan := quote.execute {args} | throw (IO.userError "missing split plan")
+    unless plan.result == .failure .empty do throw (IO.userError ("discarded partial price " ++ bound))
   -- Even discarded choices must have a defined optimum.
   for bound in ["max ? { q*b <= a }", "min ? { q*b >= a }", "max ? { q+n <= a }"] do
     let src := "contract C { " ++ head ++ "let q = " ++ bound ++ " return 7 } }"
@@ -166,7 +180,8 @@ private def localPrices : IO Unit := do
   same (tr ++ "external run(n) = sum(3)") (tr ++ "external run(n: UInt) { let tmp = sum(3,n) return tmp }")
   for bad in ["external run(k) = sum(3)", "external run(n) = sum(n)",
       "external run(n) = sum(3,4)", "external run(n,k) = sum()"] do reject (tr ++ bad)
-  for bad in ["q+q <= a", "a <= q", "q*q <= b", "q*b <= q", "a <= b", "q/b <= n"] do
+  for bad in ["q*a + q*b <= q", "q*q + q*a <= b", "q*b+q/(n+1) <= a",
+      "a <= q", "q*q <= b", "q*b <= q", "a <= b", "q/b <= n"] do
     reject (head ++ "let q = max ? { " ++ bad ++ " } return q }")
   for (a,b) in [("4*x*y","4*x*x"), ("9*k*w","4*k*w"), ("10*","9*"),
       ("4*x*y","0*x*y"), ("k^3","k^5"), ("pool(a,b)","pool(a)"),
@@ -229,7 +244,31 @@ private def ratios : IO Unit := do
   reject (fields ++ rule ++ rule ++ actions)
   reject (fields ++ rule.replace "< 1" "<= 1" ++ actions)
 
+/-- Enumerate feasible quantities directly. A positive total scale bounds
+    the optimum by the target even for the rounded-up minimum. -/
+private def combinedPrices : IO Unit := do
+  let examples := [("max ? { q*a+b*q <= n }", false, false),
+    ("min ? { q*a+b*q >= n }", true, false),
+    ("max ? { 3 + (q*a+b*q)*2 <= n }", false, true)]
+  for (choice, least, charges) in examples do
+    let text := "contract Split { external quote(a: UInt, b: UInt, n: UInt) { let q = " ++ choice ++ " return q } }"
+    let .ok d := Source.parse (bytes text) | throw (IO.userError choice)
+    let some method := d.contract.method "quote" | throw (IO.userError "missing method")
+    for a in [:9] do
+      for b in [:9] do
+        for n in [:40] do
+          let some plan := method.execute {args := [a,b,n]} | throw (IO.userError "missing local plan")
+          let candidates := (List.range (n+1)).filter fun q =>
+            let bill := if charges then 3 + (q*a+b*q)*2 else q*a+b*q
+            (a+b > 0) && (if least then decide (bill ≥ n) else decide (bill ≤ n))
+          let expected := if least then candidates.head? else candidates.getLast?
+          let ok : Bool := match expected with
+            | some q => plan.result == .success q
+            | none => plan.result == .failure .empty
+          unless ok do throw (IO.userError s!"wrong payout {choice} {a} {b} {n}")
+
 def main : IO Unit := do
+  combinedPrices
   extrema
   localPrices
   ratios

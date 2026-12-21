@@ -23,6 +23,60 @@ def sees (c : Bytes) (pc : Nat) : List Nat → Bool
   | b::bs => decide ((c[pc]?.getD 0).toNat = b) && sees c (pc+1) bs
 
 
+/-- A zero divisor makes the whole expression undefined, even when the
+    numerator's own domain has not yet been decided. -/
+theorem undefinedDiv {x y : DSL.Expr} {c : DSL.Context}
+    (h : y.eval c = some 0) : (DSL.Expr.div x y).eval c = none := by
+  simp only [DSL.Expr.eval, bind, Option.bind, h]
+  cases x.eval c <;> rfl
+
+
+theorem sumDown {a b n : Nat} (p : Reached c i e s cap ⟨pc,a::b::n::xs,[]⟩ t)
+    (ops : sees c pc [128, 145, 1, 128, 145, 17, 21, 145, 4, 2] = true) (room : xs.length ≤ 990) (ha : a < modulus) (hb : b < modulus) (hn : n < modulus) :
+    Reached c i e s (cap+34) ⟨pc+10,(n/(a+b))::xs,[]⟩ t := by
+  simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at ops
+  rcases ops with ⟨o0,o1,o2,o3,o4,o5,o6,o7,o8,o9,_⟩
+  have p := p.fixed (Storage.one (Region.op80 o0) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o1) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op01 o2) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op80 o3) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o4) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op11 o5) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op15 o6) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o7) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op04 o8) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op02 o9) (by simp; omega))
+  rw [sumFloor ha hb hn] at p
+  exact p
+
+theorem sumUp {a b n : Nat} (p : Reached c i e s cap ⟨pc,a::b::n::xs,[]⟩ t)
+    (ops : sees c pc [130, 21, 21, 146, 131, 144, 3, 145, 128, 145, 1, 128, 145, 17, 21, 145, 4, 2, 1] = true) (room : xs.length ≤ 990) (ha : a < modulus) (hb : b < modulus) (hn : n < modulus) (pos : 0 < a+b) :
+    Reached c i e s (cap+61) ⟨pc+19,((n+(a+b)-1)/(a+b))::xs,[]⟩ t := by
+  simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at ops
+  rcases ops with ⟨o0,o1,o2,o3,o4,o5,o6,o7,o8,o9,o10,o11,o12,o13,o14,o15,o16,o17,o18,_⟩
+  have p := p.fixed (Storage.one (Region.op82 o0) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op15 o1) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op15 o2) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op92 o3) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op83 o4) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op90 o5) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op03 o6) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o7) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op80 o8) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o9) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op01 o10) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op80 o11) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o12) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op11 o13) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op15 o14) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op91 o15) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op04 o16) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op02 o17) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op01 o18) (by simp; omega))
+  have small := Nat.mod_lt (n+modulus-flag (flag (n = 0) = 0)) (show 0 < modulus by decide)
+  rw [sumFloor hb ha small, Nat.add_comm b a, sumCeiling hn pos] at p
+  exact p
+
 theorem start {x y d : Nat} (p : Reached c i e s cap ⟨pc,x::y::d::xs,[]⟩ t)
     (ops : sees c pc [130, 130, 130, 9, 145, 144, 95, 25, 130, 130, 9, 145, 2, 128, 130, 16, 144, 128, 146, 3, 3] = true) (room : xs.length ≤ 990) (pos : 0 < d) :
     Reached c i e s (cap+74) ⟨pc+21,Wide.high x y::(x*y%modulus)::(x*y%d)::d::xs,[]⟩ t := by

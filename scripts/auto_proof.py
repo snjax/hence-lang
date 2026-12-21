@@ -1,6 +1,6 @@
 """Propose Lean terms. No input may contribute tactic text or a binder name."""
 from auto_bounds import Hints, wide_coefficient
-from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules
+from auto_ast import Split, expr, formula, initial, initial_plan, paths, preconditions, rules, unconditional
 import auto_fullmath as fm
 import auto_totals
 import auto_instruction
@@ -71,10 +71,18 @@ def render_layout(d, image):
     return seq(locations)
 
 
+def sum_guard(method):
+    # A local choice must remain defined even if its value is discarded.
+    # Consult the checked source instead of looking for a surviving DIV.
+    return any(op == "check" and t[0] == "div" and t[2][0] == "add"
+               for op, _, t in rules(unconditional(method["body"])))
+
+
 def header(raw, data, image, closed, *, leaves=True):
     d = data["ast"]["contract"]
     ms = d["methods"]
-    if fm.WIDE in image.runtime or fm.GE in image.runtime:
+    if (any(sum_guard(m) for m in ms)
+            or any(block in image.runtime for block in (fm.WIDE, fm.GE, fm.SUM_DOWN))):
         yield "import Hence.IR.Auto.FullMathCode"
     if b"\x81\x5f\x19\x04\x10\x02" in image.runtime:
         yield "import Hence.IR.Auto.Word"
@@ -289,7 +297,8 @@ def hypotheses(image, facts, proofs, method):
             proofs.append("  " + pred)
         else:
             if "|||" in pred:
-                proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Nat.or_eq_zero_iff, Decidable.not_not] at {name}")
+                algebra = ", ← Nat.add_eq_zero_iff" if pred.startswith("(flag ((") and sum_guard(method) else ""
+                proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Nat.or_eq_zero_iff, Decidable.not_not{algebra}] at {name}")
                 continue
             if "modulus*" in pred:
                 proofs.append(f"  simp only [word] at {name}")
@@ -520,6 +529,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
 
     def scoped(leaf):
         hints = Hints(contract, leaf, image.slots, argument)
+        hints.sum_guard = sum_guard(leaf)
         hints.tactics = tactics
         hints.image = image
         hints.owners = []
@@ -671,7 +681,7 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 shifted, op = ("tickLeft", 2) if op == 0x1b else ("tickRight", 4)
                 if op == 4:
                     stack[:2] = stack[1::-1]
-        if code.startswith((fm.GE, fm.START, fm.WIDE), pc):
+        if code.startswith((fm.GE, fm.START, fm.WIDE, fm.SUM_DOWN, fm.SUM_UP), pc):
             arith = Arithmetic(j, pc, m, image, facts)
             if via is not None:
                 arith.name += f"_via{via}"
@@ -682,7 +692,31 @@ def walk(j, m, image, proofs, hints, facts, pc, stack, st, path, reasons=None, *
                 arith.facts.append((None, f"have {name} : {pred} := by {proof}"))
                 return name
 
-            if code.startswith(fm.WIDE, pc):
+            if code.startswith((fm.SUM_DOWN, fm.SUM_UP), pc):
+                a, b, n = stack[:3]
+                up = code.startswith(fm.SUM_UP, pc)
+                block = fm.SUM_UP if up else fm.SUM_DOWN
+                d = f"({a}+{b})"
+                total = f"({n}+{d}-1)" if up else n
+                q = f"({total}/{d})"
+                ha = require("wa", f"{a} < modulus")
+                hb = require("wb", f"{b} < modulus")
+                hn = require("wn", f"{n} < modulus")
+                pos = require("positive", f"0 < {d}")
+                yield arith
+                rule = "sumUp" if up else "sumDown"
+                extra = f" {pos}" if up else ""
+                yield (f"  have {hyp} := FullMath.{rule} {path} (by {closed}) (by simp) "
+                       f"{ha} {hb} {hn}{extra}")
+                stack[:3] = [q]
+                facts.append((None, f"have sumPos{pc} : 0 < {d} := by omega"))
+                facts.append((None, f"have sumNz{pc} := Nat.ne_of_gt sumPos{pc}"))
+                if up:
+                    facts.append((None, f"have sumFits{pc} := FullMath.ceilBound {n} sumPos{pc}"))
+                else:
+                    facts.append((None, f"have sumFits{pc} := Nat.div_le_self {n} {d}"))
+                nxt = pc + len(block)
+            elif code.startswith(fm.WIDE, pc):
                 x, y = stack[:2]
                 hx = require("wx", f"{x} < modulus")
                 hy = require("wy", f"{y} < modulus")
@@ -1398,6 +1432,8 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
     wire = "wireArgs, logOne, " if hints.events else ("wireArgs, " if hints.errors else "")
     if hints.constrained:
         wire += "List.mapM_cons, List.mapM_nil, "
+    if kind == "empty" and hints.sum_guard:
+        wire += "↓FullMath.undefinedDiv, "
     # Keep the goal and the DIV bounds in polynomial() on the same quotient.
     # Once omega proves 0 < d, simp would rewrite (d + x) / d to x / d + 1
     # only in the goal. The generalized quotient would then miss that product.
@@ -1491,8 +1527,11 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         elif kind == "view" and hints.quotients:
             # Normalize a commuted denominator before discharging the
             # output word bound via the DIV operand's Nat.div_le_self.
-            yield indent + normalize
-            yield indent + "all_goals try simp (disch := omega) only [ltYes, ltNo]"
+            # Normalize the nonzero and range witnesses along with the
+            # expression. A partial division introduces its own failure
+            # branch before the check that the return value fits the ABI.
+            yield indent + normalize + " at *"
+            yield indent + "all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left, ltYes, ltNo]"
         # Normalization may commute an addition inside a derived location,
         # including an unpacked denominator. Infer the normalized read
         # layout from the goal. The outer theorem still pins the original.

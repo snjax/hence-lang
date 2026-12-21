@@ -8,6 +8,11 @@ from pathlib import Path
 # Stacks are listed top first. A second result word is optional.
 GE = bytes([130, 129, 16, 146, 20, 145, 146, 16, 21, 22, 23])
 WIDE = bytes.fromhex("5f1982820991028082109080920303")
+# a b n -> n / (a+b). The low word is below a iff ADD carried.
+# For ceiling, move a nonzero bit below the operands and subtract it
+# from n before the floor. This avoids the potentially 258-bit bias.
+SUM_DOWN = bytes.fromhex("80910180911115910402")
+SUM_UP = bytes.fromhex("8215159283900391") + SUM_DOWN + b"\x01"
 START = bytes.fromhex("828282099190") + WIDE   # x y d -> high low rem d
 HIGH = bytes.fromhex("83810493929190")         # keep high/d below those four
 BASE = bytes.fromhex("828210900390829003835f038416809104815f19046001900183029001915083046001")
@@ -76,6 +81,22 @@ def sees (c : Bytes) (pc : Nat) : List Nat → Bool
   | [] => true
   | b::bs => decide ((c[pc]?.getD 0).toNat = b) && sees c (pc+1) bs
 """
+    limits = " (ha : a < modulus) (hb : b < modulus) (hn : n < modulus)"
+    yield """
+/-- A zero divisor makes the whole expression undefined, even when the
+    numerator's own domain has not yet been decided. -/
+theorem undefinedDiv {x y : DSL.Expr} {c : DSL.Context}
+    (h : y.eval c = some 0) : (DSL.Expr.div x y).eval c = none := by
+  simp only [DSL.Expr.eval, bind, Option.bind, h]
+  cases x.eval c <;> rfl
+"""
+    yield from path("sumDown", SUM_DOWN, "a b n", "a::b::n", "(n/(a+b))", extra=limits,
+                    finish="  rw [sumFloor ha hb hn] at p\n  exact p")
+    yield from path("sumUp", SUM_UP, "a b n", "a::b::n", "((n+(a+b)-1)/(a+b))",
+                    extra=limits+" (pos : 0 < a+b)",
+                    finish="""  have small := Nat.mod_lt (n+modulus-flag (flag (n = 0) = 0)) (show 0 < modulus by decide)
+  rw [sumFloor hb ha small, Nat.add_comm b a, sumCeiling hn pos] at p
+  exact p""")
     args = "x y d"
     words = "Wide.high x y::(x*y%modulus)::(x*y%d)::d"
     bounds = " (hx : x < modulus) (hy : y < modulus)"
