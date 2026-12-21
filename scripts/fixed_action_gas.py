@@ -14,7 +14,14 @@ def pair_errors(files):
     return paired(files) and "def pairErrors : List ErrorDecl :=" in files["Certificate.lean"]
 
 
-def pair_source(ns, *, typed=False):
+def pair_indices(files):
+    # The existing frame bound covers eager writes only. Deferred rows
+    # have exact receipt proofs but no independent uniform gas ceiling.
+    return ("ordinaryPairIds" if "def ordinaryPairIds :" in files["Certificate.lean"]
+            else "pairWriteIds")
+
+
+def pair_source(ns, *, typed=False, indices="pairWriteIds"):
     # A delegated spend requires the allowance cell selected by the actual
     # caller and calldata. Reuse the very same pre/post and traces as replay.
     reads = f"""
@@ -25,11 +32,11 @@ def pairReads := Calls.pairEstimates
 """
     if typed:
         return reads + f"""def pairActions := Calls.pairWriteEstimates code router (Calls.pairWriteSchedule
-  (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
+  (ds := _root_.{ns}.methods) (indices := {indices}) (ts := pairChanges)
   events slots pairBase entries destinations wired (by decide +kernel) pairSemantics)
 """
     return reads + f"""def pairActions := Calls.widthInputEstimates (Calls.widthInputSchedule
-  (ds := _root_.{ns}.methods) (indices := pairWriteIds) (ts := pairChanges)
+  (ds := _root_.{ns}.methods) (indices := {indices}) (ts := pairChanges)
   (requirement := Batch.PairWrites.premise slots pairBase)
   (post := Batch.PairWrites.after events slots pairBase)
   entries destinations wired (by verify_guard_paths) pairSemantics)

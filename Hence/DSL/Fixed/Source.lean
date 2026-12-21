@@ -48,6 +48,7 @@ structure Row where
   acknowledge : Bool := false
   emissions : List Emission := []
   checks : List Guard := []
+  early : Nat := 0
   deriving Repr, DecidableEq
 
 structure Model where
@@ -163,7 +164,9 @@ private def row (total book table : String) (events : List Event) (errors : List
   if m.mutability == .view && !emissions.isEmpty then throw "unexpected view log"
   let op ← classify total book table m body.reverse
   let guards ← checks.reverse.mapM fun (p,e) => guardOf book table errors op p e
-  return ⟨m.name, op, m.output == .bool, emissions.reverse, guards⟩
+  let early := ((m.body.takeWhile fun r => !unconditional r).filter fun r =>
+    match r.clause with | .require .. => true | _ => false).length
+  return ⟨m.name, op, m.output == .bool, emissions.reverse, guards, early⟩
 
 def lower (f : DSL.Source.Factory) : Except String Model := do
   let c := f.program.contract
@@ -347,6 +350,34 @@ def observed (ty : DSL.Ty) (out : DSL.Outcome) (a : Answer (Result State)) : Pro
   | .failure (.typed name args), .revert (some (.custom decl xs _)) => name = decl.name ∧ args = xs
   | .failure .staticViolation, .staticViolation => True
   | _,_ => False
+
+/-- Proposed location of the first static-forbidden effect. This is a hint.
+    Both the parsed method and the bytecode must independently agree. -/
+def Row.barrier (r : Row) (s : State) (msg : Context) (args : List Nat) : Bool :=
+  let owner := if r.op == .move then msg.sender else args[0]?.getD 0
+  let n := args.getLast?.getD 0
+  (r.checks.take r.early).all fun
+    | .funds _ => decide (n ≤ s.balances owner)
+    | .permission _ => decide (n ≤ s.limits owner msg.sender)
+
+def barrier (model : Model) (d : Endpoint State) (s : State) (msg : Context) (args : List Nat) : Bool :=
+  match model.rows.find? (·.name == d.header.name) with
+  | some r => r.barrier s msg args
+  | none => true
+
+def StaticWriter (model : Model) (c : DSL.Contract) (m : DSL.Method) (d : Endpoint State) :=
+  ∀ (s : State) (msg : Context) (args : List Nat),
+   sumsTo s.balances s.supply → s.supply < 2^256 → (∀ x y, s.limits x y < 2^256) →
+   msg.sender < 2^160 → m.toSignature.accepts args = true →
+    ∃ p, m.execute {read := readAt c s, sender := msg.sender, args, static := true} = some p ∧
+      if barrier model d s msg args then p.toOutcome = ⟨.failure .staticViolation,[]⟩
+      else ∃ err msg', (d.body s msg args).replay [] = some (.revert (some err)) ∧
+        p.toOutcome.result = .failure msg' ∧ observed m.output p.toOutcome (.revert (some err))
+
+def Statics (model : Model) (c : DSL.Contract) : List DSL.Method → List (Endpoint State) → Prop
+  | [], [] => True
+  | m::ms, d::ds => (m.mutability = .view ∨ StaticWriter model c m d) ∧ Statics model c ms ds
+  | _, _ => False
 
 def after (s : State) : Answer (Result State) → State
   | .success r => r.state

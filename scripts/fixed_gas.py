@@ -49,7 +49,7 @@ def tables(shared, files=None):
         groups.append(("localSequences", "sendIds", False))
     if fixed_action_gas.paired(files):
         groups.append(("pairReads", "pairReadIds", True))
-        groups.append(("pairActions", "pairWriteIds", False))
+        groups.append(("pairActions", fixed_action_gas.pair_indices(files), False))
     groups.extend(fixed_token_gas.groups(files))
     return groups
 
@@ -81,6 +81,11 @@ def localSequences := Calls.estimateRows
     entries destinations wired (by verify_sequence_paths) moveSemantics)
 """
     typed_pair = fixed_action_gas.pair_errors(files)
+    pair_schedule = ""
+    if paired:
+        pair_schedule = fixed_action_gas.pair_source(
+            ns, typed=typed_pair and "def pairChanges : List PairWrites.Trace" in files["Certificate.lean"],
+            indices=fixed_action_gas.pair_indices(files))
     if typed_pair:
         imports += "\nimport Hence." + PAIR_REASON_MODULE
     if local_sequences(files) or typed_pair:
@@ -158,7 +163,7 @@ def checked : {{bs : List Calls.GetterEstimate //
 {fixed_query_gas.source(ns, shared=shared, files=files)}
 {fixed_ramp_action_gas.source(ns, shared=shared, files=files)}
 {fixed_action_gas.source(ns, shared=shared, files=files)}
-{fixed_action_gas.pair_source(ns, typed=typed_pair) if paired else ""}
+{pair_schedule}
 {local}
 {fixed_token_gas.source(ns, address=address) if external else ""}
 {forecast}
@@ -351,11 +356,15 @@ def parse(output, files, trust, *, shared, requests=None):
             e["selector"] = f"0x{e['selector']:08x}"
         _error_index(errors)
         report["errors"] = errors
-        sources = [name for name, enabled in (("local sequence", local_sequences(files)),
-                                               ("pair update", fixed_action_gas.pair_errors(files))) if enabled]
-        report["scope"]["errors"] = (
-            f"Declared contract errors. The {' and '.join(sources)} bound includes the checked typed "
-            "REVERT payload. An empty REVERT carries no typed error.")
+        if fixed_action_gas.pair_indices(files) == "ordinaryPairIds":
+            report["scope"]["errors"] = ("Declared contract errors. Writers with deferred checks "
+                                           "have no separate whole-frame gas estimate.")
+        else:
+            sources = [name for name, enabled in (("local sequence", local_sequences(files)),
+                                                   ("pair update", fixed_action_gas.pair_errors(files))) if enabled]
+            report["scope"]["errors"] = (
+                f"Declared contract errors. The {' and '.join(sources)} bound includes the checked typed "
+                "REVERT payload. An empty REVERT carries no typed error.")
     if fixed_token_gas.enabled(files):
         fixed_token_gas.describe(report, data, files)
     if requests is not None:

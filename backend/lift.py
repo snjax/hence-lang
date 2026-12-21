@@ -247,10 +247,12 @@ def guarded(code, start, *, arithmetic=False, memory_arithmetic=False):
     return f"⟨[{','.join(tests)}], {path}⟩"
 
 
-def guarded_reason(code, start):
+def guarded_reason(code, start, *, delayed=False):
     """Read width checks, a local guard tree and its memory continuation."""
     tests, pc = width_tests(code, start)
-    if code.startswith(LOCAL, pc):
+    if delayed:
+        terminal = (STOP, ACK)
+    elif code.startswith(LOCAL, pc):
         pc += len(LOCAL)
         terminal = (STOP, ACK)
     elif code.startswith(ACQUIRE, pc):

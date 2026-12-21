@@ -8,7 +8,10 @@ from backend import lift
 def select(pairs, reads, writes):
     """Keep original ABI indices, including for interleaved external calls."""
     result = []
-    for indices, available in zip(pairs, (reads, writes), strict=True):
+    groups = (reads, writes)
+    if len(pairs) == 4:
+        groups += ([i for i in writes if i not in pairs[1]], pairs[1])
+    for indices, available in zip(pairs, groups, strict=True):
         ids = list(indices)
         if (any(type(i) is not int or i not in available for i in ids)
                 or len(set(ids)) != len(ids)):
@@ -30,13 +33,72 @@ theorem deployed : Timed.Verified boot code creationPlan {dsl}.init slots
     (Safe := fun s => condition s ∧ pairBase s = fun _ _ => 0) initial"""
 
 
-def coverage(dsl, out, pairs, param, projection, *, native_hashes=False):
-    read_ids, write_ids = pairs
+def delayed_coverage(dsl, out, indices, *, table, native_hashes):
+    """Trace every path up to the first effect with the actual static flag."""
+    prefix = "delayedPair" if table else "delayed"
+    flag = str(table).lower()
     mode = "" if out.guarded else " false"
+    traces = ",\n".join(lift.guarded_reason(out.code, out.body_pc[i], delayed=True) for i in indices)
+    replay = (f"replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase, "
+              f"{dsl}.barrier, {dsl}.Row.barrier, {dsl}.model, List.find?, List.take] errors pairErrors"
+              + (" nativeHashes" if native_hashes else "") if indices else "exact True.intro")
+    barrier = f"({dsl}.barrier {dsl}.model)"
+    return f"""def {prefix}Paths : List Deferred.Trace := [{traces}]
+theorem {prefix}Semantics : obligations (PairWrites.DeferredBody {flag} {barrier} events slots pairBase)
+    (pick {dsl}.methods {prefix}Ids) {prefix}Paths := by
+  {replay}
+theorem {prefix}Updates : ∀ d ∈ pick {dsl}.methods {prefix}Ids,
+    PairWrites.Delayed {flag} {barrier} events slots pairBase code router d{mode} :=
+  PairWrites.certifyDeferred {prefix}Ids {prefix}Paths entries destinations wired
+    rfl (by decide +kernel) {prefix}Semantics
+"""
+
+
+def coverage(dsl, out, pairs, param, projection, *, native_hashes=False):
+    mode = "" if out.guarded else " false"
+    read_ids, write_ids = pairs[:2]
+    source = dsl == "_root_." + fixed_source.NAMESPACE
+    if len(pairs) > 2 and not source:
+        raise ValueError("deferred guards require a source book")
+    early, spends = pairs[2:] if len(pairs) > 2 else ([], [])
+    plain = [i for i in write_ids if i not in spends]
+    basic = "basicGroups" if source else "groups"
+    ordinary = "ordinaryPairIds" if source else "pairWriteIds"
+    index_defs = f"def pairWriteIds : List Nat := {write_ids}"
+    evidence = """(fun g hg d hd => .inl (regular.1.member hg d hd)), regular.2, pairQueries,
+   (fun d hd => .inl (pairUpdates d hd))"""
+    extra = ""
+    if source:
+        index_defs = f"""def ordinaryPairIds : List Nat := {plain}
+def delayedPairIds : List Nat := {spends}
+def pairWriteIds : List Nat := ordinaryPairIds ++ delayedPairIds"""
+        extra = delayed_coverage(dsl, out, early, table=False, native_hashes=native_hashes)
+        extra += delayed_coverage(dsl, out, spends, table=True, native_hashes=native_hashes)
+        extra += f"""theorem noPairSpend : ∀ d ∈ pick {dsl}.methods delayedIds, Accounts.spends d.header = false := by
+  have ok : (pick {dsl}.methods delayedIds).all (fun d => !Accounts.spends d.header) = true := by decide +kernel
+  simpa using List.all_eq_true.mp ok
+theorem staticPaths : PairWrites.StaticPaths ({dsl}.barrier {dsl}.model) events slots pairBase Safe
+    code router {dsl}.methods{mode} := by
+  refine ⟨readIds ++ pairReadIds,writeIds,ordinaryPairIds,delayedIds,delayedPairIds,
+    by decide,by decide +kernel,?_,updates.2,pairUpdates,delayedUpdates,delayedPairUpdates⟩
+  repeat' first | exact True.intro | refine ⟨(by intros; rfl),?_⟩
+"""
+        evidence = """(by
+     intro g hg d hd
+     rcases List.mem_cons.mp hg with rfl | tail
+     · exact .inr ⟨rfl,noPairSpend d hd,_,delayedUpdates d hd⟩
+     · exact .inl (regular.1.member tail d hd)),
+   Coverage.Supplied.cons (fun a s h => ⟨h.1,trivial⟩) regular.2, pairQueries,
+   (by
+     intro d hd
+     simp only [pairWriteIds,pick,List.filterMap_append,List.mem_append] at hd
+     rcases hd with hd|hd
+     · exact .inl (pairUpdates d hd)
+     · exact .inr ⟨_,delayedPairUpdates d hd⟩)"""
     # WidthGuard verifies the separate or fused guards before the memory trace.
     paths = ",\n".join(lift.read_memory(out.code, lift.width_tests(out.code, out.body_pc[i])[1]) for i in read_ids)
     traces = []
-    for i in write_ids:
+    for i in plain:
         try:
             path = lift.guarded(out.code, out.body_pc[i], arithmetic=True, memory_arithmetic=True)
             traces.append(("inl", path))
@@ -45,45 +107,48 @@ def coverage(dsl, out, pairs, param, projection, *, native_hashes=False):
     mixed = any(tag == "inr" for tag, _ in traces)
     changes = ",\n".join(f".{tag} {tr}" if mixed else tr for tag, tr in traces)
     catalog = (f"def pairErrors : List ErrorDecl := declared_errors {dsl.removeprefix('_root_.')}\n"
-               if mixed else "")
+               if mixed or early or spends else "")
     suffix = "Trace" if mixed else ""
     errors = " errors pairErrors" if mixed else ""
     if mixed and native_hashes:
         errors += " nativeHashes"
     return f"""def pairReadIds : List Nat := {read_ids}
-def pairWriteIds : List Nat := {write_ids}
+{index_defs}
 def pairPaths : List Emit := [{paths}]
 {catalog}def pairChanges : List {"PairWrites" if mixed else "WidthGuard"}.Trace := [{changes}]
 theorem pairQueries : ∀ d ∈ pick {dsl}.methods pairReadIds, PairQuery.Linked pairBase code router d{mode} :=
   PairQuery.{"certify" if out.guarded else "certifyAt"} (indices := pairReadIds) (queries := pairPaths) pairBase entries destinations
     wired rfl (by decide +kernel) (by replay_pair_reads)
 theorem pairSemantics : obligations (PairWrites.Implements{suffix} events slots pairBase)
-    (pick {dsl}.methods pairWriteIds) pairChanges := by
+    (pick {dsl}.methods {ordinary}) pairChanges := by
   replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase]{errors}
-theorem pairUpdates : ∀ d ∈ pick {dsl}.methods pairWriteIds,
+theorem pairUpdates : ∀ d ∈ pick {dsl}.methods {ordinary},
     PairWrites.Linked events slots pairBase code router d{mode} :=
-  PairWrites.certify{suffix} pairWriteIds pairChanges entries destinations wired
+  PairWrites.certify{suffix} {ordinary} pairChanges entries destinations wired
     rfl (by {"decide +kernel" if mixed else "verify_guard_paths"}) pairSemantics
-theorem boundedPairs : DSL.Fixed.Stable (fun a => ∀ x y, pairBase a x y < 2^256) {dsl}.methods := by
+{extra}theorem boundedPairs : DSL.Fixed.Stable (fun a => ∀ x y, pairBase a x y < 2^256) {dsl}.methods := by
   verify_pair_bounds pairBase
 theorem unchangedPairs : PairInvariant.Preserves pairBase
     (pick {dsl}.methods (groups.flatMap Coverage.Group.indices)) := by
   verify_pair_unchanged pairBase
-theorem regular : Coverage.Proofs code router slots events {dsl}.methods groups{mode} ∧
-    Coverage.Supplied ready slots groups :=
+theorem regular : Coverage.Proofs code router slots events {dsl}.methods {basic}{mode} ∧
+    Coverage.Supplied ready slots {basic} :=
   Batch.Mixed.regular (layout := fields) (reads := readIds) (writes := writeIds){param}
     queries updates remotes calls (by {projection})
     (fun _ h => h.1) (by intro s; simp [slots, scalarSlots, EVM.modulus])
 theorem certified : Batch.PairCertificate boot code creationPlan {dsl}.init slots pairBase Safe
     router events {dsl}.methods groups pairReadIds pairWriteIds{mode} :=
   ⟨deployed, ⟨rows, entries⟩, (by intro s; simp [slots, scalarSlots]), preserved, bounded,
-   boundedPairs, unchangedPairs, regular.1, regular.2, pairQueries, pairUpdates, by decide⟩"""
+   boundedPairs, unchangedPairs, {evidence}, by decide⟩"""
 
 
 def indices(methods, getters, updates):
     """Indices are in the declared ABI, before any dispatcher permutation."""
     reads = [i for i, name in enumerate(methods) if name in getters.pairs]
     writes = [i for i, name in enumerate(methods) if "pairBase" in updates.rows.get(name, {})]
+    probes = [i for i, name in enumerate(methods) if "probe" in updates.rows.get(name, {})]
+    if probes:
+        return reads, writes, [i for i in probes if i not in writes], [i for i in probes if i in writes]
     return reads, writes
 
 
@@ -166,6 +231,12 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
                     f"(by decide +kernel) (by book_bodies {dsl}.raw {dsl}.methods), ")
         claim += f"Batch.PairHistory.Properties {inputs} ∧\n    "
         witness += f"IR.Auto.Batch.PairHistory.Total.properties (FixedRequest.certified.{total}), "
+        claim += (f"(∃ factory, (DSL.Source.Factory.parse {dsl}.raw).toOption = some factory ∧\n"
+                  f"      {dsl}.Statics {dsl}.model factory.program.contract factory.program.contract.methods {dsl}.methods) ∧\n"
+                  f"    Batch.PairWrites.StaticPaths ({dsl}.barrier {dsl}.model) events slots pairBase condition\n"
+                  f"      {runtime} router {dsl}.methods{mode} ∧\n    ")
+        witness += (f"⟨book_factory% {dsl}.raw, by decide +kernel, "
+                    f"by book_bodies {dsl}.raw {dsl}.methods static {dsl}.model⟩, FixedRequest.staticPaths, ")
     module = "Reentry" if callbacks else "PairNetwork"
     isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
     evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""

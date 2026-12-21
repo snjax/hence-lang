@@ -343,14 +343,11 @@ def perform(args, source):
             print(f"Contract  {info['name']}\nMethods  {', '.join(info['methods'])}", flush=True)
             result = perform(argparse.Namespace(**(vars(args) | {"engine": "fixed"})),
                              fixed_source.materialize(source))
-            if info["staticExceptions"]:
-                print("Conditional STATICCALL agreement. Fixed rejects static entry before "
-                      "source checks can return an error in " + ", ".join(info["staticExceptions"]) + ".")
-            else:
-                print("STATICCALL entry agrees with the parsed rules for all decoded methods.")
             if args.command == "explain":
                 print("The verifier checks constructor, getter and writer bodies against the source interpreter.")
+                print("Static writers preserve the order of typed guards and the first attempted effect.")
             else:
+                print("STATICCALL entry agrees with the parsed rules for all decoded methods on valid books.")
                 print("Getter bodies agree with the source interpreter.")
                 print("Constructor and non-static writes satisfy source equations, events and errors.")
             return result

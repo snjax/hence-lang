@@ -109,8 +109,12 @@ theorem payload_msize {c : Bytes} {i : Input} {ws xs : List Nat} {pc : Nat}
   simp only [EVM.step,seen,payload_size,show EVM.words (32*ws.length) = ws.length by
     unfold EVM.words; omega]
 
-theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
-    (rw : f.readOnly = false)
+def EmitOp.writes : EmitOp → Bool
+  | .store | .log _ | .logFrom _ _ => true
+  | _ => false
+
+theorem EmitOp.soundWhen {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (rw : op.writes = true → f.readOnly = false)
     (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
       j.ledger.state.timestamp.val tail xs t ws)
@@ -132,7 +136,7 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     rcases xs with _|⟨k,_|⟨x,xs⟩⟩ <;> try contradiction
     rw [eval] at proof
     split at proof <;> try contradiction
-    exact AtMem.store rw ok (by assumption) (cont _ _ _ proof)
+    exact AtMem.store (rw rfl) ok (by assumption) (cont _ _ _ proof)
   case clock =>
     rw [eval] at proof
     split at proof <;> try contradiction
@@ -188,7 +192,7 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
     split at proof <;> try contradiction
     next h =>
       obtain ⟨rfl,rfl,present,lim⟩ := h
-      exact AtMem.log (front := []) (ws := ws) ok.1 ok.2 present lim rw (cont _ _ _ proof)
+      exact AtMem.log (front := []) (ws := ws) ok.1 ok.2 present lim (rw rfl) (cont _ _ _ proof)
   case logFrom k start =>
     rcases xs with _|⟨off,_|⟨n,xs⟩⟩ <;> try contradiction
     rw [eval] at proof
@@ -198,7 +202,7 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
       have tail := cont _ _ _ proof
       have eq := List.take_append_drop start ws
       have ret := AtMem.log (front := ws.take start) (ws := ws.drop start) ok.1 ok.2
-        present lim rw (by rw [eq]; exact tail : AtMem j f _ _ _ _ Q held ack denial)
+        present lim (rw rfl) (by rw [eq]; exact tail : AtMem j f _ _ _ _ Q held ack denial)
       rw [eq] at ret
       exact ret
   case go d =>
@@ -211,6 +215,15 @@ theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List N
         obtain ⟨rfl,lim⟩ := h
         exact Suffix.pure (j := inside held j f t) (f := f) (cont _ _ _ proof)
           (Checked.jump lim ok.1 ok.2)
+
+theorem EmitOp.sound {op : EmitOp} {tail : List Nat → Storage.State → List Nat → Prop}
+    (rw : f.readOnly = false)
+    (ok : op.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
+    (proof : op.eval (words (World.Pure.input f)) (World.Pure.input f) (context j f)
+      j.ledger.state.timestamp.val tail xs t ws)
+    (cont : ∀ ys u zs, tail ys u zs → AtMem j f (op.after pc) ys u zs Q held ack denial) :
+    AtMem j f pc xs t ws Q held ack denial :=
+  EmitOp.soundWhen (fun _ => rw) ok proof cont
 
 theorem Emit.soundFrom
     (free : j.ledger.state.transient f.owner 0 = 0) (rw : f.readOnly = false)

@@ -125,6 +125,7 @@ def propose(source, ns, *, flow_names=False):
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
     address = bool(address_modules(source))
     pairs = pair_layout(source)
+    source_book = fixed_source.profile(source)
     prefix, layout = inference_layout("", address)
     read_rows = "infer_address_reads" if address else "infer_reads"
     select = "def plans := infer_header_updates localActions using " + prefix
@@ -155,6 +156,8 @@ def plans := infer_book_updates ordinary using {layout}"""
         # Query the elaborated State. Table fields need not be declared last.
         from fixed_infer_flows import layout_query
         helpers += layout_query(ns, address, pairs)
+    if source_book:
+        helpers += f'\n#eval IO.println ("HENCE_PROBES " ++ (Lean.toJson (_root_.{ns}.model.rows.map (·.early))).compress)\n'
     request = "import Hence.IR.Auto.InferRemote\nimport Hence.IR.Auto.InferSends\n" + source + helpers + f"""
 namespace Hence.FixedRequest
 def remotes := infer_remotes _root_.{ns}.methods using {prefix}
@@ -199,6 +202,13 @@ end Hence.FixedRequest
     if address:
         actions.extend(fixed_updates.move_row(row, plan["width"]) for row in json.loads(out.splitlines()[-12]))
         actions.sort(key=lambda row: names.index(row["name"]))
+    if source_book:
+        probes, = (json.loads(line.removeprefix("HENCE_PROBES ")) for line in out.splitlines()
+                   if line.startswith("HENCE_PROBES "))
+        by_name = dict(zip(names, probes, strict=True))
+        for row in actions:
+            if row.get("errors"):
+                row["probe"] = by_name[row["name"]]
     if address and any(r["output"] is not None for r in remotes):
         raise ValueError("indexed balances do not yet support remote return values")
     tails = {row["name"]: row for row in effects}
@@ -455,7 +465,10 @@ def certificate(ns, plan, out, trust, methods=None, remotes=(), sends=(), typed=
         import fixed_pair_certificate
         pairs = fixed_pair_certificate.select(pairs, reads, writes)
         reads = [i for i in reads if i not in pairs[0]]
-        writes = [i for i in writes if i not in pairs[1]]
+        delayed = pairs[2] if len(pairs) > 2 else []
+        writes = [i for i in writes if i not in pairs[1] and i not in delayed]
+        if ns == fixed_source.NAMESPACE:
+            typed = True
     traces = ",\n".join(lift.trace(code, out.body_pc[i]) for i in reads)
     steps = ",\n".join(lift.guarded(code, out.body_pc[i], arithmetic=True) for i in writes)
     plan = plan.copy()
@@ -592,8 +605,16 @@ theorem partition : (readIds ++ sendIds).Perm (List.range {dsl}.methods.length) 
 theorem total : Timed.{goal} boot code creationPlan {dsl}.init slots Safe router
     {dsl}.methods groups ready :=
   {result}"""
-    groups = "" if published else f"""{group_modifier}def groups := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
+    groups = ""
+    if not published:
+        basic = "basicGroups" if pairs is not None and ns == fixed_source.NAMESPACE else "groups"
+        groups = f"""{group_modifier}def {basic} := Batch.{profile}.groups slots Safe fields readIds writeIds{ids}
 def ready := Batch.Views.ready slots Safe
+"""
+        if basic == "basicGroups":
+            groups += f"""def delayedIds : List Nat := {delayed}
+{group_modifier}def groups : List (Coverage.Group {dsl}.State) :=
+  ⟨delayedIds,.acknowledged (fun _ => True)⟩ :: basicGroups
 """
     update_block = "" if published else f"""{update_proof}theorem updates : (pick {dsl}.methods writeIds).length = writeIds.length ∧
     ∀ d ∈ pick {dsl}.methods writeIds, WidthGuard.{link} code router

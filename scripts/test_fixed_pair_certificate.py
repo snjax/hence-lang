@@ -83,7 +83,8 @@ def main():
         files = check(tickets, 4, ([1], [0, 3]), allow_constructor_suffix=True)
         reject(files, TICKETS, "Request", "creationPlan.allowSuffix = false")
         reversed_grant = TICKETS.replace("permits[msg.sender, delegate]", "permits[delegate, msg.sender]")
-        reject(files, reversed_grant, "Certificate", "PairWrites.Implements", allow_constructor_suffix=True)
+        reject(files, reversed_grant, "Certificate", 'replay failed for method "grant" (row 2)',
+               allow_constructor_suffix=True)
         grants = Path(tmp) / "Grants.lean"
         grants.write_text(GRANTS)
         check(grants, 1, ([], [0]))

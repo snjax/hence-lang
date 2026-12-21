@@ -93,7 +93,14 @@ theorem dispatchAt {guarded : Bool}
         (List.mem_map_of_mem mem) hit allow
     exact ⟨.malformed busy mem hit allow bill,fun _ => rollback bill⟩
   rcases cert.coverage d mem with ⟨member,proof⟩ | ⟨member,proof⟩ | ⟨member,proof⟩
-  · obtain ⟨g,hg,here,link⟩ := proof.fromReady cert.supplied
+  · obtain ⟨g,hg,here,eager|⟨mode,noSpend,_,late⟩⟩ := proof
+    case inr =>
+      have ⟨paid,effect⟩ := PairReceipts.delayed late image native hit busy allow pre.1
+        (pre.1.1.words pre.2.1 (Nat.le_trans (cert.disjoint a) (by decide))) pre.2.2.2 (by simp [noSpend])
+      refine ⟨.selected busy mem hit allow (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hg))
+        here (by rw [mode]; exact paid),fun o actual => ?_⟩
+      exact .inr ⟨d,mem,hit,allow,busy,.inl ⟨cert.unchanged (pairs a) d member,effect o actual⟩⟩
+    have link := eager.fromReady (cert.supplied g hg)
     have installed : g.mode.calls = true → ∃ dest, Gate.Installed (j.ledger.code f.owner) dest := by
       intro calls
       have nonlocal : localRows gs ≠ true := by

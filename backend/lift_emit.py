@@ -43,8 +43,11 @@ def _prefix(hints):
     """Split typed guards from a conventional memory-path continuation."""
     # Each pair contains the jump target and the taken arm. The fall-through
     # continues in the parent list. Keep plain memory paths in the old IR.
-    prefix = next((i for i, op in enumerate(hints) if isinstance(op, tuple)), None)
-    if prefix is not None:
+    prefix = next((i for i, op in enumerate(hints) if isinstance(op, tuple) or op == ".probe"), None)
+    if prefix is not None and hints[prefix] == ".probe":
+        tree = f"(.probe {_prefix(hints[prefix+1:])})"
+        steps = hints[:prefix]
+    elif prefix is not None:
         dest, yes = hints[prefix]
         tree = f"(.branch {dest} {_prefix(hints[prefix+1:])} {_prefix(yes)})"
         steps = hints[:prefix]
@@ -85,7 +88,11 @@ def _path(code, pc, stack, visited, fuel, terminal, ops, effects, query, reject,
             return hints, guarded, used
 
         op, nxt = code[pc], pc + 1
-        if calculation and not query and (match := calculation(code, pc)):
+        if reasons and code.startswith(b"\x5f\x5f\x5d", pc):
+            if len(stack) > 1022:
+                raise ValueError(f"static probe exceeds stack limit at pc {pc}")
+            hint, nxt = ".probe", pc + 3
+        elif calculation and not query and (match := calculation(code, pc)):
             if len(stack) < 2:
                 raise ValueError(f"underflow at pc {pc}")
             operator, dest, nxt = match

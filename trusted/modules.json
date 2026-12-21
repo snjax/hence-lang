@@ -75,6 +75,8 @@
     "IR/Auto/Batch/StorageFrame",
     "IR/Auto/Batch/LocalSeries",
     "IR/Auto/Batch/PairCertificate",
+    "IR/Auto/Batch/PairWrites",
+    "IR/Auto/Deferred",
     "IR/Auto/Batch/PairHistory",
     "IR/Auto/Batch/PairNetwork",
     "IR/Auto/Batch/PairStorageFrame",

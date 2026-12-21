@@ -9,10 +9,6 @@ open EVM World.Execution WP
 set_option maxHeartbeats 1600000
 set_option maxRecDepth 12000
 
-def EmitOp.writes : EmitOp → Bool
-  | .store | .log _ | .logFrom _ _ => true
-  | _ => false
-
 def MemoryPath.forcesWrite : MemoryPath → Bool
   | .step op :: ops => op.writes || forcesWrite ops
   | _ => false
@@ -54,7 +50,7 @@ private theorem Fault.localOp {next g : Nat} {ys zs : List Nat} {u : Storage.Sta
   simp only [proc,patch_patch] at advance
   exact Gate.Linear.step advance pos room
 
-private theorem Fault.pureOp {next g : Nat} {ys zs : List Nat}
+theorem Fault.pureOp {next g : Nat} {ys zs : List Nat}
     (tail : Fault j f next ys t zs)
     (op : EVM.step (j.ledger.code f.codeAt) (World.Pure.input f) ⟨pc,xs,payload ws⟩ =
       .next g ⟨next,ys,payload zs⟩)

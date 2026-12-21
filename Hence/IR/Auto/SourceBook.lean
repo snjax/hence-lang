@@ -409,7 +409,7 @@ macro "book_issue" : tactic =>
       apply oneResult
       rfl))
 
-macro "book_run" : tactic =>
+macro "book_simp" : tactic =>
   `(tactic| (
     simp (config := {decide := true}) [*,requireOr,ErrorDecl.accepts,DSL.Fixed.accepts,
     Atom.accepts,DSL.Frame.fail,DSL.Failure.fromNotice,finiteDebit,DSL.Checked.sub,liftNone,liftSome,
@@ -418,7 +418,10 @@ macro "book_run" : tactic =>
     DSL.underfunded,DSL.Equation.underfunded,DSL.equation,DSL.Update.target,DSL.Method.outputValue,
     DSL.Expr.output,DSL.Plan.realizes,DSL.Contract.invariant,DSL.Invariant.holdsAt,readAt,applyArgs,
     ackAction,action,Atom.decode,Field.decode,Field.layout,Pure.pure,Bind.bind,Flow.bind,Flow.replay,
-    observed,DSL.Outcome.logs,after]
+    observed,DSL.Outcome.logs,after,Row.barrier,barrier,List.find?,List.take]))
+
+macro "book_run" : tactic =>
+  `(tactic| (
     first
       | exact oneResult _ _ _ (by rfl)
       | refine ⟨oneResult _ _ _ (by rfl),?_⟩))
@@ -429,10 +432,8 @@ macro "book_grant" : tactic =>
     rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [DSL.Signature.accepts,DSL.Ty.fits] at ok
     obtain ⟨ha,hb⟩ := ok
     simp only [Nat.reducePow] at sender
-    book_run
-    constructor
-    · book_equations
-    · simpa [DSL.FieldTotal,readAt] using prev.1))
+    book_simp
+    all_goals (book_run; exact ⟨by book_equations,by simpa [DSL.FieldTotal,readAt] using prev.1⟩)))
 
 macro "book_permission " s:ident msg:ident x:ident b:ident : tactic =>
   `(tactic| (
@@ -464,6 +465,7 @@ macro "book_payment " s:ident x:term:max a:ident b:ident src:ident dst:ident
       by_cases alias : $x = $a
       all_goals first | have other := Ne.symm alias | subst $a
       all_goals $permission
+    all_goals book_simp
     all_goals book_run
     all_goals
       constructor
@@ -488,11 +490,17 @@ macro "book_delegated" : tactic =>
     book_payment s x a b hx ha prev size book_permission s msg x b))
 
 open Lean Elab Tactic in
-elab "book_bodies " raw:ident table:ident : tactic => withMainContext do
+syntax "book_bodies " ident ident (&"static" ident)? : tactic
+open Lean Elab Tactic in
+elab_rules : tactic
+| `(tactic| book_bodies $raw:ident $table:ident $[static $metadata:ident]?) => withMainContext do
   let model ← proposal raw
-  evalTactic (← `(tactic| (unfold $table; constructor)))
-  evalTactic (← `(tactic| book_issue))
-  evalTactic (← `(tactic| dsimp only [Writers]))
+  if let some desc := metadata then
+    evalTactic (← `(tactic| (unfold $table $desc; dsimp only [Statics])))
+  else
+    evalTactic (← `(tactic| (unfold $table; constructor)))
+    evalTactic (← `(tactic| book_issue))
+    evalTactic (← `(tactic| dsimp only [Writers]))
   for r in model.rows do
     evalTactic (← `(tactic| constructor))
     let discharge ← match r.op with

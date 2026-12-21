@@ -25,7 +25,7 @@ theorem scalar {σ : Type} {boot code : Bytes} {plan : Timed.Plan} {ctor : Const
     (regular : Coverage.Proofs code router slots events ds gs) :
     PairCertificate boot code plan ctor slots (fun _ _ _ => 0) Safe router events ds gs [] [] := by
   refine ⟨?_, cert.runtime.routed, disjoint, preserved, bounded, constant _ _,
-    fun _ => constant _ _, regular, cert.supplied, ?_, ?_, ?_⟩
+    fun _ => constant _ _, fun _ h d m => .inl (regular.member h d m), cert.supplied, ?_, ?_, ?_⟩
   · simpa only [eq_self, and_true] using cert.constructor
   · intro d mem; contradiction
   · intro d mem; contradiction

@@ -341,7 +341,8 @@ def _body(updates, getters, methods, reads, calls, *, lock_local, reuse=True, in
         if open_getters is not None and name not in open_getters:
             checks = "0 TLOAD @reject JUMPI " + checks
         local = not lock_local and name in updates.rows and not fixed_updates.needs_sequence(updates.rows[name])
-        arm_gate(image, names, methods, name, checks, local=local, direct=name in direct)
+        delayed = "probe" in updates.rows.get(name, {})
+        arm_gate(image, names, methods, name, checks, local=local, direct=delayed or name in direct)
 
     load = {"share_load": True} if getter_layout == "shared_load" else {}
     anchor = getter_layout in ("pair_load", "pair_load_late_index")

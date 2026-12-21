@@ -498,6 +498,8 @@ def emit_effects(row, emit, reject, done, event, *, stage=False, defer_inputs=Fa
 
 def needs_sequence(row):
     """Pair writes replay typed failures directly in the local memory trace."""
+    if "probe" in row:
+        return False
     return ("pairBase" not in row and bool(row.get("errors"))) or "moveBase" in row
 
 
@@ -557,6 +559,8 @@ def _typed_parts(row, reject, done, prefix, reuse_bounds, keep):
     funded = set()
     depth = result = 0
     for i, (op, a, b) in enumerate(row["tests"]):
+        if row.get("probe") == i:
+            emit("0 0 TSTORE")
         for word in (tuple(b), tuple(a)):
             if word in keep and word not in saved:
                 emit(source_word(word))
@@ -579,6 +583,8 @@ def _typed_parts(row, reject, done, prefix, reuse_bounds, keep):
             saved["temp", result] = ["temp", depth]
             depth += 1
             result += 1
+    if row.get("probe") == len(row["tests"]):
+        emit("0 0 TSTORE")
     if "moveBase" in row:
         base = row["moveBase"]
         src, dst = BookSlot(base), BookSlot(base, 0)
@@ -718,6 +724,8 @@ def _guarded_spend(row, emit, reject, prefix):
     emit(f"{fixed.pair_key('4 LOAD', 'CALLER')} DUP1 SLOAD")
     faults = []
     for i in range(len(row["errors"])):
+        if row.get("probe") == i:
+            emit("0 0 TSTORE")
         err = row["errors"][str(i)]
         label = f"{prefix}_{i}"
         balance = row["tests"][i][2] == ["slot", 0]
@@ -729,6 +737,8 @@ def _guarded_spend(row, emit, reject, prefix):
         owner = source_word(err["args"][0])
         faults.append(f"{label}: DEST {err['selector']} 64 STORE {owner} 96 STORE "
                       "128 STORE 68 LOAD 160 STORE 100 92 REVERT")
+    if row.get("probe") == len(row["errors"]):
+        emit("0 0 TSTORE")
     mask = "DUP2 1 ADD ISZERO 8 SHL SHR " if row["tests"][-1][0] == "subFinite" else ""
     emit(f"DUP3 {mask}SWAP1 {_debit(reject, False)} SWAP1 SSTORE")
     return faults
@@ -1037,6 +1047,9 @@ class Updates:
             return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}",
                                   reuse_bounds=self.reuse_bounds, cache=self.cache_typed)
         arm(name, address_checks(row["types"], reject, fuse=fuse_widths))
+        if "probe" in row and "moveBase" in row:
+            return _typed_effects(row, emit, reject, done, f"fault{self.names.index(name)}",
+                                  reuse_bounds=self.reuse_bounds, cache=self.cache_typed)
         if retain_indexed and indexed_log(row):
             _indexed_log(row, emit, reject, done, event, join, compact_debits, quotient, size_keys, skip_label, invert_max)
             return

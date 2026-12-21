@@ -25,7 +25,7 @@ def cli(command, source, folder, *, reject=None):
         return result.stdout
 
 
-def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, balance_first=False):
+def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, balance_first=False, after_move=False):
     from allowance_fixture import chain, create, encode, hexfile, signature, word
     from backend.generate import Image
 
@@ -41,25 +41,35 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
         init = hexfile(package / "creation.hex") + bytes.fromhex(word(100))
         dst = create(rpc, owner, runtime, init)
 
-        # A top-level eth_call can write. Use an actual nested STATICCALL
-        # and expose both its status and return length to distinguish a
-        # failed static entry from a typed revert with nonempty data.
+        # A top-level eth_call can write. Execute a real child STATICCALL and
+        # return its status, return length and all four words of result space.
         probe = Image()
         for offset in range(0, 128, 32):
             probe.emit(f"{offset} LOAD {offset} STORE")
-        probe.emit(f"32 128 SIZE 0 {dst} 200000 STATICCALL "
-                   "0 STORE RETURNDATASIZE 32 STORE 128 MLOAD 64 STORE 96 0 RETURN")
+        probe.emit(f"128 128 SIZE 0 {dst} 200000 STATICCALL "
+                   "0 STORE RETURNDATASIZE 32 STORE 256 0 RETURN")
         proxy = create(rpc, owner, probe.link())
 
-        def static(name, args, success, value=0):
-            data = tags[name][:10] + encode(args)
+        def static(name, args, *, value=None, error=None, suffix=""):
+            data = tags[name][:10] + encode(args) + suffix
             tx = {"from": owner, "to": proxy, "gas": hex(500_000), "data": data}
-            assert rpc.query(tx) == (True, "0x" + encode([int(success), 32 if success else 0, value]))
+            ok, blob = rpc.query(tx)
+            assert ok
+            result = bytes.fromhex(blob[2:])
+            assert int.from_bytes(result[:32]) == int(value is not None)
+            n = int.from_bytes(result[32:64])
+            expected = word(value) if value is not None else ""
+            if error and typed and not after_move:
+                expected = tags[error[0]][2:10] + encode(error[1:])
+            assert n <= 128 and result[128:128+n].hex() == expected, (name, args, blob, expected)
 
-        static("totalSupply", [], True, 100)
-        static(transfer, [owner, 0], False)
-        static(transfer, [other, 1], False)
-        static("transferFrom", [owner, other, 101], False)
+        static("totalSupply", [], value=100)
+        static(transfer, [owner, 0])
+        static(transfer, [2**160, 1])
+        static(transfer, [other, 1], error=("InsufficientBalance", proxy, 0, 1), suffix="abcd")
+        static("transferFrom", [owner, other, 101],
+               error=("InsufficientBalance", owner, 100, 101) if balance_first
+               else ("InsufficientAllowance", proxy, 0, 101))
 
         def call(name, actor, args=(), expected=1, *, log=None, suffix="", error=None):
             data = tags[name][:10] + encode(args) + suffix
@@ -80,6 +90,11 @@ def check_chain(package, transfer="transfer", *, unlimited=True, typed=False, ba
                 assert event["topics"] == [tags[kind], "0x" + word(src), "0x" + word(target)]
                 assert event["address"].lower() == dst and event["data"] == "0x" + word(amount)
 
+        call("approve", owner, [proxy, 101], log=("Approval", owner, proxy, 101))
+        static("transferFrom", [owner, other, 101], error=("InsufficientBalance", owner, 100, 101))
+        static("transferFrom", [owner, owner, 100])
+        static("allowance", [owner, proxy], value=101)
+        static("balanceOf", [owner], value=100)
         for bad in ("0x", "0x00", "0xffffffff", tags[transfer][:10] + word(0),
                     tags["balanceOf"][:10] + word(2**160)):
             assert rpc.query({"from": owner, "to": dst, "data": bad}) == (False, "0x")
@@ -153,9 +168,10 @@ def check_edits(folder, package):
     shutil.copytree(package, copied)
     claim = copied / "Expected.lean"
     original = claim.read_text()
-    assert "Batch.PairHistory.Properties " in original
-    claim.write_text(original.replace("Batch.PairHistory.Properties ", "True ∨ Batch.PairHistory.Properties "))
-    cli("verify", SOURCE, copied, reject="Expected.lean differs")
+    for statement in ("Batch.PairHistory.Properties ", "Batch.PairWrites.StaticPaths "):
+        assert statement in original
+        claim.write_text(original.replace(statement, "True ∨ " + statement))
+        cli("verify", SOURCE, copied, reject="Expected.lean differs")
     claim.write_text(original)
     image = copied / "runtime.hex"
     image.write_text(image.read_text().strip() + "00\n")
@@ -174,11 +190,13 @@ def check_edits(folder, package):
     typed = folder / "errors"
     cli("build", checked, typed)
     result = cli("verify", checked, typed)
-    assert "Conditional STATICCALL" in result and "error in transfer, transferFrom." in result
+    assert "STATICCALL entry agrees" in result and "Conditional STATICCALL" not in result
+    claim = (typed / "Expected.lean").read_text()
+    assert ".Statics " in claim and "Batch.PairWrites.StaticPaths" in claim
     check_chain(typed, typed=True)
 
-    # Both sources yield identical code and ordinary error order. Only the
-    # latter has an unconditional static entry theorem for each writer.
+    # The ordinary error order is unchanged. The first attempted effect now
+    # precedes the checks, so static callers must never see the typed payload.
     late = folder / "Late.hence"
     late.write_text(with_errors(text, after_move=True))
     exact = folder / "late"
@@ -186,9 +204,9 @@ def check_edits(folder, package):
     result = cli("verify", late, exact)
     assert "STATICCALL entry agrees" in result
     for name in ("creation.hex", "runtime.hex"):
-        assert (typed / name).read_bytes() == (exact / name).read_bytes()
-    cli("verify", late, typed, reject="Expected.lean differs")
-    check_chain(exact, typed=True)
+        assert (typed / name).read_bytes() != (exact / name).read_bytes()
+    cli("verify", late, typed, reject="runtime.hex differs")
+    check_chain(exact, typed=True, after_move=True)
     reordered = folder / "Reordered.hence"
     reordered.write_text(with_errors(text, balance_first=True))
     alt = folder / "balance-first"
@@ -201,15 +219,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="reuse a build and run the Cancun checks only")
     parser.add_argument("--balance-first", action="store_true", help="expect the balance-first typed variant with --package")
+    parser.add_argument("--after-move", action="store_true", help="expect the post-effect typed variant with --package")
     args = parser.parse_args()
-    if args.balance_first and not args.package:
-        parser.error("--balance-first requires --package")
+    if (args.balance_first or args.after_move) and not args.package:
+        parser.error("--balance-first and --after-move require --package")
     if not __debug__:
         parser.error("assertions are required")
     if args.package:
         abi = json.loads((args.package / "abi.json").read_bytes())
         check_chain(args.package, typed=any(e["type"] == "error" for e in abi),
-                    balance_first=args.balance_first)
+                    balance_first=args.balance_first, after_move=args.after_move)
     else:
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)

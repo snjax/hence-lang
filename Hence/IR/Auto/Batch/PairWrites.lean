@@ -1,5 +1,5 @@
 import Hence.IR.Auto.ErrorRules
-import Hence.IR.Auto.ReasonPrefix
+import Hence.IR.Auto.Deferred
 import Hence.IR.Auto.Batch.AccountWrites
 import Hence.IR.Auto.Batch.AddressLocal
 
@@ -85,6 +85,56 @@ def typedAfter (events : List Event) (encode : σ → List Nat) (pairs : σ → 
 def why (d : Endpoint σ) (a : σ) (ctx : Context) (i : Input) :=
   wire d a ctx (WP.words i)
 
+def directResult (events : List Event) (encode : σ → List Nat)
+    (h : Header) (ctx : Context) (s t : Storage.State) :
+    DSL.Fixed.Flow (DSL.Fixed.Result σ) → Prop
+  | .done r => r.values = (if WidthGuard.acknowledges h then [1] else []) ∧
+      r.logs.all (Eventful.legal events) = true ∧
+      t.logs = s.logs ++ r.logs.map (Eventful.encodeLog ctx.self) ∧
+      t.current = overlay (encode r.state) s.current
+  | _ => False
+
+
+def delayedExpected (table : Bool) (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
+    (d : Endpoint σ) (a : σ) (ctx : Context) (w : Nat → Nat) (s : Storage.State) : LocalPost :=
+  fun rev t =>
+    let out := d.admit a ctx (arguments d.header w)
+    if rev then t = s ∧ rejection out
+    else if table then result events encode pairs d.header ctx w a s t out
+    else directResult events encode d.header ctx s t out
+
+def delayedAfter (table : Bool) (events : List Event) (encode : σ → List Nat)
+    (pairs : σ → Nat → Nat → Nat) : PostFor σ :=
+  fun d a ctx i => delayedExpected table events encode pairs d a ctx (WP.words i)
+
+abbrev Barrier (σ : Type) := Endpoint σ → σ → Context → List Nat → Bool
+
+def Delayed (table : Bool) (barrier : Barrier σ)
+    (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
+    (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (guarded : Bool := true) :=
+  WidthGuard.supported d.header = true ∧
+    Deferred.LinkedFor c p (premise encode pairs d) (delayedAfter table events encode pairs)
+      barrier d (WidthGuard.acknowledges d.header) guarded why
+
+def DeferredBody (table : Bool) (barrier : Barrier σ) (events : List Event)
+    (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (d : Endpoint σ) :=
+  Deferred.ImplementsFor (premise encode pairs d) (delayedAfter table events encode pairs) barrier why d
+
+theorem certifyDeferred {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
+    {ds : List (Endpoint σ)} {labels tags : List Nat} {table : Bool} {barrier : Barrier σ}
+    (indices : List Nat) (ts : List Deferred.Trace)
+    (entry : FixedEntry.Checked c p (ds.map Endpoint.header) rows guarded)
+    (scan : jumpdests c = labels)
+    (wire : ds.map (fun d => FixedEntry.tag d.header) = tags)
+    (count : (pick ds indices).length = indices.length)
+    (paths : verifyHeaders (Deferred.checkHeader guarded) c p labels (pick ds indices) (pick tags indices) ts = true)
+    (model : obligations (DeferredBody table barrier events encode pairs) (pick ds indices) ts) :
+    ∀ d ∈ pick ds indices, Delayed table barrier events encode pairs c p d guarded :=
+  (certifyHeaders (Deferred.checkHeader guarded)
+    (P := DeferredBody table barrier events encode pairs)
+    (Q := fun d => Delayed table barrier events encode pairs c p d guarded)
+    entry scan wire count paths model (fun h m s id ok imp => Deferred.link h m s id ok imp)).2
+
 def Linked (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
     (c : Bytes) (p : Bucket.Plan) (d : Endpoint σ) (guarded : Bool := true) :=
   ∃ typed : Bool, WidthGuard.supported d.header = true ∧
@@ -95,6 +145,29 @@ def Linked (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat 
 def Implements (events : List Event) (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat)
     (d : Endpoint σ) :=
   WidthGuard.ImplementsFor (premise encode pairs d) (after events encode pairs) d
+
+/-- If the static execution reaches the write immediately, the eager
+    replay theorem suffices. Check the actual barrier on every such row. -/
+def Always (barrier : Barrier σ) : List (Endpoint σ) → Prop
+  | [] => True
+  | d :: ds => (∀ a msg args, barrier d a msg args = true) ∧ Always barrier ds
+
+/-- Partition the ABI independently of the optimizer's row classification.
+    Eager bodies are legal only when the static source program must fault.
+    Deferred bodies are tied to the same function as the source checker. -/
+def StaticPaths (barrier : Barrier σ) (events : List Event)
+    (encode : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
+    (c : Bytes) (p : Bucket.Plan) (ds : List (Endpoint σ)) (guarded : Bool := true) :=
+  ∃ views direct paired later spends : List Nat,
+    (views ++ direct ++ paired ++ later ++ spends).Perm (List.range ds.length) ∧
+    (pick ds views).all (fun d => d.header.view) = true ∧
+    Always barrier (pick ds (direct ++ paired)) ∧
+    (∀ d ∈ pick ds direct, WidthGuard.LinkedHeader c p
+      (Eventful.Ready (fun a => Words encode a ∧ safe a) encode) (Eventful.WithReply events encode)
+      d guarded) ∧
+    (∀ d ∈ pick ds paired, Linked events encode pairs c p d guarded) ∧
+    (∀ d ∈ pick ds later, Delayed false barrier events encode pairs c p d guarded) ∧
+    (∀ d ∈ pick ds spends, Delayed true barrier events encode pairs c p d guarded)
 
 theorem certify {c : Bytes} {p : Bucket.Plan} {rows : List FixedEntry.Row}
     {ds : List (Endpoint σ)} {labels tags : List Nat}
@@ -165,6 +238,23 @@ theorem symbolicTyped {d : Endpoint σ} {a : σ} {ctx : Context} {i : Input} {s 
       let initial := {s with current := overlay (encode a) s.current}
       flow.eval w i e time initial (typedExpected events encode pairs d a ctx w initial) (wire d a ctx w) [] initial []) :
     flow.eval (WP.words i) i e time s (typedAfter events encode pairs d a ctx i s) (why d a ctx i) [] s [] := by
+  have h := step (WP.words i) (fun _ => WidthGuard.uint _) valid atKey
+  dsimp only at h
+  rw [← expand fits] at h
+  exact h
+
+theorem symbolicDeferred {table ro : Bool} {barrier : Barrier σ} {d : Endpoint σ} {a : σ} {ctx : Context} {i : Input} {s : Storage.State}
+    {e : Storage.Env} {time : Nat} {flow : Deferred}
+    (valid : WidthGuard.accepted d.header i = true)
+    (fits : Fits encode a s)
+    (atKey : Accounts.spends d.header → owns pairs a s (WP.words i 4) ctx.sender)
+    (step : ∀ w : Nat → Nat, (∀ k, w k < 2^256) → d.header.accepts (arguments d.header w) = true →
+      (Accounts.spends d.header → owns pairs a s (w 4) ctx.sender) →
+      let initial := {s with current := overlay (encode a) s.current}
+      flow.eval ro (ro && barrier d a ctx (arguments d.header w)) w i e time initial
+        (delayedExpected table events encode pairs d a ctx w initial) (wire d a ctx w) [] initial []) :
+    flow.eval ro (ro && barrier d a ctx (arguments d.header (WP.words i))) (WP.words i) i e time s
+      (delayedAfter table events encode pairs d a ctx i s) (why d a ctx i) [] s [] := by
   have h := step (WP.words i) (fun _ => WidthGuard.uint _) valid atKey
   dsimp only at h
   rw [← expand fits] at h
@@ -258,16 +348,23 @@ open Lean Meta Elab Tactic in
 elab "generalize_pair " h:ident " from " fits:ident " with " l:ident : tactic => withMainContext do
   let goal ← getMainGoal
   let target := (← instantiateMVars (← goal.getType)).consumeMData
-  let typed := target.isAppOfArity ``GuardPrefix.eval 11
+  let deferred := target.isAppOfArity ``Deferred.eval 13
+  let typed := deferred || target.isAppOfArity ``GuardPrefix.eval 11
   unless typed || target.isAppOfArity ``FrameProof.Flow.eval 9 do throwError "expected account flow"
-  let args := target.getAppArgs
+  let all := target.getAppArgs
+  let args := if deferred then all.extract 2 all.size else all
   let #[_,i,e,time,s,post] := args.extract 0 6 | throwError "expected account flow"
   let flow := args[if typed then 7 else 6]!
-  unless post.consumeMData.isAppOfArity (if typed then ``typedAfter else ``after) 9 do
+  let post := post.consumeMData
+  unless post.isAppOfArity (if deferred then ``delayedAfter else if typed then ``typedAfter else ``after)
+      (if deferred then 10 else 9) do
     throwError "expected account postcondition"
-  let #[ty,events,cols,pairs,d,a,ctx,_,_] := post.consumeMData.getAppArgs | throwError "expected accounts post"
+  let #[events,cols,pairs,d,a,ctx,_,_] := post.getAppArgs.extract (if deferred then 2 else 1) post.getAppArgs.size | throwError "expected accounts post"
   let valid ← getFVarId h
-  let k := mkAppN (mkConst (if typed then ``symbolicTyped else ``symbolic)) #[ty,pairs,events,cols,d,a,ctx,i,s,e,time,flow,mkFVar valid,mkFVar (← getFVarId fits),mkFVar (← getFVarId l)]
+  let lemma := mkAppN (mkConst (if deferred then ``symbolicDeferred else if typed then ``symbolicTyped else ``symbolic))
+    #[post.getAppArgs[0]!,pairs,events,cols]
+  let lemma := if deferred then mkAppN lemma #[post.getAppArgs[1]!,all[0]!,all[1]!.appArg!.getBoundedAppFn 4] else lemma
+  let k := mkAppN lemma #[d,a,ctx,i,s,e,time,flow,mkFVar valid,mkFVar (← getFVarId fits),mkFVar (← getFVarId l)]
   let .forallE _ premise _ _ ← inferType k | throwError "expected continuation"
   let sol ← mkFreshExprSyntheticOpaqueMVar premise
   goal.assign (mkApp k sol)
@@ -288,7 +385,10 @@ elab_rules : tactic
   else pure rules
   -- Typed paths branch on the debit precondition before arithmetic.
   -- Preserve the DSL sub-expression until checking its actual result.
-  let debit ← if errors.isNone then `(tactic| normalize_debit) else `(tactic| skip)
+  let target := (← instantiateMVars (← getMainTarget))
+  let immediate := target.find? (fun e => e.isAppOf ``DeferredBody && e.getAppNumArgs ≥ 2 &&
+      (e.getAppArgs[1]!).isConstOf ``Bool.false)
+  let debit ← if errors.isNone || immediate.isSome then `(tactic| normalize_debit) else `(tactic| skip)
   -- simp_all clears reflexive error layouts on typed paths. Later
   -- event and denial passes still refer to those local declarations.
   let refinePath ← if errors.isSome then
@@ -319,6 +419,7 @@ elab_rules : tactic
         generalize_pair valid from fits with key
         intro w bound accepted atPair
         first | unfold expected Endpoint.admit | unfold typedExpected wire Endpoint.admit
+              | unfold delayedExpected wire Endpoint.admit
         simp only [accepted,↓reduceIte]
         simp [action,ackAction,Header.accepts,Header.layout,Field.layout,
           arguments,DSL.Fixed.accepts,Atom.accepts,List.range_succ] at accepted
@@ -335,11 +436,15 @@ elab_rules : tactic
           have amount68 : w 68 < EVM.modulus := bound 68
           have first := bounds.2 _ src
           have last := bounds.2 _ dst
+        try
+          have dst : w 4 < 2^160 := accepted.1
+          have first := bounds.2 _ senderWidth
+          have last := bounds.2 _ dst
         clear ready fits atPair valid key
         focus
           normalize_event_steps (false, false) [ackAction, WidthGuard.acknowledges, Field.decode, Atom.decode,
             List.range_succ, Arithmetic.eval, DSL.Checked.Bin.eval, Normalize.liftNone,
-            Normalize.liftSome, arguments, result, effect, cell, Accounts.spends,
+            Normalize.liftSome, arguments, Deferred.eval, directResult, result, effect, cell, Accounts.spends,
             asKey, literalKey, reducedKey, skipAbove, below, finiteBound, GuardPrefix.eval, requireOr, ErrorDecl.accepts,
             Reason.encode, explainReason, explainFail, explainDone, explainLift, rejection, MemoryPath.eval, MemoryPath.evalBranch,
             AddressTail.limits, AddressTail.store,

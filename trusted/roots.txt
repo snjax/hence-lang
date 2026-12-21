@@ -81,6 +81,7 @@ IR/Auto/Batch/Views
 IR/Auto/Callback
 IR/Auto/Classification
 IR/Auto/Coverage
+IR/Auto/Deferred
 IR/Auto/Deploy
 IR/Auto/Effect
 IR/Auto/EmitMemory
