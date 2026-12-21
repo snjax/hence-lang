@@ -59,6 +59,12 @@ def check_debit_barrier(code, broken):
     # An unused error changes the ABI catalog but not either debit.
     # Exercise the actual raw allowance path with the extra declaration,
     # and the ordinary balance path with the source that produced the image.
+    # Replace DUP2 with DUP1 before LT. Now both operands of LT are
+    # identical and the transfer silently wraps on credit overflow.
+    credit = bytes.fromhex("80548201828110")
+    if code.count(credit) != 1:
+        raise AssertionError("expected a shared carry check using the live amount")
+    wrapped = code.replace(credit, bytes.fromhex("80548201828010"))
     original = SOURCE.read_bytes()
     extra = original.replace(b"  constructor(", b"  error Ack(address)\n  constructor(")
     assert extra != original
@@ -72,8 +78,9 @@ def check_debit_barrier(code, broken):
         start = out.body_pc[idx]
         valid = fixed_views.lift.guarded_reason(code, start, delayed=True)
         invalid = fixed_views.lift.guarded_reason(broken, start, delayed=True)
-        check_lifted_barrier(source, idx, valid, invalid, table="pairBase" in updates.rows[name])
-    print("Lean rejected a lost static exception on the debit failure path.", flush=True)
+        unchecked = fixed_views.lift.guarded_reason(wrapped, start, delayed=True)
+        check_lifted_barrier(source, idx, valid, invalid, unchecked, table="pairBase" in updates.rows[name])
+    print("Lean rejected a lost static exception and a missing credit carry check.", flush=True)
 
 
 def integration():

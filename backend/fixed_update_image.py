@@ -486,7 +486,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
                     size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                    allowance_mix=None, early_allowance=False, late_windows=True, sink_static=False):
+                    allowance_mix=None, early_allowance=False, late_windows=True, sink_static=False,
+                    reuse_amount=False):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -518,6 +519,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     subFinite moves. It never changes a plain checked subtraction.
     invert_max uses NOT for the zero test in compact and branching debits.
     early_allowance checks the requested word before masking an unlimited debit.
+    reuse_amount keeps the event amount live for the carry check on joint local moves.
     sink_static allows local moves to share an exceptional static barrier on rejection.
     With no method weights and a zero baseline budget it also compares
     expected worst losses for the first cold transaction. Explicit
@@ -553,6 +555,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if allowance_mix is not None and (match_code is not None or skip_unlimited or
                                        not (compact_debits and compact_indexed and invert_max)):
         raise ValueError("allowance_mix requires a compact automatic build")
+    if type(reuse_amount) is not bool or (reuse_amount and match_code is not None):
+        raise ValueError("reuse_amount is a boolean build hint")
     if type(sink_static) is not bool or (sink_static and match_code is not None):
         raise ValueError("sink_static is a boolean build hint")
     if type(late_windows) is not bool or (not late_windows and match_code is not None):
@@ -660,7 +664,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
                       minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys,
                       packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
-                      allowance_mix, early_allowance, late_windows, sink_static)
+                      allowance_mix, early_allowance, late_windows, sink_static, reuse_amount)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -671,7 +675,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
             retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers,
             guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
-            allowance_mix, early_allowance, late_windows, sink_static):
+            allowance_mix, early_allowance, late_windows, sink_static, reuse_amount):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     typed = {name for name, row in updates.rows.items() if fixed_updates.needs_sequence(row)}
@@ -685,7 +689,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if packed_entry and match_code is None:
         moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
-    def candidate(lock_local, *, costs=None, windows=False, sink=False, attach=False, updates=updates, reuse=True, inline=False,
+    def candidate(lock_local, *, costs=None, windows=False, sink=False, compact_credit=False,
+                  attach=False, updates=updates, reuse=True, inline=False,
                   compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
                   live_targets=False, last_use=False, stage=False, batch=False, exit_owner=None, getter_layout=None, getter_owner=None,
@@ -707,6 +712,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 return None
             joins = {n: replace(plan, sink_probe=True) if n in moves else plan for n, plan in joins.items()}
             direct = moves.union(direct)
+        if compact_credit and joins and not (guarded or reads or calls or typed):
+            joins = {n: replace(plan, reuse_amount=True) if plan.joint else plan for n, plan in joins.items()}
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -1198,6 +1205,12 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if replay_stack and bytes.fromhex("5b5f5f5d5f5ffd") in match_code:
         # A hint in a literal cannot prevent replay of any earlier schedule.
         variants = [dict(v, sink=True) for v in variants if v.get("windows")] + variants
+    if match_code is not None and bytes.fromhex("80548201828110") in match_code:
+        # The compact credit has a mandatory literal-free prefix. An
+        # unrelated PUSH can contain the bytes, so keep legacy options.
+        variants = [dict(v, compact_credit=True) for v in variants] + variants
+    elif reuse_amount:
+        variants = [dict(v, compact_credit=True) for v in variants]
     selected = None
     for options, (layout, gains) in product(variants, layouts):
         if layout.get("prefixes") and options != full and not options.get("compact_sequences") and not (

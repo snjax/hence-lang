@@ -54,16 +54,24 @@ class Packed(unittest.TestCase):
             del opts["methods"]["mint"]
             opts["updates"].rows["send"]["ack"] = True
             layout = views.automatic_layout(paired=True, remote=False, require_guard=False, guided=False)
-            baseline = compile_runtime(**opts, **layout)
-            cold = compile_runtime(**opts, **layout, sink_static=True)
+            legacy = compile_runtime(**opts, **layout)
+            baseline = compile_runtime(**opts, **layout, reuse_amount=True)
+            cold = compile_runtime(**opts, **layout, reuse_amount=True, sink_static=True)
+            carry = bytes.fromhex("80548201828110")
+            self.assertEqual(baseline.code.count(carry), 1)
+            self.assertEqual(len(legacy.code), len(baseline.code) + 1)
+            for image in (legacy, baseline, cold):
+                self.assertEqual(image, compile_runtime(**opts, guarded=False, match_code=image.code))
             if baseline.encoding != "packed":
                 self.assertEqual(cold, baseline)
                 continue
             self.assertNotEqual(cold, baseline)
-            for image in (cold, baseline):
-                self.assertEqual(image, compile_runtime(**opts, guarded=False, match_code=image.code))
             handler = bytes.fromhex("5b5f5f5d5f5ffd")
             self.assertEqual(cold.code.count(handler), 1)
+            self.assertEqual(cold.code.count(carry), 1)
+            broken = cold.code.replace(carry, bytes.fromhex("80548201828010"))
+            with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+                compile_runtime(**opts, guarded=False, match_code=broken)
             pc = cold.code.index(handler)
             self.assertLess(pc, 256)
             self.assertEqual(cold.code.count(bytes([0x60, pc, 0x57])), 2)

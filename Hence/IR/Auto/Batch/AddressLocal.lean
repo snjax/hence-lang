@@ -59,6 +59,26 @@ macro "normalize_debit" : tactic => `(tactic|
     [rawDebit, refuseDebit, DSL.Fixed.Normalize.liftNone,
      DSL.Fixed.Normalize.liftSome, DSL.Fixed.Flow.bind, true_and, and_true]))
 
+/-- A checked credit can duplicate the amount already on the stack instead of
+    saving the original balance. Both operands must still fit in a word. -/
+theorem rawCredit {x n : Nat} (ok : ¬(n+x)%EVM.modulus < n) (hx : x < EVM.modulus) (hn : n < 2^256) :
+    DSL.Checked.add x n = some ((n+x)%EVM.modulus) := by
+  have fit := Decidable.byContradiction (mt (FrameProof.carry hn hx).mpr ok)
+  rw [FrameProof.unwrapped (x:=n) fit, DSL.Checked.add, ite_eq_left fit]
+
+theorem refuseCredit {x n : Nat} (bad : (n+x)%EVM.modulus < n) (hx : x < EVM.modulus) (hn : n < 2^256) :
+    DSL.Checked.add x n = none := ite_eq_right ((FrameProof.carry hn hx).mp bad)
+
+/-- Direct calls may need bounds projected from the admitted arguments.
+    Pair replay supplies them as hypotheses. Avoid searching for bounds
+    among its (potentially very large) key and log expressions. -/
+macro "normalize_credit " bounds:tactic : tactic => `(tactic|
+  (simp (disch := first | assumption | exact Nat.mod_lt _ (by decide) |
+    (apply (splitLimit _ _ _ _).mpr; constructor <;> intro <;> first | assumption | exact Nat.mod_lt _ (by decide)) |
+    $bounds:tactic) only
+    [rawCredit, refuseCredit, DSL.Fixed.Normalize.liftNone,
+     DSL.Fixed.Normalize.liftSome, DSL.Fixed.Flow.bind, true_and, and_true]))
+
 /-- Resolve the credit against the result of the debit. The coincidence
     split belongs to symbolic replay and emits no comparison at runtime.
     The ordinary scalar proof remains the first choice for other methods. -/
@@ -81,6 +101,7 @@ elab "replay_address_updates " store:ident " with " events:ident " using " "[" e
         | repeat' first | apply And.intro | intro
           all_goals by_cases same : w 4 = f.sender.val
           all_goals try normalize_debit
+          all_goals try normalize_credit (grind only)
           all_goals try simp_all only [↓reduceIte, DSL.Fixed.Normalize.liftNone, DSL.Fixed.Normalize.liftSome,
             DSL.Fixed.Flow.bind, Eventful.succeeded, Update.replyResult, $[$rules:ident],*]
           all_goals try normalize_noop

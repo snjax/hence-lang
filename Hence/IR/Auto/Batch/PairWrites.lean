@@ -472,6 +472,7 @@ elab_rules : tactic
             try simp (disch := assumption) only [earlyDebit, earlyFailure, Normalize.liftSome,
               Normalize.liftNone, DSL.Fixed.Flow.bind]
             try normalize_debit
+          all_goals try normalize_credit (fail)
           all_goals try simp (disch := assumption) only [waived, charged, noDebit,
             Normalize.liftSome, Normalize.liftNone, DSL.Fixed.Flow.bind, sameStore]
           all_goals try $refinePath:tactic

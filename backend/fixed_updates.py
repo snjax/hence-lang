@@ -803,6 +803,7 @@ class MoveLayout:
     early_topic: bool = False
     late_window: bool = False
     sink_probe: bool = False
+    reuse_amount: bool = False
 
 
 @dataclass
@@ -1094,8 +1095,14 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
         base = row["pairBase"] if row["tests"] else row["senderBase"]
         # Only reuse the key, never the balance. A self-transfer must
         # check the debit and then credit the updated slot.
-        for depth, op in ((src, _debit(debit_reject, compact)), (src+1, f"{checked.GUARDS['ADD!']} {reject}")):
-            emit(f"DUP{depth} {base} ADD DUP2 DUP2 SLOAD {op} SWAP1 SSTORE")
+        emit(f"DUP{src} {base} ADD DUP2 DUP2 SLOAD {_debit(debit_reject, compact)} SWAP1 SSTORE")
+        if layout and layout.reuse_amount:
+            # [key, amount, ...] -> [sum, key, amount, ...]. The carry
+            # predicate sum < amount uses the preserved event argument.
+            credit = "DUP1 SLOAD DUP3 ADD DUP3 DUP2 LT"
+        else:
+            credit = f"DUP2 DUP2 SLOAD {checked.GUARDS['ADD!']}"
+        emit(f"DUP{src+1} {base} ADD {credit} {reject} SWAP1 SSTORE")
     # A LOG word is appended at the end of the hash scratch area. Even a
     # shared tail sees the right offset (zero on the path skipping KECCAK).
     if early_grant:

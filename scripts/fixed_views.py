@@ -1101,6 +1101,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              creation_plan=plan, call_weights=call_weights,
                                              zero_transfer_percent=zero_transfer_percent,
                                              late_windows=late_windows,
+                                             reuse_amount=book_build and optimize and match_code is None,
                                              sink_static=cold or (book_build and bool(call_weights)), **layout)
     groups = None
     if paired:

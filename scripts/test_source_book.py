@@ -205,12 +205,13 @@ def check_static_barrier(src):
         print(f"Rejected premature STATICCALL barrier in lifted {name}", flush=True)
 
 
-def check_lifted_barrier(source, idx, valid, invalid, *, table=False):
+def check_lifted_barrier(source, idx, valid, invalid, *additional, table=False):
     """Run the Lean body replay even on a candidate rejected by the linker."""
     import fixed_views as compiler
 
     ns = compiler.fixed_source.NAMESPACE
-    assert valid != invalid
+    mutations = (invalid, *additional)
+    assert len(set((valid, *mutations))) == 1 + len(mutations)
     prop = f"obligations (PairWrites.DeferredBody {str(table).lower()} ({ns}.barrier {ns}.model) events slots pairBase) (pick {ns}.methods [{idx}])"
     replay = (f"replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase, {ns}.barrier, "
               f"{ns}.Row.barrier, {ns}.model, List.find?, List.take] errors pairErrors nativeHashes")
@@ -222,13 +223,15 @@ set_option maxHeartbeats 16000000
 set_option maxRecDepth 64000
 def pairErrors : List ErrorDecl := declared_errors {ns}
 def valid : List Deferred.Trace := [{valid}]
-def invalid : List Deferred.Trace := [{invalid}]
 theorem checked : {prop} valid := by
   {replay}
 #print axioms checked
-example : {prop} invalid ∨ True := by
+""" + "".join(f"""
+def invalid{n} : List Deferred.Trace := [{trace}]
+example : {prop} invalid{n} ∨ True := by
   fail_if_success (left; {replay}; done)
   exact Or.inr True.intro
+""" for n, trace in enumerate(mutations)) + """
 end Hence.FixedRequest
 """)
     out = compiler.fixed._lake("env", "lean", "--trust=0", "--stdin", source=req)
