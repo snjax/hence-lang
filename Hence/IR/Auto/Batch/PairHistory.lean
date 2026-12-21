@@ -1,4 +1,5 @@
 import Hence.IR.Auto.Batch.PairTransition
+import Hence.DSL.Fixed.Property
 
 /-! Total execution from the creation image through any finite series of
 direct invocations. The key separation and ABI-only peer obligations
@@ -102,6 +103,74 @@ def Total (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
         calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
       Linked request.addr (fun x => if x = request.addr then code else peers.code x)
         code (Ready live slots pairs safe) final b ∧ DSL.Fixed.History ds a b
+
+/-- Retain the canonical message for each committed call. Aborts preserve the opening state. -/
+theorem Transition.advanceProperty {b start : σ} {o : Outcome} {f : World.Frame} (step : Transition events slots pairs ds j a f o b)
+    (past : Property.History ds start a) : Property.History ds start b := by
+  cases step with
+  | abort => exact past
+  | @commit d mem _ _ _ tr res path _ _ _ =>
+    refine Property.History.next
+      (xs := Surface.params d.header (World.Pure.input f))
+      (locked := false) (static := false) (tr := tr) (ans := .success res) past mem (canonical j f) ?_
+    unfold Remote.program at path
+    cases h : d.header.accepts (Surface.params d.header (World.Pure.input f)) <;>
+      simpa only [Endpoint.run,Endpoint.admit,h,Bool.not_true,Bool.not_false,
+        Bool.false_or,Bool.false_and,Bool.false_eq_true,↓reduceIte] using path
+
+theorem canonicalSource {b : σ} {linked : State → σ → Prop} {receipts : List Outcome} {final : State}
+    {guarded : Bool} {p : Bucket.Plan} {gs : List (Group σ)} {calls : List Invocation}
+    (path : Explains linked (ReceiptAt guarded p events slots pairs ds gs) calls j a receipts final b) :
+    Property.History ds a b := by
+  suffices ∀ start, Property.History ds start a → Property.History ds start b from this a .nil
+  induction path with
+  | nil => exact fun _ past => past
+  | cons _ _ _ step _ ih => exact fun _ past => ih _ (step.transition.advanceProperty past)
+
+/- A canonical history shares the states and execution path of the EVM certificate.
+   The initiating amount, creator and deployment environment are available to P. -/
+def PropertyResult (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
+    (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
+    (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
+    (gs : List (Group σ)) (r w : List Nat) (guarded : Bool)
+    (P : Context → List Nat → σ → Prop) :=
+  ∀ {request : Creation.Request} {data runtime : Bytes} {s : Storage.State} {fee : Nat}
+      (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation) (live : LP.Scope),
+    Creation.run (boot ++ data) request = .created runtime s fee →
+    World.Calls.precompile request.addr = false →
+    (∀ i ∈ calls, Direct request.addr i.frame) →
+    LP.Separate live → (∀ i ∈ calls, Covers ds r w live i.frame) →
+    SupportedSeries request.addr code (Ready live slots pairs safe) ds gs
+      (fun a => if a = request.addr then code else peers.code a) calls →
+    request.value = 0 ∧ plan.acceptsLength data.length ∧ runtime = code ∧
+    ∃ a b receipts final, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
+      Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
+      series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
+      Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe)) (ReceiptAt guarded p events slots pairs ds (groups gs r w))
+        calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
+      Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe) final b ∧ Property.History ds a b ∧
+      P ⟨request.sender.val,request.addr.val,request.now.val⟩ (decode plan.types.length data) b
+
+def Properties (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
+    (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
+    (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
+    (gs : List (Group σ)) (r w : List Nat) (guarded : Bool := true) :=
+  ∀ P : Context → List Nat → σ → Prop,
+    (∀ c xs a b, c.Canonical → ctor.init c xs = .done a → Property.History ds a b → P c xs b) →
+    PropertyResult boot code plan ctor slots pairs safe p events ds gs r w guarded P
+
+theorem Total.properties {boot code : Bytes} {plan : Timed.Plan} {ctor : Constructor σ}
+    {safe : σ → Prop} {p : Bucket.Plan} {gs : List (Group σ)} {r w : List Nat} {guarded : Bool}
+    (total : Total boot code plan ctor slots pairs safe p events ds gs r w guarded) :
+    Properties boot code plan ctor slots pairs safe p events ds gs r w guarded := by
+  intro P kept request data runtime s fee peers op calls live deployed native direct sep scope world
+  obtain ⟨value,len,img,a,b,receipts,final,start,exactSlots,good,zero,ran,path,last,_⟩ :=
+    total peers op calls live deployed native direct sep scope world
+  have hist := canonicalSource path
+  exact ⟨value,len,img,a,b,receipts,final,start,exactSlots,good,zero,ran,path,last,hist,
+    kept _ _ a b ⟨request.sender.isLt,request.addr.isLt,request.now.isLt⟩ start hist⟩
 
 end PairHistory
 

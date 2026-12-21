@@ -72,6 +72,8 @@ For each valid constructor amount `n`, the proof establishes successful initiali
 
 Lean checks the exact source bytes and every endpoint of the parsed account book. The proof works with either allowance policy and with typed errors. It needs no EVM image or storage assumptions. It uses the specialized [account book interpretation](../Hence/DSL/Fixed/Source.lean). The separate build and verification steps above check deployment and execution under the reported storage assumptions.
 
+The bytecode certificate also includes [`PairHistory.Properties`](../Hence/IR/Auto/Batch/PairHistory.lean). Any property proved for every canonical constructor and call history applies to the final account book linked to the actual EVM receipts and state, under the same deployment and storage assumptions. Reverted calls keep the previous book. The property can depend on the original constructor context and arguments.
+
 ## External calls and trust
 
 [Collection.lean](../examples/fixed/Collection.lean) reads its own token balance and requests a transfer from the caller's account. The constructor receives the token address.

@@ -60,6 +60,7 @@ run_meta do
     ``HenceSourceBook.Bound, ``HenceSourceBook.init, ``HenceSourceBook.invariant,
     ``DSL.Fixed.Interface.jsonWithErrors, ``IR.Auto.Batch.AddressTail.encode,
     ``IR.Auto.Batch.PairCertificate, ``IR.Auto.Batch.PairHistory.Total,
+    ``IR.Auto.Batch.PairHistory.Properties,
     ``IR.Auto.Batch.PairHistory.Callbacks, ``IR.Auto.Batch.PairNetwork.Deployments,
     ``IR.Auto.Batch.PairFramed, ``IR.Auto.Coverage.NoPeers,
     ``DSL.Fixed.Post.Claim, ``AlphaCount.slots, ``AlphaCount.condition, ``AlphaCount.abi]

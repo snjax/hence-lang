@@ -151,6 +151,12 @@ def check_edits(folder, package):
     cli("build", missing, folder / "invalid", reject="Unsupported account book")
     copied = folder / "tampered"
     shutil.copytree(package, copied)
+    claim = copied / "Expected.lean"
+    original = claim.read_text()
+    assert "Batch.PairHistory.Properties " in original
+    claim.write_text(original.replace("Batch.PairHistory.Properties ", "True ∨ Batch.PairHistory.Properties "))
+    cli("verify", SOURCE, copied, reject="Expected.lean differs")
+    claim.write_text(original)
     image = copied / "runtime.hex"
     image.write_text(image.read_text().strip() + "00\n")
     cli("verify", SOURCE, copied, reject="runtime.hex differs")
