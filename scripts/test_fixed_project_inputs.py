@@ -132,9 +132,16 @@ def frame_inputs(folder):
         try:
             scenario(None, path)
         except ValueError as err:
-            assert "frameGas" in str(err)
+            assert "accessList require gasPrice" in str(err)
         else:
-            raise AssertionError("accepted accessList on frameGas")
+            raise AssertionError("accepted accessList on an unpriced frame")
+    data["requests"][0].update(gasPrice=1, keep=True)
+    path.write_text(json.dumps(data))
+    _, frames = scenario(None, path)
+    first = frames[0][0]
+    assert first.startswith("ServiceReplay.Request.funded ")
+    assert first.count("[(27, [8, 0, 8]), (27, [])]") == 2
+    assert "EVM.Deployment.accessFee" in first
 
 
 def expected_scopes(oracle, client):
