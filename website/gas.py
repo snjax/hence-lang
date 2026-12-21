@@ -1,5 +1,7 @@
 """Read the committed Anvil receipts. Run with --write to refresh the Markdown tables."""
 import csv
+import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -83,6 +85,53 @@ def table(label, lines):
     return "\n".join([f"| {label} | Hence | solc | Solar | Lithe |", "|---|---:|---:|---:|---:|", *lines])
 
 
+def book_table():
+    """Check both histories against the source, saved measurements and raw competitor receipts."""
+    base = RESULTS / "token_compilers"
+    default, deploy, guided = (json.loads((base / "book" / (name + ".json")).read_bytes())
+                               for name in ("default", "deploy", "guided"))
+    digest = hashlib.sha256((ROOT / "examples/fixed/Token.hence").read_bytes()).hexdigest()
+    if guided != default or any(item["source_sha256"] != digest for item in (default, deploy)):
+        raise ValueError("Remeasure the source account book and check the strict forecast")
+    histories = json.loads((base / "mixed/inputs.json").read_bytes())["histories"]
+    settings = read(base / "strict/settings.tsv")
+    images = {s["image"]: s["setting"].split("/")[0] for s in settings if s["image"] != "v00"}
+    lines = ["| Gas | Default | `--expected-calls 0` | Best Solar |", "|---|---:|---:|---:|"]
+    for name, path in (("strict", "strict/gas.tsv"), ("positive", "mixed/positive.tsv")):
+        rows = [r for r in read(base / path) if r["case"] != "sum"]
+        if len(rows) != 48 or rows[0]["method"] != "constructor":
+            raise ValueError(f"Expected deployment and 47 calls on {name}")
+        price = {}
+        for image in images:
+            start = int(rows[0][image])
+            calls = sum(int(row[image]) for row in rows[1:])
+            price[image] = dict(deployment=start, calls=calls, total=start + calls)
+        records = [item["workloads"][name] for item in (default, deploy)]
+        for record in records:
+            if (record["history_sha256"] != histories[name]
+                    or record["success"] + record["revert"] != record["calls"]
+                    or record["deployment"] + record["calls"] != record["total"]):
+                raise ValueError(f"Stale account book totals on {name}")
+        for metric, title in (("deployment", "Deploy"), ("calls", "47 calls"), ("total", "deploy and call")):
+            for family in COMPILERS[1:]:
+                best = min((i for i in images if images[i] == family), key=lambda i: price[i][metric])
+                gas = price[best][metric]
+                for record in records:
+                    if record["competitors"][family][metric] != dict(
+                            image=best, gas=gas, hence_minus_best=record[metric] - gas):
+                        raise ValueError(f"Stale {family} {metric} comparison on {name}")
+            if metric == "deployment" and name != "strict":
+                if any(r[metric] != item["workloads"]["strict"][metric]
+                       for r, item in zip(records, (default, deploy))):
+                    raise ValueError("The two histories priced different deployments")
+                continue
+            label = title if metric == "deployment" else f"{name.capitalize()}, {title}"
+            values = [r[metric] for r in records] + [records[0]["competitors"]["solar"][metric]["gas"]]
+            cells = [f"**{x:,}**" if x == min(values) else f"{x:,}" for x in values]
+            lines.append("| " + " | ".join([label, *cells]) + " |")
+    return "\n".join(lines)
+
+
 def tables():
     runs = {k: Run(v) for k, v in WORKLOADS.items()}
     pool, token = runs["Pool + tokens"], runs["Token"]
@@ -107,6 +156,7 @@ def tables():
         "home": table("Transaction", selected + pool.summary()),
         "pool": table("Transaction", selected + groups + pool.summary()),
         "token": table("Transaction", [token.summary()[0], *tx, *token.summary()[1:]]),
+        "book": book_table(),
         "matrix": table("Workload", matrix),
         "images": table("Receipts and builds", images),
     }
@@ -115,7 +165,7 @@ def tables():
 def checked_tables(write=False):
     data = tables()
     text = updated = GUIDE.read_text()
-    for key in ("pool", "token", "matrix", "images"):
+    for key in ("pool", "token", "book", "matrix", "images"):
         updated, count = re.subn(rf"(<!-- {key} -->\n).*?(?=\n<!-- end -->)",
                                  lambda m: m[1] + data[key], updated, flags=re.S)
         if count != 1:

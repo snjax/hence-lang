@@ -1,6 +1,6 @@
 # Gas benchmarks
 
-Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta compiler experiment](#tokenhence-build-forecasts) measures the effect of a build forecast.
+Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta token](#tokenhence-on-cancun) saved 10,863 gas against Solar on the same workload.
 
 ## Pool and two tokens
 
@@ -56,16 +56,23 @@ The same transfer costs more when the recipient starts with a zero balance. The 
 
 The [token](../examples/fixed/Token.lean) has a fixed supply, six methods and two events. These numbers include transaction overhead. A read such as `balance.initial` was sent as a transaction to measure gas. An off-chain `eth_call` has no transaction fee.
 
-### Token.hence build forecasts
+### Token.hence on Cancun
 
-The beta compiler can estimate the frequency of zero transfers from a request history. A separate path skips the balance writes on a zero transfer and still emits the event. The verifier receives the source and package alone.
+The beta [source book](../examples/fixed/Token.hence) has the same six methods. The default compiler uses [cold storage estimates](fixed.md#optimizing-for-a-workload) to choose a shortcut for zero transfers while preserving the event. It receives neither history. The strict history includes seven zero transfers. The positive history changes each of these amounts to one.
 
-| 47 calls on Cancun | Default | Strict forecast | Best Solar total |
+<!-- book -->
+| Gas | Default | `--expected-calls 0` | Best Solar |
 |---|---:|---:|---:|
-| Deploy and run the forecast history | 1,648,789 | **1,611,009** | 1,619,267 |
-| Deploy and replace zero transfers with transfers of one | **1,666,249** | 1,669,236 | 1,670,892 |
+| Deploy | 192,254 | **190,526** | 193,301 |
+| Strict, 47 calls | **1,416,150** | 1,458,263 | 1,418,290 |
+| Strict, deploy and call | **1,608,404** | 1,648,789 | 1,619,267 |
+| Positive, 47 calls | **1,474,583** | 1,475,723 | 1,475,808 |
+| Positive, deploy and call | 1,666,837 | **1,666,249** | 1,670,892 |
+<!-- end -->
 
-The default runtime is 427 bytes and costs 190,526 gas to deploy. The forecast increases those figures to 438 bytes and 192,904 gas. On calls alone, the default saves 85 gas against Solar on the second history and loses 39,973 on the first. The forecast saves 185 gas on the first and loses 524 on the second. The first history is the forecast itself. The [measurements and reproduction commands](../bench/results/token_compilers/book/README.md) separate successes, reverts, assumptions and all three reference compilers.
+The default runtime is 435 bytes. It saves 10,863 gas against Solar on the strict total and 4,055 on the positive total. Pricing deployment alone produces a 427-byte runtime. On the positive history this saves 1,728 gas at deployment and costs 1,140 more across the calls.
+
+Passing the strict history at build time reproduced the default bytes. Passing the positive history reproduced the smaller image. Verification uses the source and package alone. Each Solar row reports its own minimum over the pinned settings, with one image per total. See the [receipts, assumptions and reproduction commands](../bench/results/token_compilers/book/README.md) for the comparison with solc, Solar and Lithe.
 
 ## Eight workloads
 
