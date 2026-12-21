@@ -1120,7 +1120,7 @@ The reader must target the proxy address derived from the sender and nonce 130. 
 
 The check requires identical DSL plans for the selected views and retention of original invariants and address declarations. For example, replacing `10000 - held` with `10001 - held` in `available()` fails even with the same ABI. A reader of `remaining(amount)` alone can still pass. Even an algebraically equivalent rewrite of a selected view can fail this check.
 
-Only the supplied readers are covered. Each must use `certified` scalar views. The theorem assumes the reader, proxy and active implementation runtimes are installed, the proxy state is valid for the active version and transaction-original storage contains 256-bit words. Deploying the reader remains a separate step.
+Only the supplied readers are covered. Each must use `certified` scalar views. In the example above the theorem assumes the reader, proxy and active implementation runtimes are installed, the proxy state is valid for the active version and transaction-original storage contains 256-bit words. Deploying the reader remains a separate step.
 
 #### Proving that the reader returns a value
 
@@ -1137,6 +1137,24 @@ For a valid zero-value request with at least the printed frame gas, the outcome 
 For example, with `held = 41`, `remaining(13)` must return 9946 when both calls can enter. The DSL rejects `remaining(10001)`, so the success guarantee does not apply. Omitting `--funded` still checks every successful reply and allows unmetered packages.
 
 Run `python3 -B scripts/test_auto_reader.py --anvil --controls` to move a live balance between slots, call two readers at their certified frame budgets on Cancun, and test depths 1022 through 1024 using Lean’s EVM. The controls reject changes to the target, reader, peer, ABI and proof obligations.
+
+#### Installing readers and checking the next read after any proxy history
+
+When the replacement preserves **all** original methods, combine `--funded` with `--keep-behavior`. Reuse the first implementation and its reader from the previous example. For a minimal run, build a second instance of the original contract. The version that changes `book` would fail this stronger check.
+
+```sh
+hence build "$ref" .work/LimitsC --engine auto --gas
+hence upgrade "$ref" .work/LimitsA "$ref" .work/LimitsC \
+  --migrate-layout --migration-code .work/system.hex --migration-init .work/system.init.hex \
+  --migration-create 0x12345 0xabcde 128 --migration-reader "$client" .work/LimitsView \
+  --funded --keep-behavior --out .work/System.lean
+```
+
+The [system certificate](../Hence/IR/Auto/MigrationClients.lean) now proves installation of each supplied reader. The two implementations and proxy use nonces 128 through 130. The reader uses nonce 131 at `0xf683d6e2fa133e6ecbca5d5d42f65db937d2493b`. Additional readers use consecutive nonces in command-line order. Each creation uses its package's `creation.hex`, zero value, an empty access list and the printed deployment gas. The sender must submit these transactions in order to vacant addresses without intervening changes. Hence does not sign or send them.
+
+After any finite sequence of direct proxy calls, each reader still has its verified code. For the next call to any one reader, the `joint` frame budget covers both versions. If the original DSL predicts a value on the resulting logical state, the reader returns exactly that value. This history guarantee covers a direct proxy prefix followed by one eligible read. It does not cover arbitrary interleavings with other contracts.
+
+Run `python3 -B scripts/test_auto_reader.py --history --anvil --controls` to move `held` from slot 0 to slot 4 while retaining `book`, deploy two readers at the quoted gas limits and reject incorrect reader placements.
 
 ## Fixed upgrades with balances
 

@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import checked
+import lake_build
 from hence import discover  # Resolve before an Anvil sandbox prepends bench/hence.py.
 import verify_auto
 import view_link
@@ -135,7 +136,19 @@ def schedule(readers, a, b):
     return result
 
 
-def funding(readers, a, b, expected, keep_behavior=False):
+def sites(placement, count):
+    """Propose the next CREATE addresses. Migration.Placement checks them in order."""
+    sender, nonce, _ = placement
+    if not 0 < count <= 2**64 - 4 - nonce:
+        raise ValueError("--migration-create needs nonce space for the supplied readers")
+    proc = lake_build.run(verify_auto.ROOT, "env", "lean", "--run", "scripts/ComputeCreate.lean",
+                          str(sender), str(nonce + 3), str(count), capture_output=True, text=True)
+    if proc.returncode or len(proc.stdout.splitlines()) != count:
+        raise ValueError(proc.stdout + proc.stderr)
+    return tuple(map(int, proc.stdout.splitlines()))
+
+
+def funding(readers, a, b, expected, keep_behavior=False, reader_sites=()):
     import json
     from auto_spec import quote, seq
     if not (a.fees and b.fees):
@@ -147,7 +160,10 @@ def funding(readers, a, b, expected, keep_behavior=False):
         return seq(f"({quote(name)}, {left}, {right})" for name, left, right in rows)
 
     table = seq(quote_rows(rows) for rows in schedule(readers, a, b))
-    subject = f"ProxyRights {quote_rows(rights(a, b))}" if keep_behavior else "ProxyFunded"
+    subject = "ProxyFunded"
+    if keep_behavior:
+        subject = f"ProxyClients {list(reader_sites)}" if readers else "ProxyRights"
+        subject += f" {quote_rows(rights(a, b))}"
     return f"{subject} {request(readers, expected)} {fees} {table}"
 
 
@@ -163,7 +179,9 @@ def proof(readers, tactics, funded=False, keep_behavior=False):
     outer = ""
     if funded and keep_behavior:
         declared = f"(by unfold Migration.Declared; {tactics.closed})"
-        outer = f"  refine ProxyFunded.withRights ?_ {versions}\n    {declared} {declared}\n"
+        if readers:
+            outer = f"  refine ⟨?_,by unfold Migration.Placement Proof.Bundle.Placed; {tactics.closed}⟩\n"
+        outer += f"  refine ProxyFunded.withRights ?_ {versions}\n    {declared} {declared}\n"
     coverage = f"""  intro reader member
   simp only [List.mem_cons,List.not_mem_nil,or_false] at member
   rcases member with {branches}

@@ -124,13 +124,14 @@ inductive Step (d : Proxy.Recode.Image) (a b : DSL.Contract) (j : State) :
       Step d a b j z f o z
   | activated {s : DSL.State} {f : Frame} {o : Outcome} (ok : o.exit.success = true)
       (hit : EVM.read 4 f.data = Proxy.selector)
-      (auth : d.admin = f.sender ∧ f.value = 0) (writes : f.readOnly = false) :
+      (auth : d.admin = f.sender ∧ f.value = 0) (writes : f.readOnly = false)
+      (code : o.pending.ledger.code = j.ledger.code) :
       Step d a b j (false,s) f o (true,s)
   | applied {v : Bool} {s : DSL.State} {f : Frame} {o : Outcome} {t : DSL.State}
       (ok : o.exit.success = true) (miss : EVM.read 4 f.data ≠ Proxy.selector)
       (plan : Admits (if v then b else a) s (Proxy.child d j f).sender (Proxy.child d j f).readOnly
         (Pure.input (Proxy.child d j f)) o.exit t)
-      (bound : remaining f ≤ o.gasLeft) :
+      (bound : remaining f ≤ o.gasLeft) (code : o.pending.ledger.code = j.ledger.code) :
       Step d a b j (v,s) f o (v,t)
 
 theorem Linked.ready (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner) :
@@ -199,7 +200,7 @@ private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     · exact inv
   have applied : Step d a b j z f (r.result d j f) (z.1,u) :=
     .applied (v := z.1) (s := z.2) (t := u) (by rw [ok]; rfl) miss
-      (by rw [ok]; exact history) bound
+      (by rw [ok]; exact history) bound (by rw [post]; exact code)
   refine ⟨r.result d j f,(z.1,u),ran,
     applied,?_,h.ordinary,?_,?_,?_,?_,typed,finish,saved⟩
   · rw [post]; exact h.top
@@ -233,7 +234,7 @@ private theorem admin {s : DSL.State} (h : Linked f.owner d a b l l' rt rt' j (f
       obtain ⟨_,_,_,_,ran⟩ := tariff.current
       split at ran
       · exact ⟨_,_,ran,.failed rfl rfl,h⟩
-      refine ⟨_,(true,s),ran,.activated rfl hit auth ro,h.top,h.ordinary,h.proxy,h.first,h.second,h.original,?_,?_,h.invariant⟩
+      refine ⟨_,(true,s),ran,.activated rfl hit auth ro rfl,h.top,h.ordinary,h.proxy,h.first,h.second,h.original,?_,?_,h.invariant⟩
       · dsimp only; rw [project_patch]; exact typed
       · dsimp only; rw [project_patch]; exact (retain _ _ retained).trans h.reads
   · exact reject h (protocol.reject j f ready hit auth)
@@ -300,7 +301,7 @@ theorem tracked {calls receipts final last}
     refine trans _ _ _ ?_ ih
     cases step with
     | failed | activated => exact refl _
-    | applied _ _ plan _ =>
+    | applied _ _ plan _ _ =>
       obtain ⟨m,_,_,n,trace,adm,_⟩ := plan
       split at adm
       · exact after _ _ (.next .nil adm)

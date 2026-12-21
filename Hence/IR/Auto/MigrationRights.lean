@@ -193,10 +193,72 @@ theorem usable {target a b l l' fees fees' j calls receipts last z rt rt' d cap}
   subst q
   cases step with
   | failed bad _ => rw [success] at bad; contradiction
-  | activated _ hit _ _ => exact (iso.selectors _ mem (dec.1.symm.trans hit)).elim
-  | applied _ _ _ bound => exact bound
+  | activated _ hit _ _ _ => exact (iso.selectors _ mem (dec.1.symm.trans hit)).elim
+  | applied _ _ _ bound _ => exact bound
+
+/-- Any compatible installation can supply the initial state of a proxy history. -/
+def Runs (sender target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout)
+    (rt rt' : Bytes) (fees fees' : Fees) :=
+  ∀ j : State, Installed d a l rt rt' sender target j → j.depth = 0 →
+    ∀ calls : List Invocation, (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
+      ∃ receipts final last, series calls j = some (receipts,final) ∧
+        World.Execution.Explains (Series.Linked target d a b l l' rt rt') (Series.Step d a b)
+          calls j (false,state l (project j target)) receipts final last ∧
+        Series.Linked target d a b l l' rt rt' final last ∧
+        Series.Next target a b l l' fees fees' j calls receipts final last
+
+theorem keepsCode {target d a b l l' rt rt' j z calls receipts final last}
+    (path : World.Execution.Explains (Linked target d a b l l' rt rt') (Step d a b)
+      calls j z receipts final last) : final.ledger.code = j.ledger.code := by
+  induction path with
+  | nil => rfl
+  | @cons i rest j z o t rec final last _ _ _ step _ ih =>
+    have h : o.pending.ledger.code = (i.enter j).ledger.code := by
+      cases step with
+      | failed _ rollback => rw [rollback]
+      | applied _ _ _ _ same | activated _ _ _ _ same => exact same
+    rw [ih,h]
+    unfold Invocation.enter
+    split <;> rfl
 
 end Migration.Series
+
+/-- Separate deployment from the history rule so further clients can
+    be installed before the first invocation. -/
+theorem ProxyRights.system {sender nonce target deploy code admin firstAddr secondAddr cap
+    l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
+    (cert : ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
+        cap l l' p true true raw init rt raw' init' rt') :
+    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+      d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
+      EVM.Create.Sequence sender nonce d.first d.second target ∧
+      Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
+      Protocol d cap a l rt b l' rt' ∧
+      costs = proxyQuotes a fees fees' ∧
+      Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
+      Durable l ∧ Durable l' ∧ Series.Runs sender target d a b l l' rt rt' fees fees' ∧
+      ∀ {ledger}, Account.vacant ledger d.first → Account.vacant ledger d.second →
+        Account.vacant ledger target →
+        ∃ s t j, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
+          Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
+          Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
+          Installed d a l rt rt' sender target j := by
+  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
+  obtain ⟨quotes,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
+  obtain ⟨_,x,y,_,_,_,_,iso,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
+  have same : x = a :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
+  have same' : y = b :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
+  subst x y
+  refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,map.stable,map'.stable,?_,deploys⟩
+  intro j start top
+  intro calls ok
+  obtain ⟨receipts,final,last,runSeries,steps,linked⟩ :=
+    Series.histories protocol (keep rfl) v.runtime v'.runtime map.stable map'.stable retain start top calls ok
+  exact ⟨receipts,final,last,runSeries,steps,linked,
+    Series.usable runSeries linked old new map.stable map'.stable protocol (keep rfl)
+      v.runtime v'.runtime iso retain⟩
 
 /-- Given the three vacant deployment addresses, the checked CREATE sequence
     establishes the preconditions for any finite list of proxy invocations.
@@ -225,14 +287,7 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
                 calls j (false,state l (project j target)) receipts final last ∧
               Series.Linked target d a b l l' rt rt' final last ∧
               Series.Next target a b l l' fees fees' j calls receipts final last := by
-  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
-  obtain ⟨quotes,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
-  obtain ⟨_,x,y,_,_,_,_,iso,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
-  have same : x = a :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
-  have same' : y = b :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
-  subst x y
+  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,_,_,runs,deploys⟩ := cert.system
   refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,?_⟩
   intro ledger free free' freeProxy
   obtain ⟨s,t,j,r,r',rProxy,start⟩ := deploys free free' freeProxy
@@ -243,12 +298,6 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
     · split at launch <;> cases launch
       rfl
     · contradiction
-  refine ⟨s,t,j,r,r',rProxy,start,?_⟩
-  intro calls ok
-  obtain ⟨receipts,final,last,runSeries,steps,linked⟩ :=
-    Series.histories protocol (keep rfl) v.runtime v'.runtime map.stable map'.stable retain start top calls ok
-  exact ⟨receipts,final,last,runSeries,steps,linked,
-    Series.usable runSeries linked old new map.stable map'.stable protocol (keep rfl)
-      v.runtime v'.runtime iso retain⟩
+  exact ⟨s,t,j,r,r',rProxy,start,runs j start top⟩
 
 end Hence.IR.Auto

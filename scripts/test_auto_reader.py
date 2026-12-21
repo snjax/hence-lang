@@ -66,23 +66,54 @@ def underquote(base, limits):
     print("Rejected a one-gas change to the certified quote", flush=True)
 
 
-def deploy(rpc, sender, admin, first, second, route, target, proxy, readers, limits):
+def check_sites(base, route, placement, installs):
+    """Use the real derived sites. Placement must reject missing, duplicate, and changed rows."""
+    sender, nonce, target = placement
+    admin, first, second = route
+    left, right = (site for site, _ in installs)
+    script = base / "CheckSites.lean"
+    claims = []
+    for sites, owner, ok in (([left, right], admin, True), ([left, right + 1], admin, False),
+                             ([right, left], admin, False), ([left, left], admin, False),
+                             ([left], admin, False), ([left, right], left, False)):
+        negation = "" if ok else "¬ "
+        claims.append(f"""example : {negation}Migration.Placement {sites} [r,r] {sender} {nonce} {target}
+    {owner} {first} {second} := by
+  unfold Migration.Placement Hence.Proof.Bundle.Placed
+  decide +kernel
+""")
+    script.write_text("""import Hence.IR.Auto.MigrationClients
+open Hence.IR.Auto
+set_option maxRecDepth 32000
+set_option maxHeartbeats 8000000
+def r : Migration.Reader := ⟨[],[],[],0,0⟩
+""" + "".join(claims))
+    lake_build.run(ROOT, "env", "lean", "--trust=0", str(script), check=True)
+    print("Lean rejected changed, reordered, repeated, missing and administrative reader sites", flush=True)
+
+
+def deploy(rpc, sender, admin, first, second, route, target, proxy, readers, limits, installs=()):
     def image(folder, file):
         return "0x" + (folder / file).read_text().strip().removeprefix("0x")
 
-    def install(init, code):
-        _, at, _ = auto_tune.send(rpc, {"from": sender, "data": init, "gas": hex(2_000_000)})
+    def install(init, code, gas=2_000_000):
+        used, at, _ = auto_tune.send(rpc, {"from": sender, "data": init, "gas": hex(gas)})
+        assert used <= gas
         assert rpc.call("eth_getCode", at, "latest") == code
         return at
 
-    def create(folder):
-        return install(image(folder, "creation.hex"), image(folder, "runtime.hex"))
+    def create(folder, gas=2_000_000):
+        return install(image(folder, "creation.hex"), image(folder, "runtime.hex"), gas)
 
     assert int(create(first), 16) == route[1]
     assert int(create(second), 16) == route[2]
     at = install(image(proxy, "proxy.init.hex"), image(proxy, "proxy.hex"))
     assert int(at, 16) == target
-    a, b = map(create, readers)
+    if installs:
+        a, b = (create(folder, gas) for folder, (_, gas) in zip(readers, installs, strict=True))
+        assert (int(a, 16), int(b, 16)) == tuple(x for x, _ in installs)
+    else:
+        a, b = map(create, readers)
 
     def selector(sig):
         return rpc.call("web3_sha3", "0x" + sig.encode().hex())[:10]
@@ -90,7 +121,8 @@ def deploy(rpc, sender, admin, first, second, route, target, proxy, readers, lim
     def read(addr, sig, epoch, data=""):
         request = selector(sig) + data
         intrinsic = 21000 + sum(16 if x else 4 for x in bytes.fromhex(request[2:]))
-        fee = limits[(1 if addr == a else 2, sig.split("(")[0])][epoch]
+        quote = limits[(1 if addr == a else 2, sig.split("(")[0])]
+        fee = max(quote) if installs else quote[epoch]
         call = {"to": addr, "gas": hex(intrinsic + fee), "data": request}
         return int(rpc.call("eth_call", call, "latest"), 16)
 
@@ -130,10 +162,11 @@ def incomplete(base, first, second, route, placement, applicants, *, funded=Fals
     print("Independent binding rejected missing " + ("gas evidence" if funded else "reader"), flush=True)
 
 
-def exercise(base, rpc, controls):
+def exercise(base, rpc, controls, history=False):
     raw = (ROOT / "examples/static/Limits.hence").read_bytes()
     first = stage(base, "before", raw, {"held": 0})[0]
-    second = stage(base, "after", raw.replace(b"return held + amount", b"return amount"), {"held": 4})[0]
+    after = raw if history else raw.replace(b"return held + amount", b"return amount")
+    second = stage(base, "after", after, {"held": 4})[0]
 
     def meter(folder):
         src = (folder / "source.hence").read_bytes()
@@ -141,8 +174,7 @@ def exercise(base, rpc, controls):
         (folder / "manifest.json").write_bytes(manifest)
 
     meter(first)
-    # Both standalone versions have identical ABIs. Only the reader's selected
-    # methods must retain their implementations. book() may change.
+    # Only the history mode requires retaining book() as well as the two views.
     assert (first / "abi.json").read_bytes() == (second / "abi.json").read_bytes()
     sender, admin, nonce = "0xabcde", "0x12345", 128
     if rpc:
@@ -169,16 +201,32 @@ def exercise(base, rpc, controls):
     run(base, *upgrade(second), *creator, "--funded", success=False, contains="requires --migration-reader")
     run(base, *upgrade(second), *creator, *readers, "--funded", success=False, contains="built with --gas")
     meter(second)
-    result = run(base, *upgrade(second), *creator, *readers, "--funded", contains="2 supplied reader")
+    extras = ("--keep-behavior",) if history else ()
+    result = run(base, *upgrade(second), *creator, *readers, "--funded", *extras, contains="2 supplied reader")
     limits = {(int(i), name): (int(a), int(b)) for i, name, a, b in
               re.findall(r"reader (\d+)  (\w+)  before (\d+)  after (\d+)", result)}
     assert set(limits) == {(1, "available"), (1, "remaining"), (2, "remaining")}, result
     assert limits[1, "remaining"] != limits[2, "remaining"]
     print("Verified both bytecode paths through the proxy and both active layouts", limits, flush=True)
     depth(base, first, second, route, target, applicants[0][1], base / "proxy.hex", limits[1, "remaining"])
+    installs = []
+    if history:
+        for n, i, site, gas in re.findall(r"nonce (\d+)  READER (\d+)  (0x[0-9a-f]+)  gas (\d+)", result):
+            assert int(n) == nonce + 3 + len(installs) and int(i) == len(installs) + 1
+            installs.append((int(site, 16), int(gas)))
+        assert len(installs) == len(applicants) and "Reader placement is outside" not in result
+        for (i, name), (left, right) in limits.items():
+            assert f"reader {i}  {name}  before {left}  after {right}  joint {max(left, right)}" in result
     if rpc:
-        deploy(rpc, sender, admin, first, second, route, target, base, [p for _, p in applicants], limits)
+        deploy(rpc, sender, admin, first, second, route, target, base, [p for _, p in applicants], limits, installs)
     if not controls:
+        return
+
+    if history:
+        check_sites(base, route, placement, installs)
+        run(base, *upgrade(second, "reject-"), *creator[:-1], str(2**64 - 5), *readers, "--funded",
+            *extras, success=False, contains="needs nonce space for the supplied readers")
+        assert not list(base.glob("reject-*"))
         return
 
     underquote(base, limits)
@@ -212,6 +260,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--anvil", action="store_true")
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--history", action="store_true", help="Check reader installation and post-prefix availability")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp, (auto_tune.sandbox() if args.anvil else nullcontext((None,))) as env:
-        exercise(Path(tmp), env[0], args.controls)
+        exercise(Path(tmp), env[0], args.controls, args.history)

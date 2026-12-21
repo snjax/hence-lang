@@ -241,6 +241,7 @@ import Hence.IR.Auto.MigrationReader
 import Hence.IR.Auto.MigrationReaderGas
 import Hence.IR.Auto.MigrationHistory
 import Hence.IR.Auto.MigrationRights
+import Hence.IR.Auto.MigrationClients
 import Hence.IR.Checked.Update.Gated
 import Hence.IR.Checked.Update.Record
 import Hence.ThreePool.Events
