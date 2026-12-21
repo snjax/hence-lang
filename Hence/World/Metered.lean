@@ -36,8 +36,8 @@ private theorem advance_safe (p : Process) (g guard : Nat) (cpu : EVM.Frame) (j 
   · exact Nat.zero_le _
   · exact ⟨Nat.sub_le .., rfl, fun ro => ⟨ro, same ro⟩⟩
 
-private theorem copy_safe (p : Process) (bs dst off size rest) :
-    Safe p (copy p bs dst off size rest) := by
+private theorem copy_safe (p : Process) (bs dst off size rest) {mem : Bool} :
+    Safe p (copy p bs dst off size rest mem) := by
   unfold copy
   dsimp only
   split

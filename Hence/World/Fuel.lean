@@ -52,8 +52,8 @@ private theorem strict_advance (p : Process) (cost guard : Nat) (b : EVM.Frame) 
   · change p.env.gas - cost < p.env.gas
     omega
 
-private theorem strict_copy (p : Process) (bs dst off size rest) :
-    Strict p (copy p bs dst off size rest) := by
+private theorem strict_copy (p : Process) (bs dst off size rest) {mem : Bool} :
+    Strict p (copy p bs dst off size rest mem) := by
   unfold copy
   dsimp only
   split

@@ -31,7 +31,7 @@ private theorem advance_ok (p fee guard cpu j) : Fits (advance p fee guard cpu j
   change cpu.stack.length ≤ 1024
   omega
 
-private theorem copy_ok (p bs dst off size rest) : Fits (copy p bs dst off size rest) := by
+private theorem copy_ok (p bs dst off size rest) {mem : Bool} : Fits (copy p bs dst off size rest mem) := by
   unfold copy
   dsimp only
   split

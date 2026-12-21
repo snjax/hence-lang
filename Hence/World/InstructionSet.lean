@@ -9,7 +9,7 @@ open Calls
 /-- Additional runtime instructions, including all call kinds handled by
     `beginCall`. The callee's code requires a separate check. -/
 def supportedExtra (op : Nat) : Bool :=
-  [0x30, 0x31, 0x37, 0x3b, 0x3d, 0x3e, 0x42, 0x47, 0x5a, 0x5c, 0x5d,
+  [0x30, 0x31, 0x37, 0x3b, 0x3d, 0x3e, 0x42, 0x47, 0x5a, 0x5c, 0x5d, 0x5e,
    0xf1, 0xf4, 0xfa].contains op
 
 private def Fallthrough (p : Process) (op : Nat) : Action → Prop
@@ -26,8 +26,8 @@ private theorem advance_ok (p : Process) (op fee stack memory j)
   · trivial
   · exact ⟨rfl, w⟩
 
-private theorem copy_ok (p : Process) (op bs dst off size rest) (w : EVM.width op = 0) :
-    Fallthrough p op (copy p bs dst off size rest) := by
+private theorem copy_ok (p : Process) (op bs dst off size rest) {mem : Bool} (w : EVM.width op = 0) :
+    Fallthrough p op (copy p bs dst off size rest mem) := by
   unfold copy
   dsimp only
   split

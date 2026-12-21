@@ -20,19 +20,19 @@ example : ([0,0x56,0xf3,0xfd,0xfe] : EVM.Bytes).all (fun stop =>
     (List.range 32).all fun n =>
       let op := (0x60+n).toUInt8
       let data := List.replicate n (0x5b : UInt8)
-      let dead := [stop,0x5e,op,0x5b] ++ data ++ [0xf1,0x5e]
+      let dead := [stop,0x41,op,0x5b] ++ data ++ [0xf1,0x41]
       let live := dead ++ [0x5b]
       !Coverage.accepts dead && FrameSupport.localOnly dead &&
       FrameSupport.localOnly (stop :: op :: data) &&
       EVM.jumpdests live == [dead.length] &&
-      !FrameSupport.accepts (live ++ [0x5e]) &&
-      !FrameSupport.accepts (op :: stop :: data ++ [0x5e]) &&
+      !FrameSupport.accepts (live ++ [0x41]) &&
+      !FrameSupport.accepts (op :: stop :: data ++ [0x41]) &&
       ([0xf1,0xf4,0xfa] : EVM.Bytes).all fun call =>
         FrameSupport.accepts (live ++ [call]) && !FrameSupport.localOnly (live ++ [call]) &&
-        !FrameSupport.accepts (live ++ [call,0x5e])) = true := by native_decide
-example : !FrameSupport.accepts [0x57,0x5e] && !FrameSupport.accepts [0x5e,0] &&
-    FrameSupport.accepts [0x60,4,0x56,0x5e,0x5b,0] &&
-    !FrameSupport.accepts [0x60,4,0x56,0x00,0x5b,0x5e] := by native_decide
+        !FrameSupport.accepts (live ++ [call,0x41])) = true := by native_decide
+example : !FrameSupport.accepts [0x57,0x41] && !FrameSupport.accepts [0x41,0] &&
+    FrameSupport.accepts [0x60,4,0x56,0x41,0x5b,0] &&
+    !FrameSupport.accepts [0x60,4,0x56,0x00,0x5b,0x41] := by native_decide
 example : Coverage.localOnly ThreePool.code = false := by native_decide
 example : Coverage.accepts (0x41 :: ThreePool.code.tail) = false := by native_decide
 

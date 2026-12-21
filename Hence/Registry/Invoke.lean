@@ -141,7 +141,7 @@ theorem reach (installed : j.ledger.code f.codeAt = c.runtime) (long : 36 ≤ f.
         rfl'
       exact copyOp read rfl
     apply Gate.Linear.step _ (by decide) (by simp)
-    rw [op,copy]
+    simp only [op,copy,Bool.cond_false,Bool.false_eq_true,↓reduceIte]
     have mem : EVM.put [] 0 (EVM.slice f.data 0 36) = f.data.take 36 := by
       have len : (f.data.take 36).length = 36 := by simp [long]
       have ne : (f.data.take 36).isEmpty = false := by

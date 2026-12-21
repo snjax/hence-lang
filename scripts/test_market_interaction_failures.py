@@ -188,7 +188,7 @@ def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
 def support (sample : Case) (remote : Bool) : Bool :=
   let (j,f) := setup sample {} 2000000
   let check (outer : Bytes) (depth target pc : Nat) (delegate : Bool) :=
-    let table := fun a => if a == 200 then code else if a == 201 then [0x60,0xff,0x5e] else outer
+    let table := fun a => if a == 200 then code else if a == 201 then [0x60,0xff,0x41] else outer
     let k := {j with ledger := {j.ledger with code := table}}
     match FrameSupport.inspect k f with
     | .completed a => (!remote || depth == 0) &&
@@ -200,10 +200,10 @@ def support (sample : Case) (remote : Bool) : Bool :=
         (if delegate then [300,400,500].contains x.frame.owner.val else x.frame.codeAt == x.frame.owner) &&
         match x.before with
         | none => target == 1
-        | some p => target != 1 && p.cpu.pc == pc && Execution.opcode p == 0x5e
+        | some p => target != 1 && p.cpu.pc == pc && Execution.opcode p == 0x41
     | .exhausted => false
-  check [0,0x5b,0x5e] 0 0 0 false &&
-    check [0x60,4,0x56,0,0x5b,0x5e] 1 0 5 false &&
+  check [0,0x5b,0x41] 0 0 0 false &&
+    check [0x60,4,0x56,0,0x5b,0x41] 1 0 5 false &&
     [false,true].all fun delegate =>
       check (caught 201 delegate) 2 201 2 delegate && check (caught 1 delegate) 2 1 0 delegate
 

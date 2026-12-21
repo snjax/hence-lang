@@ -24,7 +24,7 @@ theorem localEffects {p q : Process} (move : step p = .next q) : LocalEffects p 
     unfold Execution.advance at h
     split at h <;> cases h
     exact same
-  have cp (bs d src n rest) (h : copy p bs d src n rest = .next q) :
+  have cp (bs d src n rest) {mem : Bool} (h : copy p bs d src n rest mem = .next q) :
       LocalEffects p q.journal := by
     unfold copy at h
     dsimp only at h

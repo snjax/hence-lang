@@ -67,8 +67,8 @@ private theorem kept (p : Process) (gas guard : Nat) (cpu : EVM.Frame) (j : Stat
     valid p (advance p gas guard cpu j) := by
   exact advanced _ _ _ _ _ (fun _ => same) (fun _ _ => same.symm ▸ Intact.refl _ _)
 
-private theorem copied (p : Process) (bs dst off size rest) :
-    valid p (copy p bs dst off size rest) := by
+private theorem copied (p : Process) (bs dst off size rest) {mem : Bool} :
+    valid p (copy p bs dst off size rest mem) := by
   unfold copy
   dsimp only
   split

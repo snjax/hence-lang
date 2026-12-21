@@ -1085,6 +1085,7 @@ def main():
     run("lake", "build")
     run(sys.executable, "-B", "scripts/check_evm_closure.py")
     run(sys.executable, "-B", "scripts/test_code_coverage.py")
+    run(sys.executable, "-B", "scripts/test_mcopy.py")
     run(sys.executable, "-B", "scripts/test_bundle.py")
     with TemporaryDirectory(dir=WORK) as folder, replay(Path(folder), sources):
         checks(args)

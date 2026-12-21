@@ -22,7 +22,7 @@ def extra (op : Nat) (xs : Stack) (cont : Stack → Bool) : Bool :=
   match op with
   | 0x30 | 0x3d | 0x42 | 0x47 | 0x5a => cont (none::xs)
   | 0x31 | 0x3b | 0x5c => cont (none::xs.drop 1)
-  | 0x3e => cont (xs.drop 3)
+  | 0x3e | 0x5e => cont (xs.drop 3)
   | 0x5d => cont (xs.drop 2)
   | 0xf1 => cont (none::xs.drop 7)
   | 0xfa => cont (none::xs.drop 6)
@@ -107,12 +107,12 @@ theorem safeBranch (ok : accepts code size f.pc xs k = true) (fit : Fits xs f.st
   exact of_decide_eq_true (Bool.and_eq_true_iff.mp (known_ok fit ok)).1
 
 theorem otherBranch (ok : accepts code size f.pc xs k = true)
-    (ops : (code[f.pc]?.getD 0).toNat ∈ [0x30,0x3d,0x42,0x47,0x5a,0x31,0x3b,0x3e,0x5c,0x5d,0xf1,0xfa,0xf4]) :
+    (ops : (code[f.pc]?.getD 0).toNat ∈ [0x30,0x3d,0x42,0x47,0x5a,0x31,0x3b,0x3e,0x5c,0x5d,0x5e,0xf1,0xfa,0xf4]) :
     extra (code[f.pc]?.getD 0).toNat xs (k (f.pc+1)) = true := by
   unfold accepts at ok
   generalize (code[f.pc]?.getD 0).toNat = op at *
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ops
-  rcases ops with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact ok
+  rcases ops with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> exact ok
 
 private theorem observed {ys : List Nat} {k y n : Nat}
     (h : Fits xs ys) (r : ys[k]? = some y)

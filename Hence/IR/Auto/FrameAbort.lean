@@ -55,7 +55,8 @@ private def extraDemand (p : Process) : Demand :=
   | 0x5d, _::_::rest =>
     if p.env.readOnly then .fault
     else nextDemand 100 0 rest.length
-  | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ => .fault
+  | 0x5e, dst::src::size::rest => copyDemand p.cpu.memory (max dst src) size rest
+  | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ | 0x5e, _ => .fault
   | _, _ => callDemand p
 
 /-- Storage.step calculates memory, log, access and write charges from
@@ -88,13 +89,14 @@ private theorem advance_ok (p fee guard cpu j) :
   unfold nextDemand advance
   split <;> split <;> simp [verdict,expected] <;> omega
 
-private theorem copy_ok (p bs dst off size rest) :
-    verdict (copy p bs dst off size rest) = expected (copyDemand p.cpu.memory dst size rest) p.env.gas := by
+private theorem copy_ok (p bs dst off size rest) {mem : Bool} :
+    verdict (copy p bs dst off size rest mem) =
+      expected (copyDemand p.cpu.memory (cond mem (max dst off) dst) size rest) p.env.gas := by
   unfold copy copyDemand
   dsimp only
   split
   · unfold nextDemand
-    split <;> simp [verdict,expected] <;> omega
+    split <;> simp [verdict,expected] at * <;> omega
   exact advance_ok ..
 
 private def callAction : Begin Accounts Observation → Action

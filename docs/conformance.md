@@ -69,6 +69,19 @@ This implements a conservative form of [checks-effects-interactions](https://doc
 
 In the semantics, `none` means unsupported execution. Two equal `none` values say nothing about successful execution. Claims about a specific outcome require `run … = some o`. Complete histories involving external code depend on the coverage conditions of the profile.
 
+### Cancun memory copies
+
+The [World runtime](../Hence/World/Execution.lean) supports [MCOPY](https://eips.ethereum.org/EIPS/eip-5656)
+in ordinary and static frames. It reads the source before writing, so either range
+can overlap the other. The charge is `3 + 3 × ceil(size / 32)` plus memory expansion
+through the end of **both** ranges. A zero-length copy costs 3 gas even at maximal
+offsets. See the [Cancun reference implementation](https://github.com/ethereum/execution-specs/blob/master/src/ethereum/forks/cancun/vm/instructions/memory.py#L134-L166).
+
+The [exception checker](../Hence/IR/Auto/FrameAbort.lean) computes the threshold
+before allocation. A missing operand or insufficient gas halts the frame with
+zero gas. MCOPY does not access calldata, storage or another contract. The smaller
+standalone `EVM.run` and `EVM.Storage.run` profiles still exclude this instruction.
+
 ## Regression tests
 
 ```sh
@@ -77,7 +90,16 @@ lake env lean --trust=0 tests/TailCheck.lean
 lake env lean --trust=0 tests/WriteSet.lean
 lake env lean --trust=0 tests/FixedStorageFrame.lean
 lake env lean --trust=0 tests/Interaction.lean
+python3 -B scripts/test_mcopy.py
 python3 -B scripts/test_auto_extension.py
 python3 -B scripts/test_fixed_conformance.py
 python3 -B scripts/test_flash_source.py
 ```
+
+After installing the [pinned bench tools](../bench/toolchain.py), run
+`python3 -B scripts/test_mcopy.py --anvil` to compare memory and gas boundaries
+with Anvil. The test deploys the legacy and via-IR solc builds of
+[FixedToken](../bench/FixedToken.sol) and compares ten read calls with Lean.
+Both `name()` and `symbol()` reach MCOPY. Passing the static coverage scan
+proves that each token frame has a modeled outcome. The ten sample calls
+check concrete return values and gas costs.

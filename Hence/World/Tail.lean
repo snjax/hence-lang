@@ -61,8 +61,8 @@ private theorem advance_append (p : Process) (bs : Bytes) (cost guard : Nat)
   dsimp only [append]
   split <;> first | rfl | (rename_i h; simp only [h, ↓reduceIte]; rfl)
 
-private theorem copy_append (p : Process) (bs data : Bytes) (a b n : Nat) (s : List Nat) :
-    copy (append p bs) data a b n s = extend bs (copy p data a b n s) := by
+private theorem copy_append (p : Process) (bs data : Bytes) (a b n : Nat) (s : List Nat) {mem : Bool} :
+    copy (append p bs) data a b n s mem = extend bs (copy p data a b n s mem) := by
   unfold copy
   simp only [show (append p bs).cpu = p.cpu from rfl,
     show (append p bs).env.gas = p.env.gas from rfl, advance_append]

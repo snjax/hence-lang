@@ -53,8 +53,8 @@ private theorem keeps_advance (p : Process) (cost guard : Nat) (cpu : EVM.Frame)
   · trivial
   exact same
 
-private theorem keeps_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) :
-    KeepsLogs p (copy p data to offset size stack) := by
+private theorem keeps_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) {mem : Bool} :
+    KeepsLogs p (copy p data to offset size stack mem) := by
   unfold copy
   dsimp only
   split

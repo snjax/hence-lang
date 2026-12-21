@@ -66,10 +66,13 @@ def writeTransient (j : State) (owner : Address) (key value : Nat) : State :=
     if a = owner ∧ k = key then value else before.transient a k}
   {j with ledger := {j.ledger with state := after}}
 
-def copy (p : Process) (source : Bytes) (dst src size : Nat) (rest : List Nat) : Action :=
-  let cost := 3 + 3*EVM.words size + EVM.expand p.cpu.memory dst size
+/-- EIP-5656 reads the original bytes, including when the ranges overlap.
+    Charge both ranges before allocating. An empty range expands neither. -/
+def copy (p : Process) (source : Bytes) (dst src size : Nat) (rest : List Nat) (mcopy := false) : Action :=
+  let cost := 3 + 3*EVM.words size + EVM.expand p.cpu.memory (cond mcopy (max dst src) dst) size
   if p.env.gas < cost then .halt .exception 0 else
-  advance p cost 0 ⟨p.cpu.pc+1, rest, EVM.put p.cpu.memory dst (EVM.slice source src size)⟩ p.journal
+  let memory := if mcopy then EVM.Storage.extend p.cpu.memory src size else p.cpu.memory
+  advance p cost 0 ⟨p.cpu.pc+1, rest, EVM.put memory dst (EVM.slice source src size)⟩ p.journal
 
 def extra (p : Process) : Action :=
   let j := p.journal
@@ -97,7 +100,8 @@ def extra (p : Process) : Action :=
   | 0x5d, k::v::rest =>
     if p.env.readOnly then .halt .exception 0
     else next 100 rest (writeTransient j p.env.owner k v)
-  | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ => .halt .exception 0
+  | 0x5e, dst::src::size::rest => copy p p.cpu.memory dst src size rest true
+  | 0x31, _ | 0x37, _ | 0x3b, _ | 0x3e, _ | 0x5c, _ | 0x5d, _ | 0x5e, _ => .halt .exception 0
   | _, _ =>
     match beginCall p with
     | .exception => .halt .exception 0

@@ -68,7 +68,7 @@ private theorem copyStep (env : p.env.data = f.data)
   refine silentStep (b := ⟨4,[],f.data⟩) ?_ paid (by simp)
   have data : EVM.put [] 0 (EVM.slice f.data 0 f.data.length) = f.data := by
     simp [EVM.slice,EVM.put]
-  rw [op,copy,cpu,data]
+  simp only [op,copy,cpu,Bool.false_eq_true,↓reduceIte,data]
   unfold copyFee at paid
   exact ite_eq_right (Nat.not_lt_of_ge paid)
 

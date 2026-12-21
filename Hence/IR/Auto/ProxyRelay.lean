@@ -35,8 +35,7 @@ private theorem copied (p : Process) (env : p.env.data = f.data)
     rw [extra,loaded,cpu,env]
     rfl
   apply Straight.single _ (by unfold copyFee; omega) (by simp)
-  rw [op,copy]
-  rw [cpu,copyData]
+  simp only [op,copy,cpu,Bool.false_eq_true,↓reduceIte,copyData]
   unfold copyFee
   split
   next low => rw [Execution.advance,ite_eq_left (.inl low)]
