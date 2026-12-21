@@ -72,14 +72,52 @@ def request(readers, expected):
     return "[" + ", ".join(r.request(i, expected) for i, r in enumerate(readers)) + "]"
 
 
-def proof(readers, tactics):
+def schedule(readers, a, b):
+    """Untrusted per-method estimates. Lean recalculates the complete table."""
+    def by_name(peer):
+        return dict(zip((m["name"] for m in peer.abi if m["type"] == "function"), peer.fees, strict=True))
+
+    def reserve(fee, retained):
+        return max(retained * 64, fee + fee // 63)
+
+    def budget(count, fee):
+        return 22 * count + 117 + 2602 + reserve(4841 + reserve(fee, 20), 30)
+
+    first, second = by_name(a), by_name(b)
+    result = []
+    for reader in readers:
+        rows = []
+        for entry in reader.abi:
+            name = entry["name"]
+            if name not in first or name not in second:
+                raise ValueError(f"missing metered reader dependency: {name}")
+            rows.append((name, budget(len(reader.abi), first[name]), budget(len(reader.abi), second[name])))
+        result.append(rows)
+    return result
+
+
+def funding(readers, a, b, expected):
+    import json
+    from auto_spec import quote, seq
+    if not (a.fees and b.fees):
+        raise ValueError("--funded requires both implementation packages built with --gas")
+    fees = (verify_auto.checked_fees(json.dumps(a.abi), a.fees) + " " +
+            verify_auto.checked_fees(json.dumps(b.abi), b.fees)) if expected else "Earlier.fees Later.fees"
+    table = seq(seq(f"({quote(name)}, {left}, {right})" for name, left, right in rows)
+                for rows in schedule(readers, a, b))
+    return f"ProxyFunded {request(readers, expected)} {fees} {table}"
+
+
+def proof(readers, tactics, funded=False):
     # Each branch compares only its own method set. A global plan equality
     # would incorrectly reject an unrelated change to a public method.
     branches = " | ".join("rfl" for _ in readers)
     obligations = "\n".join(f"  · exact ⟨MigrationReader{i}.certified,by {tactics.closed}⟩"
                             for i in range(len(readers)))
+    lemma = "withFunding" if funded else "withReaders"
+    prices = f" Earlier.metered Later.metered (by {tactics.closed})" if funded else ""
     return f"""by
-  refine ProxySequence.withReaders sequence (.fixed Earlier.verified) (.fixed Later.verified) ?_
+  refine ProxySequence.{lemma} sequence (.fixed Earlier.verified) (.fixed Later.verified){prices} ?_
   intro reader member
   simp only [List.mem_cons,List.not_mem_nil,or_false] at member
   rcases member with {branches}

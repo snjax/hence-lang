@@ -238,6 +238,7 @@ import Hence.IR.Auto.RecodeCode
 import Hence.IR.Auto.MigrationCalls
 import Hence.IR.Auto.MigrationDeploy
 import Hence.IR.Auto.MigrationReader
+import Hence.IR.Auto.MigrationReaderGas
 import Hence.IR.Checked.Update.Gated
 import Hence.IR.Checked.Update.Record
 import Hence.ThreePool.Events

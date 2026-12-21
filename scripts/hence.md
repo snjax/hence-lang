@@ -1033,23 +1033,37 @@ ref=examples/static/Limits.hence
 client=examples/static/LimitsView.hence
 mkdir -p .work
 sed 's/return held + amount/return amount/' "$ref" >.work/LimitsB.hence
-hence build "$ref" .work/LimitsA --engine auto
-hence build .work/LimitsB.hence .work/LimitsB --engine auto
+hence build "$ref" .work/LimitsA --engine auto --gas
+hence build .work/LimitsB.hence .work/LimitsB --engine auto --gas
 hence build "$client" .work/LimitsView --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
   --peer "$ref" --peer-package .work/LimitsA
 hence upgrade "$ref" .work/LimitsA .work/LimitsB.hence .work/LimitsB \
   --migrate-layout --migration-code .work/relay.hex --migration-init .work/relay.init.hex \
   --migration-create 0x12345 0xabcde 128 --migration-reader "$client" .work/LimitsView \
-  --out .work/Readers.lean
+  --funded --out .work/Readers.lean
 ```
 
 The reader must target the proxy address derived from the sender and nonce 130. Its original package describes a direct call to the first implementation. That proof alone does not apply to a proxy. The [joint certificate](../Hence/IR/Auto/MigrationReader.lean) binds the supplied reader's source, creation and runtime bytes. It checks the actual `STATICCALL` through the proxy's `DELEGATECALL` before and after the migration. For either active layout, every successful answer must satisfy both the active method and the original method for that state, sender and arguments.
 
 The check requires identical DSL plans for the selected views and retention of original invariants and address declarations. For example, replacing `10000 - held` with `10001 - held` in `available()` fails even with the same ABI. A reader of `remaining(amount)` alone can still pass. Even an algebraically equivalent rewrite of a selected view can fail this check.
 
-Only the supplied readers are covered. Each must use `certified` scalar views. The theorem assumes the reader, proxy and active implementation runtimes are installed, the proxy state is valid for the active version and transaction-original storage contains 256-bit words. It does not place the reader or guarantee availability. Reverts, call-depth limits and insufficient gas can prevent a reply.
+Only the supplied readers are covered. Each must use `certified` scalar views. The theorem assumes the reader, proxy and active implementation runtimes are installed, the proxy state is valid for the active version and transaction-original storage contains 256-bit words. Deploying the reader remains a separate step.
 
-Run `python3 -B scripts/test_auto_reader.py --anvil --controls` to move a live balance between slots, check two readers on Cancun and reject changes to the target, reader, peer and ABI.
+#### Proving that the reader returns a value
+
+Build both implementations with `--gas` and add `--funded` to the upgrade command as shown above. The [availability certificate](../Hence/IR/Auto/MigrationReaderGas.lean) binds a sufficient gas budget for each reader method in both versions. The budget starts at the reader frame. It includes cold access, dispatch, forwarding under the 63/64 rule at both calls and enough retained gas for both returns. A transaction also pays intrinsic gas.
+
+For a valid zero-value request with at least the printed frame gas, the outcome depends on the entered reader depth in the execution model.
+
+| Reader depth | Proved outcome |
+| --- | --- |
+| Up to 1022 | Whenever the original DSL method returns a value on the active state, the reader returns that exact ABI word. The peer sees the reader as sender. |
+| 1023 | The proxy cannot enter the implementation. The reader reverts with empty data. |
+| 1024 | The reader cannot enter the proxy. It reverts with empty data. |
+
+For example, with `held = 41`, `remaining(13)` must return 9946 when both calls can enter. The DSL rejects `remaining(10001)`, so the success guarantee does not apply. Omitting `--funded` still checks every successful reply and allows unmetered packages.
+
+Run `python3 -B scripts/test_auto_reader.py --anvil --controls` to move a live balance between slots, call two readers at their certified frame budgets on Cancun, and test depths 1022 through 1024 using Lean’s EVM. The controls reject changes to the target, reader, peer, ABI and proof obligations.
 
 ## Fixed upgrades with balances
 

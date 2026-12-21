@@ -25,6 +25,7 @@ class Artifact:
     wide: dict = field(default_factory=dict)
     derived: dict = field(default_factory=dict)
     banks: tuple = ()
+    fees: tuple = ()
 
     @property
     def parameterized(self):
@@ -44,9 +45,13 @@ class Artifact:
         parsed = checker.parse(raw)
         init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
         image = checker.checked_image(package, parsed)
+        fees = ()
+        if proof.startswith(b"import Hence.IR.Auto.FrameGas\n"):
+            from auto_gas import limits
+            fees = tuple(limits(image, parsed["ast"]["contract"]["methods"]))
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
                    auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
-                   image.derived, image.banks)
+                   image.derived, image.banks, fees)
 
 
 def differences(a, b, *, keep_abi=False, keep_behavior=False):
@@ -71,7 +76,9 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 
 
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-              migration_proxy=None, deployment=None, placement=None, readers=(), expected=False):
+              migration_proxy=None, deployment=None, placement=None, readers=(), funded=False, expected=False):
+    if funded and not readers:
+        raise ValueError("--funded requires --migration-reader")
     if readers and placement is None:
         raise ValueError("--migration-reader requires --migration-create")
     if placement is not None:
@@ -112,7 +119,12 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                     if readers:
                         import auto_reader
                         module = "Hence.IR.Auto.MigrationReader"
-                        subject = f"ProxyReaders {auto_reader.request(readers, expected)} {sender} {nonce} {target}"
+                        if funded:
+                            module += "Gas"
+                            subject = auto_reader.funding(readers, a, b, expected)
+                        else:
+                            subject = f"ProxyReaders {auto_reader.request(readers, expected)}"
+                        subject += f" {sender} {nonce} {target}"
                     return module, f"{subject} {init} {code} {addresses} {cap} {params}"
                 return "Hence.IR.Auto.MigrationCalls", f"ProxyMigration {code} {addresses} {cap} {params}"
             return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
@@ -123,7 +135,7 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
 
 
 def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None, readers=()):
+            migration_proxy=None, deployment=None, placement=None, readers=(), funded=False):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
@@ -132,7 +144,7 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     # assumed from matching field names or matching slot numbers.
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout,
                   execution=execution, migration_proxy=migration_proxy, deployment=deployment, placement=placement)
-    module, claim = interface(a, b, **policy, readers=readers)
+    module, claim = interface(a, b, **policy, readers=readers, funded=funded)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -192,7 +204,7 @@ theorem sequence : {sequence} Earlier.source Earlier.creation Earlier.code
     Later.source Later.creation Later.code :=
   {witness}
 """
-        witness = auto_reader.proof(readers, tactics).replace("\n", "\n  ")
+        witness = auto_reader.proof(readers, tactics, funded).replace("\n", "\n  ")
     proof = f"""
 namespace Hence.AutoUpgrade
 open DSL IR.Auto
@@ -259,11 +271,11 @@ theorem stableLater : Durable Later.layout := by
 
 
 def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None, readers=()):
+            migration_proxy=None, deployment=None, placement=None, readers=(), funded=False):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
                               migrate_layout=migrate_layout, execution=execution,
                               migration_proxy=migration_proxy, deployment=deployment, placement=placement,
-                              readers=readers, expected=True)
+                              readers=readers, funded=funded, expected=True)
     abi = "".join(f' ++ "," ++ (DSL.abiJson ((DSL.ViewRouter.description {list(r.source)}).contract '
                   f'{placement[2]}).abi).compress' for r in readers)
     scope = "open EVM\n" if migrate_layout else ""
@@ -298,7 +310,9 @@ end Hence.Request
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
             migrate_layout=False, migration_code=None, migration_proxy=None, migration_init=None,
-            migration_create=None, migration_readers=()):
+            migration_create=None, migration_readers=(), funded=False):
+    if funded and not migration_readers:
+        raise ValueError("--funded requires --migration-reader")
     if migration_readers and migration_create is None:
         raise ValueError("--migration-reader requires --migration-create")
     placement = None
@@ -346,6 +360,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         policy["execution"] = code
     if migration_readers:
         import auto_reader
+        policy["funded"] = funded
         peer_trust = trust if (first / "trust.json").is_file() else None
         policy["readers"] = tuple(auto_reader.Reader.read(src, package, a, placement[2], peer_trust)
                                   for src, package in migration_readers)
@@ -403,7 +418,15 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if migration_readers:
         print(f"Proved successful replies through both proxy versions for {len(migration_readers)} supplied "
               "reader(s). Requires installed reader, proxy and active implementation and valid proxy storage. "
-              "Reader placement and call availability are outside this proof.")
+              "Reader placement is outside this proof.")
+        if funded:
+            print("Sufficient reader frame gas for eligible calls when the original DSL returns a value. "
+                  "Depth <= 1022 returns that value. Depth >= 1023 reverts with empty data.")
+            for index, rows in enumerate(auto_reader.schedule(policy["readers"], a, b), 1):
+                for name, left, right in rows:
+                    print(f"  reader {index}  {name}  before {left}  after {right}")
+        else:
+            print("Call availability is outside this proof.")
     if keep_abi or keep_behavior:
         print("Proved retention of the runtime ABI, events and errors.")
     if keep_behavior:
