@@ -52,6 +52,8 @@ def project(tree, quotients):
         return str(int(args[0])), "Projects.boolean"
     if op == "sender":
         return "ctx.sender", "Projects.sender"
+    if op == "scalar" and isinstance(args[0], tuple):
+        raise ValueError("arithmetic on an individual account balance is not supported in this proof")
     if op == "scalar":
         return f"(ctx.read {key(args[0])})", "Projects.scalar"
     if op not in ("add", "sub", "mul", "div"):
@@ -64,8 +66,9 @@ def project(tree, quotients):
     return f"({a}{symbol}{b})", f"(Projects.{op} {pa} {pb})"
 
 
-def obligation(j, method, fields, tactics):
-    yield f"""theorem check{j} : Check spec measure m{j} ordering := by
+def obligation(j, method, fields, tactics, *, relation=None, finish=None):
+    statement = (f"StepCheck spec ({relation}) m{j}" if relation else f"Check spec measure m{j} ordering")
+    yield f"""theorem check{j} : {statement} := by
   intro ctx b inv post"""
     # Split once per evaluated expression, short-circuiting inactive prefixes.
     # The DSL also allows partial expressions. Failure to produce 1 does not
@@ -108,17 +111,17 @@ def obligation(j, method, fields, tactics):
             op = "=" if active else "≠"
             yield f"{indent}  have {label} : {goal} {op} some true := {proof}"
             branches[gs] = label, active
-        for block in branch(j, method, fields, tactics, known, branches):
+        for block in branch(j, method, fields, tactics, known, branches, finish):
             for line in block.splitlines():
                 yield indent + line
 
     yield from visit({}, "")
 
 
-def branch(j, method, fields, tactics, known, branches):
+def branch(j, method, fields, tactics, known, branches, finish):
     quotients = {}
     constrained = False
-    updates, steps, facts = [], [], []
+    updates, steps, facts, changes = [], [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
 
     def assume(tree, fact):
@@ -142,8 +145,15 @@ def branch(j, method, fields, tactics, known, branches):
         if op in ("require", "check", "emit"):
             if op == "require":
                 assume(tree, "guards" + ".2"*index + ".1 " + proof)
+            if (finish and op == "check" and tree[0] == "div"
+                    and tree[2][0] == "scalar" and isinstance(tree[2][1], str)):
+                fact = "guards" + ".2"*index + ".1 " + proof
+                facts.append(f"have pre{len(facts)} := Ratio.positive ctx (e := {term(tree[1])}) "
+                             f"(d := {quote(tree[2][1])}) ({fact})")
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
+        if finish and op in ("unknown", "constrain"):
+            raise ValueError("ratio proof requires resolved scalar writes")
         if op == "unknown":
             updates.append(f".unknown {key(name)}")
             steps.append("apply Writes.write Projects.unknown")
@@ -160,8 +170,17 @@ def branch(j, method, fields, tactics, known, branches):
             steps.append(f"apply Writes.write (Projects.constrain {proof})")
             continue
         rhs, proof = project(tree, quotients)
+        if isinstance(name, tuple):
+            _, field, owner = name
+            address, arg = project(owner, {})
+            updates.append(f".{op} (.field {quote(field)} {address}) {rhs}")
+            steps.append(f"apply Writes.field {arg} (Projects.{op} {proof})")
+            continue
+        changes.append((op, name, tree))
         updates.append(f".{op} {key(name)} {rhs}")
         steps.append(f"apply Writes.write (Projects.{op} {proof})")
+        if finish:
+            continue
         if op == "assign":
             expressions[name][0] = rhs
         elif op in ("credit", "debit"):
@@ -184,6 +203,9 @@ def branch(j, method, fields, tactics, known, branches):
     if eqs:
         pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if constrained else ""
         yield f"    simp [equation, Update.target, Equation.holds{pure}] at {eqs}"
+    if finish:
+        yield from finish(fields, changes)
+        return
     yield """    simp [spec,Contract.invariant,Invariant.holdsAt,Expr.eval,bind,Option.bind,pure] at inv post
     simp [Ordered,ordering,Order.holds,measure,Expr.eval,bind,Option.bind,pure]"""
     replacements = []
@@ -305,6 +327,11 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
                  "namespace Hence.ModelCertificate" + body)
+    return check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes)
+
+
+def check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes):
+    """Reparse the literal source and check the requested theorem in a separate module."""
     expected = f"""{imports}
 import Hence.DSL.Source.Json
 namespace Hence.Request

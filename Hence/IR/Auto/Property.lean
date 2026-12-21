@@ -42,14 +42,12 @@ theorem Verified.propertyFacts {xs init} (v : Verified raw d l xs init c)
   obtain rfl := Option.some.inj (parsed.symm.trans obs)
   exact ⟨total,mono⟩
 
-/-- Transport a property of the contract to storage runs from any Good state.
-    No constructor or source encoding is required by this step. -/
-theorem Runtime.histories (cert : Runtime d l c) {ord : DSL.Property.Order}
-    (total : ∀ s, Ordered measure s s ord) (steps : Monotone d measure ord)
+/-- Project any storage run onto a finite source history. -/
+theorem Runtime.sourceHistory (cert : Runtime d l c)
     (valid : Good d l s) (calls : Runs c l s t) :
-    Good d l t ∧ Ordered measure (state l s) (state l t) ord := by
+    Good d l t ∧ History d (state l s) (state l t) := by
   induction calls with
-  | nil => exact ⟨valid,total _⟩
+  | nil => exact ⟨valid,.nil⟩
   | @next prev start i e gas _ same well env ih =>
     rw [← same] at ih
     have ok : Good d l start := ⟨well, same.symm ▸ ih.1.2⟩
@@ -57,7 +55,16 @@ theorem Runtime.histories (cert : Runtime d l c) {ord : DSL.Property.Order}
     · rcases outcomes bad.2 gas with h|h <;> rw [h] <;> exact ⟨ok,ih.2⟩
     · rcases settled run gas with h|h
       · rw [h]; exact ⟨ok,ih.2⟩
-      · rw [h]; exact ⟨good,ih.2.trans (steps _ _ _ _ _ adm)⟩
+      · rw [h]; exact ⟨good,.next ih.2 adm⟩
+
+/-- Transport a property of the contract to storage runs from any Good state.
+    No constructor or source encoding is required by this step. -/
+theorem Runtime.histories (cert : Runtime d l c) {ord : DSL.Property.Order}
+    (total : ∀ s, Ordered measure s s ord) (steps : Monotone d measure ord)
+    (valid : Good d l s) (calls : Runs c l s t) :
+    Good d l t ∧ Ordered measure (state l s) (state l t) ord := by
+  have h := cert.sourceHistory valid calls
+  exact ⟨h.1,h.2.ordered total steps⟩
 
 /-- Transfer a separately verified model property to a literal code image.
 Nothing in the proof of the property depends on layout, opcodes or gas. -/

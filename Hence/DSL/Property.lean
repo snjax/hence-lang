@@ -66,6 +66,8 @@ success. A skipped require contributes no fact. -/
 def Condition (c : Context) : Rule → Prop
   | ⟨gs,.require p _⟩ => enabled {c with responses := []} gs = some true →
       p.eval {c with responses := []} = some 1
+  | ⟨gs,.check p⟩ => enabled {c with responses := []} gs = some true →
+      (p.eval {c with responses := []}).isSome = true
   | _ => True
 
 def Conditions (c : Context) : List Rule → Prop
@@ -287,10 +289,30 @@ theorem unknown : ∀ u, Change.update c k .unknown = some u → u = .unknown k 
 
 end Projects
 
-def Check (d : Contract) (e : Expr) (m : Method) (order : Order := .nondecreasing) : Prop :=
+theorem Writes.field {k : String} {e : Expr} {owner : Nat} {eff : Change} {u : Update}
+    (ho : Projects {c with responses := []} e owner)
+    (compute : ∀ x, eff.update {c with responses := []} (.field k owner) = some x → x = u)
+    (t : Writes c rs us) : Writes c (⟨[],.write (.field k e) eff⟩::rs) (u::us) := by
+  apply cons (vs := [u]) _ t
+  intro a b ha run hb
+  cases he : e.eval {c with responses := []} with
+  | none =>
+    simp [Frame.step,enabled,Frame.apply,Expr.key,ha,he] at run
+    repeat' split at run
+    all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail]
+  | some who =>
+    obtain rfl := ho _ he
+    simp [Frame.step,enabled,Frame.apply,Expr.key,ha,he] at run
+    repeat' split at run
+    all_goals simp only [Option.some.injEq] at run <;> subst b <;> simp_all [Frame.fail,Condition]
+
+def StepCheck (d : Contract) (rel : State → State → Prop) (m : Method) : Prop :=
   ∀ (ctx : Context) (b : State), d.invariant ctx.read → d.invariant b →
     ∃ us, Writes ctx m.body us ∧
-      (Conditions ctx m.body → Equations us ctx.read b → Ordered e ctx.read b order)
+      (Conditions ctx m.body → Equations us ctx.read b → rel ctx.read b)
+
+def Check (d : Contract) (e : Expr) (m : Method) (order : Order := .nondecreasing) : Prop :=
+  StepCheck d (fun a b => Ordered e a b order) m
 
 private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
     (run : m.execute c rs = some p) (ok : p.result = .success n)
@@ -312,8 +334,9 @@ private theorem success {m : Method} {rs : List Reply} {p : Plan} {n : Nat}
       simpa [Frame.close] using h _ _ rfl hx live
     · contradiction
 
-theorem sound (same : ∀ s, Ordered e s s ord)
-    (methods : ∀ m ∈ d.methods, Check d e m ord) : Monotone d e ord := by
+theorem step_sound {rel : State → State → Prop} (same : ∀ s, rel s s)
+    (methods : ∀ m ∈ d.methods, StepCheck d rel m) :
+    ∀ name ctx replies out b, d.admits name ctx replies out b → rel ctx.read b := by
   intro name ctx replies out b admitted
   obtain ⟨_,_,inv,admitted⟩ := admitted
   cases hm : d.method name with
@@ -335,5 +358,18 @@ theorem sound (same : ∀ s, Ordered e s s ord)
       obtain ⟨updates,facts⟩ := success run ok writes
       rw [updates] at equations
       exact proof facts equations
+
+theorem sound (same : ∀ s, Ordered e s s ord)
+    (methods : ∀ m ∈ d.methods, Check d e m ord) : Monotone d e ord :=
+  step_sound (rel := fun a b => Ordered e a b ord) same methods
+
+theorem history_sound {rel : State → State → Prop} (same : ∀ s, rel s s)
+    (chain : ∀ {a b c}, rel a b → rel b c → rel a c)
+    (methods : ∀ m ∈ d.methods, StepCheck d rel m) :
+    ∀ a b, History d a b → rel a b := by
+  intro a b path
+  induction path with
+  | nil => exact same _
+  | next _ call ih => exact chain ih (step_sound same methods _ _ _ _ _ call)
 
 end Hence.DSL.Property

@@ -856,6 +856,19 @@ The first command tests the formula on the DSL model. It takes expression over s
 
 In argument contracts, `prove` checks transitions after creation at all acceptable initial values. For example, `hence prove examples/auto/Initial.hence --nonincreasing held`. The formula shows the fields and the definitions of the contract. The parameters of the constructor are not included in its scope of visibility. With the `--package`, the specific constructor and its ABI are also re-checked.
 
+### Exact backing per share
+
+```sh
+vault=examples/auto/ShareLedger.hence
+hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean
+hence build "$vault" .work/Shares
+hence prove "$vault" --nondecreasing-ratio assets issued --package .work/Shares
+```
+
+The [claim](../Hence/DSL/Property/Ratio.lean) compares two distinct `UInt` state fields. If the initial pair is `(A, S)` and the final pair is `(B, T)`, every finite history must satisfy both `A * T <= B * S` and `S = 0 → T = 0`. Products are exact. Redeeming the last share is allowed. Once issuance reaches zero, it must stay there. A vault with a separate restart phase needs a different property. This proof concerns the two recorded totals. It does not establish external token settlement, price oracle correctness or a lower bound on each user's payout.
+
+The first command checks the source model alone. The optional `--out` saves that model proof. With `--package`, the checker independently reconstructs the deployment and runtime obligations. It transfers the property to every storage run starting in a valid state and every [World receipt](../Hence/IR/Auto/WorldProperty.lean) with the same storage and code addresses. Reverts preserve the ratio. The current generator supports Auto contracts without constructor arguments, simultaneous credits or debits, floor and ceiling quotes, and methods that leave both totals unchanged. It uses the kernel policy. An unsupported update or a failed arithmetic proof produces no certificate.
+
 ## Upgrades without data migration
 
 ```sh

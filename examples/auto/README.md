@@ -20,6 +20,14 @@ In [Shares](Shares.hence), the right side of the sum is the variable field `supp
 
 [ShareLedger](ShareLedger.hence) prices units against the reserve at entry. With 17 assets backing 5 units, minting 2 units costs 7 assets. The constraint `let due = min ? { due * issued >= n * assets }` picks the smallest payment that preserves the backing per unit. The same calculation rounds up the units charged by `withdraw`. In the opposite direction, `redeem` maximizes the assets paid out. To close the ledger, redeem the last units for the entire reserve. A partial withdrawal that would consume the last unit reverts. Once closed, the zero denominator prevents further issuance.
 
+Compare the exact backing per unit across any finite history, including failed calls.
+
+```sh
+hence prove examples/auto/ShareLedger.hence --nondecreasing-ratio assets issued
+```
+
+Charging 3 assets for one new unit would move the price from 17/5 to 20/6. Integer division reports 3 both times. The proof rejects this change because `17 * 6 > 20 * 5`. The actual rule charges 4. After the last redemption the contract can never start issuing units again.
+
 The example models accounting only. It makes no external token transfers. Its cap of `10^18` on assets and issuance is an explicit policy. Run `python3 scripts/test_auto_share_ledger.py --linked --gas` to check the example, an uncapped exit model with 512-bit intermediate products and a stored result computed with `burned = min ?`. The test also checks that Lean rejects a candidate that rounds the burn down.
 
 [LoanBook](LoanBook.hence) tracks collateral and debt at a fixed rate. A portfolio can be solvent in aggregate while one borrower has too little collateral. State the borrowing limit once for every position.
