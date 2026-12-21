@@ -1,6 +1,6 @@
 # Gas benchmarks
 
-Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For a [standalone token](#token-transfers), Solar cost 50,572 gas less than Hence.
+Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta compiler experiment](#tokenhence-build-forecasts) measures the effect of a build forecast.
 
 ## Pool and two tokens
 
@@ -56,9 +56,20 @@ The same transfer costs more when the recipient starts with a zero balance. The 
 
 The [token](../examples/fixed/Token.lean) has a fixed supply, six methods and two events. These numbers include transaction overhead. A read such as `balance.initial` was sent as a transaction to measure gas. An off-chain `eth_call` has no transaction fee.
 
+### Token.hence build forecasts
+
+The beta compiler can estimate the frequency of zero transfers from a request history. A separate path skips the balance writes on a zero transfer and still emits the event. The verifier receives the source and package alone.
+
+| 47 calls on Cancun | Default | Strict forecast | Best Solar total |
+|---|---:|---:|---:|
+| Deploy and run the forecast history | 1,648,877 | **1,611,097** | 1,619,267 |
+| Deploy and replace zero transfers with transfers of one | **1,666,425** | 1,669,412 | 1,670,892 |
+
+The default runtime is 427 bytes and costs 190,526 gas to deploy. The forecast increases those figures to 438 bytes and 192,904 gas. Excluding deployment, the default loses 91 gas to Solar on the second history. The first history is the forecast itself. The [measurements and reproduction commands](../bench/results/token_compilers/book/README.md) separate successes, reverts, assumptions and all three reference compilers.
+
 ## Eight workloads
 
-Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
+In the alpha comparison, Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
 
 - [MeasuredMarket](../examples/fixed/MeasuredMarket.lean) prices a swap from the tokens actually received. [DistinctMarket](../examples/fixed/DistinctMarket.lean) also rejects identical token addresses at deployment. [QuotedMarket](../examples/fixed/QuotedMarket.lean) exposes quotes in both directions.
 - [LiquidityMarket](../examples/fixed/LiquidityMarket.lean) uses a separate share token. [PoolShares](../examples/fixed/PoolShares.lean) tracks LP balances internally. [SharePool](../examples/fixed/SharePool.lean) adds transferable shares and allowances.

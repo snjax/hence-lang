@@ -1,0 +1,136 @@
+{
+  "assumptions": [
+    "LP.Separate",
+    "PairHistory.Covers"
+  ],
+  "creation_bytes": 482,
+  "creation_sha256": "d9915bc7b553a12c8b258aa39cc3b5a4979a08225065914aafcf619a8569cac6",
+  "runtime_bytes": 438,
+  "runtime_sha256": "9e9b842cf7fadbfcd83e81e4bbf00e51013160d834121e5550a1b3a77cd21ec9",
+  "source_sha256": "7e18aaaadc6633fcd469e1452c1d6b78689c95990be823dcc3372e2933849010",
+  "trust_sha256": "7c99e62f1cf572fec89ba3503e75b150a192b7548cdcfb703475e0a83abbc7d6",
+  "workloads": {
+    "positive": {
+      "calls": 1476508,
+      "competitors": {
+        "lithe": {
+          "calls": {
+            "gas": 1479095,
+            "hence_minus_best": -2587,
+            "image": "v37"
+          },
+          "deployment": {
+            "gas": 202768,
+            "hence_minus_best": -9864,
+            "image": "v09"
+          },
+          "total": {
+            "gas": 1683120,
+            "hence_minus_best": -13708,
+            "image": "v09"
+          }
+        },
+        "solar": {
+          "calls": {
+            "gas": 1475808,
+            "hence_minus_best": 700,
+            "image": "v56"
+          },
+          "deployment": {
+            "gas": 193301,
+            "hence_minus_best": -397,
+            "image": "v21"
+          },
+          "total": {
+            "gas": 1670892,
+            "hence_minus_best": -1480,
+            "image": "v21"
+          }
+        },
+        "solc": {
+          "calls": {
+            "gas": 1484980,
+            "hence_minus_best": -8472,
+            "image": "v27"
+          },
+          "deployment": {
+            "gas": 252054,
+            "hence_minus_best": -59150,
+            "image": "v19"
+          },
+          "total": {
+            "gas": 1739034,
+            "hence_minus_best": -69622,
+            "image": "v19"
+          }
+        }
+      },
+      "deployment": 192904,
+      "history_sha256": "8bf040e47e90facacb127a8bda3b3c4cca5d94b377f2bf4e682ffafd43d83f7b",
+      "revert": 317764,
+      "success": 1158744,
+      "total": 1669412
+    },
+    "strict": {
+      "calls": 1418193,
+      "competitors": {
+        "lithe": {
+          "calls": {
+            "gas": 1420916,
+            "hence_minus_best": -2723,
+            "image": "v37"
+          },
+          "deployment": {
+            "gas": 202768,
+            "hence_minus_best": -9864,
+            "image": "v09"
+          },
+          "total": {
+            "gas": 1629734,
+            "hence_minus_best": -18637,
+            "image": "v37"
+          }
+        },
+        "solar": {
+          "calls": {
+            "gas": 1418290,
+            "hence_minus_best": -97,
+            "image": "v56"
+          },
+          "deployment": {
+            "gas": 193301,
+            "hence_minus_best": -397,
+            "image": "v21"
+          },
+          "total": {
+            "gas": 1619267,
+            "hence_minus_best": -8170,
+            "image": "v50"
+          }
+        },
+        "solc": {
+          "calls": {
+            "gas": 1427344,
+            "hence_minus_best": -9151,
+            "image": "v57"
+          },
+          "deployment": {
+            "gas": 252054,
+            "hence_minus_best": -59150,
+            "image": "v19"
+          },
+          "total": {
+            "gas": 1704823,
+            "hence_minus_best": -93726,
+            "image": "v48"
+          }
+        }
+      },
+      "deployment": 192904,
+      "history_sha256": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5",
+      "revert": 279248,
+      "success": 1138945,
+      "total": 1611097
+    }
+  }
+}
