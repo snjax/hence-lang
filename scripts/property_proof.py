@@ -283,6 +283,17 @@ def measure : Expr := {term(expr(parsed["measure"]))}"""
     yield "end Hence.ModelCertificate"
 
 
+def bind_claim(statement, *params):
+    """Compare literal request parameters without reducing the parser or the semantics."""
+    definitions = " ".join("ModelCertificate." + x for x in ("source", *params))
+    return f"""by
+  have checked : {statement} := by
+    have h := ModelCertificate.certified
+    unfold {definitions} at h
+    unfold raw
+    with_reducible exact h"""
+
+
 def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecreasing"):
     scopes = ["ModelCertificate"]
     if Tactics(trust).solver:
@@ -293,7 +304,8 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
     parser = "DSL.Source.Factory.parse" if factory else "DSL.Source.parse"
     imports = "import Hence.DSL." + ("FactoryProperty" if factory else "Property")
     statement = f"{prop}.Claim raw {list(query)} {direction(order)}"
-    witness = "ModelCertificate.certified"
+    binding = bind_claim(statement, "query", "ordering")
+    witness = binding + "\n  exact checked"
     if package is not None:
         import auto_parameter
         import verify_auto
@@ -314,14 +326,14 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
       IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t) {direction(order)}"""
         facts = ("ModelCertificate.certified.resolve Generated.verified.source parsed" if factory else
                  "Generated.verified.propertyFacts ModelCertificate.certified parsed")
-        witness = f"""by
+        witness = f"""{binding}
   have parsed : ({prop}.parse raw ModelCertificate.query).toOption =
       some ModelCertificate.measure := by decide +kernel
   have stable : IR.Auto.Durable Generated.layout := by
     simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
   obtain ⟨total, steps⟩ := {facts}
   have rt := Generated.verified.runtime
-  exact ⟨ModelCertificate.certified, Generated.spec, {fields}, Generated.verified,
+  exact ⟨checked, Generated.spec, {fields}, Generated.verified,
     ModelCertificate.measure, parsed, stable, rt.worldHistories total steps,
     fun _ _ => rt.histories total steps⟩"""
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
@@ -348,6 +360,7 @@ import Certificate
 namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
+set_option pp.maxSteps 128
 theorem delivered : Delivery := {witness}
 #print axioms delivered
 end Hence.Request

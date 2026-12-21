@@ -1,7 +1,7 @@
 """Untrusted proof search for non-dilution of a pair of DSL scalars."""
 from auto_spec import model, quote, seq
 import auto_trust
-from property_proof import ROOT, check_claim, obligation, parse, project, run
+from property_proof import ROOT, bind_claim, check_claim, obligation, parse, project, run
 from auto_trust import Tactics
 
 
@@ -68,7 +68,8 @@ def certify(raw, asset, shares, abi, proof, package=None):
     statement = f"DSL.Property.Ratio.Claim raw {names}"
     imports = "import Hence.DSL.Property.Ratio"
     scopes = ["ModelCertificate"]
-    witness = "ModelCertificate.certified"
+    binding = bind_claim(statement)
+    witness = binding + "\n  exact checked"
     if package is not None:
         import verify_auto
         data = verify_auto.parse(raw)
@@ -84,12 +85,12 @@ def certify(raw, asset, shares, abi, proof, package=None):
     IR.Auto.WorldRelation d l {list(runtime)} ({rel}) ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
       IR.Auto.Good d l t ∧ {rel} (IR.Auto.state l s) (IR.Auto.state l t)"""
-        witness = f"""by
+        witness = f"""{binding}
   have stable : IR.Auto.Durable Generated.layout := by
     simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
   have proved := ModelCertificate.certified.resolve Generated.verified.source
   have rt := Generated.verified.runtime
-  refine ⟨ModelCertificate.certified, Generated.spec, Generated.layout, Generated.assignments,
+  refine ⟨checked, Generated.spec, Generated.layout, Generated.assignments,
     Generated.verified, stable, rt.worldRelation (rel := {rel})
       (fun h k => DSL.Property.Ratio.trans h k) proved, ?_⟩
   intro s t ok calls
