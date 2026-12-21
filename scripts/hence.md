@@ -1055,7 +1055,19 @@ For the builds above the certified frame budgets are 7,214 gas for `balanceOf` a
 
 The upgrade preserves every logical read, including each owner's balance. Later calls are compared on the **same** logical inputs to the original and active specifications. A new method can still change old fields when its own specification allows it. Review those methods separately. To check specific view clients as well, add the `--migration-reader` options below.
 
-Run `python3 -B scripts/test_auto_rights.py --anvil --controls` to exercise transfers, self-transfers, events, rejection paths and both call depths. The controls cover a changed transfer with an unchanged ABI, a lower quoted budget and an incomplete certificate.
+#### Following a proxy across transactions
+
+Apply `Hence.IR.Auto.ProxyRights.histories Hence.AutoUpgrade.verified` to the certificate above. It starts with three vacant CREATE addresses and executes both constructors and the proxy installer at their certified budgets. It covers every finite sequence of frames entered at that proxy, with arbitrary senders, calldata, gas and static flags. An invocation can start a new transaction with fresh access lists and timestamp or continue the current transaction. The model starts at frame entry and excludes unrelated calls between invocations and the caller's ETH transfer.
+
+The [history rules](../Hence/IR/Auto/MigrationHistory.lean) match each receipt to one of three outcomes.
+
+* A failed frame restores its entry journal. This also covers a successful delegate whose proxy then runs out of gas.
+* A successful authorized `upgrade()` changes the version once and preserves every logical read.
+* A successful ordinary call matches one method in the active DSL, including the delegated ABI arguments, caller, static context, state transition and returned bytes.
+
+The original invariant holds at each boundary, including after added methods such as `setTarget`. The active layout and invariant hold too. `Migration.Series.Linked.live` supplies the state and code assumptions for the next funded call. To prove a property over the whole series, use `Migration.Series.tracked` with a reflexive and transitive relation established for both source models. For a measure that is monotone in both versions, `Migration.Series.ordered` applies directly.
+
+Run `python3 -B scripts/test_auto_rights.py --anvil --controls` to exercise transfers, self-transfers, events, rejection paths and both call depths. The mixed series crosses two transaction boundaries with four failed attempts to upgrade and one activation. Another test removes one gas unit from a successful reader call and checks that the proxy fails even though its delegate succeeded. The controls cover a changed transfer with an unchanged ABI, a lower quoted budget and an incomplete certificate.
 
 Run `python3 -B scripts/test_auto_rights.py --anvil --move` for a second case. Both implementations use [Shares](../examples/auto/Shares.hence). The upgrade moves `supply` from slot 0 to slot 4 and clears the original slot. The balance keys stay in place. The test checks the sum of balances after each call and exercises minting up to the maximum word, rejection above it and burns exceeding the caller's balance. The certified budgets for `mint` and `burn` rise by two gas each. The `transfer` budget stays at 54,356.
 

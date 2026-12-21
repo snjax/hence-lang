@@ -89,7 +89,7 @@ def main():
 
 
 def depth(base, first, second, route, target, limits, move):
-    """Execute the transfer path at the last admissible depth and one deeper."""
+    """Check both depth boundaries and a mixed series across transaction resets."""
     def code(path):
         return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
 
@@ -98,7 +98,7 @@ def depth(base, first, second, route, target, limits, move):
     script = base / "Depth.lean"
     script.write_text(f"""import Hence.IR.Auto.MigrationRights
 open Hence Hence.World Hence.World.Execution
-def check (v depth gas : Nat) : Bool :=
+def initial (v depth : Nat) : State :=
   let code (a : Address) : Bytes :=
     if a.val = {target} then {code(base / "proxy.hex")}
     else if a.val = {route[1]} then {code(first / "runtime.hex")}
@@ -109,10 +109,14 @@ def check (v depth gas : Nat) : Bool :=
     else if key = EVM.modulus-1 then v
     {supply}
     else if key = 2^160 + 42 then {SUPPLY} else 0
-  let j : State := {{ledger := {{state := {{current := cells,original := cells}},code}},depth}}
+  {{ledger := {{state := {{current := cells,original := cells}},code}},depth}}
+
+def transfer (gas : Nat) : Frame :=
   let data := EVM.write 4 (EVM.methodID "transfer(address,uint256)") ++ EVM.write 32 99 ++ EVM.write 32 17
-  let f : Frame := ⟨{target},{target},42,0,data,gas,false⟩
-  match run j f with
+  ⟨{target},{target},42,0,data,gas,false⟩
+
+def check (v depth gas : Nat) : Bool :=
+  match run (initial v depth) (transfer gas) with
   | none => false
   | some out =>
     let ok := depth == 1023
@@ -122,12 +126,52 @@ def check (v depth gas : Nat) : Bool :=
       post.current {target} (2^160 + 42) == (if ok then {SUPPLY-17} else {SUPPLY}) &&
       post.current {target} (2^160 + 99) == (if ok then 17 else 0) &&
       post.logs.length == (if ok then {0 if move else 1} else 0)
+
+def lateFailure (v : Nat) : Bool :=
+  let j := {{initial v 0 with warm := fun _ => true, warmSlot := fun _ _ => true}}
+  let data := EVM.write 4 (EVM.methodID "balanceOf(address)") ++ EVM.write 32 42
+  let f : Frame := ⟨{target},{target},42,0,data,100000,false⟩
+  match run j f with
+  | none => false
+  | some baseline =>
+    let cost := f.gas - baseline.gasLeft
+    let expected := Exit.returned (EVM.write 32 {SUPPLY})
+    match run j {{f with gas := cost}},run j {{f with gas := cost-1}} with
+    | some ok, some short =>
+      ok.exit == expected && short.exit == Exit.exception &&
+      short.observed.map (·.exit) == [expected] && short.pending.ledger.state.current {target} (EVM.modulus-1) == v
+    | _,_ => false
+
+def mixed : Bool :=
+  let upgrade : Frame := ⟨{target},{target},{route[0]},0,EVM.write 4 (EVM.methodID "upgrade()"),100000,false⟩
+  let calls : List Invocation := [
+    ⟨transfer {low},none⟩,
+    ⟨{{upgrade with sender := 42}},none⟩,
+    ⟨{{upgrade with gas := 100}},some {{}}⟩,
+    ⟨{{upgrade with readOnly := true}},none⟩,
+    ⟨upgrade,none⟩,
+    ⟨transfer {high},some {{}}⟩,
+    ⟨upgrade,none⟩,
+    ⟨{{upgrade with data := []}},none⟩]
+  match series calls (initial 0 0) with
+  | none => false
+  | some (outs,final) =>
+    let cells := final.ledger.state.current {target}
+    outs.map (·.exit.success) == [true,false,false,false,true,true,false,false] &&
+      outs.map (fun o => o.pending.ledger.state.current {target} (EVM.modulus-1)) == [0,0,0,0,1,1,1,1] &&
+      outs.map (fun o => o.pending.ledger.state.current {target} (2^160 + 99)) == [17,17,17,17,17,34,34,34] &&
+      cells (2^160 + 42) == {SUPPLY-34} && cells 0 == 0 && cells 4 == {SUPPLY if move else 0} &&
+      final.ledger.state.logs.length == {0 if move else 1}
 #eval do
+  unless mixed do throw (IO.userError "incorrect migration receipt or state in mixed series")
   for (v,gas) in [(0,{low}),(1,{high})] do
+    unless lateFailure v do throw (IO.userError s!"unexpected relay on low gas, version {{v}}")
     for d in [1023,1024] do
       unless check v d gas do throw (IO.userError s!"version {{v}}, depth {{d}}")
 """)
     lake_build.run(ROOT, "env", "lean", "--trust=0", str(script), check=True)
+    print("Both versions discarded a successful delegate return one gas below the relay cost", flush=True)
+    print("Mixed receipts matched across two resets, four rejected upgrades and one activation", flush=True)
     print("Both epochs committed a transfer at depth 1023 and rolled back at depth 1024", flush=True)
 
 

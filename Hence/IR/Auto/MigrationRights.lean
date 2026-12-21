@@ -1,4 +1,4 @@
-import Hence.IR.Auto.MigrationReaderGas
+import Hence.IR.Auto.MigrationHistory
 
 namespace Hence.IR.Auto
 open World World.Execution Proof Proof.Account Migration Migration.Reader
@@ -119,5 +119,40 @@ theorem ProxyFunded.withRights {sender nonce target deploy code admin firstAddr 
   exact ⟨quoted,fun _ _ => Migration.equal source dest included fields,
     Rights.checked native iso refl protocol.before first,
     Rights.checked native iso' (kept rfl) protocol.after second⟩
+
+/-- Given the three vacant deployment addresses, the checked CREATE sequence
+    establishes the preconditions for any finite list of proxy invocations.
+    No hypothesis about the state after deployment or after each call. -/
+theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr secondAddr cap
+    l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
+    (cert : ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
+        cap l l' p true true raw init rt raw' init' rt') :
+    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+      d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
+      EVM.Create.Sequence sender nonce d.first d.second target ∧
+      Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
+      Protocol d cap a l rt b l' rt' ∧
+      Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
+      ∀ {ledger}, Account.vacant ledger d.first → Account.vacant ledger d.second →
+        Account.vacant ledger target →
+        ∃ s t j, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
+          Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
+          Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
+          Installed d a l rt rt' sender target j ∧
+          ∀ calls : List Invocation, (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
+            Series.History target d a b l l' rt rt' j calls := by
+  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
+  obtain ⟨_,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
+  obtain ⟨_,x,y,_,_,_,_,_,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
+  have same : x = a :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
+  have same' : y = b :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
+  subst x y
+  refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,old,new,?_⟩
+  intro ledger free free' freeProxy
+  obtain ⟨s,t,j,r,r',rProxy,start⟩ := deploys free free' freeProxy
+  exact ⟨s,t,j,r,r',rProxy,start,
+    Series.histories protocol (keep rfl) v.runtime v'.runtime map.stable map'.stable retain start⟩
 
 end Hence.IR.Auto
