@@ -60,6 +60,8 @@ structure Curve where
 
 structure Catalog where
   entities : List (String × List String) := []
+  /-- A finite product indexed by distinct address constants. -/
+  columns : List ((String × String) × List Nat) := []
   relations : List (String × String × String) := []
   formulas : List (String × Formula) := []
   curves : List (String × Curve) := []
@@ -117,6 +119,37 @@ private def construct (types : Catalog) (name : String) (e : Expr) : Except Stri
   unless !fields.isEmpty do throw "a linked endpoint cannot be cast from an address"
   return ⟨.entity name,e,false⟩
 
+/-- The literal address identifies the column across upgrades. Neither
+    source identifiers nor the spelling of a constant can alias this key. -/
+def columnName (entity field : String) (key : Nat) : String :=
+  s!"{entity}${field}${key}"
+
+structure Column where
+  entity : String
+  field : String
+  owner : Expr
+  keys : List Nat
+  index : Expr
+
+def Column.atKey (c : Column) (key : Nat) : Expr :=
+  .field (columnName c.entity c.field key) c.owner
+
+def column (types : Catalog) (env : Bindings) (x field : String) (ts : Tokens) :
+    Except String (Column × Tokens) := do
+  let owner ← resolve env x
+  let .entity entity := owner.kind | throw ("expected an entity " ++ x)
+  let some keys := types.columns.lookup (entity,field) | throw ("unknown indexed field " ++ field)
+  let (index,rest) ← match ts with
+    | "msg" :: "." :: "sender" :: "]" :: rest => pure (Expr.sender, rest)
+    | y :: "]" :: rest => do
+      let value ← resolve env y
+      unless value.kind == .address do throw "expected address for column"
+      pure (value.expr,rest)
+    | _ => throw "expected address followed by ]"
+  if let .addr key := index then
+    unless keys.contains key do throw ("address outside domain of " ++ field)
+  return (⟨entity,field,owner.expr,keys,index⟩,rest)
+
 /-- Only direct storage names, entity fields and relations are locations.
     A let captures a value and cannot become a writable alias. -/
 def atom (types : Catalog) (env : Bindings) : Tokens → Except String (Value × Tokens)
@@ -145,6 +178,10 @@ def atom (types : Catalog) (env : Bindings) : Tokens → Except String (Value ×
     unless left.kind == .entity a && right.kind == .entity b do
       throw ("invalid arguments to relation " ++ name)
     return (⟨.nat,.relation name left.expr right.expr,true⟩,ts)
+  | x :: "." :: field :: "[" :: ts => do
+    let (c,rest) ← column types env x field ts
+    let .addr key := c.index | throw "reading an indexed field requires a declared address constant"
+    return (⟨.nat,c.atKey key,true⟩,rest)
   | x :: "." :: field :: ts => do
     let v ← resolve env x
     let .entity t := v.kind | throw ("expected an entity " ++ x)

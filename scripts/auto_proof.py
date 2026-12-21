@@ -533,6 +533,8 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         hints.quotient_guard = quotient_guard(leaf)
         hints.tactics = tactics
         hints.image = image
+        hints.operator_branches = image.banks and (
+            contract["addresses"] or any(r["guards"] for r in m["body"]))
         hints.owners = []
         hints.field_owners = {}
         for op, key, _ in rules(leaf["body"]):
@@ -1449,12 +1451,19 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         wire += "banks, List.filterMap, "
     invariants = ("invariantClear" if hints.image.replay and hints.image.replay.trivial
                   else "spec, Contract.invariant, Invariant.holdsAt")
-    yield indent + f"""simp [-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
+    step = f"""[-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
 {indent}  Plan.realizes, Good, {invariants}, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
+    yield indent + "simp " + step
+    if hints.operator_branches:
+        # Substituting an address can hide an earlier disequality. Resolve
+        # it from all hypotheses, then continue the interpreter. The same
+        # step separates scalar slots from the address-indexed field banks.
+        yield indent + "all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+        yield indent + "all_goals try simp " + step
     if factors:
         # Keep the right operand symbolic in sums until it has been
         # commuted. Apply one orientation per pass to avoid rewrite cycles.

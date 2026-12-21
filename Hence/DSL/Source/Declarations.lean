@@ -54,14 +54,34 @@ private def endpoint (i : Imports) (types : Catalog) (name api : String)
     | _ => pure (Dependency.abi,ts)
   return ({types with endpoints := (name,imported,dep) :: types.endpoints}, ts)
 
-private def fields (types : Catalog) (env : Bindings) : Nat → Tokens →
-    Except String (List String × Tokens)
+private def columnKeys (env : Bindings) : Nat → Tokens → Except String (List Nat × Tokens)
+  | 0,_ => .error "more than eight columns"
+  | n+1,key :: sep :: rest => do
+    let ⟨.address,.addr a,false⟩ ← resolve env key | throw "columns require address constants"
+    if sep == "]" then return ([a],rest)
+    unless sep == "," do throw "expected , or ]"
+    let (ks,ts) ← columnKeys env n rest
+    if ks.contains a then throw "duplicate column address"
+    return (a :: ks,ts)
+  | _,_ => .error "expected nonempty list of addresses"
+
+private def fields (types : Catalog) (env : Bindings) (entity : String) : Nat → Tokens →
+    Except String (List String × Catalog × Tokens)
   | 0,_ => .error "too many fields"
-  | _+1,"}" :: ts => .ok ([],ts)
+  | _+1,"}" :: ts => .ok ([],types,ts)
+  | n+1,x :: "[" :: ts => do
+    fresh types env x
+    let (ks,":" :: "UInt" :: more) ← columnKeys env 8 ts | throw "expected indexed field of type UInt"
+    if (types.columns.lookup (entity,x)).isSome then throw "repeated indexed field"
+    let types := {types with columns := ((entity,x),ks) :: types.columns}
+    let (xs,types,rest) ← fields types env entity n more
+    if xs.contains x then throw "repeated field"
+    return (ks.map (columnName entity x) ++ xs,types,rest)
   | n+1,x :: ":" :: "UInt" :: ts => do
     fresh types env x
-    let (xs,rest) ← fields types env n ts
-    return (x :: xs,rest)
+    let (xs,types,rest) ← fields types env entity n ts
+    if (types.columns.lookup (entity,x)).isSome then throw "repeated field"
+    return (x :: xs,types,rest)
   | _,_ => .error "expected a field of type UInt or }"
 
 private def links (i : Imports) (types : Catalog) : Nat → Bindings → Tokens →
@@ -87,6 +107,12 @@ private def errorTy : Tokens → Except String (Ty × Tokens)
 private def constant (d : Declarations) (name : String) (ts : Tokens) :
     Parsing (Bindings × Tokens) := do
   fresh d.types d.env name
+  if let token :: rest := ts then
+    if let '0' :: 'x' :: digits := token.toList then
+      unless digits.length == 40 && digits.all Char.isHexDigit do throw "expected 40 hex address digits"
+      let a := digits.foldl (fun n c =>
+        16*n + (if c.isDigit then c.toNat - 48 else c.toLower.toNat - 87)) 0
+      return ((name,⟨.address,.addr a,false⟩) :: d.env,rest)
   let (v,rest) ← valueP d.types d.env ts
   let e ← v.nat
   unless e.typeOf {contract := d.spec,mutability := .pure} == some .uint do
@@ -158,7 +184,8 @@ def declarationsP (i : Imports) : Nat → Declarations → Tokens →
       let (types,"{" :: ts) ← (match ts with
         | "using" :: api :: more => endpoint i types name api more
         | _ => pure (types,ts)) | throw "expected entity fields"
-      let (fs,rest) ← fields types d.env 65 ts
+      let (fs,types,rest) ← fields types d.env name 65 ts
+      if fs.length > 64 then throw "more than 64 entity fields"
       if fs.isEmpty then throw "entity must have at least one field"
       let types := {types with entities := (name,fs) :: types.entities}
       declarationsP i n {d with types,spec := {c with fields := c.fields ++ fs}} rest

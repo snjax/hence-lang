@@ -98,6 +98,41 @@ private def reason (types : Catalog) (env : Bindings) :
     return (some ⟨name,vs.map (·.kind.wire),vs.map (·.expr)⟩,rest)
   | ts => pure (none,ts)
 
+private def amount (types : Catalog) (env : Bindings) (op : String) (more : Tokens) :
+    Parsing (Change × Expr × Tokens) := do
+  let (v,rest) ← valueP types env more
+  let n ← v.nat
+  let change ← match op with
+    | "=" => pure (Change.assign n)
+    | "+=" => pure (.credit n)
+    | "-=" => pure (.debit n)
+    | _ => throw "expected =, += or -="
+  return (change,n,rest)
+
+/-- Prefix guards are disjoint, evaluated on entry like all other rules.
+    On the last branch an address outside the domain fails before the write,
+    including a write of zero. Static columns need no runtime test. -/
+private def columnWrite (types : Catalog) (env : Bindings) (x field : String) (ts : Tokens) :
+    Parsing (List Rule × Tokens) := do
+  let (c,op :: more) ← column types env x field ts | throw "expected indexed assignment"
+  let (effect,n,rest) ← amount types env op more
+  if let .addr key := c.index then return ([⟨[],.write (c.atKey key) effect⟩],rest)
+  let mut guards := []
+  let mut rules := []
+  for key in c.keys do
+    let test := Expr.eq c.index (.addr key)
+    let write := Clause.write (c.atKey key) effect
+    if some key == c.keys.getLast? then
+      rules := rules ++ [Rule.mk guards (.require test none),Rule.mk guards write]
+    else
+      rules := rules ++ [Rule.mk (guards ++ [test]) write]
+      guards := guards ++ [Expr.ne c.index (.addr key)]
+  for r in rules do
+    Work.step
+    for test in r.guards do Work.expression test
+    Work.expression n
+  return (rules,rest)
+
 private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Clause × Tokens) := do
   let (place,op :: more) ← atom types env ts | throw "expected assignment"
   unless place.writable do throw "cannot write to a value"
@@ -110,13 +145,7 @@ private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Cl
     unless op == "=" && v.kind.wire == .address do throw "expected address assignment"
     return (.write place.expr (.assign v.expr),rest)
   if let "=" :: "?" :: rest := op :: more then return (.write place.expr .unknown,rest)
-  let (v,rest) ← valueP types env more
-  let n ← v.nat
-  let change ← match op with
-    | "=" => pure (Change.assign n)
-    | "+=" => pure (.credit n)
-    | "-=" => pure (.debit n)
-    | _ => throw "expected =, += or -="
+  let (change,_,rest) ← amount types env op more
   return (.write place.expr change,rest)
 
 /-- In `x = ? { ... }` only x is a candidate result. Every other scalar
@@ -217,6 +246,9 @@ def simpleP (types : Catalog) (arity : Nat) (env : Bindings) (calls : Nat) (ts :
   | "let" :: x :: "=" :: more =>
     let (v,rest) ← localValueP arity types env more
     return ([⟨[],.check v.expr⟩],← bindLocal types env x v,calls,rest)
+  | x :: "." :: field :: "[" :: more =>
+    let (rules,rest) ← columnWrite types env x field more
+    return (rules,env,calls,rest)
   | _ =>
     let (w,rest) ← write types env ts
     if let (.write place .unknown, "{" :: more) := (w,rest) then

@@ -6,7 +6,9 @@ from auto_ast import expr, node, rules, unconditional
 
 
 def quote(s):
-    if not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", s):
+    ident = "[A-Za-z_][A-Za-z_0-9]*"
+    # Indexed fields have source-inexpressible separators and a numeric address.
+    if not re.fullmatch(rf"{ident}(?:\${ident}\$[0-9]+)?", s):
         raise ValueError("unsupported identifier")
     return json.dumps(s)
 
