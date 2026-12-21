@@ -13,21 +13,31 @@ deploy V1 {
 }
 ```
 
-Run these from the repository root with the pinned Lean toolchain.
+Run these from the checkout with the beta CLI or after copying the bundled
+examples with `hence examples`.
 
 ```sh
-python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --plan
-python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --out .work/ProjectV1
-python3 scripts/pool_project.py examples/pools/projects/FullV1.hence --check .work/ProjectV1
+pool=examples/pools/projects/FullStable.hence
+hence explain "$pool"
+hence prove "$pool" --no-round-trip --out .work/StableFlow.lean
+hence build "$pool" .work/Stable
+hence verify "$pool" .work/Stable
 ```
 
-`--plan` previews addresses, CREATE order, image hashes and cost before the
-proof run. `--out` builds a certified package. `--check` compares a supplied
-package to your original source and reconstructs the proof in a fresh
-directory. Both proof modes run Lean at trust level zero, audit theorem
-dependencies and replay the generated modules with leanchecker. They leave
-existing packages untouched. Choose a new output directory after an edit.
-These commands run locally without sending transactions.
+`explain` previews the addresses, CREATE order, image hashes and pool
+deployment cost. The [model proof](../../../docs/no-arbitrage.md) uses only
+the full Stable specification. It can run before there is a package.
+
+`build` produces the pool and token certificates. Supply the approved input
+again to `verify`. The verifier rebuilds the proof from the candidate images
+in a fresh directory. Both commands run Lean at trust level zero, audit
+theorem dependencies and replay the generated modules with leanchecker.
+Existing packages stay untouched. Choose a new output directory after an
+edit. These commands run locally without sending transactions.
+
+The checkout also provides `python3 scripts/pool_project.py "$pool"` with
+`--plan`, `--out DIR` and `--check DIR` for the preview, build and verification
+steps respectively.
 
 ## Families
 
@@ -255,4 +265,6 @@ Adding one leaves the set of allowed state changes unchanged. The checker
 compares the whole method list, including order, to the source. A getter with
 arguments, a computed expression or a duplicate signature is outside this
 subset. The compact dispatcher needs a collision-free mask or modulus for
-its 32 slots. It checks the full selector after selecting a slot.
+its 32 slots and a one-byte half-offset for each method. It checks the full
+selector after selecting a slot. A selector ending in zero also needs an
+explicit length check because EVM zero-extends short inputs.

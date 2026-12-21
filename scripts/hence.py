@@ -21,6 +21,7 @@ ENGINES = {
     "accounts": "trusted Lean Fixed DSL with indexed balances and automatic supply conservation",
     "static": "views forwarded to a fixed external address",
     "auto": "general DSL candidate for scalar and entity state",
+    "pool": "linked pool and tokens from one deployment declaration",
     "bundle": "explicit CREATE plan and linked calls",
     "project": "Fixed client and local token contracts with joint settlement proofs",
     "cei": "alias for fixed",
@@ -262,6 +263,9 @@ def perform(args, source):
         raise ValueError("--call-weight requires --engine fixed or accounts")
     if calls is not None and args.engine not in ("fixed", "accounts"):
         raise ValueError("--expected-calls requires --engine fixed or accounts")
+    if args.engine == "pool" or (args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes())):
+        from pool_project import execute
+        return execute(args, source)
     if args.engine == "project":
         import fixed_project
         unsupported = ("workload", "auto_pack", "layout", "at", "peer", "peer_package",
@@ -552,6 +556,8 @@ def main():
                          help="prove storage key separation for all direct calls using only pairs in the sample")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
+    orders.add_argument("--no-round-trip", action="store_true",
+                        help="prove the aggregate token loss property of a full Stable .hence model")
     orders.add_argument("--relation", metavar="NAME",
                         help="prove a named relation on successful checked calls in a trusted Lean model")
     claims = certify.add_mutually_exclusive_group()
@@ -831,6 +837,11 @@ def main():
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior)
         if args.command == "prove":
+            if args.no_round_trip:
+                if args.package or args.assume or args.trust or args.engine != "auto":
+                    raise ValueError("--no-round-trip accepts only a pool source and optional --out")
+                import pool_property
+                return pool_property.prove(args.source.read_bytes(), args.out)
             if args.relation is not None:
                 if args.package or args.assume or args.engine != "auto":
                     raise ValueError("--relation uses the local Lean model alone, without --package, --assume or --engine fixed")

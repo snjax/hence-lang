@@ -6,7 +6,24 @@ Start with 10 A. Swap it for B, trade B for C and convert C back to A. Can you f
 
 ## Run the proof
 
-After [installing the Hence CLI](index.md#install-hence), run the bundled example.
+With the beta CLI, copy the examples once with `hence examples`, then run
+
+```sh
+hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean
+```
+
+Try changing `fee * 2500` to `fee * 2000` and rerun with a new output path.
+Lean checks the edited specification. The theorem
+`Hence.SourceClaim.noRoundTrip` binds the input bytes to the model and proves
+[TokenFlow.NoRoundTrip](../Hence/DSL/TokenFlow.lean) for it. All finite
+sequences of entries are quantified, including failed calls and views.
+Only committed effects count. The proof checks the deployment header and
+any explicit address pins. Constructor placement, gas and correspondence
+to bytecode are separate claims checked by `hence verify`. See the
+[pool guide](../examples/pools/projects/Guide.md) for supported edits.
+
+For a worked example on the original pool, [install the CLI](index.md#install-hence)
+and run the bundled demo.
 
 ```sh
 hence demo arbitrage

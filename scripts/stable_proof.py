@@ -204,20 +204,13 @@ def price_paths(part, link, runtime):
     return render(code=runtime, **data)
 
 
-def specialize(module, text, link, init, runtime):
+def specialize_model(module, text, link):
+    """Instantiate only the mathematical specification and its DSL theorems."""
     part = module.split(".")[-1]
-    if part == "Code":
-        return code_source(link, init, runtime)
     if module == MODEL:
         return re.sub("^link Stable .*", link.source, text, flags=re.M)
     if part == "StableLedger" and link.getters:
         text = text.replace("Contract.invariant, Stable,", "Contract.invariant, Stable, Stable.withViews, StableCore,")
-    if link.getters and module.startswith(PREFIX):
-        result = stable_views.specialize(part, text, link, runtime)
-        if result is not None:
-            relocate, text = result
-            if not relocate:
-                return text
     if part == "StableMath":
         # Never relocate prices as addresses or instruction offsets.
         p = link.pricing
@@ -228,6 +221,23 @@ def specialize(module, text, link, init, runtime):
             if count != 1:
                 raise ValueError(f"missing pricing notation {name}")
         return text
+    sites = {30: link.a, 40: link.b, 50: link.c, 257: link.pool}
+    return re.sub(r"--[^\n]*|/-[\s\S]*?-/|(\b(?:30|40|50|257)\b)",
+                  lambda m: str(sites[int(m[1])]) if m[1] else m[0], text)
+
+
+def specialize(module, text, link, init, runtime):
+    part = module.split(".")[-1]
+    if part == "Code":
+        return code_source(link, init, runtime)
+    if module.startswith(MODEL):
+        return specialize_model(module, text, link)
+    if link.getters and module.startswith(PREFIX):
+        result = stable_views.specialize(part, text, link, runtime)
+        if result is not None:
+            relocate, text = result
+            if not relocate:
+                return text
     if part in ("CalcPaths", "PayPaths", "PredicatePaths", "HintPaths"):
         return price_paths(part, link, runtime)
     if part == "Table":

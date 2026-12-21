@@ -14,6 +14,27 @@ hence verify examples/checked/Square.hence .work/Square
 
 `verify` takes the approved source and the path to an existing package. Supply the source separately even when the package contains a copy. The certificate binds the exact source bytes. Even a whitespace change in a `.hence` file requires a new certificate.
 
+## Single-file pool projects
+
+A `deploy` block selects the pool compiler. You can require it explicitly with
+`--engine pool` on `explain`, `build` and `verify`. See the
+[pool guide](../examples/pools/projects/Guide.md) for the supported V1,
+Liquidity and Stable variants.
+
+```sh
+pool=examples/pools/projects/FullStable.hence
+hence explain "$pool"
+hence prove "$pool" --no-round-trip --out .work/Claim.lean
+hence build "$pool" .work/Pool
+hence verify "$pool" .work/Pool
+```
+
+The [round-trip property](../docs/no-arbitrage.md) requires a full Stable
+contract. The proof binds its literal bytes to a parsed model and uses the
+three linked token addresses. It accepts no packages or solver assumptions.
+Build and verification cover the deployment separately. For pool projects
+the CLI always checks proofs in Lean with the standard axiom policy.
+
 ## Publishing state before an external call
 
 Fixed chooses reentrancy protection automatically in `explain`, `build` and `verify`. The `--engine cei` option remains an alias for `--engine fixed`. Lean can execute commands in source files. Review your source before selecting `--engine fixed`. When invoked through the development script in a Git checkout, the CLI recognizes unmodified `examples/fixed/*.lean` files by comparing their bytes with `HEAD` and passing the checked copy to Lean. With the npm package or a release archive, explicitly select `--engine fixed` for trusted sources.

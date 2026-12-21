@@ -309,6 +309,18 @@ def prove(plan, target, *, check):
     print(f"Verified {plan.profile} project at {target}")
 
 
+def execute(args, source):
+    allowed = {"command", "engine", "source", "package"}
+    for key, value in vars(args).items():
+        if key not in allowed and value is not None and value is not False and value != []:
+            raise ValueError(f"pool does not accept --{key.replace('_', '-')}")
+    plan = resolve(source.read_bytes())
+    if args.command == "explain":
+        print(json.dumps(plan.preview(compile_images(plan)), indent=2, sort_keys=True))
+        return
+    prove(plan, args.package.absolute(), check=args.command == "verify")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("source", type=Path)
