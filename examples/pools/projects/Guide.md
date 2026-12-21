@@ -238,3 +238,21 @@ It also checks that each fee variant differs from its default contract
 and that the default rate fails to describe the supplied source.
 The script uses the small reference addresses for each family. Each actual
 package repeats the positive check with its own deployment addresses.
+
+## Exposing Stable state
+
+In [FullStable](FullStable.hence), insert either declaration between methods.
+The return type follows the state declaration. The provider is an address and
+the number of shares is a uint256 at the ABI boundary.
+
+```hence
+external view providerAddress() = provider
+external view outstanding() = shares
+```
+
+A new getter shares the pool's transient guard and reads one existing field.
+Adding one leaves the set of allowed state changes unchanged. The checker
+compares the whole method list, including order, to the source. A getter with
+arguments, a computed expression or a duplicate signature is outside this
+subset. The compact dispatcher needs a collision-free mask or modulus for
+its 32 slots. It checks the full selector after selecting a slot.

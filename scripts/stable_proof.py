@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import re
 
+import stable_views
+
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "Hence.Stable."
 MODEL = "Hence.DSL.Examples.Stable"
@@ -46,8 +48,17 @@ class Binding:
     b: int
     c: int
     pricing: Pricing = Pricing()
+    getters: tuple[stable_views.Getter, ...] = ()
 
     def __post_init__(self):
+        prev = -1
+        for i, row in enumerate(self.getters):
+            if (not isinstance(row, stable_views.Getter) or type(row.index) is not int or
+                    not prev < row.index <= 10 + i or not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", row.name)
+                    or (row.field, row.output) not in {("provider", "address"), ("shares", "uint256")}
+                    or type(row.selector) is not int or not 0 <= row.selector < 2**32):
+                raise ValueError("invalid scalar getter")
+            prev = row.index
         addresses = (self.pool, *self.coins)
         if len(set(addresses)) != 4 or any(type(n) is not int or not 10 < n < 2**160 for n in addresses):
             raise ValueError("Expected four distinct ordinary addresses")
@@ -62,13 +73,32 @@ class Binding:
 
     @property
     def source(self):
-        return (f"link Stable nonzero outsideCancunPrecompiles {{ pool := {self.pool}, "
-                f"coinA := {self.a}, coinB := {self.b}, coinC := {self.c} }}" +
-                "".join(f" with {key} := {value}" for key, value in self.arguments.items()))
+        alias = " as StableCore" if self.getters else ""
+        declaration = (f"link Stable{alias} nonzero outsideCancunPrecompiles {{ pool := {self.pool}, "
+                       f"coinA := {self.a}, coinB := {self.b}, coinC := {self.c} }}" +
+                       "".join(f" with {key} := {value}" for key, value in self.arguments.items()))
+
+        if not self.getters:
+            return declaration
+        methods = "base.methods"
+        for row in self.getters:
+            ty = ".address" if row.output == "address" else ".uint"
+            methods = (f"({methods}.insertIdx {row.index}\n"
+                       f'    ⟨⟨"{row.name}",[],{ty},.view⟩,[],.scalar "{row.field}"⟩)')
+        return declaration + f"""
+
+abbrev Stable.links := StableCore.links
+def Stable.withViews (base : Contract) : Contract :=
+  {{base with methods := {methods}}}
+
+def Stable : Contract := Stable.withViews StableCore
+set_option maxHeartbeats 5000000 in
+theorem Stable.checked : Stable.valid = true := by decide +kernel"""
 
     def growth(self):
         a, b, c = [(n.bit_length() - 1) // 8 for n in self.coins]
-        return ((400, a), (431, b), (456, c), (464, a), (468, b), (472, c),
+        extra = ((308, stable_views.growth(self.getters)),) if self.getters else ()
+        return extra + ((400, a), (431, b), (456, c), (464, a), (468, b), (472, c),
                 (548, 19+a+b+c), (632, a), (654, a))
 
     def pc(self, n):
@@ -180,6 +210,14 @@ def specialize(module, text, link, init, runtime):
         return code_source(link, init, runtime)
     if module == MODEL:
         return re.sub("^link Stable .*", link.source, text, flags=re.M)
+    if part == "StableLedger" and link.getters:
+        text = text.replace("Contract.invariant, Stable,", "Contract.invariant, Stable, Stable.withViews, StableCore,")
+    if link.getters and module.startswith(PREFIX):
+        result = stable_views.specialize(part, text, link, runtime)
+        if result is not None:
+            relocate, text = result
+            if not relocate:
+                return text
     if part == "StableMath":
         # Never relocate prices as addresses or instruction offsets.
         p = link.pricing
@@ -228,7 +266,7 @@ def specialize(module, text, link, init, runtime):
         text = text.replace("theorem swapPath", extra + "\ntheorem swapPath")
     if part in ("SetupPaths", "SeedCommitPaths", "SeedPackets"):
         for at, delta in link.growth():
-            if at == 548 or delta < 2:
+            if at in (308, 548) or delta < 2:
                 continue
             pc = link.pc(at)
             pattern = rf"(refine (?:Storage)?\.first .*?⟨{pc},\[(\d+),[^\n]*\n    )rfl "
@@ -254,8 +292,9 @@ def roots(origin):
 def delivery(link, init, runtime, images, origin):
     _, base, total = prices(init, runtime)
     arguments = "".join(f" ({key} := {value})" for key, value in link.arguments.items())
-    params = dict(PARAMS=arguments, A=link.a, B=link.b, C=link.c, POOL=link.pool, BASE=base, TOTAL=total,
-                  INIT=literal(init), RUNTIME=literal(runtime))
+    prefix, suffix = ("DSL.Examples.Stable.withViews (", ")") if link.getters else ("", "")
+    params = dict(VIEWS=prefix, PARAMS=arguments + suffix, A=link.a, B=link.b, C=link.c,
+                  POOL=link.pool, BASE=base, TOTAL=total, INIT=literal(init), RUNTIME=literal(runtime))
     for key, data in images.items():
         params[key.replace(".creation", "_init").replace(".runtime", "_runtime").upper()] = literal(data)
     source = (ROOT / "scripts/StableLink.lean.in").read_text()

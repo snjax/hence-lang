@@ -112,6 +112,35 @@ class Projects(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "package mismatch"):
                     project.prove(plan, folder, check=True)
 
+    def test_stable_views(self):
+        src = (EXAMPLES / "FullStable.hence").read_bytes().replace(b"fee * 2500", b"fee * 2000")
+        src = src.replace(b"external seed", b"external view providerAddress() = provider\n  external seed")
+        src = src.replace(b"transition gross", b"external view outstanding() = shares\n  transition gross")
+        plan = project.resolve(src)
+        self.assertEqual([(g.index, g.field, g.output, g.selector) for g in plan.link.getters],
+                         [(3, "provider", "address", 1886278231), (5, "shares", "uint256", 3842847715)])
+        self.assertEqual(plan.pricing["feeDivisor"], 2000)
+        invalid = [src.replace(b"providerAddress() = provider", b"providerAddress() = msg.sender"),
+                   src.replace(b"outstanding() = shares", b"outstanding() = shares + 1"),
+                   src.replace(b"outstanding()", b"outstanding(n: UInt)"),
+                   src.replace(b"outstanding()", b"totalShares()"),
+                   src.replace(b"output.transfer(msg.sender", b"output.transfer(pool")]
+        for case, result in zip(invalid, project.check_contracts(plan, invalid), strict=True):
+            self.assertNotEqual(src, case)
+            self.assertTrue(result.startswith("error "), result)
+        images = project.compile_images(plan)
+        with TemporaryDirectory(dir=lp.WORK) as tmp:
+            folder = Path(tmp)
+            project.write(folder, plan, images)
+            top = (folder / "StableLink.lean").read_text()
+            self.assertIn("Stable.withViews", top)
+            self.assertIn("Floor g 2000 f", top)
+            with patch.object(project, "audit", side_effect=RuntimeError("ready for kernel")), \
+                    patch("stable.runtime", side_effect=AssertionError("assembled in check")), \
+                    patch("stable.artifacts", side_effect=AssertionError("assembled in check")):
+                with self.assertRaisesRegex(RuntimeError, "ready for kernel"):
+                    project.prove(plan, folder, check=True)
+
     def test_fee_source(self):
         for name in ("V1", "Liquidity"):
             with self.subTest(profile=name):
