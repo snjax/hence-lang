@@ -62,8 +62,10 @@ def main():
         assert local["scan"]["opcodes"] == ["CALL", "STATICCALL"]
         assert local["scan"]["forbidden"] == ["DELEGATECALL"]
         assert local["scan"]["theorem"] == "Required.coveredCalls"
-        assert local["handlerGas"] == dict(status=21, word=32, boolean=46)
-        assert local["symbolic"] == ["Coverage.Reached", "refusedStep", "checkedHandler"]
+        assert local["scan"]["dynamic"] == []
+        assert local["scan"]["bridge"] == "ServiceLocalRefusal.Covers.refused"
+        assert local["handlerGas"] == dict(status=21, word=32, boolean="46 + expand(memory, 0, 32)")
+        assert local["symbolic"] == ["Coverage.Reached", "refusedStep"]
         assert "noNewObservation" in local["proves"] and "exactRejectionGas" in local["proves"]
         rejected = interactions["rejected"]
         assert rejected["balanceOf"] == rejected["peerQuote"] == rejected["peer"]
@@ -213,7 +215,7 @@ def main():
         assert "Candidate.stages.verify.interactionFailures" in binding
         assert "IR.Auto.ServiceLocalRefusal.Covers body reject" in expected
         assert "Candidate.stages.verify.coveredCalls Candidate.imageChecks.2" in binding
-        assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals" in binding
+        assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals Candidate.imageChecks.2" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"

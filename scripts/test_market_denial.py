@@ -106,6 +106,36 @@ def exhaust(rpc, request, steps=None):
     return list(v1.children(low))
 
 
+def refusal_gas(rpc, handler, reject):
+    """Check the copied boolean continuation in isolation on Cancun."""
+    parent, target = v1.address(200), v1.address(50)
+    assert len(handler) == 16 and reject < 256
+
+    def gas(step):
+        return int(str(step["gas"]), 0)
+
+    # A value transfer from this unfunded parent refuses locally. A
+    # zero-value CALL enters the target and its INVALID returns status 0.
+    rpc.call("anvil_setCode", target, "0xfe")
+    for width in (0, 1, 31, 32, 33):
+        for value in (0, 1):
+            prefix = bytes([95, 92, 96, reject, 87, 96, width, 95, 95, 95, 96, value, 96, 50, 95, 241])
+            runtime = (prefix + handler).ljust(reject, b"\0") + bytes([91, 95, 95, 253])
+            rpc.call("anvil_setCode", parent, "0x" + runtime.hex())
+            trace = rpc.call("debug_traceCall", {"to": parent, "gas": hex(120000)}, "latest", {})
+            steps = [s for s in trace["structLogs"] if s["depth"] == 1]
+            start = next(i for i, s in enumerate(steps) if s["op"] == "CALL") + 1
+            load = next(i for i, s in enumerate(steps) if s["op"] == "MLOAD")
+            assert (len(steps) == len(trace["structLogs"])) == bool(value)
+            assert trace["failed"] and steps[-1]["op"] == "REVERT"
+            assert gas(steps[load]) - gas(steps[load+1]) == (3 if width else 6)
+            assert gas(steps[start]) - gas(steps[-1]) == (46 if width else 49)
+            if not value:
+                exhaust(rpc, {"to": parent, "gas": hex(120000)}, steps)
+    rpc.call("anvil_setCode", parent, "0x")
+    rpc.call("anvil_setCode", target, "0x")
+
+
 def local_denials(rpc, m, tx):
     """All local selectors reject value. Updates can also reject after a storage read."""
     pool, token = m.p[0], m.t[0]
@@ -543,6 +573,8 @@ def exercise(plan, strict):
     with anvil("--steps-tracing") as node, ExitStack() as cleanup:
         rpc = v1.chain.RPC(node.conn.port)
         cleanup.callback(rpc.conn.close)
+        start = labels["perform"] + 7
+        refusal_gas(rpc, code[start:start+16], labels["reject"])
         _, image, info = v1.images(rpc)
         info["users"] = rpc.call("eth_accounts")[:3]
         m = v1.Market(rpc, info, image, (v1.init(code), code))

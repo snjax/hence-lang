@@ -146,6 +146,7 @@ def localRefusal (w : Witness) := ServiceLocalRefusal.probe w.reject
 
 def Witness.localRefusals (w : Witness) (actions : List Nat) (body : EVM.Bytes)
     (p : DSL.Service.Program) : Prop :=
+  ServiceLocalRefusal.Covers body w.reject ∧
   ∀ {live j f s pc cost}, LP.Separate live → ServiceReplay.Installed body j f →
     Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
     ¬ ServiceReplay.denied p (Pure.input f) →
@@ -157,7 +158,9 @@ def Witness.localRefusals (w : Witness) (actions : List Nat) (body : EVM.Bytes)
         step before = .next after ∧ Gate.rejected j after cost = some o ∧ o.observed = before.observations
 
 theorem Checked.localRefusals (h : Checked actions boot body base total w)
+    (scan : ServiceLocalRefusal.checks body w.reject = true)
     (src : DSL.Service.Translation actions imports p) : w.localRefusals actions body p := by
+  refine ⟨(h.coveredCalls scan).2,?_⟩
   intro live j f s pc cost sep img fit st free allowed found
   obtain ⟨o,ran,failedExit,before,after,path,rfl,declined,move,rejected,history⟩ :=
     found.sound (GatedBucket.installed h.views.decoding.admission.router.checked) img.image img.native

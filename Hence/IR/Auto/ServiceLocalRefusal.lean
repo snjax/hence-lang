@@ -1,4 +1,5 @@
 import Hence.IR.Auto.InstructionScan
+import Hence.IR.Auto.StackLimit
 import Hence.IR.Auto.ServicePerform
 import Hence.World.PeerGuard
 import Hence.World.CodeProbe
@@ -21,10 +22,11 @@ inductive Handler where
   | boolean
   deriving DecidableEq, Repr
 
-def Handler.cost : Handler → Nat
+def Handler.cost (kind : Handler) (q : Process) : Nat :=
+  match kind with
   | .status => 21
   | .word => 32
-  | .boolean => 46
+  | .boolean => 46 + EVM.expand q.cpu.memory 0 32
 
 /-- Shared by the static policy and the dynamic probe. PC denotes the
     CALL-family opcode, not an address supplied by the compiler. -/
@@ -43,25 +45,18 @@ def rule (c : Bytes) (reject pc op : Nat) : Bool :=
 
 def checks (c : Bytes) (reject : Nat) : Bool := InstructionScan.scan (rule c reject) 0 0 c
 
-/-- The dynamic part of the check. Only the boolean helper needs a
-    return destination and a full output word in memory. -/
-def fits (q : Process) (h : Handler) : Bool :=
+/-- Proved for every reached refusal by StackLimit.refused. The probe also
+    checks these conditions when run on arbitrary input processes. -/
+def fits (q : Process) : Bool :=
   match q.cpu.stack, q.returnData with
-  | 0::rest, [] =>
-    match h with
-    | .status => decide (rest.length ≤ 1017)
-    | .word => decide (rest.length ≤ 1021)
-    | .boolean =>
-      match rest with
-      | ret::xs => decide (xs.length ≤ 1020 ∧ 32 ≤ q.cpu.memory.length ∧ ret ∈ EVM.jumpdests (image q))
-      | _ => false
+  | 0::rest, [] => decide (rest.length ≤ 1021)
   | _, _ => false
 
 def check (q : Process) (reject : Nat) : Option Nat := do
   guard (0 < q.cpu.pc)
   let kind ← handler (image q) reject (q.cpu.pc-1)
-  guard (fits q kind)
-  return kind.cost
+  guard (fits q)
+  return kind.cost q
 
 def declined (p : Process) : Bool :=
   match Calls.beginCall p with
@@ -125,7 +120,7 @@ theorem wordGuard {code gas} (scan : word code gas reject = true)
 
 private theorem handled {kind : Handler} (gate : Gate.Installed (image q) reject)
     (atPC : q.cpu.pc = pc+1) (scan : handler (image q) reject pc = some kind)
-    (valid : fits q kind = true) (entry : State) : eval entry q = Gate.rejected entry q kind.cost := by
+    (valid : fits q = true) (entry : State) : eval entry q = Gate.rejected entry q (kind.cost q) := by
   unfold fits at valid
   split at valid <;> try contradiction
   next rest stack raw =>
@@ -133,7 +128,7 @@ private theorem handled {kind : Handler} (gate : Gate.Installed (image q) reject
     split at scan
     next send =>
       cases scan
-      exact (ServicePayout.send send gate).check entry false atPC stack (of_decide_eq_true valid)
+      exact (ServicePayout.send send gate).check entry false atPC stack (Nat.le_trans (of_decide_eq_true valid) (by decide))
     split at scan <;> try contradiction
     split at scan
     next read =>
@@ -142,51 +137,14 @@ private theorem handled {kind : Handler} (gate : Gate.Installed (image q) reject
     split at scan <;> try contradiction
     next transfer =>
       cases scan
-      dsimp only at valid
-      split at valid <;> try contradiction
-      next ret xs eq =>
-        obtain ⟨room,wide,dest⟩ := of_decide_eq_true valid
-        exact (ServicePayout.guard transfer gate).check (ok := false) dest entry .refused
-          (by omega) stack raw room wide (by simp [Transfer.accepted,stack])
+      exact (ServicePayout.guard transfer gate).refused entry (by omega) stack raw
+        (of_decide_eq_true valid)
 
 theorem check_sound (gate : Gate.Installed (image q) reject)
     (ok : check q reject = some cost) (entry : State) : eval entry q = Gate.rejected entry q cost := by
   simp [check,guard,Option.bind_eq_some_iff] at ok
   obtain ⟨pos,kind,scan,valid,rfl⟩ := ok
   exact handled gate (by omega) scan valid entry
-
-/-- All reached calls have a statically recognized rejection path. This
-    holds for every frame and every reached prefix, including resumes after
-    a child and jumps to dynamic destinations. Stack and memory are checked
-    separately at the actual refusal. -/
-def Covers (code : Bytes) (reject : Nat) : Prop :=
-  ∀ {j : State} {f : Frame} {p : Process}, j.ledger.code f.codeAt = code →
-    Coverage.Reached (start j f) p →
-    let op := ((image p)[p.cpu.pc]?.getD 0).toNat
-    op ≠ 0xf4 ∧ ((op = 0xf1 ∨ op = 0xfa) →
-      ∃ kind, handler code reject p.cpu.pc = some kind ∧
-        ∀ q, image q = code → q.cpu.pc = p.cpu.pc+1 → fits q kind = true →
-          check q reject = some kind.cost ∧ ∀ entry, eval entry q = Gate.rejected entry q kind.cost)
-
-theorem covers {code} (scan : checks code reject = true) (gate : Gate.Installed code reject) :
-    Covers code reject := by
-  intro j f p installed path
-  have ok := InstructionScan.reached (rule := rule code reject) scan (fun _ => rfl) installed path
-  dsimp only
-  constructor
-  · intro delegated
-    rw [delegated] at ok
-    contradiction
-  intro tag
-  have seen : (handler code reject p.cpu.pc).isSome = true := by
-    rcases tag with tag | tag <;> rw [tag] at ok <;> exact ok
-  obtain ⟨kind,found⟩ := Option.isSome_iff_exists.mp seen
-  refine ⟨kind,found,?_⟩
-  intro q img pc valid
-  constructor
-  · simp [check,guard,img,pc,found,valid]
-  · rw [← img] at gate found
-    exact handled gate pc found valid
 
 theorem cause (found : declined p = true) :
     ∃ m, Calls.parse ((image p)[p.cpu.pc]?.getD 0) p.cpu.stack = .call m ∧
@@ -206,6 +164,54 @@ theorem cause (found : declined p = true) :
 
 def Refused (j : State) (f : Frame) (reject pc cost : Nat) : Prop :=
   (∃ fuel, probe reject fuel j f = some (pc,cost)) ∨ At (start j f) reject pc cost
+
+/-- The static scan covers all reached instructions, not only the calls
+    taken on fixture inputs. Each actual local refusal is guaranteed to
+    meet the rejection rule with no memory, stack or return PC premises. -/
+def Covers (code : Bytes) (reject : Nat) : Prop :=
+  ∀ {j : State} {f : Frame} {p : Process}, j.ledger.code f.codeAt = code →
+    Coverage.Reached (start j f) p →
+    let op := ((image p)[p.cpu.pc]?.getD 0).toNat
+    op ≠ 0xf4 ∧ ((op = 0xf1 ∨ op = 0xfa) →
+      ∃ kind, handler code reject p.cpu.pc = some kind ∧
+        ∀ q, Calls.beginCall p = .refused q →
+          step p = .next q ∧ check q reject = some (kind.cost q) ∧
+            ∀ entry, eval entry q = Gate.rejected entry q (kind.cost q))
+
+theorem covers {code} (scan : checks code reject = true) (gate : Gate.Installed code reject) :
+    Covers code reject := by
+  intro j f p installed path
+  have ok := InstructionScan.reached (rule := rule code reject) scan (fun _ => rfl) installed path
+  dsimp only
+  constructor
+  · intro delegated
+    rw [delegated] at ok
+    contradiction
+  intro tag
+  have seen : (handler code reject p.cpu.pc).isSome = true := by
+    rcases tag with tag | tag <;> rw [tag] at ok <;> exact ok
+  obtain ⟨kind,found⟩ := Option.isSome_iff_exists.mp seen
+  refine ⟨kind,found,?_⟩
+  intro q refused
+  obtain ⟨_,move,pc,raw,xs,stack,room⟩ := StackLimit.refused path refused
+  have valid : fits q = true := by simp [fits,stack,raw]; omega
+  have img : image q = code := (path.next move).same.trans installed
+  refine ⟨move,?_,?_⟩
+  · simp [check,guard,img,pc,found,valid]
+  · rw [← img] at gate found
+    exact handled gate pc found valid
+
+/-- Bridge from the small-step semantics to Refused.sound and the DSL
+    relation. No fuel or separate dynamic-handler certificate is needed. -/
+theorem Covers.refused {code} (all : Covers code reject)
+    (installed : j.ledger.code f.codeAt = code)
+    (path : Coverage.Reached (start j f) p) (refusal : Calls.beginCall p = .refused q) :
+    ∃ cost, Refused j f reject p.cpu.pc cost ∧ eval j q = Gate.rejected j q cost := by
+  obtain ⟨allowed,site⟩ := all installed path
+  have tag := (StackLimit.refused path refusal).1
+  obtain ⟨kind,_,accepts⟩ := site (by rcases tag with x | x | x; exact .inl x; contradiction; exact .inr x)
+  obtain ⟨move,checked,settles⟩ := accepts q refusal
+  exact ⟨kind.cost q,.inr ⟨p,q,path,rfl,by simp [declined,refusal],move,checked⟩,settles j⟩
 
 theorem Refused.sound {body} (found : Refused j f reject pc cost)
     (gate : Gate.Installed body reject) (img : j.ledger.code f.codeAt = body)

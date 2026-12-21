@@ -52,6 +52,52 @@ def allSites (pcs : List Nat) : Bool :=
       !ServiceLocalRefusal.checks (code.set (pc+1) 80) reject &&
       !ServiceLocalRefusal.checks (code.set pc 0xf4) reject
 
+-- CALL output length 0 leaves expansion to MLOAD. For length 1 the
+-- CALL has already paid. No return address, or an invalid one, is fine
+-- on the failure branch. One unit below budget must exhaust all gas.
+def booleanEdge (width : UInt8) (extra : Nat) (static : Bool) : Bool :=
+  let gate : Bytes := [95,92,96,UInt8.ofNat reject,87]
+  let push : Bytes := [96,width,95,95,95]
+  let args := push ++ (if static then [] else [95]) ++ [96,50,95,if static then 250 else 241]
+  let head := gate ++ List.replicate extra 95 ++ args ++ (code.drop (perform+7)).take 16
+  let bytes := head ++ List.replicate (reject-head.length) 0 ++ [91,95,95,253]
+  let j : State := {
+    ledger := {code := fun a => if a == 200 then bytes else []
+               state := {current := fun _ _ => 0, original := fun _ _ => 0}}
+    depth := 1024 }
+  let pc := gate.length + extra + args.length - 1
+  let fee := if width == 0 then 49 else 46
+  let test (gas : Nat) (exit : Exit) (left : Nat) :=
+    let f : Frame := ⟨200,200,100,0,[],gas,false⟩
+    ServiceLocalRefusal.probe reject 100 j f == some (pc,fee) &&
+      match run j f with
+      | some o => o.exit == exit && o.gasLeft == left && o.observed.isEmpty
+      | none => false
+  -- Gate, argument pushes, cold call, optional extra word.
+  let fixed := 115 + (if static then 14 else 16) + 2600 + 2 * extra
+  let cost := fixed + 3 * ((width.toNat+31)/32) + fee
+  ServiceLocalRefusal.checks bytes reject && test cost (.reverted []) 0 &&
+    test (cost-1) .exception 0 && test (cost+1) (.reverted []) 1
+
+-- Stress each actual continuation with empty and full residual stacks.
+-- Include MLOAD = 1 and pre-existing data whose first word is not 1.
+def memoryEdge (pc : Nat) : Bool :=
+  let j : State := {ledger := {code := fun _ => code
+                               state := {current := fun _ _ => 0, original := fun _ _ => 0}}}
+  let base := if code[pc+4]? == some 87 then 21
+              else if code[pc+7]? == some 95 then 46 else 32
+  [[], [1], List.replicate 31 255, EVM.write 32 1, List.replicate 33 255].all fun m =>
+    let fee := if base == 46 && m.isEmpty then 49 else base
+    [0,1017,1018,1021].all fun tail =>
+      let test (gas : Nat) (exit : Exit) (left : Nat) :=
+        let f : Frame := ⟨200,200,100,0,[],gas,false⟩
+        let q : Process := {start j f with cpu := ⟨pc+1,0::List.replicate tail 0,m⟩}
+        ServiceLocalRefusal.check q reject == some fee &&
+          match eval j q with
+          | some o => o.exit == exit && o.gasLeft == left && o.observed.isEmpty
+          | none => false
+      test fee (.reverted []) 0 && test (fee-1) .exception 0 && test (fee+1) (.reverted []) 1
+
 def reply (n : UInt8) : Bytes := [96,n,95,82,96,32,95,243]
 def dispatch (query pay : Bytes) : Bytes :=
   [0x36,96,36,0x14,96,UInt8.ofNat (7 + pay.length),0x57] ++ pay ++ [0x5b] ++ query
@@ -287,6 +333,9 @@ def samples : List (Case × Bool × Bool) := [{tests}]
 example : (([241,244,250] : Bytes).all fun op =>
     (List.range 32).all fun n => [0,7,91].all fun gap => smallScan n gap op) = true := by native_decide
 example : allSites {sites} = true := by native_decide
+example : ({sites} : List Nat).all memoryEdge = true := by native_decide
+example : (([0,1,31,32,33] : Bytes).all fun n =>
+    [0,1].all fun r => [true,false].all fun st => booleanEdge n r st) = true := by native_decide
 example : ({views} : List Nat).all snapshot = true := by native_decide
 example : samples.all matrix = true := by native_decide
 example : controls (0,[],5,20,0) = true := by native_decide

@@ -276,7 +276,7 @@ def settle (j : State) (q : Process) (rest : List Nat) (ok : Bool) : Option Outc
 variable {c : Bytes} {pc reject : Nat}
 
 private theorem Guard.route (h : Guard c pc reject) (i : EVM.Input) (m : Bytes) (ok : Bool)
-    (width : rest.length ≤ 1017) :
+    (width : rest.length ≤ 1022) :
     EVM.Path c i ⟨pc+1,(if ok then 1 else 0)::rest,m⟩ 16
       ⟨if ok then pc+5 else reject,rest,m⟩ := by
   let bad := EVM.flag ((if ok then 1 else 0) = 0)
@@ -290,7 +290,7 @@ private theorem Guard.route (h : Guard c pc reject) (i : EVM.Input) (m : Bytes) 
   exact EVM.Path.first (Proof.Steps.conditional h.jump h.valid) (by simp; omega) (.refl _)
 
 private theorem Guard.rejectPath (h : Guard c pc reject) (i : EVM.Input) (m : Bytes)
-    (width : rest.length ≤ 1017) :
+    (width : rest.length ≤ 1022) :
     EVM.Path c i ⟨reject,rest,m⟩ 5 ⟨reject+3,0::0::rest,m⟩ := by
   refine EVM.Path.first (g:=1) (b:=⟨reject+1,rest,m⟩) (by simp only [EVM.step,h.dest])
     (by simp; omega) ?_
@@ -300,7 +300,7 @@ private theorem Guard.rejectPath (h : Guard c pc reject) (i : EVM.Input) (m : By
 
 theorem Guard.check {q : Process} (h : Guard (image q) pc reject) (j : State) (ok : Bool)
     (atPC : q.cpu.pc = pc+1) (stack : q.cpu.stack = (if ok then 1 else 0)::rest)
-    (width : rest.length ≤ 1017) : eval j q = settle j q rest ok := by
+    (width : rest.length ≤ 1022) : eval j q = settle j q rest ok := by
   have cpu : q.cpu = ⟨pc+1,(if ok then 1 else 0)::rest,q.cpu.memory⟩ := by
     rw [← atPC,← stack]
   have routePath := h.route (Pure.input q.env) q.cpu.memory ok width
@@ -342,12 +342,12 @@ theorem Site.checked (h : Site p to n rest) (g : Guard (image p) p.cpu.pc reject
   split
   · rfl
   split
-  · exact Guard.check (q:=declined p to n rest) g j false rfl rfl h.width
+  · exact Guard.check (q:=declined p to n rest) g j false rfl rfl (Nat.le_trans h.width (by decide))
   cases ran : run (entry p to n) (child p to n) with
   | none => rfl
   | some a =>
     have same : Guard (image (finish p to n rest a)) p.cpu.pc reject := by
       rw [image_eq ran]; exact g
-    exact Guard.check same j a.exit.success rfl rfl h.width
+    exact Guard.check same j a.exit.success rfl rfl (Nat.le_trans h.width (by decide))
 
 end Hence.World.Execution.Send

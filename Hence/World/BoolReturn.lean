@@ -33,13 +33,14 @@ variable {c : Bytes} {pc reject ret : Nat} {xs : List Nat} {p q : Process} {toke
   {r : Request} {ok : Bool}
 
 private theorem Guard.branchPath (g : Guard c pc reject) (i : EVM.Input) (m : Bytes)
-    (ex : Exit) (rest : List Nat) (room : rest.length ≤ 1021) (wide : 32 ≤ m.length)
+    (ex : Exit) (rest : List Nat) (room : rest.length ≤ 1021)
     (criterion : ok = true ↔ ex.success = true ∧ 32 ≤ (data ex).length ∧ EVM.read 32 m = 1) :
     EVM.Path c i ⟨pc+6,(data ex).length::32::EVM.flag ((if ex.success then 1 else 0) = 0)::rest,m⟩
-      33 ⟨if ok then pc+17 else reject,rest,m⟩ := by
+      (33 + EVM.expand m 0 32) ⟨if ok then pc+17 else reject,rest,EVM.put m 0 (EVM.slice m 0 32)⟩ := by
   let f := EVM.flag ((if ex.success then 1 else 0) = 0)
   let bad := EVM.flag ((data ex).length < 32) ||| f
   let word := EVM.read 32 m
+  let stored := EVM.put m 0 (EVM.slice m 0 32)
   let fail := (1 ^^^ word) ||| bad
   have eq : fail = 0 ↔ ok = true := by
     rw [criterion]
@@ -52,31 +53,34 @@ private theorem Guard.branchPath (g : Guard c pc reject) (i : EVM.Input) (m : By
   refine EVM.Path.first (g:=3) (b:=⟨pc+8,bad::rest,m⟩) ?_ (by simp;omega) ?_
   · simp only [EVM.step,g.combine]; rfl
   refine EVM.Path.first (Gate.pushZero g.offset) (by simp;omega) ?_
-  refine EVM.Path.first (b:=⟨pc+10,word::bad::rest,m⟩) (g:=3)
-    (EVM.loadPaid g.load wide rfl) (by simp;omega) ?_
+  refine EVM.Path.first (b:=⟨pc+10,word::bad::rest,stored⟩)
+    (g:=3 + EVM.expand m 0 32) ?_ (by simp;omega) ?_
+  · simp only [EVM.step,g.load]; rfl
+  rw [show 33 + EVM.expand m 0 32 - 3 - 3 - 2 - (3 + EVM.expand m 0 32) = 22 by omega]
   refine EVM.Path.first (Proof.Steps.push1 g.pushBool g.truth) (by simp;omega) ?_
-  refine EVM.Path.first (g:=3) (b:=⟨pc+13,(1 ^^^ word)::bad::rest,m⟩) ?_ (by simp;omega) ?_
+  refine EVM.Path.first (g:=3) (b:=⟨pc+13,(1 ^^^ word)::bad::rest,stored⟩) ?_ (by simp;omega) ?_
   · simp only [EVM.step,g.xor]
-  refine EVM.Path.first (g:=3) (b:=⟨pc+14,fail::rest,m⟩) ?_ (by simp;omega) ?_
+  refine EVM.Path.first (g:=3) (b:=⟨pc+14,fail::rest,stored⟩) ?_ (by simp;omega) ?_
   · simp only [EVM.step,g.merge]; rfl
   refine EVM.Path.first (Proof.Steps.push1 g.target g.address) (by simp;omega) ?_
   exact EVM.Path.first (Proof.Steps.conditional g.branch g.valid) (by simp;omega) (.refl _)
 
-theorem Guard.check (g : Guard (image q) pc reject) (valid : ret ∈ EVM.jumpdests (image q))
-    (j : State) (ex : Exit) (start : q.cpu.pc = pc+2)
-    (stack : q.cpu.stack = (if ex.success then 1 else 0)::ret::xs)
-    (raw : q.returnData = data ex) (room : xs.length ≤ 1020)
-    (wide : 32 ≤ q.cpu.memory.length) (criterion : ok = true ↔ accepted q) :
-    eval j q = Gate.settle j q ret xs ok 41 8 := by
-  let rest := ret::xs
+private theorem Guard.route {rest : List Nat} (g : Guard (image q) pc reject)
+    (ex : Exit) (start : q.cpu.pc = pc+2)
+    (stack : q.cpu.stack = (if ex.success then 1 else 0)::rest)
+    (raw : q.returnData = data ex) (bound : rest.length ≤ 1021)
+    (criterion : ok = true ↔ accepted q) :
+    Gate.Linear q (41 + EVM.expand q.cpu.memory 0 32)
+      (next q (41 + EVM.expand q.cpu.memory 0 32)
+        ⟨if ok then pc+17 else reject,rest,EVM.put q.cpu.memory 0 (EVM.slice q.cpu.memory 0 32)⟩
+        q.journal) := by
   let f := EVM.flag ((if ex.success then 1 else 0) = 0)
   let a := next q 6 ⟨pc+5,32::f::rest,q.cpu.memory⟩ q.journal
   let b := next a 2 ⟨pc+6,(data ex).length::32::f::rest,q.cpu.memory⟩ a.journal
-  have bound : rest.length ≤ 1021 := by simp [rest];omega
   have first : Gate.Linear q 6 a := by
     apply Gate.Linear.pure
     rw [show q.cpu = ⟨pc+2,(if ex.success then 1 else 0)::rest,q.cpu.memory⟩ from
-      by rw [←start]; unfold rest; rw [←stack]]
+      by rw [←start]; rw [←stack]]
     refine EVM.Path.first (g:=3) (b:=⟨pc+3,f::rest,q.cpu.memory⟩) ?_ (by simp;omega) ?_
     · simp only [EVM.step,g.zero]; rfl
     exact EVM.Path.first (Proof.Steps.push1 g.push g.width) (by simp;omega) (.refl _)
@@ -84,15 +88,36 @@ theorem Guard.check (g : Guard (image q) pc reject) (valid : ret ∈ EVM.jumpdes
     have step := step_returndatasize (p:=a) g.size
     rw [show a.returnData = data ex from raw] at step
     exact Gate.Linear.step step (by decide) (by simp;omega)
-  have last : EVM.Path (image b) (Pure.input b.env) b.cpu 33
-      ⟨if ok then pc+17 else reject,rest,q.cpu.memory⟩ := by
-    apply g.branchPath _ _ _ _ bound wide
+  have last : EVM.Path (image b) (Pure.input b.env) b.cpu
+      (33 + EVM.expand q.cpu.memory 0 32)
+      ⟨if ok then pc+17 else reject,rest,EVM.put q.cpu.memory 0 (EVM.slice q.cpu.memory 0 32)⟩ := by
+    apply g.branchPath _ _ _ _ bound
     rw [criterion,accepted,stack,raw]
     cases ex.success <;> simp
-  have route : Gate.Linear q 41 (next q 41
-      ⟨if ok then pc+17 else reject,rest,q.cpu.memory⟩ q.journal) := by
-    simpa only [a,b,next,Nat.sub_sub] using (first.trans second).trans (Gate.Linear.pure last)
-  exact Gate.checked g.deny route (by omega) (Gate.jump g.jump valid (by omega)) j
+  simpa only [a,b,next,Nat.sub_sub,← Nat.add_assoc] using
+    (first.trans second).trans (Gate.Linear.pure last)
+
+/-- The zero success bit forces rejection for any MLOAD result. No return
+    address is consumed and memory expansion remains part of the charge. -/
+theorem Guard.refused {rest : List Nat} (g : Guard (image q) pc reject)
+    (j : State) (start : q.cpu.pc = pc+2) (stack : q.cpu.stack = 0::rest)
+    (raw : q.returnData = []) (bound : rest.length ≤ 1021) :
+    eval j q = Gate.rejected j q (46 + EVM.expand q.cpu.memory 0 32) := by
+  have path := g.route (ok:=false) .refused start stack raw bound (by simp [accepted,stack])
+  rw [show 46 + EVM.expand q.cpu.memory 0 32 = 41 + EVM.expand q.cpu.memory 0 32 + 5 by omega]
+  exact Gate.Deny.linear (s:=rest) (q:=next q (41 + EVM.expand q.cpu.memory 0 32)
+    ⟨reject,rest,EVM.put q.cpu.memory 0 (EVM.slice q.cpu.memory 0 32)⟩ q.journal)
+    g.deny path rfl (by omega) j
+
+theorem Guard.check (g : Guard (image q) pc reject) (valid : ret ∈ EVM.jumpdests (image q))
+    (j : State) (ex : Exit) (start : q.cpu.pc = pc+2)
+    (stack : q.cpu.stack = (if ex.success then 1 else 0)::ret::xs)
+    (raw : q.returnData = data ex) (room : xs.length ≤ 1020)
+    (wide : 32 ≤ q.cpu.memory.length) (criterion : ok = true ↔ accepted q) :
+    eval j q = Gate.settle j q ret xs ok 41 8 := by
+  have route := g.route ex start stack raw (by simp;omega) criterion
+  rw [EVM.paidMemory (off:=0) wide, EVM.reload (off:=0) wide] at route
+  exact Gate.checked g.deny route (by simp;omega) (Gate.jump g.jump valid (by omega)) j
 
 theorem Site.checked (h : Site p token r (ret::xs))
     (g : Guard (image p) p.cpu.pc reject) (valid : ret ∈ EVM.jumpdests (image p))

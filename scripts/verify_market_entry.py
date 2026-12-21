@@ -419,11 +419,11 @@ class MarketAudit(auto_trust.Audit):
             symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
             localRefusal=dict(check="Market.Replay.localRefusal", reasons=["depth", "balance"],
                               executable=["supportedPrefix", "refusedStep", "checkedHandler"],
-                              symbolic=["Coverage.Reached", "refusedStep", "checkedHandler"],
+                              symbolic=["Coverage.Reached", "refusedStep"],
                               scan=dict(theorem="Required.coveredCalls", policy="allInstructionBoundaries",
                                         opcodes=["CALL", "STATICCALL"], forbidden=["DELEGATECALL"],
-                                        dynamic=["stack", "returnData", "booleanOutputMemory", "booleanReturnPC"]),
-                              handlerGas=dict(status=21, word=32, boolean=46),
+                                        dynamic=[], bridge="ServiceLocalRefusal.Covers.refused"),
+                              handlerGas=dict(status=21, word=32, boolean="46 + expand(memory, 0, 32)"),
                               proves=["reachedCall", "refusalCause", "noNewObservation", "exactRejectionGas",
                                       "restoredJournal", "revertOrException"]),
             rejected=dict(balanceOf=child_failures, peerQuote=child_failures,
@@ -602,7 +602,7 @@ theorem {main} : Required where
   interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
       Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src),
-      Candidate.stages.verify.localRefusals (Candidate.sources.translation.mp src)⟩
+      Candidate.stages.verify.localRefusals Candidate.imageChecks.2 (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=
