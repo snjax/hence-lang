@@ -27,6 +27,11 @@ def checked_rate(files, source, package):
     # the re-parsed source bytes, even when its generated code would match.
     with patch.object(pool, "parse_rate", return_value=(3, 8)):
         rejected(lambda: pool.certify({**priced, pool.RATE: changed}), "decide")
+    # Same rate, different public methods. Even a forged build hint
+    # must not allow this declaration to certify a 38-method runtime.
+    extra = rate.replace(b"}", b"external view started() = initialTime }")
+    with patch.object(pool, "parse_config", return_value=(3, 8, ())):
+        rejected(lambda: pool.certify({**priced, pool.RATE: extra}), "rfl")
     print("Checked commuted lpRate and rejected both rescaling and a forged proposal", flush=True)
 
 

@@ -92,6 +92,18 @@ def main():
         assert hence("explain", changed, *flags) == explanation
         public = explanation.split("Methods  ")[1].strip().split(", ")
         assert len(public) == 38 and "lpRate" not in public
+        views = original / "ThreePoolViews.hence"
+        more = hence("explain", views, *flags).split("Methods  ")[1].strip().split(", ")
+        assert more == public + ["deadline", "lp", "paused"]
+        for new, reason in (
+            (b"external view x() = sender", "unknown or ambiguous scalar field"),
+            (b"external view fee() = token", "method fee already exists"),
+            (b"external view x() = fee external view x() = token", "duplicate view"),
+            (b"external view x() = fee + 1", "optional views"),
+        ):
+            changed.write_bytes(expected.replace(b"}", new + b" }"))
+            hence("explain", changed, *flags, reject=reason)
+        print("Checked the exact ABI of three additional views and four malformed edits", flush=True)
         if flags[-1] == "three-pool-linked":
             flags += ["--trust", "native"]
         for old, new, reason in (

@@ -346,7 +346,7 @@ python3 scripts/test_three_pool_payout_gas.py .work/PoolTrace
 
 ### Verification of formulas and external contracts
 
-In both pool profiles, you can select [Liquidity change fee](../examples/historical/ThreePool.hence) as one file. All other rules are taken from the local model. The external interface remains the same.
+Both ThreePool profiles accept a [fee rule](../examples/historical/ThreePool.hence) in a single file. A fee change leaves the 38-method interface intact. The rest of the model comes from the local verifier.
 
 ```sh
 hence explain examples/historical/ThreePool.hence --engine three-pool-linked
@@ -354,9 +354,9 @@ hence build examples/historical/ThreePool.hence .work/Priced --engine three-pool
 hence verify examples/historical/ThreePool.hence .work/Priced --engine three-pool-linked --trust native
 ```
 
-[file-file](../Hence/DSL/ThreePool/ThreePool.hence) is given an `checked lpRate(fee: UInt) = fee * 3 / 8`. In the formula `x * n / d`, you can specify `n` and `d` constant expressions, for example `fee * (300 + 1) / (8 * 100)`. Each intermediate value must be placed in 256 bits and the denominator must be positive. [The Lean kernel checks](../Hence/DSL/Checked/Scale.lean) matches the calculation to the original bytes for any argument, including multiplication overflow. For example, replacing `3 / 8` with `6 / 16` changes the overflow limit. The certificate does not establish the economic feasibility of the selected rate.
+The [default rule](../Hence/DSL/ThreePool/ThreePool.hence) is `checked lpRate(fee: UInt) = fee * 3 / 8`. In `x * n / d`, both coefficients may be constant expressions, as in `fee * (300 + 1) / (8 * 100)`. Each intermediate value must fit 256 bits and the denominator must be positive. The [Lean checker](../Hence/DSL/Checked/Scale.lean) relates the calculation to the approved source for every argument, including overflow. Replacing `3 / 8` with `6 / 16` changes the overflow boundary. The certificate leaves the economic choice of rate to you.
 
-For intermediates, you can use `let`. These names are only visible inside the rule. The compiler can substitute values directly into the code. The external ABI stays the same.
+Local names in a `let` binding apply within the rule. The compiler can substitute their values directly.
 
 ```text
 contract ThreePool {
@@ -368,9 +368,11 @@ contract ThreePool {
 }
 ```
 
-When at least one of the two coefficients changes, the `build` and `verify` commands create a temporary copy of the local model, re-invent plans, and verify proof. It could take a few minutes. When checking bytes of creation, execution and external contracts are read from the delivered package. His Lean files are not executing. The report includes `lpRate.numerator`, `lpRate.denominator` and the exact `ThreePool.hence` file hash.
+To expose an existing field, add a line such as `external view paused() = killed` after the rule and before the closing brace. The [extended example](../examples/historical/ThreePoolViews.hence) exports a deadline, the LP token address and the pause bit. The model supplies the return types. Both profiles support up to 16 extra scalar projections. Unknown fields, duplicate names and selector collisions fail validation. See the [complete example](../examples/historical/ThreePool.md#change-the-fee-or-expose-a-field).
 
-In the pool directory, next to the five Lean modules, you can put the `ThreePool.hence` bet file and both iteration formulas `Invariant.hence` and `Reserve.hence`. If there is no bet file, the staff rate is used. If there is only one formula, the command will end with an error. If there is none, both formulas from [library](../examples/checked/solvers) are used. Within step `iterate`, you can call the repeated expressions through [`let`](../examples/checked/solvers/factored/Invariant.hence). Parameter names can be changed while maintaining their positions.
+A change to either coefficient or to the list of views triggers regeneration in a private workspace. Verification reads candidate images from the package and compiles the approved local model. It never imports the delivered Lean files. The report includes the two coefficients and a digest of the exact source.
+
+For a directory input, place `ThreePool.hence` next to the five Lean modules. Omitting it selects the default rule. Supply both iteration formulas `Invariant.hence` and `Reserve.hence` or use the [library pair](../examples/checked/solvers) by omitting both. You can name subexpressions inside `iterate` with [`let`](../examples/checked/solvers/factored/Invariant.hence) and rename parameters while preserving their positions.
 
 ```sh
 mkdir .work/PoolSource

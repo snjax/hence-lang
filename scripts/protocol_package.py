@@ -39,7 +39,8 @@ def explain(engine, files):
     import verify_market as market
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
-        n, d = pool.parse_rate(files[pool.RATE])
+        raw = files[pool.RATE]
+        n, d = pool.parse_rate(raw)
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
         if files.keys() == {pool.RATE}:
             files = pool.approved(pool.APPROVED)
@@ -54,7 +55,9 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
 #eval show IO Unit from do
   checkUpdate "Invariant.hence" invSource ThreePool.invUpdate
   checkUpdate "Reserve.hence" reserveSource ThreePool.outUpdate
-  IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
+  match DSL.ThreePool.interfaceFor """ + str(list(raw)) + """ with
+  | .ok abi => IO.println ("ABI " ++ abi.json.compress)
+  | .error reason => throw (IO.userError reason)
 """
     else:
         modules = ("Hence.DSL.Exchange.Sources", "Hence.DSL.Service.Json")
@@ -153,11 +156,11 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
-        n, d = pool.parse_rate(raw)
-        # Reuse verified bytes for the same checked operands. Reducing the
+        n, d, views = pool.parse_config(raw)
+        # Reuse only identical projections and operands. Reducing the
         # fraction here would silently change the multiplication boundary.
         # The delivery still proves equality to the unmodified input AST.
-        if (n, d) != pool.parse_rate(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
+        if (n, d, views) != pool.parse_config(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
             return specialize(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         if not (source / "Contract.lean").exists():

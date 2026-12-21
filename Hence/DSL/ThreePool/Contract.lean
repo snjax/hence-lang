@@ -1,3 +1,5 @@
+import Hence.DSL.StaticList
+import Hence.DSL.Fixed.Projection
 import Hence.DSL.ThreePool.Assets
 
 namespace Hence.DSL.ThreePool
@@ -6,7 +8,7 @@ open scoped Fixed
 
 def day : Nat := 86400
 
-def methods : List (Endpoint Pool) := api (s, msg) {
+def baseMethods : List (Endpoint Pool) := api (s, msg) {
   view A() : uint256 => do return ← s.amp msg.time
 
   view get_virtual_price() : uint256 => do
@@ -185,6 +187,27 @@ def methods : List (Endpoint Pool) := api (s, msg) {
   view future_admin_fee() : uint256 => pure s.futureAdminFee
   view future_owner() : address => pure s.futureOwner
 }
+
+def projections : List (Projection Pool) :=
+  [⟨"killDeadline", .uint, Pool.killDeadline⟩, ⟨"killed", .bool, fun s => if s.killed then 1 else 0⟩,
+   ⟨"token", .address, Pool.token⟩, ⟨"owner", .address, Pool.owner⟩, ⟨"fee", .uint, Pool.fee⟩,
+   ⟨"adminFee", .uint, Pool.adminFee⟩, ⟨"initialA", .uint, Pool.initialA⟩,
+   ⟨"futureA", .uint, Pool.futureA⟩, ⟨"initialTime", .uint, Pool.initialTime⟩,
+   ⟨"futureTime", .uint, Pool.futureTime⟩, ⟨"feeDeadline", .uint, Pool.feeDeadline⟩,
+   ⟨"ownerDeadline", .uint, Pool.ownerDeadline⟩, ⟨"futureFee", .uint, Pool.futureFee⟩,
+   ⟨"futureAdminFee", .uint, Pool.futureAdminFee⟩, ⟨"futureOwner", .address, Pool.futureOwner⟩]
+
+def publicViews (raw : List Nat) := Checked.Scale.views raw "ThreePool" "lpRate"
+
+def interfaceFor (raw : List Nat) : Except String Fixed.Interface := do
+  let views ← publicViews raw
+  let extra ← Projection.resolve projections baseMethods views
+  return Fixed.Interface.mk init.inputs ((baseMethods ++ extra).map Endpoint.header) Events.all
+
+def extension := (publicViews ruleBytes).bind (Projection.resolve projections baseMethods)
+
+set_option maxRecDepth 16000 in
+def methods := static_list% (baseMethods ++ extension.toOption.get (by decide +kernel))
 
 def abi : Fixed.Interface := ⟨init.inputs,methods.map (·.header),Events.all⟩
 

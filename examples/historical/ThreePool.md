@@ -1,14 +1,36 @@
 # Curve 3pool
 
-[Pool declarations](../../Hence/DSL/ThreePool/Contract.lean) defines 38 entry points. Argument types, number of words, and ABI are derived from a single entry. For example, `amounts: uint256[3]` is translated as three words and is considered a single argument. `index i 3` accepts only 0, 1 and 2. The condition, constructor and events are given by [here](../../Hence/DSL/ThreePool/State.lean). All deadlines, residues and planned values are initialized explicitly or get zeros when created.
+The [pool model](../../Hence/DSL/ThreePool/Contract.lean) defines 38 entry points. A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
-[Calculations.](../../Hence/DSL/ThreePool/Math.lean) and [fractionalism](../../Hence/DSL/ThreePool/Liquidity.lean) use natural numbers. For comparison with Vyper, overflow checks and the order of integer divisions are preserved. The contribution of the third coin is taken into account by the difference between the two `balanceOf`. With a proportional withdrawal, funds can be returned during the pool stop.
+The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
 
-[Formula of the fee](../../Hence/DSL/ThreePool/ThreePool.hence) applies to contributions and disproportionate withdrawals. One [file](ThreePool.hence) is enough to change the rate. [assembly instructions](../../scripts/hence.md#multi-file-protocols) shows you how to check a modified pool with the same ABI. After multiplication, the overflow is checked, then an integer division is performed. Lean checks this sequence at all inputs.
+## Change the fee or expose a field
 
-## What's proven
+The [fee rule](ThreePool.hence) applies to deposits and imbalanced withdrawals. You can also add views to the same file. This [example](ThreePoolViews.hence) keeps the base rate and exposes three more fields.
 
-[Journal certificate](../../Hence/IR/Auto/Batch/JournalWhole.lean) distinguishes between two cases. For the accepted query list, `SelectedNetwork` links the deployment, all calls, and the final status of the five contracts. The list can start with a read or a rejection. For arbitrary continuation after transferring the issuer’s role, the `AfterSetup` pool gives a joint execution or specifies two different keys with the same slot. [Conditions of application](../../scripts/hence.md) limits direct calls, payments, and fees.
+```text
+contract ThreePool {
+  checked lpRate(fee: UInt) = fee * 3 / 8
+  external view deadline() = killDeadline
+  external view lp() = token
+  external view paused() = killed
+}
+```
+
+```sh
+src=examples/historical/ThreePoolViews.hence
+hence explain "$src" --engine three-pool-linked
+hence build "$src" .work/Views --engine three-pool-linked --trust native
+hence verify "$src" .work/Views --engine three-pool-linked --trust native
+```
+
+The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
+
+The file extends a local model. It accepts one fee rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
+
+## What the certificate covers
+
+The [journal certificate](../../Hence/IR/Auto/Batch/JournalWhole.lean) distinguishes two claims. For a supplied list of requests, `SelectedNetwork` connects deployment, calls and the final state of all five contracts. An arbitrary continuation after the issuer handoff has a separate `AfterSetup` result. It gives joint execution or identifies distinct keys mapped to the same slot. The [coverage conditions](../../scripts/hence.md) restrict calls, payments and gas. Runtime linking by itself does not prove that every deployment has reached the required state.
 
 `ThreePool.lifetime` automatically follows [`Batch.Isolation`](../../Hence/IR/Auto/Batch/Isolation.lean) for `ThreePool.init`, `ThreePool.code` and headers of all pool methods. After successful creation of precompilations in each executed model series of direct calls, reentrancy is blocked when recording. External reads without blocking see the state at the method input and allow only static nested calls. The same goes for the backlog of calls. This conclusion does not require assumptions about the behavior of the coins. The ability to perform the entire series is checked separately.
 

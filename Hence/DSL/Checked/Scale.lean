@@ -12,16 +12,35 @@ structure Scale where
   denominator : Nat
   deriving DecidableEq, Repr
 
-def Scale.source (raw : List Nat) (model rule : String) : Except String Expr := do
+/-- A checked rule followed by optional read-only projections. Keep the
+    source order. An unknown declaration is never treated as a comment. -/
+private def parseViews : Nat → List String → Except String (List (String × String))
+  | _, ["}"] => pure []
+  | 0, _ => throw "too many additional views"
+  | fuel+1, "external" :: "view" :: name :: "(" :: ")" :: "=" :: field :: rest => do
+      unless BinarySource.identifier name && BinarySource.identifier field do
+        throw "expected a method name and a state field"
+      let more ← parseViews fuel rest
+      if more.any (fun v => v.1 == name) then throw s!"duplicate view {name}"
+      return (name,field) :: more
+  | _, _ => throw "expected one rule with an argument multiplied and divided by constants, followed by optional views"
+
+def Scale.declarations (raw : List Nat) (model rule : String) :
+    Except String (Expr × List (String × String)) := do
   let (name,ts) ← BinarySource.header raw
   unless name = model do throw s!"expected contract {model}"
   let "checked"::fn::"("::x::":"::"UInt"::")"::tokens := ts
       | throw s!"expected checked {rule}(fee: UInt) = expression"
   unless fn = rule && BinarySource.identifier x && x != "checked" do
     throw s!"expected the internal rule {rule} with one argument"
-  let (e,["}"]) ← formula [x] tokens
-      | throw "expected one rule with an argument multiplied and divided by constants"
-  return e
+  let (e,rest) ← formula [x] tokens
+  return (e, ← parseViews 16 rest)
+
+def Scale.source (raw : List Nat) (model rule : String) : Except String Expr :=
+  Prod.fst <$> declarations raw model rule
+
+def Scale.views (raw : List Nat) (model rule : String) : Except String (List (String × String)) :=
+  Prod.snd <$> declarations raw model rule
 
 def Scale.term (s : Scale) : Expr :=
   .bin .div (.bin .mul (.arg 0) (.lit s.numerator)) (.lit s.denominator)

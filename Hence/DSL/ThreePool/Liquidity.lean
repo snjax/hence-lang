@@ -9,6 +9,8 @@ def zipCoins (f : Nat → Nat → Option Nat) (a b : Triple) : Option Triple := 
 def perCoin (f : Nat → Option Nat) : Option Triple := do
   return ⟨← f 0, ← f 1, ← f 2⟩
 
+def ruleBytes := (include_str "ThreePool.hence").toUTF8.data.toList.map UInt8.toNat
+
 def lpRate : Nat → Option Nat := by_elab
   Checked.Scale.quote (include_str "ThreePool.hence") "ThreePool" "lpRate" ``mulDiv
 

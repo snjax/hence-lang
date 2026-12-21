@@ -29,35 +29,47 @@ RATE_MODULE = "Hence.DSL.Checked.Scale"
 
 
 @lru_cache(maxsize=8)
-def parse_rate(raw):
+def parse_config(raw):
     """Only a compilation hint. The proof below rechecks the exact input."""
     if len(raw) > 4096:
         raise ValueError(f"Oversized {RATE}")
-    lake_build.build(RATE_MODULE, stdout=subprocess.DEVNULL)
-    query = f'''import {RATE_MODULE}
+    lake_build.build("Hence.DSL.ThreePool.Contract", stdout=subprocess.DEVNULL)
+    query = f'''import Hence.DSL.ThreePool.Contract
 open Hence
 set_option maxRecDepth 64000
 #eval show IO Unit from do
-  match DSL.Checked.Scale.parse {list(raw)} "ThreePool" "lpRate" with
-  | .ok s => IO.println s!"RATE {{s.numerator}} {{s.denominator}}"
+  let raw := {list(raw)}
+  match DSL.Checked.Scale.parse raw "ThreePool" "lpRate" with
+  | .ok s =>
+    match DSL.ThreePool.publicViews raw, DSL.ThreePool.interfaceFor raw with
+    | .ok views, .ok abi =>
+      unless abi.valid do throw (IO.userError "Invalid pool ABI")
+      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, views)).compress)
+    | .error e, _ | _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
 '''
     result = lake_build.run(ROOT, "env", "lean", "--stdin", text=True, input=query, capture_output=True)
     if result.returncode:
         raise ValueError((result.stdout + result.stderr).strip())
-    line, = (x for x in result.stdout.splitlines() if x.startswith("RATE "))
-    n, d = map(int, line.split()[1:])
+    (n, (d, views)), = (json.loads(x[7:]) for x in result.stdout.splitlines() if x.startswith("CONFIG "))
     if not (0 <= n < 2**256 and 0 < d < 2**256):
         raise ValueError("Invalid lpRate operands")
-    return n, d
+    return n, d, tuple((name, field) for name, field in views)
+
+
+def parse_rate(raw):
+    return parse_config(raw)[:2]
 
 
 def rate_binding(raw):
     n, d = parse_rate(raw)
     return (f"import {RATE_MODULE}\n",
             f"def rateSource : List Nat := {list(raw)}\n",
-            '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n',
-            f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n")
+            '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n'
+            '  DSL.Fixed.Projection.Realizes DSL.ThreePool.projections DSL.ThreePool.baseMethods\n'
+            '    (DSL.ThreePool.publicViews rateSource) DSL.ThreePool.methods ∧\n',
+            f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
+            "  refine ⟨DSL.Fixed.Projection.realizes _ _ _ _ (by decide +kernel) rfl, ?_⟩\n")
 
 
 def literal(name, bs):
