@@ -174,8 +174,8 @@ def extremumP (types : Catalog) (env : Bindings) (ts : Tokens) :
     | throw ("expected a lower bound for min or an upper bound for max on " ++ name)
   let domain : List Rule ← match unit with
     | .lit (_+1) => pure []
-    | .arg _ => pure [⟨[],.require (.lt (.lit 0) unit) none⟩]
-    | _ => throw "expected a positive constant or input scale"
+    | .arg _ | .scalar _ => pure [⟨[],.require (.lt (.lit 0) unit) none⟩]
+    | _ => throw "expected a positive constant, input or stored scale"
   unless independent target do throw "the bound must be independent of the result"
   let z := Expr.scalar k
   return (domain ++ (⟨[],.write z .unknown⟩ :: (← extremum choice z unit target)),rest)

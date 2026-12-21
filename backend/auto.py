@@ -20,6 +20,10 @@ def positive(x, premises):
         return x[1] > 0
     if ("lt", ("lit", 0), x) in premises:
         return True
+    # 0 < a <= x also discharges the subtraction in (n + x - 1) / x.
+    # Testing it with a single ADD would wrap for full-width products.
+    if any(t[0] == "le" and t[2] == x and ("lt", ("lit", 0), t[1]) in premises for t in premises):
+        return True
     if x[0] == "mul":
         return all(positive(t, premises) for t in x[1:])
     if x[0] == "add":
@@ -357,7 +361,7 @@ def conditions(m, invariants, skip=None, *, totals=()):
     return normal, list(sensitive), writes
 
 
-def expressions(slots, derived, entry=()):
+def expressions(slots, derived, entry=(), quotients=()):
     code, stack = bytearray(), list(entry)
 
     def emit(*items):
@@ -375,6 +379,12 @@ def expressions(slots, derived, entry=()):
             raise ValueError("Auto cannot lower this expression on a two-word UInt input")
         if x in stack[:16] and (k != "lit" or x[1] > 255):
             emit(f"DUP{stack.index(x)+1}")
+        elif x in quotients:
+            operands, up = quotients[x]
+            for term in reversed(operands):
+                compute(term)
+            code.extend(auto_fullmath.block(False, round_up=up))
+            del stack[:3]
         elif k in ("lit", "addr", "boolean"):
             emit(int(x[1]))
         elif k == "sub" and x[1] == ("lit", 2**256 - 1):
@@ -564,6 +574,33 @@ def full_product(t, premises):
         return (x, y, d), round_up
 
 
+def scaled_down(parts, premises):
+    """For a positive divisor, x <= d bounds even ceil(x*y/d) by y."""
+    (x, y, d), _ = parts
+    return any(v == d or ("le", v, d) in premises for v in (x, y))
+
+
+def local_products(prior, tests, outputs):
+    """Select single-word quotients whose intermediate product can overflow.
+
+    A local solution can feed both a debit check and several writes. Only
+    facts established before its first use can justify the narrower result.
+    The replay proves positivity and the word bound at the division itself.
+    """
+    known, seen, selected = list(prior), set(), {}
+    for i, root in enumerate((*tests, *outputs)):
+        for term in auto_stack.nodes(root):
+            if term[0] != "div" or term in seen:
+                continue
+            seen.add(term)
+            parts = full_product(term, known)
+            if parts and scaled_down(parts, known):
+                selected[term] = parts
+        if i < len(tests):
+            known.append(root)
+    return selected
+
+
 def split_product(t, premises):
     if t[0] == "mul":
         bounds = auto_word.ranges(premises)
@@ -594,8 +631,7 @@ def reserve_limbs(writes, premises, slots, wide, spare):
         if name not in slots or name in wide:
             continue
         if parts := full_product(term, premises):
-            (x, y, d), _ = parts
-            if any(v == d or ("le", v, d) in premises for v in (x, y)):
+            if scaled_down(parts, premises):
                 continue
         elif not auto_word.pair(term) and not split_product(term, premises):
             continue
@@ -622,7 +658,6 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
                 raise ValueError("invalid event fields")
             emissions.append((mask, tag, name.args))
     physical = slots | {("high", name): slot for name, slot in wide_slots.items()}
-    code, stack, emit, compute = expressions(physical, derived, entry)
 
     def limbs(value):
         if value[0] == "scalar" and value[1] in wide_slots:
@@ -699,7 +734,9 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
     products = {t: parts for t in writes.values() if (parts := full_product(t, premises))}
-    multi = bool(products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
+    quotients = local_products(prior, checks + implicit, outputs)
+    code, stack, emit, compute = expressions(physical, derived, entry, quotients)
+    multi = bool(quotients or products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
                  or any(limbs(t) for test in checks + implicit for t in test[1:])
                  or any(x[0] == "scalar" and x[1] in wide_slots for x in answers))
 
@@ -839,6 +876,12 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
             # y <= MAX/x, so x*y may only be cached on its success path.
             condition = auto_stack.condition(test)
             cache(condition[1:] if condition[0] == "product" else [test])
+            # First use on a live path. Save the complete division, never
+            # the wrapping intermediate product, for the remaining users.
+            if quotients:
+                for v in auto_stack.nodes(test):
+                    if v in quotients and v not in stack[:16] and users[v] > 1:
+                        compute(v)
             guard(test, test in implicit)
         cache(outputs)
         for x in answers:
@@ -849,7 +892,7 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
             compute(x)
         for name, x in reversed(writes.items()):
             keep = name in wide_slots
-            if x in products:
+            if x in products and (keep or x not in quotients):
                 operands, round_up = products[x]
                 for term in reversed(operands):
                     compute(term)

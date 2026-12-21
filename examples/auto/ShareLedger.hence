@@ -1,0 +1,52 @@
+contract ShareLedger {
+  entity Member(owner: address) { units: UInt }
+  state assets, issued: UInt
+  const cap = 10^18
+
+  invariant sum(Member.units) = issued
+  invariant issued <= cap
+  invariant assets <= cap
+
+  constructor() {
+    let member = Member(msg.sender)
+    assets = 17
+    issued = 5
+    member.units = 5
+  }
+
+  external mint(n: UInt, limit: UInt) {
+    let member = Member(msg.sender)
+    require n > 0 && n <= cap - issued
+    let due = min ? { due * issued >= n * assets }
+    require due <= limit && due <= cap - assets
+    member.units += n
+    issued += n
+    assets += due
+    return due
+  }
+
+  external withdraw(out: UInt) {
+    let member = Member(msg.sender)
+    require out > 0 && out <= assets
+    let cost = min ? { cost * assets >= out * issued }
+    require cost < issued
+    member.units -= cost
+    issued -= cost
+    assets -= out
+    return cost
+  }
+
+  external redeem(n: UInt) {
+    let member = Member(msg.sender)
+    require n > 0 && n <= issued
+    let amount = max ? { amount * issued <= n * assets }
+    member.units -= n
+    issued -= n
+    assets -= amount
+    return amount
+  }
+
+  external view totalAssets() = assets
+  external view totalUnits() = issued
+  external view balanceOf(who: Member) = who.units
+}
