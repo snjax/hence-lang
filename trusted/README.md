@@ -1,4 +1,4 @@
-# Trusted components of the alpha
+# Trusted components
 
 Start with the [trust assumptions](../docs/trust.md). The [module list](modules.json) defines the audit scope. Lean derives the [statement dependencies](roots.txt) using the [closure template](AlphaClosure.lean.in). Run `python3 -B scripts/check_alpha_closure.py` from the repository root to check the list.
 
@@ -31,3 +31,42 @@ Inspect their construction in [link_proof.py](../scripts/link_proof.py),
 [fixed_supply.py](../backend/fixed_supply.py) and
 [pool_project.py](../scripts/pool_project.py). The module list is a review
 boundary. Changes inside an existing module still need semantic review.
+
+## Statement and ABI review in the beta
+
+The [verifier](../scripts/verify.py) constructs the requested Lean type locally.
+The [probe](DeliveryClosure.lean.in) checks that the result is a theorem in
+the current request module with exactly that type. For a source account book
+it checks the order and nesting of the conjunctions too. Replacing a proof
+of storage conservation with a proof of local entry fails even if both
+statements use precisely the same modules.
+
+The [inventory](delivery-roots.txt) contains 50 verifier profiles. Each
+entry names its required type and ABI group. A line starting with `+`
+includes an earlier group. Both sets must match exactly. The
+[checker](../scripts/delivery_closure.py) selects the upgrade ABI according
+to the two constructors and the presence of external readers.
+
+| Family | Profiles | Scope |
+| --- | ---: | --- |
+| Auto | 6 | Single, parameterized and batch deployments with and without gas budgets |
+| Scalar properties | 7 | Model-only order and ratio claims and their links to deployments |
+| Account books | 4 | Base delivery, local entry and their extensions to stored supply |
+| Binary functions and libraries | 3 | Inline substitution and two library dispatch modes |
+| Upgrades | 10 | Replacement through retained proxy behavior |
+| Historical Market | 15 | Delivery, model, entry, token histories and receipt checks |
+| Historical 3pool | 5 | External and linked delivery, traces, additional requests and constructor inputs |
+
+The source-only issuance proof has a separate `issuance` group and no ABI
+export. Its statement depends only on DSL modules. Run
+`python3 -B scripts/test_delivery_closure.py` to check the inventory format
+and rejection of weaker or reordered theorems. Exercise a real profile with
+`hence build` and `hence verify` or `hence prove`. An inventory mismatch
+lists the modules added or removed. Review each change against the requested
+claim before updating a group.
+
+This inventory tracks the modules defining the statements, separately from
+proof axioms and runtime dependencies. Definitions can change within an
+existing module. Additional Fixed profiles, extensions and standalone proof
+commands outside the table need their own review. The pool deployment roots
+above use a separate traversal.

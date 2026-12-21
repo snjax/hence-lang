@@ -290,9 +290,10 @@ def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
   IR.Auto.{claim} firstSource {list(a.creation)} {list(a.runtime)}
     secondSource {list(b.creation)} {list(b.runtime)}
-#eval match {a.parser} firstSource, {b.parser} secondSource with
+def exportABI : IO Unit := match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress{abi} ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
+#eval exportABI
 end Hence.Request
 """
     binding = """import Expected
@@ -307,7 +308,10 @@ end Hence.Request
     with TemporaryDirectory(dir=checker.WORK) as tmp:
         interfaces = [a.abi, b.abi, *(r.abi for r in readers)]
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(interfaces)},
-                                Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
+                                Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"),
+                                inventory=("upgrade-" + claim.split()[0],
+                                           "abi-readers" if readers else
+                                           "abi-factory" if a.parameterized or b.parameterized else "abi-auto"))
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,

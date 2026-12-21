@@ -160,9 +160,10 @@ def Delivery : Prop :=
       {price_claim}IR.Auto.WorldSpec d l j f ∧ IR.Auto.Extension.SameReceipt d j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
         IR.Auto.Explains d l j f o ∧ IR.Auto.Footprint d l j f o
-#eval match {parser} raw with
+def exportABI : IO Unit := match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -182,7 +183,8 @@ end Hence.Request
 """
     with TemporaryDirectory(dir=WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof.decode(), "abi.json": abi},
-                                Path(tmp), expected, binding, trust, ("Generated",))
+                                Path(tmp), expected, binding, trust, ("Generated",),
+                                inventory="auto-" + dependency + ("-gas" if fees is not None else ""))
 
 
 def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):

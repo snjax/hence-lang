@@ -60,7 +60,8 @@ def Required : Prop :=
   installed trace ∧
   ServiceTrace.withLeaves images DSL.Exchange.Full.program layout initial trace [tokenModel] = none{extra}
 
-#eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
+#eval exportABI
 end Hence.Request
 """
     binding = "import Expected\n" + OPTIONS + f"""
@@ -102,7 +103,9 @@ def certify(files, directory, out, *, compare=False, model=False):
     if "abi.json" in files:
         inputs["abi.json"] = files["abi.json"].decode()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        abi = verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit)
+        abi = verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit,
+                            inventory="market-replay" + ("-model" if model else "") +
+                            ("-compare" if compare else ""))
     proof = expected + binding.removeprefix("import Expected\n")
     if out is None:
         auto_trust.bind_proof(proof, audit.report)

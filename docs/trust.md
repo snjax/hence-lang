@@ -8,6 +8,23 @@ For [state publication](reentrancy.md), inspect `obligations`, `prefix_certifica
 
 For [Token.hence](../examples/fixed/Token.hence), review the [source interpretation](../Hence/DSL/Fixed/Source.lean), [literal byte selection](../scripts/fixed_source.py) and [delivery target](../scripts/fixed_pair_certificate.py). The checked `Bound` proposition fixes the parser result, endpoints, events and typed errors. Lean checks that the [specializer](../Hence/IR/Auto/SourceBook.lean) produced the declared endpoints. Review the account book interpretation itself, since that definition assigns meaning to the accepted equations. The history theorem assumes distinct storage keys for the pairs in scope and coverage of the pairs accessed.
 
+## Checking the theorem you requested
+
+For the [covered beta profiles](../trusted/README.md#statement-and-abi-review-in-the-beta),
+replay checks the exact theorem type, the module that supplied each claim
+and two dependency lists. One list covers the statement and the other
+covers the Lean code that emits the ABI. The verifier checks the actual
+ABI against that output. An extra premise, a missing conjunct or a new
+dependency stops verification.
+
+For example, `hence prove Token.hence --conserves-supply` checks issuance
+from the specification alone. Adding `--package DIR` also requires the
+original delivery theorem, the linked supply property and the physical
+storage guarantee. The statement about stored supply has no allowance-key
+premises. A full history of the allowance table still requires separated
+keys and coverage. Review each claim and its premises even when no module
+has changed.
+
 ## Arithmetic boundary
 
 The Auto parser accepts a closed source grammar. Fixed embeds contract definitions in Lean. Audit the [domain checker](../Hence/DSL/Fixed/Domain.lean), its explicit list of primitives, the [proof arguments](../Hence/DSL/UInt.lean) and the [replay checks](../Hence/DSL/Fixed/Declarations.lean). The checker walks helper bodies across imports and checks theorem dependencies against `propext`, `Quot.sound` and `Classical.choice`. It can reject a safe definition whose implementation it cannot inspect.

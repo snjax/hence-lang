@@ -99,7 +99,8 @@ def certify(raw, asset, shares, abi, proof, package=None):
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
                  "namespace Hence.ModelCertificate" + body)
-    return check_claim(raw, abi, proof, imports, "DSL.Source.parse", statement, witness, None, scopes)
+    return check_claim(raw, abi, proof, imports, "DSL.Source.parse", statement, witness, None, scopes,
+                       "property-ratio" + ("-linked" if package is not None else ""))
 
 
 def prove(raw, asset, shares, out=None, package=None):

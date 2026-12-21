@@ -1,0 +1,112 @@
+"""Check delivery types, owners, ABI roots and statement inventory controls."""
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+import delivery_closure as closure
+import verify
+
+
+class Inventories(unittest.TestCase):
+    def test_exact_reports(self):
+        groups, profiles = closure.policies()
+        self.assertTrue({"auto-Batch", "property-model", "market", "three", "upgrade-ProxyRights"} <= profiles.keys())
+        for profile in profiles:
+            with self.subTest(profile=profile):
+                roots = closure.policy(profile)
+                self.assertEqual(len(roots), 2)
+                self.assertTrue(all(roots.values()))
+                rows = [closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items()]
+                good = "".join(rows)
+                closure.validate("unrelated output\n" + good, profile)
+                for bad in ("", rows[0], rows[1], good + rows[1],
+                            good.replace("exportABI", "delivered"), good.replace("Hence.DSL.", "Hence.New.", 1),
+                            good.replace(', [', ', ["Hence.Surprise", ', 1),
+                            good + closure.PREFIX + '["bogus"]'):
+                    with self.assertRaises(ValueError):
+                        closure.validate(bad, profile)
+        self.assertNotIn("Hence.EVM.Machine", groups["property-model"])
+        self.assertIn("Hence.EVM.Machine", groups["property-Deploy"])
+        self.assertEqual(groups["library-routing"] - groups["library"], {"Hence.Proof.LibraryHash"})
+
+    def test_source_properties(self):
+        for profile in ("property-model", "property-ratio", "property-factory", "issuance"):
+            roots = closure.policy(profile)
+            for modules in roots.values():
+                self.assertFalse(any(m.startswith(("Hence.EVM.", "Hence.World.", "Hence.IR."))
+                                     for m in modules), profile)
+        groups, _ = closure.policies()
+        self.assertEqual(groups["three-create"] - groups["three-history-requests"],
+                         {"Hence.IR.Auto.Batch.ProjectInputs"})
+        self.assertEqual(groups["book-local"], groups["book-local-stored"])
+        self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
+
+    def test_upgrade_abi(self):
+        profile = "upgrade-RetainedVersion"
+        fixed = closure.policy(profile)
+        constructor = closure.policy((profile, "abi-factory"))
+        self.assertEqual(fixed["Hence.Request.Delivery"], constructor["Hence.Request.Delivery"])
+        self.assertNotEqual(fixed["Hence.Request.exportABI"], constructor["Hence.Request.exportABI"])
+        for key in ("unknown", ("auto-Deploy", "abi-factory"), (profile, "abi-market")):
+            with self.assertRaises(ValueError):
+                closure.instrument("", key)
+
+    def test_checked_type(self):
+        # The extra premise does not add any module to the statement closure.
+        # Check the type directly, even when a kernel-checked theorem exists.
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            def elaborate(name, text):
+                path = base / (name + ".lean")
+                path.write_text(text)
+                return subprocess.run(["lean", "--trust=0", f"--root={base}", "-o",
+                                       base / (name + ".olean"), path], cwd=verify.ROOT,
+                                      capture_output=True, env=verify.environment(base), text=True)
+            module = """namespace Hence.Request
+def Delivery : Prop := True
+def LocalDelivery : Prop := True
+def SupplyDelivery : Prop := True
+def StoredSupply : Prop := True
+def exportABI : IO Unit := IO.println "ABI []"
+end Hence.Request
+"""
+            result = elaborate("Expected", module)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            for statement, ok in (("theorem delivered : Delivery := True.intro", True),
+                                  ("theorem delivered (h : Delivery) : Delivery := h", False),
+                                  ("theorem delivered : True := True.intro", False),
+                                  ("def delivered : Delivery := True.intro", False)):
+                binding = f"import Expected\nnamespace Hence.Request\n{statement}\nend Hence.Request\n"
+                result = elaborate("Request", closure.instrument(binding, "auto-Deploy"))
+                log = result.stdout + result.stderr
+                if ok:
+                    self.assertEqual(result.returncode, 0, log)
+                    self.assertEqual(log.count(closure.PREFIX), 2, log)
+                    with self.assertRaisesRegex(ValueError, "mismatch"):
+                        closure.validate(log, "auto-Deploy")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("wrong delivery type or owner", log)
+
+            # These goals have identical module sets and are all provable.
+            statements = [("(Delivery ∧ LocalDelivery) ∧ SupplyDelivery ∧ StoredSupply", True),
+                          ("Delivery ∧ LocalDelivery", False),
+                          ("(LocalDelivery ∧ Delivery) ∧ SupplyDelivery ∧ StoredSupply", False)]
+            for goal, ok in statements:
+                binding = f"""import Expected
+namespace Hence.Request
+theorem delivered : {goal} := by
+  simp [Delivery, LocalDelivery, SupplyDelivery, StoredSupply]
+end Hence.Request
+"""
+                result = elaborate("Request", closure.instrument(binding, "book-local-stored"))
+                log = result.stdout + result.stderr
+                self.assertEqual(result.returncode == 0, ok, log)
+                if not ok:
+                    self.assertIn("wrong delivery type or owner", log)
+
+
+if __name__ == "__main__":
+    unittest.main()

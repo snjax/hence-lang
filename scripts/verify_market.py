@@ -72,7 +72,8 @@ set_option maxHeartbeats 80000000
 {literals(files)}
 def Required : Prop := {claim} shares base actions boot body
 
-#eval IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -94,7 +95,8 @@ def check(files, *, model=False):
     expected, proof = request(files, model=model)
     checked, audit = auto_trust.instrument(proof, "native" if model else None, ("Request",))
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
-        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit)
+        abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
+                            inventory="market-model" if model else "market")
     if audit:
         auto_trust.bind_proof(expected + proof.removeprefix("import Expected\n"), audit.report)
     return abi.encode("utf-8"), audit.report if audit else {"policy": "kernel"}

@@ -182,7 +182,7 @@ end Hence.FixedRequest
     files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
 
 
-def local_pair(action, path, directory, trust, files):
+def local_pair(action, path, directory, trust, files, program):
     files["Expected.lean"] = "import Hence.World.Reentry\n" + files["Expected.lean"] + """
 namespace Hence.Request
 open World.Execution.Coverage
@@ -210,15 +210,16 @@ end Hence.FixedRequest
     report = json.loads(files["assumptions.json"])
     report.update(guardedEntry=False, transient="zero-writes-only", noReentry=True)
     files["assumptions.json"] = json.dumps(report, indent=2, sort_keys=True)+"\n"
-    return checked_package(action, path, directory, trust, files)
+    inventory = "book-local" if v.fixed_source.profile(program) else None
+    return checked_package(action, path, directory, trust, files, inventory=inventory)
 
 
-def checked_package(action, path, directory, trust, files):
+def checked_package(action, path, directory, trust, files, *, inventory=None):
     if action == "verify":
         for name, data in files.items():
             if (directory / name).read_bytes() != data.encode():
                 raise ValueError(f"{name} differs from local compilation")
-    result = v.finish(action, path, directory, trust, files, v.replay(files, trust))
+    result = v.finish(action, path, directory, trust, files, v.replay(files, trust, inventory=inventory))
     info = json.loads(files["assumptions.json"])
     if names := info.get("stableLocalReads"):
         mode = (" (open while locked)" if info.get("openWhileLocked") else
@@ -256,7 +257,7 @@ def run(action, path, directory, trust, closed_peers=None, *, optimize=False, hi
                                            mixed_built=True, proposal=proposal, optimize=runtime is None,
                                            direct_runtime=runtime, call_history=history, zero_transfer_percent=percent,
                                            expected_calls=0 if deploy_only else None)
-                return local_pair(action, path, directory, trust, files)
+                return local_pair(action, path, directory, trust, files, program)
         if history is not None or deploy_only:
             hint = "--call-history" if history is not None else "--expected-calls 0"
             raise ValueError(f"{hint} requires a direct local book without staged errors")

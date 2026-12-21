@@ -52,7 +52,8 @@ def Delivery : Prop :=
     Proof.Substitution target name {meter['selector']} {list(runtime)} {list(fragment)}
       {meter['successFrame']} {meter['revertFrame']} {meter['inlineGas']} {meter['inlinePeak']}
 
-#eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
+#eval exportABI
 
 end Hence.Request
 """, f"""import Expected
@@ -154,7 +155,8 @@ def Delivery : Prop :=
   {translation} ∧
   Proof.LibraryABI.Certified {peer}
 
-#eval IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ (DSL.abiJson target.abi).compress)
+#eval exportABI
 end Hence.Request
 """, f"""import Expected
 import Certificate
@@ -202,14 +204,16 @@ def _expected_abi(package, report):
 
 def check(source, package, folder, *, make_obligation=obligation):
     if make_obligation is obligation and "inline.hex" not in package:
-        return replay(package, folder, *library_obligation(source, package))
+        policy = "library-routing" if "routing" in json.loads(package["meter.json"], object_pairs_hook=unique) else "library"
+        return replay(package, folder, *library_obligation(source, package), inventory=policy)
     init, runtime, fragment = (bytes.fromhex(package[f"{k}.hex"].strip().removeprefix("0x"))
                                for k in ("creation", "runtime", "inline"))
     if not init or not runtime or not fragment:
         raise ValueError("Empty code")
     meter = json.loads(package["meter.json"], object_pairs_hook=unique)
     expected, binding = make_obligation(source, init, runtime, fragment, meter)
-    return replay(package, folder, expected, binding)
+    return replay(package, folder, expected, binding,
+                  inventory="binary" if make_obligation is obligation else None)
 
 
 def _check_modules(env, *modules):
@@ -221,7 +225,11 @@ def _check_modules(env, *modules):
 
 
 def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(), diagnostics=None,
-           extension_diagnostics=None, independent_request=False):
+           extension_diagnostics=None, independent_request=False, inventory=None):
+    if inventory is not None:
+        import delivery_closure
+        expected = delivery_closure.prepare(expected, inventory)
+        binding = delivery_closure.instrument(binding, inventory)
     env = environment(folder)
     if trust_audit is not None:
         env["HENCE_SOLVER_PYTHON"] = sys.executable
@@ -315,6 +323,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
             extension_images, _ = job.result()
             images.update(extension_images)
         unchanged(images)
+    if inventory is not None:
+        delivery_closure.validate(request_report, inventory)
     result = _audit(package, trust_audit, expected_report, certificate, request_report)
     if diagnostics is not None:
         diagnostics(request_report)

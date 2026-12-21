@@ -79,7 +79,8 @@ theorem delivered : ({goal}) ∧ SupplyDelivery ∧ StoredSupply :=
   ⟨original, liftIssue {term}, stored⟩
 #print axioms delivered""")
     with TemporaryDirectory() as tmp:
-        report = auto_trust.check(files, Path(tmp), expected, binding, trust, ("FixedRequest",))
+        report = auto_trust.check(files, Path(tmp), expected, binding, trust, ("FixedRequest",),
+                                  inventory="book-local-stored" if local else "book-stored")
     # Export the same statements, original proofs and proof of their consequence.
     header, body = fixed_views.certificate_parts(files["Certificate.lean"])
     return header + expected + body + binding.removeprefix("import Expected\nimport Certificate\n"), report
@@ -98,16 +99,20 @@ def prove(source, out, package=None, trust=None):
               "after every finite history of direct calls. No allowance key assumptions.")
         print("Full account book histories still require LP.Separate and PairHistory.Covers.")
         return
+    import delivery_closure
     proof = certificate(source)
     with TemporaryDirectory(dir=lake_build.ROOT / ".lake") as folder:
         path = Path(folder) / "BookProof.lean"
-        path.write_text(proof)
+        path.write_text(delivery_closure.instrument(proof, "issuance"))
         proc = lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", str(path),
                               text=True, stdout=subprocess.PIPE)
     if proc.returncode:
         raise ValueError(proc.stdout)
-    check_axioms(proc.stdout, ["SourceClaim.issuedSupply"])
+    delivery_closure.validate(proc.stdout, "issuance")
+    output = "".join(line for line in proc.stdout.splitlines(keepends=True)
+                     if not line.startswith(delivery_closure.PREFIX))
+    check_axioms(output, ["SourceClaim.issuedSupply"])
     auto_trust.publish(out, proof, None)
     print("Proved for every valid constructor amount and every finite model history.")
     print("The sum of all balances and the supply both equal the initial amount.")
-    print(proc.stdout, end="")
+    print(output, end="")

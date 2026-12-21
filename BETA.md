@@ -69,6 +69,12 @@ Extend the [independent target construction](scripts/verify_auto.py) and [confor
 3. Prove that undeclared logical fields and unrelated packed bits are preserved. Account for storage key separation. Check observable state at each external call, including reverted subtrees. Transient guards may deny entry and must not alter the business result of an admitted ordinary call.
 4. Verify the source, ABI, initcode, runtime, layout, dependencies and trust report independently. Reject tampering even after recomputing the manifest. Include wrong rounding, a hidden write, a missing guard, a weakened theorem, an extra axiom and a stale peer certificate. Solver timeouts, errors and `unknown` leave the obligation open.
 
+The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
+checks 50 delivery and property profiles plus source-only issuance. Three
+pool deployment profiles use a separate inventory. A passing inventory
+check establishes which theorem was checked and which modules its statement
+uses. It gives no credit for an unproved execution path.
+
 ### Composition tests
 
 | Area | Required evidence |

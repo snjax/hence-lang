@@ -95,10 +95,10 @@ def instrument(binding, trust, namespaces):
 
 
 def check(package, folder, expected, binding, trust, namespaces, *, extensions=(),
-          diagnostics=None, extension_diagnostics=None):
+          diagnostics=None, extension_diagnostics=None, inventory=None):
     binding, audit = instrument(binding, trust, namespaces)
     replay(package, folder, expected, binding, trust_audit=audit, extensions=extensions,
-           diagnostics=diagnostics, extension_diagnostics=extension_diagnostics)
+           diagnostics=diagnostics, extension_diagnostics=extension_diagnostics, inventory=inventory)
     return audit.report if audit else None
 
 

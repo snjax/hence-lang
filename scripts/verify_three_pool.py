@@ -719,6 +719,15 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
+def profile(peers, history, requests):
+    from fixed_project_replay import CreationReplay
+    if isinstance(history, CreationReplay):
+        return "three-create"
+    if history is None:
+        return "three-linked" if peers is not None else "three"
+    return "three-history" + ("-requests" if requests is not None else "")
+
+
 def request(files, *, peers=None, native_images=False, history=None, requests=None):
     if requests is not None and history is None:
         raise ValueError("--requests requires --replay")
@@ -789,7 +798,8 @@ set_option maxHeartbeats 80000000
     inv.source = invSource ∧ res.source = reserveSource ∧
     ThreePool.Math.Auto.Certified body pc start out reject inv res
 
-#eval IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -961,7 +971,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         try:
             abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
-                                independent_request=True,
+                                independent_request=True, inventory=profile(peers, history, requests),
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.

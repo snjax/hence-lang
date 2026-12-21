@@ -539,6 +539,15 @@ def token_history(history):
     return history is not None and "certifiedTokens" in json.loads(history.decode("utf-8"), object_pairs_hook=verify.unique)
 
 
+def profile(history, receipts, compare):
+    name = "market-entry"
+    if history is not None:
+        name += "-tokens" if token_history(history) else "-history"
+    if receipts is not None:
+        name += "-receipts" + ("-compare" if compare else "")
+    return name
+
+
 def request(files, base, total, *, history=None, receipts=None):
     extra = discharge = ""
     main = "delivered"
@@ -570,9 +579,9 @@ theorem delivered : Delivery :=
             previous = "withHistory"
         else:
             main = previous = "contractCertified"
-        extra += receipts.expected
+        extra += receipts.expected + f"\ndef WithReceipts : Prop := {prior} ∧ Receipts\n"
         discharge += f"""
-theorem delivered : {prior} ∧ Receipts := ⟨{previous}, Candidate.receiptsAccepted⟩
+theorem delivered : WithReceipts := ⟨{previous}, Candidate.receiptsAccepted⟩
 """
     # Expected is independent of the compiler witness, including any concrete history.
     expected = more + f"""import {ENTRY}
@@ -601,10 +610,11 @@ def Verified (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Progr
   w.verified raw boot body {base} {total} p
 {extra}
 
-#eval show IO Unit from do
+def exportABI : IO Unit := do
   match DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base) with
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
   | .error _ => throw (IO.userError "Invalid service")
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -669,7 +679,8 @@ end Hence.Candidate
     binding, _ = auto_trust.instrument(binding, "native", ("Candidate",))
     audit = MarketAudit()
     with TemporaryDirectory(dir=verify.WORK) as tmp:
-        abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit)
+        abi = verify.replay(inputs, Path(tmp), expected, binding, trust_audit=audit,
+                            inventory=profile(history, receipts, compare))
     coverage = audit.coverage(json.loads(abi))
     if history is not None:
         if not any(item["name"].startswith("Hence.Candidate.historyAccepted.")

@@ -19,8 +19,10 @@ def ConservesSupply (ds : List (Endpoint State)) : Prop :=
   ∃ s, init.init c [n] = .done s ∧
     ∀ t, Property.History ds s t → t.supply = n ∧ sumsTo t.balances n
 
-theorem issuedSupply :
-    ∃ m, (parse raw).toOption = some m ∧ ConservesSupply (m.rows.map Row.endpoint) := by
+def Issuance : Prop :=
+  ∃ m, (parse raw).toOption = some m ∧ ConservesSupply (m.rows.map Row.endpoint)
+
+theorem issuedSupply : Issuance := by
   refine ⟨model, by decide +kernel, ?_⟩
   change ConservesSupply methods
   intro c n h width

@@ -339,10 +339,12 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
                  "namespace Hence.ModelCertificate" + body)
-    return check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes)
+    profile = dependency if package is not None else ("factory" if factory else "model")
+    return check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes,
+                       "property-" + profile)
 
 
-def check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes):
+def check_claim(raw, abi, proof, imports, parser, statement, witness, trust, scopes, inventory):
     """Reparse the literal source and check the requested theorem in a separate module."""
     expected = f"""{imports}
 import Hence.DSL.Source.Json
@@ -350,9 +352,10 @@ namespace Hence.Request
 set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def Delivery : Prop := {statement}
-#eval match {parser} raw with
+def exportABI : IO Unit := match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -367,7 +370,7 @@ end Hence.Request
 """
     with TemporaryDirectory(dir=WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(abi)},
-                                Path(tmp), expected, binding, trust, scopes)
+                                Path(tmp), expected, binding, trust, scopes, inventory=inventory)
 
 
 def prove(raw, query, out=None, package=None, *, trust=None, order="nondecreasing"):

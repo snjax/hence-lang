@@ -755,12 +755,12 @@ end Hence.Request
     return expected, binding
 
 
-def replay(files, trust, folder=None):
+def replay(files, trust, folder=None, *, inventory=None):
     if folder is None:
         with TemporaryDirectory() as tmp:
-            return replay(files, trust, Path(tmp))
+            return replay(files, trust, Path(tmp), inventory=inventory)
     return auto_trust.check(files, folder, files["Expected.lean"], files["Request.lean"],
-                            trust, ("FixedRequest",))
+                            trust, ("FixedRequest",), inventory=inventory)
 
 
 def workers():
@@ -1235,7 +1235,9 @@ def _verify(path, directory, trust, program, *, gas=False, requests=None):
 
     with ReplayPool(max_workers=1) as worker, TemporaryDirectory() as tmp:
         pending = worker.submit(regenerate)
-        report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",))
+        inventory = "book" if fixed_source.profile(program) else None
+        report = auto_trust.check(pending, Path(tmp), expected, binding, trust, ("FixedRequest",),
+                                  inventory=inventory)
         return _deliver("verify", path, directory, trust, pending.result(), report, Path(tmp), gas, program,
                         requests=requests)
 
@@ -1333,7 +1335,8 @@ def run(action, path, directory, trust=None, *, expected_calls=None, call_weight
                              invert_max=invert_max, optimize=optimize, require_guard=gas)
     if action != "explain":
         with TemporaryDirectory() as tmp:
-            report = replay(files, trust, Path(tmp))
+            inventory = "book" if fixed_source.profile(program) else None
+            report = replay(files, trust, Path(tmp), inventory=inventory)
             return _deliver(action, path, directory, trust, files, report, Path(tmp), gas, program,
                             requests=requests)
 
