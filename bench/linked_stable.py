@@ -14,7 +14,7 @@ from stable import A, ABI, B, C, PAIRS, Profile, SCALE, UNIT, quote
 from v1 import ETH, SUPPLY, amount, words
 
 
-def history(h, addresses, extended=False):
+def history(h, addresses, extended=False, *, price=quote):
     assets = {A: addresses["coinA"], B: addresses["coinB"], C: addresses["coinC"]}
     pool = h.pool = addresses["pool"]
     h.ids["decimals"] = h.rpc.keccak(b"decimals()")[:10]
@@ -79,7 +79,7 @@ def history(h, addresses, extended=False):
 
     def swap(name, value, large=False):
         i, j, _ = PAIRS[name]
-        paid, admin = quote(name, r, value)
+        paid, admin = price(name, r, value)
         assert paid > 0
         if not large:
             h.check_abi(name, value, paid, target=pool)
