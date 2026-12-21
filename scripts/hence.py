@@ -29,7 +29,7 @@ ENGINES = {
 }
 
 
-def discover(source: Path, *, candidate=False, engine=None):
+def discover(source: Path, *, candidate=False, engine=None, explain=False):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
     support = ()
@@ -39,7 +39,7 @@ def discover(source: Path, *, candidate=False, engine=None):
     run(ROOT, "build", "Hence.DSL.Fixed.Source", "Hence.DSL.Source.CheckedUpdate", "Hence.DSL.Inventory.Source",
         "Hence.DSL.Ledger.Core", "Hence.IR.Auto.Export", "Hence.DSL.LibraryForward",
         "Hence.Proof.ViewRouter.Report", *support)
-    opts = ["--candidate"] if candidate else []
+    opts = ["--candidate"] if candidate or explain else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
     if "unsupportedBook" in info:
         raise ValueError("Unsupported account book. " + info["unsupportedBook"])
@@ -343,7 +343,7 @@ def perform(args, source):
             return
     else:
         reuse = args.command == "build" and args.engine in (None, "auto")
-        info = discover(source, candidate=reuse, engine=args.engine)
+        info = discover(source, candidate=reuse, engine=args.engine, explain=args.command == "explain")
         candidate = info.get("candidate")
         engine = info["engine"]
         if calls is not None and engine != "book":
@@ -384,6 +384,9 @@ def perform(args, source):
             import view_router
             view_router.show(info["evidence"])
         if args.command == "explain":
+            if engine == "auto":
+                import auto_explain
+                print(auto_explain.describe(info["candidate"]["parsed"]))
             if engine == "static":
                 if "arity" in info:
                     print(f"Arguments  {info['arity']} uint256")

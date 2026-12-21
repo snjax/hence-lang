@@ -673,7 +673,7 @@ def reserve_limbs(writes, premises, slots, wide, spare):
 
 def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_heads=None,
              failures=None, events=None, fast_guards=True, early_exits=False, entry=(), packing=(),
-             inherited=(), wide_slots=None):
+             inherited=(), wide_slots=None, explain=None):
     """Produce an initial candidate. Unproved domain conditions fail the build."""
     words = {"uint", "address", "bool"}
     wide_slots = wide_slots or {}
@@ -778,6 +778,9 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
     multi = bool(wide_checks or quotients or products or "uintHi" in m["inputs"] or writes.keys() & wide_slots.keys()
                  or any(limbs(t) for test in checks + implicit for t in test[1:])
                  or any(x[0] == "scalar" and x[1] in wide_slots for x in answers))
+
+    if explain is not None:
+        explain.arithmetic(m, products, quotients, wide_checks, wide_slots, writes)
 
     # For a large binary radix, the remainder can use a short generated
     # mask (smaller init code) or PUSHn (lower execution cost). Compare
@@ -1109,7 +1112,7 @@ def field_layout(slots, fields, inputs):
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
                 weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None,
-                banks=(), existing_wide=None):
+                banks=(), existing_wide=None, explain=None):
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -1166,11 +1169,19 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             checks = auto_guards.preflight(checks, samples)
         writes, premises = resolve_writes(m, (checks, sensitive, writes), invariants, derived, packing, totals)
         reserve_limbs(writes, premises, slots, wide_slots, spare)
+        if explain is not None:
+            explain.transition(m, simplify_bias(checks), sensitive, writes)
         return m, (checks, sensitive, writes)
 
     # A getter may precede the only path that requires a high word.
-    trees = [paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None))
-             for m, tag in zip(methods, tags, strict=True)]
+    trees = []
+    for m, tag in zip(methods, tags, strict=True):
+        try:
+            trees.append(paths(m, lambda arm: leaf(arm, failures.get(tag) if failures else None)))
+        except ValueError as exc:
+            if explain is None:
+                raise
+            raise ValueError(f"{m['name']} (0x{tag:08x}) {exc}") from exc
     if wide_slots and packing:
         raise ValueError("two-word fields need an unpacked layout")
     tests, shared = [], []
@@ -1216,7 +1227,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             block = schedule(method, layouts[k], denied, invariants, reject, derived, needed, wide_slots=wide_slots,
                              failures=failures, events=events, fast_guards=fast_guards,
                              early_exits=early_exits, entry=entry, packing=packing,
-                             inherited=inherited)
+                             inherited=inherited, explain=explain)
             if narrow and failures:
                 block, failures = narrow_guards(block, failures)
             edges.extend((len(code) + pc, edge, why) for pc, edge, why in failures)

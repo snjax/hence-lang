@@ -51,7 +51,9 @@ if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi
 grep -q 'use --engine fixed' error
 
 out="output directory/Allocation"
-hence explain "$src" --engine auto
+hence explain "$src" --engine auto | tee allocation.log
+grep -Fq 'Derived   fees = 10000 - (free + reserved)' allocation.log
+grep -Fq 'May write free, reserved, fees' allocation.log
 hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
 hence prove "$src" --nondecreasing fees --package "$out"

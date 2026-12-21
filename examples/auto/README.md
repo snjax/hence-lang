@@ -8,6 +8,8 @@ hence build examples/auto/Allocation.hence .work/AllocationTest
 hence verify examples/auto/Allocation.hence .work/AllocationTest
 ```
 
+Read the `Derived` line in the report. The invariant fixes `fees = 10000 - (free + reserved)`. The compiler needs two storage slots for the three balances. The method may change all three. Remove the invariant and run `explain` again. The compiler identifies `allocate` and the missing equation for `fees`. Restore it before building.
+
 In [Points](Points.hence), each `Wallet` has a `points: UInt` field. The ABI encodes the `user: Wallet` argument as an `address`. In `redeem`, `Wallet(msg.sender)` identifies the owner on each call. Anyone can call `grant` in this tutorial.
 
 [FixedUnits](FixedUnits.hence) has a fixed supply. The debit `src.units -= amount`, the unknown `to.units = ?` and the constraint `invariant sum(Wallet.units) = 1000000000000000000000000` determine the transfer. A self-transfer preserves the balance but still requires sufficient funds. Without `require`, insufficient funds cause an empty revert. The explicit `require` selects the typed error `InsufficientBalance(amount)`.

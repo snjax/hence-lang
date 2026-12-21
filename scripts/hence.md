@@ -8,7 +8,11 @@ hence build examples/checked/Square.hence .work/Square
 hence verify examples/checked/Square.hence .work/Square
 ```
 
-`explain` parses the source and lists the selected profile and methods. A successful parse alone says nothing about the existence of a verified implementation.
+`explain` parses the source and lists the selected profile and methods. For the Auto profile, it also runs the default compiler up to the proposal. Try `hence explain examples/auto/FixedUnits.hence`. You can inspect ABI selectors, constructor assignments, invariants, storage, checks, updates, events and return values before running a proof.
+
+In this report, `$1` is the first ABI argument word. A 512-bit input consumes two consecutive words, high word first. `May write` lists the logical targets across all branches. `Derived` marks a field reconstructed from other fields. Each right side uses the state at entry, so updates apply simultaneously. `Require` comes from an explicit precondition. `Implicit` covers checks such as a debit that must be funded. The compiler can share checks or prove them redundant.
+
+The report is a proposal. Packing, workload tuning and later proof attempts may change it. Use `verify` to check a specific package.
 
 `build` compiles the contract and checks the proof in Lean before writing the package to a fresh directory. A standard package includes `creation.hex`, `runtime.hex`, `abi.json` and a `.lean` certificate. Additional files and guarantees depend on the profile.
 
