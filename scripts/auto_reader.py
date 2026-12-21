@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 import auto_trust
 import checked
+from hence import discover  # Resolve before an Anvil sandbox prepends bench/hence.py.
 import verify_auto
 import view_link
 import view_router
@@ -22,7 +23,6 @@ class Reader:
     @classmethod
     def read(cls, source, package, peer, target, trust):
         """Reconstruct the original link for comparison. Never import a supplied proof."""
-        from hence import discover
         raw = source.read_bytes()
         verify_auto.require_source(raw)
         with TemporaryDirectory(dir=verify_auto.WORK) as tmp:
