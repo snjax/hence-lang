@@ -1,0 +1,127 @@
+"""Compile a finite Auto migration plan and replay its exact runtime in Lean.
+
+This is unguarded frame code. Authorization, one-time invocation and the
+implementation switch belong to the surrounding upgrade protocol.
+"""
+from auto_recode import occupied, rows
+from inventory_boot import push
+from segments import boundaries
+
+
+def read(image, key):
+    """Low limb for a wide scalar, decoded lane for a packed one."""
+    for pair in image.packing:
+        if key == pair.high:
+            lane = push(image.slots[pair.low]) + b"\x54" + push(pair.bits) + b"\x1c"
+            return lane + (push(pair.bias) + b"\x01" if pair.bias else b"")
+        if key == pair.low:
+            return push(image.slots[key]) + b"\x54" + push(pair.radix - 1) + b"\x16"
+    if key in image.slots:
+        return push(image.slots[key]) + b"\x54"
+    if key in image.derived:
+        raise ValueError(f"migration code cannot materialize derived value {key}")
+    return push(0)
+
+
+def emit(image, expr):
+    match expr:
+        case ("clear",):
+            return push(0)
+        case ("word" | "low", name):
+            return read(image, name)
+        case ("high", name):
+            return push(image.wide[name]) + b"\x54" if name in image.wide else push(0)
+        case ("packed", x, y, bits, bias):
+            upper = push(bias) + read(image, y) + b"\x03" if bias else read(image, y)
+            return upper + push(bits) + b"\x1b" + read(image, x) + b"\x01"
+    raise ValueError("unknown migration encoding")
+
+
+def runtime(a, b):
+    plan = rows(a, b)
+    if not plan:
+        raise ValueError("migration code requires at least one scalar write")
+    # Save all values on the stack before any write, including cyclic moves.
+    values = b"".join(emit(a, expr) for _, expr in plan)
+    stores = b"".join(push(i) + b"\x55" for i, _ in reversed(plan))
+    return values + stores + b"\x00"
+
+
+def trace(code):
+    """Emit a proof of the actual opcodes. Lean checks the PCs, stack limits,
+    the gas bound, receipt and each word against the independently bound plan.
+    """
+    pcs = list(boundaries(code))
+    if (not code or len(code) > 24576 or pcs[-1] != len(code) or code[pcs[-2]] != 0):
+        raise ValueError("expected a complete migration runtime ending in STOP")
+    steps, gas, reads, writes = [], 0, 0, 0
+    for i, pc in enumerate(pcs[:-2]):
+        op, prev = code[pc], f"h{i}"
+        if op == 0x54 and not writes:
+            term = f"{prev}.load rfl (of_decide_eq_true rfl)"
+            gas += 2100
+            reads += 1
+        elif op == 0x55:
+            if not writes:
+                steps += ["  cases ro : e.static", f"  case true => exact {prev}.staticWrite rfl ro",
+                          "  case false =>"]
+            term = f"{prev}.store rfl ro (of_decide_eq_true rfl)"
+            gas += 22100
+            writes += 1
+        elif op in (0x16, 0x1b, 0x1c) and not writes:
+            if op == 0x16:
+                if not i or not 0x60 <= code[pcs[i-1]] <= 0x7f:
+                    raise ValueError("no literal lane mask in migration")
+                mask = int.from_bytes(code[pcs[i-1]+1:pc], "big")
+                term = f"tickMask {mask.bit_length()} {prev} rfl"
+            elif op == 0x1b:
+                term = f"tickLeft {prev} rfl (of_decide_eq_true rfl)"
+            else:
+                term = f"tickRight {prev} rfl"
+            term += " (of_decide_eq_true rfl)"
+            gas += 3
+        else:
+            if 0x60 <= op <= 0x7f:
+                value = int.from_bytes(code[pc+1:pcs[i+1]], "big")
+                step = (f"Storage.step_next (Checked.pushWide (n := {op-95}) (x := {value}) "
+                        "(by decide) rfl rfl)")
+            elif op == 0x5f or (op in (0x01, 0x03) and not writes):
+                step = f"Region.op{op:02x} rfl"
+            else:
+                raise ValueError(f"unexpected migration opcode 0x{op:02x} at pc {pc}")
+            term = f"instruction {prev} _ _ ({step}) (of_decide_eq_true rfl)"
+            gas += 2 if op == 0x5f else 3
+        steps.append(("    " if writes else "  ") + f"have h{i+1} := {term}")
+    if not writes:
+        raise ValueError("migration code has no SSTORE")
+    # Bind each touch explicitly. Definitional normalization of a nested
+    # warmed storage record scales poorly as the number of reads grows.
+    touched = ".touch (" * reads + "⟨rfl,rfl⟩" + ")" * reads
+    stores = ".store (" * writes + touched + ") ?_" * writes
+    steps += [f"    have done := h{len(pcs)-2}.halt (bound := {gas}) (rev := false) (data := []) rfl (by decide)",
+              "    refine ⟨_, done, ?_⟩", "    unfold migration", f"    refine {stores}"]
+    return gas, "\n".join(steps)
+
+
+def proof(a, code, tactics):
+    cap, steps = trace(code)
+    hints = "\n".join(f"  have bound{k} := valid {k} (by decide)\n"
+                      f"  simp only [modulus,Nat.reducePow] at bound{k}" for k in sorted(occupied(a)))
+    # Normalize checked SUB before rewriting EVM words as large Nat literals.
+    # Otherwise Presburger arithmetic sees a quotient of a huge modular term.
+    return f"""
+open EVM IR
+
+def migrationCode : Bytes := {list(code)}
+
+theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
+  intro s valid safety i e
+{hints}
+  simp [migration,Migration.Encoding.Safe,Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus] at safety
+  have h0 : Reached migrationCode i e s 0 {{}} s := Reached.start (Storage.Path.refl _ _) .refl
+{steps}
+    all_goals
+      repeat' rw [subWord (by unfold modulus at *; omega) (by unfold modulus; omega)]
+      simp [Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus,Storage.State.touch]
+    all_goals first | (rw [Nat.mod_eq_of_lt (by omega)]; omega) | {tactics.arithmetic}
+"""

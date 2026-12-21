@@ -233,6 +233,7 @@ import Hence.IR.Auto.Offset
 import Hence.IR.Auto.Version
 import Hence.IR.Auto.Retention
 import Hence.IR.Auto.Recode
+import Hence.IR.Auto.RecodeCode
 import Hence.IR.Checked.Update.Gated
 import Hence.IR.Checked.Update.Record
 import Hence.ThreePool.Events

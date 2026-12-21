@@ -608,6 +608,9 @@ def main():
                     help="fixed executes the two trusted local Lean sources")
     up.add_argument("--migrate-layout", action="store_true",
                     help="auto only, prove a snapshot storage transformation for the new layout")
+    up.add_argument("--migration-code", type=Path, metavar="FILE.hex",
+                    help="with --migrate-layout, prove and emit unguarded runtime for the storage owner's "
+                         "frame only. Requires an authorized, one-time atomic upgrade around it")
     up.add_argument("--keep-behavior", action="store_true",
                     help="include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",
@@ -844,6 +847,8 @@ def main():
                         trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
+                if args.migration_code is not None:
+                    raise ValueError("--migration-code requires --engine auto")
                 if args.migrate_layout:
                     raise ValueError("--migrate-layout requires --engine auto")
                 from fixed_upgrade import upgrade
@@ -858,7 +863,7 @@ def main():
             from auto_upgrade import upgrade
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
-                           migrate_layout=args.migrate_layout)
+                           migrate_layout=args.migrate_layout, migration_code=args.migration_code)
         if args.command == "prove":
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":

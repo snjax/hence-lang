@@ -33,6 +33,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Retention.KeepsBehavior.runtime", "IR.Auto.RetainedVersion.replacement",
     "IR.Auto.Migrates.transactions", "IR.Auto.Migration.equal", "IR.Auto.Migration.unchanged",
     "IR.Auto.Migration.bank", "IR.Auto.Migration.vacant", "IR.Auto.Migration.valid",
+    "IR.Auto.ExecutableMigration.transactions", "IR.Auto.Migration.Applied.touch",
+    "IR.Auto.Migration.Applied.store", "IR.Auto.Migration.Applied.admissible", "IR.Auto.Migration.Executes.world",
     "IR.Auto.Runtime.world", "IR.Auto.Runtime.receipt", "IR.Auto.WorldReady.reframe",
     "IR.Auto.Runtime.explains", "IR.Auto.Runtime.success", "IR.Auto.Verified.worldHistories",
     "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",

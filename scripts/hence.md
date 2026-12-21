@@ -919,7 +919,22 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
 
 [Rate](../examples/auto/curves/Rate.hence) stores both values in word `w` at slot 0. The generated plan writes `w % 2^112` to slot 0 and `w / 2^112 + 1` to slot 1. Both expressions read the original snapshot. Reading slot 0 after overwriting it would lose the number of units. Reversing the packages proves repacking and clears slot 1.
 
-The [certificate](../Hence/IR/Auto/Recode.lean) binds both programs, both layouts, the exact write plan and the retention flags. For every valid old state with unused slots zero, Lean checks word bounds, distinct write targets, preservation of every old logical value including the derived rate, zero initialization of new fields and all new invariants. Existing address banks must stay in place. Writes cannot touch any bank. The proof covers the mathematical transformation between transactions. Executing it on chain, proxy service slots and upgrade authorization remain outside its scope.
+The [certificate](../Hence/IR/Auto/Recode.lean) binds both programs, both layouts, the exact write plan and the retention flags. For every valid old state with unused slots zero, Lean checks word bounds, distinct write targets, preservation of every old logical value including the derived rate, zero initialization of new fields and all new invariants. Existing address banks must stay in place. Writes cannot touch any bank. By default this proves the mathematical transformation between transactions.
+
+### Compiling a migration runtime
+
+Add `--migration-code` to produce EVM runtime bytes and prove that running those exact bytes implements the checked plan.
+
+```sh
+hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
+  --migrate-layout --migration-code .work/unpack.hex --keep-behavior --out .work/UnpackCode.lean
+```
+
+**Never expose the runtime as a public upgrade.** The hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
+
+The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. A plan with no scalar writes or one that must materialize a previously derived formula is rejected in this mode. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
+
+Run `python3 -B scripts/test_auto_recode.py --linked --anvil` with the benchmark toolchain to replay both directions in a local Cancun node. The test replaces code at the same address to isolate the storage transform. It checks a failed transaction, an ordinary quote and both 112-bit fields at their upper bound.
 
 ## Fixed upgrades with balances
 

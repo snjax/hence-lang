@@ -8,19 +8,26 @@ def occupied(image):
     return set(image.slots.values()) | set(image.wide.values())
 
 
-def plan(a, b):
+def rows(a, b):
     """Read the original snapshot even when source and target slots overlap."""
     pairs = {p.low: p for p in b.packing}
     rows = []
     for k, i in b.slots.items():
         if p := pairs.get(k):
-            rows.append((i, f".packed {quote(k)} {quote(p.high)} {p.bits} {p.bias}"))
+            rows.append((i, ("packed", k, p.high, p.bits, p.bias)))
         elif k in b.wide:
-            rows.extend([(i, f".low {quote(k)}"), (b.wide[k], f".high {quote(k)}")])
+            rows.extend([(i, ("low", k)), (b.wide[k], ("high", k))])
         else:
-            rows.append((i, f".word {quote(k)}"))
-    rows.extend((i, ".clear") for i in occupied(a) - occupied(b))
-    return seq(f"({i}, {rhs})" for i, rhs in sorted(rows))
+            rows.append((i, ("word", k)))
+    rows.extend((i, ("clear",)) for i in occupied(a) - occupied(b))
+    return sorted(rows)
+
+
+def plan(a, b):
+    def render(op, *args):
+        return " ".join(["." + op, *(quote(v) if isinstance(v, str) else str(v) for v in args)])
+
+    return seq(f"({i}, {render(*rhs)})" for i, rhs in rows(a, b))
 
 
 def request(a, b):

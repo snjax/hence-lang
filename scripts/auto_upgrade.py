@@ -70,19 +70,27 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
             yield f"changed DSL body or result of {name}"
 
 
-def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, expected=False):
+def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None, expected=False):
+    if execution is not None and not migrate_layout:
+        raise ValueError("--migration-code requires --migrate-layout")
     flags = " ".join(str(x.parameterized).lower() for x in (a, b))
     if migrate_layout:
         import auto_recode
         params = auto_recode.request(a, b) if expected else "Earlier.layout Later.layout migration"
         abi = str(keep_abi or keep_behavior).lower()
-        return "Hence.IR.Auto.Recode", f"MigratedVersion {params} {abi} {str(keep_behavior).lower()} {flags}"
+        params = f"{params} {abi} {str(keep_behavior).lower()} {flags}"
+        if execution is not None:
+            import auto_migration
+            cap, _ = auto_migration.trace(execution)
+            code = list(execution) if expected else "migrationCode"
+            return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
+        return "Hence.IR.Auto.Recode", f"MigratedVersion {params}"
     if keep_abi or keep_behavior:
         return "Hence.IR.Auto.Retention", f"RetainedVersion {str(keep_behavior).lower()} {flags}"
     return "Hence.IR.Auto.Version", "ReplacementFor " + flags
 
 
-def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
+def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
@@ -90,7 +98,7 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout)
+                              migrate_layout=migrate_layout, execution=execution)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -119,6 +127,10 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     witness = f"""{header}⟨{args},
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
     {evidence}, compatible{extra}⟩"""
+    if execution is not None:
+        import auto_migration
+        compatibility += auto_migration.proof(a, execution, tactics)
+        witness = "⟨executes, " + witness + "⟩"
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
         prefix, body = item.proof.split("namespace Hence.Generated\n", 1)
@@ -190,9 +202,9 @@ theorem stableLater : Durable Later.layout := by
 """
 
 
-def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
+def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, expected=True)
+                              migrate_layout=migrate_layout, execution=execution, expected=True)
     scope = "open EVM\n" if migrate_layout else ""
     expected = f"""import {module}
 import Hence.DSL.Source.Json
@@ -222,11 +234,26 @@ end Hence.Request
                                 Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"))
 
 
-def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False):
+def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
+            migrate_layout=False, migration_code=None):
     auto_trust.check_output(out, trust)
+    if migration_code is not None:
+        if not migrate_layout:
+            raise ValueError("--migration-code requires --migrate-layout")
+        auto_trust.check_output(migration_code, None)
+        if out is not None:
+            paths = [out.resolve()]
+            if trust:
+                paths.append(out.with_name(out.name + ".trust.json").resolve())
+            dest = migration_code.resolve()
+            if any(path == dest or path in dest.parents or dest in path.parents for path in paths):
+                raise ValueError("use separate paths for the proof, trust report and migration code")
     a = Artifact.read(old, first, trust=trust)
     b = Artifact.read(new, second, trust=trust)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
+    if migration_code is not None:
+        import auto_migration
+        policy["execution"] = auto_migration.runtime(a, b)
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("Hence.Automation.Solver")
@@ -240,7 +267,14 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             print(f"upgrade: {difference}", file=sys.stderr)
         raise
     auto_trust.publish(out, proof, report)
-    if migrate_layout:
+    if migration_code is not None:
+        migration_code.parent.mkdir(parents=True, exist_ok=True)
+        with migration_code.open("x") as f:
+            f.write(policy["execution"].hex() + "\n")
+        print("Proved the exact migration runtime in the storage owner's frame.", migration_code)
+        print("WARNING: unguarded runtime only. Never expose as a public upgrade. The caller must authorize, "
+              "invoke once and atomically install the new implementation on success.")
+    elif migrate_layout:
         print("Proved the snapshot migration for every admissible state of the earlier layout.")
         print("This certificate covers the storage transform only. It does not execute migration bytecode.")
     else:
