@@ -795,6 +795,8 @@ Hence.IR.Auto.CallWord
 Hence.IR.Auto.Events
 Hence.IR.Auto.FrameAbort
 Hence.IR.Auto.FrameSearch
+Hence.IR.Auto.FrameSupport
+Hence.IR.Auto.InstructionScan
 Hence.IR.Auto.Journal
 Hence.IR.Auto.QuoteReplay
 Hence.IR.Auto.Remote.Reserve

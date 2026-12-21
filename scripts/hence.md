@@ -483,11 +483,27 @@ In the second mode, the `coverage.storageHistory.journal` [direct-chain](../Henc
 
 For a finite history, [`Witness.preflight`](../Hence/Market/TotalHistory.lean) calculates the deployment address and checks the activation conditions. It is [extracts pairs of the owner and recipient of the permit](../Hence/Market/LiveInputs.lean) from `approve`, `allowance` and `transferFrom` decoded queries. For different pairs, the difference between the calculated slots is checked. A global assumption about Keccak injectability is not required here. [Interim requests](../Hence/IR/Auto/ServicePreflight.lean) is executed once with a search restriction. The next request receives the result, taking into account the payment and revert. The last request is sufficient to check the entry or prefix. The `verifyBatch` theorem connects a successful test with the result of the constructor and the compliance of the entire history of the specification.
 
-For each [tester](../Hence/Market/InputCoverage.lean) frame, lock, fail, 8 reads, and 4 local changes without external execution conditions. For 4 quotes at the actual entry to the token, a normal address and code that has passed `localOnly` are enough. For 19 inputs with external interactions and recording, the static mode, gas below 115 and verified failures prior to the first external call are taken into account.
+#### Which external calls does the model cover?
 
-For a particular state and frame, `Witness.detect` applies these rules first. If these are insufficient, [bytecode](../Hence/World/CodeProbe.lean) calculates call addresses from the state of the machine, including the results of previous calls. The `fuel` limit limits the search for an inspector and does not affect the EVM gas. If [theorem](../Hence/Market/TotalHistory.lean) is met, the result `true` will close the child call obligation. When the limit is exhausted, the search leaves the obligation open.
+For a Market frame the [input check](../Hence/Market/InputCoverage.lean) tries to establish that every child that starts has a modeled result. A child can return, revert, or hit an EVM exception. This check alone says nothing about whether a token honors its economic obligations.
 
-[pattern-checking](../Hence/World/CodeImages.lean) remains available for symbolic inputs. It is required that each address reached be outside of precompiles, and the code matches the verified image, the code of the pool itself, or is empty. This achievable address condition remains the premise of the theorem. Pre-made results of child calls are not required. Executability check allows revert and does not certify the economic properties of the token.
+| Path | When the input check suffices |
+| --- | --- |
+| Locked entry, invalid calldata or nonpayable value | The pool stops before any call. |
+| 8 local reads and 4 local writes | No external execution is needed. |
+| 4 quotes | If the token frame starts, the token must be outside the precompile range and its code must pass `FrameSupport.localOnly`. |
+| 19 other entries, including `receive()` | Static execution, less than 115 gas, or failure of a checked guard before the first call. Other cases require checking the child paths. |
+
+For concrete inputs, `Witness.detect` tries this check first and then [follows the execution](../Hence/World/CodeProbe.lean), including targets computed from earlier replies. A small search budget may leave the question open. It does not change the frame's gas.
+
+To locate a missing rule, call [`FrameSupport.inspect journal frame`](../Hence/IR/Auto/FrameSupport.lean). The `coverage.frameSupport` certificate applies to the installed Market image outside the precompile range. At the full interpreter bound of `frame.gas + 1`, Lean rules out search exhaustion and proves two possible outcomes.
+
+- `.completed result` gives the exact interpreter result and discharges the child execution requirement, even for caught child failures and parent reverts.
+- `.missing gap` means execution reached a different code address where the model has no rule. Check `gap.entry.depth`, `gap.frame.codeAt` and `gap.frame.owner`. The last two can differ under `DELEGATECALL`. If `gap.before` is `none`, the target is a precompile (addresses 1 through 10). For `some p`, `p.cpu.pc` and `World.Execution.opcode p` identify the unsupported instruction.
+
+For symbolic inputs, [`Witness.active`](../Hence/Market/TotalHistory.lean) also accepts a table of external images checked with `FrameSupport.accepts`. Every reached frame must execute outside the precompile range and use empty code, the pool image, or one of the listed images. There is no need to supply child results.
+
+The [block scan](../Hence/IR/Auto/InstructionScan.lean) checks entry and every legal `JUMPDEST`. It skips instructions after `STOP`, `JUMP`, `RETURN`, `REVERT` or `INVALID` until the next legal destination. It decodes `PUSH` widths even inside skipped regions and always checks the fallthrough of `JUMPI`. All bytes remain visible to code-reading instructions. A legal destination in metadata can still make the scan reject an image. The concrete check can handle such an image when execution never reaches an unsupported instruction.
 
 Theorem `JournalHistory` refers to valid queries. The sender, the frame budget and the list of hot addresses are set by the environment. Signature, nonce and payment of gas are outside the verification. Prerequisites for child call responses and the admissibility of entering DSL are checked on the status obtained after the previous step and the payment is credited. The conduct of external contracts is checked at level ABI.
 

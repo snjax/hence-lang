@@ -1,5 +1,5 @@
 import Hence.Market.StateHistory
-import Hence.World.CodeLocal
+import Hence.IR.Auto.FrameSupport
 import Hence.World.CodeReceipts
 
 /-! Discharge the child obligation from the actual selector, storage owner
@@ -18,7 +18,7 @@ def assessmentCovered (p : Process) (token : Address) : Bool :=
   if p.env.gas < Query.fee p then true
   else if q.env.gas < StaticRead.fee q token then true
   else if q.journal.depth+1 > 1024 then true
-  else !Calls.precompile token && Coverage.localOnly (p.journal.ledger.code token)
+  else !Calls.precompile token && FrameSupport.localOnly (p.journal.ledger.code token)
 
 def quoteCovered (j : State) (f : World.Frame) (plan : Bucket.Plan) (token : Address)
     (r : Route) (pc reply : Nat) : Bool :=
@@ -49,7 +49,7 @@ private theorem assessmentTotal {j : State} {p : Process} {token : Address} {r :
   · rw [ite_eq_left depth, Gate.rejected]; split <;> exact ⟨_,rfl⟩
   rw [ite_eq_right depth]
   obtain ⟨native,ok⟩ := Bool.and_eq_true_iff.mp cert
-  obtain ⟨a,ran⟩ := Coverage.local_total (j:=Query.entry p token) (f:=Query.child p token)
+  obtain ⟨a,ran⟩ := FrameSupport.leaf (j:=Query.entry p token) (f:=Query.child p token)
     ok rfl (show Calls.precompile token = false from by simpa using native)
   rw [ran]
   simp only [Option.bind_some]

@@ -56,7 +56,7 @@ theorem Checked.detected (h : Checked actions boot body base total w)
     input checker. For other requests only reached code matters. -/
 def Witness.active (w : Witness) (raw : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (p : DSL.Service.Program) (live : LP.Scope) :=
-  ∀ table : List EVM.Bytes, table.all World.Execution.Coverage.accepts = true →
+  ∀ table : List EVM.Bytes, table.all FrameSupport.accepts = true →
     ServiceReplay.ActiveHistory boot body base total p (Inputs live) (StateAt p live)
       (Applied raw w p live) DSL.empty w.protection (w.funded raw body p)
       (w.supported p (body :: table))
@@ -69,7 +69,7 @@ theorem Checked.active (h : Checked actions boot body base total w)
   intro j f a img fit st test
   rcases test with ⟨_,detected⟩ | known
   · exact h.detected src sep img fit st detected
-  · exact ServiceReplay.Sufficient.images h.opcodes checked img fit st known
+  · exact FrameSupport.images h.opcodes checked known.1 known.2
 
 /-- The only inputs to a finite activation check. The runtime, owner,
     touched allowance pairs, storage and outcomes are derived. -/

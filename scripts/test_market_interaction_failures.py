@@ -183,6 +183,30 @@ def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
     depth := c.depth}
   (j,f)
 
+-- Exercise CALL and DELEGATECALL through every reached external site.
+-- A missing instruction carries the actual owner, selected code and PC.
+def support (sample : Case) (remote : Bool) : Bool :=
+  let (j,f) := setup sample {} 2000000
+  let check (outer : Bytes) (depth target pc : Nat) (delegate : Bool) :=
+    let table := fun a => if a == 200 then code else if a == 201 then [0x60,0xff,0x5e] else outer
+    let k := {j with ledger := {j.ledger with code := table}}
+    match FrameSupport.inspect k f with
+    | .completed a => (!remote || depth == 0) &&
+        match run k f with
+        | some b => a.exit == b.exit && a.gasLeft == b.gasLeft && a.observed == b.observed
+        | none => false
+    | .missing x => remote && x.entry.depth == depth && (run k f).isNone &&
+        x.frame.codeAt != f.codeAt && (target == 0 || x.frame.codeAt.val == target) &&
+        (if delegate then [300,400,500].contains x.frame.owner.val else x.frame.codeAt == x.frame.owner) &&
+        match x.before with
+        | none => target == 1
+        | some p => target != 1 && p.cpu.pc == pc && Execution.opcode p == 0x5e
+    | .exhausted => false
+  check [0,0x5b,0x5e] 0 0 0 false &&
+    check [0x60,4,0x56,0,0x5b,0x5e] 1 0 5 false &&
+    [false,true].all fun delegate =>
+      check (caught 201 delegate) 2 201 2 delegate && check (caught 1 delegate) 2 1 0 delegate
+
 -- Verify the cutoff against step, including at equality. Unsupported
 -- instructions stay inconclusive. Zero gas suffices for STOP.
 def threshold (p : Process) : Bool :=
@@ -545,6 +569,7 @@ def exercise(plan, extra):
     args = dict(transferFrom=[100, 600, 0], transfer=[600, 1], approve=[600, 2], setup=[400],
                 balanceOf=[100], allowance=[100, 600])
     named = {r[0] for r in frame_cases}
+    remote_count = len(frame_cases)
     frame_cases.extend((tag, args.get(name, []), 0, 20, 0)
                        for name, (tag, *_) in ids.items() if tag not in named)
     assert len(frame_cases) == 36 and {r[0] for r in frame_cases} == {0} | {item[0] for item in ids.values()}
@@ -553,6 +578,7 @@ def exercise(plan, extra):
         f"({row}, {str(row[3] == 0 or row[0] in lookup).lower()}, {str(row[0] in quotes).lower()})"
         for row in rows)
     text = f"""import {INTERACTION_FAILURE}
+import Hence.IR.Auto.FrameSupport
 namespace Hence.TestInteractionFailures
 open World World.Execution
 open IR.Auto
@@ -572,6 +598,8 @@ example : ({sites} : List Nat).all (launchEdge code) = true := by native_decide
 {extra}
 example : (stepCuts && afterChild && blockedCuts) = true := by native_decide
 example : ({frame_cases} : List Case).all frameCuts = true := by native_decide
+example : ({frame_cases[:remote_count]} : List Case).all (fun s => support s true) = true := by native_decide
+example : ({frame_cases[remote_count:]} : List Case).all (fun s => support s false) = true := by native_decide
 example : launchControls = true := by native_decide
 example : samples.all (fun row => atLaunch row.1) = true := by native_decide
 example : ({views} : List Nat).all (fun sel => atLaunch (sel,[1],0,20,0)) = true := by native_decide
@@ -598,9 +626,10 @@ def main():
     source = replay.DEFAULT.read_text()
     changed = bounded(source).replace("addLiquidity", "issueUnits").replace(
         "ethToTokenSwapInput", "buyUnits").replace("tokenToTokenSwapInput", "bridgeInput")
-    replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
+    replay.lake_build.build(INTERACTION_FAILURE, "Hence.IR.Auto.FrameSupport", stdout=subprocess.DEVNULL)
     for index, plan in enumerate(replay.market.trade_plans([source, changed])):
         exercise(plan, "\n".join(other_sites()) if index == 0 else "")
+    print("Checked complete frame reports with nested calls, delegation, precompiles and hidden instructions.")
     print("Verified instruction gas thresholds on all 35 Market entries per runtime and 256 single-byte opcodes.")
     print("Market ABI, parent, child and local failures checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
 

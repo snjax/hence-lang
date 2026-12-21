@@ -56,6 +56,12 @@ def main():
         assert frame["exhausted"] == "inconclusive" and frame["symbolic"] == ["Coverage.Reached", "demandFails"]
         assert frame["proves"] == ["exactInstructionThresholdOrPermanentFault", "parentException",
                                     "zeroRemainingGas", "restoredJournal", "noNewObservation", "notFunded"]
+        assert coverage["frameSupport"] == dict(
+            signatures=frame["signatures"], calldata="arbitrary", check="IR.Auto.FrameSupport.inspect",
+            theorem="Required.frameSupport", requires=["installedRuntime", "nonPrecompile"],
+            fuel="frame.gas+1", exhausted="impossible",
+            completed=["exactOutcome", "Coverage.Children"],
+            missing=["differentCodeAddress", "reachedPrecompileOrUnsupportedInstruction", "noOutcome"])
         interactions = coverage["interactionFailures"]
         assert interactions["firstChildOnly"] == groups["quotes.observed"]
         assert interactions["signatures"] == (groups["swap"] + groups["routedResult"] +
@@ -118,7 +124,9 @@ def main():
                              conditions=["static", "gasBelow115", "checkedPrefixRefusal"]),
                 dynamic=dict(method="boundedMachinePrefix", fuel="verifierOnly",
                              stopAtLocalTail=True, exhausted="inconclusive"),
-                tokenReadIfEntered=groups["quotes.observed"], tokenRequires=["nonPrecompile", "localOnly"],
+                tokenReadIfEntered=groups["quotes.observed"], tokenRequires=["nonPrecompile", "FrameSupport.localOnly"],
+                externalScan=dict(check="IR.Auto.FrameSupport.accepts", entries=["pcZero", "everyJumpdest"],
+                                  cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"]),
                 fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         assert history["execution"] == dict(
             inputs="framesWithoutReceipts", parentResultAssumed=False, orderedReceipts=True,
@@ -236,6 +244,8 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import Hence.Market.StateHistory" in expected
+        assert "frameSupport : IR.Auto.FrameSupport.Covers body" in expected
+        assert "IR.Auto.FrameSupport.covers Candidate.stages.opcodes" in binding
         assert "interactionFailures : ∀ {p}" in expected and "w.interactionFailures raw body p" in expected
         assert "Candidate.stages.verify.interactionFailures" in binding
         assert "IR.Auto.ServiceLocalRefusal.Covers body reject" in expected

@@ -409,6 +409,12 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
+        frame_support = dict(
+            signatures=returns, calldata="arbitrary", check="IR.Auto.FrameSupport.inspect",
+            theorem="Required.frameSupport", requires=["installedRuntime", "nonPrecompile"],
+            fuel="frame.gas+1", exhausted="impossible",
+            completed=["exactOutcome", "Coverage.Children"],
+            missing=["differentCodeAddress", "reachedPrecompileOrUnsupportedInstruction", "noOutcome"])
         frame_aborts = dict(
             signatures=returns, calldata="arbitrary", lockedEntry=True,
             check="IR.Auto.FrameAbort.probe", demand="IR.Auto.FrameAbort.demand",
@@ -485,7 +491,9 @@ class MarketAudit(auto_trust.Audit):
                           dynamic=dict(method="boundedMachinePrefix", fuel="verifierOnly",
                                        stopAtLocalTail=True, exhausted="inconclusive"),
                           tokenReadIfEntered=groups["quotes.observed"],
-                          tokenRequires=["nonPrecompile", "localOnly"],
+                          tokenRequires=["nonPrecompile", "FrameSupport.localOnly"],
+                          externalScan=dict(check="IR.Auto.FrameSupport.accepts", entries=["pcZero", "everyJumpdest"],
+                                            cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"]),
                           fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         history = dict(scope="admissibleSequences", journal=journal, active=active, fromDeployment=True,
                        funded=funded, execution=execution,
@@ -517,7 +525,7 @@ class MarketAudit(auto_trust.Audit):
                     networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
                     initialPayment=seed, routedGuardFailures=routed, interactionFailures=interactions,
-                    frameAborts=frame_aborts, localFrameGasCaps=local,
+                    frameAborts=frame_aborts, frameSupport=frame_support, localFrameGasCaps=local,
                     quoteFrameGas=dict(sufficient=costs("quotes.observed"), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
                                                  "completedChildIfLaunched"],
@@ -605,6 +613,7 @@ set_option maxHeartbeats 80000000
 {package.literals(files)}
 structure Required : Prop extends
     Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
+  frameSupport : IR.Auto.FrameSupport.Covers body
   coveredCalls : ∃ reject, World.Execution.Gate.Installed body reject ∧
     IR.Auto.ServiceLocalRefusal.Covers body reject
   interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
@@ -633,6 +642,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem {main} : Required where
   toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
+  frameSupport := IR.Auto.FrameSupport.covers Candidate.stages.opcodes
   coveredCalls := ⟨_, Candidate.stages.verify.coveredCalls Candidate.imageChecks.2⟩
   interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
