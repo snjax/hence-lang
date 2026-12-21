@@ -4,6 +4,7 @@ set_option maxHeartbeats 48000000
 set_option maxRecDepth 96000
 
 def source : List Nat := @SOURCE@
+@IDENTITY@
 
 private theorem journal {s t : State} {log : List Effect}
     (run : TokenFlow.Runs DSL.Examples.Stable s log t) : Journal s log t := by

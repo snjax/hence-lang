@@ -34,6 +34,7 @@ theorem deployed (pool a b c : Creation.Request) (calls : List Invocation)
       series calls j = some (receipts,final) ∧ final.ledger.code @POOL@ = suppliedRuntime ∧
       ∀ i n, Cycle.Volume.LossOnTrade (Cycle.Volume.trades calls j receipts i n) := by
   obtain ⟨_,cmodel,h,law⟩ := noRoundTrip
+  rw [sameSource] at h
   have eq := h.decoded.symm.trans requested.2.1.decoded
   have same : cmodel = DSL.Examples.Stable := by simpa using eq
   subst cmodel

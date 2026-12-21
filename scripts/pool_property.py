@@ -15,7 +15,13 @@ ROOTS = ("SourceClaim.noRoundTrip", "DSL.Examples.Stable.Priced.extrema")
 def claim(plan, linked):
     pool, a, b, c = plan.addresses
     params = dict(SOURCE=lp.literal(plan.source), LINKS=lp.literal(plan.addresses), POOL=pool, A=a, B=b, C=c,
-                  TRANSLATION="Hence.Stable.requested.2.1" if linked else "⟨by decide +kernel⟩")
+                  TRANSLATION="by rw [sameSource]; exact Hence.Stable.requested.2.1" if linked else
+                  "⟨by decide +kernel⟩",
+                  IDENTITY="""set_option pp.maxSteps 128 in
+private theorem sameSource : source = Stable.projectSource := by
+  unfold source Stable.projectSource
+  with_reducible rfl
+""" if linked else "")
     template = (lp.ROOT / "scripts/PoolRoundTrip.lean.in").read_text()
     if linked:
         # The deployment has already proved the exact translation. Lean checks
