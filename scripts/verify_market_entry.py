@@ -493,7 +493,8 @@ class MarketAudit(auto_trust.Audit):
                           tokenReadIfEntered=groups["quotes.observed"],
                           tokenRequires=["nonPrecompile", "FrameSupport.localOnly"],
                           externalScan=dict(check="IR.Auto.FrameSupport.accepts", entries=["pcZero", "everyJumpdest"],
-                                            cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"]),
+                                            cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"],
+                                            alternative="literalTargetsInClosedPrefix"),
                           fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         history = dict(scope="admissibleSequences", journal=journal, active=active, fromDeployment=True,
                        funded=funded, execution=execution,

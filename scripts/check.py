@@ -363,6 +363,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Replay.Checked.interactionFailures",
     "Market.Replay.Checked.localRefusals", "Market.Replay.Checked.coveredCalls",
     "IR.Auto.InstructionScan.reached", "IR.Auto.InstructionScan.reachedBlock",
+    "IR.Auto.InstructionScan.Direct.reached", "IR.Auto.InstructionScan.reachedImage",
     "IR.Auto.FrameSupport.precise", "IR.Auto.FrameSupport.missing_iff", "IR.Auto.FrameSupport.covers",
     "IR.Auto.FrameSupport.external", "IR.Auto.FrameSupport.leaf", "IR.Auto.FrameSupport.images",
     "IR.Auto.ServiceLocalRefusal.covers",

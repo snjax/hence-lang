@@ -796,6 +796,7 @@ Hence.Exchange.WireTable
 Hence.IR.Auto.Access
 Hence.IR.Auto.Batch.FrameCost
 Hence.IR.Auto.CallWord
+Hence.IR.Auto.DirectScan
 Hence.IR.Auto.Events
 Hence.IR.Auto.FrameAbort
 Hence.IR.Auto.FrameSearch

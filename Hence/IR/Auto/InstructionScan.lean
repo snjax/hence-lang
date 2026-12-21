@@ -12,7 +12,7 @@ abbrev Policy := Nat → Nat → Bool
 
 /-- STOP, unconditional JUMP, RETURN, REVERT and INVALID have no
     fallthrough edge. Conditional jumps always keep the next edge. -/
-private def endsBlock (op : Nat) := decide (op = 0 ∨ op = 0x56 ∨ op = 0xf3 ∨ op = 0xfd ∨ op = 0xfe)
+def endsBlock (op : Nat) := decide (op = 0 ∨ op = 0x56 ∨ op = 0xf3 ∨ op = 0xfd ∨ op = 0xfe)
 
 private def check (accept : Policy) (blocks : Bool) : Bool → Nat → Nat → Bytes → Bool
   | _,_,_,[] => true

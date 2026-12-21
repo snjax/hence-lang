@@ -126,7 +126,8 @@ def main():
                              stopAtLocalTail=True, exhausted="inconclusive"),
                 tokenReadIfEntered=groups["quotes.observed"], tokenRequires=["nonPrecompile", "FrameSupport.localOnly"],
                 externalScan=dict(check="IR.Auto.FrameSupport.accepts", entries=["pcZero", "everyJumpdest"],
-                                  cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"]),
+                                  cuts=["STOP", "JUMP", "RETURN", "REVERT", "INVALID"],
+                                  alternative="literalTargetsInClosedPrefix"),
                 fallback=["checkedRuntimeTable", "reachedImagesListedOrEmpty", "noReachedPrecompile"]))
         assert history["execution"] == dict(
             inputs="framesWithoutReceipts", parentResultAssumed=False, orderedReceipts=True,

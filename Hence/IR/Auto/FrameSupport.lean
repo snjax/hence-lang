@@ -1,6 +1,6 @@
 import Hence.World.CodeProbe
 import Hence.World.CodeImages
-import Hence.IR.Auto.InstructionScan
+import Hence.IR.Auto.DirectScan
 
 /-! Full-frame support from the actual execution tree or static image checks.
     Nested execution includes earlier completed calls. The reporter never
@@ -121,8 +121,8 @@ theorem missing_iff : run j f = none ↔ ∃ x, Gap.reached x j f := by
   · contradiction
   · exact ⟨_,ok.2⟩
 
-def accepts (code : Bytes) := InstructionScan.blocks (fun _ => Coverage.opcode) code
-def localOnly (code : Bytes) := InstructionScan.blocks (fun _ => Coverage.localOpcode) code
+def accepts (code : Bytes) := InstructionScan.accepts (fun _ => Coverage.opcode) code
+def localOnly (code : Bytes) := InstructionScan.accepts (fun _ => Coverage.localOpcode) code
 
 variable {code body : Bytes}
 
@@ -182,7 +182,7 @@ theorem covers (cert : Coverage.accepts body = true) : Covers body := by
     rw [ok.1] at ran
     contradiction
 
-/-- A table with compatible blocks can discharge the child premise even
+/-- A table of verified images can discharge the child premise even
     when metadata or inline data contains unsupported instructions. -/
 theorem images {table : List Bytes} (cert : Coverage.accepts body = true)
     (checked : table.all accepts = true) (live : Coverage.UsesImages (body :: table) j f)
@@ -201,14 +201,14 @@ theorem images {table : List Bytes} (cert : Coverage.accepts body = true)
     rcases List.mem_cons.mp member with pool | listed
     · exact (strict cert pool path bad).elim
     have ok := List.all_eq_true.mp checked _ listed
-    exact (supported (InstructionScan.reachedBlock (rule:=fun _ => Coverage.opcode)
+    exact (supported (InstructionScan.reachedImage (rule:=fun _ => Coverage.opcode)
       ok (fun _ => rfl) rfl path) bad).elim
 
 theorem leaf (cert : localOnly code = true) (installed : j.ledger.code f.codeAt = code)
     (ordinary : Calls.precompile f.codeAt = false) : ∃ a, run j f = some a := by
   have localStep : ∀ {p}, Coverage.Reached (start j f) p →
       Coverage.localOpcode (opcode p) = true :=
-    fun {_} path => InstructionScan.reachedBlock (rule:=fun _ => Coverage.localOpcode)
+    fun {_} path => InstructionScan.reachedImage (rule:=fun _ => Coverage.localOpcode)
       cert (fun _ => rfl) installed path
   have only : ∀ {k g}, Coverage.Descendant j f k g → k = j ∧ g = f := by
     intro k g node
