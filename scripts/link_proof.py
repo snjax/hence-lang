@@ -9,7 +9,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+
+if __package__:
+    from . import lake_build
+else:
+    import lake_build
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / ".work"
@@ -450,7 +454,7 @@ def run(folder, *args):
     env.setdefault("LEAN_NUM_THREADS", "4")
     if "leanchecker" in args:
         env["LEAN_NUM_THREADS"] = "2"
-    proc = subprocess.run(["lake", *args], cwd=folder, text=True, capture_output=True, env=env)
+    proc = lake_build.run(folder, *args, dependency=ROOT, text=True, capture_output=True, env=env)
     if proc.returncode:
         raise SystemExit(proc.stdout + proc.stderr)
     return proc.stdout

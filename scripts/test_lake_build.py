@@ -11,6 +11,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import lake_build
+import link_proof
 import verify_fixed
 
 sys.path.insert(0, str(lake_build.ROOT))
@@ -61,7 +62,7 @@ def frozen_controls(root):
     import compiler_regressions
 
     case = TestCase()
-    names = ("series payouts calls kernel queries mixed_queries choice_queries indexed_pair "
+    names = ("conformance series payouts calls kernel queries mixed_queries choice_queries indexed_pair "
              "indexed_payout product_plan liquidity payout exchange imbalance deposit").split()
     with patch.object(check, "run") as run:
         check.fixed_suite()
@@ -165,6 +166,11 @@ if "fail" in sys.argv:
             assert failed.returncode == 1 and failed.stdout == b"writer free\n"
             assert lake_build.run(other, "env", capture_output=True).stdout == b"free free\n"
             assert verify_fixed.run(other, "env", "leanchecker") == "reader reader\n"
+            with patch.object(link_proof, "ROOT", root):
+                assert link_proof.run(root, "build", "Module") == "writer writer\n"
+                assert link_proof.run(other, "--rehash", "--no-cache", "build") == "writer writer\n"
+                assert link_proof.run(other, "env", "leanchecker", "StableLink") == "reader reader\n"
+                assert link_proof.run(other, "env", "lean", "--trust=0") == "reader reader\n"
             assert fixed._lake("env", "lean", "--stdin", source="") == "reader reader\n"
             concurrency(root)
             frozen_controls(root)

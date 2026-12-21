@@ -94,7 +94,9 @@ class ReplayPool(ThreadPoolExecutor):
 
 def run(folder, *args, dependency=None, **kwargs):
     command = ["lake", *args]
-    if args[:1] == ("build",):
+    # Global options can precede the command (e.g. --rehash --no-cache build).
+    # Treat all invocations outside the environment helper as potential writers.
+    if args[:1] != ("env",):
         return _locked(command, fcntl.LOCK_EX, cwd=folder, dependency=dependency, **kwargs)
     if args[:2] in (("env", "lean"), ("env", "leanchecker")):
         env = _environment()
