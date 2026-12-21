@@ -18,6 +18,12 @@ import Hence.IR.Auto.World
 import Hence.IR.Auto.Batch.FixedNetwork
 import Hence.IR.Auto.Batch.Post
 
+import Hence.DSL.Fixed.Source
+import Hence.IR.Auto.Batch.PairLayout
+import Hence.IR.Auto.Batch.PairStorageFrame
+import Hence.IR.Auto.Batch.Reentry
+import Hence.IR.Auto.Batch.LocalSeries
+
 -- COUNT_SOURCE
 
 namespace Hence.AlphaCount
@@ -28,7 +34,7 @@ def events : List Event := declared_events Count
 def abi : Interface := ⟨Count.init.inputs, Count.methods.map Endpoint.header, events⟩
 end Hence.AlphaCount
 
-/- These are the statement and ABI roots of the alpha samples and publication profile.
+/- These are the statement and ABI roots of the alpha samples, account books and publication.
    Follow definitions, including the fields of structures, without following
    theorem proofs. The Python driver adds the approved Count source. -/
 open Lean Hence
@@ -49,6 +55,11 @@ run_meta do
     ``IR.Auto.Explains, ``World.Execution.run, ``DSL.Fixed.Interface.json,
     ``IR.Auto.Batch.Timed.Certified, ``IR.Auto.Batch.Timed.Total,
     ``IR.Auto.Batch.Timed.FixedNetwork.Deployments, ``IR.Auto.Batch.Timed.Postcondition,
+    ``HenceSourceBook.Bound, ``HenceSourceBook.init, ``HenceSourceBook.invariant,
+    ``DSL.Fixed.Interface.jsonWithErrors, ``IR.Auto.Batch.AddressTail.encode,
+    ``IR.Auto.Batch.PairCertificate, ``IR.Auto.Batch.PairHistory.Total,
+    ``IR.Auto.Batch.PairHistory.Callbacks, ``IR.Auto.Batch.PairNetwork.Deployments,
+    ``IR.Auto.Batch.PairFramed, ``IR.Auto.Coverage.NoPeers,
     ``DSL.Fixed.Post.Claim, ``AlphaCount.slots, ``AlphaCount.condition, ``AlphaCount.abi]
   let mut seen : NameSet := {}
 

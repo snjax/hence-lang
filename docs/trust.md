@@ -6,6 +6,8 @@ In the two release examples, the target statement links the approved source, ABI
 
 For [state publication](reentrancy.md), inspect `obligations`, `prefix_certificate`, `local_pair` and `attach` in [publication.py](../scripts/publication.py), including the pinned runtime bytes for callees. Include `Coherent`, `Linked`, `Reenters`, `Direct.graph`, `WriteSet.Confined`, `WriteSet.PrefixConfined`, `Surface.StableReads`, `localOnly` and `Direct.clearOnly` when reviewing dependencies. The proof refers to the code listed in the catalog. The operator must ensure that the deployed network matches it.
 
+For [Token.hence](../examples/fixed/Token.hence), review the [source interpretation](../Hence/DSL/Fixed/Source.lean), [literal byte selection](../scripts/fixed_source.py) and [delivery target](../scripts/fixed_pair_certificate.py). The checked `Bound` proposition fixes the parser result, endpoints, events and typed errors. Lean checks that the [specializer](../Hence/IR/Auto/SourceBook.lean) produced the declared endpoints. Review the account book interpretation itself, since that definition assigns meaning to the accepted equations. The history theorem assumes distinct storage keys for the pairs in scope and coverage of the pairs accessed.
+
 ## Arithmetic boundary
 
 The Auto parser accepts a closed source grammar. Fixed embeds contract definitions in Lean. Audit the [domain checker](../Hence/DSL/Fixed/Domain.lean), its explicit list of primitives, the [proof arguments](../Hence/DSL/UInt.lean) and the [replay checks](../Hence/DSL/Fixed/Declarations.lean). The checker walks helper bodies across imports and checks theorem dependencies against `propext`, `Quot.sound` and `Classical.choice`. It can reject a safe definition whose implementation it cannot inspect.
@@ -34,7 +36,7 @@ python3 -B scripts/check_alpha_closure.py --details
 
 The [EVM check](../scripts/EVMClosure.lean) traverses dependencies of eight entry points and two predicates. The execution definitions account for 139 declarations and 688 nonempty lines. Including input validity brings the count to 141 declarations and 692 lines. These counts cover the selected EVM and World definitions. An audit must also consider DSL semantics, theorem statements, axiom checks and the tools used to run verification.
 
-The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split covers the two reference examples. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
+The [example audit](../trusted/AlphaClosure.lean.in) follows definition types and bodies, including constructors of inductive types, from the listed roots. It checks the [Hence module list](../trusted/roots.txt), skipping theorem bodies and non-Hence dependencies. A zero location indicates a generated declaration without source coordinates. Review the choice of roots, macro expansion and problem statement manually. The archive split includes the statement roots of the two reference examples and the source account book profile. For Exchange, ThreePool and other profiles, include their roots and inspect the assumptions about external contracts.
 
 ## Trust modes
 
