@@ -242,7 +242,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_fixed_predictions.py", "--parser-only")
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")
     for script in ("test_lake_build.py", "test_fixed_batch.py", "test_fixed_property.py", "test_fixed_arithmetic.py", "test_auto_storage.py",
-                   "test_property_factory.py", "test_ratio_property.py", "test_auto_share_ledger.py", "test_auto_loan_book.py",
+                   "test_property_factory.py", "test_ratio_property.py", "test_auto_share_ledger.py", "test_auto_loan_book.py", "test_auto_columns.py",
                    "test_auto_tuple.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
     for name in ("dispatch", "sized"):

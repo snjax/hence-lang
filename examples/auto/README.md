@@ -20,6 +20,17 @@ In [SplitPay](SplitPay.hence), the sender pays the amount and fee. The compiler 
 
 The `python3 scripts/test_auto_field_inference.py --anvil` command first checks two builds of the same source in Lean, with common checks and separate checks in each branch. Anvil then measures the gas during deployment and 20 calls. For each of the five matching options, the test checks for shortfalls, `2^256` charges, normal payment, and zero payment.
 
+[CreditLines](CreditLines.hence) lets each borrower set two independent credit limits. A lender can draw only from its own column. This example tracks spending rights without transferring funds. The two constants are local Anvil test accounts. See [the language guide](../../docs/language.md#a-fixed-set-of-counterparties) for the domain rules.
+
+```sh
+hence build examples/auto/CreditLines.hence .work/CreditLines
+hence verify examples/auto/CreditLines.hence .work/CreditLines
+python3 bench/auto_columns.py .work/CreditLines
+python3 scripts/test_auto_columns.py --linked
+```
+
+The transaction test checks both limits for six borrowers after every call. The proof test changes a single storage key so one lender overwrites another's limit. It checks that Lean rejects the altered program. When reusing a layout, changing a constant's name or its place in the list preserves the field. Replacing its address would move existing rights to a new lender, so the compiler rejects that layout.
+
 In [Shares](Shares.hence), the right side of the sum is the variable field `supply`. The autoprover checks the initial issue to the account of the creator, the preservation of the amount during each transition and the immutability of the balances of the other owners. From invariant it follows that the balance of each wallet does not exceed the issue. In `burn`, a single check of the remainder is sufficient. Comparison with disabling redundant checks is run through `python3 scripts/test_auto_totals.py --anvil`. In a training example, anyone can release shares to themselves. In [Reservations](Reservations.hence), two amounts link free and reserved funds to total balances. By changing `reserved`, the compiler outputs a new value of `u.held`. If the equations are not enough, the build ends with an error.
 
 [ShareLedger](ShareLedger.hence) prices units against the reserve at entry. With 17 assets backing 5 units, minting 2 units costs 7 assets. The constraint `let due = min ? { due * issued >= n * assets }` picks the smallest payment that preserves the backing per unit. The same calculation rounds up the units charged by `withdraw`. In the opposite direction, `redeem` maximizes the assets paid out. To close the ledger, redeem the last units for the entire reserve. A partial withdrawal that would consume the last unit reverts. Once closed, the zero denominator prevents further issuance.

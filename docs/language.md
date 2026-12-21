@@ -165,6 +165,33 @@ If Alice owns the contract and Bob calls `nominate(Carol)`, the error is `Unauth
 hence explain examples/auto/Guardian.hence --engine auto
 ```
 
+### A fixed set of counterparties
+
+[CreditLines](../examples/auto/CreditLines.hence) gives each borrower a separate limit for each admitted lender. The borrower decides how much a lender can draw. A draw uses the caller's own limit.
+
+```hence
+const prime = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8
+const reserve = 0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc
+entity Borrower(owner: address) { limit[prime, reserve]: UInt }
+
+external authorize(lender: address, amount: UInt) {
+  let borrower = Borrower(msg.sender)
+  borrower.limit[lender] = amount
+}
+
+external draw(borrower: Borrower, amount: UInt) {
+  borrower.limit[msg.sender] -= amount
+}
+
+external view primeLimit(borrower: Borrower) = borrower.limit[prime]
+```
+
+If Alice grants Prime 19 units and Reserve 7, a draw of 13 by Prime leaves 6 and 7. A third address cannot draw even zero. An attempt to grant it a limit also reverts with empty data.
+
+The list admits one to eight distinct address constants. Write each address as `0x` followed by 40 hexadecimal digits. Assignments can select a column by address at runtime. Expressions including getters currently require a named constant. Using an undeclared column fails at build time.
+
+The compiler stores each column as a separate field. Its proof covers every borrower address, including a borrower that is also a lender. Use this form when the protocol fixes the counterparties. An open spender list, such as ERC-20 allowances, has different semantics.
+
 ## Numeric boundaries
 
 Use `where` for protocol rules such as a positive exchange rate. The ABI describes how a caller supplies each value. An annotation on an external input leaves arithmetic and invariants unchanged.
