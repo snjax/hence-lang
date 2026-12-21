@@ -44,3 +44,64 @@ elab "book_methods% " raw:ident : term => do
   mkListLit (mkApp (mkConst ``Endpoint) (mkConst ``State)) (← m.rows.mapM (fun r => liftM (specialize r)))
 
 end HenceSourceBook
+
+namespace HenceSourceBook
+
+/- Derive the complete entry policy once from the structurally checked ABI.
+The proof works on all word lists, including invalid arity and dirty words. -/
+
+private def accepts (ts : List DSL.Ty) (xs : List Nat) :=
+  ts.length == xs.length && (ts.zip xs).all fun (t,n) => t.fits n
+
+private theorem matchesWire (ks : List Field) (ts : List DSL.Ty) (xs : List Nat)
+    (wire : ks.mapM wireAtom = some ts) : DSL.Fixed.accepts (ks.flatMap Field.layout) xs = accepts ts xs := by
+  induction ks generalizing ts xs with
+  | nil => simp at wire; subst ts; cases xs <;> rfl
+  | cons k ks ih =>
+    cases ts <;> simp [List.mapM_cons,Option.bind_eq_some_iff] at wire
+    obtain ⟨a,b⟩ := wire
+    cases k with
+    | vector => cases a
+    | scalar t =>
+      cases t <;> simp [wireAtom] at a <;> subst_vars <;>
+        cases xs <;> simp [Field.layout,DSL.Fixed.accepts,ih _ _ b,accepts,Atom.accepts,DSL.Ty.fits,Bool.and_left_comm]
+
+private theorem entry {σ : Type} (m : DSL.Method) (d : Endpoint σ) (inputs : d.header.inputs.mapM wireAtom = some m.inputs)
+    (mode : m.mutability = if d.header.view then .view else .nonpayable) : Admission m d := by
+  intro c s msg
+  have gate : d.header.accepts c.args = m.toSignature.accepts c.args := matchesWire _ _ _ inputs
+  have static : (m.mutability == .nonpayable) = !d.header.view := by rw [mode]; cases d.header.view <;> rfl
+  refine ⟨gate,static,?_⟩
+  cases ok : m.toSignature.accepts c.args <;> cases st : c.static <;> cases h : d.header.view <;>
+    simp [execute,Endpoint.run,gate,static,h,ok,st,Flow.replay,DSL.Method.execute]
+
+private theorem entryAll {σ : Type} (ds : List (Endpoint σ)) (ms : List DSL.Method)
+    (same : ds.mapM (signatureOf ∘ Endpoint.header) = some (ms.map DSL.Method.toSignature)) :
+    Admissions ms ds := by
+  induction ds generalizing ms with
+  | nil => cases ms <;> simp [Admissions] at *
+  | cons d ds ih =>
+    cases ms <;> simp [List.mapM_cons,Option.bind_eq_some_iff] at same
+    obtain ⟨h,t⟩ := same
+    refine ⟨entry _ _ ?_ ?_, ih _ t⟩
+    all_goals
+      simp [signatureOf,Option.bind_eq_some_iff] at h
+      grind
+
+theorem bindSource {raw : List Nat} {model : Model} {ds : List (Endpoint State)} {events : List Event}
+    {errors : List ErrorDecl}
+    (checked : (parse raw).toOption = some model ∧
+      (DSL.Source.Factory.parse raw).toOption.map (fun f => (f.entry.inputs, f.program.contract.abi)) =
+        interfaceOf ds events errors)
+    (methods : ds = model.rows.map Row.endpoint) (logs : events = model.events)
+    (faults : errors = model.errors) : Bound raw model ds events errors := by
+  refine ⟨checked,methods,logs,faults,?_⟩
+  intro f decoded
+  apply entryAll
+  have shape := checked.2.symm
+  rw [decoded, Option.map_some] at shape
+  simp [interfaceOf,Option.bind_eq_some_iff] at shape
+  obtain ⟨_,ks,_,_,_,_,_,_,_,h⟩ := shape
+  exact ks.trans (congrArg some (congrArg DSL.Interface.functions h))
+
+end HenceSourceBook

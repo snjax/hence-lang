@@ -1,5 +1,6 @@
 import Hence.DSL.Source.Factory
 import Hence.DSL.Fixed.Balances
+import Hence.DSL.Fixed.Trace
 
 /- Closed source profile for a conserved account book with a binary table.
 The only input is a byte list. No contract identifier becomes Lean syntax. -/
@@ -223,17 +224,18 @@ def Row.endpoint (r : Row) : Endpoint State :=
           logs := logs r msg.sender [owner,dst,n]
         } : Flow (Result State))
 
-private def wire (fields : List Field) : Option (List DSL.Ty) :=
-  fields.mapM fun
-    | .scalar .address => some .address
-    | .scalar .uint => some .uint
-    | .scalar .bool => some .bool
-    | _ => none
+def wireAtom : Field → Option DSL.Ty
+  | .scalar .address => some .address
+  | .scalar .uint => some .uint
+  | .scalar .bool => some .bool
+  | _ => none
 
-private def signatureOf (h : Header) : Option DSL.Signature := do
-  let ret ← wire h.outputs
+private def wire (fields : List Field) := fields.mapM wireAtom
+
+def signatureOf (h : Header) : Option DSL.Signature := do
+  let ret ← h.outputs.mapM wireAtom
   guard (ret.length ≤ 1)
-  return ⟨h.name, ← wire h.inputs, ret.headD .unit, if h.view then .view else .nonpayable⟩
+  return ⟨h.name, ← h.inputs.mapM wireAtom, ret.headD .unit, if h.view then .view else .nonpayable⟩
 
 /-- Reconstruct the complete DSL interface from the generated endpoints,
 independently of operation recognition. Unsupported wire types fail closed. -/
@@ -253,6 +255,27 @@ def execute (m : DSL.Method) (c : DSL.Context) : Option DSL.Plan :=
     some {result := .failure .staticViolation}
   else m.execute c
 
+/-- Entry behavior for an unlocked local call. ABI rejection and the static
+barrier decide failures before either body is entered. On passage this claim
+identifies the continuations without asserting body equivalence. -/
+def Admission {σ : Type} (m : DSL.Method) (d : Endpoint σ) :=
+  ∀ (c : DSL.Context) (s : σ) (msg : Context),
+    d.header.accepts c.args = m.toSignature.accepts c.args ∧
+    (m.mutability == .nonpayable) = !d.header.view ∧
+    if !m.toSignature.accepts c.args then
+      execute m c = some {result := .failure .empty} ∧
+      d.run s msg c.args false c.static [] = some (.revert none)
+    else if c.static && m.mutability == .nonpayable then
+      execute m c = some {result := .failure .staticViolation} ∧
+      d.run s msg c.args false c.static [] = some .staticViolation
+    else execute m c = m.execute c ∧
+      d.run s msg c.args false c.static [] = (d.body s msg c.args).replay []
+
+def Admissions {σ : Type} : List DSL.Method → List (Endpoint σ) → Prop
+  | [], [] => True
+  | m::ms, d::ds => Admission m d ∧ Admissions ms ds
+  | _, _ => False
+
 /-- Check both the closed denotation and the original ABI in the kernel.
 Successful parsing in the first conjunct rules out two failed decodings. -/
 def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
@@ -260,6 +283,7 @@ def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (ev
   ((parse raw).toOption = some model ∧
    (DSL.Source.Factory.parse raw).toOption.map (fun f => (f.entry.inputs, f.program.contract.abi)) =
       interfaceOf methods events errors) ∧
-  methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors
+  methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors ∧
+  ∀ f, (DSL.Source.Factory.parse raw).toOption = some f → Admissions f.program.contract.methods methods
 
 end HenceSourceBook

@@ -162,7 +162,7 @@ def obligations(source, ns, boot, code, *, allow_constructor_suffix=False, local
         if ns != fixed_source.NAMESPACE:
             raise ValueError("invalid source model namespace")
         claim += f"{dsl}.Bound {dsl}.raw {dsl}.model {dsl}.methods events {dsl}.errors ∧\n    "
-        witness += "⟨by decide +kernel, rfl, rfl, rfl⟩, "
+        witness += f"{dsl}.bindSource (by decide +kernel) rfl rfl rfl, "
     module = "Reentry" if callbacks else "PairNetwork"
     isolation = f"Batch.PairHistory.Callbacks {inputs} ∧\n    " if callbacks else ""
     evidence = f"IR.Auto.Batch.PairHistory.Total.reentry (FixedRequest.certified.{total}), " if callbacks else ""
