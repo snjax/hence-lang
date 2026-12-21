@@ -132,6 +132,31 @@ def refusal_gas(rpc, handler, reject):
             assert gas(steps[start]) - gas(steps[-1]) == (46 if width else 49)
             if not value:
                 exhaust(rpc, {"to": parent, "gas": hex(120000)}, steps)
+
+    # Copy requested slices into a stale word equal to one. The boolean
+    # handler tests MLOAD(0), even when the call returned a complete word.
+    for length, word, op in ((32, 0, 243), (32, 1, 243), (32, 2, 243), (31, 1, 243), (32, 1, 253)):
+        child = bytes([96, word, 95, 82, 96, length, 95, op])
+        rpc.call("anvil_setCode", target, "0x" + child.hex())
+        for offset, width in ((0, 0), (0, 31), (0, 32), (1, 30), (1, 31), (32, 32)):
+            head = bytearray([96, 1, 95, 82, 96, 0, 96, width, 96, offset, 95, 95, 95, 96, 50, 90, 241])
+            head[5] = len(head) + len(handler)  # return JUMPDEST just before STOP
+            code = (head + handler + bytes([91, 0])).ljust(reject, b"\0") + bytes([91, 95, 95, 253])
+            rpc.call("anvil_setCode", parent, "0x" + code.hex())
+            trace = rpc.call("debug_traceCall", {"to": parent, "gas": hex(120000)}, "latest", {})
+            steps = [s for s in trace["structLogs"] if s["depth"] == 1]
+            memory = bytearray(v1.word(1))
+            copied = v1.word(word)[:min(width, length)]
+            memory[offset:offset+len(copied)] = copied
+            value = int.from_bytes(memory[:32], "big")
+            load = next(i for i, s in enumerate(steps) if s["op"] == "MLOAD")
+            assert gas(steps[load]) - gas(steps[load+1]) == 3
+            assert int(steps[load+1]["stack"][-1], 16) == value
+            deny = op == 253 or length < 32 or value != 1
+            assert trace["failed"] == deny and steps[-1]["op"] == ("REVERT" if deny else "STOP")
+            if deny:
+                start = next(i for i, s in enumerate(steps) if s["op"] == "CALL") + 1
+                assert gas(steps[start]) - gas(steps[-1]) == 46
     rpc.call("anvil_setCode", parent, "0x")
     rpc.call("anvil_setCode", target, "0x")
 

@@ -97,13 +97,14 @@ private theorem Guard.route {rest : List Nat} (g : Guard (image q) pc reject)
   simpa only [a,b,next,Nat.sub_sub,← Nat.add_assoc] using
     (first.trans second).trans (Gate.Linear.pure last)
 
-/-- The zero success bit forces rejection for any MLOAD result. No return
-    address is consumed and memory expansion remains part of the charge. -/
-theorem Guard.refused {rest : List Nat} (g : Guard (image q) pc reject)
-    (j : State) (start : q.cpu.pc = pc+2) (stack : q.cpu.stack = 0::rest)
-    (raw : q.returnData = []) (bound : rest.length ≤ 1021) :
+/-- On rejection the success jump is never reached, so neither a valid
+    return address nor pre-paid output memory is required. -/
+theorem Guard.rejects {rest : List Nat} (g : Guard (image q) pc reject)
+    (j : State) (ex : Exit) (start : q.cpu.pc = pc+2)
+    (stack : q.cpu.stack = (if ex.success then 1 else 0)::rest)
+    (raw : q.returnData = data ex) (bound : rest.length ≤ 1021) (bad : ¬ accepted q) :
     eval j q = Gate.rejected j q (46 + EVM.expand q.cpu.memory 0 32) := by
-  have path := g.route (ok:=false) .refused start stack raw bound (by simp [accepted,stack])
+  have path := g.route (ok:=false) ex start stack raw bound (by simp [bad])
   rw [show 46 + EVM.expand q.cpu.memory 0 32 = 41 + EVM.expand q.cpu.memory 0 32 + 5 by omega]
   exact Gate.Deny.linear (s:=rest) (q:=next q (41 + EVM.expand q.cpu.memory 0 32)
     ⟨reject,rest,EVM.put q.cpu.memory 0 (EVM.slice q.cpu.memory 0 32)⟩ q.journal)

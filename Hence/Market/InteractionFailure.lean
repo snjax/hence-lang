@@ -1,5 +1,5 @@
 import Hence.IR.Auto.ServiceInteractionProbe
-import Hence.IR.Auto.ServiceLocalRefusal
+import Hence.IR.Auto.ServiceChildRejection
 import Hence.Market.FrameGas
 
 /-! A rejected call forces rollback. The executable premise starts at
@@ -167,5 +167,50 @@ theorem Checked.localRefusals (h : Checked actions boot body base total w)
   obtain ⟨msg,parsed,why⟩ := ServiceLocalRefusal.cause declined
   exact ⟨o,ran,h.failureResult src sep img fit st free allowed ran failedExit,
     before,after,msg,path,rfl,parsed,why,move,rejected,history⟩
+
+/-- Return the call PC, rejection cost and direct receipt. -/
+def childRejection (w : Witness) := ServiceLocalRefusal.childProbe w.reject
+
+/-- A reached direct call and its child result suffice to check the actual
+    continuation. In particular, Handler.failed certifies every zero status. -/
+def Witness.childRejections (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) : Prop :=
+  (∀ {live j f s before ticket child}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    Coverage.Reached (start j f) before → step before = .enter ticket →
+    run ticket.entry ticket.child = some child →
+    ∃ kind, ServiceLocalRefusal.handler body w.reject before.cpu.pc = some kind ∧
+      (kind.rejects (resume ticket child) child.exit = true →
+        ∃ o, ServiceLocalRefusal.RejectedChild j f before ticket child kind o ∧
+          RefusalResult w actions body p j f s o)) ∧
+  ∀ {live j f s fuel pc cost v}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    childRejection w fuel j f = some (pc,cost,v) →
+    ∃ before ticket child kind o, Coverage.Reached (start j f) before ∧ before.cpu.pc = pc ∧
+      step before = .enter ticket ∧ run ticket.entry ticket.child = some child ∧
+      ServiceLocalRefusal.handler body w.reject pc = some kind ∧
+      kind.rejects (resume ticket child) child.exit = true ∧
+      kind.cost (resume ticket child) = cost ∧ v = ⟨ticket.msg.kind,ticket.child,child.exit,child.gasLeft⟩ ∧
+      ServiceLocalRefusal.RejectedChild j f before ticket child kind o ∧
+      RefusalResult w actions body p j f s o
+
+theorem Checked.childRejections (h : Checked actions boot body base total w)
+    (scan : ServiceLocalRefusal.checks body w.reject = true)
+    (src : DSL.Service.Translation actions imports p) : w.childRejections actions body p := by
+  obtain ⟨gate,all⟩ := h.coveredCalls scan
+  constructor
+  · intro live j f s before ticket child sep img fit st free allowed path move ran
+    obtain ⟨kind,found,settled⟩ := all.returned gate img.image img.native path move ran
+    refine ⟨kind,found,?_⟩
+    intro bad
+    obtain ⟨o,result⟩ := settled bad
+    exact ⟨o,result,h.failureResult src sep img fit st free allowed result.1 result.2.1⟩
+  · intro live j f s fuel pc cost v sep img fit st free allowed found
+    obtain ⟨before,ticket,child,kind,o,path,atPC,move,ran,seen,bad,fee,receipt,result⟩ :=
+      all.childProbe_sound gate img.image img.native found
+    exact ⟨before,ticket,child,kind,o,path,atPC,move,ran,seen,bad,fee,receipt,result,
+      h.failureResult src sep img fit st free allowed result.1 result.2.1⟩
 
 end Hence.Market.Replay

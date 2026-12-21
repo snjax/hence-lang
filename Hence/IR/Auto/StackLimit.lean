@@ -86,6 +86,26 @@ theorem reached (path : Coverage.Reached (start j f) p) : p.cpu.stack.length ≤
     rw [move] at ok
     exact ok _
 
+theorem returned {t : Call} (path : Coverage.Reached (start j f) p)
+    (move : step p = .enter t) (a : Outcome) :
+    let op := ((image p)[p.cpu.pc]?.getD 0).toNat
+    (op = 0xf1 ∨ op = 0xf4 ∨ op = 0xfa) ∧ (resume t a).cpu.pc = p.cpu.pc+1 ∧
+      (resume t a).cpu.stack = (if a.exit.success then 1 else 0)::t.msg.rest ∧
+      t.msg.rest.length ≤ 1018 := by
+  have raw := entered_step move
+  obtain ⟨tag,bound⟩ := decoded (entered raw).opcode (reached path)
+  refine ⟨tag,?_,?_,bound⟩
+  all_goals
+    unfold beginCall at raw
+    dsimp only at raw
+    split at raw <;> try contradiction
+    simp only [invoke] at raw
+    split at raw <;> try contradiction
+    split at raw <;> try contradiction
+    split at raw <;> try contradiction
+    cases raw
+    rfl
+
 theorem refused (path : Coverage.Reached (start j f) p) (h : beginCall p = .refused q) :
     let op := ((image p)[p.cpu.pc]?.getD 0).toNat
     (op = 0xf1 ∨ op = 0xf4 ∨ op = 0xfa) ∧ step p = .next q ∧ q.cpu.pc = p.cpu.pc+1 ∧

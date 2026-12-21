@@ -106,6 +106,43 @@ abbrev Case := Nat × List Nat × Nat × Nat × Nat
 def stop : Bytes := [95,95,253]
 def burn : Bytes := [95,86]
 
+-- Exercise the actual continuation with completed child frames. The
+-- pre-call stack and memory vary independently of the compiler. No
+-- successful continuation is assumed for the negative controls.
+def completedEdge (pc : Nat) : Bool := Id.run do
+  let base := if code[pc+4]? == some 87 then 21
+              else if code[pc+7]? == some 95 then 46 else 32
+  let .some kind := ServiceLocalRefusal.handler code reject pc | return false
+  let attemptAt (width stale : Nat) (child : Bytes) (failed short : Bool) (word : Nat) : Bool := Id.run do
+    let m := if stale == 1 then EVM.write 32 1 else []
+    let j : State := {
+      ledger := {code := fun a => if a == 200 then code else child
+                 state := {current := fun _ _ => 0, original := fun _ _ => 0}} }
+    let f : Frame := ⟨200,200,100,0,[],100000,false⟩
+    let args := [30000,50] ++ (if code[pc]? == some 241 then [0] else []) ++ [0,0,0,width]
+    let p : Process := {start j f with cpu := ⟨pc,args,m⟩}
+    let .enter t := step p | return false
+    let .some a := run t.entry t.child | return false
+    let q := resume t a
+    let expect := failed || (base != 21 && short) || (base == 46 && (if width < 32 then stale else word) != 1)
+    let fee := if base == 46 && width == 0 && stale == 0 then 49 else base
+    let boundary (gas : Nat) (exit : Exit) (left : Nat) :=
+      let r := {q with env := {q.env with gas}}
+      match eval j r with
+      | some o => o.exit == exit && o.gasLeft == left && o.observed.length == 1
+      | none => false
+    return failed == (!a.exit.success) && kind.rejects q a.exit == expect && kind.cost q == fee &&
+      (!expect || (boundary fee (.reverted []) 0 && boundary (fee-1) .exception 0 &&
+        boundary (fee+1) (.reverted []) 1))
+  return [0,1,31,32,33].all fun width =>
+    [0,1].all fun stale =>
+      let attempt := attemptAt width stale
+      attempt burn true true 0 && attempt stop true true 0 &&
+      ([0,31,32,33] : Bytes).all fun n =>
+        let output (v : UInt8) (op : UInt8) := [96,v,95,82,96,n,95,op]
+        attempt (output 1 253) true (n < 32) 1 &&
+        ([0,1,2] : Bytes).all fun v => attempt (output v 243) false (n < 32) v.toNat
+
 -- The token can catch a failed CALL, a DELEGATECALL inheriting the pool
 -- sender, or an attempted callback to the locked pool, then return true.
 def caught (target : UInt8) (delegate : Bool) (result : UInt8 := 1) : Bytes :=
@@ -211,24 +248,37 @@ def payments : Bool :=
       payment false token guarded 1 0 &&
       payment true token guarded 1 0
 
+def dirty : Bytes := [96,1,96,160,27,95,82,96,32,95,243]   -- 1 << 160
+
+def byHandler (sample : Case) (c : Fixture) (gas : Nat) :=
+  let (j,f) := setup sample c gas
+  ServiceLocalRefusal.childProbe reject c.fuel j f
+
 def check (sample : Case) (c : Fixture) : Bool :=
   let (_,_,value,supply,_) := sample
+  let found := byHandler sample c 2000000
   match trial sample c 2000000 with
   | (some v, some o) =>
-      v.frame.codeAt.val == c.want && v.frame.sender == 200 && o.observed.contains v &&
+      -- A successful dirty address is rejected by a later ABI check,
+      -- while the immediate word handler only checks length and status.
+      let hit := if c.factory == some dirty then found.isNone else
+        match found with
+        | some (pc,cost,actual) =>
+          actual == v && (code[pc]? == some 241 || code[pc]? == some 250) &&
+          cost == (if code[pc+4]? == some 87 then 21 else if code[pc+7]? == some 95 then 46 else 32)
+        | none => false
+      hit && v.frame.codeAt.val == c.want && v.frame.sender == 200 && o.observed.contains v &&
         (!c.snapshot || o.observed.head? == some v) &&
         o.exit == .reverted [] && o.pending.ledger.state.logs.isEmpty &&
         o.pending.ledger.state.transient 200 0 == 0 && o.pending.ledger.state.current 200 1 == supply &&
         o.pending.ledger.balance 200 == value + supply
   | (none, some o) =>
-      if c.unsupported then false
+      if !found.isNone || c.unsupported then false
       else if c.fuel == 1 || c.depth == 1024 then o.exit == .reverted []
       else c.want == 0 && o.exit.success &&
         (!c.nested || o.observed.any fun v => !v.exit.success)
-  | (none, none) => c.unsupported
+  | (none, none) => c.unsupported && found.isNone
   | (_, _) => false
-
-def dirty : Bytes := [96,1,96,160,27,95,82,96,32,95,243]   -- 1 << 160
 
 -- Ask this same pool for the same quote. With only 15,000 gas left in
 -- the nested call the token reverts, then the outer token returns 20.
@@ -244,6 +294,7 @@ def snapshot (sel : Nat) : Bool :=
     let c : Fixture := {snapshot := true, readOnly}
     check sample c &&
       [stop,burn,[0],(reply 1).set 5 31].all (fun x => check sample {c with read := x, want := 400}) &&
+      (byHandler sample {c with read := recurse sel} 2000000).isNone &&
       match trial sample {c with read := recurse sel} 2000000 with
       | (none,some o) =>
         o.exit.success && match o.observed with
@@ -277,6 +328,7 @@ def edge (sample : Case) : Bool :=
     let cost := 2000000 - full.gasLeft
     match trial sample c cost, trial sample c (cost - 1) with
     | (some _, some exactCost), (some _, some short) =>
+        (byHandler sample c cost).isSome && (byHandler sample c (cost - 1)).isSome &&
         exactCost.exit == .reverted [] && exactCost.gasLeft == 0 &&
           short.exit == .exception && short.gasLeft == 0 &&
           short.pending.ledger.state.transient 200 0 == 0
@@ -287,6 +339,7 @@ def controls (sample : Case) : Bool :=
   edge sample &&
     check sample {read := caught 200 false 20, nested := true} &&
     check sample {read := caught 201 true 20, nested := true} &&
+    check sample {transfer := caught 201 false 0, want := 400} &&
     check sample {transfer := stop, fuel := 1} &&
     check sample {transfer := [0x41], unsupported := true} &&
     check sample {depth := 1024} &&
@@ -333,6 +386,7 @@ def samples : List (Case × Bool × Bool) := [{tests}]
 example : (([241,244,250] : Bytes).all fun op =>
     (List.range 32).all fun n => [0,7,91].all fun gap => smallScan n gap op) = true := by native_decide
 example : allSites {sites} = true := by native_decide
+example : ({sites} : List Nat).all completedEdge = true := by native_decide
 example : ({sites} : List Nat).all memoryEdge = true := by native_decide
 example : (([0,1,31,32,33] : Bytes).all fun n =>
     [0,1].all fun r => [true,false].all fun st => booleanEdge n r st) = true := by native_decide
@@ -358,7 +412,7 @@ def main():
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for plan in replay.market.trade_plans([source, changed]):
         exercise(plan)
-    print("Market child failures and local refusals checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
+    print("Market ABI, child and local failures checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
 
 
 if __name__ == "__main__":

@@ -84,19 +84,25 @@ private theorem front (xs ys : Bytes) :
   | nil => rfl
   | cons _ _ ih => simp [EVM.read,ih]
 
-theorem copied (p : Process) (e : Exit) (full : 32 ≤ (data e).length) :
-    EVM.read 32 (memory p e) = EVM.read 32 (data e) := by
-  have len : ((data e).take 32).length = 32 := by rw [List.length_take,Nat.min_eq_left full]
-  have nonempty : ((data e).take 32).isEmpty = false :=
-    List.isEmpty_eq_false_iff.mpr (fun bad => by rw [bad] at len; contradiction)
-  have echo (tail : Bytes) :
-      EVM.read 32 ((data e).take 32 ++ tail) = EVM.read 32 ((data e).take 32) := by
-    simpa only [len] using front ((data e).take 32) tail
-  have original := echo ((data e).drop 32)
-  rw [List.take_append_drop] at original
-  simp only [memory,EVM.put,nonempty,Bool.false_eq_true,↓reduceIte,EVM.slice,List.take_zero,
+/-- A full first word copied to offset zero is independent of prior
+    memory and of any extra bytes returned or copied by the callee. -/
+theorem copiedWord (m : Bytes) (e : Exit) {n : Nat} (width : 32 ≤ n)
+    (full : 32 ≤ (data e).length) :
+    EVM.read 32 (EVM.put m 0 ((data e).take n)) = EVM.read 32 (data e) := by
+  have fit : 32 ≤ ((data e).take n).length := by rw [List.length_take]; omega
+  have nonempty : ((data e).take n).isEmpty = false :=
+    List.isEmpty_eq_false_iff.mpr (fun bad => by rw [bad] at fit; contradiction)
+  have headWord (bs : Bytes) (h : 32 ≤ bs.length) : EVM.read 32 bs = EVM.read 32 (bs.take 32) := by
+    have echo := front (bs.take 32) (bs.drop 32)
+    rwa [List.take_append_drop,List.length_take,Nat.min_eq_left h] at echo
+  simp only [EVM.put,nonempty,Bool.false_eq_true,↓reduceIte,EVM.slice,List.take_zero,
     List.length_nil,Nat.sub_zero,List.replicate_zero,List.nil_append]
-  exact (echo _).trans original.symm
+  rw [headWord _ (by rw [List.length_append]; omega),List.take_append_of_le_length fit,
+    List.take_take,Nat.min_eq_left width,← headWord _ full]
+
+theorem copied (p : Process) (e : Exit) (full : 32 ≤ (data e).length) :
+    EVM.read 32 (memory p e) = EVM.read 32 (data e) :=
+  copiedWord (buffer p) e (n := 32) (Nat.le_refl _) full
 
 theorem mload {bs : Bytes} (ok : a.exit = .returned bs) (full : 32 ≤ bs.length) :
     EVM.read 32 (finish p token r rest a).cpu.memory = EVM.read 32 bs := by
