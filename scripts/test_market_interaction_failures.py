@@ -60,7 +60,7 @@ structure Fixture where
   snapshot : Bool := false
   readOnly : Bool := false
 
-def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Option Outcome :=
+def setup (sample : Case) (c : Fixture) (gas : Nat) : State × Frame :=
   let (sel,args,value,supply,_) := sample
   let data := if args.isEmpty then [] else EVM.write 4 sel ++ args.flatMap (EVM.write 32)
   let f : Frame := ⟨200,200,100,value,data,gas,c.readOnly⟩
@@ -77,7 +77,72 @@ def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Opti
         if a == 500 then dispatch c.price c.peer else
         if a == 201 then stop else c.receiver}
     depth := c.depth}
+  (j,f)
+
+def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Option Outcome :=
+  let (j,f) := setup sample c gas
   (probe readSignatures c.snapshot c.fuel j f, run j f)
+
+-- The first read at maximum depth produces a local refusal with no
+-- child receipt. One level earlier the token can itself hit this boundary
+-- and return successfully. That refusal belongs to the nested frame.
+def localDepth (sample : Case) : Bool :=
+  let (j,f) := setup sample {depth := 1024} 2000000
+  let (k,g) := setup sample {depth := 1023, read := caught 201 false 20} 2000000
+  match ServiceLocalRefusal.probe reject 1200 j f, run j f,
+        ServiceLocalRefusal.probe reject 1200 k g, run k g with
+  | some (pc,32),some o,none,some t =>
+    code[pc]? == some 0xfa && o.exit == .reverted [] && o.observed.isEmpty &&
+      t.exit.success && !t.observed.isEmpty && (ServiceLocalRefusal.probe reject 1 j f).isNone
+  | _,_,_,_ => false
+
+-- The STATICCALL pays no stipend. A one-unit cut after its refusal
+-- changes an empty revert into an exception with no remaining gas.
+def localEdge (sample : Case) : Bool :=
+  let (j,f) := setup sample {depth := 1024} 2000000
+  let test (gas : Nat) (exit : Exit) :=
+    let frame := {f with gas}
+    match ServiceLocalRefusal.probe reject 1200 j frame, run j frame with
+    | some (_,32),some o => o.exit == exit && o.gasLeft == 0 && o.observed.isEmpty
+    | _,_ => false
+  match run j f with
+  | some o =>
+    let cost := f.gas - o.gasLeft
+    test cost (.reverted []) && test (cost - 1) .exception
+  | none => false
+
+-- Short independent payments. Keep the same CALL and vary the handler,
+-- the cause of refusal and whether a child has already returned.
+def payment (prior token guarded : Bool) (depth balance : Nat) : Bool :=
+  let gate : Bytes := [95,92,96,UInt8.ofNat reject,87]
+  let earlier : Bytes := if prior then [95,95,95,95,95,96,50,95,241,80] else []
+  let call : Bytes := [95,95,95,96,1,96,50,95,241]
+  let handler : Bytes := if !guarded then [80,0] else if token then
+    (code.drop (perform + 7)).take 16 else [21,96,UInt8.ofNat reject,87]
+  let pc := gate.length + earlier.length + (if token then 4 else 1) + call.length - 1
+  let arguments : Bytes := if token then [96,UInt8.ofNat (pc + 1 + handler.length),96,32] else [95]
+  let head := gate ++ earlier ++ arguments ++ call ++ handler ++ [91,0]
+  let bytes := head ++ List.replicate (reject-head.length) 0 ++ [91,95,95,253]
+  let f : Frame := ⟨200,200,100,0,[],1000000,false⟩
+  let j : State := {
+    ledger := {
+      balance := fun a => if a == 200 then balance else 0
+      code := fun a => if a == 200 then bytes else []
+      state := {current := fun _ _ => 0, original := fun _ _ => 0}}
+    depth }
+  let expected : Option (Nat × Nat) := if guarded then some (pc,if token then 46 else 21) else none
+  ServiceLocalRefusal.probe reject 80 j f == expected &&
+    match run j f with
+    | some o => (if guarded then o.exit == .reverted [] else o.exit.success) &&
+        o.observed.length == (if prior then 1 else 0)
+    | none => false
+
+def payments : Bool :=
+  [false,true].all fun token =>
+    [false,true].all fun guarded =>
+      payment false token guarded 1024 10 &&
+      payment false token guarded 1 0 &&
+      payment true token guarded 1 0
 
 def check (sample : Case) (c : Fixture) : Bool :=
   let (_,_,value,supply,_) := sample
@@ -167,7 +232,7 @@ def exercise(plan):
     rows = list(frames(plan))
     assert len(rows) == 20 and len({r[0] for r in rows}) == 19
     assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
-    code, _, _ = replay.market.link_runtime(plan)
+    code, labels, _ = replay.market.link_runtime(plan)
     ids = replay.market.entries(plan)
     lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
     quotes = {ids[r["name"]][0] for r in plan["routes"] if r["path"] == "Output"}
@@ -179,16 +244,23 @@ def exercise(plan):
     text = f"""import {INTERACTION_FAILURE}
 namespace Hence.TestInteractionFailures
 open World World.Execution
+open IR.Auto
 open IR.Auto.ServiceInteractionProbe (probe failed)
 open Market.Replay (readSignatures)
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
 {replay.literal("code", "EVM.Bytes", code)}
+def reject : Nat := {labels["reject"]}
+def perform : Nat := {labels["perform"]}
 {CHECKS}
 def samples : List (Case × Bool × Bool) := [{tests}]
 example : ({views} : List Nat).all snapshot = true := by native_decide
 example : samples.all matrix = true := by native_decide
 example : controls (0,[],5,20,0) = true := by native_decide
+example : samples.all (fun row => localDepth row.1) = true := by native_decide
+example : ({views} : List Nat).all (fun sel => localDepth (sel,[1],0,20,0)) = true := by native_decide
+example : payments = true := by native_decide
+example : localEdge (0,[],5,20,0) = true := by native_decide
 end Hence.TestInteractionFailures
 """
     try:
@@ -204,7 +276,7 @@ def main():
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for plan in replay.market.trade_plans([source, changed]):
         exercise(plan)
-    print("Market CALL and STATICCALL rejection checked across 20 gated paths and 4 snapshot quotes on each of two linked runtimes.")
+    print("Market child failures and local refusals checked across 20 gated paths and 4 snapshot quotes on each of two linked runtimes.")
 
 
 if __name__ == "__main__":

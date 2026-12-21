@@ -417,6 +417,12 @@ class MarketAudit(auto_trust.Audit):
                       "installedDirectRuntime", "validAmbient"],
             executable=["supportedPrefix", "rejectedCall", "localTail"],
             symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
+            localRefusal=dict(check="Market.Replay.localRefusal", reasons=["depth", "balance"],
+                              executable=["supportedPrefix", "refusedStep", "checkedHandler"],
+                              symbolic=["Coverage.Reached", "refusedStep", "checkedHandler"],
+                              handlerGas=dict(status=21, word=32, boolean=46),
+                              proves=["reachedCall", "refusalCause", "noNewObservation", "exactRejectionGas",
+                                      "restoredJournal", "revertOrException"]),
             rejected=dict(balanceOf=child_failures, peerQuote=child_failures,
                           factory=child_failures + ["dirtyAddress"],
                           transfer=child_failures + ["false", "dirtyBool"],
@@ -565,7 +571,8 @@ structure Required : Prop extends
     Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
   interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
     ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
-      Market.Replay.Checked raw boot body {base} {total} w ∧ w.interactionFailures raw body p
+      Market.Replay.Checked raw boot body {base} {total} w ∧
+        w.interactionFailures raw body p ∧ w.localRefusals raw body p
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -588,7 +595,8 @@ theorem {main} : Required where
   toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
   interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
-      Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src)⟩
+      Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src),
+      Candidate.stages.verify.localRefusals (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=

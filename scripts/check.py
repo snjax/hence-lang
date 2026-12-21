@@ -338,6 +338,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReadResult.accepted", "IR.Auto.ServiceInteractionProbe.receipts",
     "Market.Replay.Applied.interactions", "Market.Replay.Applied.accepted",
     "Market.Replay.Checked.interactionFailures",
+    "Market.Replay.Checked.localRefusals",
+    "IR.Auto.ServiceLocalRefusal.Refused.sound",
     "IR.Auto.ServiceReplay.play_total", "IR.Auto.ServiceReplay.FromCreation.play_total",
     "IR.Auto.ServiceReplay.driveJournal_total", "IR.Auto.ServiceReplay.Request.installed",
     "IR.Auto.ServiceReplay.Eligible.toReady", "IR.Auto.ServiceReplay.Sufficient.images",

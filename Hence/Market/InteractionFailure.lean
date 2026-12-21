@@ -1,7 +1,8 @@
 import Hence.IR.Auto.ServiceInteractionProbe
+import Hence.IR.Auto.ServiceLocalRefusal
 import Hence.Market.FrameGas
 
-/-! A rejected child forces rollback. The executable premise starts at
+/-! A rejected call forces rollback. The executable premise starts at
     byte zero with an ordinary frame and consumes no parent receipt.
     Apply inversion to both guarded entries and snapshot reads. -/
 namespace Hence.Market.Replay
@@ -79,31 +80,21 @@ theorem Applied.accepted {v : Observation} (h : Applied actions w p live j f s o
 /-- The full journal is restored even if the remaining gas cannot pay for
     the rejection. With a sufficient frame budget and a permitted call mode,
     the only possibility is the exact source-level empty revert. -/
-def Witness.interactionFailures (w : Witness) (actions : List Nat) (body : EVM.Bytes)
-    (p : DSL.Service.Program) : Prop :=
-  ∀ {live j f s v}, LP.Separate live → ServiceReplay.Installed body j f →
-    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
-    ¬ ServiceReplay.denied p (Pure.input f) →
-    Rejected readSignatures (decide (w.protection f = .snapshot)) j f v →
-    ∃ o, run j f = some o ∧ v ∈ o.observed ∧ failed readSignatures f.owner v = true ∧
-      (w.protection f = .snapshot → o.observed.head? = some v) ∧
-      Rollback.Restored j f.gas o ∧
-      ((o.exit = .reverted [] ∧ ServiceReplay.SourceRevert p j f s o [] (w.protection f)) ∨
-       (o.exit = .exception ∧ o.gasLeft = 0 ∧
-         ((f.readOnly = true ∧ w.viewFrame f = false) ∨ f.gas < w.callBudget actions body f)))
+def RefusalResult (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) (j : State) (f : Frame) (s : DSL.State) (o : Outcome) : Prop :=
+  Rollback.Restored j f.gas o ∧
+  ((o.exit = .reverted [] ∧ ServiceReplay.SourceRevert p j f s o [] (w.protection f)) ∨
+   (o.exit = .exception ∧ o.gasLeft = 0 ∧
+     ((f.readOnly = true ∧ w.viewFrame f = false) ∨ f.gas < w.callBudget actions body f)))
 
-theorem Checked.interactionFailures (h : Checked actions boot body base total w)
-    (src : DSL.Service.Translation actions imports p) : w.interactionFailures actions body p := by
-  intro live j f s v sep img fit st free allowed found
-  obtain ⟨o,ran,seen,bad,head⟩ := found.sound h.opcodes img.image img.native
-  have failedExit : o.exit.success = false := by
-    apply Bool.eq_false_iff.mpr
-    intro ok
-    obtain ⟨_,app,_⟩ := h.stateStep src sep img fit st ran ok free allowed
-    rw [app.accepted seen (fun eq => head (decide_eq_true eq))] at bad
-    contradiction
+private theorem Checked.failureResult (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) (sep : LP.Separate live)
+    (img : ServiceReplay.Installed body j f) (fit : Inputs live j f)
+    (st : StateAt p live (project j f.owner) s) (free : ¬ Gate.locked j f.owner)
+    (allowed : ¬ ServiceReplay.denied p (Pure.input f)) (ran : run j f = some o)
+    (failedExit : o.exit.success = false) : RefusalResult w actions body p j f s o := by
   have restored := (h.safety.rollback img.image ran).1 failedExit
-  refine ⟨o,ran,seen,bad,fun eq => head (decide_eq_true eq),restored,?_⟩
+  refine ⟨restored,?_⟩
   rcases restored.reason with rev | ⟨exc,spent,_⟩
   · left
     have rejection := h.classifiedRule src sep img fit st ran rev
@@ -120,5 +111,52 @@ theorem Checked.interactionFailures (h : Checked actions boot body base total w)
       simp at funded
     left
     simpa using permitted
+
+def Witness.interactionFailures (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) : Prop :=
+  ∀ {live j f s v}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    Rejected readSignatures (decide (w.protection f = .snapshot)) j f v →
+    ∃ o, run j f = some o ∧ v ∈ o.observed ∧ failed readSignatures f.owner v = true ∧
+      (w.protection f = .snapshot → o.observed.head? = some v) ∧
+      RefusalResult w actions body p j f s o
+
+theorem Checked.interactionFailures (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) : w.interactionFailures actions body p := by
+  intro live j f s v sep img fit st free allowed found
+  obtain ⟨o,ran,seen,bad,head⟩ := found.sound h.opcodes img.image img.native
+  have failedExit : o.exit.success = false := by
+    apply Bool.eq_false_iff.mpr
+    intro ok
+    obtain ⟨_,app,_⟩ := h.stateStep src sep img fit st ran ok free allowed
+    rw [app.accepted seen (fun eq => head (decide_eq_true eq))] at bad
+    contradiction
+  exact ⟨o,ran,seen,bad,fun eq => head (decide_eq_true eq),
+    h.failureResult src sep img fit st free allowed ran failedExit⟩
+
+/-- Refusal by the caller's EVM before creating a child frame. -/
+def localRefusal (w : Witness) := ServiceLocalRefusal.probe w.reject
+
+def Witness.localRefusals (w : Witness) (actions : List Nat) (body : EVM.Bytes)
+    (p : DSL.Service.Program) : Prop :=
+  ∀ {live j f s pc cost}, LP.Separate live → ServiceReplay.Installed body j f →
+    Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    ServiceLocalRefusal.Refused j f w.reject pc cost →
+    ∃ o, run j f = some o ∧ RefusalResult w actions body p j f s o ∧
+      ∃ before after m, Coverage.Reached (start j f) before ∧ before.cpu.pc = pc ∧
+        Calls.parse ((image before)[pc]?.getD 0) before.cpu.stack = .call m ∧
+        (before.journal.depth + 1 > 1024 ∨ before.journal.ledger.balance before.env.owner < m.transfer) ∧
+        step before = .next after ∧ Gate.rejected j after cost = some o ∧ o.observed = before.observations
+
+theorem Checked.localRefusals (h : Checked actions boot body base total w)
+    (src : DSL.Service.Translation actions imports p) : w.localRefusals actions body p := by
+  intro live j f s pc cost sep img fit st free allowed found
+  obtain ⟨o,ran,failedExit,before,after,path,rfl,declined,move,rejected,history⟩ :=
+    found.sound (GatedBucket.installed h.views.decoding.admission.router.checked) img.image img.native
+  obtain ⟨msg,parsed,why⟩ := ServiceLocalRefusal.cause declined
+  exact ⟨o,ran,h.failureResult src sep img fit st free allowed ran failedExit,
+    before,after,msg,path,rfl,parsed,why,move,rejected,history⟩
 
 end Hence.Market.Replay

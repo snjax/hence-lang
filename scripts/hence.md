@@ -413,7 +413,17 @@ The verified dispatcher chooses which calls to inspect. For guarded methods a ch
 
 The [interaction theorem](../Hence/Market/InteractionFailure.lean) assumes an admitted, unlocked frame, a valid environment, matching storage and separated live keys. When `Market.Replay.rejectedCall witness fuel journal frame` returns a rejected child, Lean proves that the parent restores the entire entry journal. With the [sufficient gas budget](../Hence/Market/FrameGas.lean) a writable frame or a view must revert with empty data and satisfy the source failure relation. An exception can consume all remaining gas below the budget or when invoking a state-changing method in a static frame.
 
-The probe requires a launched call, a supported prefix and a local continuation that reaches a halt. It never tests how the parent exited. A missing result is inconclusive, including when the search runs out of fuel, reaches an unsupported operation or encounters a precompile. For a symbolic proof, supply the reached instruction and its rejected child result together with `Coverage.Children` for the enclosing frame. At a quote the reached process must also have an empty observation history. This form needs no search budget or local continuation check. Both forms exclude failures before child entry.
+The probe requires a launched call, a supported prefix and a local continuation that reaches a halt. It never tests how the parent exited. A missing result is inconclusive, including when the search runs out of fuel, reaches an unsupported operation or encounters a precompile. For a symbolic proof, supply the reached instruction and its rejected child result together with `Coverage.Children` for the enclosing frame. At a quote the reached process must also have an empty observation history. This form needs no search budget or local continuation check. Both forms apply to launched calls.
+
+The [local refusal checker](../Hence/IR/Auto/ServiceLocalRefusal.lean) covers a depth limit or insufficient balance before child entry. `Market.Replay.localRefusal witness fuel journal frame` returns the instruction PC and rejection cost when the reached call refuses and the following instructions, stack and memory match a verified handler. The symbolic alternative uses `Coverage.Reached`, the refused step and the same handler check. No child receipt is required.
+
+| Handler | Gas from the instruction after the refused call through empty revert |
+| --- | ---: |
+| Status only | 21 |
+| Full word | 32 |
+| Boolean and return jump | 46 |
+
+Lean proves the refusal cause, the exact remaining gas and that earlier observations survive with no new child observation. If the handler cannot pay that cost it exhausts gas. Both outcomes restore the journal under the same entry conditions as the child-failure rule. An unrecognized handler or an exceptional instruction before refusal yields no conclusion.
 
 For a first deposit in an empty pool, `coverage.initialPayment` is saved by the comparison operator from DSL (`comparison`), the predetermined threshold in wei (`amount`) and the lowest allowable amount (`effectiveMinimum`). For example, `msg.value > 15` allows contributions from 16 wei. At `msg.value >= 0`, the minimum remains 1 wei due to the overall `msg.value > 0` check. If the minimum amount does not fit into the word EVM, the generator rejects the description. The certificate checks both the initial comparison and the actual threshold in bytecode.
 

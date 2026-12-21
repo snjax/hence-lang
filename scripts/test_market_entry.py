@@ -56,6 +56,12 @@ def main():
         assert interactions["exhausted"] == "inconclusive" and not interactions["parentResultAssumed"]
         assert interactions["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
         assert interactions["check"] == "Market.Replay.rejectedCall"
+        local = interactions["localRefusal"]
+        assert local["check"] == "Market.Replay.localRefusal"
+        assert local["reasons"] == ["depth", "balance"]
+        assert local["handlerGas"] == dict(status=21, word=32, boolean=46)
+        assert local["symbolic"] == ["Coverage.Reached", "refusedStep", "checkedHandler"]
+        assert "noNewObservation" in local["proves"] and "exactRejectionGas" in local["proves"]
         rejected = interactions["rejected"]
         assert rejected["balanceOf"] == rejected["peerQuote"] == rejected["peer"]
         assert rejected["factory"] == rejected["balanceOf"] + ["dirtyAddress"]
@@ -202,6 +208,7 @@ def main():
         assert "import Hence.Market.StateHistory" in expected
         assert "interactionFailures : ∀ {p}" in expected and "w.interactionFailures raw body p" in expected
         assert "Candidate.stages.verify.interactionFailures" in binding
+        assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"
