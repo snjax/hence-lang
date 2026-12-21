@@ -52,6 +52,25 @@ class Inventories(unittest.TestCase):
             elif profile.startswith("property-"):
                 self.assertNotIn("Hence.DSL.Determinism", groups[profile], profile)
 
+    def test_view_profiles(self):
+        plain, linked, version = [closure.policy("view-" + name)
+                                  for name in ("Package", "Linked", "Version")]
+        claim, abi = "Hence.Request.Delivery", "Hence.Request.exportABI"
+        for root in (claim, abi):
+            self.assertLess(plain[root], linked[root])
+            self.assertLess(linked[root], version[root])
+        self.assertIn("Hence.Proof.ViewRouter.Report", plain[abi])
+        self.assertIn("Hence.DSL.Source.Json", linked[abi] - plain[abi])
+        self.assertEqual(version[abi] - linked[abi], {"Hence.DSL.Source.Factory"})
+        self.assertIn("Hence.DSL.Determinism", linked[claim] - plain[claim])
+        self.assertIn("Hence.IR.Auto.Version", version[claim] - linked[claim])
+        # Reporting a constructor for a fixed peer must fail even when its
+        # implementation statement and both root names are otherwise correct.
+        mixed = {claim: linked[claim], abi: version[abi]}
+        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in mixed.items())
+        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+            closure.validate(log, "view-Linked")
+
     def test_upgrade_abi(self):
         profile = "upgrade-RetainedVersion"
         fixed = closure.policy(profile)

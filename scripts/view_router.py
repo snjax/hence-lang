@@ -80,10 +80,11 @@ def raw : List Nat := {list(raw)}
 def Delivery : Prop :=
   Proof.ViewRouter.Delivery raw ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {base} {total}
 
-#eval IO.println ("ABI " ++ (Lean.Json.arr #[
+def exportABI : IO Unit := IO.println ("ABI " ++ (Lean.Json.arr #[
   DSL.abiJson ((DSL.ViewRouter.description raw).contract {address}).abi,
   DSL.ViewRouter.report (DSL.ViewRouter.description raw),
   Lean.toJson (DSL.ViewRouter.description raw).target]).compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
@@ -132,7 +133,10 @@ def deliver(folder, views, module, package, expected, binding, *, verify_only, a
     checked.WORK.mkdir(exist_ok=True)
     lake_build.build(module, REPORT)
     with TemporaryDirectory(dir=checked.WORK) as tmp:
-        reports = verify.replay(package, Path(tmp), expected, binding, trust_audit=audit)
+        # This module is selected locally by the verifier. The emitted ABI
+        # also includes the forwarding modes and any assumptions on replies.
+        profile = "view-" + module.removeprefix("Hence.Proof.ViewRouter.")
+        reports = verify.replay(package, Path(tmp), expected, binding, trust_audit=audit, inventory=profile)
     if audit is not None:
         # The linked theorem is checked after both contracts. Its dependencies
         # may only be counted from that replay, never from a peer receipt.

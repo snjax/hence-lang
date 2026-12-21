@@ -53,13 +53,14 @@ def Delivery : Prop :=
     peer {list(boot)} {list(server)}{flag} ∧
   {unique}
 
-#eval match {parser} peer with
+def exportABI : IO Unit := match {parser} peer with
   | .error _ => throw (IO.userError "invalid scalar peer")
   | .ok p => IO.println ("ABI " ++ (Lean.Json.arr #[
       DSL.abiJson ((DSL.ViewRouter.description raw).contract {address}).abi,
       DSL.ViewRouter.report (DSL.ViewRouter.description raw),
       Lean.toJson (DSL.ViewRouter.description raw).target,
       p.abiJson]).compress)
+#eval exportABI
 end Hence.Request
 """
     binding = f"""import Expected
