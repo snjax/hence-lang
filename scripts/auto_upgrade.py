@@ -71,7 +71,12 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 
 
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-              migration_proxy=None, expected=False):
+              migration_proxy=None, deployment=None, expected=False):
+    if deployment is not None:
+        if migration_proxy is None:
+            raise ValueError("--migration-init requires --migration-proxy")
+        if a.parameterized or b.parameterized:
+            raise ValueError("--migration-init requires two argument-free constructors")
     if migration_proxy is not None and execution is None:
         raise ValueError("--migration-proxy requires --migration-code")
     if execution is not None and not migrate_layout:
@@ -81,13 +86,18 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
         import auto_recode
         params = auto_recode.request(a, b) if expected else "Earlier.layout Later.layout migration"
         abi = str(keep_abi or keep_behavior).lower()
-        params = f"{params} {abi} {str(keep_behavior).lower()} {flags}"
+        params = f"{params} {abi} {str(keep_behavior).lower()}"
+        if deployment is None:
+            params += " " + flags
         if execution is not None:
             import auto_migration
             cap, _ = auto_migration.trace(execution, proxy=migration_proxy)
             code = list(execution) if expected else "migrationCode"
             if migration_proxy is not None:
                 addresses = " ".join(map(str, migration_proxy))
+                if deployment is not None:
+                    init = list(deployment) if expected else "proxyCreation"
+                    return "Hence.IR.Auto.MigrationDeploy", f"ProxyDeployment {init} {code} {addresses} {cap} {params}"
                 return "Hence.IR.Auto.MigrationCalls", f"ProxyMigration {code} {addresses} {cap} {params}"
             return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
         return "Hence.IR.Auto.Recode", f"MigratedVersion {params}"
@@ -97,7 +107,7 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
 
 
 def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None):
+            migration_proxy=None, deployment=None):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
@@ -105,7 +115,8 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, execution=execution, migration_proxy=migration_proxy)
+                              migrate_layout=migrate_layout, execution=execution,
+                              migration_proxy=migration_proxy, deployment=deployment)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -142,6 +153,9 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
         if migration_proxy is not None:
             import auto_proxy
             compatibility += auto_proxy.isolated("Earlier", tactics) + auto_proxy.isolated("Later", tactics)
+            if deployment is not None:
+                compatibility += auto_proxy.initialization(deployment, tactics)
+                witness = ("⟨" + witness + ",\n   Earlier.spec, Earlier.assignments, Earlier.verified, initializes⟩")
         else:
             witness = "⟨executes, " + witness + "⟩"
     code = []
@@ -216,10 +230,10 @@ theorem stableLater : Durable Later.layout := by
 
 
 def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None):
+            migration_proxy=None, deployment=None):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, execution=execution, migration_proxy=migration_proxy,
-                              expected=True)
+                              migrate_layout=migrate_layout, execution=execution,
+                              migration_proxy=migration_proxy, deployment=deployment, expected=True)
     scope = "open EVM\n" if migrate_layout else ""
     expected = f"""import {module}
 import Hence.DSL.Source.Json
@@ -250,7 +264,9 @@ end Hence.Request
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
-            migrate_layout=False, migration_code=None, migration_proxy=None):
+            migrate_layout=False, migration_code=None, migration_proxy=None, migration_init=None):
+    if migration_init is not None and migration_proxy is None:
+        raise ValueError("--migration-init requires --migration-proxy")
     if migration_proxy is not None:
         import auto_proxy
         if migration_code is None:
@@ -260,14 +276,17 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if migration_code is not None:
         if not migrate_layout:
             raise ValueError("--migration-code requires --migrate-layout")
-        auto_trust.check_output(migration_code, None)
-        if out is not None:
-            paths = [out.resolve()]
-            if trust:
-                paths.append(out.with_name(out.name + ".trust.json").resolve())
-            dest = migration_code.resolve()
+        paths = [] if out is None else [out.resolve()]
+        if out is not None and trust:
+            paths.append(out.with_name(out.name + ".trust.json").resolve())
+        for dest in (migration_code, migration_init):
+            if dest is None:
+                continue
+            auto_trust.check_output(dest, None)
+            dest = dest.resolve()
             if any(path == dest or path in dest.parents or dest in path.parents for path in paths):
-                raise ValueError("use separate paths for the proof, trust report and migration code")
+                raise ValueError("use separate paths for proof, trust report, migration code and initcode")
+            paths.append(dest)
     a = Artifact.read(old, first, trust=trust)
     b = Artifact.read(new, second, trust=trust)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
@@ -277,6 +296,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         if migration_proxy is not None:
             policy["migration_proxy"] = migration_proxy
             code = auto_proxy.runtime(migration_proxy, code)
+            if migration_init is not None:
+                policy["deployment"] = auto_proxy.creation(a, code)
         policy["execution"] = code
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
@@ -297,8 +318,17 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             f.write(policy["execution"].hex() + "\n")
         if migration_proxy is not None:
             print("Proved the one-time upgrade() proxy runtime.", migration_code)
-            print("Requires an initialized proxy with version zero and both verified implementations "
-                  "installed at the specified addresses. Deployment and initialization are outside this proof.")
+            if migration_init is None:
+                print("Requires an initialized proxy with version zero and both verified implementations "
+                      "installed at the specified addresses. Deployment and initialization are outside this proof.")
+            else:
+                migration_init.parent.mkdir(parents=True, exist_ok=True)
+                with migration_init.open("x") as f:
+                    f.write(policy["deployment"].hex() + "\n")
+                print("Proved proxy initialization and installation of all three images.", migration_init)
+                print("Use each implementation's creation code at FIRST and SECOND, then this proxy initcode. "
+                      "Assumes fresh distinct ordinary addresses, zero value and sufficient gas. "
+                      "Address derivation and transaction submission are outside this proof.")
         else:
             print("Proved the exact migration runtime in the storage owner's frame.", migration_code)
             print("WARNING: unguarded runtime only. Never expose as a public upgrade. The caller must authorize, "

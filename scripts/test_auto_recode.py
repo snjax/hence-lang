@@ -9,7 +9,7 @@ import auto_migration
 import auto_proxy
 from auto_recode import plan
 from auto_trust import Tactics
-from auto_upgrade import Artifact, assemble, certify
+from auto_upgrade import Artifact, assemble, certify, interface, upgrade
 import lake_build
 from test_auto_bank_upgrade import SIZE, layout
 from test_auto_packing import stage
@@ -211,8 +211,8 @@ def relay():
     print("Invalid addresses, guards, version bytes, slot aliases, selectors and error widths rejected", flush=True)
 
 
-def proxy_chain(packed, plain):
-    """Initialize the example in zero storage and exercise actual delegation."""
+def proxy_chain(earlier, later):
+    """Launch all three creation images. Exercise the genuine delegate paths."""
     import auto_tune
     with auto_tune.sandbox() as (rpc, _, _):
         admin, guest = rpc.call("eth_accounts")[:2]
@@ -224,10 +224,11 @@ def proxy_chain(packed, plain):
         def selector(sig):
             return rpc.call("web3_sha3", "0x" + sig.encode().hex())[:10]
 
-        first, second = deploy(packed.creation), deploy(plain.creation)
+        first, second = deploy(earlier.creation), deploy(later.creation)
         addresses = tuple(int(addr, 16) for addr in (admin, first, second))
-        proxy = auto_proxy.runtime(addresses, auto_migration.runtime(packed, plain))
-        at = deploy(bytes.fromhex(f"60{len(proxy):02x}8060095f395ff3") + proxy)
+        proxy = auto_proxy.runtime(addresses, auto_migration.runtime(earlier, later))
+        init = auto_proxy.creation(earlier, proxy)
+        at = deploy(init)
         assert rpc.call("eth_getCode", at, "latest") == "0x" + proxy.hex()
 
         def tx(data, sender=admin, gas=150000, value=0):
@@ -244,12 +245,22 @@ def proxy_chain(packed, plain):
             data = selector("add(uint256,uint256)") + f"{amount:064x}{count:064x}"
             assert rpc.send(tx(data, sender=guest))["status"] == "0x1"
 
+        def encoding(image, amount, count, tag):
+            if image.packing:
+                return amount + ((count - 1) << 112), 0, tag
+            return amount, count, tag
+
         upgrade = selector("upgrade()")
         initial = (words(first), words(second))
+        assert words(at) == initial[0] == encoding(earlier, 0, 1, 0)
+        assert price() == 0
         add(123, 4)
         before = words(at)
-        assert before == (123 + (4 << 112), 0, 0) and price() == 24
-        for opts in (dict(sender=guest), dict(value=1), dict(gas=60000)):
+        assert before == encoding(earlier, 123, 5, 0) and price() == 24
+        # Both directions must exhaust gas on the version commit, after
+        # both application stores. Repacking retires an existing word.
+        low_gas = 60000 if earlier.packing else 40000
+        for opts in (dict(sender=guest), dict(value=1), dict(gas=low_gas)):
             receipt = rpc.send(tx(upgrade, **opts))
             assert receipt["status"] == "0x0" and words(at) == before and price() == 24
             if "gas" in opts:
@@ -259,32 +270,91 @@ def proxy_chain(packed, plain):
                 assert len(stores) == 3 and stores[-1]["pc"] == len(proxy) - 2, stores
                 assert int(stores[-1]["stack"][-1], 16) == auto_proxy.TAG
         receipt = rpc.send(tx(upgrade + "fa11"))
-        assert receipt["status"] == "0x1" and words(at) == (123, 5, 1) and price() == 24
+        assert receipt["status"] == "0x1" and words(at) == encoding(later, 123, 5, 1) and price() == 24
         add(27, 1)
         assert rpc.send(tx(upgrade))["status"] == "0x0"
-        assert words(at) == (150, 6, 1) and price() == 25
+        assert words(at) == encoding(later, 150, 6, 1) and price() == 25
         assert (words(first), words(second)) == initial
-        print("Owner-only proxy", len(proxy), "bytes, upgrade gas", int(receipt["gasUsed"], 16), flush=True)
+        print("Owner-only proxy, init", len(init), "runtime", len(proxy), "bytes, upgrade gas",
+              int(receipt["gasUsed"], 16), flush=True)
+
+
+def proxy_policy(old, new, addresses=ADDRESSES):
+    code = auto_proxy.runtime(addresses, auto_migration.runtime(old, new))
+    return dict(migrate_layout=True, keep_behavior=True, migration_proxy=addresses, execution=code,
+                deployment=auto_proxy.creation(old, code))
+
+
+def bad_init(base, packed, plain):
+    opts = proxy_policy(plain, packed)
+    ctor = replace(plain, abi=[{"type": "constructor"}])
+    for a, b, change, reason in [
+        (ctor, packed, {}, "argument-free"), (plain, ctor, {}, "argument-free"),
+        (plain, packed, dict(migration_proxy=None), "requires --migration-proxy"),
+    ]:
+        try:
+            interface(a, b, **(opts | change))
+        except ValueError as exc:
+            assert reason in str(exc)
+        else:
+            raise AssertionError("unsupported proxy initialization")
+    for init in (base / "runtime", base / "runtime" / "init.hex", base / "proof.trust.json"):
+        try:
+            upgrade(None, None, None, None, base / "proof", trust="native", migrate_layout=True,
+                    migration_code=base / "runtime", migration_proxy=ADDRESSES, migration_init=init)
+        except ValueError as exc:
+            assert "separate paths" in str(exc)
+        else:
+            raise AssertionError("overlapping output paths")
+
+    # Recreate the same runtime with a constructor that omits units = 1.
+    # There is no proxy code mismatch. The missing store alone must fail.
+    from inventory_boot import creation
+    missing = creation({"slots": list(plain.slots), "initial": []}, plain.slots, opts["execution"], reject=79)
+    assert missing != opts["deployment"]
+    assignments = next(x for x in plain.proof.splitlines() if x.startswith("def assignments :"))
+    layout = next(x for x in plain.proof.splitlines() if x.startswith("def layout :"))
+    for bad in (missing, opts["deployment"][:-1] + b"\x01"):
+        text = f"""import Hence.IR.Auto.MigrationDeploy
+namespace Hence
+open IR.Auto EVM
+set_option maxRecDepth 6000
+namespace Earlier
+{assignments}
+{layout}
+end Earlier
+def migrationCode : Bytes := {list(opts["execution"])}
+{auto_proxy.initialization(bad, Tactics(None))}
+end Hence
+"""
+        proc = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=text,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert proc.returncode == 1 and "Tactic `decide` proved" in proc.stdout, proc.stdout
+    print("Rejected missing initial store, wrong deployed bytes, arguments and overlapping paths", flush=True)
 
 
 def linked_proxy(old, new):
-    def policy(addrs):
-        return dict(migrate_layout=True, keep_behavior=True, migration_proxy=addrs,
-                    execution=auto_proxy.runtime(addrs, auto_migration.runtime(old, new)))
-
-    opts = policy(ADDRESSES)
+    opts = proxy_policy(old, new)
     proof = assemble(old, new, **opts)
     certify(old, new, proof, **opts)
-    # Rebuild a *valid* certificate for a different administrator. The
-    # independent request still expects the original address and bytes.
-    other = assemble(old, new, **policy((304, 301, 302)))
+    print("Verified three linked launches", len(opts["deployment"]), "init bytes", flush=True)
+    # Independently pin the constructor even if the proof describes a
+    # perfectly valid launch. Appending STOP changes the requested bytes.
+    if old.packing:
+        other = assemble(old, new, **proxy_policy(old, new, (304, 301, 302)))
+        reason = "administrator"
+    else:
+        other = proof
+        opts["deployment"] += b"\x00"
+        reason = "initcode"
     try:
         certify(old, new, other, **opts)
     except SystemExit as exc:
         assert all(x in str(exc) for x in ("Request.lean:", "AutoUpgrade.verified", "mismatch")), exc
-        print("Rejected substitution of proxy administrator", flush=True)
+        print("Rejected substitution of proxy", reason, flush=True)
     else:
-        raise AssertionError("unbound proxy administrator")
+        raise AssertionError("unbound proxy " + reason)
+
 
 def rates(base, linked, anvil):
     raw = (ROOT / "examples/auto/curves/Rate.hence").read_bytes()
@@ -306,9 +376,11 @@ def rates(base, linked, anvil):
     pack = plan(new, old)
     assert unpack == '[(0, .word "budget"), (1, .word "units")]'
     assert pack == '[(0, .packed "budget" "units" 112 1), (1, .clear)]'
+    bad_init(base, old, new)
     if anvil:
         chain(old, new)
         proxy_chain(old, new)
+        proxy_chain(new, old)
     if not linked:
         model(old, new, "unpack with bias")
         model(new, old, "repack, clear and preserve derived ratio")
@@ -321,6 +393,7 @@ def rates(base, linked, anvil):
     if not linked:
         return
     linked_proxy(old, new)
+    linked_proxy(new, old)
     for a, b, policy in [(old, new, {}), (new, old, {"keep_behavior": True})]:
         code = auto_migration.runtime(a, b)
         proof = assemble(a, b, migrate_layout=True, execution=code, **policy)
@@ -359,7 +432,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
-    lake_build.build(*SUPPORT, "Hence.IR.Auto.Export", "Hence.IR.Auto.MigrationCalls")
+    lake_build.build(*SUPPORT, "Hence.IR.Auto.Export", "Hence.IR.Auto.MigrationDeploy")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp, lake_build.prebuilt_imports():
         corrupted()

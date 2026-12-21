@@ -1,7 +1,7 @@
 """Link the Auto storage migration into the admin arm of the two-image relay.
 
-Both implementation runtimes are unchanged. The emitted code is runtime
-for an initialized proxy, with no constructor or installation transaction.
+Both implementation runtimes are unchanged. The optional proxy constructor
+uses the initial state of the first implementation, in the proxy's own storage.
 """
 from account_proxy import Config
 
@@ -42,6 +42,25 @@ def local(addresses, code):
             or code[:ENTRY] != prefix(*addresses) or not code.endswith(COMMIT)):
         raise ValueError("invalid migration proxy, guard, addresses or version commit")
     return code[ENTRY:-len(COMMIT)] + b"\x00"
+
+
+def creation(first, code):
+    """Load the relay after exactly the original closed constructor assignments."""
+    from auto_ast import initial_plan
+    from inventory_boot import creation as compile_init
+    if first.parameterized or first.contract is None:
+        raise ValueError("proxy initialization needs the earlier contract and an argument-free constructor")
+    plan = initial_plan(first.contract, first.slots, first.packing, first.banks)
+    return compile_init(plan, first.slots, code, reject=79)
+
+
+def initialization(deploy, tactics):
+    return f"""
+def proxyCreation : Bytes := {list(deploy)}
+
+theorem initializes : Migration.Boot Earlier.assignments Earlier.layout proxyCreation migrationCode :=
+  Genesis.run (by {tactics.closed}) (by {tactics.closed})
+"""
 
 
 def isolated(name, tactics):

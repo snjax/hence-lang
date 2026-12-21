@@ -138,6 +138,7 @@ theorem executes : Migration.Activates migration Earlier.layout relay {cap} := b
   rw [ite_eq_left permit] at h0"""
     hints = "\n".join(f"  have bound{k} := valid {k} (by decide)\n"
                       f"  simp only [modulus,Nat.reducePow] at bound{k}" for k in sorted(occupied(a)))
+    # Normalize warmth first. Authorization and previous reads both wrap SLOAD operands.
     # Normalize checked SUB before rewriting EVM words as large Nat literals.
     # Otherwise Presburger arithmetic sees a quotient of a huge modular term.
     return f"""
@@ -150,6 +151,7 @@ def migrationCode : Bytes := {list(code)}
   simp [migration,Migration.Encoding.Safe,Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus] at safety
 {steps}
     all_goals
+      try simp only [Storage.State.touch]
       repeat' rw [subWord (by unfold modulus at *; omega) (by unfold modulus; omega)]
       simp [Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus,Storage.State.touch]
     all_goals first | (rw [Nat.mod_eq_of_lt (by omega)]; omega) | {tactics.arithmetic}

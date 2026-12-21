@@ -955,7 +955,7 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
   --migration-proxy 0x12f 0x12d 0x12e --keep-behavior --out .work/RateProxy.lean
 ```
 
-**Start with an initialized proxy.** The proxy must own valid storage for the first implementation with unused slots zero. Both verified implementation runtimes must be present at their pinned addresses. The output contains runtime bytes only. The command sends no transaction and provides no constructor, deployment or initialization proof. An implementation constructor runs in its own storage. It does not initialize the proxy. Other contracts depending on this address need separate validation.
+**Runtime only by default.** Without `--migration-init`, the proof starts with valid earlier storage in the proxy, version zero and unused slots zero. Both implementation runtimes must be present at the specified addresses. An implementation constructor initializes its own storage. Other contracts depending on this address need separate validation.
 
 The [protocol theorem](../Hence/IR/Auto/MigrationCalls.lean) applies to entered calls in the EVM world model. The proxy stores its version at slot `2^256 − 1`. The compiler proves both layouts reserve the slot and that changing it cannot change a decoded field, even a computed one.
 
@@ -963,7 +963,22 @@ The [protocol theorem](../Hence/IR/Auto/MigrationCalls.lean) applies to entered 
 * Only `ADMIN` may call `upgrade()` with zero value at version zero. The [migration](../Hence/IR/Auto/MigrationProxy.lean) writes the checked application state and commits version one last, in one frame without external calls. Extra calldata after this selector is ignored. A static call cannot commit. Insufficient gas rolls the frame back, even if all application writes finished before the final version write.
 * Every further `upgrade()` fails, including after successful application writes through `SECOND`. The proof uses the new invariants at this point. Neither implementation may use the upgrade selector. The proxy supports typed errors of up to three words plus the selector and rejects incompatible packages.
 
-The same `test_auto_recode.py --linked --anvil` command deploys both implementations and a test proxy locally. It checks a quote, writes via both implementations, a failed attempt at the final store, unauthorized calls, a successful switch and a repeat attempt. It also checks that changing the administrator in an otherwise valid certificate fails independent replay.
+### Initializing the proxy from the first contract
+
+Add `--migration-init` to check all three constructors. Both implementations must take no ABI constructor arguments. This example starts from the plain layout. Its constructor must store `units = 1` in slot 1. Deploying empty storage would violate the invariant before the first call.
+
+```sh
+hence upgrade "$rate" .work/RatePlain "$rate" .work/RatePacked \
+  --migrate-layout --migration-code .work/repack.hex \
+  --migration-proxy 0x12f 0x12d 0x12e --migration-init .work/repack.init.hex \
+  --keep-behavior --out .work/Repack.lean
+```
+
+Use each package's `creation.hex` for its own implementation. Use `repack.init.hex` for the proxy. The certificate binds these three creation images, all three runtime images, the two layouts, the administrator and the implementation addresses. The constructor runs the original initialization plan in proxy storage. A constructor assignment involving `msg.sender` uses the proxy creator, who may differ from the administrator and both implementation creators.
+
+The [deployment theorem](../Hence/IR/Auto/MigrationDeploy.lean) starts with three fresh, distinct addresses outside the precompile range. Given zero value and sufficient gas, it proves that all three launches succeed, that the proxy meets the earlier DSL's initial condition, that unused slots and the version are zero and that the call protocol applies immediately. Access lists can differ between transactions. The command writes files locally. The transaction envelope, fee settlement, address derivation and availability of the chosen addresses are external to this mode.
+
+Run `python3 -B scripts/test_auto_recode.py --linked --anvil` to check both layouts on a local Cancun node. It tests both directions, a failed final version store, unauthorized and repeated attempts, and the first quote before and after the switch. Independent checks reject a missing constructor store, a changed deployed image, an altered administrator and substitution of the requested initcode.
 
 ## Fixed upgrades with balances
 
