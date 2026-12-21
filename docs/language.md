@@ -46,7 +46,17 @@ Ambiguous specification. Lean confirmed two valid states after allocate(0, 1) as
   fees = 0 or fees = 1
 ```
 
-After a failure, Auto can look for a first call with two allowed outcomes in `hence explain` and `hence build`. Lean checks the source bytes, successful deployment, guards, equations for every key, and both final states. The search samples small arguments and values near the initial reserves. It handles up to two implicit scalar fields, up to four inputs, a no-argument constructor, no peer replies and source files up to 4096 bytes. A timeout or a missed example leaves the original error in place.
+A different mistake can leave no solution. In [Sharing](../examples/auto/affine/Sharing.hence), remove the guard that requires a multiple of three. The first call to `distribute(1)` passes the remaining guards. It sets `received` to one, while the invariant requires `fee * 3 == received`. No unsigned integer fee works.
+
+```text
+Impossible transition. Lean confirmed that distribute(1) passes its guards as the first call by the deployer (0x10000).
+  received = 1
+No final state satisfies the updates and invariants. Check the accounting equations and rounding rules.
+```
+
+Auto looks for both problems before displaying a plan in `hence explain` and after a failed `hence build`. Lean rechecks the exact source, deployment and call. For ambiguity it checks both final states. For impossibility it proves that the forced field values contradict the invariants for every final state.
+
+The search tries small arguments and values near the initial reserves. It handles up to two implicit scalar fields, up to four inputs, a no-argument constructor, no peer replies and sources up to 4096 bytes. If it times out or fails to prove a problem, the normal plan or compiler error stands.
 
 The build can also fail if the prover cannot establish [uniqueness](conformance.md#unique-results) or the compiler cannot implement the equations. A failed proof alone does not establish that two results are possible.
 

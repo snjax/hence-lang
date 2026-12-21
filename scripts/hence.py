@@ -387,8 +387,10 @@ def perform(args, source):
             if engine == "auto":
                 import auto_explain
                 import auto_ambiguity
-                with auto_ambiguity.diagnosing(bytes(candidate["raw"]), candidate["parsed"]):
-                    print(auto_explain.describe(candidate["parsed"]))
+                problem = auto_ambiguity.diagnose(bytes(candidate["raw"]), candidate["parsed"])
+                if problem:
+                    raise ValueError(problem)
+                print(auto_explain.describe(candidate["parsed"]))
             if engine == "static":
                 if "arity" in info:
                     print(f"Arguments  {info['arity']} uint256")

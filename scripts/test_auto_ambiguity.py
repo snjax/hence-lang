@@ -1,4 +1,4 @@
-"""Classify ambiguous specifications only after checking the actual source bytes."""
+"""Classify ambiguous and impossible specifications only after checking the actual source bytes."""
 import argparse
 import json
 from pathlib import Path
@@ -22,12 +22,54 @@ BRANCH = b"""contract Milestone {
 """
 
 
-def run_cli(path, method, expected, *out):
+def run_cli(path, method, expected, *out, issue='Ambiguous specification'):
     res = subprocess.run([sys.executable, "-B", "scripts/hence.py", method, path, *out],
                          cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    assert res.returncode != 0 and "Ambiguous specification" in res.stdout, res.stdout
-    assert expected in res.stdout and "Compiler reported" in res.stdout, res.stdout
+    assert res.returncode != 0 and issue in res.stdout, res.stdout
+    assert expected in res.stdout and (method != "build" or "Compiler reported" in res.stdout), res.stdout
     assert all(not package.exists() for package in out)
+
+
+def infeasible(folder, linked):
+    run(ROOT, "build", "Hence.IR.Auto.Export")
+    sources = ROOT / "examples/auto"
+    original = sources / "affine/Sharing.hence"
+    rows = [
+        (original, [(b"    require count / 3 * 3 == count\n", b"")], "distribute(1)"),
+        (sources / "Allocation.hence", [(b"reserved += amount", b"reserved += amount + 1")],
+         "allocate(0, 0)"),
+        (sources / "curves/ProductBand.hence",
+         [(b"k = x * y", b"k = x * y + 1"), (b"y < k + x", b"y < k + 1")], "sell(0)"),
+    ]
+    paths = []
+    for path, edits, _ in rows:
+        raw = path.read_bytes()
+        for old, new in edits:
+            assert raw.count(old) == 1
+            raw = raw.replace(old, new)
+        dest = folder / ("broken-" + path.name)
+        dest.write_bytes(raw)
+        paths.append(dest)
+    paths.append(sources / "Distribution.hence")
+    def collect(script):
+        output = run(ROOT, "env", "lean", "--run", "scripts/" + script, *map(str, paths))
+        return [json.loads(row) for row in output.splitlines()]
+    models = collect("Auto.lean")
+    gaps = [row[1] for row in collect("FindAmbiguity.lean")]
+    for path, parsed, gap, (_, _, witness) in zip(paths[:-1], models[:-1], gaps[:-1], rows, strict=True):
+        message = probe.refute(path.read_bytes(), parsed, gap)
+        assert message and witness in message, message
+    # accrue(2) admits earned = 6 and fees = 2. Six lies outside the sample.
+    assert gaps[-1] == ["accrue", [[2], [["units", 2]]]], gaps
+    assert probe.refute(paths[-1].read_bytes(), models[-1], gaps[-1]) is None
+    # Reintroduce the guard or change the arithmetic while preserving method names.
+    assert probe.refute(original.read_bytes(), models[0], gaps[0]) is None
+    relaxed = paths[0].read_bytes().replace(b"fee * 3 == received", b"fee <= received")
+    assert probe.refute(relaxed, models[0], gaps[0]) is None
+    if linked:
+        run_cli(paths[0], "explain", rows[0][2], issue="Impossible transition")
+        run_cli(paths[1], "build", rows[1][2], folder / "bad", issue="Impossible transition")
+    print("Confirmed three impossible calls and rejected a missed solution and two stale witnesses")
 
 
 def main(linked):
@@ -53,7 +95,7 @@ def main(linked):
         files.append(branch)
         result = run(ROOT, "env", "lean", "--run", "scripts/FindAmbiguity.lean",
                      *map(str, original + files))
-        candidates = list(map(json.loads, result.splitlines()))
+        candidates = [json.loads(line)[0] for line in result.splitlines()]
         assert candidates[:3] == [None] * 3
         cases = candidates[3:]
         for path, case, expected in zip(files, cases, [r[3] for r in rows] + ["deposit(2)"], strict=True):
@@ -75,6 +117,7 @@ def main(linked):
         if linked:
             run_cli(files[0], "explain", "allocate(0, 1)")
             run_cli(files[1], "build", rows[1][3], folder / "package")
+        infeasible(folder, linked)
     print("Confirmed four source ambiguities and rejected a stale source and a disabled branch")
 
 

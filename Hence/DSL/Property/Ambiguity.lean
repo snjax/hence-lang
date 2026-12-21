@@ -135,4 +135,75 @@ theorem sound {raw name args field x y} (ok : probe raw name args field x y = tr
     · contradiction
   · contradiction
 
+/-- Check the facts used for arithmetic refutation independently of the search.
+    Only known, unconstrained equations can fix coordinates in this reduction. -/
+def forcedAt (d : Contract) (name : String) (args : List Nat)
+    (invs : List Invariant) (fixed : Guess) : Bool :=
+  match d.initializer.execute {sender := caller}, d.method name with
+  | some init, some m =>
+    let s := propose init empty []
+    match m.execute {sender := caller, read := s, args} with
+    | some p =>
+      match init.result, p.result with
+      | .success _, .success _ =>
+        d.valid && accepts d init empty [] && invs == d.invariants &&
+        fixed.all fun pair =>
+          let k := Key.scalar pair.1
+          let e := equation k p.updates
+          decide (none ∉ e.bases) && e.known (s k) == some pair.2
+      | _,_ => false
+    | _ => false
+  | _,_ => false
+
+def obligations (raw : List Nat) (name : String) (args : List Nat)
+    (invs : List Invariant) (fixed : Guess) : Bool :=
+  match Source.parse raw with
+  | .ok pr => forcedAt pr.contract name args invs fixed
+  | _ => false
+
+def Impossible (raw : List Nat) (name : String) (args : List Nat) : Prop :=
+  ∃ pr : Source.Program, Source.Translation raw pr ∧
+    ∃ o s, pr.contract.initializes caller [] o s ∧ (∃ n, o.result = .success n) ∧
+      ∀ out t, ¬ pr.contract.admits name {sender := caller, args, read := s} [] out t
+
+def Conflict (invs : List Invariant) (fixed : Guess) : Prop :=
+  ∀ t : State, (∀ p ∈ fixed, t (.scalar p.1) = p.2) →
+    (∀ i ∈ invs, i.holdsAt t) → False
+
+theorem refute {raw name args invs fixed}
+    (ok : obligations raw name args invs fixed = true)
+    (clash : Conflict invs fixed) : Impossible raw name args := by
+  unfold obligations at ok
+  split at ok
+  case _ pr hp =>
+    refine ⟨pr, ⟨by rw [hp]; rfl⟩, ?_⟩
+    unfold forcedAt at ok
+    split at ok
+    case _ init m create meth =>
+      dsimp only at ok
+      split at ok
+      case _ p call =>
+        split at ok
+        case _ a b initOk pass =>
+          simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+            decide_eq_true_eq] at ok
+          obtain ⟨⟨⟨valid, boot⟩, rfl⟩, facts⟩ := ok
+          have booted : pr.contract.initializes caller [] init.toOutcome (propose init empty []) :=
+            ⟨valid, rfl, init, create, rfl, realizes initOk boot⟩
+          refine ⟨_, _, booted, ⟨_, initOk⟩, ?_⟩
+          intro out t admission
+          have run := admission.2.2.2
+          rw [meth] at run
+          obtain ⟨q,hq,_,real⟩ := run
+          have eq : q = p := Option.some.inj (hq.symm.trans call)
+          subst q
+          rw [Plan.realizes,pass] at real
+          refine clash t (fun x mem => ?_) real.2.2
+          obtain ⟨noHole,val⟩ := facts x mem
+          exact Option.some.inj (((Equation.known_iff noHole).mpr (real.1 _)).symm.trans val)
+        · contradiction
+      · contradiction
+    · contradiction
+  · contradiction
+
 end Hence.DSL.Diagnostic

@@ -16,11 +16,16 @@ def proposals (s : State) : List String → List Guess
     ([0,1,2,3,4,near-1,near,near+1].eraseDups.mergeSort).flatMap fun v =>
       rest.map ((f,v) :: ·)
 
--- Discovery only. The verifier replays each proposed pair against the literal input.
-def search (d : Contract) : Option (String × List Nat × String × Guess × Guess) := Id.run do
-  let some init := d.initializer.execute {sender := caller} | return none
-  unless init.result == .success 0 && accepts d init empty [] do return none
+abbrev Pair := String × List Nat × String × Guess × Guess
+abbrev Row := String × List Nat × Guess
+
+/-- The first empty sample is a hypothesis for the arithmetic prover.
+    It cannot establish impossibility on its own. -/
+def report (d : Contract) : Option Pair × Option Row := Id.run do
+  let some init := d.initializer.execute {sender := caller} | return (none, none)
+  unless init.result == .success 0 && accepts d init empty [] do return (none, none)
   let s := propose init empty []
+  let mut missing := none
   for m in d.methods do
     unless m.inputs.length ≤ 4 && m.body.any (fun r => match r.clause with
       | .write _ .unknown => true
@@ -39,8 +44,13 @@ def search (d : Contract) : Option (String × List Nat × String × Guess × Gue
           | none => found := some vs
           | some prev =>
             if let some f := fields.find? fun f => prev.lookup f != vs.lookup f then
-              return some (m.name,args,f,prev,vs)
-  return none
+              return (some (m.name,args,f,prev,vs), none)
+      if found.isNone && missing.isNone && !d.invariants.isEmpty then
+        let fixed := d.scalars.filterMap fun f => do
+          let k := Key.scalar f
+          return (f, ← (equation k p.updates).known (s k))
+        missing := some (m.name,args,fixed)
+  return (none,missing)
 
 end Hence.DSL.Diagnostic
 
@@ -48,4 +58,4 @@ def main (paths : List String) : IO Unit := do
   for path in paths do
     let raw := (← IO.FS.readBinFile path).data.toList.map UInt8.toNat
     let .ok p := Hence.DSL.Source.parse raw | throw (IO.userError "invalid DSL")
-    IO.println (Lean.toJson (Hence.DSL.Diagnostic.search p.contract)).compress
+    IO.println (Lean.toJson (Hence.DSL.Diagnostic.report p.contract)).compress
