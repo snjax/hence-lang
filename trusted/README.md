@@ -41,7 +41,7 @@ it checks the order and nesting of the conjunctions too. Replacing a proof
 of storage conservation with a proof of local entry fails even if both
 statements use precisely the same modules.
 
-The [inventory](delivery-roots.txt) contains 50 verifier profiles. Each
+The [inventory](delivery-roots.txt) contains 51 verifier profiles. Each
 entry names its required type and ABI group. A line starting with `+`
 includes an earlier group. Both sets must match exactly. The
 [checker](../scripts/delivery_closure.py) selects the upgrade ABI according

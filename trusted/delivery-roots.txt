@@ -1615,6 +1615,11 @@ Hence.IR.Auto.MigrationReaderGas
 +upgrade-ProxyFunded
 Hence.IR.Auto.MigrationRights
 
+[upgrade-ProxyClients Delivery abi-readers]
++upgrade-ProxyRights
+Hence.IR.Auto.MigrationClients
+Hence.Proof.Bundle.Launch
+
 [issuance]
 Hence.DSL.BinarySource.Header
 Hence.DSL.Boundary

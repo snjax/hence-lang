@@ -49,6 +49,10 @@ class Inventories(unittest.TestCase):
         constructor = closure.policy((profile, "abi-factory"))
         self.assertEqual(fixed["Hence.Request.Delivery"], constructor["Hence.Request.Delivery"])
         self.assertNotEqual(fixed["Hence.Request.exportABI"], constructor["Hence.Request.exportABI"])
+        clients = closure.policy("upgrade-ProxyClients")
+        self.assertEqual(clients["Hence.Request.exportABI"], closure.policy("upgrade-ProxyReaders")["Hence.Request.exportABI"])
+        self.assertEqual(clients["Hence.Request.Delivery"] - closure.policy("upgrade-ProxyRights")["Hence.Request.Delivery"],
+                         {"Hence.IR.Auto.MigrationClients", "Hence.Proof.Bundle.Launch"})
         for key in ("unknown", ("auto-Deploy", "abi-factory"), (profile, "abi-market")):
             with self.assertRaises(ValueError):
                 closure.instrument("", key)
