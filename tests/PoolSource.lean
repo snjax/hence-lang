@@ -1,4 +1,5 @@
 import Hence.DSL.PoolSource
+import Hence.IR.Parameters
 import Hence.DSL.Examples.V1
 import Hence.DSL.Examples.Liquidity
 import Hence.DSL.Examples.Stable
@@ -16,6 +17,11 @@ def stable := include_str "../examples/pools/projects/FullStable.hence"
 
 def decode (text : String) (links := [256,30,40]) :=
   (PoolSource.parse (text.toUTF8.data.toList.map UInt8.toNat) links).toOption
+
+private def v1Family (v : Nat → Nat) :=
+  Examples.V1.bind ⟨256,30,40⟩ (by decide +kernel) (netPermille := v 0)
+#guard ((decode fee).bind fun c => Hence.IR.Parameters.infer c 1 v1Family) == some [995]
+#guard (Hence.IR.Parameters.infer Examples.V1 2 v1Family).isNone
 
 #guard decode v1 == some Examples.V1
 #guard decode fee == some (Examples.V1.bind ⟨256,30,40⟩ (by decide +kernel) (netPermille := 995))

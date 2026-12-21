@@ -17,7 +17,7 @@ private theorem take_one {P : Prop} [Decidable P] : ((if P then 1 else 0 : Nat) 
   by_cases h : P <;> simp [h]
 
 theorem d_match (solved : solveD x y z = some d) :
-    ((6000*(x+y+z)-5999*t)*weight x y z ≤ fourth t) ↔ d ≤ t := by
+    ((stableRate*(x+y+z)-stableSlope*t)*weight x y z ≤ fourth t) ↔ d ≤ t := by
   have crossing := solveD_iff.mp solved
   have good : upperD x y z t = some 1 ↔ d ≤ t :=
     ⟨crossing.le (d_mono _ _ _),fun h => d_mono x y z d t h crossing.1⟩
@@ -28,7 +28,7 @@ theorem d_match (solved : solveD x y z = some d) :
 
 theorem y_match (hu : 0 < u) (hz : 0 < z) (hd : 0 < d)
     (solved : solveY u z d = some v) (small : t < y) :
-    (fourth d ≤ (6000*(u+t+z)-5999*d)*weight u t z) ↔ min y v ≤ t := by
+    (fourth d ≤ (stableRate*(u+t+z)-stableSlope*d)*weight u t z) ↔ min y v ≤ t := by
   have crossing := (solveY_iff hu hz hd).mp solved
   have good : upperY u z d t = some 1 ↔ min y v ≤ t := by
     constructor
@@ -57,25 +57,25 @@ theorem fourth_square (t : Nat) : t*t*(t*t) = fourth t := by
 theorem square_fits (le : t ≤ dMax) : t*t < modulus :=
   Nat.lt_of_le_of_lt (Nat.mul_le_mul le le) (by decide)
 
-theorem rate_fits (le : t ≤ dMax) : 5999*t < modulus :=
+theorem rate_fits (le : t ≤ dMax) : stableSlope*t < modulus :=
   Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ le) (by decide)
 
 theorem sum_fits (hx : x ≤ reserveMax) (hy : y ≤ reserveMax) (hz : z ≤ reserveMax) :
-    6000*(x+y+z) < modulus :=
+    stableRate*(x+y+z) < modulus :=
   Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.add_le_add (Nat.add_le_add hx hy) hz)) (by decide)
 
 theorem weight_fits (hx : x ≤ reserveMax) (hy : y ≤ reserveMax) (hz : z ≤ reserveMax) :
-    weight x y z * (6000*(x+y+z)-5999*t) < modulus*modulus := by
+    weight x y z * (stableRate*(x+y+z)-stableSlope*t) < modulus*modulus := by
   have w : weight x y z ≤ weight reserveMax reserveMax reserveMax :=
     Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul_left 27 hx) hy) hz
-  have r : 6000*(x+y+z)-5999*t ≤ 6000*(reserveMax+reserveMax+reserveMax) :=
+  have r : stableRate*(x+y+z)-stableSlope*t ≤ stableRate*(reserveMax+reserveMax+reserveMax) :=
     Nat.le_trans (Nat.sub_le ..) (Nat.mul_le_mul_left _ (Nat.add_le_add (Nat.add_le_add hx hy) hz))
   exact Nat.lt_of_le_of_lt (Nat.mul_le_mul w r) (by decide)
 
 theorem dCorrect (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
     (bx : x ≤ reserveMax) (by' : y ≤ reserveMax) (bz : z ≤ reserveMax)
     (solved : solveD x y z = some d) (sz : 480 ≤ c.m.length)
-    (sum : read 32 (c.m.drop 448) = 6000*(x+y+z))
+    (sum : read 32 (c.m.drop 448) = stableRate*(x+y+z))
     (packed : read 32 (c.m.drop 384) + modulus*read 32 (c.m.drop 416) = weight x y z) :
     Loop.Correct c 1365 885 d (2*(x+y+z)) := by
   have bound : 2*(x+y+z) ≤ dMax := by
@@ -94,7 +94,7 @@ theorem dCorrect (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
     t hi lo tries 1365 885 c.m sz
   rw [sum,Nat.mod_eq_of_lt (rate_fits le)] at q
   refine ArithmeticPath.via q ?_
-  let r := 6000*(x+y+z)-5999*t
+  let r := stableRate*(x+y+z)-stableSlope*t
   have rr : r < modulus := Nat.lt_of_le_of_lt (Nat.sub_le ..) (sum_fits bx by' bz)
   let wl := read 32 (c.m.drop 384)
   let wh := read 32 (c.m.drop 416)

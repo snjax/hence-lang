@@ -15,8 +15,8 @@ theorem Priced.extrema {p : Route} {s : State} {amount minimum d v : Nat}
     let dy := y - v
     (∀ k, d ≤ k ↔ lhs x y z ≤ rhs (weight x y z) k) ∧
     (∀ n, n ≤ dy ↔ n ≤ y ∧ Above u (y-n) z d) ∧
-    (∀ f, f ≤ fee dy ↔ f * 2500 ≤ dy) ∧
-    (∀ a, a ≤ admin dy scale ↔ a * scale * 2 ≤ fee dy) ∧
+    (∀ f, f ≤ fee dy ↔ f * stableFeeDivisor ≤ dy) ∧
+    (∀ a, a ≤ admin dy scale ↔ a * scale * stableAdminDivisor ≤ fee dy) ∧
     (∀ r, r ≤ payout dy scale ↔ r * scale + fee dy ≤ dy) := by
   have pos := unit_pos p.output
   refine ⟨fun k => ?_, fun n => ?_, fun f => Nat.le_div_iff_mul_le (by decide),

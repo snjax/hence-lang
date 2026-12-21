@@ -45,6 +45,26 @@ class StableTests(unittest.TestCase):
                 for pair in PAIRS:
                     permutation(link, code, pair, reference["swap" + pair + ".body"])
 
+    def test_price_operands(self):
+        from dataclasses import replace
+        from stable_proof import Pricing, price_paths
+        code = self.images["stable.runtime"]
+        for fee, admin, rate in [(2, 2, 512), (257, 30, 1080), (0x5b5b, 0x5b, 6000),
+                                 (65535, 255, 24856)]:
+            link = replace(LINK, pricing=Pricing(fee, admin, rate))
+            raw = assemble(link)["stable.runtime"]
+            self.assertEqual(len(raw), len(code))
+            self.assertEqual(raw[link.pc(1088):link.pc(1091)], b"\x61" + fee.to_bytes(2, "big"))
+            self.assertEqual(raw[link.pc(1097):link.pc(1099)], bytes([0x60, admin]))
+            self.assertIn(f"/ {fee}", price_paths("PayPaths", link, raw))
+        for case in [(1,2,6000), (2,256,6000), (2,2,511), (2,2,24858), (2,2,513)]:
+            with self.assertRaises(ValueError):
+                Pricing(*case)
+        altered = bytearray(code)
+        altered[LINK.pc(1088)] = 0x80
+        with self.assertRaisesRegex(ValueError, "PayPaths opcode"):
+            price_paths("PayPaths", LINK, altered)
+
     def test_bytes(self):
         code = self.images["stable.runtime"]
         self.assertEqual(prices(self.images["stable.creation"], code), (391,83188,457779))

@@ -138,6 +138,29 @@ ABI stays the same. In that case the CLI identifies the affected methods
 or declarations and stops. It can also reject mathematically equivalent
 rewrites that yield different trees.
 
+### Changing the economics of Stable
+
+To charge 5 basis points, change the fee divisor from `2500` to `2000`.
+To accrue one third of that fee, change the admin divisor from `2` to `3`.
+
+```hence
+let fee   = max ? { fee * 2000 <= dy }
+let admin = max ? { admin * unitOut * 3 <= fee }
+let paid  = max ? { paid * unitOut + fee <= dy }
+```
+
+You can also replace the two curve coefficients `5999` and `6000` with
+`2999` and `3000`. Run the three commands above with your edited file and
+a new output directory. Check the four values in the plan. The certificate
+binds the exact source, all six trades, the integer rounding inequalities
+and the deployed bytes. Verifying the original package with the edited
+source fails even for a local rename.
+
+This backend supports fee divisors from 2 to 65535, admin divisors from
+2 to 255 and coefficient pairs `(m-1, m)` for even `m` from 512 to 24856.
+These limits cover the current proof of fee retention, instruction widths
+and intermediate products. They impose no extra checks on trades.
+
 ## Linking
 
 - `creator` requests consecutive CREATE addresses. The first `nonce`

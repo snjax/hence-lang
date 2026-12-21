@@ -22,11 +22,30 @@ CODE_OFFSETS = frozenset({
 
 
 @dataclass(frozen=True)
+class Pricing:
+    fee: int = 2500
+    admin: int = 2
+    rate: int = 6000
+
+    def __post_init__(self):
+        if (any(type(x) is not int for x in (self.fee, self.admin, self.rate)) or
+                not (2 <= self.fee < 65536 and 2 <= self.admin < 256 and
+                     512 <= self.rate <= 24856 and self.rate % 2 == 0)):
+            raise ValueError("unsupported Stable arithmetic layout")
+
+    @property
+    def parameters(self):
+        return dict(feeDivisor=self.fee, adminDivisor=self.admin,
+                    curveRate=self.rate, curveSlope=self.rate - 1)
+
+
+@dataclass(frozen=True)
 class Binding:
     pool: int
     a: int
     b: int
     c: int
+    pricing: Pricing = Pricing()
 
     def __post_init__(self):
         addresses = (self.pool, *self.coins)
@@ -38,9 +57,14 @@ class Binding:
         return self.a, self.b, self.c
 
     @property
+    def arguments(self):
+        return {} if self.pricing == Pricing() else self.pricing.parameters
+
+    @property
     def source(self):
         return (f"link Stable nonzero outsideCancunPrecompiles {{ pool := {self.pool}, "
-                f"coinA := {self.a}, coinB := {self.b}, coinC := {self.c} }}")
+                f"coinA := {self.a}, coinB := {self.b}, coinC := {self.c} }}" +
+                "".join(f" with {key} := {value}" for key, value in self.arguments.items()))
 
     def growth(self):
         a, b, c = [(n.bit_length() - 1) // 8 for n in self.coins]
@@ -132,12 +156,42 @@ def permutation(link, runtime, pair, start):
 """ + "\n".join(lines) + "\n  exact Storage.Path.refl _ _\n\n"
 
 
+def price_paths(part, link, runtime):
+    """Inspect PUSH operands in the delivered code after final relocation."""
+    from segments import boundaries, read_code, render
+    spec = ROOT / "scripts" / ("stable_" + part.removesuffix("Paths").lower() + ".json")
+    data = json.loads(spec.read_text())
+    reference = read_code(spec.parent / data.pop("runtime"))
+    instructions = set(boundaries(reference))
+    # Check the opcode shape before expanding stack expressions on supplied
+    # bytes. A malformed DUP/MUL chain can otherwise grow exponentially.
+    for fragment in data["fragments"]:
+        start, end = fragment[1:3]
+        for pc in range(start, end):
+            if pc in instructions and (link.pc(pc) >= len(runtime) or runtime[link.pc(pc)] != reference[pc]):
+                raise ValueError(f"unsupported {part} opcode at {link.pc(pc)}")
+        fragment[1:3] = link.pc(start), link.pc(end)
+    return render(code=runtime, **data)
+
+
 def specialize(module, text, link, init, runtime):
     part = module.split(".")[-1]
     if part == "Code":
         return code_source(link, init, runtime)
     if module == MODEL:
         return re.sub("^link Stable .*", link.source, text, flags=re.M)
+    if part == "StableMath":
+        # Never relocate prices as addresses or instruction offsets.
+        p = link.pricing
+        for name, value in dict(Rate=p.rate, Slope=p.rate-1, HalfRate=p.rate//2,
+                                FeeDivisor=p.fee, AdminDivisor=p.admin).items():
+            prefix = f'scoped notation "stable{name}" => '
+            text, count = re.subn("^" + prefix + r"\(\d+ : Nat\)$", prefix + f"({value} : Nat)", text, flags=re.M)
+            if count != 1:
+                raise ValueError(f"missing pricing notation {name}")
+        return text
+    if part in ("CalcPaths", "PayPaths", "PredicatePaths", "HintPaths"):
+        return price_paths(part, link, runtime)
     if part == "Table":
         return text
     if part == "SeedPaths":
@@ -193,12 +247,14 @@ def roots(origin):
         names.extend(("Stable.createdAt", "Stable.sequential"))
     names.extend(("Token.certified", "Token.Creation.ready", "StableB.certified",
                   "Request.StableB.delivered", "StableB.issued", "StableB.Creation.ready"))
+    names.append("DSL.Examples.Stable.Priced.extrema")
     return ["Hence." + name for name in names]
 
 
 def delivery(link, init, runtime, images, origin):
     _, base, total = prices(init, runtime)
-    params = dict(A=link.a, B=link.b, C=link.c, POOL=link.pool, BASE=base, TOTAL=total,
+    arguments = "".join(f" ({key} := {value})" for key, value in link.arguments.items())
+    params = dict(PARAMS=arguments, A=link.a, B=link.b, C=link.c, POOL=link.pool, BASE=base, TOTAL=total,
                   INIT=literal(init), RUNTIME=literal(runtime))
     for key, data in images.items():
         params[key.replace(".creation", "_init").replace(".runtime", "_runtime").upper()] = literal(data)
@@ -230,6 +286,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
         return out
 
     emit(PREFIX + "CycleVolume")
+    emit(MODEL + "Extrema")
     import fixed_supply as fixed
     token_src = (ROOT / "examples/tokens/StableB.hence").read_bytes().decode("utf-8")
     package, token_files, _ = fixed.library(folder, token_src)

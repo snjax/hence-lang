@@ -2,9 +2,9 @@ import Hence.DSL.Examples.StableMath
 
 namespace Hence.DSL.Examples.StableMath
 
-def fee (gross : Nat) := gross / 2500
+def fee (gross : Nat) := gross / stableFeeDivisor
 def payout (gross scale : Nat) := (gross - fee gross) / scale
-def admin (gross scale : Nat) := fee gross / 2 / scale
+def admin (gross scale : Nat) := fee gross / stableAdminDivisor / scale
 def debited (gross scale : Nat) := (payout gross scale + admin gross scale) * scale
 
 variable {x y z d k u v g scale reserve : Nat}
@@ -21,15 +21,15 @@ theorem Floor.unique {n m q : Nat} (bounds : Floor n m q) (positive : 0 < m) : q
   omega
 
 theorem rounded (g : Nat) (unit : 0 < scale) :
-    Floor g 2500 (fee g) ∧ Floor (g - fee g) scale (payout g scale) ∧
-    Floor (fee g) 2 (fee g / 2) ∧ Floor (fee g / 2) scale (admin g scale) :=
+    Floor g stableFeeDivisor (fee g) ∧ Floor (g - fee g) scale (payout g scale) ∧
+    Floor (fee g) stableAdminDivisor (fee g / stableAdminDivisor) ∧ Floor (fee g / stableAdminDivisor) scale (admin g scale) :=
   ⟨divides (by decide),divides unit,divides (by decide),divides unit⟩
 
 theorem fee_bound (g : Nat) : fee g ≤ g := Nat.div_le_self ..
 
 theorem debit_bound (g scale : Nat) : debited g scale ≤ g := by
   have paid : payout g scale * scale ≤ g - fee g := Nat.div_mul_le_self _ _
-  have treasury : admin g scale * scale ≤ fee g / 2 := Nat.div_mul_le_self _ _
+  have treasury : admin g scale * scale ≤ fee g / stableAdminDivisor := Nat.div_mul_le_self _ _
   have low := fee_bound g
   unfold debited
   rw [Nat.add_mul]

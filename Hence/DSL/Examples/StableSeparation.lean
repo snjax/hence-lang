@@ -21,7 +21,7 @@ def Separated (s t : State) : Prop :=
 variable {s t u : State} {d e x y z v scale g : Nat}
 
 private theorem strict_rhs (w : Nat) (lt : d < e) : rhs w d < rhs w e := by
-  apply Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right w (Nat.mul_le_mul_left 5999 (Nat.le_of_lt lt)))
+  apply Nat.add_lt_add_of_le_of_lt (Nat.mul_le_mul_right w (Nat.mul_le_mul_left stableSlope (Nat.le_of_lt lt)))
   have h := Nat.pow_lt_pow_left lt (show 4 ≠ 0 by decide)
   simpa [fourth,Nat.pow_succ] using h
 
@@ -42,7 +42,7 @@ theorem Separated.trans (before : Separated s t) (after : Separated t u) :
 
 private theorem margin (x y z d : Nat) :
     rhs (weight x y z) d < lhs x y z ↔
-    fourth d < (6000*(x+y+z) - 5999*d)*weight x y z := by
+    fourth d < (stableRate*(x+y+z) - stableSlope*d)*weight x y z := by
   rw [Nat.sub_mul]
   unfold rhs lhs
   omega
@@ -79,24 +79,24 @@ theorem Separated.irrefl (s : State) : ¬ Separated s s := by
 private theorem strict_raise (positive : 0 < weight x y z)
     (before : Above x y z d) (increase : y < v) :
     rhs (weight x v z) d < lhs x v z := by
-  have rate : 5999*d ≤ 6000*(x+y+z) :=
+  have rate : stableSlope*d ≤ stableRate*(x+y+z) :=
     Nat.le_of_mul_le_mul_right (Nat.le_trans (Nat.le_add_right _ (fourth d)) before) positive
-  have init : fourth d ≤ (6000*(x+y+z) - 5999*d)*weight x y z := by
+  have init : fourth d ≤ (stableRate*(x+y+z) - stableSlope*d)*weight x y z := by
     rw [Nat.sub_mul]
     unfold Above rhs lhs at before
     omega
   rw [margin]
   apply Nat.lt_of_le_of_lt init
-  have more : 6000*(x+y+z) - 5999*d < 6000*(x+v+z) - 5999*d := by omega
+  have more : stableRate*(x+y+z) - stableSlope*d < stableRate*(x+v+z) - stableSlope*d := by omega
   exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right more positive)
     (Nat.mul_le_mul_left _ (Nat.mul_le_mul_right z (Nat.mul_le_mul_left _ (Nat.le_of_lt increase))))
 
-private theorem strict_debit (large : 2500 ≤ scale) (paid : 0 < payout g scale) :
+private theorem strict_debit (large : stableFeeDivisor ≤ scale) (paid : 0 < payout g scale) :
     debited g scale < g := by
   have one := Nat.mul_le_mul_right scale (show 1 ≤ payout g scale from paid)
   rw [Nat.one_mul] at one
   have receipt : payout g scale * scale ≤ g - fee g := Nat.div_mul_le_self _ _
-  have cut : admin g scale * scale ≤ fee g / 2 := Nat.div_mul_le_self _ _
+  have cut : admin g scale * scale ≤ fee g / stableAdminDivisor := Nat.div_mul_le_self _ _
   have f : 0 < fee g := by unfold fee; omega
   unfold debited
   rw [Nat.add_mul]
@@ -125,7 +125,7 @@ theorem Priced.separated (q : Priced p s amount minimum d v) :
         omega
     · left
       rw [cap_orient p,x_post,y_post,z_post]
-      have large : 2500 ≤ unit p.output := by simp [unit,fine]
+      have large : stableFeeDivisor ≤ unit p.output := by simp [unit,fine]
       have debit := strict_debit large (Nat.lt_of_lt_of_le q.limit q.enough)
       have initial : Above (p.u s amount) v (p.z s) d := by simpa [Above,upperY] using q.priced.1
       have positive := weight_pos (Nat.add_pos_left q.hx (amount * unit p.input))

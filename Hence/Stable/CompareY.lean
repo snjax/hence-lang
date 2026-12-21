@@ -75,10 +75,10 @@ private theorem wideY (ok : Target c u d) (r t hi lo tries : Nat) (rate : r < mo
 
 private theorem narrowY (ok : Target c u d) (r t hi lo tries : Nat)
     (small : t ≤ reserveMax) (bz : z ≤ reserveMax) (early : u < 2^121)
-    (le : r ≤ 6000*(u+t+z)) (known : u < 2^121 → read 32 (c.m.drop 384) = 27*u*z) :
+    (le : r ≤ stableRate*(u+t+z)) (known : u < 2^121 → read 32 (c.m.drop 384) = 27*u*z) :
     ArithmeticPath c 1470 [r,t,hi,lo,tries,1433,1075] 1603
       [flag (fourth d ≤ r*weight u t z),t,hi,lo,tries,1433,1075] := by
-  have maximum : r ≤ 6000*(2^121+reserveMax+reserveMax) := Nat.le_trans le
+  have maximum : r ≤ stableRate*(2^121+reserveMax+reserveMax) := Nat.le_trans le
     (Nat.mul_le_mul_left _ (Nat.add_le_add (Nat.add_le_add (Nat.le_of_lt early) small) bz))
   have tr : t*r < modulus := Nat.lt_of_le_of_lt (Nat.mul_le_mul small maximum) (by decide)
   have w : 27*u*z < modulus :=
@@ -95,7 +95,7 @@ private theorem narrowY (ok : Target c u d) (r t hi lo tries : Nat)
 theorem yCorrect (ok : Target c u d) (hy : 0 < y) (hz : 0 < z)
     (by' : y ≤ reserveMax) (bz : z ≤ reserveMax) (solved : solveY u z d = some v)
     (third : read 32 (c.m.drop 64) = z) (root : read 32 (c.m.drop 288) = d)
-    (rate : read 32 (c.m.drop 352) = 6000*(u+z)) (limit : 6000*(u+y+z) < modulus)
+    (rate : read 32 (c.m.drop 352) = stableRate*(u+z)) (limit : stableRate*(u+y+z) < modulus)
     (known : u < 2^121 → read 32 (c.m.drop 384) = 27*u*z) :
     Loop.Correct c 1433 1075 (min y v) y := by
   have crossing := (solveY_iff ok.value.1 hz ok.root.1).mp solved
@@ -104,12 +104,12 @@ theorem yCorrect (ok : Target c u d) (hy : 0 < y) (hz : 0 < z)
     by rw [destinations]; decide,by rw [destinations]; decide,?_⟩
   intro t hi lo tries _ lt
   have small : t ≤ reserveMax := Nat.le_trans (Nat.le_of_lt lt) by'
-  have fit : 6000*t < modulus := by omega
-  have bound : 6000*(u+t+z) < modulus := by omega
+  have fit : stableRate*t < modulus := by omega
+  have bound : stableRate*(u+t+z) < modulus := by omega
   have p := yRate c.i c.e c.s t hi lo tries 1433 1075 c.m
     (Nat.le_trans (by decide) ok.allocated)
   rw [ok.loaded,root,rate,Nat.mod_eq_of_lt fit,Nat.mod_eq_of_lt (rate_fits ok.root.2),
-    show 6000*(u+z)+6000*t = 6000*(u+t+z) by omega,Nat.mod_eq_of_lt bound,
+    show stableRate*(u+z)+stableRate*t = stableRate*(u+t+z) by omega,Nat.mod_eq_of_lt bound,
     Nat.shiftRight_eq_div_pow] at p
   rw [←flag_iff (y_match ok.value.1 hz ok.root.1 solved lt)]
   by_cases early : u < 2^121

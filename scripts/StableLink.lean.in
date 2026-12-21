@@ -1,3 +1,4 @@
+import StableLink.DSL.Examples.StableExtrema
 import StableLink.Stable.CycleVolume
 import FixedStableB
 import Hence.DSL.Json
@@ -34,7 +35,7 @@ def applicable (pool a b c : Creation.Request) (calls : List Invocation) : Bool 
 theorem delivered :
     DSL.Examples.Stable.links.addresses = [@POOL@,@A@,@B@,@C@] ∧
     DSL.Examples.Stable = DSL.Examples.Stable.bind
-      {pool := @POOL@, coinA := @A@, coinB := @B@, coinC := @C@} (by decide +kernel) ∧
+      {pool := @POOL@, coinA := @A@, coinB := @B@, coinC := @C@} (by decide +kernel)@PARAMS@ ∧
     init = suppliedInit ∧ code = suppliedRuntime ∧
     Token.init = suppliedTokenInit ∧ Token.code = suppliedTokenRuntime ∧
     StableB.init = suppliedSixInit ∧ StableB.code = suppliedSixRuntime ∧

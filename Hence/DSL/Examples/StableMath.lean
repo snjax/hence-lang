@@ -2,12 +2,20 @@ import Hence.DSL.Boundary
 
 namespace Hence.DSL.Examples.StableMath
 
-/- Three normalized reserves, A = 2000. Multiplication by 27xyz clears
+/- Closed instances keep the coefficients visible to arithmetic tactics.
+   The linker supplies the same arguments to the DSL family. -/
+scoped notation "stableRate" => (6000 : Nat)
+scoped notation "stableSlope" => (5999 : Nat)
+scoped notation "stableHalfRate" => (3000 : Nat)
+scoped notation "stableFeeDivisor" => (2500 : Nat)
+scoped notation "stableAdminDivisor" => (2 : Nat)
+
+/- Three normalized reserves. Multiplication by 27xyz clears
    the denominator of the StableSwap equation. Both sides stay in Nat. -/
 def weight (x y z : Nat) := 27*x*y*z
-def lhs (x y z : Nat) := 6000*(x+y+z)*weight x y z
+def lhs (x y z : Nat) := stableRate*(x+y+z)*weight x y z
 def fourth (d : Nat) := d*d*d*d
-def rhs (w d : Nat) := 5999*d*w + fourth d
+def rhs (w d : Nat) := stableSlope*d*w + fourth d
 def Above (x y z d : Nat) : Prop := rhs (weight x y z) d ≤ lhs x y z
 def upperD (x y z : Nat) : Boundary.Test :=
   fun t => some (if lhs x y z ≤ rhs (weight x y z) t then 1 else 0)
@@ -26,7 +34,7 @@ theorem fourth_mono (h : d ≤ k) : fourth d ≤ fourth k :=
   Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul h h) h) h
 
 theorem rhs_mono (w : Nat) (h : d ≤ k) : rhs w d ≤ rhs w k :=
-  Nat.add_le_add (Nat.mul_le_mul_right w (Nat.mul_le_mul_left 5999 h)) (fourth_mono h)
+  Nat.add_le_add (Nat.mul_le_mul_right w (Nat.mul_le_mul_left stableSlope h)) (fourth_mono h)
 
 theorem rhs_strict (hw : 0 < w) (h : d < k) : rhs w d < rhs w k :=
   Nat.add_lt_add_of_lt_of_le
@@ -38,7 +46,7 @@ theorem Above.lower (h : Above x y z d) (le : k ≤ d) : Above x y z k :=
 theorem Above.raiseY (h : Above x y z d) (le : y ≤ v) : Above x v z d := by
   have wt : weight x y z ≤ weight x v z :=
     Nat.mul_le_mul_right z (Nat.mul_le_mul_left (27*x) le)
-  have rate : 5999*d ≤ 6000*(x+y+z) := by
+  have rate : stableSlope*d ≤ stableRate*(x+y+z) := by
     by_cases empty : weight x y z = 0
     · have zero : fourth d = 0 := by simpa [Above,lhs,rhs,empty] using h
       have dz : d = 0 := by simpa [fourth,Nat.mul_eq_zero] using zero
@@ -48,7 +56,7 @@ theorem Above.raiseY (h : Above x y z d) (le : y ≤ v) : Above x v z d := by
         (Nat.pos_of_ne_zero empty)
   obtain ⟨r,hr⟩ := Nat.exists_eq_add_of_le wt
   have view := Nat.mul_le_mul_right r rate
-  have more : 6000*(x+y+z) ≤ 6000*(x+v+z) := by omega
+  have more : stableRate*(x+y+z) ≤ stableRate*(x+v+z) := by omega
   have finish := Nat.mul_le_mul_right (weight x v z) more
   unfold Above rhs lhs at h ⊢
   refine Nat.le_trans ?_ finish

@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import link_proof as lp
 import link_stable as stable
+from stable_proof import Pricing
 from verify_link import compare, files
 
 
@@ -98,6 +99,8 @@ class Plan:
 
     @property
     def pricing(self):
+        if self.stable and self.full:
+            return self.link.pricing.parameters
         if self.net_permille is None:
             return {}
         return dict(netPermille=self.net_permille, feePermille=1000-self.net_permille)
@@ -116,7 +119,7 @@ class Plan:
 
 def check_contracts(plan, sources):
     """Preflight the full contract with the same parser as the kernel."""
-    lp.run(lp.ROOT, "build", "Hence.DSL.PoolSource",
+    lp.run(lp.ROOT, "build", "Hence.DSL.PoolSource", "Hence.IR.Parameters",
            "Hence.DSL.Contracts.V1", "Hence.DSL.Contracts.Liquidity",
            "Hence.DSL.Contracts.Stable")
     with TemporaryDirectory(dir=lp.WORK) as tmp:
@@ -156,6 +159,9 @@ def resolve(source):
         [result] = check_contracts(plan, [source])
         if match := re.fullmatch(r"ok ([0-9]{3})", result):
             plan = replace(plan, net_permille=int(match[1]))
+        elif plan.stable and (match := re.fullmatch(r"ok stable (\d+) (\d+) (\d+)", result)):
+            link = replace(link, pricing=Pricing(*map(int, match.groups())))
+            plan = replace(plan, link=link, declaration=link.source + "\n")
         elif result != "ok":
             raise ValueError(result.removeprefix("error "))
     return plan
@@ -185,6 +191,16 @@ def theorem(plan, images):
     source_claim = (f"DSL.PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
                     f"DSL.Examples.{plan.profile} ∧\n    ")
     parsed = " ⟨by decide +kernel⟩,"
+    if plan.stable:
+        p = plan.link.pricing
+        source_claim += f"""(∀ g u : Nat, 0 < u →
+      let f := DSL.Examples.StableMath.fee g
+      DSL.Examples.StableMath.Floor g {p.fee} f ∧
+      DSL.Examples.StableMath.Floor (g - f) u (DSL.Examples.StableMath.payout g u) ∧
+      DSL.Examples.StableMath.Floor f {p.admin} (f / {p.admin}) ∧
+      DSL.Examples.StableMath.Floor (f / {p.admin}) u (DSL.Examples.StableMath.admin g u)) ∧
+    """
+        parsed += "\n    fun g _ h => DSL.Examples.StableMath.rounded g h,"
     if plan.net_permille is not None:
         n = plan.net_permille
         source_claim = f"""DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.{plan.profile} {n} ∧

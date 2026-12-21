@@ -48,21 +48,25 @@ def dispatch():
     return methods, table
 
 
-def check_limits():
+def check_limits(rate=6000):
     r = SUPPLY * SCALE
     word = 2**256
     if not (r < 2**128 and 3*SUPPLY < 2**96 and (6*r)**2 < word
-            and (6*r)**4 < word**2 and 6000*3*r*27*r**3 < word**2
-            and 6000*(CAP+3*r) < word and 27*r*r < word
-            and 27*2**121*r < word and 6000*(2**121+2*r)*r < word
-            and 5000*27*CAP**2 > (6*r)**4):
+            and (6*r)**4 < word**2 and rate*3*r*27*r**3 < word**2
+            and rate*(CAP+3*r) < word and 27*r*r < word
+            and 27*2**121*r < word and rate*(2**121+2*r)*r < word
+            and (rate//2)*27*CAP**2 > (6*r)**4):
         raise ValueError("inconsistent profile constants")
 
 
-def runtime(hints=True, *, assets=None, pool=POOL):
+def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2):
     A, B, C = assets if assets is not None else ASSETS.values()
     coins = dict(zip("ABC", (A, B, C)))
-    check_limits()
+    if (any(type(n) is not int for n in (rate, fee, admin)) or
+            not (512 <= rate <= 24856 and rate % 2 == 0 and 2 <= fee < 65536 and 2 <= admin < 256)):
+        raise ValueError("unsupported Stable arithmetic layout")
+    check_limits(rate)
+    slope = rate - 1
     methods, table = dispatch()
     code = Image()
     emit = code.emit
@@ -119,14 +123,14 @@ def runtime(hints=True, *, assets=None, pool=POOL):
         emit("end: DEST SWAP1 POP SWAP2 POP POP SWAP1 JUMP")
 
     def test_d():
-        # t^4 >= max(6000*S-5999*t,0) * (27*x*y*z)
+        # t^4 >= max(rate*S-slope*t,0) * (27*x*y*z)
         emit(f"DUP1 DUP1 MUL DUP1 {WIDE}")
-        emit(f"DUP3 5999 MUL {S} MLOAD {SAT_SUB}")
+        emit(f"DUP3 {slope} MUL {S} MLOAD {SAT_SUB}")
         emit(f"DUP1 {WL} MLOAD {WIDE} SWAP1 SWAP2 {WH} MLOAD MUL ADD")
 
     def test_y():
-        # max(6000*(u+z+t)-5999*d,0) * (27*u*t*z) >= d^4
-        emit(f"{D} MLOAD 5999 MUL DUP2 6000 MUL {UZ} MLOAD ADD {SAT_SUB}")
+        # max(rate*(u+z+t)-slope*d,0) * (27*u*t*z) >= d^4
+        emit(f"{D} MLOAD {slope} MUL DUP2 {rate} MUL {UZ} MLOAD ADD {SAT_SUB}")
         emit(f"{U} MLOAD 121 SHR @Y.large JUMPI DUP2 MUL {WL} MLOAD {WIDE} @Y.cmp JUMP")
         # Beyond 121 bits use three limbs. Any nonzero top limb guarantees
         # the comparison without materializing an overflowing 512-bit value.
@@ -188,25 +192,28 @@ def runtime(hints=True, *, assets=None, pool=POOL):
     emit(f"{SCALE} 0 NOT 15 SHR DIV 4 LOAD GT @huge JUMPI 4 LOAD {SCALE} MUL @scaled JUMP")
     emit("native: DEST 4 LOAD 241 SHR @huge JUMPI 4 LOAD")
     emit(f"scaled: DEST {X} MLOAD ADD {U} STORE")
-    emit(f"{X} MLOAD {Y} MLOAD ADD {Z} MLOAD ADD 6000 MUL {S} STORE")
+    emit(f"{X} MLOAD {Y} MLOAD ADD {Z} MLOAD ADD {rate} MUL {S} STORE")
     emit(f"27 {X} MLOAD MUL {Y} MLOAD MUL {Z} MLOAD {WIDE} {WH} STORE {WL} STORE")
-    # Newton update p=t^4/(27*x*y*z), next=t*(6000*S+3*p)/(5999*t+4*p).
-    solve("D", f"3000 {S} MLOAD DIV", f"6000 {S} MLOAD DIV",
+    # Newton update p=t^4/(27*x*y*z), next=t*(rate*S+3*p)/(slope*t+4*p).
+    solve("D", f"{rate//2} {S} MLOAD DIV", f"{rate} {S} MLOAD DIV",
           f"{Z} MLOAD 3 MUL {Y} MLOAD 3 MUL {X} MLOAD 3 MUL DUP4 DUP1 MUL DIV DUP4 MUL DIV DUP3 MUL DIV "
-          f"DUP1 4 MUL DUP3 5999 MUL ADD SWAP1 3 MUL {S} MLOAD ADD DUP3 MUL DIV")
+          f"DUP1 4 MUL DUP3 {slope} MUL ADD SWAP1 3 MUL {S} MLOAD ADD DUP3 MUL DIV")
     emit(f"DUP1 {D} STORE DUP1 MUL DUP1 {WIDE} {DH} STORE {DL} STORE")
-    emit(f"{U} MLOAD {Z} MLOAD ADD 6000 MUL {UZ} STORE")
+    emit(f"{U} MLOAD {Z} MLOAD ADD {rate} MUL {UZ} STORE")
     emit(f"{U} MLOAD {Z} MLOAD MUL 27 MUL {WL} STORE")
     if hints:
         # Approximate d^4/(27*u*z) only for the Newton hint.
         emit(f"3 {Z} MLOAD 3 MUL {U} MLOAD 3 MUL {D} MLOAD DUP1 MUL DIV")
         emit(f"{D} MLOAD MUL DIV {D} MLOAD MUL DIV {AUX} STORE")
     solve("Y", f"{Y} MLOAD", f"{Y} MLOAD",
-          f"{D} MLOAD 5999 MUL DUP2 12000 MUL {UZ} MLOAD ADD SUB "
-          f"DUP2 DUP1 MUL 6000 MUL {AUX} MLOAD ADD DIV")
+          f"{D} MLOAD {slope} MUL DUP2 {2*rate} MUL {UZ} MLOAD ADD SUB "
+          f"DUP2 DUP1 MUL {rate} MUL {AUX} MLOAD ADD DIV")
     emit("@payout JUMP huge: DEST 1")
-    emit(f"payout: DEST {Y} MLOAD SUB 2500 DUP2 DIV")
-    emit(f"{UNIT} MLOAD 2 MUL DUP2 DIV {ADMIN} STORE SWAP1 SUB {UNIT} MLOAD SWAP1 DIV")
+    emit(f"payout: DEST {Y} MLOAD SUB")
+    # Preserve the same proof region for small and large divisors.
+    code.source.append(b"\x61" + fee.to_bytes(2, "big"))
+    emit("DUP2 DIV")
+    emit(f"{UNIT} MLOAD {admin} MUL DUP2 DIV {ADMIN} STORE SWAP1 SUB {UNIT} MLOAD SWAP1 DIV")
     emit(f"DUP1 36 LOAD GT @reject JUMPI {PAID} STORE")
     emit("1 0 swap.lock: TSTORE")
     emit("0x23b872dd 0 STORE CALLER 32 STORE ADDRESS 64 STORE 4 LOAD 96 STORE")
@@ -226,8 +233,8 @@ def runtime(hints=True, *, assets=None, pool=POOL):
                      supply=SUPPLY, scale=SCALE, scaled_cap=CAP, shift=0, hints=hints)
 
 
-def artifacts(hints=True, *, assets=None, pool=POOL):
-    raw, metadata = runtime(hints, assets=assets, pool=pool)
+def artifacts(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2):
+    raw, metadata = runtime(hints, assets=assets, pool=pool, rate=rate, fee=fee, admin=admin)
     loader = Image()
     loader.emit(f"VALUE @reject JUMPI {len(raw)} DUP1 @runtime 0 CODECOPY 0 RETURN")
     loader.emit("reject: DEST 0 0 REVERT runtime:")

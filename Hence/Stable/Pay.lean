@@ -12,15 +12,15 @@ private theorem sub {a b : Nat} (ok : b ≤ a) (small : a < modulus) :
   rw [show a+modulus-b = a-b+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
 
 private theorem rateFloor {g : Nat} (small : g < modulus) :
-    ((g + modulus - (g / 2500)) % modulus) / unitOut = payout g unitOut := by
+    ((g + modulus - (g / stableFeeDivisor)) % modulus) / unitOut = payout g unitOut := by
   rw [sub (by omega) small]
   rfl
 
-private theorem adminFloor {g : Nat} (fits : 2*unitOut < modulus) :
-    g/2500/((2*unitOut)%modulus) = admin g unitOut := by
+private theorem adminFloor {g : Nat} (fits : stableAdminDivisor*unitOut < modulus) :
+    g/stableFeeDivisor/((stableAdminDivisor*unitOut)%modulus) = admin g unitOut := by
   rw [Nat.mod_eq_of_lt fits,admin,fee,←Nat.div_div_eq_div_mul]
 
-theorem normal (small : dx < cap) (word : y < modulus) (fits : 2*unitOut < modulus)
+theorem normal (small : dx < cap) (word : y < modulus) (fits : stableAdminDivisor*unitOut < modulus)
     (prefixPath : Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s gas
       ⟨1083,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,x+dx,uz,wl,wh,rate,dh,aux]⟩ s) :
     PriceResult i e s x y z dx input output px py unitOut v := by
@@ -39,7 +39,7 @@ theorem normal (small : dx < cap) (word : y < modulus) (fits : 2*unitOut < modul
     exact ⟨_,_,p⟩
 
 theorem huge (big : ¬dx < cap) (positive : 0 < y) (word : y < modulus)
-    (fits : 2*unitOut < modulus)
+    (fits : stableAdminDivisor*unitOut < modulus)
     (prefixPath : Storage.Plain code i e (priceStart x y z dx input output px py unitOut) s gas
        ⟨1083,[1],scratch [x,y,z,0,input,output,px,py,unitOut]⟩ s) :
     PriceResult i e s x y z dx input output px py unitOut 1 := by

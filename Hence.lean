@@ -1,6 +1,7 @@
 import Hence.Flash.Tail
 import Hence.IR.Auto.Extension
 import Hence.IR.Interaction
+import Hence.IR.Parameters
 import Hence.IR.FixedTail
 import Hence.IR.Auto.Batch.PairStorageFrame
 import Hence.IR.Auto.Footprint

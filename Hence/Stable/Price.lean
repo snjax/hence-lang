@@ -57,7 +57,7 @@ private theorem normalizeY (bz : z ≤ reserveMax) (early : u < 2^121) :
 theorem remainingRoot (i : Input) (e : Storage.Env) (s : Storage.State)
     (hy : 0 < y) (hz : 0 < z) (hu : 0 < u) (hd : 0 < d)
     (by' : y ≤ reserveMax) (bz : z ≤ reserveMax) (bound : d ≤ dMax)
-    (limit : 6000*(u+y+z) < modulus) (solved : solveY u z d = some v) :
+    (limit : stableRate*(u+y+z) < modulus) (solved : solveY u z d = some v) :
     ∃ gas dl uz w dh aux, Storage.Plain code i e
       ⟨885,[d],scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩ s gas
       ⟨1083,[min y v],scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,w,wh,rate,dh,aux]⟩ s := by
@@ -68,7 +68,7 @@ theorem remainingRoot (i : Input) (e : Storage.Env) (s : Storage.State)
   have square := Predicate.square_fits bound
   have p := storedD i e s d x y z input output px py unitOut u wl wh rate bu bw bu bw
   rw [Nat.mod_eq_of_lt square,Nat.add_comm z u,Nat.mod_eq_of_lt (show u+z < modulus by omega),
-      Nat.mod_eq_of_lt (show 6000*(u+z) < modulus by omega)] at p
+      Nat.mod_eq_of_lt (show stableRate*(u+z) < modulus by omega)] at p
   have q := Storage.join p (forY i e s _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ bw bu db db db yb yb)
   have parts : d*d*(d*d)%modulus + modulus*Wide.high (d*d) (d*d) = fourth d :=
     (Wide.product square square).trans (Predicate.fourth_square d)

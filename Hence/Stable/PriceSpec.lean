@@ -26,7 +26,7 @@ def PriceTheorem : Prop :=
   ∀ (i : Input) (e : Storage.Env) (s : Storage.State)
     {x y z dx input output px py unitOut d v : Nat},
     0 < x → 0 < y → 0 < z → x ≤ reserveMax → y ≤ reserveMax → z ≤ reserveMax →
-    2*unitOut < modulus → solveD x y z = some d → solveY (x+dx) z d = some v →
+    stableAdminDivisor*unitOut < modulus → solveD x y z = some d → solveY (x+dx) z d = some v →
     PriceResult i e s x y z dx input output px py unitOut v
 
 end Hence.Stable

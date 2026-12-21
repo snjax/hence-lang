@@ -13,28 +13,28 @@ theorem dRoot (i : Input) (e : Storage.Env) (s : Storage.State)
     (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
     (bx : x ≤ reserveMax) (by' : y ≤ reserveMax) (bz : z ≤ reserveMax)
     (solved : solveD x y z = some d) (low : wl < modulus) (high : wh < modulus)
-    (product : wl+modulus*wh = weight x y z) (rateEq : rate = 6000*(x+y+z)) :
+    (product : wl+modulus*wh = weight x y z) (rateEq : rate = stableRate*(x+y+z)) :
     ArithmeticPath ⟨i,e,s,scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩
-      795 [10,rate/6000,rate/3000,0,2,1365,885] 885 [d] := by
+      795 [10,rate/stableRate,rate/stableHalfRate,0,2,1365,885] 885 [d] := by
   let c : ArithmeticContext :=
     ⟨i,e,s,scratch [x,y,z,0,input,output,px,py,unitOut,0,u,0,wl,wh,rate]⟩
   have sz : 480 ≤ c.m.length := by simp [c]
-  have sum : read 32 (c.m.drop 448) = 6000*(x+y+z) := by
+  have sum : read 32 (c.m.drop 448) = stableRate*(x+y+z) := by
     subst rate
     exact scratch_read rfl (by decide) (Predicate.sum_fits bx by' bz)
   have l : read 32 (c.m.drop 384) = wl := scratch_read rfl (by decide) low
   have h : read 32 (c.m.drop 416) = wh := scratch_read rfl (by decide) high
   have correct := Predicate.dCorrect hx hy hz bx by' bz solved sz sum
     (by rw [l,h,product])
-  rw [show rate / 3000 = 2*(x+y+z) by omega]
+  rw [show rate / stableHalfRate = 2*(x+y+z) by omega]
   exact Hint.solve (Hint.d sz) correct 10 _ (by decide) (by decide)
 
 theorem yRoot (i : Input) (e : Storage.Env) (s : Storage.State)
     (hy : 0 < y) (hz : 0 < z) (hu : 0 < u) (hd : 0 < d)
     (by' : y ≤ reserveMax) (bz : z ≤ reserveMax) (bd : d ≤ dMax)
     (solved : solveY u z d = some v) (low : dl < modulus) (high : dh < modulus)
-    (product : dl+modulus*dh = fourth d) (rateEq : uz = 6000*(u+z))
-    (limit : 6000*(u+y+z) < modulus) (known : u < 2^121 → wl = 27*u*z) :
+    (product : dl+modulus*dh = fourth d) (rateEq : uz = stableRate*(u+z))
+    (limit : stableRate*(u+y+z) < modulus) (known : u < 2^121 → wl = 27*u*z) :
     ArithmeticPath ⟨i,e,s,scratch [x,y,z,dl,input,output,px,py,unitOut,d,u,uz,wl,wh,rate,dh,aux]⟩
       1002 [10,y,y,0,2,1433,1075] 1075 [min y v] := by
   let c : ArithmeticContext :=

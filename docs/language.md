@@ -85,7 +85,7 @@ let dy = max ? { dy > 0 && liquidity(x+dx, y-dy, z) >= d }
 
 Each choice binds a read-only `UInt`. Later choices can refer to it. A scaled minimum rounds up. A maximum can combine positive scales and fixed charges, as in `let paid = max ? { paid * unitOut + fee <= dy }`. A zero scale, an undefined operand or an empty feasible set reverts. Unsupported constraints fail during translation.
 
-The source parser recognizes implicit curves of the form `a*d*w + d^k == b*sum*w`. Here `w` is a positive integer multiple of the product of all reserves, `sum` adds those reserves in declaration order, `0 < a < b <= 2*a` and `k` is 2, 3 or 4. For a maximum, exactly one reserve has the form `y-dy`. The verified Stable implementation accepts the specific equation and trade rules in [FullStable.hence](../examples/pools/projects/FullStable.hence). Changing the curve requires a matching implementation and proof.
+The source parser recognizes implicit curves of the form `a*d*w + d^k == b*sum*w`. Here `w` is a positive integer multiple of the product of all reserves, `sum` adds those reserves in declaration order, `0 < a < b <= 2*a` and `k` is 2, 3 or 4. For a maximum, exactly one reserve has the form `y-dy`. The Stable backend supports [changing the curve coefficients and fee rules](../examples/pools/projects/Guide.md#changing-the-economics-of-stable) in [FullStable.hence](../examples/pools/projects/FullStable.hence). It specializes the implementation and proofs to those values. Other equation shapes can parse successfully and still fail preflight.
 
 ### Preserving a fraction
 

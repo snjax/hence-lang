@@ -62,8 +62,9 @@ class Projects(unittest.TestCase):
     def test_stable_constraints(self):
         source = (EXAMPLES / "FullStable.hence").read_bytes()
         edits = [(b"5999*d", b"5998*d"), (b"d^4", b"d^3"), (b">= shares", b">= shares+1"),
-                 (b"dy = max ?", b"dy = min ?"), (b"fee * 2500", b"fee * 2501"),
-                 (b"+ fee <= dy", b"+ admin <= dy"), (b"unitOut * 2", b"unitOut * 3"),
+                 (b"dy = max ?", b"dy = min ?"), (b"fee * 2500", b"fee * 0"),
+                 (b"+ fee <= dy", b"+ admin <= dy"), (b"unitOut * 2", b"unitOut * 1"),
+                 (b"fee * 2500", b"fee * 65536"), (b"unitOut * 2", b"unitOut * 256"),
                  (b"swapAB(amount, minimum)", b"swapAB(minimum, amount)")]
         bad = [source.replace(old, new) for old, new in edits]
         first, *rest = project.check_contracts(self.plans["Stable"], [source] + bad)
@@ -71,6 +72,45 @@ class Projects(unittest.TestCase):
         for edit, result in zip(edits, rest, strict=True):
             with self.subTest(edit=edit):
                 self.assertTrue(result.startswith("error "), result)
+
+    def test_stable_economics(self):
+        original = (EXAMPLES / "FullStable.hence").read_bytes()
+        fee = original.replace(b"fee * 2500", b"fee * 2000")
+        admin = original.replace(b"unitOut * 2", b"unitOut * 3")
+        curve = original.replace(b"5999*d", b"2999*d").replace(b"6000*", b"3000*")
+        edited = curve.replace(b"unitOut * 2", b"unitOut * 3").replace(b"2500", b"2000")
+        renamed = edited.replace(b"Coin", b"Asset").replace(b"scale", b"unitScale")
+        wrong = edited.replace(b"output.transfer(msg.sender", b"output.transfer(pool")
+        self.assertNotEqual(wrong, edited)
+        *lines, bad = project.check_contracts(self.plans["Stable"], [fee, admin, curve, edited, renamed, wrong])
+        self.assertEqual(lines, ["ok stable 2000 2 6000", "ok stable 2500 3 6000",
+                                 "ok stable 2500 2 3000", "ok stable 2000 3 3000", "ok stable 2000 3 3000"])
+        self.assertTrue(bad.startswith("error "))
+        plan = project.resolve(renamed)
+        self.assertEqual(plan.pricing, dict(feeDivisor=2000, adminDivisor=3, curveRate=3000, curveSlope=2999))
+        images = project.compile_images(plan)
+        self.assertEqual({k for k, v in images.items() if v != self.images["Stable"][k]},
+                         {"stable.creation", "stable.runtime"})
+        self.assertEqual(plan.price(images)[1:], PRICES["Stable"])
+        with TemporaryDirectory(dir=lp.WORK) as directory:
+            folder = Path(directory)
+            project.write(folder, plan, images)
+            top = (folder / "StableLink.lean").read_text()
+            for key, value in plan.pricing.items():
+                self.assertIn(f"({key} := {value})", top)
+            self.assertIn("Floor g 2000 f", top)
+            self.assertIn("Floor f 3 (f / 3)", top)
+            self.assertIn("Priced.extrema", top)
+            with patch.object(project, "audit", side_effect=RuntimeError("ready for kernel")), \
+                    patch.object(project, "compile_images", side_effect=AssertionError("assembled in check")):
+                with self.assertRaisesRegex(RuntimeError, "ready for kernel"):
+                    project.prove(plan, folder, check=True)
+                with self.assertRaisesRegex(ValueError, "exact project source"):
+                    project.prove(replace(plan, source=original), folder, check=True)
+                for key in ("stable.creation", "stable.runtime"):
+                    (folder / (key + ".hex")).write_text("0x" + self.images["Stable"][key].hex() + "\n")
+                with self.assertRaisesRegex(ValueError, "package mismatch"):
+                    project.prove(plan, folder, check=True)
 
     def test_fee_source(self):
         for name in ("V1", "Liquidity"):

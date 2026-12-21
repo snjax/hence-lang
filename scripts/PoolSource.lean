@@ -1,4 +1,5 @@
 import Hence.DSL.PoolSource
+import Hence.IR.Parameters
 import Hence.DSL.Contracts.V1
 import Hence.DSL.Contracts.Liquidity
 import Hence.DSL.Contracts.Stable
@@ -28,6 +29,20 @@ private def expected (profile : String) (links : List Nat) (rate : Option Nat) :
     if h : cfg.valid = true then some (Examples.Stable.bind cfg h) else none
   | _,_ => none
 
+private def stablePricing (actual : Contract) (links : List Nat) : Option String := do
+  let [pool,a,b,c] := links | none
+  let cfg : Examples.Stable.Links := ⟨pool,a,b,c⟩
+  if h : cfg.valid = true then
+    let some [fee,admin,rate,slope] := Hence.IR.Parameters.infer actual 4 (fun v =>
+      Examples.Stable.bind cfg h (v 0) (v 1) (v 2) (v 3)) | none
+    if fee < 2 || admin < 2 then
+      return "error Stable pricing needs fee and admin divisors ≥ 2 for strict retention"
+    if fee > 65535 || admin > 255 || rate < 512 || rate > 24856 ||
+        rate % 2 != 0 || slope + 1 != rate then
+      return "error unsupported Stable arithmetic layout or curve coefficients"
+    return s!"ok stable {fee} {admin} {rate}"
+  else none
+
 private def check (profile : String) (raw : ByteArray) (links : List Nat) : String :=
   match PoolSource.parseWithRate (raw.data.toList.map UInt8.toNat) links with
   | .error e => "error " ++ e
@@ -38,6 +53,8 @@ private def check (profile : String) (raw : ByteArray) (links : List Nat) : Stri
       | some n => "ok " ++ toString n
       | none => "ok"
     else
+      if profile == "Stable" && rate.isNone then
+        if let some result := stablePricing actual links then return result
       let methods := declaration.methods.filter (fun (m : Method) => actual.method m.name != some m)
       let detail := if methods.isEmpty then "schema, ABI, invariants or method order"
                     else String.intercalate ", " (methods.map fun m => m.name)

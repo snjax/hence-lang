@@ -28,12 +28,12 @@ theorem large_input (hu : cap ≤ u) (hz : 0 < z) (hd : 0 < d) (bound : d ≤ dM
   have w : 27*cap ≤ weight u 1 z := by
     simp only [weight,Nat.mul_one]
     exact Nat.le_trans (Nat.mul_le_mul_left _ hu) (Nat.le_mul_of_pos_right _ hz)
-  have rate : 5999*d + 5000*cap ≤ 6000*(u+1+z) := by
+  have rate : stableSlope*d + stableHalfRate*cap ≤ stableRate*(u+1+z) := by
     simp only [dMax,cap,Nat.reducePow,Nat.reduceMul] at *
     omega
-  have limit : fourth d ≤ 5000*cap*weight u 1 z :=
+  have limit : fourth d ≤ stableHalfRate*cap*weight u 1 z :=
     Nat.le_trans (fourth_mono bound)
-      (Nat.le_trans (by decide : fourth dMax ≤ 5000*cap*(27*cap)) (Nat.mul_le_mul_left _ w))
+      (Nat.le_trans (by decide : fourth dMax ≤ stableHalfRate*cap*(27*cap)) (Nat.mul_le_mul_left _ w))
   refine (solveY_iff positive hz hd).mpr ⟨?_,.inr ?_⟩
   · simp only [upperY,rhs,lhs,Option.some.injEq]
     apply ite_eq_left
@@ -52,7 +52,7 @@ theorem scaled_cutoff (amount : Nat) :
 
 theorem scaled_safe (dx : Nat) (small : dx < cap)
     (hx : x ≤ reserveMax) (hy : y ≤ reserveMax) (hz : z ≤ reserveMax) :
-    x + dx < EVM.modulus ∧ 6000*(x+dx+y+z) < EVM.modulus := by
+    x + dx < EVM.modulus ∧ stableRate*(x+dx+y+z) < EVM.modulus := by
   simp only [cap,EVM.modulus,reserveMax,Nat.reducePow] at *
   omega
 

@@ -10,6 +10,10 @@ open scoped Hence.DSL.Syntax
 set_option maxHeartbeats 5000000 in
 contract Stable {
   guard transient
+  parameter feeDivisor = 2500
+  parameter adminDivisor = 2
+  parameter curveRate = 6000
+  parameter curveSlope = 5999
   const scale = 10^12
 
   entity Coin(owner: address) using TokenABI certified Token {
@@ -20,9 +24,9 @@ contract Stable {
   state provider: address
   state shares: Nat
 
-  invariant 5999*shares*(27*coinA.reserve*coinB.reserve*coinC.reserve)
+  invariant curveSlope*shares*(27*coinA.reserve*coinB.reserve*coinC.reserve)
           + shares*shares*shares*shares
-         <= 6000*(coinA.reserve+coinB.reserve+coinC.reserve)
+         <= curveRate*(coinA.reserve+coinB.reserve+coinC.reserve)
           * (27*coinA.reserve*coinB.reserve*coinC.reserve)
 
   event Seed(indexed address, Nat)
@@ -58,11 +62,11 @@ contract Stable {
     require z > 0
     let w = 27*x*y*z
     let d = boundary t <= 2*(x+y+z) {
-      6000*(x+y+z)*w <= 5999*t*w + t*t*t*t
+      curveRate*(x+y+z)*w <= curveSlope*t*w + t*t*t*t
     }
     let u = x+dx
     let v = boundary t <= d*d*d*d {
-      5999*d*(27*u*t*z) + d*d*d*d <= 6000*(u+t+z)*(27*u*t*z)
+      curveSlope*d*(27*u*t*z) + d*d*d*d <= curveRate*(u+t+z)*(27*u*t*z)
     }
     require v < y
     return y-v
@@ -75,8 +79,8 @@ contract Stable {
     require msg.sender != pool
     let dx = amount*unitIn
     let dy = gross(input.reserve, output.reserve, third.reserve, dx)
-    let fee = dy / 2500
-    let admin = fee / 2 / unitOut
+    let fee = dy / feeDivisor
+    let admin = fee / adminDivisor / unitOut
     let paid = (dy-fee) / unitOut
     require paid >= minimum
     collect(input, amount)

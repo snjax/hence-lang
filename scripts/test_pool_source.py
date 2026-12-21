@@ -38,6 +38,12 @@ example : PoolSource.Translation src links Examples.{name} := ⟨by decide +kern
 example : (PoolSource.parse edited links).toOption ≠ some Examples.{name} := by
   decide +kernel
 """)
+            if name == "Stable":
+                with module.open("a") as out:
+                    out.write("""
+abbrev pricedPool := Examples.Stable.bind Examples.Stable.links Examples.Stable.wiring (feeDivisor := 2501)
+example : PoolSource.Translation edited links pricedPool := ⟨by decide +kernel⟩
+""")
             if name in ("V1", "Liquidity"):
                 priced = (lp.ROOT / f"examples/pools/projects/Fee{name}.hence").read_bytes()
                 with module.open("a") as out:
