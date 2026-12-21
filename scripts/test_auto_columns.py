@@ -15,6 +15,14 @@ RESERVE = b"0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"
 DOMAIN = b"limit[prime, reserve]"
 
 
+def enlarged(raw, size):
+    marker = raw.index(b"  entity Borrower")
+    banks = range(3, size + 1)
+    constants = "".join(f"  const bank{i} = 0x{i:040x}\n" for i in banks).encode()
+    fields = b"".join(f", bank{i}".encode() for i in banks)
+    return raw[:marker] + constants + raw[marker:].replace(DOMAIN, DOMAIN[:-1] + fields + b"]")
+
+
 def wrong_bank(image):
     # Mutate only the bank of the first branch of authorize. Regenerate
     # the entire creation suffix and proof, keeping the actual ABI intact.
@@ -45,8 +53,7 @@ def syntax(raw):
     reject(raw.replace(b"[prime]", b"[msg.sender]"), "requires a declared address constant")
     reject(raw.replace(DOMAIN, b"limit: UInt " + DOMAIN), "repeated field")
     reject(raw.replace(DOMAIN, DOMAIN + b": UInt limit"), "repeated field")
-    reject(raw.replace(DOMAIN, b"limit[" + b", ".join([b"prime"] * 9) + b"]"),
-           "more than eight columns")
+    reject(enlarged(raw, 9), "more than eight columns")
     dependencies("Hence.IR.Auto.Export")
     program = """import Hence.IR.Auto.Export
 open Hence
@@ -88,7 +95,7 @@ def layout(base, raw, banks):
     print("Reordering and renaming preserved both banks, replacing a lender was rejected", flush=True)
 
 
-def main(linked, gas):
+def main(linked, gas, limit=False):
     raw = sample("CreditLines")
     syntax(raw)
     WORK.mkdir(exist_ok=True)
@@ -107,6 +114,8 @@ def main(linked, gas):
             auto.prepare(good, raw, data)
             image = checked_image(good, data)
         layout(base, raw, image.banks)
+        if limit:
+            trial(base / "eight", "Eight independent lenders", enlarged(raw, 8))
         if gas:
             with sandbox() as (rpc, _, _):
                 from auto_columns import check
@@ -117,5 +126,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linked", action="store_true", help="prove code and reject changed bytecode")
     parser.add_argument("--gas", action="store_true", help="check transactions on pinned Anvil")
+    parser.add_argument("--limit", action="store_true", help="prove the eight-lender boundary case")
     args = parser.parse_args()
-    main(args.linked, args.gas)
+    main(args.linked, args.gas, args.limit)
