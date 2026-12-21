@@ -1053,6 +1053,11 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 if moves:
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))
+                    if (size_keys and opts.get("joins") and
+                            (match_code is None or bytes.fromhex("599081526020") in match_code)):
+                        late, extra = fixed_updates.late_windows(updates.rows, moves, zero_transfer_percent)
+                        adjusted = costs | {name: costs[name] + gas for name, gas in extra.items()}
+                        latest.append((dict(opts, joins=late), adjusted))
                     if joins and not opts.get("joins") and (compact_indexed or match_code is not None):
                         shared, extra = fixed_updates.shared_zero(moves, joins, zero_transfer_percent)
                         adjusted = costs | {name: costs[name] + gas for name, gas in extra.items()}

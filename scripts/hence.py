@@ -229,6 +229,8 @@ def publication_profile(args, source):
                 raise ValueError("--guarded rejects direct entry")
         return False
     common = {"command", "engine", "source", "package", "trust", "closed_peers", "optimize"}
+    if getattr(args, "call_history", None) and fixed_views.fixed_source.profile(source.read_text()):
+        common.add("call_history")
     extra = [key for key, value in vars(args).items()
              if key not in common and value is not None and value is not False]
     if extra:
@@ -262,6 +264,8 @@ def perform(args, source):
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
     if args.engine == "pool" or (args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes())):
+        if getattr(args, "call_history", None):
+            raise ValueError("--call-history requires Fixed or a source account book")
         from pool_project import execute
         return execute(args, source, weights)
     if weights and args.engine not in ("fixed", "accounts"):
@@ -295,6 +299,8 @@ def perform(args, source):
         if publication_profile(args, source):
             import publication
             hints = {"optimize": True} if getattr(args, "optimize", False) else {}
+            if getattr(args, "call_history", None):
+                hints["history"] = fixed_views.call_rows(args.call_history)
             return publication.run(args.command, source, getattr(args, "package", None),
                                    getattr(args, "trust", None), args.closed_peers, **hints)
         requests = getattr(args, "requests", None)
@@ -334,6 +340,8 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
+        if getattr(args, "call_history", None) and engine != "book":
+            raise ValueError("--call-history requires Fixed or a source account book")
         if getattr(args, "guarded", False) and engine != "book":
             raise ValueError("--guarded requires Fixed or a source account book")
         if engine == "book" and args.engine in (None, "auto"):
@@ -486,7 +494,8 @@ def main():
                          help="Fixed only: accept extra deployment bytes after all required ABI words. "
                               "Default: require the exact argument length.")
         cmd.add_argument("--call-history", type=Path, metavar="REQUESTS.json",
-                         help="Fixed: infer selector frequencies from a list of from/data/value requests. "
+                         help="Infer selector frequencies from requests with from, data and optional value fields. "
+                              "Fixed and direct local account books only. Books also price zero debits and unlimited allowances. "
                               "A compiler hint only, independent of the proof scope.")
         cmd.add_argument("--call-weight", action="append", metavar="METHOD=N",
                          help="Stable: optimize the shared address path using swapAB=N etc. "
@@ -739,8 +748,10 @@ def main():
     if getattr(args, "gas", False) and args.engine not in ("three-pool-linked", "fixed", "auto"):
         parser.error("--gas requires --engine three-pool-linked, --engine fixed or --engine auto")
     if getattr(args, "call_history", None) is not None:
-        if args.engine != "fixed":
-            parser.error("--call-history requires --engine fixed")
+        if args.engine not in (None, "auto", "fixed"):
+            parser.error("--call-history requires Fixed or a source account book")
+        if args.engine != "fixed" and (args.guarded or getattr(args, "gas", False)):
+            parser.error("source account book --call-history requires automatic entry without --gas")
         if args.call_weight:
             parser.error("choose either --call-weight or --call-history")
     if getattr(args, "optimize", False):

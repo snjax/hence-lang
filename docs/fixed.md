@@ -26,6 +26,26 @@ Only these two balances may change. The sum fixes the credit to the recipient. I
 
 This path supports one supply, one balance field, one ordered permission table and a single sum invariant. It accepts the three getter shapes, a permission assignment, direct and delegated moves, event arguments drawn from the caller or inputs, and optional success acknowledgements. It has no fallback or external calls. A failed checked subtraction reverts with empty data by default.
 
+### Optimizing for a workload
+
+For a direct local book without staged errors, pass a representative list of requests at build time. The compiler uses the method frequencies, the proportion of zero debits and an estimate of unlimited approvals to compare implementations. A different workload may favor a different layout.
+
+```sh
+hence build examples/fixed/Token.hence .work/priced --trust native \
+  --call-history bench/results/token_compilers/strict/requests.json
+hence verify examples/fixed/Token.hence .work/priced --trust native
+```
+
+The file is a nonempty JSON array. Each request has a 20-byte `from` address, hex `data` and optionally a `value` in wei. For example, this request calls `totalSupply()`.
+
+```json
+[{"from":"0x0000000000000000000000000000000000000001","data":"0x18160ddd","value":"0x0"}]
+```
+
+Verification reconstructs the implementation from the source and the exact bytes without the forecast. The forecast neither restricts the accepted calls nor discharges storage assumptions.
+
+### Typed errors
+
 To return typed errors, declare them alongside the events. Put checks before the first effect to expose the same errors to static callers.
 
 ```hence

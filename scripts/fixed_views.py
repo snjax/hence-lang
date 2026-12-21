@@ -917,7 +917,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
                      optimize=False, require_guard=False, allowance_history=(), inline_images=False,
-                     automatic_provider=False):
+                     automatic_provider=False, direct_runtime=None):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -1060,7 +1060,12 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                     *("Hence." + m for m in (*MIXED, *extra)))
     plan = dict(plan, allow_suffix=allow_constructor_suffix)
     reads = list(fixed_remote.plans(remotes))
-    match_code = None
+    # Publication adds a separate delivery goal before comparing the complete
+    # package. Recover its direct layout from the candidate bytes during replay.
+    match_code = direct_runtime
+    if direct_runtime is not None and (not paired or remote or action != "build"
+                                       or optimize or not fixed_pair_certificate.direct(direct_runtime)):
+        raise ValueError("expected a local pair runtime with direct entry")
     if action in ("verify", "renew") and (paired or updates.rows or sends or fixed_dispatch.supported(len(methods))):
         try:
             match_code = _image(directory, "runtime")

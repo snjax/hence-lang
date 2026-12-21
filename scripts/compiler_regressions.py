@@ -234,6 +234,8 @@ def main():
     run(sys.executable, "-B", "scripts/test_guarded_providers.py", *(["--lean"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_pair_preflight.py")
     run(sys.executable, "-B", "scripts/test_fixed_forecast_audit.py")
+    run(sys.executable, "-B", "scripts/test_book_history.py",
+        *(["--linked"] if args.linked and os.environ.get("FIXED_ANVIL") == "1" else []))
     if not args.linked:
         run(sys.executable, "-B", "scripts/test_fixed_predictions.py", "--parser-only")
     run(sys.executable, "-B", "scripts/proxy_admin.py", "--check")

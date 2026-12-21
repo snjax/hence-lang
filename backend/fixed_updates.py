@@ -779,6 +779,7 @@ class MoveLayout:
     reply: tuple[str, bool] | None = None
     empty_exit: str | None = None
     early_topic: bool = False
+    late_window: bool = False
 
 
 @dataclass
@@ -875,6 +876,27 @@ def joint_moves(rows, *, size_keys=False, delegated_first=False, skip_unlimited=
     return joins, costs
 
 
+def move_amount_offset(row):
+    """Locate the indexed debit amount from the checked shape, independent of its ABI name."""
+    if indexed_log(row) and (row["tests"] or "senderBase" in row):
+        return 68 if row["tests"] else 36
+    return None
+
+
+def zero_move_percent(rows, methods, requests):
+    offsets = {methods[name][0]: pos for name, row in rows.items()
+               if (pos := move_amount_offset(row)) is not None}
+    moves = zeros = 0
+    for _, value, data in requests:
+        pos = offsets.get(int.from_bytes(data[:4], "big"))
+        if (pos is None or value or len(data) < pos + 32 or
+                any(data[4:16]) or (pos == 68 and any(data[36:48]))):
+            continue
+        moves += 1
+        zeros += not any(data[pos:pos+32])
+    return (100 * zeros + moves // 2) // moves if moves else 0
+
+
 def zero_moves(rows, joins, percent, *, skip_unlimited=False):
     """Price a zero path for each indexed debit, never for a grant.
 
@@ -887,7 +909,7 @@ def zero_moves(rows, joins, percent, *, skip_unlimited=False):
     """
     moves, savings = {}, {}
     for i, (name, row) in enumerate(rows.items()):
-        if not indexed_log(row) or not (row["tests"] or "senderBase" in row):
+        if move_amount_offset(row) is None:
             continue
         joint = joins[name].joint if name in joins else None
         label = joint[0] if joint else f"solo{i}"
@@ -898,6 +920,20 @@ def zero_moves(rows, joins, percent, *, skip_unlimited=False):
         else:
             savings[name] = 22 * percent - 20
     return moves, savings
+
+
+def late_windows(rows, moves, percent):
+    """Derive both LOG arguments at the joint exit from the live memory size."""
+    result, adjustment = dict(moves), {}
+    for name, move in moves.items():
+        if not move.joint or not move.zero:
+            continue
+        result[name] = replace(move, late_window=True)
+        # Replace PUSH0 and PUSH1 with SWAP1, DUP2 and PUSH1. A delegated
+        # nonzero debit also drops SWAP2, POP, PUSH1 and SWAP2.
+        saved = Fraction(11 * (100 - percent), 100) if rows[name]["tests"] else 0
+        adjustment[name] = saved - 4
+    return result, adjustment
 
 
 def shared_zero(moves, joins, percent):
@@ -956,17 +992,22 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
         # The grant has its own topic. Put [tag, size, offset] on the
         # stack in LOG order, then jump past the joint move's SWAP2.
         window = f"{log['tag']} 32 {offset}"
-    src = 4 if framed else 2
+    late = layout and layout.late_window
+    if late:
+        if not (size_keys and zero and join):
+            raise ValueError("a late LOG window requires MSIZE and joint debit exits")
+        window = ""
+    src = 4 if framed and not late else 2
     if row["tests"]:
         emit(f"36 LOAD 4 LOAD {window} 68 LOAD")
         if layout and layout.empty_exit:
             emit(f"DUP1 ISZERO @{layout.empty_exit} JUMPI")
         elif zero:
-            emit(f"DUP1 ISZERO @{zero} JUMPI SWAP2 POP {offset} SWAP2")
+            emit(f"DUP1 ISZERO @{zero} JUMPI" + ("" if late else f" SWAP2 POP {offset} SWAP2"))
         branch = None
         if skip_label and row["tests"][0][0] == "subFinite":
             branch = (skip_label + ".finite", join[0] if join else skip_label + ".move")
-        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed, quotient=quotient,
+        _spend(row, emit, reject, f"DUP{src}", compact=compact, framed=framed and not late, quotient=quotient,
                branch=branch, invert_max=invert_max)
         if branch and not join:
             emit(f"{branch[1]}: DEST")
@@ -1000,7 +1041,12 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
     if zero:
         emit(f"{zero}: DEST")
     if framed:
-        emit(f"{'MSIZE' if size_keys else 'DUP3'} STORE {log['tag']}")
+        if late:
+            # [dst, src, amount] -> [dst, src, offset, 32, tag]. Read
+            # MSIZE before storing. It is 64 after the hash and 0 otherwise.
+            emit(f"MSIZE SWAP1 DUP2 STORE 32 {log['tag']}")
+        else:
+            emit(f"{'MSIZE' if size_keys else 'DUP3'} STORE {log['tag']}")
         if reply:
             label, first = reply
             if not first:

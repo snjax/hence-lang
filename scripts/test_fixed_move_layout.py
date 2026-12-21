@@ -107,6 +107,22 @@ class MoveLayout(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "size_keys"):
                 build(**opts, size_keys=1)
 
+    def test_late_log_window_and_archive(self):
+        build = fixed_update_image.compile_runtime
+        for base, unlimited in ((3, True), (2**160, False)):
+            opts = catalogue(base, unlimited=unlimited)
+            args = dict(**opts, expected_calls=100, zero_transfer_percent=20, compact_debits=True,
+                        fuse_widths=True, compact_pairs=True, compact_indexed=True,
+                        early_topic=True, size_keys=True)
+            with patch.object(fixed_updates, "late_windows", side_effect=lambda rows, moves, pct: (moves, {})):
+                archived = build(**args)
+            selected = build(**args)
+            self.assertEqual(len(selected.code) + 7, len(archived.code))
+            self.assertEqual(selected.code.count(bytes.fromhex("599081526020")), 1)
+            for image in (archived, selected):
+                self.assertEqual(image, build(**opts, match_code=image.code))
+                self.assertIn(".log 3", paths(image)[2])
+
     def test_early_topic(self):
         build = fixed_update_image.compile_runtime
         for base, pct in ((3, 20), (2**160, 0)):
@@ -371,7 +387,10 @@ class MoveLayout(unittest.TestCase):
                                                            compact_debits=True, fuse_widths=True, compact_indexed=True,
                                                            compact_pairs=True, early_topic=True, size_keys=True)
                 size_savings = [a - b for a, b in zip(early_gas, exercise(sized.code), strict=True)]
-                self.assertEqual(size_savings, [1, 1, 1, 4, 4, 4] if n == 100 else [0, 0, 0, 3, 3, 3])
+                # At low volume both debits share the late LOG frame. The
+                # first three calls pay four extra gas and the nonzero
+                # delegated paths save seven. A hot layout splits the exits.
+                self.assertEqual(size_savings, [-3, -3, -3, 4, 11, 11] if n == 100 else [0, 0, 0, 3, 3, 3])
                 topic_savings = [a - b for a, b in zip(measured, early_gas, strict=True)]
                 self.assertEqual(topic_savings, [0, 0, 0, 3 if n == 100 else 0, 0, 0])
                 deltas = [a - b for a, b in zip(measured, baseline, strict=True)]

@@ -227,10 +227,12 @@ def checked_package(action, path, directory, trust, files):
     return result
 
 
-def run(action, path, directory, trust, closed_peers=None, *, optimize=False):
+def run(action, path, directory, trust, closed_peers=None, *, optimize=False, history=None):
     v.validate(action, path, directory, trust)
     targets, peers = catalog(closed_peers)
     program = path.read_text()
+    if history is not None and (action != "build" or not v.fixed_source.profile(program)):
+        raise ValueError("publication history requires a source account book build")
     if v.shared_modules(program) or v.address_modules(program):
         if peers:
             raise ValueError("this contract cannot use a closed publication certificate")
@@ -238,15 +240,22 @@ def run(action, path, directory, trust, closed_peers=None, *, optimize=False):
             v.build_modules(*MODULES, "IR.Auto.Batch.PairHistory", *v.address_modules(program))
             source = v.prelude(path)
             proposal = v.Proposal(path.stem, source, v.propose(source, path.stem))
-            _, _, updates, _, _, remotes, sends, _ = proposal.result
+            _, _, updates, methods, _, remotes, sends, _ = proposal.result
             if not remotes and not sends and not any(
                     v.fixed_updates.needs_sequence(r) for r in updates.rows.values()):
                 print("Local pair storage. Direct entry, no external calls, no transient reads.", flush=True)
                 if action == "explain":
                     return
+                percent = v.fixed_updates.zero_move_percent(updates.rows, methods, history) if history else 0
+                if history:
+                    print(f"Forecast from {len(history)} requests, {percent}% zero indexed debits.")
+                runtime = v._image(directory, "runtime") if action == "verify" else None
                 files = v.generate_package("build", path, directory, trust, program,
-                                           mixed_built=True, proposal=proposal, optimize=True)
+                                           mixed_built=True, proposal=proposal, optimize=runtime is None,
+                                           direct_runtime=runtime, call_history=history, zero_transfer_percent=percent)
                 return local_pair(action, path, directory, trust, files)
+        if history is not None:
+            raise ValueError("--call-history requires a direct local book without staged errors")
         print("No publication candidate for this method set. Using Fixed.")
         return v.run(action, path, directory, trust, optimize=optimize)
     v.build_modules(*MODULES)
