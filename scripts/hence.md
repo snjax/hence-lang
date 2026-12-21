@@ -1023,6 +1023,19 @@ The compiler reads all source values before writing any target. The [execution c
 
 Run `python3 -B scripts/test_auto_recode.py --linked --anvil` with the benchmark toolchain to replay both directions in a local Cancun node. The test replaces code at the same address to isolate the storage transform. It checks a failed transaction, an ordinary quote and both 112-bit fields at their upper bound.
 
+### Checking a supplied Auto upgrade
+
+Repeat the upgrade command with `--check` and point `--out` at the existing proof. For the unguarded example above, run
+
+```sh
+hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
+  --migrate-layout --migration-code .work/unpack.hex --keep-behavior --out .work/UnpackCode.lean --check
+```
+
+Use the sources and policy you intend to authorize. For the proxy examples below, include the intended administrator, implementation addresses or sender and nonce, initcode, ordered reader packages and any `--funded` requirement. The checker reads the received runtime, initcode and reader images directly. It reconstructs the Lean certificate locally, compares it byte for byte with the supplied proof and checks it against a separate request. It never imports the supplied proof or rewrites the delivery. Migration hex files must contain lowercase byte pairs with a final newline and no `0x` prefix.
+
+Strict replay rejects a trust sidecar. To accept an explicit policy, repeat `--trust native`, `--trust z3` or `--trust cvc5`. The checker reconstructs the trust report and compares the entire `<proof>.trust.json`, including the proof digest and each additional fact. A successful check covers only the requested upgrade and its stated assumptions. It does not inspect a live deployment.
+
 ### Authorizing a single migration through a proxy
 
 Add `--migration-proxy ADMIN FIRST SECOND` to emit a proxy runtime with two fixed implementation addresses. The three arguments are distinct hex addresses. These example addresses are placeholders.

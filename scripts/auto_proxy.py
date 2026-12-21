@@ -48,10 +48,13 @@ def runtime(addresses, body):
     return code
 
 
-def local(addresses, code):
+def local(addresses, code, *, bound_image=False):
     validate(addresses)
-    if (len(code) > 24576 or len(code) < ENTRY + len(COMMIT)
-            or code[:ENTRY] != prefix(*addresses) or not code.endswith(COMMIT)):
+    # ProxyMigration requires d.runtime = code and d.toConfig = the requested
+    # addresses. Its proof checks the whole header in Lean without reassembly.
+    # A standalone trace lacks this obligation and must compare the header here.
+    if (len(code) > 24576 or len(code) < ENTRY + len(COMMIT) or not code.endswith(COMMIT)
+            or (not bound_image and code[:ENTRY] != prefix(*addresses))):
         raise ValueError("invalid migration proxy, guard, addresses or version commit")
     return code[ENTRY:-len(COMMIT)] + b"\x00"
 

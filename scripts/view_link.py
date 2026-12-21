@@ -118,7 +118,7 @@ def policy(package, trust):
     return auto_trust.Audit(trust, ("Generated",))
 
 
-def compose(raw, address, views, other, boot, server, proof, abi, *, kind=None, trust=None):
+def compose(raw, address, views, other, boot, server, proof, abi, *, kind=None, trust=None, images=None):
     """Reconstruct the reader and all peer bindings from checked input bytes."""
     report = conditions(views, address, server, trust)
     if kind:
@@ -134,7 +134,7 @@ def compose(raw, address, views, other, boot, server, proof, abi, *, kind=None, 
                                "target by a 160-bit sender and any modeled transaction history "
                                "ending with the persistent storage observed at the call."))
     package, expected, binding, total = view_router.compile_router(
-        raw, address, views, report, documents, other, boot, server, proof, kind)
+        raw, address, views, report, documents, other, boot, server, proof, kind, images=images)
     package.update({
         "peer-runtime.hex": "0x" + server.hex() + "\n",
         "peer-creation.hex": "0x" + boot.hex() + "\n",

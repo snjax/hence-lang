@@ -1,6 +1,7 @@
 """Check two deployments and their storage upgrade in one replay."""
 from dataclasses import dataclass, field
 import json
+import re
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -52,6 +53,28 @@ class Artifact:
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
                    auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
                    image.derived, image.banks, fees)
+
+
+def regular(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"expected a regular file at {path}")
+
+
+def read_hex(path, limit):
+    """Migration and viewer files are bare lowercase hex with a final newline."""
+    regular(path)
+    with path.open("rb") as stream:
+        raw = stream.read(2 * limit + 2)
+    if len(raw) > 2 * limit + 1 or not re.fullmatch(rb"(?:[0-9a-f]{2})+\n", raw):
+        raise ValueError(f"expected canonical hex up to {limit} bytes in {path}")
+    return bytes.fromhex(raw.decode("ascii"))
+
+
+def compare(path, expected, label):
+    regular(path)
+    with path.open("rb") as stream:
+        if stream.read(len(expected) + 1) != expected:
+            raise ValueError(f"{label} differs from the requested upgrade: {path}")
 
 
 def differences(a, b, *, keep_abi=False, keep_behavior=False):
@@ -109,7 +132,7 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
             params += " " + flags
         if execution is not None:
             import auto_migration
-            cap, _ = auto_migration.trace(execution, proxy=migration_proxy)
+            cap, _ = auto_migration.trace(execution, proxy=migration_proxy, bound_image=True)
             code = list(execution) if expected else "migrationCode"
             if migration_proxy is not None:
                 addresses = " ".join(map(str, migration_proxy))
@@ -323,7 +346,9 @@ end Hence.Request
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
             migrate_layout=False, migration_code=None, migration_proxy=None, migration_init=None,
-            migration_create=None, migration_readers=(), funded=False):
+            migration_create=None, migration_readers=(), funded=False, check=False):
+    if check and out is None:
+        raise ValueError("--check requires --out with an existing upgrade proof")
     if funded and not migration_readers and not keep_behavior:
         raise ValueError("--funded requires --migration-reader or --keep-behavior")
     if funded and migration_create is None:
@@ -349,7 +374,15 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         if migration_code is None:
             raise ValueError("--migration-proxy requires --migration-code")
         auto_proxy.validate(migration_proxy)
-    auto_trust.check_output(out, trust)
+    if check:
+        regular(out)
+        sidecar = out.with_name(out.name + ".trust.json")
+        if trust:
+            regular(sidecar)
+        elif sidecar.exists() or sidecar.is_symlink():
+            raise ValueError("unexpected trust report for strict upgrade, specify the matching --trust explicitly")
+    else:
+        auto_trust.check_output(out, trust)
     if migration_code is not None:
         if not migrate_layout:
             raise ValueError("--migration-code requires --migrate-layout")
@@ -359,7 +392,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         for dest in (migration_code, migration_init):
             if dest is None:
                 continue
-            auto_trust.check_output(dest, None)
+            if not check:
+                auto_trust.check_output(dest, None)
             dest = dest.resolve()
             if any(path == dest or path in dest.parents or dest in path.parents for path in paths):
                 raise ValueError("use separate paths for proof, trust report, migration code and initcode")
@@ -368,13 +402,17 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     b = Artifact.read(new, second, trust=trust)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     if migration_code is not None:
-        import auto_migration
-        code = auto_migration.runtime(a, b, proxy=migration_proxy)
+        if check:
+            code = read_hex(migration_code, 24576)
+        else:
+            import auto_migration
+            code = auto_migration.runtime(a, b, proxy=migration_proxy)
+            if migration_proxy is not None:
+                code = auto_proxy.runtime(migration_proxy, code)
         if migration_proxy is not None:
             policy["migration_proxy"] = migration_proxy
-            code = auto_proxy.runtime(migration_proxy, code)
             if migration_init is not None:
-                policy["deployment"] = auto_proxy.creation(a, code)
+                policy["deployment"] = read_hex(migration_init, 49152) if check else auto_proxy.creation(a, code)
                 policy["placement"] = placement
         policy["execution"] = code
     if funded or migration_readers:
@@ -382,13 +420,16 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         policy["funded"] = funded
         policy["reader_sites"] = reader_sites
         peer_trust = trust if (first / "trust.json").is_file() else None
-        policy["readers"] = tuple(auto_reader.Reader.read(src, package, a, placement[2], peer_trust)
+        policy["readers"] = tuple(auto_reader.Reader.read(src, package, a, placement[2], peer_trust, check=check)
                                   for src, package in migration_readers)
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("Hence.Automation.Solver")
     checker.dependencies(*imports)
     proof = assemble(a, b, trust=trust, **policy)
+    if check:
+        # Only the local reconstruction will ever be passed to Lean.
+        compare(out, proof.encode(), "proof")
     print("Checking both code images and storage compatibility", flush=True)
     try:
         report = certify(a, b, proof, trust=trust, **policy)
@@ -399,20 +440,25 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         for difference in differences(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior):
             print(f"upgrade: {difference}", file=sys.stderr)
         raise
-    auto_trust.publish(out, proof, report)
+    if check:
+        if trust:
+            auto_trust.bind_proof(proof, report)
+            compare(sidecar, checker.obj(report), "trust report")
+        print(f"Verified existing upgrade proof with {trust or 'strict'} replay.", out)
+    else:
+        auto_trust.publish(out, proof, report)
+        for path, key in ((migration_code, "execution"), (migration_init, "deployment")):
+            if path is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("x") as f:
+                    f.write(policy[key].hex() + "\n")
     if migration_code is not None:
-        migration_code.parent.mkdir(parents=True, exist_ok=True)
-        with migration_code.open("x") as f:
-            f.write(policy["execution"].hex() + "\n")
         if migration_proxy is not None:
             print("Proved the one-time upgrade() proxy runtime.", migration_code)
             if migration_init is None:
                 print("Requires an initialized proxy with version zero and both verified implementations "
                       "installed at the specified addresses. Deployment and initialization are outside this proof.")
             else:
-                migration_init.parent.mkdir(parents=True, exist_ok=True)
-                with migration_init.open("x") as f:
-                    f.write(policy["deployment"].hex() + "\n")
                 print("Proved proxy initialization and installation of all three images.", migration_init)
                 if placement is None:
                     print("Use each implementation's creation code at FIRST and SECOND, then this proxy initcode. "

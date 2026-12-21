@@ -356,6 +356,16 @@ def linked_proxy(old, new):
     # Independently pin the constructor even if the proof describes a
     # perfectly valid launch. Appending STOP changes the requested bytes.
     if old.packing:
+        # Regenerate an otherwise exact certificate from the old bytes and a
+        # changed administrator. Header equality must fail inside Lean even
+        # when there is no independent Python assembly of the guard.
+        changed = opts | dict(migration_proxy=(304, 301, 302))
+        try:
+            certify(old, new, assemble(old, new, **changed), **changed)
+        except SystemExit as exc:
+            assert all(x in str(exc) for x in ("Certificate.lean:", "relay.runtime = migrationCode")), exc
+        else:
+            raise AssertionError("regenerated proof bypassed guard equality")
         other = assemble(old, new, **proxy_policy(old, new, (304, 301, 302)))
         reason = "administrator"
     else:

@@ -668,7 +668,10 @@ def main():
     up.add_argument("first", type=Path, help="original package")
     up.add_argument("later", type=Path, help="replacement source")
     up.add_argument("second", type=Path, help="replacement package")
-    up.add_argument("--out", type=Path, help="write the joint Lean proof on success")
+    up.add_argument("--out", type=Path, help="joint Lean proof to write, or to read with --check")
+    up.add_argument("--check", action="store_true",
+                    help="Auto only, verify existing --out and any specified hex files without writing them. "
+                         "Repeat the original policy, placement, reader and trust options")
     pair = actions.add_parser("link", help="prove a Fixed client against a verified Fixed or Accounts package")
     pair.add_argument("client", type=Path, help="trusted Fixed client source")
     pair.add_argument("package", type=Path, help="compiled client")
@@ -888,6 +891,8 @@ def main():
                         trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
+                if args.check:
+                    raise ValueError("--check requires --engine auto")
                 if args.funded:
                     raise ValueError("--funded requires --engine auto")
                 if args.migration_reader:
@@ -927,7 +932,7 @@ def main():
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
                            migrate_layout=args.migrate_layout, migration_code=args.migration_code,
                            migration_proxy=addresses, migration_init=args.migration_init, migration_create=creation,
-                           migration_readers=args.migration_reader, funded=args.funded)
+                           migration_readers=args.migration_reader, funded=args.funded, check=args.check)
         if args.command == "prove":
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":

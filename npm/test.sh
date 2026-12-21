@@ -88,6 +88,22 @@ for solver in z3 cvc5; do
 done
 cmp z3/creation.hex cvc5/creation.hex
 cmp z3/runtime.hex cvc5/runtime.hex
+# A recipient can verify the same files without overwriting any of them.
+limits=examples/static/Limits.hence
+view=examples/static/LimitsView.hence
+hence build "$limits" Limits --engine auto --gas
+hence build "$view" Reader --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
+    --peer "$limits" --peer-package Limits
+rollout=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --funded --migrate-layout
+         --migration-code proxy.hex --migration-init init.hex --migration-create 0x12345 0xabcde 128
+         --migration-reader "$view" Reader --out System.lean)
+hence "${rollout[@]}"
+hence "${rollout[@]}" --check | tee checked.log
+grep -q 'Verified existing upgrade proof with strict replay' checked.log
+grep -q 'READER 1  0xf683d6e2fa133e6ecbca5d5d42f65db937d2493b' checked.log
+printf '\n#eval IO.println "unchecked input"\n' >> System.lean
+if hence "${rollout[@]}" --check 2>error; then exit 1; fi
+grep -q 'proof differs from the requested upgrade' error
 hence demo incidents --case ShareBurn --out demo | tee demo.log
 grep -q 'ShareBurn with fault.*rejected by Lean' demo.log
 echo 'Installed Hence CLI passed.'

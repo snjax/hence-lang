@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import auto_trust
 import checked
 import lake_build
+from auto_upgrade import read_hex
 from hence import discover  # Resolve before an Anvil sandbox prepends bench/hence.py.
 import verify_auto
 import view_link
@@ -22,7 +23,7 @@ class Reader:
     total: int
 
     @classmethod
-    def read(cls, source, package, peer, target, trust):
+    def read(cls, source, package, peer, target, trust, *, check=False):
         """Reconstruct the original link for comparison. Never import a supplied proof."""
         raw = source.read_bytes()
         verify_auto.require_source(raw)
@@ -38,8 +39,10 @@ class Reader:
         if package.is_symlink() or not package.is_dir() or any(
                 p.is_symlink() or not p.is_file() for p in package.iterdir()):
             raise ValueError("expected a regular scalar reader package")
+        images = (read_hex(package / "creation.hex", 49152), read_hex(package / "runtime.hex", 24576)) if check else None
         files, expected, binding, total = view_link.compose(
-            raw, address, views, peer.raw, peer.creation, peer.runtime, peer.proof.encode(), peer.abi, trust=trust)
+            raw, address, views, peer.raw, peer.creation, peer.runtime, peer.proof.encode(), peer.abi,
+            trust=trust, images=images)
         # The proxy theorem discharges the forwarding proof from scratch. If
         # the peer used native or solver assumptions, additionally replay the
         # original direct link to check its independent historical receipt.

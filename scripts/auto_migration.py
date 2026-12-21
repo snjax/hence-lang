@@ -49,13 +49,13 @@ def runtime(a, b, *, proxy=None):
     return values + stores + b"\x00"
 
 
-def trace(code, *, proxy=None):
+def trace(code, *, proxy=None, bound_image=False):
     """Emit a proof of the actual opcodes. Lean checks the PCs, stack limits,
     the gas bound, receipt and each word against the independently bound plan.
     """
     if proxy is not None:
         from auto_proxy import local
-        code = local(proxy, code)
+        code = local(proxy, code, bound_image=bound_image)
     pcs = list(boundaries(code))
     if (not code or len(code) > 24576 or pcs[-1] != len(code) or code[pcs[-2]] != 0):
         raise ValueError("expected a complete migration runtime ending in STOP")
@@ -128,7 +128,7 @@ def trace(code, *, proxy=None):
 
 
 def proof(a, code, tactics, *, proxy=None):
-    cap, steps = trace(code, proxy=proxy)
+    cap, steps = trace(code, proxy=proxy, bound_image=True)
     if proxy is None:
         start = f"""theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
   intro s valid safety i e

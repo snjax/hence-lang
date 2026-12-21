@@ -1,10 +1,12 @@
 """Revalidate scalar readers through an Auto proxy upgrade and test stale evidence."""
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
+import json
 from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import auto_proxy
 import auto_reader
@@ -12,7 +14,7 @@ import auto_upgrade
 import auto_tune
 import lake_build
 import verify_auto
-from test_auto_packing import stage
+from test_auto_packing import decline, stage
 from test_hence import ROOT, run
 
 
@@ -216,6 +218,67 @@ def incomplete(base, first, second, route, placement, applicants, *, funded=Fals
     print("Independent binding rejected missing " + ("gas evidence" if funded else "reader"), flush=True)
 
 
+def replay(base, first, second, applicants, creator, *, trust=None):
+    """Check existing artifacts with all of their bytecode producers disabled."""
+    proof, code, init = (base / f for f in ("upgrade.lean", "proxy.hex", "proxy.init.hex"))
+    sidecar = base / "upgrade.lean.trust.json"
+    args = first / "source.hence", first, second / "source.hence", second
+    opts = dict(out=proof, migrate_layout=True, migration_code=code, migration_init=init,
+                migration_create=creator, migration_readers=applicants, funded=True, keep_behavior=True)
+
+    def verify(**changes):
+        auto_upgrade.upgrade(*args, **(opts | dict(check=True, trust=trust) | changes))
+
+    def snapshot():
+        paths = [proof, code, init] + ([sidecar] if trust else [])
+        return [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths]
+
+    with ExitStack() as stack:
+        for fn in ("auto.prepare", "auto_migration.runtime", "auto_proxy.runtime", "auto_proxy.creation",
+                   "auto_proxy.prefix", "view_router.router", "checked.initcode"):
+            stack.enter_context(patch(fn, side_effect=AssertionError("replay invoked " + fn)))
+        before = snapshot()
+        verify()
+        assert snapshot() == before
+        decline(lambda: verify(out=None), "--check requires --out")
+        if trust:
+            decline(lambda: verify(trust=None), "unexpected trust report")
+            receipt = json.loads(sidecar.read_bytes())
+            assert receipt["additional"]
+            receipt["additional"] = []
+            sidecar.write_bytes(verify_auto.obj(receipt))
+            decline(verify, "trust report differs")
+            sidecar.write_bytes(before[3][0])
+            print("Rejected a matching proof hash with the native trust facts removed", flush=True)
+            return
+        decline(lambda: verify(funded=False), "proof differs")
+        decline(lambda: verify(migration_readers=applicants[:-1]), "proof differs")
+        admin, sender, nonce = creator
+        decline(lambda: verify(migration_create=(admin ^ 1, sender, nonce)), "proof differs")
+        for path in (code, init):
+            data = path.read_bytes()
+            path.write_bytes(b"00" + data[2:])
+            assert path.read_bytes() != data
+            decline(verify, "proof differs")
+            path.write_bytes(data)
+        code.write_bytes(before[1][0].rstrip())
+        decline(verify, "expected canonical hex")
+        code.write_bytes(before[1][0])
+        link = base / "linked.lean"
+        link.symlink_to(proof)
+        decline(lambda: verify(out=link), "expected a regular file")
+        marker = base / "marker"
+        proof.write_text(proof.read_text() + f"\n#eval IO.FS.writeFile \"{marker}\" \"imported\"\n")
+        decline(verify, "proof differs")
+        assert not marker.exists()
+        proof.write_bytes(before[0][0])
+    print("Upgrade replay rejected changed gas policy, reader set, admin, bytes and proof", flush=True)
+    native = base / "native"
+    auto_upgrade.upgrade(*args, **(opts | dict(out=native / proof.name, migration_code=native / code.name,
+                                             migration_init=native / init.name, trust="native")))
+    replay(native, first, second, applicants, creator, trust="native")
+
+
 def exercise(base, rpc, controls, history=False):
     raw = (ROOT / "examples/static/Limits.hence").read_bytes()
     first = stage(base, "before", raw, {"held": 0})[0]
@@ -281,6 +344,7 @@ def exercise(base, rpc, controls, history=False):
 
     if history:
         check_sites(base, route, placement, installs)
+        replay(base, first, second, applicants, (int(admin, 16), int(sender, 16), nonce))
         run(base, *upgrade(second, "reject-"), *creator[:-1], str(2**64 - 5), *readers, "--funded",
             *extras, success=False, contains="needs nonce space for the supplied readers")
         assert not list(base.glob("reject-*"))

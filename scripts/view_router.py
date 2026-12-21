@@ -97,9 +97,12 @@ end Hence.Request
     return cert, expected, binding
 
 
-def compile_router(raw, address, views, assumptions, statements, *peer):
-    rt = router(address, views["evidence"])
-    init = checked.initcode(rt)
+def compile_router(raw, address, views, assumptions, statements, *peer, images=None):
+    if images is None:
+        rt = router(address, views["evidence"])
+        init = checked.initcode(rt)
+    else:
+        init, rt = images
     base, _, total = prove.prices(rt, init)
     cert, expected, binding = statements(raw, address, init, rt, base, total, *peer)
     package = {
