@@ -50,7 +50,7 @@ DEFAULT = ROOT / "examples/historical/ExchangeActions.hence"
 HISTORY = "Hence.Market.StateHistory"
 FRAME_GAS = "Hence.Market.FrameGas"
 TOTAL_HISTORY = "Hence.Market.TotalHistory"
-REPLAY_MODULES = (HISTORY, FRAME_GAS, TOTAL_HISTORY)
+REPLAY_MODULES = (HISTORY, FRAME_GAS, TOTAL_HISTORY, "Hence.IR.Auto.ServiceLocalRefusal")
 
 
 def fragments(code, labels, row, side, *, costs=None):
@@ -573,8 +573,11 @@ def witness : Market.Replay.Witness where
   issueName := {json.dumps(add['name'])}
   burnName := {json.dumps(remove['name'])}
 
+theorem imageChecks : World.Execution.Coverage.accepts code = true ∧
+    IR.Auto.ServiceLocalRefusal.checks code witness.reject = true := by native_decide
+
 theorem stages : Market.Replay.Stages raw init code {base} {total} witness where
-  opcodes := by native_decide
+  opcodes := imageChecks.1
   covered := by native_decide
   earlyLinked := by native_decide
   entry := IR.Auto.ServiceReplay.entry creation decoding

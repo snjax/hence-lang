@@ -135,6 +135,12 @@ theorem Checked.interactionFailures (h : Checked actions boot body base total w)
   exact ⟨o,ran,seen,bad,fun eq => head (decide_eq_true eq),
     h.failureResult src sep img fit st free allowed ran failedExit⟩
 
+theorem Checked.coveredCalls (h : Checked actions boot body base total w)
+    (scan : ServiceLocalRefusal.checks body w.reject = true) :
+    Gate.Installed body w.reject ∧ ServiceLocalRefusal.Covers body w.reject := by
+  have gate := GatedBucket.installed h.views.decoding.admission.router.checked
+  exact ⟨gate,ServiceLocalRefusal.covers scan gate⟩
+
 /-- Refusal by the caller's EVM before creating a child frame. -/
 def localRefusal (w : Witness) := ServiceLocalRefusal.probe w.reject
 

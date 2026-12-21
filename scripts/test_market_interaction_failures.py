@@ -31,6 +31,27 @@ def frames(plan):
 
 
 CHECKS = """
+-- Rebase the common gate, hide opcodes in full and truncated PUSH data
+-- and place each forbidden instruction exactly after the immediate.
+def smallScan (n gap : Nat) (op : UInt8) : Bool :=
+  let push := UInt8.ofNat (96 + n)
+  let data := List.replicate (n+1) op
+  let dst := 5 + (n+2) + 5 + gap
+  let gate : Bytes := [95,92,96,UInt8.ofNat dst,87]
+  let head := gate ++ (push :: data)
+  let good := head ++ [241,21,96,UInt8.ofNat dst,87] ++ List.replicate gap 0 ++ [91,95,95,253]
+  let scan := fun bytes => ServiceLocalRefusal.checks bytes dst
+  scan good && !ServiceLocalRefusal.checks good (dst+1) &&
+    scan head && scan (push :: data.drop 1) &&
+    !scan (head ++ [op]) && !scan (head ++ [244,21,96,UInt8.ofNat dst,87]) &&
+    !scan (good.set (head.length+1) 80)
+
+def allSites (pcs : List Nat) : Bool :=
+  ServiceLocalRefusal.checks code reject &&
+    pcs.all fun pc =>
+      !ServiceLocalRefusal.checks (code.set (pc+1) 80) reject &&
+      !ServiceLocalRefusal.checks (code.set pc 0xf4) reject
+
 def reply (n : UInt8) : Bytes := [96,n,95,82,96,32,95,243]
 def dispatch (query pay : Bytes) : Bytes :=
   [0x36,96,36,0x14,96,UInt8.ofNat (7 + pay.length),0x57] ++ pay ++ [0x5b] ++ query
@@ -233,6 +254,15 @@ def exercise(plan):
     assert len(rows) == 20 and len({r[0] for r in rows}) == 19
     assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
     code, labels, _ = replay.market.link_runtime(plan)
+    # Independent decoder for negative controls. Each real site must be
+    # checked, even if none of the runtime fixtures reaches it.
+    pc, sites = 0, []
+    while pc < len(code):
+        opcode = code[pc]
+        if opcode in (0xf1, 0xf4, 0xfa):
+            sites.append(pc)
+        pc += 1 + (opcode - 0x5f if 0x60 <= opcode <= 0x7f else 0)
+    assert len(sites) == 9 and sum(b in (0xf1, 0xf4, 0xfa) for b in code) > len(sites)
     ids = replay.market.entries(plan)
     lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
     quotes = {ids[r["name"]][0] for r in plan["routes"] if r["path"] == "Output"}
@@ -254,6 +284,9 @@ def reject : Nat := {labels["reject"]}
 def perform : Nat := {labels["perform"]}
 {CHECKS}
 def samples : List (Case × Bool × Bool) := [{tests}]
+example : (([241,244,250] : Bytes).all fun op =>
+    (List.range 32).all fun n => [0,7,91].all fun gap => smallScan n gap op) = true := by native_decide
+example : allSites {sites} = true := by native_decide
 example : ({views} : List Nat).all snapshot = true := by native_decide
 example : samples.all matrix = true := by native_decide
 example : controls (0,[],5,20,0) = true := by native_decide
@@ -276,7 +309,7 @@ def main():
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for plan in replay.market.trade_plans([source, changed]):
         exercise(plan)
-    print("Market child failures and local refusals checked across 20 gated paths and 4 snapshot quotes on each of two linked runtimes.")
+    print("Market child failures and local refusals checked at all 9 call sites, 20 gated paths and 4 quotes on each runtime.")
 
 
 if __name__ == "__main__":

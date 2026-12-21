@@ -269,7 +269,8 @@ def main():
         init = market.lp.creation({"slots": [], "initial": []}, {}, runtime)
         text = certificate(model, plan, runtime, labels, init=init)
         assert "import Hence.Market.StateHistory" in text
-        assert "opcodes := by native_decide" in text
+        assert "opcodes := imageChecks.1" in text
+        assert "IR.Auto.ServiceLocalRefusal.checks code witness.reject = true := by native_decide" in text
         assert "Market.Replay.Certified DSL.LP.raw" in text
         assert "stages.verify.deliver (DSL.Exchange.Full.Sources.reference raw)" in text
         # Consume the public claim, so a weaker Required with only Checked

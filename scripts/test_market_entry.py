@@ -59,6 +59,9 @@ def main():
         local = interactions["localRefusal"]
         assert local["check"] == "Market.Replay.localRefusal"
         assert local["reasons"] == ["depth", "balance"]
+        assert local["scan"]["opcodes"] == ["CALL", "STATICCALL"]
+        assert local["scan"]["forbidden"] == ["DELEGATECALL"]
+        assert local["scan"]["theorem"] == "Required.coveredCalls"
         assert local["handlerGas"] == dict(status=21, word=32, boolean=46)
         assert local["symbolic"] == ["Coverage.Reached", "refusedStep", "checkedHandler"]
         assert "noNewObservation" in local["proves"] and "exactRejectionGas" in local["proves"]
@@ -208,6 +211,8 @@ def main():
         assert "import Hence.Market.StateHistory" in expected
         assert "interactionFailures : ∀ {p}" in expected and "w.interactionFailures raw body p" in expected
         assert "Candidate.stages.verify.interactionFailures" in binding
+        assert "IR.Auto.ServiceLocalRefusal.Covers body reject" in expected
+        assert "Candidate.stages.verify.coveredCalls Candidate.imageChecks.2" in binding
         assert "w.localRefusals raw body p" in expected and "Candidate.stages.verify.localRefusals" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding

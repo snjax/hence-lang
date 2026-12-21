@@ -420,6 +420,9 @@ class MarketAudit(auto_trust.Audit):
             localRefusal=dict(check="Market.Replay.localRefusal", reasons=["depth", "balance"],
                               executable=["supportedPrefix", "refusedStep", "checkedHandler"],
                               symbolic=["Coverage.Reached", "refusedStep", "checkedHandler"],
+                              scan=dict(theorem="Required.coveredCalls", policy="allInstructionBoundaries",
+                                        opcodes=["CALL", "STATICCALL"], forbidden=["DELEGATECALL"],
+                                        dynamic=["stack", "returnData", "booleanOutputMemory", "booleanReturnPC"]),
                               handlerGas=dict(status=21, word=32, boolean=46),
                               proves=["reachedCall", "refusalCause", "noNewObservation", "exactRejectionGas",
                                       "restoredJournal", "revertOrException"]),
@@ -569,6 +572,8 @@ set_option maxHeartbeats 80000000
 {package.literals(files)}
 structure Required : Prop extends
     Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
+  coveredCalls : ∃ reject, World.Execution.Gate.Installed body reject ∧
+    IR.Auto.ServiceLocalRefusal.Covers body reject
   interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
     ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
       Market.Replay.Checked raw boot body {base} {total} w ∧
@@ -593,6 +598,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem {main} : Required where
   toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
+  coveredCalls := ⟨_, Candidate.stages.verify.coveredCalls Candidate.imageChecks.2⟩
   interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
       Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src),
