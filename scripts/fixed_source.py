@@ -21,6 +21,7 @@ def raw : List Nat := {list(source.read_bytes())}
 def model : Model := book_model% raw
 def methods : List (Endpoint State) := book_methods% raw
 def events : List Event := model.events
+def errors : List ErrorDecl := model.errors
 end {NAMESPACE}
 """)
     return path

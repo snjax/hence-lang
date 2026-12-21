@@ -41,6 +41,8 @@ def discover(source: Path, *, candidate=False, engine=None):
         "Hence.Proof.ViewRouter.Report", *support)
     opts = ["--candidate"] if candidate else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
+    if "unsupportedBook" in info:
+        raise ValueError("Unsupported account book. " + info["unsupportedBook"])
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
                          f"  DSL      {info['error']}\n"

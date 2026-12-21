@@ -36,16 +36,23 @@ inductive Operation where
   | delegated (unlimited : Bool)
   deriving Repr, DecidableEq
 
+inductive Guard where
+  | funds (reason : ErrorDecl)
+  | permission (reason : ErrorDecl)
+  deriving Repr, DecidableEq
+
 structure Row where
   name : String
   op : Operation
   acknowledge : Bool := false
   emissions : List Emission := []
+  checks : List Guard := []
   deriving Repr, DecidableEq
 
 structure Model where
   rows : List Row
   events : List Event
+  errors : List ErrorDecl
   deriving Repr, DecidableEq
 
 private def field : DSL.Ty → Except String Field
@@ -107,26 +114,49 @@ private def classify (total book table : String) (m : DSL.Method) (body : List D
             charge.guards == [.ne key (.lit (2^256 - 1))] then return .delegated true
   throw s!"{m.name} is outside the conserved account book profile"
 
-private def row (total book table : String) (events : List Event) (m : DSL.Method) :
+private def guardOf (book table : String) (errors : List ErrorDecl) (op : Operation)
+    (test : DSL.Expr) (error : DSL.Notice) : Except String Guard := do
+  let (owner, amount) ← match op with
+    | .move => pure (DSL.Expr.sender, DSL.Expr.arg 1)
+    | .delegated _ => pure (DSL.Expr.arg 0, DSL.Expr.arg 2)
+    | _ => throw "only payments support typed debit checks"
+  let some reason := errors.find? (·.name == error.name) | throw "undeclared error"
+  unless error.inputs == [.address, .uint, .uint] &&
+      reason.inputs == [.scalar .address, .scalar .uint, .scalar .uint] do
+    throw "expected a debit error with account, available and requested values"
+  let funds := DSL.Expr.field book owner
+  if test == .le amount funds && error.args == [owner,funds,amount] then return .funds reason
+  let permission := DSL.Expr.relation table owner .sender
+  if op != .move && test == .le amount permission && error.args == [.sender,permission,amount] then
+    return .permission reason
+  throw "unsupported debit check or error arguments"
+
+private def row (total book table : String) (events : List Event) (errors : List ErrorDecl)
+    (m : DSL.Method) :
     Except String Row := do
   let mut body := []
   let mut emissions := []
+  let mut checks := []
   for rule in m.body do
     match rule with
+    | ⟨[], .require p (some e)⟩ =>
+      unless body.isEmpty && emissions.isEmpty do throw "debit checks must precede effects"
+      checks := (p,e) :: checks
     | ⟨[], .emit notice⟩ => emissions := (← emission events m.inputs notice) :: emissions
     | other => unless trivial m.inputs other do body := other :: body
   if m.mutability == .view && !emissions.isEmpty then throw "unexpected view log"
   let op ← classify total book table m body.reverse
-  return ⟨m.name, op, m.output == .bool, emissions.reverse⟩
+  let guards ← checks.reverse.mapM fun (p,e) => guardOf book table errors op p e
+  return ⟨m.name, op, m.output == .bool, emissions.reverse, guards⟩
 
 def lower (f : DSL.Source.Factory) : Except String Model := do
   let c := f.program.contract
   let ([total], [book], [table]) := (c.scalars, c.fields, c.relations)
     | throw "expected one supply, one account balance and one binary table"
   unless c.invariants == [.sum book (.scalar total)] && !c.transient &&
-      c.errors.isEmpty && c.addresses.isEmpty && c.creation.isEmpty &&
+      c.addresses.isEmpty && c.creation.isEmpty &&
       f.program.bytes32Outputs.isEmpty do
-    throw "expected a single sum invariant with no extra state or errors"
+    throw "expected a single sum invariant with no extra state"
   let ctor := f.entry
   let writes := ctor.body.filter fun r => !trivial ctor.inputs r
   let amount := DSL.Change.assign (.arg 0)
@@ -138,7 +168,8 @@ def lower (f : DSL.Source.Factory) : Except String Model := do
   let events ← c.events.mapM fun e => do
     let fields ← e.inputs.mapM field
     return Event.mk e.name (fields.zip e.indexed)
-  return ⟨← c.methods.mapM (row total book table events), events⟩
+  let errors ← c.errors.mapM fun e => do return ErrorDecl.mk e.name (← e.inputs.mapM field)
+  return ⟨← c.methods.mapM (row total book table events errors), events, errors⟩
 
 def parse (raw : List Nat) : Except String Model := DSL.Source.Factory.parse raw >>= lower
 
@@ -153,6 +184,15 @@ private def writer (r : Row) (inputs : List Field)
   | true => ackAction r.name inputs f
   | false => action r.name inputs f
 
+/-- Fold right so the first failing source check determines the revert payload. -/
+private def preconditions (r : Row) (s : State) (owner sender amount : Nat)
+    (body : Flow (Result State)) : Flow (Result State) :=
+  r.checks.foldr (fun check tail => do
+    match check with
+    | .funds e => requireOr (amount ≤ s.balances owner) e [owner, s.balances owner, amount]
+    | .permission e => requireOr (amount ≤ s.limits owner sender) e [sender, s.limits owner sender, amount]
+    tail) body
+
 def Row.endpoint (r : Row) : Endpoint State :=
   match r.op with
   | .total => query r.name [] .uint fun s _ => (pure s.supply : Flow Nat)
@@ -165,11 +205,13 @@ def Row.endpoint (r : Row) : Endpoint State :=
           if a = msg.sender ∧ b = spender then n else s.limits a b}
         logs := logs r msg.sender [spender,n]
       } : Flow (Result State))
-  | .move => writer r [.scalar .address, .scalar .uint] fun s msg dst n => (do
+  | .move => writer r [.scalar .address, .scalar .uint] fun s msg dst n =>
+    preconditions r s msg.sender msg.sender n (do
       let moved ← transferUnits s.balances msg.sender dst n
       pure {state := {s with balances := moved}, logs := logs r msg.sender [dst,n]} : Flow (Result State))
   | .delegated unlimited =>
-      writer r [.scalar .address, .scalar .address, .scalar .uint] fun s msg owner dst n => (do
+      writer r [.scalar .address, .scalar .address, .scalar .uint] fun s msg owner dst n =>
+      preconditions r s owner msg.sender n (do
         let moved ← transferUnits s.balances owner dst n
         let remaining ← DSL.Checked.sub (s.limits owner msg.sender)
           (match unlimited with
@@ -183,7 +225,9 @@ def Row.endpoint (r : Row) : Endpoint State :=
 
 /-- The parser and the closed denotation are both pinned by the delivery theorem.
 The elaborator merely proposes a normal form convenient for automatic replay. -/
-def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event) :=
-  (parse raw).toOption = some model ∧ methods = model.rows.map Row.endpoint ∧ events = model.events
+def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
+    (errors : List ErrorDecl) :=
+  (parse raw).toOption = some model ∧ methods = model.rows.map Row.endpoint ∧
+    events = model.events ∧ errors = model.errors
 
 end HenceSourceBook

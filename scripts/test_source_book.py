@@ -24,7 +24,7 @@ def cli(command, source, folder, *, reject=None):
         print(result.stdout, end="", flush=True)
 
 
-def check_chain(package, transfer="transfer", *, unlimited=True):
+def check_chain(package, transfer="transfer", *, unlimited=True, typed=False):
     from allowance_fixture import chain, create, encode, hexfile, signature, word
 
     abi = json.loads((package / "abi.json").read_bytes())
@@ -32,18 +32,20 @@ def check_chain(package, transfer="transfer", *, unlimited=True):
         assert rpc.call("anvil_nodeInfo")["hardFork"] == "Cancun"
         owner, spender, other = rpc.call("eth_accounts")[:3]
         tags = {e["name"]: rpc.keccak(signature(e).encode()) for e in abi if "name" in e}
-        assert set(tags) == {"totalSupply", "balanceOf", "allowance", transfer, "approve",
-                             "transferFrom", "Transfer", "Approval"}
+        errors = {"InsufficientAllowance", "InsufficientBalance"} if typed else set()
+        assert set(tags) == errors | {"totalSupply", "balanceOf", "allowance", transfer, "approve",
+                                      "transferFrom", "Transfer", "Approval"}
         runtime = hexfile(package / "runtime.hex")
         init = hexfile(package / "creation.hex") + bytes.fromhex(word(100))
         dst = create(rpc, owner, runtime, init)
 
-        def call(name, actor, args=(), expected=1, *, log=None, suffix=""):
+        def call(name, actor, args=(), expected=1, *, log=None, suffix="", error=None):
             data = tags[name][:10] + encode(args) + suffix
             tx = {"from": actor, "to": dst, "gas": hex(500_000), "data": data}
             actual = rpc.query(tx)
             if expected is None:
-                assert actual == (False, "0x"), (name, actual)
+                data = "0x" if not typed else tags[error[0]][:10] + encode(error[1:])
+                assert actual == (False, data), (name, actual, data)
                 receipt = rpc.send(tx)
                 assert receipt["status"] == "0x0" and not receipt["logs"]
                 return
@@ -62,21 +64,25 @@ def check_chain(package, transfer="transfer", *, unlimited=True):
         call("totalSupply", spender, expected=100)
         call("balanceOf", other, [owner], 100)
         call(transfer, owner, [owner, 100], log=("Transfer", owner, owner, 100))
-        call(transfer, owner, [owner, 101], None)
+        call(transfer, owner, [owner, 101], None, error=("InsufficientBalance", owner, 100, 101))
         call(transfer, spender, [owner, 0], log=("Transfer", spender, owner, 0))
         call(transfer, owner, [other, 5], log=("Transfer", owner, other, 5), suffix="ff0011")
         call("balanceOf", spender, [owner], 95)
         call("transferFrom", spender, [owner, other, 0], log=("Transfer", owner, other, 0))
         call("approve", owner, [spender, 10], log=("Approval", owner, spender, 10))
-        call("transferFrom", spender, [owner, other, 101], None)
-        call("transferFrom", spender, [owner, other, 11], None)
+        # Both conditions fail. The permission test occurs first in the typed source.
+        call("transferFrom", spender, [owner, other, 101], None,
+             error=("InsufficientAllowance", spender, 10, 101))
+        call("transferFrom", spender, [owner, other, 11], None,
+             error=("InsufficientAllowance", spender, 10, 11))
         call("allowance", other, [owner, spender], 10)
         call("allowance", other, [spender, owner], 0)
         call("transferFrom", spender, [owner, owner, 7], log=("Transfer", owner, owner, 7))
         call("allowance", owner, [owner, spender], 3)
         call("balanceOf", spender, [owner], 95)
         call("approve", owner, [spender, MAX], log=("Approval", owner, spender, MAX))
-        call("transferFrom", spender, [owner, other, 96], None)
+        call("transferFrom", spender, [owner, other, 96], None,
+             error=("InsufficientBalance", owner, 95, 96))
         call("transferFrom", spender, [owner, other, 95], log=("Transfer", owner, other, 95))
         call("allowance", other, [owner, spender], MAX if unlimited else MAX - 95)
         call("balanceOf", spender, [owner], 0)
@@ -85,11 +91,30 @@ def check_chain(package, transfer="transfer", *, unlimited=True):
     print("Cancun deployment, ABI, aliases, self-transfers, logs, debit failures and allowances passed", flush=True)
 
 
+def with_errors(text):
+    declarations = ("  error InsufficientBalance(address, UInt, UInt)\n"
+                    "  error InsufficientAllowance(address, UInt, UInt)\n")
+    balance = ("    require amount <= src.balance else "
+               "InsufficientBalance(src, src.balance, amount)\n")
+    permission = ("    require amount <= limit(owner, spender) else "
+                  "InsufficientAllowance(spender, limit(owner, spender), amount)\n")
+    return (text.replace("  constructor(", declarations + "  constructor(")
+                .replace("    src.balance -=", balance + "    src.balance -=")
+                .replace("    move(owner, to, amount)", permission + "    move(owner, to, amount)"))
+
+
 def check_edits(folder, package):
     renamed = folder / "Renamed.hence"
     text = SOURCE.read_text()
     renamed.write_text(text.replace("Account", "Holder"))
     cli("verify", renamed, package, reject="Expected.lean differs")
+    swapped = folder / "Swapped.hence"
+    swapped.write_text(text.replace("limit(owner, spender) -= amount", "limit(spender, owner) -= amount"))
+    cli("build", swapped, folder / "invalid", reject="Unsupported account book")
+    # With no constructor the same table reaches the ordinary source parser.
+    missing = folder / "NoConstructor.hence"
+    missing.write_text(text[:text.index("  constructor(")] + text[text.index("  external view"):])
+    cli("build", missing, folder / "invalid", reject="Unsupported account book")
     copied = folder / "tampered"
     shutil.copytree(package, copied)
     image = copied / "runtime.hex"
@@ -104,6 +129,12 @@ def check_edits(folder, package):
     cli("build", finite, out)
     cli("verify", finite, out)
     check_chain(out, "send", unlimited=False)
+    checked = folder / "Checked.hence"
+    checked.write_text(with_errors(text))
+    typed = folder / "errors"
+    cli("build", checked, typed)
+    cli("verify", checked, typed)
+    check_chain(typed, typed=True)
 
 
 if __name__ == "__main__":
@@ -113,7 +144,8 @@ if __name__ == "__main__":
     if not __debug__:
         parser.error("assertions are required")
     if args.package:
-        check_chain(args.package)
+        abi = json.loads((args.package / "abi.json").read_bytes())
+        check_chain(args.package, typed=any(e["type"] == "error" for e in abi))
     else:
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)

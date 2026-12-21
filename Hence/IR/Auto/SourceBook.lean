@@ -16,11 +16,13 @@ deriving instance Lean.ToExpr for Event
 deriving instance Lean.ToExpr for Operand
 deriving instance Lean.ToExpr for Emission
 deriving instance Lean.ToExpr for Operation
+deriving instance Lean.ToExpr for ErrorDecl
+deriving instance Lean.ToExpr for Guard
 deriving instance Lean.ToExpr for Row
 deriving instance Lean.ToExpr for Model
 
 private def specialize (r : Row) : MetaM Expr := do
-  let kept := [``ite, ``query, ``action, ``ackAction, ``Bind.bind, ``Pure.pure, ``liftM,
+  let kept := [``LE.le, ``requireOr, ``ite, ``query, ``action, ``ackAction, ``Bind.bind, ``Pure.pure, ``liftM,
     ``transferUnits, ``finiteDebit, ``DSL.Checked.sub, ``Context.sender, ``State.supply,
     ``State.balances, ``State.limits]
   withCanUnfoldPred (fun cfg info =>

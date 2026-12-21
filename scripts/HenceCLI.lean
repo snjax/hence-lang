@@ -51,7 +51,11 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                 | .ok f =>
                   match HenceSourceBook.lower f with
                   | .ok model => profile "book" f.program.contract.name (model.rows.map (·.name))
-                  | .error _ => scalar raw candidate f.program f.entry
+                  | .error why =>
+                    -- Auto has no pair layout. A rejected table must never
+                    -- reach the scalar interpreter's zero-valued projection.
+                    if f.program.contract.relations.isEmpty then scalar raw candidate f.program f.entry
+                    else Json.mkObj [("unsupportedBook", toJson why)]
                 | .error _ =>
                   match StaticForward.parse raw with
                   | .ok s =>
@@ -81,7 +85,9 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
               | .ok p =>
                 match Ledger.recognize p with
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
-                | .error _ => scalar raw candidate p
+                | .error why =>
+                  if p.contract.relations.isEmpty then scalar raw candidate p
+                  else Json.mkObj [("unsupportedBook", toJson why)]
 
 def main (args : List String) : IO Unit := do
   let (file, candidate) ← match args with

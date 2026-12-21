@@ -24,7 +24,25 @@ transition move(src: Account, dst: Account, amount: UInt) {
 
 Only these two balances may change. The sum fixes the credit to the recipient. If both names denote the same account, the debit still requires sufficient funds. The balance then stays unchanged. Spending a finite allowance reduces it even on a self-transfer. Removing the example's conditional around the permission debit makes the largest allowance finite too.
 
-This path supports one supply, one balance field, one ordered permission table and a single sum invariant. It accepts the three getter shapes, a permission assignment, direct and delegated moves, event arguments drawn from the caller or inputs, and optional success acknowledgements. It has no fallback or external calls. A failed checked subtraction reverts with empty data.
+This path supports one supply, one balance field, one ordered permission table and a single sum invariant. It accepts the three getter shapes, a permission assignment, direct and delegated moves, event arguments drawn from the caller or inputs, and optional success acknowledgements. It has no fallback or external calls. A failed checked subtraction reverts with empty data by default.
+
+To return a typed error, declare the errors alongside the events. Put the balance check first in `move` so both transfer methods use it. Check the permission in `transferFrom` before calling `move`.
+
+```hence
+error InsufficientBalance(address, UInt, UInt)
+error InsufficientAllowance(address, UInt, UInt)
+```
+
+```hence
+require amount <= src.balance else InsufficientBalance(src, src.balance, amount)
+```
+
+```hence
+require amount <= limit(owner, spender) else InsufficientAllowance(spender, limit(owner, spender), amount)
+move(owner, to, amount)
+```
+
+If a delegated payment exceeds both the permission and the balance, the caller receives `InsufficientAllowance`. The certificate checks the selector and arguments of the first failing check. The [end-to-end test](../scripts/test_source_book.py) builds this variant, verifies it, and compares the complete revert data on Cancun.
 
 Verification regenerates the Lean target from the exact file bytes. Even a renamed local requires a new package. Lean checks the parser result in the kernel and compares the proposed endpoints to the [account book semantics](../Hence/DSL/Fixed/Source.lean) by definitional equality. This specialized interpretation of the source is part of the trust boundary. Equivalence with the general relational interpreter remains open. The certificate records any native assumptions in `trust.json`. For call histories, `assumptions.json` specifies the required coverage of accessed pairs and separation of their storage keys.
 

@@ -289,6 +289,14 @@ elab_rules : tactic
   -- Typed paths branch on the debit precondition before arithmetic.
   -- Preserve the DSL sub-expression until checking its actual result.
   let debit ← if errors.isNone then `(tactic| normalize_debit) else `(tactic| skip)
+  -- simp_all clears reflexive error layouts on typed paths. Later
+  -- event and denial passes still refer to those local declarations.
+  let refinePath ← if errors.isSome then
+    `(tactic| simp only [*, ↓reduceIte, Normalize.liftNone, Normalize.liftSome,
+      DSL.Fixed.Flow.bind, true_and, EVM.modulus])
+  else
+    `(tactic| simp_all only [↓reduceIte, Normalize.liftNone, Normalize.liftSome,
+      DSL.Fixed.Flow.bind, true_and, EVM.modulus])
   let denials ← if errors.isNone then `(tactic| skip) else
     `(tactic|
       (try simp only [explainReason, explainFail, explainDone, Reason.encode, $[$rules:ident],*]
@@ -341,8 +349,7 @@ elab_rules : tactic
           all_goals try simp (disch := assumption) only [waived, charged, noDebit,
             Normalize.liftSome, DSL.Fixed.Flow.bind, sameStore]
           all_goals try $debit:tactic
-          all_goals try simp_all only [↓reduceIte, Normalize.liftNone, Normalize.liftSome,
-            DSL.Fixed.Flow.bind, true_and, EVM.modulus]
+          all_goals try $refinePath:tactic
           all_goals try normalize_noop
           all_goals try normalize_event_steps (true, false) [Normalize.bindAssoc, Accounts.liftedFailure,
             Normalize.liftNone, Normalize.liftSome, assign, $[$rules:ident],*]
