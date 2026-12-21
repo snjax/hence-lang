@@ -92,3 +92,18 @@ The following are proposed blocking checks. Publish a result for each row, with 
 | Distribution | Run [compiler regressions](scripts/compiler_regressions.py), [engine replay](scripts/engine_suite.py), EVM differential tests and [npm installation tests](npm/test.sh) in CI. Extend the [trust inventory](trusted/README.md) to every beta root. From clean Linux x86-64, run `explain`, `build`, `verify`, `prove` and `upgrade` on the tested archive. Check the documented examples and compare the published package digest. |
 
 Keep the [alpha replay](untrusted/replay_alpha.py) as a regression. Publish a migration guide for alpha users, a supported-feature table, troubleshooting examples and the trusted and untrusted source split. Defer broader fork support, unrestricted Lean imports and elimination of solver trust until the general compiler and verifier pass these checks.
+
+## Continuous checks
+
+The [GitHub Actions workflow](.github/workflows/beta.yml) runs four independent jobs on pull requests, pushes to main and manual dispatch. Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The archive job needs Node.js 22 and uses the bundled solvers. The Cancun job installs the pinned Anvil and verifies its digest.
+
+| Local command | What a passing job establishes |
+| --- | --- |
+| `python3 -B untrusted/beta_ci.py compiler` | Default compiler regressions, the selected statement inventory and parse/preflight for the eight Stable sources |
+| `python3 -B untrusted/beta_ci.py engine` | Fresh example packages, replay, the product property and upgrade checks in the engine suite |
+| `python3 -B untrusted/beta_ci.py cancun` | Frame and deployment gas checks on Anvil, partial arithmetic, source tokens and a token optimized from call history |
+| `python3 -B untrusted/beta_ci.py archive` | Local npm pack, offline global installation outside the checkout and CLI tests against the same archive |
+
+Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working-tree status, stage commands, exit codes and SHA-256 digests. A job can pass while optional unittest cases are skipped. Inspect the logs for those counts. The archive digest covers the file before and after installation. CI retains the archive alongside its report. Require clean, matching revisions for release evidence.
+
+These are development checks. Release qualification still requires linked regressions, the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.

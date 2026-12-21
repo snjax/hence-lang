@@ -34,9 +34,10 @@ def verify(path, digest):
         raise RuntimeError(f"Missing file or incorrect SHA256 for {path}. Run python3 bench/toolchain.py")
 
 
-def install():
+def install(names=None):
     BIN.mkdir(parents=True, exist_ok=True)
-    for name, (version, digest, url, *archive) in TOOLS.items():
+    for name in TOOLS if names is None else names:
+        version, digest, url, *archive = TOOLS[name]
         print(name, version, flush=True)
         target = BIN / name
         if target.exists():
@@ -116,4 +117,8 @@ def builds(name, directory=HERE, *, check_abi=None):
 
 
 if __name__ == "__main__":
-    install()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", choices=TOOLS, action="append")
+    install(parser.parse_args().only)

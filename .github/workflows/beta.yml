@@ -1,0 +1,56 @@
+name: Hence beta checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [compiler, engine, cancun, archive]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        if: matrix.suite == 'archive'
+        with:
+          node-version: '22'
+      - name: Install Elan
+        run: |
+          curl -fsSL --retry 3 https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tgz"
+          echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/elan.tgz" -C "$RUNNER_TEMP" elan-init
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install the pinned toolchain
+        run: lean --version
+      - name: Install solvers
+        if: matrix.suite != 'archive'
+        run: |
+          python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
+      - name: Check the report generator
+        run: python3 -B untrusted/test_beta_ci.py
+      - name: Run ${{ matrix.suite }}
+        run: python3 -B untrusted/beta_ci.py ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hence-${{ matrix.suite }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist/checks/*.json
+            dist/checks/*.log
+            dist/hence-lang-cli-*.tgz
+          if-no-files-found: error
