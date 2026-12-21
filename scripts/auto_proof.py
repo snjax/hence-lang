@@ -1709,7 +1709,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
         bank_defs = ""
         initial_proof = "omega"
         if image.totals or image.individual:
-            initial_proof = "(repeat' apply And.intro) <;> first | assumption | omega"
+            initial_proof = "(repeat' apply And.intro) <;> first | assumption | exact True.intro | omega"
         if image.individual:
             bank_defs = " banks, List.filterMap,"
             initial_proof += (" | (intro owner within; by_cases same : owner = sender <;> "

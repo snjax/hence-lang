@@ -145,6 +145,7 @@ def frame(item, final, f, prior, why, simp, initial):
     yield "      by_cases within : a < 2^160"
     yield f"      all_goals simp [result, {simp}, *]"
     yield "      all_goals try simp (disch := omega) only [ite_eq_right, ite_eq_left]"
+    yield "      all_goals try simp only [ite_eq_right_iff, ite_eq_left_iff]"
     yield "      all_goals try (intro same; rw [same])"
     yield "      all_goals omega"
     old = "0" if initial else value(item, prior)

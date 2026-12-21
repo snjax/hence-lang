@@ -55,6 +55,20 @@ invariant each p: Position, p.owed * collateralUnits <= p.locked * debtUnits
 
 The proof covers all addresses at deployment and after every successful call, including untouched positions. The compiler adds no runtime check for this invariant. The `require` clauses define when a draw or release succeeds. With 5 collateral units and a 3:2 ratio, `draw(3)` is allowed if the pool has cash. A subsequent `release(1)` reverts even if another borrower has plenty of unused collateral.
 
+You can also leave both debt updates to the invariants. Keep the collateral check in `draw` and replace its last three lines with
+
+```hence
+cash -= n
+outstanding = ?
+p.owed = ?
+```
+
+The equation `cash + outstanding == liquidity` fixes the new total debt. The equality `sum(Position.owed) = outstanding` then fixes the borrower's debt because all other positions stay unchanged. For a repayment, specify `p.owed -= n` and infer both `outstanding` and `cash`. The compiler can reconstruct the total from cash and omit one storage slot. Lean checks uniqueness against the original equations before accepting the generated implementation.
+
+Run `python3 scripts/test_auto_sum_system.py --linked --gas` to check this variant and a share ledger with a conserved issuance budget. The tests include a transfer to the sender, where a single owner must be counted once. A single sum cannot determine how much goes to each of two unconstrained recipients.
+
+The scaled debt example in the same test expresses a repayment as `p.debt -= n * 2`. With a full-width input, multiplying first could wrap before the balance check. The compiler checks `n <= p.debt / 2` first. Once that check passes the product fits. Lean checks both exits against the unbounded `UInt` equation.
+
 The example models ledger entries only. It omits external token transfers, price changes and interest. Run `python3 scripts/test_auto_loan_book.py --linked --gas` to check the ledger in Lean and exercise two borrowers on Anvil. The test also checks that the proof fails for an insolvent initial position and for a repayment that mistakenly reduces collateral.
 
 For each field, the compiler allocates a non-intersecting slots range. Within the range, the offset is the address. The zero initial value and the retention of the records of the other owners are checked for any address.

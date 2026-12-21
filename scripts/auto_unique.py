@@ -7,6 +7,7 @@ from functools import partial
 
 from auto_ast import expr, invariant_terms, rules, unconditional
 from auto_spec import quote, seq, term
+from auto_totals import value
 from property_proof import key, obligation, project
 
 
@@ -32,23 +33,59 @@ def widths(spec, holes, constraints):
                 yield hole[1], f"(b {key(other[1])})"
 
 
-def conserved(spec, field, owner):
-    addr, _ = project(owner, {})
-    totals = (expr(i["sum"]["total"]) for i in spec["invariants"]
-              if "sum" in i and i["sum"]["field"] == field)
-    rhs = next((t for t in totals if t[0] in ("lit", "scalar")), None)
-    if rhs is None:
-        raise ValueError(f"unresolved uniqueness for {field} without a conserved total")
-    yield f"""    have mem : Invariant.sum {quote(field)} {term(rhs)} ∈ spec.invariants := by simp [spec]
-    obtain ⟨x,xa,ta⟩ := ia.2 _ mem
-    obtain ⟨y,yb,tb⟩ := ib.2 _ mem"""
-    if rhs[0] == "scalar":
-        yield f"    have off : a {key(rhs[1])} = b {key(rhs[1])} := ea.agree eb (by simp)"
-    yield f"""    simp [Expr.eval{",off" if rhs[0] == "scalar" else ""}] at xa yb
-    subst x y
-    apply fieldResult (addr := {addr}) ta tb
-    intro k h
-    exact ea.agree eb (by simp [h])"""
+def variable(name):
+    if isinstance(name, str):
+        return key(name)
+    _, field, owner = name
+    return f"(.field {quote(field)} {project(owner, {})[0]})"
+
+
+def relevant(tree, names):
+    if tree[0] == "scalar":
+        return tree[1] in names
+    return len(tree) == 3 and any(relevant(t, names) for t in tree[1:])
+
+
+def conserved(spec, holes):
+    """Compare the two totals by replacing a single owner's balance.
+
+    The frame fixes every other key. Two names that alias count only once.
+    When the whole field agrees, pick key 0 and cancel both copies. This also
+    pins a scalar total inferred from a collection of explicit debits.
+    """
+    fields = {}
+    for name in holes:
+        if isinstance(name, tuple):
+            _, field, owner = name
+            if field in fields:
+                raise ValueError(f"unresolved uniqueness for two unknown owners of {field}")
+            fields[field] = project(owner, {})[0]
+    seen = set()
+    for i, item in enumerate(spec["invariants"]):
+        if "sum" not in item:
+            continue
+        field, total = item["sum"]["field"], expr(item["sum"]["total"])
+        if field not in fields and not relevant(total, holes):
+            continue
+        addr = fields.get(field, "0")
+        seen.add(field)
+        a, b = (value(item["sum"], state) for state in ("a", "b"))
+        cell = f"(.field {quote(field)} {addr})"
+        yield f"""    have delta{i} : {b} + a {cell} = {a} + b {cell} := by
+      have mem : Invariant.sum {quote(field)} {term(total)} ∈ spec.invariants := by simp [spec]
+      obtain ⟨x,xa,ta⟩ := ia.2 _ mem
+      obtain ⟨y,yb,tb⟩ := ib.2 _ mem
+      obtain ⟨_,changed,diff⟩ := ta.update (b := b) (owner := {addr})
+        (fun j off => (ea.agree eb (by simp [Ne.symm off])).symm)
+      rw [changed.unique tb] at diff
+      simp [Expr.eval,bind,Option.bind,pure] at xa yb
+      subst x y
+      exact diff"""
+        if field not in fields:
+            yield f"    have fixed{i} := same (.field {quote(field)} 0) (by simp)"
+    missing = fields.keys() - seen
+    if missing:
+        raise ValueError("unresolved uniqueness without a conserved total for " + ", ".join(sorted(missing)))
 
 
 def solve(spec, tactics, holes, constraints):
@@ -56,16 +93,11 @@ def solve(spec, tactics, holes, constraints):
     if not holes:
         yield "    exact funext fun k => ea.agree eb (by simp)"
         return
-    if any(isinstance(h, tuple) for h in holes):
-        if len(holes) != 1:
-            raise ValueError("unresolved uniqueness for simultaneous unknown entity fields")
-        _, field, owner = holes[0]
-        yield from conserved(spec, field, owner)
-        return
-    vals = seq(map(key, holes))
+    vals = seq(map(variable, holes))
     yield f"""    have same : ∀ k, k ∉ ({vals} : List Key) → a k = b k := by
       intro k h
       exact ea.agree eb (by simpa using h)"""
+    yield from conserved(spec, holes)
     known = [v for v in spec["scalars"] if v not in holes]
     for i, name in enumerate(known):
         yield f"    have k{i} := same {key(name)} (by simp)"

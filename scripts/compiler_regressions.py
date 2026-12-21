@@ -233,6 +233,8 @@ def main():
     run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade,
         *(["--unscoped"] if args.linked else []), *(["--gated-proxy"] if args.linked and upgrade else []))
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
+    run(sys.executable, "-B", "scripts/test_auto_sum_system.py",
+        *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_guarded_providers.py", *(["--lean"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_pair_preflight.py")
     run(sys.executable, "-B", "scripts/test_fixed_forecast_audit.py")
