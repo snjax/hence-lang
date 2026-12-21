@@ -1,15 +1,21 @@
 """Offline tests for the CREATE linker. Full proofs run via check_linked.py --linked."""
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from link_stable import Binding, Origin, assemble, files, locate, process, record, write
-from stable_proof import PAIRS, permutation, prices, roots
+from stable_proof import PAIRS, Pricing, permutation, prices, roots
+from stable_views import Getter
 
 ORIGIN = Origin(0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266, 0)
 LINK = Binding(0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9, 0x5fbdb2315678afecb367f032d93f642f64180aa3,
                0xe7f1725e7734ce288f8367e1bb143e90bb3f0512, 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0)
+
+
+OWNER = Getter(0, "providerAddress", "provider", "address", 0x706e5257)
+SHARES = Getter(10, "outstanding", "shares", "uint256", 0xe50d33e3)
 
 
 class StableTests(unittest.TestCase):
@@ -46,8 +52,7 @@ class StableTests(unittest.TestCase):
                     permutation(link, code, pair, reference["swap" + pair + ".body"])
 
     def test_price_operands(self):
-        from dataclasses import replace
-        from stable_proof import Pricing, price_paths
+        from stable_proof import price_paths
         code = self.images["stable.runtime"]
         for fee, admin, rate in [(2, 2, 512), (257, 30, 1080), (0x5b5b, 0x5b, 6000),
                                  (65535, 255, 24856)]:
@@ -64,6 +69,68 @@ class StableTests(unittest.TestCase):
         altered[LINK.pc(1088)] = 0x80
         with self.assertRaisesRegex(ValueError, "PayPaths opcode"):
             price_paths("PayPaths", LINK, altered)
+
+    def test_scalar_views(self):
+        import stable
+        from stable_views import growth
+        ref = stable.runtime()[1]["labels"]
+        for getters, extra, mode in (
+            ((OWNER,), 20, 21),  # low five bits collide with seed's selector
+            ((SHARES,), 22, "low"),
+            ((OWNER, replace(SHARES, index=11)), 42, 21),
+        ):
+            link = replace(LINK, getters=getters, pricing=Pricing(2000, 3, 3000))
+            raw, meta = stable.runtime(assets=link.coins, pool=link.pool, getters=getters, **vars(link.pricing))
+            self.assertEqual(raw, assemble(link)["stable.runtime"])
+            self.assertEqual(growth(getters), extra)
+            self.assertEqual(len(raw), link.pc(1667))
+            self.assertEqual(meta["mode"], mode)
+            for label, pc in ref.items():
+                self.assertEqual(meta["labels"][label], link.pc(pc))
+            for i, row in enumerate(getters):
+                name = f"getter{i}"
+                self.assertEqual(list(meta["methods"])[row.index], name)
+                method = meta["methods"][name]
+                self.assertEqual(method["signature"], row.name + "()")
+                self.assertEqual(2 * raw[13 + method["slot"]], meta["labels"][name])
+
+    def test_scalar_view_replay(self):
+        import stable
+        from stable_views import specialize
+        link = replace(LINK, getters=(OWNER, replace(SHARES, index=11)))
+        images = assemble(link)
+        raw = images["stable.runtime"]
+        first = link.pc(308) - 42
+        with patch.object(stable, "runtime", side_effect=AssertionError("unexpected assembly")), \
+                patch.object(stable, "artifacts", side_effect=AssertionError("unexpected assembly")), \
+                TemporaryDirectory() as tmp:
+            write(Path(tmp), link, images, ORIGIN)
+            def generated(name):
+                return (Path(tmp) / "StableLink" / "Stable" / (name + ".lean")).read_text()
+            self.assertIn(".getter0 => ⟨0,0x706e5257,4,", generated("Methods"))
+            self.assertIn(".getter1 => ⟨11,0xe50d33e3,4,", generated("Methods"))
+            self.assertIn("s % 21", generated("Table"))
+            self.assertIn("getter1Value", generated("ViewPaths"))
+            self.assertIn('s (.scalar "provider")', generated("View"))
+            self.assertIn("read .getter1 dec", generated("Certified"))
+            # A changed selector, SLOAD, projection, or jump must be rejected
+            # before any symbolic path expansion on the supplied data.
+            with patch("segments.segment", side_effect=AssertionError("unexpected expansion")):
+                for pc in range(first, link.pc(308)):
+                    altered = bytearray(raw)
+                    altered[pc] ^= 1
+                    with self.assertRaisesRegex(ValueError, "getter (body|header)"):
+                        specialize("ViewPaths", "", link, altered)
+
+    def test_scalar_view_rejections(self):
+        import stable
+        for bad in [replace(OWNER, name="seed"), replace(OWNER, index=11),
+                    replace(OWNER, selector=0x95564837), replace(OWNER, selector=1 << 32),
+                    replace(OWNER, field="reserve"), replace(OWNER, output="uint256")]:
+            with self.assertRaises(ValueError):
+                stable.dispatch((bad,))
+        with self.assertRaises(ValueError):
+            stable.dispatch((SHARES, OWNER))
 
     def test_bytes(self):
         code = self.images["stable.runtime"]
