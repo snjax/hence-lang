@@ -1,4 +1,4 @@
-"""Recheck existing scalar view routers against both epochs of a CREATE proxy."""
+"""Check inherited methods and scalar reader clients through both epochs of a CREATE proxy."""
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,14 +72,37 @@ def request(readers, expected):
     return "[" + ", ".join(r.request(i, expected) for i, r in enumerate(readers)) + "]"
 
 
+def by_name(peer):
+    return dict(zip((m["name"] for m in peer.abi if m["type"] == "function"), peer.fees, strict=True))
+
+
+def reserve(fee, retained):
+    return max(retained * 64, fee + fee // 63)
+
+
+def proxy_budget(size, fee):
+    """Enter the proxy with room to copy all calldata and return the child result."""
+    words = (size + 31) // 32
+    memory = max(words, 4)  # 100-byte return window
+    return 4769 + 3 * words + 3 * memory + memory**2 // 512 + reserve(fee, 20)
+
+
+def rights(a, b):
+    """Quote the canonical width of every original ABI entry in both epochs."""
+    first, second = by_name(a), by_name(b)
+    rows = []
+    for m in a.abi:
+        if m["type"] != "function":
+            continue
+        name, size = m["name"], 4 + 32 * len(m["inputs"])
+        if name not in second:
+            raise ValueError(f"missing metered replacement method: {name}")
+        rows.append((name, proxy_budget(size, first[name]), proxy_budget(size, second[name])))
+    return rows
+
+
 def schedule(readers, a, b):
     """Untrusted per-method estimates. Lean recalculates the complete table."""
-    def by_name(peer):
-        return dict(zip((m["name"] for m in peer.abi if m["type"] == "function"), peer.fees, strict=True))
-
-    def reserve(fee, retained):
-        return max(retained * 64, fee + fee // 63)
-
     def budget(count, fee):
         return 22 * count + 117 + 2602 + reserve(4841 + reserve(fee, 20), 30)
 
@@ -96,19 +119,23 @@ def schedule(readers, a, b):
     return result
 
 
-def funding(readers, a, b, expected):
+def funding(readers, a, b, expected, keep_behavior=False):
     import json
     from auto_spec import quote, seq
     if not (a.fees and b.fees):
         raise ValueError("--funded requires both implementation packages built with --gas")
     fees = (verify_auto.checked_fees(json.dumps(a.abi), a.fees) + " " +
             verify_auto.checked_fees(json.dumps(b.abi), b.fees)) if expected else "Earlier.fees Later.fees"
-    table = seq(seq(f"({quote(name)}, {left}, {right})" for name, left, right in rows)
-                for rows in schedule(readers, a, b))
-    return f"ProxyFunded {request(readers, expected)} {fees} {table}"
+
+    def quote_rows(rows):
+        return seq(f"({quote(name)}, {left}, {right})" for name, left, right in rows)
+
+    table = seq(quote_rows(rows) for rows in schedule(readers, a, b))
+    subject = f"ProxyRights {quote_rows(rights(a, b))}" if keep_behavior else "ProxyFunded"
+    return f"{subject} {request(readers, expected)} {fees} {table}"
 
 
-def proof(readers, tactics, funded=False):
+def proof(readers, tactics, funded=False, keep_behavior=False):
     # Each branch compares only its own method set. A global plan equality
     # would incorrectly reject an unrelated change to a public method.
     branches = " | ".join("rfl" for _ in readers)
@@ -116,12 +143,18 @@ def proof(readers, tactics, funded=False):
                             for i in range(len(readers)))
     lemma = "withFunding" if funded else "withReaders"
     prices = f" Earlier.metered Later.metered (by {tactics.closed})" if funded else ""
-    return f"""by
-  refine ProxySequence.{lemma} sequence (.fixed Earlier.verified) (.fixed Later.verified){prices} ?_
-  intro reader member
+    versions = f"(.fixed Earlier.verified) (.fixed Later.verified){prices}"
+    outer = ""
+    if funded and keep_behavior:
+        declared = f"(by unfold Migration.Declared; {tactics.closed})"
+        outer = f"  refine ProxyFunded.withRights ?_ {versions}\n    {declared} {declared}\n"
+    coverage = f"""  intro reader member
   simp only [List.mem_cons,List.not_mem_nil,or_false] at member
   rcases member with {branches}
-{obligations}"""
+{obligations}""" if readers else "  simp"
+    return f"""by
+{outer}  refine ProxySequence.{lemma} sequence {versions} ?_
+{coverage}"""
 
 
 def differences(readers, a, b):

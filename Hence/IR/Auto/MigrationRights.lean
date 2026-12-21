@@ -1,0 +1,123 @@
+import Hence.IR.Auto.MigrationReaderGas
+
+namespace Hence.IR.Auto
+open World World.Execution Proof Proof.Account Migration Migration.Reader
+set_option maxRecDepth 6000
+set_option maxHeartbeats 350000
+attribute [local irreducible] run eval drive
+
+/-- Sufficient gas at the proxy frame including calldata suffixes.
+    A canonical call has width StaticABI.size m. -/
+def proxyBudget (m : DSL.Method) (fees : Fees) (width : Nat) :=
+  forwarding width + reserve ((fees.lookup m.name).getD 0) 20
+
+def proxyQuotes (a : DSL.Contract) (fees fees' : Fees) :=
+  a.methods.map fun m => (m.name,proxyBudget m fees (StaticABI.size m),proxyBudget m fees' (StaticABI.size m))
+
+/-- On the active layout a successful old DSL plan must be available to
+    every caller at the advertised budget. The actual journal satisfies
+    both specifications with the same emitted events and result. -/
+def Rights (target : Address) (d : Proxy.Recode.Image) (v : Bool) (original active : DSL.Contract)
+    (l : Layout) (rt : Bytes) (fees : Fees) :=
+  ∀ (j : State) (f : Frame) (m : DSL.Method) (n : Nat),
+    f.owner = target → f.codeAt = f.owner → Live d active l rt v j f.owner →
+    m ∈ original.methods → StaticABI.Decodes m (Pure.input f) →
+    proxyBudget m fees f.data.length ≤ f.gas →
+    (j.depth < 1024 → Predict original m.name
+      (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) n) →
+    ∃ o, run j f = some o ∧ Typed active l v (project o.pending f.owner) ∧
+    if j.depth < 1024 then
+      o.exit = .returned (response m n) ∧
+      ∃ trace entries, (∀ a ∈ [original,active], a.admits m.name
+          (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) []
+          ⟨.success n,trace⟩ (state l (project o.pending f.owner))) ∧
+        Visible active (.success n) trace entries ∧
+        o.pending.ledger.state.logs = commitLogs f.owner.val j.ledger.state.logs entries
+    else o.exit = .reverted [] ∧ o.pending = j
+
+private theorem transport {a b m ctx n} (keep : Retention.KeepsBehavior a b) (mem : m ∈ a.methods)
+    (ok : Predict a m.name ctx n) : Predict b m.name ctx n := by
+  obtain ⟨p,tryA,result⟩ := ok
+  have plans := keep.plans m mem ctx []
+  cases ha : a.method m.name with
+  | none => simp [DSL.Contract.attempt,ha] at tryA; subst p; contradiction
+  | some prior =>
+    cases hb : b.method m.name with
+    | none => simp [DSL.Contract.attempt,ha,hb] at tryA plans; exact (by rw [tryA] at plans; contradiction)
+    | some later =>
+      simp [DSL.Contract.attempt,ha,hb] at tryA plans
+      exact ⟨p,by simp [DSL.Contract.attempt,hb,← plans,tryA],result⟩
+
+theorem Rights.checked {a b l rt fees target d v}
+    (native : Calls.precompile target = false) (iso : Isolated b l)
+    (keep : Retention.KeepsBehavior a b) (serves : Serves d v b l rt)
+    (cert : Routed b l rt (Costed b l rt fees)) : Rights target d v a b l rt fees := by
+  intro j f m n atProxy owner live mem dec gas ok
+  have ordinary : Calls.precompile f.codeAt = false := by rw [owner,atProxy]; exact native
+  have hit := keep.methods _ mem
+  have miss : EVM.read 4 f.data ≠ Proxy.selector := fun eq =>
+    iso.selectors _ hit (dec.1.symm.trans eq)
+  obtain ⟨o,ran,typed,reply⟩ := Reader.proxy serves cert live ordinary owner miss hit dec
+    (overhead d j f) gas (fun shallow => transport keep mem (ok shallow))
+  refine ⟨o,ran,typed,?_⟩
+  split
+  next shallow =>
+    rw [ite_eq_left shallow] at reply
+    obtain ⟨out,trace,entries,adm,visible,logs⟩ := reply
+    refine ⟨out,trace,entries,?_,visible,logs⟩
+    have same := keep.steps m mem false (context l (project j f.owner) (World.Execution.context j f)
+      m (Pure.input f)) [] ⟨.success n,trace⟩ _ adm.2.2.1 typed.1.2
+    simp only [DSL.Contract.enter_free] at same
+    simp only [List.mem_cons,List.not_mem_nil,or_false]
+    rintro _ (rfl|rfl)
+    · exact same.mpr adm
+    · exact adm
+  next deep => rwa [ite_eq_right deep] at reply
+
+def ProxyRights (costs : List (String × Nat × Nat)) (readers : List Reader) (fees fees' : Fees)
+    (schedule : List (List (String × Nat × Nat))) (sender : Address) (nonce : Nat) (target : Address)
+    (deploy code : Bytes) (admin firstAddr secondAddr : Address) (cap : Nat)
+    (l l' : Layout) (p : Plan) (abi behavior : Bool)
+    (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
+  ProxyFunded readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr cap
+    l l' p abi behavior raw init rt raw' init' rt' ∧
+  ∀ (d : Proxy.Recode.Image) (a b : DSL.Contract),
+    Version raw a l init rt false → Version raw' b l' init' rt' false →
+    Protocol d cap a l rt b l' rt' →
+    costs = proxyQuotes a fees fees' ∧
+    (∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) ∧
+    Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees'
+
+theorem ProxyFunded.withRights {sender nonce target deploy code admin firstAddr secondAddr cap
+    l l' p raw init rt raw' init' rt' a b readers fees fees' schedule costs}
+    (cert : ProxyFunded readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
+        cap l l' p true true raw init rt raw' init' rt')
+    (old : Version raw a l init rt false) (new : Version raw' b l' init' rt' false)
+    (first : Routed a l rt (Costed a l rt fees)) (second : Routed b l' rt' (Costed b l' rt' fees'))
+    (quoted : costs = proxyQuotes a fees fees')
+    (source : Migration.Declared a l) (dest : Migration.Declared b l') :
+    ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr cap
+      l l' p true true raw init rt raw' init' rt' := by
+  refine ⟨cert,?_⟩
+  intro d left right v v' protocol
+  have same {x t initial c layout} {u w : DSL.Contract} (one : Version x u layout initial c t)
+      (two : Version x w layout initial c t) : u = w :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (one.program.symm.trans two.program))
+  obtain ⟨_,orig,next,_,_,_,_,iso,iso',old',new',_,_,migrate,_,kept⟩ := cert.1.1.1.1
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := cert.1.1.2.1
+  have native : Calls.precompile target = false := by simp [Calls.precompile,Nat.not_le_of_lt above]
+  have eq := same v old
+  have eq' := same v' new
+  have prior := same old' old
+  have later := same new' new
+  subst left right orig next
+  have refl : Retention.KeepsBehavior a a :=
+    ⟨fun _ h => h,rfl,fun _ h => h,fun _ _ _ _ => rfl,fun _ _ _ _ _ _ _ _ _ => Iff.rfl⟩
+  obtain ⟨scalars,addresses,fields,_⟩ := migrate.2.1
+  have included : ∀ k ∈ a.scalars ++ a.addresses, k ∈ b.scalars ++ b.addresses :=
+    fun k hk => List.mem_append.mpr ((List.mem_append.mp hk).imp (scalars k) (addresses k))
+  exact ⟨quoted,fun _ _ => Migration.equal source dest included fields,
+    Rights.checked native iso refl protocol.before first,
+    Rights.checked native iso' (kept rfl) protocol.after second⟩
+
+end Hence.IR.Auto

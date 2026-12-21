@@ -77,8 +77,10 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
               migration_proxy=None, deployment=None, placement=None, readers=(), funded=False, expected=False):
-    if funded and not readers:
-        raise ValueError("--funded requires --migration-reader")
+    if funded and not readers and not keep_behavior:
+        raise ValueError("--funded requires --migration-reader or --keep-behavior")
+    if funded and placement is None:
+        raise ValueError("--funded requires --migration-create")
     if readers and placement is None:
         raise ValueError("--migration-reader requires --migration-create")
     if placement is not None:
@@ -116,12 +118,12 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                     subject = ("ProxyDeployment" if placement is None else
                                f"ProxySequence {sender} {nonce} {target}")
                     module = "Hence.IR.Auto.MigrationDeploy"
-                    if readers:
+                    if readers or funded:
                         import auto_reader
                         module = "Hence.IR.Auto.MigrationReader"
                         if funded:
-                            module += "Gas"
-                            subject = auto_reader.funding(readers, a, b, expected)
+                            module = "Hence.IR.Auto.MigrationRights" if keep_behavior else module + "Gas"
+                            subject = auto_reader.funding(readers, a, b, expected, keep_behavior)
                         else:
                             subject = f"ProxyReaders {auto_reader.request(readers, expected)}"
                         subject += f" {sender} {nonce} {target}"
@@ -195,7 +197,7 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
         imports.update(line for line in prefix.splitlines() if line)
         code.append(f"namespace Hence.{name}\n" +
                     body.replace("end Hence.Generated", f"end Hence.{name}"))
-    if readers:
+    if readers or funded:
         import auto_reader
         code.extend(r.client(i, placement[2]) for i, r in enumerate(readers))
         _, sequence = interface(a, b, **policy)
@@ -204,7 +206,7 @@ theorem sequence : {sequence} Earlier.source Earlier.creation Earlier.code
     Later.source Later.creation Later.code :=
   {witness}
 """
-        witness = auto_reader.proof(readers, tactics, funded).replace("\n", "\n  ")
+        witness = auto_reader.proof(readers, tactics, funded, keep_behavior).replace("\n", "\n  ")
     proof = f"""
 namespace Hence.AutoUpgrade
 open DSL IR.Auto
@@ -311,8 +313,10 @@ end Hence.Request
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
             migrate_layout=False, migration_code=None, migration_proxy=None, migration_init=None,
             migration_create=None, migration_readers=(), funded=False):
-    if funded and not migration_readers:
-        raise ValueError("--funded requires --migration-reader")
+    if funded and not migration_readers and not keep_behavior:
+        raise ValueError("--funded requires --migration-reader or --keep-behavior")
+    if funded and migration_create is None:
+        raise ValueError("--funded requires --migration-create")
     if migration_readers and migration_create is None:
         raise ValueError("--migration-reader requires --migration-create")
     placement = None
@@ -358,7 +362,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
                 policy["deployment"] = auto_proxy.creation(a, code)
                 policy["placement"] = placement
         policy["execution"] = code
-    if migration_readers:
+    if funded or migration_readers:
         import auto_reader
         policy["funded"] = funded
         peer_trust = trust if (first / "trust.json").is_file() else None
@@ -431,5 +435,12 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         print("Proved retention of the runtime ABI, events and errors.")
     if keep_behavior:
         print("Proved equal DSL plans for prior methods on the same inputs and replies.")
+        if funded:
+            print("Sufficient proxy frame gas for canonical calldata when the original DSL succeeds on "
+                  "valid active storage with both proxy and implementation installed. "
+                  "Depth <= 1023 commits the specified result, state and events. "
+                  "Depth >= 1024 reverts with empty data. Appended bytes can increase the copy budget.")
+            for name, left, right in auto_reader.rights(a, b):
+                print(f"  proxy  {name}  before {left}  after {right}")
     if migration_proxy is None:
         print("The switch of implementation and its authorization are outside this certificate.")

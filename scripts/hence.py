@@ -634,7 +634,8 @@ def main():
                     help="with --migration-create, recheck a certified scalar view router through both "
                          "proxy versions. Repeat for each reader")
     up.add_argument("--funded", action="store_true",
-                    help="with --migration-reader and two --gas builds, certify sufficient reader frame gas")
+                    help="with --migration-create and two --gas builds, certify sufficient frame gas "
+                         "for --migration-reader clients or every old method with --keep-behavior")
     up.add_argument("--keep-behavior", action="store_true",
                     help="include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",

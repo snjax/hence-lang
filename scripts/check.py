@@ -43,6 +43,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ProxySequence.launch", "IR.Auto.ProxySequence.withReaders",
     "IR.Auto.Migration.Reader.Checked.execute",
     "IR.Auto.ProxySequence.withFunding", "IR.Auto.Migration.Reader.Checked.funded",
+    "IR.Auto.Rights.checked", "IR.Auto.ProxyFunded.withRights",
     "IR.Auto.Runtime.world", "IR.Auto.Runtime.receipt", "IR.Auto.WorldReady.reframe",
     "IR.Auto.Runtime.explains", "IR.Auto.Runtime.success", "IR.Auto.Verified.worldHistories",
     "IR.Auto.Grouped.runtime", "IR.Auto.Grouped.route",

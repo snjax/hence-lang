@@ -12,6 +12,8 @@ In [Points](Points.hence), each `Wallet` has a `points: UInt` field. The ABI enc
 
 [FixedUnits](FixedUnits.hence) has a fixed supply. The debit `src.units -= amount`, the unknown `to.units = ?` and the constraint `invariant sum(Wallet.units) = 1000000000000000000000000` determine the transfer. A self-transfer preserves the balance but still requires sufficient funds. Without `require`, insufficient funds cause an empty revert. The explicit `require` selects the typed error `InsufficientBalance(amount)`.
 
+[FixedUnitsV2](FixedUnitsV2.hence) lets each wallet set a personal target. The [upgrade example](../../scripts/hence.md#keeping-old-methods-usable-through-the-proxy) checks that all balances survive, all targets start at zero and every old successful operation remains available through the proxy at a certified gas budget.
+
 In [SplitPay](SplitPay.hence), the sender pays the amount and fee. The compiler derives the recipient's credit from conservation of supply. The starting balance must cover both debits even if all three addresses coincide. You can place `to.balance = ?` before the debits. The compiler checks the amount and fee before comparing addresses, so branches share those checks.
 
 The `python3 scripts/test_auto_field_inference.py --anvil` command first checks two builds of the same source in Lean, with common checks and separate checks in each branch. Anvil then measures the gas during deployment and 20 calls. For each of the five matching options, the test checks for shortfalls, `2^256` charges, normal payment, and zero payment.

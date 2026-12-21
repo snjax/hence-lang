@@ -51,30 +51,40 @@ private theorem affordablePath {i e s cap rev data t limit}
 def Predict (a : DSL.Contract) (name : String) (ctx : DSL.Context) (v : Nat) :=
   ∃ p, a.attempt name ctx [] = some p ∧ p.result = .success v
 
+def Settled (a : DSL.Contract) (l : Layout) (j : State) (f : Frame) (m : DSL.Method)
+    (n : Nat) (o : Outcome) :=
+  o.exit = .returned (response m n) ∧
+  ∃ trace entries, a.admits m.name
+      (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) []
+      ⟨.success n,trace⟩ (state l (project o.pending f.owner)) ∧
+    Visible a (.success n) trace entries ∧
+    o.pending.ledger.state.logs = commitLogs f.owner.val j.ledger.state.logs entries
+
 private theorem entry (cert : Routed a l rt (Costed a l rt fees)) (ready : WorldReady a l rt j f)
-    (found : a.method m.name = some m) (word : m.output = .uint)
+    (mem : m ∈ a.methods)
     (dec : StaticABI.Decodes m (Pure.input f))
     (paid : (fees.lookup m.name).getD 0 ≤ f.gas)
     (ok : Predict a m.name (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) n) :
-    ∃ o, run j f = some o ∧ o.exit = .returned (EVM.write 32 n) := by
-  have mem : m ∈ a.methods := List.mem_of_find?_eq_some found
+    ∃ o, run j f = some o ∧ Settled a l j f m n o := by
   rcases cert (Pure.input f) (World.Execution.context j f) (project j f.owner)
       ⟨f.sender.isLt,f.owner.isLt,ready.original⟩ ready.good with
     ⟨miss,_⟩ | ⟨m',_,_,uniq,body,meter⟩
   · exact (miss m mem dec).elim
   have same := uniq m mem dec
   subst m'
-  obtain ⟨r,t,trace,entries,adm,_,settle,_⟩ := body
+  obtain ⟨r,t,trace,entries,adm,_,settle,_,visible⟩ := body
   obtain ⟨p,plan,success⟩ := ok
   obtain ⟨p',exec,out,_⟩ := (DSL.Contract.admits_iff_attempt adm.1 adm.2.1 adm.2.2.1).mp adm
   have eq := Option.some.inj (exec.symm.trans plan)
   subst p'
   have result : r = .success n := (congrArg DSL.Outcome.result out).trans success
   subst r
-  obtain ⟨_,_,_,path⟩ := settle
+  obtain ⟨logs,_,_,path⟩ := settle
   obtain ⟨cost,need,_,bound,ran⟩ := (ready.tariff (affordablePath meter path)).current
   rw [ite_eq_right (Nat.not_lt_of_ge (Nat.le_trans bound paid))] at ran
-  exact ⟨_,ran, by simp [response,word]⟩
+  refine ⟨_,ran,rfl,trace,entries,?_,visible,logs⟩
+  change a.admits _ _ _ _ (state l (project (patch j f.owner t) f.owner))
+  rwa [project_patch]
 
 set_option maxRecDepth 6000
 set_option maxHeartbeats 350000
@@ -89,24 +99,40 @@ private theorem memory {size : Nat} (h : size ≤ 256) : EVM.memCost size ≤ 24
   unfold EVM.memCost
   omega
 
-private theorem expenses (d : Proxy.Config) (j : State) (f : Frame) (h : f.data.length ≤ 228) :
-    Proxy.prepareFee j f + Proxy.fee d j f ≤ 4841 := by
-  have cost : Proxy.prepareFee j f ≤ 2217 := by
-    have words : EVM.words f.data.length ≤ 8 := by unfold EVM.words; omega
-    have mem := memory (size := 0+f.data.length) (by omega)
-    unfold Proxy.prepareFee Proxy.copyFee EVM.Storage.sloadCost EVM.expand
-    repeat' first | omega | split
+/-- Charge an arbitrary calldata length including any appended suffix.
+    Memory is paid first for the copy, then up to the proxy return window. -/
+def forwarding (size : Nat) :=
+  4769 + 3*EVM.words size + EVM.memCost (max size 100)
+
+theorem overhead (d : Proxy.Config) (j : State) (f : Frame) :
+    Proxy.prepareFee j f + Proxy.fee d j f ≤ forwarding f.data.length := by
   have width : d.width ≤ 100 := by unfold Proxy.Config.width; split <;> decide
-  have m : (Proxy.message d j f).memorySize f.data ≤ 256 := by
+  have cost {m n : Nat} (h : EVM.words m ≤ EVM.words n) : EVM.memCost m ≤ EVM.memCost n := by
+    have sq := Nat.pow_le_pow_left h 2
+    unfold EVM.memCost
+    omega
+  have copy := cost (m := f.data.length) (n := max f.data.length 100) (by unfold EVM.words; omega)
+  have room : EVM.memCost ((Proxy.message d j f).memorySize f.data) ≤ EVM.memCost (max f.data.length 100) := by
+    apply cost
     have endOf (n : Nat) : Calls.endOf 0 n = n := by unfold Calls.endOf; split <;> omega
     simp only [Proxy.message,Calls.Message.memorySize,endOf,EVM.words]
     omega
-  have room := memory m
   let a := (Proxy.message d j f).target
   let p := Proxy.before d j f
   change Proxy.prepareFee j f + (EVM.memCost ((Proxy.message d j f).memorySize f.data) -
-    EVM.memCost f.data.length + (if p.journal.warm a then 100 else 2600) + 0) ≤ 4841
-  split <;> omega
+    EVM.memCost f.data.length + (if p.journal.warm a then 100 else 2600) + 0) ≤ _
+  unfold forwarding Proxy.prepareFee Proxy.copyFee EVM.Storage.sloadCost EVM.expand
+  rw [Nat.zero_add]
+  repeat' first | omega | split
+
+private theorem expenses (d : Proxy.Config) (j : State) (f : Frame) (h : f.data.length ≤ 228) :
+    Proxy.prepareFee j f + Proxy.fee d j f ≤ 4841 := by
+  apply Nat.le_trans (overhead d j f)
+  have words : EVM.words f.data.length ≤ 8 := by unfold EVM.words; omega
+  have room : EVM.words (max f.data.length 100) ≤ 8 := by unfold EVM.words; omega
+  have sq := Nat.pow_le_pow_left room 2
+  unfold forwarding EVM.memCost
+  omega
 
 private theorem toll (xs : List Spec) (sig : Nat) :
     IR.Region.charge selector sig xs ≤ 22*xs.length := by
@@ -164,43 +190,50 @@ private theorem back (d : Proxy.Config) (j : State) (f : Frame) (o : Outcome) :
   unfold Execution.resume Calls.finishCall Proxy.ticket Proxy.paused
   simp only [and_self]
 
+private theorem logsKept (d : Proxy.Config) (j : State) (f : Frame) :
+    (Proxy.ticket d j f).entry.ledger.state.logs = j.ledger.state.logs := rfl
+
 attribute [local irreducible] Proxy.child Proxy.ticket
 
 private theorem relayed {o : Outcome} {data : EVM.Bytes} (d : Proxy.Config) (j : State) (f : Frame)
     (paid : 20 ≤ Proxy.budget d j f - Proxy.grant d j f)
     (success : o.exit = .returned data) :
-    (ProxyJournal.relay d j f o).exit = .returned data := by
+    (ProxyJournal.relay d j f o).exit = .returned data ∧
+      project (ProxyJournal.relay d j f o).pending f.owner = project o.pending f.owner := by
   have fuel : 20 ≤ (Execution.resume (Proxy.ticket d j f) o).env.gas := by
     rw [(back d j f o).1]
     exact Nat.le_trans paid (Nat.le_add_right _ o.gasLeft)
   simp only [ProxyJournal.relay,Exit.success,ite_true,Proxy.accepted,
-    ite_eq_right (Nat.not_lt_of_ge fuel),(back d j f o).2,success,Calls.data]
+    ite_eq_right (Nat.not_lt_of_ge fuel),(back d j f o).2,success,Calls.data,true_and]
+  change project (o.finish (Proxy.ticket d j f).suspended.journal) f.owner = _
+  rw [World.Attempt.finish,ite_eq_left (by simp [success,Exit.success])]
 
-private theorem proxy (serves : Serves d v a l rt) (cert : Routed a l rt (Costed a l rt fees))
+theorem proxy {overhead : Nat} (serves : Serves d v a l rt) (cert : Routed a l rt (Costed a l rt fees))
     (live : Live d a l rt v j f.owner) (native : Calls.precompile f.codeAt = false)
     (owner : f.codeAt = f.owner) (miss : EVM.read 4 f.data ≠ Proxy.selector)
-    (found : a.method m.name = some m) (word : m.output = .uint)
-    (dec : StaticABI.Decodes m (Pure.input f)) (width : f.data.length ≤ 228)
-    (gas : 4841 + reserve ((fees.lookup m.name).getD 0) 20 ≤ f.gas)
+    (mem : m ∈ a.methods)
+    (dec : StaticABI.Decodes m (Pure.input f)) (bound : Proxy.prepareFee j f + Proxy.fee d j f ≤ overhead)
+    (gas : overhead + reserve ((fees.lookup m.name).getD 0) 20 ≤ f.gas)
     (ok : j.depth < 1024 → Predict a m.name
       (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) n) :
-    ∃ o, run j f = some o ∧ o.exit = expected j.depth n := by
-  obtain ⟨r,route,ran,_,ready,_,reads,_⟩ :=
+    ∃ o, run j f = some o ∧ Typed a l v (project o.pending f.owner) ∧
+      if j.depth < 1024 then Settled a l j f m n o else o.exit = .reverted [] ∧ o.pending = j := by
+  obtain ⟨r,route,ran,typed,ready,_,reads,_⟩ :=
     serves j f ⟨native,(congrArg j.ledger.code owner).trans live.proxy,live.original,live.typed.1⟩ live.typed live.impl miss
-  have bound := expenses d j f width
   have pre : ¬ f.gas < Proxy.prepareFee j f + Proxy.fee d j f := by omega
   have enough : reserve ((fees.lookup m.name).getD 0) 20 ≤ Proxy.budget d j f := by
     unfold Proxy.budget; omega
   have paid := cut enough
   change _ ≤ Proxy.grant d j f ∧ 20 ≤ Proxy.budget d j f - Proxy.grant d j f at paid
-  refine ⟨_,ran,?_⟩
+  refine ⟨_,ran,typed,?_⟩
   rw [ProxyJournal.route,ite_eq_right miss,ite_eq_right pre] at route
   by_cases deep : 1024 ≤ j.depth
   · have fuel : 21 ≤ Proxy.budget d j f := by unfold reserve at enough; omega
     rw [ite_eq_left deep] at route
     cases route
-    rw [expected,ite_eq_right (Nat.not_lt_of_ge deep),ProxyJournal.Route.result,
+    rw [ite_eq_right (Nat.not_lt_of_ge deep),ProxyJournal.Route.result,
       Proxy.denied,ite_eq_right (Nat.not_lt_of_ge fuel)]
+    exact ⟨rfl,rfl⟩
   rw [ite_eq_right deep] at route
   have sem := ok (Nat.lt_of_not_ge deep)
   let k := (Proxy.ticket d j f).entry
@@ -212,13 +245,18 @@ private theorem proxy (serves : Serves d v a l rt) (cert : Routed a l rt (Costed
     exact sem
   have decoded : StaticABI.Decodes m (Pure.input (Proxy.child d j f)) := by rw [input]; exact dec
   have funded : (fees.lookup m.name).getD 0 ≤ (Proxy.child d j f).gas := by rw [grant]; exact paid.1
-  obtain ⟨out,exec,success⟩ := entry cert ready found word decoded funded nativePlan
+  obtain ⟨out,exec,success,trace,entries,adm,visible,logs⟩ := entry cert ready mem decoded funded nativePlan
   rw [exec] at route
   change (if (Calls.data out.exit).length ≤ d.width then some (ProxyJournal.Route.delegated out) else none) = _ at route
   split at route
   · cases route
-    rw [ProxyJournal.Route.result,expected,ite_eq_left (Nat.lt_of_not_ge deep)]
-    exact relayed d j f paid.2 success
+    rw [ProxyJournal.Route.result,ite_eq_left (Nat.lt_of_not_ge deep)]
+    obtain ⟨reply,post⟩ := relayed d j f paid.2 success
+    refine ⟨reply,trace,entries,?_,visible,?_⟩
+    · simp only [context, World.Execution.context,self,caller,static,input,reads] at adm
+      rw [post]; exact adm
+    · simp only [self,logsKept] at logs
+      exact (congrArg EVM.Storage.State.logs post).trans logs
   · contradiction
 
 private theorem responseOf {j : State} {f : Frame} {target : Address} {q : Frame}
@@ -297,14 +335,27 @@ private theorem available (client : Delivery r.source target r.init r.code r.bas
     have width : t.child.data.length ≤ 228 := by
       change (f.data.take (4+32*s.arity)).length ≤ 228
       rw [List.length_take]; omega
-    refine proxy (j := t.entry) (f := t.child) serves cert
+    have prediction : t.entry.depth < 1024 → Predict b m.name (context l
+        (project t.entry t.child.owner) (World.Execution.context t.entry t.child) m (Pure.input t.child)) n := by
+      intro shallow
+      have prediction := model shallow
+      simp only [Predict,DSL.Contract.attempt,same] at prediction
+      simp only [Predict,DSL.Contract.attempt,context,name,args]
+      exact prediction
+    obtain ⟨o,ran,_,reply⟩ := proxy (j := t.entry) (f := t.child) serves cert
       ⟨live.proxy,live.impl,live.typed,live.original⟩ ordinary rfl
-      (sel.symm ▸ miss) (m := m) (by rw [name]; exact found) word dec width (by rw [name]; exact budget) ?_
-    intro shallow
-    have prediction := model shallow
-    simp only [Predict,DSL.Contract.attempt,same] at prediction
-    simp only [Predict,DSL.Contract.attempt,context,name,args]
-    exact prediction
+      (sel.symm ▸ miss) (List.mem_of_find?_eq_some found) dec (expenses d t.entry t.child width)
+      (by rw [name]; exact budget) prediction
+    refine ⟨o,ran,?_⟩
+    change o.exit = expected t.entry.depth n
+    unfold expected
+    split
+    next shallow =>
+      rw [ite_eq_left shallow] at reply
+      simpa [response,word] using reply.1
+    next deep =>
+      rw [ite_eq_right deep] at reply
+      exact reply.1
 
 variable {rt' : Bytes} {l' : Layout} {cap : Nat} {fees' : Fees}
 

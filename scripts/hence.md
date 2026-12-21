@@ -972,7 +972,7 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
 
 **Never expose the unguarded runtime as a public upgrade.** Without `--migration-proxy` or `--migration-create`, the hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
 
-The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. A plan with no scalar writes or one that must materialize a previously derived formula is rejected in this mode. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
+The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. An unguarded runtime requires at least one scalar write. The proxy modes also support switching the version alone. Materializing a previously derived formula is unsupported. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
 
 Run `python3 -B scripts/test_auto_recode.py --linked --anvil` with the benchmark toolchain to replay both directions in a local Cancun node. The test replaces code at the same address to isolate the storage transform. It checks a failed transaction, an ordinary quote and both 112-bit fields at their upper bound.
 
@@ -1025,6 +1025,28 @@ Lean recomputes the three [CREATE addresses](../Hence/EVM/CreateAddress.lean) fr
 The CLI prints the verified addresses and sends no transactions. The proof assumes the three addresses are vacant, all three transactions carry zero value, access lists are empty and gas is sufficient. The sender is responsible for signatures, fees and the actual nonce sequence. A transaction inserted between deployments changes later addresses and requires a new plan.
 
 Run `python3 -B scripts/test_auto_recode.py --linked --anvil` to check both layouts on a local Cancun node. It tests both directions, a failed final version store, unauthorized and repeated attempts, and the first quote before and after the switch. Independent checks reject a missing constructor store, a changed deployed image, an altered administrator and substitution of the requested initcode. The CREATE test checks the three addresses on a fresh node, preserves a grant to the constructor caller and rejects a substituted nonce.
+
+### Keeping old methods usable through the proxy
+
+[FixedUnits](../examples/auto/FixedUnits.hence) assigns a fixed supply to the creator. [Version two](../examples/auto/FixedUnitsV2.hence) adds a savings target per owner. Every existing balance stays at its original storage key. The new range starts at zero. With no scalar slots to move, the proxy only writes its version, and the same one-shot authorization and rollback rules apply.
+
+```sh
+v1=examples/auto/FixedUnits.hence
+v2=examples/auto/FixedUnitsV2.hence
+hence build "$v1" .work/Units --gas
+hence build "$v2" .work/UnitsV2 --gas --layout-from .work/Units
+hence upgrade "$v1" .work/Units "$v2" .work/UnitsV2 \
+  --migrate-layout --migration-code .work/units.hex --migration-init .work/units.init.hex \
+  --migration-create 0x12345 0xabcde 128 --keep-behavior --funded --out .work/Units.lean
+```
+
+`--keep-behavior` compares the old methods' DSL plans. Adding `--funded` proves [availability through both proxy paths](../Hence/IR/Auto/MigrationRights.lean) for **every** original method. At an entered proxy frame with valid active storage, the checked proxy and the active implementation installed, take any caller and any ABI-valid request with zero ETH. Whenever the old DSL predicts success on that state and the proxy has sufficient gas, both versions must deliver the specified result for depths up to 1023. The resulting state and event trace satisfy both specifications. At depth 1024, the proxy must revert with empty data and leave the journal unchanged. Insufficient balances are outside the success condition. The ordinary runtime proof checks their error behavior.
+
+For the builds above the certified frame budgets are 7,214 gas for `balanceOf` and 56,175 for `transfer` in both versions. These are upper bounds for canonical calldata. The transaction also pays intrinsic gas. For `w = ceil(calldataBytes / 32)` and `m = max(w, 4)`, the proxy part is `4769 + 3*w + 3*m + floor(m²/512)` gas. Add the difference between this expression at the actual and canonical lengths to cover any suffix. The quoted budget already includes forwarding under the 63/64 rule and the return path.
+
+The upgrade preserves every logical read, including each owner's balance. Later calls are compared on the **same** logical inputs to the original and active specifications. A new method can still change old fields when its own specification allows it. Review those methods separately. To check specific view clients as well, add the `--migration-reader` options below.
+
+Run `python3 -B scripts/test_auto_rights.py --anvil --controls` to exercise transfers, self-transfers, events, rejection paths and both call depths. The controls cover a changed transfer with an unchanged ABI, a lower quoted budget and an incomplete certificate.
 
 ### Rechecking a reader across an upgrade
 
