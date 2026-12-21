@@ -43,10 +43,10 @@ def certify(folder, hints, scope, strict):
     program = src.read_text()
     package = folder / "package"
     files = views.generate_package("build", src, None, policy, program, mixed_built=True,
-                                   allow_constructor_suffix=True, **hints)
+                                   allow_constructor_suffix=True, inline_images=True, late_windows=False, **hints)
     views.finish("build", src, package, policy, files, None)
     files = views.generate_package("verify", src, package, policy, program, mixed_built=True)
-    parts = fixed_pair_scope.obligation(src.stem, files, policy, scope, True)
+    parts = fixed_pair_scope.obligation(src.stem, files, policy, scope, True, source=program)
     job, proof = fixed_certify.extension("PairScope", *parts, files, policy, "ScopeProof")
     with TemporaryDirectory() as tmp:
         report = auto_trust.check(files, Path(tmp), files["Expected.lean"], files["Request.lean"],

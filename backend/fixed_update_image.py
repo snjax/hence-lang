@@ -486,7 +486,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                     share_reads=False, retire_formula=False, place_getters=False, borrow_targets=False,
                     minimax_dispatch=False, compact_sequences=False, early_topic=False, price_headers=False, guard_args=False,
                     size_keys=False, packed_entry=False, stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
-                    allowance_mix=None, early_allowance=False):
+                    allowance_mix=None, early_allowance=False, late_windows=True):
     """Joint router with an optional gate for local-only histories. `methods` is fixed.load(...)[0] for mixed tables.
 
     `order` is the sequence of names from the source DSL, independent of the
@@ -518,6 +518,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     subFinite moves. It never changes a plain checked subtraction.
     invert_max uses NOT for the zero test in compact and branching debits.
     early_allowance checks the requested word before masking an unlimited debit.
+    late_windows=False pins the eager memory schedule for cost comparisons.
+    Verification always considers both schedules using the submitted bytes.
     Hot pair lookups can fold the hash mask to a PUSH21 literal.
     compact_pairs reuses LOG lengths and prices an SLOAD/RETURN
     at the end of a paired read, shared with ordinary getters.
@@ -547,6 +549,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     if allowance_mix is not None and (match_code is not None or skip_unlimited or
                                        not (compact_debits and compact_indexed and invert_max)):
         raise ValueError("allowance_mix requires a compact automatic build")
+    if type(late_windows) is not bool or (not late_windows and match_code is not None):
+        raise ValueError("late_windows is a boolean build hint")
     if type(early_allowance) is not bool or (early_allowance and match_code is not None):
         raise ValueError("early_allowance is a boolean build hint")
     if type(invert_max) is not bool or (invert_max and match_code is not None):
@@ -649,7 +653,8 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
                       guarded, mixed_jumps, compact_debits, fuse, compact_indexed, share_payments,
                       reuse_window, place_methods, share_reads, retire_formula, place_getters, borrow_targets,
                       minimax_dispatch, compact_sequences, early_topic, price_headers, guard_args, size_keys,
-                      packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max, allowance_mix, early_allowance)
+                      packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
+                      allowance_mix, early_allowance, late_windows)
         if out:
             return out
     raise ValueError("runtime.hex differs from local compilation")
@@ -659,7 +664,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             creation_plan, call_weights, round_up, zero_transfer_percent, guarded, mixed_jumps,
             compact_debits, fuse_widths, compact_indexed, share_payments, compact_pairs, place_methods, share_reads,
             retire_formula, place_getters, borrow_targets, minimax_dispatch, compact_sequences, early_topic, price_headers,
-            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max, allowance_mix, early_allowance):
+            guard_args, size_keys, packed_entry, stack_windows, sized_entry, skip_unlimited, invert_max,
+            allowance_mix, early_allowance, late_windows):
 
     fold = any(tag % 256 == 0 and count for tag, count, _ in methods.values())
     typed = {name for name, row in updates.rows.items() if fixed_updates.needs_sequence(row)}
@@ -1063,7 +1069,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 if moves:
                     costs = gains | {name: gains.get(name, 0) + gas for name, gas in delta.items()}
                     latest.append((dict(opts, joins=moves), costs))
-                    if (size_keys and opts.get("joins") and
+                    if (late_windows and size_keys and opts.get("joins") and
                             (match_code is None or bytes.fromhex("599081526020") in match_code)):
                         late, extra = fixed_updates.late_windows(updates.rows, moves, zero_transfer_percent)
                         adjusted = costs | {name: costs[name] + gas for name, gas in extra.items()}

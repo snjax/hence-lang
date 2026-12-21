@@ -917,7 +917,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
                      optimize=False, require_guard=False, allowance_history=(), inline_images=False,
-                     automatic_provider=False, direct_runtime=None, early_allowance=False):
+                     automatic_provider=False, direct_runtime=None, early_allowance=False, late_windows=True):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -1099,7 +1099,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                              order=list(methods), remotes=reads, sends=sends,
                                              expected_calls=expected_calls, match_code=match_code,
                                              creation_plan=plan, call_weights=call_weights,
-                                             zero_transfer_percent=zero_transfer_percent, **layout)
+                                             zero_transfer_percent=zero_transfer_percent,
+                                             late_windows=late_windows, **layout)
     if call_weights is not None:
         count = expected_calls if expected_calls is not None else sum(call_weights.values())
         print(f"Fixed dispatch {out.encoding} ({out.mode}), {count} expected calls "

@@ -1,7 +1,6 @@
-"""Replay the published Token images against auto-latest NOT guards on Anvil."""
+"""Replay the archived ADD and NOT allowance guards for Token on Anvil."""
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,7 +25,24 @@ def inputs(root):
     assert baseline["strict_inputs_sha256"] == bench.digest(data)
     assert strict["hardfork"] == "Cancun" and strict["tools"] == bench.toolchain.activate()
     assert strict["strict_static"] and strict["supply"] == str(bench.SUPPLY)
-    assert strict["source_sha256"] == bench.digest(profiles.SOURCE.read_bytes())
+    # This publication predates both the Hence namespace and UInt annotations.
+    # Require byte identity of the entire old source after undoing only those
+    # two changes, and independently certify today's source below.
+    program = profiles.SOURCE.read_bytes()
+    original = program.replace(b"Hence", b"FormalEVM").replace(b"UInt", b"Nat")
+    assert original.replace(b"FormalEVM", b"Hence").replace(b"Nat", b"UInt") == program
+    assert strict["source_sha256"] == bench.digest(original)
+    from fixed_pair_certificate import assumptions
+    def manifest(callbacks):
+        local = dict(assumptions(False, callbacks=callbacks), staticcalls=[])
+        return bench.digest((json.dumps(local, indent=2, sort_keys=True)+"\n").encode())
+    assert strict["assumptions_sha256"] == manifest(False)
+    # The current theorem also establishes PairHistory.Callbacks.
+    # The base delivery now includes the interactions and suffix coverage
+    # facts. PairScope retains the six historical facts plus scope coverage.
+    assert strict["native_obligations"] == 6
+    strict.update(assumptions_sha256=manifest(True), native_obligations=8,
+                  scope_native_obligations=7)
     requests = root / "scope.json"
     requests.write_text(mixed.combined_scope({
         "strict": dict(requests=profiles.REQUESTS.read_text()),
@@ -35,32 +51,31 @@ def inputs(root):
     return strict, baseline, requests
 
 
+def historical(image):
+    """Compare the actual deployment and settings across proof-source revisions."""
+    return {k: v for k, v in image.items() if k not in ("scope_sha256", "trust_sha256")}
+
+
 def certify(root, strict, baseline, requests):
-    """Use the old compiler options for the controls and the public CLI for each candidate."""
+    """Rebuild the two original schedules and replay each package without build hints."""
     views = previous.views
     views.build_modules(*views.MIXED, "IR.Auto.Batch.PairScope", *views.address_modules(profiles.SOURCE.read_text()))
     scope = fixed_pair_scope.read(requests)
     for name in NAMES:
         print(name, flush=True)
         hints = baseline["images"][name]["settings"]
-        _, _, info = previous.certify(root / name, hints, scope, strict)
-        assert info == baseline["images"][name], name
-        folder = root / (name + "_not")
-        args = [sys.executable, "-B", profiles.ROOT / "scripts/hence.py", "certify", profiles.SOURCE, folder,
-                "--engine", "fixed", "--trust", "native", "--allow-constructor-suffix",
-                "--expected-calls", str(hints["expected_calls"]), "--optimize", "--pair-scope", requests,
-                "--zero-transfer-percent", str(hints["zero_transfer_percent"])]
-        if hints["skip_unlimited"]:
-            args.append("--skip-unlimited")
-        subprocess.run(args, check=True, cwd=profiles.ROOT)
-        # Independently lift the package without supplying the optimization settings.
-        bench.fixed_image(folder / "package", True)
+        for key, settings in ((name, hints), (name + "_not", dict(hints, invert_max=True))):
+            _, _, info = previous.certify(root / key, settings, scope, strict)
+            if key == name:
+                assert historical(info) == historical(baseline["images"][name]), name
+            bench.fixed_image(root / key / "package", True)
 
 
 def compare(root, strict, baseline):
-    """Compare the provider generator against the standalone CLI, then measure both layouts."""
+    """Reconstruct the provider profile before early allowance checks, then measure."""
     src = profiles.SOURCE
     latest = fixed_project.automatic_profiles(guided=True, latest=True)["providers"]
+    assert latest.pop("early_allowance") is True  # introduced after the NOT benchmark
     report = {k: baseline[k] for k in ("strict_inputs_sha256", "histories", "scope_requests_sha256")}
     report.update(allow_constructor_suffix=True, images={})
     with bench.chain.anvil() as rpc:
@@ -76,7 +91,7 @@ def compare(root, strict, baseline):
             if key != name:
                 files = previous.views.generate_package(
                     "build", src, None, "native", src.read_text(), mixed_built=True,
-                    allow_constructor_suffix=True, **options)
+                    allow_constructor_suffix=True, inline_images=True, late_windows=False, **options)
                 # Require equality for the entire generated Lean request as well as both byte strings.
                 proof = json.loads((package / "trust.json").read_bytes())
                 previous.views.finish("verify", src, package, "native", files, proof)
@@ -87,7 +102,7 @@ def compare(root, strict, baseline):
             info = dict(facts, init_B=len(init), runtime_B=len(rt), settings=options)
             report["images"][key] = info
             if key == name:
-                assert info == baseline["images"][name], name
+                assert historical(info) == historical(baseline["images"][name]), name
                 assert rt.count(bytes.fromhex("805480600101")) == 1  # DUP1 SLOAD DUP1 PUSH1 1 ADD
             else:
                 assert rt.count(bytes.fromhex("80548019")) == 1  # DUP1 SLOAD DUP1 NOT
@@ -142,6 +157,11 @@ def main():
         if args.write:
             OUT.mkdir(exist_ok=True)
             (OUT / name).write_text(contents)
+        elif name == "inputs.json":
+            published, current = json.loads((OUT / name).read_bytes()), json.loads(contents)
+            for report in (published, current):
+                report["images"] = {k: historical(v) for k, v in report["images"].items()}
+            assert published == current, name
         else:
             assert (OUT / name).read_text() == contents, name
 

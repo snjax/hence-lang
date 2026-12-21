@@ -114,8 +114,11 @@ class MoveLayout(unittest.TestCase):
             args = dict(**opts, expected_calls=100, zero_transfer_percent=20, compact_debits=True,
                         fuse_widths=True, compact_pairs=True, compact_indexed=True,
                         early_topic=True, size_keys=True)
-            with patch.object(fixed_updates, "late_windows", side_effect=lambda rows, moves, pct: (moves, {})):
-                archived = build(**args)
+            archived = build(**args, late_windows=False)
+            with self.assertRaisesRegex(ValueError, "late_windows"):
+                build(**opts, match_code=archived.code, late_windows=False)
+            with self.assertRaisesRegex(ValueError, "late_windows"):
+                build(**args, late_windows=0)
             selected = build(**args)
             self.assertEqual(len(selected.code) + 7, len(archived.code))
             self.assertEqual(selected.code.count(bytes.fromhex("599081526020")), 1)

@@ -101,7 +101,9 @@ def check_package(folder, init, rt, baseline):
     assert bench.digest((path/"assumptions.json").read_bytes()) == baseline["assumptions_sha256"]
     trust = json.loads((path/"trust.json").read_bytes())
     scope = json.loads((folder/"PairScope.lean.trust.json").read_bytes())
-    for n, report in enumerate((trust, scope), baseline["native_obligations"]):
+    base_count = baseline["native_obligations"]
+    scope_count = baseline.get("scope_native_obligations", base_count + 1)
+    for n, report in ((base_count, trust), (scope_count, scope)):
         assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
         assert all(item["provider"] == "native_decide" for item in report["additional"])
         assert len(report["additional"]) == n
