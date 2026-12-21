@@ -1,6 +1,7 @@
 """Check relocations independently from the Lean replay of the generated proof."""
 import unittest
 
+import migration_relay
 from account_proxy import Config
 from proxy_relay import generate, OUTPUT, relocation, link
 from segments import boundaries
@@ -9,6 +10,7 @@ from segments import boundaries
 class Relocate(unittest.TestCase):
     def test_same_bytes(self):
         self.assertEqual(OUTPUT.read_text(), generate())
+        self.assertEqual(migration_relay.OUTPUT.read_text(), migration_relay.generate())
 
     def test_addresses_do_not_supply_opcodes(self):
         marker = int.from_bytes(bytes.fromhex("5b5760f4fd" * 4), "big")

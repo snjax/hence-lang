@@ -611,8 +611,11 @@ def main():
     up.add_argument("--migrate-layout", action="store_true",
                     help="auto only, prove a snapshot storage transformation for the new layout")
     up.add_argument("--migration-code", type=Path, metavar="FILE.hex",
-                    help="with --migrate-layout, prove and emit unguarded runtime for the storage owner's "
-                         "frame only. Requires an authorized, one-time atomic upgrade around it")
+                    help="with --migrate-layout, prove and emit migration runtime. Unguarded unless "
+                         "--migration-proxy is also supplied")
+    up.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
+                    help="with --migration-code, emit one-time upgrade() proxy runtime for initialized "
+                         "storage and two installed implementations. Use three distinct hex addresses")
     up.add_argument("--keep-behavior", action="store_true",
                     help="include --keep-abi and compare old DSL methods on the same transcript")
     up.add_argument("--keep-abi", action="store_true",
@@ -851,6 +854,8 @@ def main():
                         trust=args.trust)
         if args.command == "upgrade":
             if args.engine == "fixed":
+                if args.migration_proxy is not None:
+                    raise ValueError("--migration-proxy requires --engine auto")
                 if args.migration_code is not None:
                     raise ValueError("--migration-code requires --engine auto")
                 if args.migrate_layout:
@@ -865,9 +870,15 @@ def main():
             if args.pair_scope is not None:
                 raise ValueError("--pair-scope requires --engine fixed")
             from auto_upgrade import upgrade
+            addresses = None
+            if args.migration_proxy is not None:
+                if any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in args.migration_proxy):
+                    raise ValueError("--migration-proxy expects 0x-prefixed 160-bit addresses")
+                addresses = tuple(int(a, 16) for a in args.migration_proxy)
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
-                           migrate_layout=args.migrate_layout, migration_code=args.migration_code)
+                           migrate_layout=args.migrate_layout, migration_code=args.migration_code,
+                           migration_proxy=addresses)
         if args.command == "prove":
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":

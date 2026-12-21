@@ -70,7 +70,10 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
             yield f"changed DSL body or result of {name}"
 
 
-def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None, expected=False):
+def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
+              migration_proxy=None, expected=False):
+    if migration_proxy is not None and execution is None:
+        raise ValueError("--migration-proxy requires --migration-code")
     if execution is not None and not migrate_layout:
         raise ValueError("--migration-code requires --migrate-layout")
     flags = " ".join(str(x.parameterized).lower() for x in (a, b))
@@ -81,8 +84,11 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
         params = f"{params} {abi} {str(keep_behavior).lower()} {flags}"
         if execution is not None:
             import auto_migration
-            cap, _ = auto_migration.trace(execution)
+            cap, _ = auto_migration.trace(execution, proxy=migration_proxy)
             code = list(execution) if expected else "migrationCode"
+            if migration_proxy is not None:
+                addresses = " ".join(map(str, migration_proxy))
+                return "Hence.IR.Auto.MigrationCalls", f"ProxyMigration {code} {addresses} {cap} {params}"
             return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
         return "Hence.IR.Auto.Recode", f"MigratedVersion {params}"
     if keep_abi or keep_behavior:
@@ -90,7 +96,8 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
     return "Hence.IR.Auto.Version", "ReplacementFor " + flags
 
 
-def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None):
+def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
+            migration_proxy=None):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
@@ -98,7 +105,7 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, execution=execution)
+                              migrate_layout=migrate_layout, execution=execution, migration_proxy=migration_proxy)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
         imports.add("import Hence.Automation.Solver")
@@ -124,13 +131,19 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
         args = "Earlier.spec, Earlier.layout, Later.spec, Later.layout"
         evidence = "stableEarlier, stableLater"
         compatibility = in_place(a, b, tactics)
+    if migration_proxy is not None:
+        args = f"relay, {args}, rfl, rfl, by {tactics.closed}, executes, isolatedEarlier, isolatedLater"
     witness = f"""{header}⟨{args},
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
     {evidence}, compatible{extra}⟩"""
     if execution is not None:
         import auto_migration
-        compatibility += auto_migration.proof(a, execution, tactics)
-        witness = "⟨executes, " + witness + "⟩"
+        compatibility += auto_migration.proof(a, execution, tactics, proxy=migration_proxy)
+        if migration_proxy is not None:
+            import auto_proxy
+            compatibility += auto_proxy.isolated("Earlier", tactics) + auto_proxy.isolated("Later", tactics)
+        else:
+            witness = "⟨executes, " + witness + "⟩"
     code = []
     for name, item in (("Earlier", a), ("Later", b)):
         prefix, body = item.proof.split("namespace Hence.Generated\n", 1)
@@ -202,9 +215,11 @@ theorem stableLater : Durable Later.layout := by
 """
 
 
-def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None):
+def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
+            migration_proxy=None):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
-                              migrate_layout=migrate_layout, execution=execution, expected=True)
+                              migrate_layout=migrate_layout, execution=execution, migration_proxy=migration_proxy,
+                              expected=True)
     scope = "open EVM\n" if migrate_layout else ""
     expected = f"""import {module}
 import Hence.DSL.Source.Json
@@ -235,7 +250,12 @@ end Hence.Request
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,
-            migrate_layout=False, migration_code=None):
+            migrate_layout=False, migration_code=None, migration_proxy=None):
+    if migration_proxy is not None:
+        import auto_proxy
+        if migration_code is None:
+            raise ValueError("--migration-proxy requires --migration-code")
+        auto_proxy.validate(migration_proxy)
     auto_trust.check_output(out, trust)
     if migration_code is not None:
         if not migrate_layout:
@@ -253,7 +273,11 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     if migration_code is not None:
         import auto_migration
-        policy["execution"] = auto_migration.runtime(a, b)
+        code = auto_migration.runtime(a, b)
+        if migration_proxy is not None:
+            policy["migration_proxy"] = migration_proxy
+            code = auto_proxy.runtime(migration_proxy, code)
+        policy["execution"] = code
     imports = [interface(a, b, **policy)[0]]
     if Tactics(trust).solver:
         imports.append("Hence.Automation.Solver")
@@ -271,9 +295,14 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         migration_code.parent.mkdir(parents=True, exist_ok=True)
         with migration_code.open("x") as f:
             f.write(policy["execution"].hex() + "\n")
-        print("Proved the exact migration runtime in the storage owner's frame.", migration_code)
-        print("WARNING: unguarded runtime only. Never expose as a public upgrade. The caller must authorize, "
-              "invoke once and atomically install the new implementation on success.")
+        if migration_proxy is not None:
+            print("Proved the one-time upgrade() proxy runtime.", migration_code)
+            print("Requires an initialized proxy with version zero and both verified implementations "
+                  "installed at the specified addresses. Deployment and initialization are outside this proof.")
+        else:
+            print("Proved the exact migration runtime in the storage owner's frame.", migration_code)
+            print("WARNING: unguarded runtime only. Never expose as a public upgrade. The caller must authorize, "
+                  "invoke once and atomically install the new implementation on success.")
     elif migrate_layout:
         print("Proved the snapshot migration for every admissible state of the earlier layout.")
         print("This certificate covers the storage transform only. It does not execute migration bytecode.")
@@ -283,4 +312,5 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         print("Proved retention of the runtime ABI, events and errors.")
     if keep_behavior:
         print("Proved equal DSL plans for prior methods on the same inputs and replies.")
-    print("The switch of implementation and its authorization are outside this certificate.")
+    if migration_proxy is None:
+        print("The switch of implementation and its authorization are outside this certificate.")

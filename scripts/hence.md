@@ -933,11 +933,31 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
   --migrate-layout --migration-code .work/unpack.hex --keep-behavior --out .work/UnpackCode.lean
 ```
 
-**Never expose the runtime as a public upgrade.** The hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
+**Never expose the unguarded runtime as a public upgrade.** Without `--migration-proxy`, the hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
 
 The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. A plan with no scalar writes or one that must materialize a previously derived formula is rejected in this mode. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
 
 Run `python3 -B scripts/test_auto_recode.py --linked --anvil` with the benchmark toolchain to replay both directions in a local Cancun node. The test replaces code at the same address to isolate the storage transform. It checks a failed transaction, an ordinary quote and both 112-bit fields at their upper bound.
+
+### Authorizing a single migration through a proxy
+
+Add `--migration-proxy ADMIN FIRST SECOND` to emit a proxy runtime with two fixed implementation addresses. The three arguments are distinct hex addresses. These example addresses are placeholders.
+
+```sh
+hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
+  --migrate-layout --migration-code .work/rate-proxy.hex \
+  --migration-proxy 0x12f 0x12d 0x12e --keep-behavior --out .work/RateProxy.lean
+```
+
+**Start with an initialized proxy.** The proxy must own valid storage for the first implementation with unused slots zero. Both verified implementation runtimes must be present at their pinned addresses. The output contains runtime bytes only. The command sends no transaction and provides no constructor, deployment or initialization proof. An implementation constructor runs in its own storage. It does not initialize the proxy. Other contracts depending on this address need separate validation.
+
+The [protocol theorem](../Hence/IR/Auto/MigrationCalls.lean) applies to entered calls in the EVM world model. The proxy stores its version at slot `2^256 − 1`. The compiler proves both layouts reserve the slot and that changing it cannot change a decoded field, even a computed one.
+
+* Ordinary calls delegate to `FIRST` at version zero and `SECOND` at version one. The implementation executes with the proxy's storage, the original sender and the supplied value. The child result is checked against its DSL. Each outcome preserves the active layout, version and unused slots, including when the parent runs out of gas after the child returns.
+* Only `ADMIN` may call `upgrade()` with zero value at version zero. The [migration](../Hence/IR/Auto/MigrationProxy.lean) writes the checked application state and commits version one last, in one frame without external calls. Extra calldata after this selector is ignored. A static call cannot commit. Insufficient gas rolls the frame back, even if all application writes finished before the final version write.
+* Every further `upgrade()` fails, including after successful application writes through `SECOND`. The proof uses the new invariants at this point. Neither implementation may use the upgrade selector. The proxy supports typed errors of up to three words plus the selector and rejects incompatible packages.
+
+The same `test_auto_recode.py --linked --anvil` command deploys both implementations and a test proxy locally. It checks a quote, writes via both implementations, a failed attempt at the final store, unauthorized calls, a successful switch and a repeat attempt. It also checks that changing the administrator in an otherwise valid certificate fails independent replay.
 
 ## Fixed upgrades with balances
 

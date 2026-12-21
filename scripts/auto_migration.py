@@ -47,10 +47,13 @@ def runtime(a, b):
     return values + stores + b"\x00"
 
 
-def trace(code):
+def trace(code, *, proxy=None):
     """Emit a proof of the actual opcodes. Lean checks the PCs, stack limits,
     the gas bound, receipt and each word against the independently bound plan.
     """
+    if proxy is not None:
+        from auto_proxy import local
+        code = local(proxy, code)
     pcs = list(boundaries(code))
     if (not code or len(code) > 24576 or pcs[-1] != len(code) or code[pcs[-2]] != 0):
         raise ValueError("expected a complete migration runtime ending in STOP")
@@ -96,15 +99,43 @@ def trace(code):
         raise ValueError("migration code has no SSTORE")
     # Bind each touch explicitly. Definitional normalization of a nested
     # warmed storage record scales poorly as the number of reads grows.
+    last = f"h{len(pcs)-2}"
+    if proxy is not None:
+        # The authorization block loads the version once. The final
+        # SSTORE, including the stipend check, is part of the same path.
+        reads += 1
+        gas += 2190 + 3 + 2 + 3 + 22100
+        steps += [
+            f"    have v := instruction {last} _ _ (Storage.step_next (Proof.Steps.push1 "
+            "(a := 1) rfl rfl)) (of_decide_eq_true rfl)",
+            "    have z := instruction v _ _ (Region.op5f rfl) (of_decide_eq_true rfl)",
+            "    have k := instruction z _ _ (Region.op19 rfl) (of_decide_eq_true rfl)",
+            "    have switched := k.store rfl ro (of_decide_eq_true rfl)",
+        ]
+        last = "switched"
     touched = ".touch (" * reads + "⟨rfl,rfl⟩" + ")" * reads
     stores = ".store (" * writes + touched + ") ?_" * writes
-    steps += [f"    have done := h{len(pcs)-2}.halt (bound := {gas}) (rev := false) (data := []) rfl (by decide)",
+    steps += [f"    have done := {last}.halt (bound := {gas}) (rev := false) (data := []) rfl (by decide)",
               "    refine ⟨_, done, ?_⟩", "    unfold migration", f"    refine {stores}"]
     return gas, "\n".join(steps)
 
 
-def proof(a, code, tactics):
-    cap, steps = trace(code)
+def proof(a, code, tactics, *, proxy=None):
+    cap, steps = trace(code, proxy=proxy)
+    if proxy is None:
+        start = f"""theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
+  intro s valid safety i e
+  have h0 : Reached migrationCode i e s 0 {{}} s := Reached.start (Storage.Path.refl _ _) .refl"""
+    else:
+        from auto_proxy import ENTRY
+        admin, first, second = proxy
+        start = f"""def relay : Proof.Account.Proxy.Recode.Image :=
+  ⟨⟨{admin}, {first}, {second}, true⟩, {list(code[ENTRY:])}⟩
+
+theorem executes : Migration.Activates migration Earlier.layout relay {cap} := by
+  intro s valid safety i e hit permit
+  have h0 := Proof.Account.Proxy.Recode.allowed relay i e s hit
+  rw [ite_eq_left permit] at h0"""
     hints = "\n".join(f"  have bound{k} := valid {k} (by decide)\n"
                       f"  simp only [modulus,Nat.reducePow] at bound{k}" for k in sorted(occupied(a)))
     # Normalize checked SUB before rewriting EVM words as large Nat literals.
@@ -114,11 +145,9 @@ open EVM IR
 
 def migrationCode : Bytes := {list(code)}
 
-theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
-  intro s valid safety i e
+{start}
 {hints}
   simp [migration,Migration.Encoding.Safe,Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus] at safety
-  have h0 : Reached migrationCode i e s 0 {{}} s := Reached.start (Storage.Path.refl _ _) .refl
 {steps}
     all_goals
       repeat' rw [subWord (by unfold modulus at *; omega) (by unfold modulus; omega)]

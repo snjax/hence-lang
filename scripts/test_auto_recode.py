@@ -6,7 +6,9 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import auto_migration
+import auto_proxy
 from auto_recode import plan
+from auto_trust import Tactics
 from auto_upgrade import Artifact, assemble, certify
 import lake_build
 from test_auto_bank_upgrade import SIZE, layout
@@ -15,7 +17,7 @@ from verify_auto import ROOT, WORK, SUPPORT
 from verify_fixed import ALLOWED
 
 
-def model(before, after, label, *, change=None, reject=None, bad_code=None):
+def model(before, after, label, *, change=None, reject=None, bad_code=None, proxy=None):
     # Exercise the real proof generator with the original specifications
     # and physical layouts. The linked cases also check both code images.
     def declarations(a):
@@ -23,7 +25,10 @@ def model(before, after, label, *, change=None, reject=None, bad_code=None):
         return replace(a, proof=text + ("end Hence.Generated\n" if marker else ""))
 
     code = auto_migration.runtime(before, after) if bad_code is None else bad_code
-    text = assemble(declarations(before), declarations(after), migrate_layout=True, execution=code)
+    if proxy is not None:
+        code = auto_proxy.runtime(proxy, code)
+    text = assemble(declarations(before), declarations(after), migrate_layout=True, execution=code,
+                    migration_proxy=proxy)
     text, marker, _ = text.partition("theorem verified : ")
     assert marker
     text += "end Hence.AutoUpgrade\n#print axioms Hence.AutoUpgrade.compatible\n#print axioms Hence.AutoUpgrade.executes\n"
@@ -151,6 +156,136 @@ def chain(packed, plain):
             migrate(plain, packed, before)
 
 
+ADDRESSES = (303, 301, 302)
+
+
+def relay():
+    a, b = layout({}, ("x", 0)), layout({}, ("x", 1))
+    code = auto_proxy.runtime(ADDRESSES, auto_migration.runtime(a, b))
+    assert len(code) == 141
+    model(a, b, "single word and version switch", proxy=ADDRESSES)
+    model(layout({"rows": SIZE}, ("x", 0)), layout({"rows": SIZE}, ("x", 1)),
+          "switch next to a bank", proxy=ADDRESSES)
+    for bad in [(0, 301, 302), (303, 1, 302), (303, 303, 302), (303, 301, SIZE), (303, 301, 301)]:
+        try:
+            auto_proxy.runtime(bad, b"\x00")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid proxy addresses accepted")
+    for pc in (13, 27, 49, 86, 112, 126, -5, -2):
+        bad = bytearray(code)
+        bad[pc] ^= 1
+        try:
+            auto_migration.trace(bytes(bad), proxy=ADDRESSES)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("altered proxy header or commit accepted")
+    # Check Lean independently of the prefix decoder. Only the version
+    # constant in the image used by the execution proof is changed.
+    body = str(list(code[auto_proxy.ENTRY:]))
+    model(a, b, "store version zero", proxy=ADDRESSES,
+          change=(body, body.replace("96, 1, 95, 25", "96, 0, 95, 25")),
+          reject="Application type mismatch")
+    model(a, b, "wrong source slot under authorization", proxy=ADDRESSES,
+          bad_code=bytes.fromhex("5f6001546001555f5500"), reject="omega could not prove")
+    # Ask only for the isolation witness. A reserved key cannot serve
+    # even as a read-only input to a derived scalar.
+    collision = ('methods := [{name := "upgrade", inputs := [], output := .unit, '
+                 'mutability := .nonpayable, body := [], result := .lit 0}]')
+    oversized = 'methods := [], errors := [⟨"TooLong", [.uint,.uint,.uint,.uint]⟩]'
+    for fixture, reason in [
+        (a.proof.replace(".direct 0", ".direct Proof.Account.Proxy.tag"), "unsolved goals"),
+        (a.proof.replace(".direct 0", ".derived (fun s => s.current Proof.Account.Proxy.tag)"), "unsolved goals"),
+        (a.proof.replace("methods := []", collision), "methodID m.canonical"),
+        (a.proof.replace("methods := []", oversized), "Generated.spec.errors"),
+    ]:
+        check = ("import Hence.IR.Auto.MigrationProxy\n" + fixture +
+                 "namespace Hence\nopen IR.Auto EVM\n" +
+                 auto_proxy.isolated("Generated", Tactics(None)) +
+                 "\nend Hence\n")
+        proc = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=check,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert proc.returncode == 1 and reason in proc.stdout, proc.stdout
+    print("Invalid addresses, guards, version bytes, slot aliases, selectors and error widths rejected", flush=True)
+
+
+def proxy_chain(packed, plain):
+    """Initialize the example in zero storage and exercise actual delegation."""
+    import auto_tune
+    with auto_tune.sandbox() as (rpc, _, _):
+        admin, guest = rpc.call("eth_accounts")[:2]
+
+        def deploy(code):
+            _, addr, _ = auto_tune.send(rpc, {"from": admin, "gas": hex(2_000_000), "data": "0x" + code.hex()})
+            return addr
+
+        def selector(sig):
+            return rpc.call("web3_sha3", "0x" + sig.encode().hex())[:10]
+
+        first, second = deploy(packed.creation), deploy(plain.creation)
+        addresses = tuple(int(addr, 16) for addr in (admin, first, second))
+        proxy = auto_proxy.runtime(addresses, auto_migration.runtime(packed, plain))
+        at = deploy(bytes.fromhex(f"60{len(proxy):02x}8060095f395ff3") + proxy)
+        assert rpc.call("eth_getCode", at, "latest") == "0x" + proxy.hex()
+
+        def tx(data, sender=admin, gas=150000, value=0):
+            return {"from": sender, "to": at, "data": data, "gas": hex(gas), "value": hex(value)}
+
+        def words(addr):
+            return tuple(int(rpc.call("eth_getStorageAt", addr, f"0x{i:064x}", "latest"), 16)
+                         for i in (0, 1, auto_proxy.TAG))
+
+        def price():
+            return int(rpc.call("eth_call", tx(selector("price()")), "latest"), 16)
+
+        def add(amount, count):
+            data = selector("add(uint256,uint256)") + f"{amount:064x}{count:064x}"
+            assert rpc.send(tx(data, sender=guest))["status"] == "0x1"
+
+        upgrade = selector("upgrade()")
+        initial = (words(first), words(second))
+        add(123, 4)
+        before = words(at)
+        assert before == (123 + (4 << 112), 0, 0) and price() == 24
+        for opts in (dict(sender=guest), dict(value=1), dict(gas=60000)):
+            receipt = rpc.send(tx(upgrade, **opts))
+            assert receipt["status"] == "0x0" and words(at) == before and price() == 24
+            if "gas" in opts:
+                assert int(receipt["gasUsed"], 16) == opts["gas"]
+                trace = rpc.call("debug_traceCall", tx(upgrade, **opts), "latest", {"disableStorage": True})
+                stores = [step for step in trace["structLogs"] if step["op"] == "SSTORE"]
+                assert len(stores) == 3 and stores[-1]["pc"] == len(proxy) - 2, stores
+                assert int(stores[-1]["stack"][-1], 16) == auto_proxy.TAG
+        receipt = rpc.send(tx(upgrade + "fa11"))
+        assert receipt["status"] == "0x1" and words(at) == (123, 5, 1) and price() == 24
+        add(27, 1)
+        assert rpc.send(tx(upgrade))["status"] == "0x0"
+        assert words(at) == (150, 6, 1) and price() == 25
+        assert (words(first), words(second)) == initial
+        print("Owner-only proxy", len(proxy), "bytes, upgrade gas", int(receipt["gasUsed"], 16), flush=True)
+
+
+def linked_proxy(old, new):
+    def policy(addrs):
+        return dict(migrate_layout=True, keep_behavior=True, migration_proxy=addrs,
+                    execution=auto_proxy.runtime(addrs, auto_migration.runtime(old, new)))
+
+    opts = policy(ADDRESSES)
+    proof = assemble(old, new, **opts)
+    certify(old, new, proof, **opts)
+    # Rebuild a *valid* certificate for a different administrator. The
+    # independent request still expects the original address and bytes.
+    other = assemble(old, new, **policy((304, 301, 302)))
+    try:
+        certify(old, new, other, **opts)
+    except SystemExit as exc:
+        assert all(x in str(exc) for x in ("Request.lean:", "AutoUpgrade.verified", "mismatch")), exc
+        print("Rejected substitution of proxy administrator", flush=True)
+    else:
+        raise AssertionError("unbound proxy administrator")
+
 def rates(base, linked, anvil):
     raw = (ROOT / "examples/auto/curves/Rate.hence").read_bytes()
 
@@ -173,6 +308,7 @@ def rates(base, linked, anvil):
     assert pack == '[(0, .packed "budget" "units" 112 1), (1, .clear)]'
     if anvil:
         chain(old, new)
+        proxy_chain(old, new)
     if not linked:
         model(old, new, "unpack with bias")
         model(new, old, "repack, clear and preserve derived ratio")
@@ -184,6 +320,7 @@ def rates(base, linked, anvil):
           reject="Tactic `decide` proved")
     if not linked:
         return
+    linked_proxy(old, new)
     for a, b, policy in [(old, new, {}), (new, old, {"keep_behavior": True})]:
         code = auto_migration.runtime(a, b)
         proof = assemble(a, b, migrate_layout=True, execution=code, **policy)
@@ -222,10 +359,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
-    lake_build.build(*SUPPORT, "Hence.IR.Auto.Export", "Hence.IR.Auto.RecodeCode")
+    lake_build.build(*SUPPORT, "Hence.IR.Auto.Export", "Hence.IR.Auto.MigrationCalls")
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp, lake_build.prebuilt_imports():
         corrupted()
+        relay()
         banks()
         words()
         rates(Path(tmp), args.linked, args.anvil)
