@@ -537,7 +537,7 @@ def lower_tests(reasons, implicit, prior):
         explicit[key] = why
         known.append(test)
     for test in implicit:
-        key = auto_word.quotient(test, known)
+        key = auto_word.quotient(auto_word.scaled_debit(test, known), known)
         if key in explicit or key in sensitive:
             return reasons, implicit
         sensitive.append(key)

@@ -172,6 +172,25 @@ def limbs(t, bounds):
     return ("mul", q, y), ("add", ("mul", p, r), ("div", residue, d))
 
 
+def scaled_debit(test, premises):
+    """Check k*x <= balance as x <= balance/k before computing k*x.
+
+    A successful comparison then bounds the original debit by the balance.
+    Keep bounded products direct and leave the ABI overflow guard intact.
+    """
+    if test[0] != "le" or test[1][0] != "mul" or test[2] == ("lit", MAX):
+        return test
+    _, debit, balance = test
+    _, x, k = debit
+    if x[0] == "lit":
+        x, k = k, x
+    if k[0] == "lit" and 1 < k[1] <= MAX:
+        bounds = ranges(premises)
+        if upper(debit, bounds) > MAX >= max(upper(x, bounds), upper(balance, bounds)):
+            return "le", x, ("div", balance, k)
+    return test
+
+
 def storage_bounds(result, premises):
     """Bounds on a final word *after* checking partial subexpressions.
 

@@ -11,7 +11,7 @@ import auto_workload
 from test_auto import WORK, auto, checked_image, literal, parse, trial
 from test_auto_branches import ops
 from verify_auto import audit, obj
-from backend.auto_word import MAX, checks
+from backend.auto_word import MAX, checks, scaled_debit
 
 WIDE = b"""contract Word {
   external pure shift(x: Nat) = x + 17
@@ -202,6 +202,15 @@ def main(linked, gas):
                                    ('lt', y, ('lit', 2))]))
     rate = ('add', ('mul', ('add', x, ('lit', 2)), ('lit', 5)), ('lit', 11))
     assert list(checks(rate, [])) == [('le', x, ('lit', (MAX - 21) // 5))]
+    # Direct multiplication is still cheaper after a proven operand bound.
+    for k in (2, 7, MAX):
+        factor = ('lit', k)
+        for debit in (('mul', x, factor), ('mul', factor, x)):
+            check = ('le', debit, y)
+            assert scaled_debit(check, []) == ('le', x, ('div', y, factor))
+            assert scaled_debit(check, [('le', x, ('lit', MAX // k))]) == check
+            guard = ('le', debit, ('lit', MAX))
+            assert scaled_debit(guard, []) == guard
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
         identities(base, linked, gas)
