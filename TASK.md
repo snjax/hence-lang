@@ -2,6 +2,8 @@
 
 Developers specify state, invariants and transitions in a declarative language. The engine compiles the specification into optimized bytecode and checks it automatically. Certificates must cover creation and runtime bytes, including the ABI, errors, events and external interactions.
 
+The [proposed beta plan](BETA.md) maps these requirements to milestones and acceptance tests.
+
 ## Conditions of the first release
 
 - Spend at least 80% of the work on the compiler and automated prover. Limit manual proofs to 20% and use them only for diagnosis. Once the cause is known, add a regression test and fix the general mechanism.

@@ -1,0 +1,94 @@
+# Hence beta release plan
+
+**Proposed acceptance test.** Give an engineer the installed CLI and a new DeFi specification. They can change the economics, build the contract, prove a property of the model and independently verify the exact deployment. They need no compiler patch, contract-specific generator, hand-written Lean proof of the implementation or knowledge of internal profiles.
+
+This plan applies the [release requirements](TASK.md) and the [release theorem](ARCHITECTURE.md#proofs) to a documented subset of Cancun. The beta is for developers evaluating Hence. It carries no claim of an independent production audit or equivalence to historical deployments.
+
+## First milestone — change the economics of a pool
+
+At `eabb38cf`, the [Stable preflight](scripts/PoolSource.lean) compares the parsed model to a fixed declaration. The [image generator](scripts/pool_project.py) receives the links for Stable. The original [FullStable.hence](examples/pools/projects/FullStable.hence) passed preflight. Only one of six independent edits passed. This measures source acceptance only.
+
+| Edit to the original | Alpha preflight | Required observation after a fresh beta build |
+|---|---|---|
+| Rename `scale` to `unitScale` | Accepted | Same ABI and behavior |
+| Rename entity `Coin` to `Asset` everywhere | Schema rejected | Same ABI and behavior |
+| Add `external view providerAddress() = provider` | Model mismatch | Exactly one new getter with the correct value |
+| Change the fee denominator from 2500 to 2000 | Model mismatch | A trade with a different net payout |
+| Change the admin divisor from 2 to 3 | Model mismatch | A trade with a different admin accrual |
+| Change curve coefficients from 5999 and 6000 to 2999 and 3000 | Model mismatch | A different payout for an imbalanced pool |
+
+Reproduce the first economic change from a built checkout at the baseline revision. The first line of output is `ok`. The second reports a mismatch in all six swaps.
+
+```sh
+source_file=examples/pools/projects/FullStable.hence
+variant=$(mktemp)
+sed 's/fee \* 2500/fee * 2000/' "$source_file" > "$variant"
+lake env lean --run scripts/PoolSource.lean Stable 257 30 40 50 "$source_file" "$variant"
+rm "$variant"
+```
+
+Start with the fee edit. Keep rejecting the old package when paired with the edited source. Derive the fee expression from the new source, compile it, prove `fee * k <= dy < (fee + 1) * k` for a positive denominator `k` and check actual transfers. Apply the same rule to a second pool. Extend to all six cases and one combined change. Require independent verification of every new package against its approved source. A change to a local name may reuse the same bytecode.
+
+## Work in dependency order
+
+| Step | Deliverable | Exit test |
+|---|---|---|
+| 0. Capture the baseline | Freeze the language subset, protocol entry lists, properties, test inputs, trust policies and supported fork. Record the six edits above in the [pool tests](tests/PoolSource.lean). | Publish separate counts for parsing, building, proof generation, independent replay and execution. A failure remains in the denominator. |
+| 1. Make the source authoritative | Lower `.hence` declarations to one typed model. Reuse [Auto](examples/auto/README.md) and [Fixed](docs/fixed.md) rules for balances, allowances, events, errors and calls. Derive ABI and proof obligations from that model. | Build a six-method [ERC-20](examples/fixed/Token.lean) from one `.hence` file. Check aliases, self-transfers, zero amounts, unlimited allowance and failure precedence. Changing names or declaration order never selects a different safety policy. |
+| 2. Generate implementations and proofs together | Extend the [IR](Hence/IR/Auto) with reusable checked rules for arithmetic, state, control flow and interactions. Select a rule by its proven preconditions. Compose proofs from PC 0 through every exit. | Pass the Stable edits, including all six directions, and reuse the same rules in a new share vault. No per-contract Lean implementation proof or branch keyed to an example name. |
+| 3. Compose systems | Bring [external calls](docs/reentrancy-guide.md), [libraries](examples/libraries/README.md), [callback phases](docs/flash-policy.md) and [upgrades](scripts/hence.md#upgrades-without-data-migration) into the same source and certificate path. | Pass the network, library substitution and migration checks below. Replacing a dependency must invalidate affected proofs. |
+| 4. Prove protocol properties | Run `hence prove` on the source alone. Transfer the result to implementations that satisfy the same premises and preserve the observations used in the proof. | Prove supply conservation, vault rounding and the [Stable round-trip property](docs/no-arbitrage.md). Reuse each property across two implementations. A changed economic rule must trigger rechecking. |
+| 5. Qualify the release | Freeze the compiler and verifier. Run both protocol suites, unseen contracts, negative controls and gas comparisons using the candidate package. | All mandatory rows below pass from a clean installation. Publish the exact tested archive, evidence and known limitations. |
+
+Start the independent verifier and CI in step 0. Work on model properties once step 1 fixes the semantics. Reuse the existing certified token links in step 2 while step 3 generalizes their handling. Track performance throughout. Keep at least 80% of engineering effort on the compiler and autoprover. Use at most 20% for manual proofs to isolate failures. Each such failure becomes a minimal regression and a general engine task.
+
+### Developer workflow
+
+Ship one documented path from an empty project to an independently verified package. Make the ABI, implicit checks, allowed writes, inferred arithmetic widths and callback policy visible through `hence explain`. For each unsupported construct or failed proof, distinguish an invalid specification, an implementation mismatch and an unresolved obligation. Show the smallest available counterexample when one is confirmed. Test the workflow with an engineer who has never used Lean. They should be able to change a fee, diagnose an impossible payout and verify the corrected package using only the public documentation.
+
+### Compiler and autoprover
+
+* Keep `UInt` unbounded in the model. Check subtraction, division, import boundaries and zero initialization. Infer word widths and use wide intermediate arithmetic when needed. Reject an unrepresentable required result at build time if no valid implementation exists. Never add a business restriction to make code generation easier.
+* Solve simultaneous updates with aliasing. For `= ?` establish existence and uniqueness unless the specification explicitly permits choice. For `min ?` and `max ?` prove feasibility and optimality, including empty sets, boundary values and termination of generated searches. Support affine systems, scaled products and the documented [curve family](docs/language.md#local-choices-and-curves) first.
+* Reuse proven block summaries. Send residual obligations to Lean native, Z3 or cvc5 under the selected [trust policy](scripts/auto_trust.py). Only `unsat` for the exact negated obligation under its premises discharges it via SMT. Check that required entry cases are satisfiable. Preserve a failing goal, source span, assumptions and reproduction command for engineers and agents.
+* Cache by semantic dependencies, including imported definitions, layout, external code, fork and trust policy. Recheck the final binding to literal source and bytes on every verification. Compare cold builds and single-method edits for time, peak memory and obligations replayed.
+* Keep optimization outside the trusted checker. Compare dispatch layouts, stack schedules, shared blocks, inlining and storage packing on the same deployment and call workload. Verify the winning bytes again after final layout. Preserve a verified baseline if a faster candidate fails verification.
+
+### Risks to test early
+
+* **Storage layout.** During the token milestone, classify every storage assumption. For unbounded mappings, test a layout that tracks occupied keys and handles collisions explicitly. Verify lookup, insertion and an achievable gas budget under the declared capacity. An assumption that distinct keys always land in distinct slots leaves a conditional result.
+* **Curve arithmetic.** Before migrating the full pool, benchmark a single generated swap with wide products and extreme reserve ratios. Check the search bound, maximal payout and worst-case gas. If the search is too expensive, try a faster estimate with a proven correction step. Keep the same payout specification.
+* **Cross-contract execution.** Before adding every protocol entry, verify one two-pool swap through the factory and two tokens, including rollback after the second transfer fails. Use it to measure how many proof obligations are shared when a second route is added.
+
+### One acceptance rule for every beta build
+
+Extend the [independent target construction](scripts/verify_auto.py) and [conformance checks](docs/conformance.md). Reconstruct the theorem from the approved source, pinned imports, deployment configuration and candidate bytes. The proof producer cannot select a weaker goal. Record each obligation as **proved**, **conditional** with its exact premises, or **open**. Keep the trust mode separate. A trace replay counts as evidence for that trace only.
+
+1. Check constructor arguments, initialization, exact installed runtime, all ABI entries, typed errors and logs. Reject selector collisions and undeclared entries. Only explicit receivers and fallbacks may handle otherwise unmatched inputs. Check malformed inputs and suffix independence for complete static requests at equal frame gas.
+2. Cover all allowed callers, inputs, gas budgets and finite call histories. Require a defined EVM result, rollback on failure and mandatory success under sufficient achievable resources and specified peer behavior. Unsupported execution, always reverting and vacuous preconditions must fail acceptance.
+3. Prove that undeclared logical fields and unrelated packed bits are preserved. Account for storage key separation. Check observable state at each external call, including reverted subtrees. Transient guards may deny entry and must not alter the business result of an admitted ordinary call.
+4. Verify the source, ABI, initcode, runtime, layout, dependencies and trust report independently. Reject tampering even after recomputing the manifest. Include wrong rounding, a hidden write, a missing guard, a weakened theorem, an extra axiom and a stale peer certificate. Solver timeouts, errors and `unknown` leave the obligation open.
+
+### Composition tests
+
+| Area | Required evidence |
+|---|---|
+| External dependencies | Run the same client with ABI only, an explicit behavioral assumption and verified peer bytes. ABI alone cannot prove delivery of funds. List relied-on assumptions per claim. Verify deployment and reachable state for the certified case. |
+| Reentrancy | Prove coherent publication or absence of a return path before eliding a guard. Otherwise block conflicting reads and writes. Exercise direct, indirect, self and static callbacks, a stable getter, and rollback of a successful first payment after a failed second one. Check shared invariants on a [linked network](docs/network.md). |
+| Flash loan | Only the named caller and handler may enter during the declared phase. Check wrong callers, nested loans, unrelated views, partial repayment, final settlement and unlock on all exits. |
+| Libraries | Compile one pricing function inline and as a separate contract. Prove preservation of the specified values, errors and state in both hosts. Account separately for gas and observable calls. |
+| Upgrades | Check an additive upgrade and a migration that changes representation. For every reachable old state, prove the migration is defined, preserves balances and rights, satisfies the new invariants and matches actual proxy execution. Cover authorization, repeated attempts, rollback, reserved slots and revalidation of dependent contracts. |
+
+## Release decision
+
+The following are proposed blocking checks. Publish a result for each row, with the source revision, inputs, artifact hashes, proof roots, assumptions and replay command.
+
+| Check | Pass condition |
+|---|---|
+| Generality | Six individual Stable edits and the combined edit pass. After freezing the engine, a separate author supplies two unseen projects within the declared feature set, a share vault and a collateralized lending market. Both build and verify unchanged with the installed CLI. A compiler fix starts a new candidate and requires fresh unseen cases. |
+| Protocol coverage | Verify [Uniswap V1](examples/historical/Exchange.md) with 34 named methods, receipt of ETH, factory and two pools, and [Curve 3pool](examples/historical/ThreePool.md) with 38 methods, LP token and three assets. Cover deployment, direct and nested calls, liquidity, pricing, administrative paths where present, failures and histories. Require the general source path and complete bytecode proofs against the approved Hence models. The ten-method Stable example is a separate test. |
+| Proof quality | No open mandatory goal. Apply the [full verification criterion](ARCHITECTURE.md#release) to both protocol suites. Discharge hypotheses about external behavior, key separation and installation, or report the affected result as conditional and block the full verification claim. Publish the exact model boundaries. |
+| Performance | Freeze workloads and compiler flags before measurement. Match receipts and logical effects first. Report byte size, deploy gas, successful and reverted calls separately against alpha, solc, Solar and Lithe. Require lower deployment and aggregate call gas than each competitor on the agreed token and pool workloads. Publish every loss. Start with [zero transfers and standalone token cost](docs/gas.md#token-transfers). |
+| Distribution | Run [compiler regressions](scripts/compiler_regressions.py), [engine replay](scripts/engine_suite.py), EVM differential tests and [npm installation tests](npm/test.sh) in CI. Extend the [trust inventory](trusted/README.md) to every beta root. From clean Linux x86-64, run `explain`, `build`, `verify`, `prove` and `upgrade` on the tested archive. Check the documented examples and compare the published package digest. |
+
+Keep the [alpha replay](untrusted/replay_alpha.py) as a regression. Publish a migration guide for alpha users, a supported-feature table, troubleshooting examples and the trusted and untrusted source split. Defer broader fork support, unrestricted Lean imports and elimination of solver trust until the general compiler and verifier pass these checks.
