@@ -288,7 +288,7 @@ def prove(plan, target, *, check):
     if supplied is not None:
         if supplied.get(Path("project.hence")) != plan.source:
             raise ValueError("package does not match the exact project source")
-        if supplied.get(Path("link.hence")) != plan.declaration.encode("ascii"):
+        if supplied.get(Path("link.hence")) != plan.declaration.encode("utf-8"):
             raise ValueError("package does not match the resolved addresses")
     images = ({key: lp.read_image(target / (key + ".hex")) for key in plan.names}
               if check else compile_images(plan))
