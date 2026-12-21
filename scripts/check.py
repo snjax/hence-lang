@@ -1053,7 +1053,7 @@ def main():
 
 MARKET_TESTS = (
     "imports", "entry", "replay", "history", "liquidity_execution", "surface", "segments", "pc",
-    "trade", "reserve", "trades", "price_inputs", "price_limits",
+    "trade", "word_bounds", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "lp_limits", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",

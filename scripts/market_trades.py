@@ -46,8 +46,16 @@ def bounds(row):
     return "[" + ",".join(map(bound, row["limits"])) + "]"
 
 
+def guard(row):
+    op, i, *params = row
+    if op == "bound":
+        index = "none" if i is None else f"(some {i})"
+        return f".bound {index} " + " ".join(map(json.dumps, params))
+    return ".value" if op == "value" else f".{op} {i}"
+
+
 def guards(rows):
-    return "[" + ", ".join(".value" if op == "value" else f".{op} {i}" for op, i in rows) + "]"
+    return "[" + ", ".join(map(guard, rows)) + "]"
 
 
 def guarded_steps(key, blocks, entry_steps, *, timed=False):
@@ -95,7 +103,7 @@ def checked_path(key, start, shared, acquire, code, ops, entry_steps):
     else:
         head = f"""theorem {key}_checked : Guarded {key} code reject {gas} := by
   intro d
-  simp only [{key}, Route.valid, Route.stack, Route.index, passes, Guard.holds, IR.Auto.ServiceReplay.arg]"""
+  simp only [{key}, Route.valid, Route.stack, Route.index, passes, Guard.holds, IR.Auto.ServiceReplay.arg, ↓reduceIte, Bool.false_eq_true]"""
     return f"{checks}\n{head}\n{body}\n", (start, gas)
 
 

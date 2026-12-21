@@ -250,7 +250,7 @@ def main():
         ("let eth = inputPrice(reserve, self.balance, sold)",
          "require sold > 0\n    let eth = inputPrice(reserve, self.balance, sold)", "unsupported settlement"),
         ("deadline >= block.timestamp && eth > 0",
-         "deadline >= block.timestamp && eth > 1", "unsupported trade condition"),
+         "deadline >= block.timestamp && eth + 1 > 1", "unsupported trade condition"),
         ("require sold <= maxTokens && eth <= maxEth",
          "require sold + 1 <= maxTokens && eth <= maxEth", "unsupported price expression"),
         ("eth <= maxEth", "eth <= maxEth && eth < 2^256", "price literal exceeds uint256"),

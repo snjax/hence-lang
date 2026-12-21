@@ -62,6 +62,16 @@ To calculate the price, the real `STATICCALL token.balanceOf(self)` is checked. 
 
 [Verification of direct exchanges](../../Hence/IR/Auto/ServiceTrades.lean) compares eight methods by type, condition, recipient, and post-reserve actions. Names and displacements can change. Methods with a common formula can set different deadlines and minimums. The compiler puts the intersection of conditions in the common block before the first external call. Other conditions are checked only by the methods where they are specified. For each method, Lean checks for branching between the length check and lock capture. Violation of the condition leads to a general revert. If successful, the recipient’s address remains on the stack, and for the purchase of tokens for a given amount of ETH, there is also a minimum output. For `receive`, the recipient is the calling address, the minimum is one.
 
+The eight direct and eight routed trade methods also accept literal bounds on unsigned ABI arguments or `msg.value` before pricing. For example, a pool can require a minimum order and cap its size in `tokenInput`.
+
+```hence
+require deadline >= block.timestamp && sold >= 5 && sold < 99 && minEth > 0
+```
+
+The compiler can lower `sold < 99` to rejection when `sold > 98`. If the same phase also requires `sold > 0`, that condition follows from `sold >= 5` and adds no instructions. Lean checks every original inequality against the emitted bytecode. A check before `findExchange(asset)` must reject before calling the registry. Moving the same check into the transition after the lookup changes the observable calls and requires a different certificate.
+
+The supported comparisons are `<`, `<=`, `>` and `>=` against a constant that fits one EVM word, such as `msg.value >= 2 && msg.value < 2^80`. The price input must still be provably positive. The empty-calldata path has a separate specification. To change only the named ETH inputs, keep the transition used by `receive()` unchanged. This rule does not extend to arbitrary arithmetic, typed errors or liquidity entry conditions.
+
 [Reading the reserve](../../Hence/IR/Auto/ServiceReserve.lean) associates these points with a lock record, a token call, and a return address. During an external surveillance call, reentrancy is protected provided that the same verified code is installed at the address of the storage owner. The condition is essential in delegation. [General theorem](../../Hence/IR/Auto/ServiceInteraction.lean) outputs execution from entering the EVM frame to calling a token or a failure for an arbitrary gas budget.
 
 [Price parameters](../../Hence/IR/Auto/ServicePriceInputs.lean) recovers after a successful token response. With a sufficient word width for the balance, the coverage of the incoming payment, the absence of ETH in the sale of tokens and a positive amount, the order of reserves, the calculation and address of the continuation or revert are checked. [Limits](../../Hence/IR/Auto/ServicePriceLimits.lean) is checked on all four payment lines before the payment or denial stack is prepared. When buying the exact amount for ETH, the excess is returned to the caller, which may differ from the token recipient. [Verification of payment](../../Hence/IR/Auto/ServicePayout.lean) associates the return of ETH with a token call, including the processing of bounces. To reverse [checks the ETH shipment](../../Hence/IR/Auto/ServicePayEth.lean) and then write off tokens through `transferFrom`. Both branches use a single ERC-20 response handler.
@@ -116,6 +126,7 @@ python3 -B scripts/test_market_replay.py
 python3 -B scripts/test_market_routes.py
 python3 -B scripts/test_market_trades.py
 python3 -B scripts/test_market_trade.py --anvil
+python3 -B scripts/test_market_word_bounds.py --anvil
 python3 -B scripts/test_market_boundaries.py --anvil
 python3 -B scripts/test_market_trade_entry.py
 python3 -B scripts/test_market_first_issue.py

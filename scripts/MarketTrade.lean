@@ -53,7 +53,8 @@ private def tradeRole (p : Service.Program) (spec : Service.Entry) (price : Opti
     let kind := if price.isSome then "routed" else "direct"
     throw s!"ambiguous {kind} role {spec.name}"
 
-private def guardOp (peer : Option Expr) (a : Service.Action) : Except String (Option (String × Nat)) :=
+-- The liquidity entry certificate covers only this smaller guard vocabulary.
+private def simpleGuard (peer : Option Expr) (a : Service.Action) : Except String (Option (String × Nat)) :=
   match a with
   -- A bound argument and sender are total after ABI decoding. A check of
   -- an arbitrary arithmetic expression could still revert.
@@ -76,12 +77,46 @@ private def guardOp (peer : Option Expr) (a : Service.Action) : Except String (O
     | _ => throw "unsupported trade condition"
   | _ => throw "unsupported action before pricing"
 
--- The common price kernel needs a positive amount. A routed exact-output
--- quote is supplied by the peer and uses a separate reserve check instead.
-private def priceGuard (name : String) (value : Bool) (guards : List (String × Nat)) :
+-- A bound is confined to one pure phase. In particular a check after a
+-- registry call cannot become an ABI header check, even if it reads only
+-- calldata. Keep the original endpoints for the generated witness.
+private inductive Test where
+  | simple (name : String) (i : Nat)
+  | bound (index : Option Nat) (lower strict : Bool) (amount : Nat)
+
+private instance : Lean.ToJson Test where
+  toJson
+    | .simple op i => toJson (op,i)
+    | .bound i lower strict n => .arr #[.str "bound", toJson i, toJson lower, toJson strict, toJson n]
+
+private def guardOp (peer : Option Expr) (a : Service.Action) : Except String (Option Test) := do
+  let bound (x : Expr) (lower strict : Bool) (n : Nat) := do
+    let i ← match x with
+      | .arg j => pure (some j)
+      | .scalar "$value" => pure none
+      | _ => throw "unsupported trade condition"
+    unless n < 2^256 do throw "guard literal exceeds uint256"
+    return some (Test.bound i lower strict n)
+  match simpleGuard peer a with
+  | .ok g => return g.map fun (op,i) => .simple op i
+  | .error original =>
+    let .rule ⟨[], .require c none⟩ none := a | throw original
+    match c with
+    | .lt (.lit n) x => bound x true true n
+    | .le (.lit n) x => bound x true false n
+    | .lt x (.lit n) => bound x false true n
+    | .le x (.lit n) => bound x false false n
+    | _ => throw original
+
+-- Only a proposal. Each route independently proves positivity in Lean
+-- from the complete conjunction, including both sides of any registry call.
+private def priceGuard (name : String) (value : Bool) (guards : List Test) :
     Except String Unit := do
-  let op := if value then "value" else "positive"
-  unless guards.contains (op, 0) do throw s!"missing positive price amount in {name}"
+  let positive := guards.any fun
+    | .simple op i => op == (if value then "value" else "positive") && i == 0
+    | .bound i lower strict n => i == (if value then none else some 0) &&
+        lower && (strict || n > 0)
+  unless positive do throw s!"missing positive price amount in {name}"
 
 private def direct (p : Service.Program) (o : Trade.Order) (path : String) :
     Except String Json := do
@@ -142,7 +177,9 @@ private def routed (p : Service.Program) (o : Route.Order) : Except String Json 
       pure (early, shared)
     | none => do
       let tests ← actions.filterMapM (guardOp (some (.arg last)))
-      pure (tests.partition (fun (op, _) => op == "notSelf" || op == "nonzero"))
+      pure (tests.partition fun
+        | .simple op _ => op == "notSelf" || op == "nonzero"
+        | .bound .. => false)
   if o.exact == .input then priceGuard name false (early ++ shared)
   return Json.mkObj [("name", toJson name),
     ("path", toJson (if o.exact == .input then "Input" else "Output")),
@@ -196,7 +233,7 @@ private def proportional (name : String) (issue : Bool) (b : Body) : Except Stri
   let last := if issue then Liquidity.Term.check (cash.sub value) else demand ((lit 0).lt shares)
   let before := actions.take i
   unless before.contains last do throw "missing liquidity denominator check"
-  let guards ← (before.filter (· != last)).filterMapM (guardOp none)
+  let guards ← (before.filter (· != last)).filterMapM (simpleGuard none)
   unless issue || guards.contains ("positive", 0) do throw "missing positive redemption amount"
   -- Infer the operands from their observable uses. The programmer can
   -- introduce the two local expressions in either order.
@@ -242,7 +279,7 @@ def extract (p : Service.Program) : Except String Json := do
   let burn ← entryOf p redemption
   let .branch actions test yes no := issue.body | throw "missing supply branch"
   unless test == (lit 0).lt shares do throw "unsupported supply test"
-  let common ← actions.filterMapM (guardOp none)
+  let common ← actions.filterMapM (simpleGuard none)
   unless common.contains ("value", 0) do throw "missing positive deposit"
   let floor ← initialFloor no
   return Json.mkObj [("common", toJson common), ("minimum", toJson floor.minimum),

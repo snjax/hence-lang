@@ -15,6 +15,9 @@ inductive Guard
   | until (i : Nat)
   | positive (i : Nat)
   | value
+  /-- A literal endpoint on a decoded argument, or on CALLVALUE for none.
+      Keep both direction and strictness as written in the source. -/
+  | bound (index : Option Nat) (lower strict : Bool) (amount : Nat)
   deriving DecidableEq
 
 def arg (d : Snapshot) (i : Nat) := EVM.read 32 (d.input.data.drop (4+32*i))
@@ -26,6 +29,11 @@ def Guard.holds (d : Snapshot) : Guard → Prop
   | .until i => d.time ≤ arg d i
   | .positive i => 0 < arg d i
   | .value => 0 < d.input.value
+  | .bound i lower strict n =>
+    let x := match i with | none => d.input.value | some j => arg d j
+    let a := if lower then n else x
+    let b := if lower then x else n
+    if strict then a < b else a ≤ b
 
 def passes (d : Snapshot) : List Guard → Prop
   | [] => True
@@ -38,6 +46,11 @@ def Guard.clause : Guard → DSL.Expr
   | .until i => .le (.scalar "$timestamp") (.arg i)
   | .positive i => .lt (.lit 0) (.arg i)
   | .value => .lt (.lit 0) (.scalar "$value")
+  | .bound i lower strict n =>
+    let x := match i with | none => DSL.Expr.scalar "$value" | some j => .arg j
+    let a := if lower then .lit n else x
+    let b := if lower then x else .lit n
+    if strict then .lt a b else .le a b
 
 def Guard.demand (g : Guard) : DSL.Service.Action := .rule ⟨[], .require g.clause none⟩ none
 
@@ -86,7 +99,9 @@ theorem full (bs : Bytes) : EVM.read 32 bs < 2^256 := read_lt 32 bs
 
 instance (ts : List DSL.Ty) (i : Input) : Decidable (fits ts i) := by unfold fits; infer_instance
 instance (d : Snapshot) (g : Guard) : Decidable (g.holds d) := by
-  cases g <;> simp only [Guard.holds] <;> infer_instance
+  cases g
+  case bound _ _ strict _ => cases strict <;> simp only [Guard.holds, ↓reduceIte, Bool.false_eq_true] <;> infer_instance
+  all_goals simp only [Guard.holds] <;> infer_instance
 
 instance decidePasses (d : Snapshot) (gs : List Guard) : Decidable (passes d gs) :=
   match gs with

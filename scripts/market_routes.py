@@ -19,9 +19,8 @@ def boolean(value):
 
 
 def tests(rows):
-    return "[" + ", ".join("." + op[5:] if op.startswith("peer.") else
-                           ".input .value" if op == "value" else f".input (.{op} {i})"
-                           for op, i in rows) + "]"
+    return "[" + ", ".join("." + row[0][5:] if row[0].startswith("peer.") else
+                           f".input ({market_trades.guard(row)})" for row in rows) + "]"
 
 
 def reserve(labels, code, ops, entry_steps):
@@ -98,7 +97,7 @@ set_option linter.unusedSimpArgs false"""]
                 claim_path = f"timedShared code {resume} {pricing} reject {demands} {gas}"
             proof.append(f"""theorem {title} : {claim_path} := by
   intro d peer recipient m
-  simp only [passesAt, Guard.holds, arg]
+  simp only [passesAt, Guard.holds, arg, ↓reduceIte, Bool.false_eq_true]
 {body}""")
         guard = shared[path]
         if timed:

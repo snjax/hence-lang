@@ -224,6 +224,10 @@ private def condition : IR.Auto.ServiceReplay.Guard → String
   | .until i => s!"arg[{i}] >= block.timestamp"
   | .positive i => s!"arg[{i}] > 0"
   | .value => "msg.value > 0"
+  | .bound i lower strict n =>
+    let arg := match i with | none => "msg.value" | some j => s!"arg[{j}]"
+    let op := if lower then (if strict then ">" else ">=") else (if strict then "<" else "<=")
+    s!"{arg} {op} {n}"
 
 private def routedCondition : IR.Auto.ServiceRoutes.Test → String
   | .input g => condition g

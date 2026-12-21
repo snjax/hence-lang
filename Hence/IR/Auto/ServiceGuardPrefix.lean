@@ -47,8 +47,8 @@ theorem selectEntry {e : Entry} (ok : p.valid = true) (mem : e ∈ p.methods) :
 /-- Keep the bounds check in the certificate: the EVM reads zero for an
     absent calldata word, while an absent DSL argument is undefined. -/
 def within (n : Nat) : Guard → Bool
-  | .value => true
-  | .positive i | .nonzero i | .notSelf i | .until i | .after i => decide (i < n)
+  | .value | .bound none .. => true
+  | .bound (some i) .. | .positive i | .nonzero i | .notSelf i | .until i | .after i => decide (i < n)
 
 def Skip (c : DSL.Context) (vs : List Nat) (a : Action) : Prop :=
   ∀ (rs : List Answer) (tr : Trace) (xs : List Action) (ts : List DSL.Ty) (ys : List DSL.Expr),
@@ -109,9 +109,11 @@ theorem guardEval {g : Guard} (words : args = ServiceRoute.values d.input.data 4
     (bound : within n g = true) :
     g.clause.eval {frame ⟨d.owner,d.balance,d.time,d.input.value⟩ s d.caller args static with
         responses := vs} = some 1 ↔ g.holds d := by
-  cases g <;> simp only [within,decide_eq_true_eq] at bound
+  cases g
+  case' bound i lower strict _ => cases i <;> cases lower <;> cases strict
+  all_goals simp only [within,decide_eq_true_eq] at bound
   all_goals
-    simp only [Guard.clause,DSL.Expr.eval,frame]
+    simp only [Guard.clause,DSL.Expr.eval,frame, ↓reduceIte, Bool.false_eq_true]
     try rw [get words bound]
     simp [Guard.holds,DSL.Ambient.inject,Nat.pos_iff_ne_zero]
 

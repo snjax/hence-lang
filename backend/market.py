@@ -213,8 +213,8 @@ def deadline(op, i):
 def predicates(guards, prior=()):
     checks = list(prior)
     peer = set()
-    for op, i in guards:
-        arg = f"{4 + 32*i} LOAD"
+    for op, i, *params in guards:
+        arg = "VALUE" if i is None else f"{4 + 32*i} LOAD"
         if op in ("peer.nonzero", "peer.notSelf"):
             peer.add(op.removeprefix("peer."))
         elif op == "nonzero":
@@ -223,6 +223,14 @@ def predicates(guards, prior=()):
             checks.append(f"{arg} ADDRESS EQ")
         elif op in TIME:
             checks.append(deadline(op, i))
+        elif op == "bound":
+            lower, strict, n = params
+            if strict:
+                # Only < 0 and > MAX remain open after guard_atoms.
+                test = "GT ISZERO" if lower else "LT ISZERO"
+            else:
+                test = "LT" if lower else "GT"
+            checks.append(f"{n} {arg} {test}")
         elif op == "positive":
             checks.append(f"{arg} ISZERO")
         elif op == "value":
@@ -232,6 +240,16 @@ def predicates(guards, prior=()):
     if peer:
         checks.insert(0, address_test(peer))
     return disjunction(checks)
+
+
+def literal_endpoint(lower, strict, n):
+    """Return a signed strength and a word comparison equivalent on Nat."""
+    sign = 1 if lower else -1
+    endpoint = n + sign * strict
+    if 0 <= endpoint < 1 << 256:
+        return sign * endpoint, False, endpoint
+    # < 0 and > MAX cannot be closed with a representable PUSH.
+    return sign * endpoint, strict, n
 
 
 def tight_limits(limits):
@@ -244,18 +262,16 @@ def tight_limits(limits):
             if key not in kept or test["strict"]:
                 kept[key] = test
             continue
-        # On Nat an open endpoint is equivalent to the next closed one.
-        # Leave < 0 and > MAX open: neither neighbour fits a PUSH.
-        sign = 1 if side == "min" else -1
-        endpoint = test["literal"] + sign * test["strict"]
-        if endpoint == 0 and side == "min":
+        lower = side == "min"
+        rank, strict, n = literal_endpoint(lower, test["strict"], test["literal"])
+        if lower and rank == 0:
             continue
         if key in kept:
             old = kept[key]
-            if sign * endpoint <= sign * old["literal"] + old["strict"]:
+            if rank <= literal_endpoint(lower, old["strict"], old["literal"])[0]:
                 continue
-        if test["strict"] and 0 <= endpoint < 1 << 256:
-            test = dict(test, literal=endpoint, strict=False)
+        if strict != test["strict"]:
+            test = dict(test, literal=n, strict=strict)
         kept[key] = test
     return kept.values()
 
@@ -274,8 +290,28 @@ def price_guards(limits):
 
 
 def guard_atoms(guards):
-    """Compare conjunctions within a pure phase by membership, emit in first-use order."""
-    return dict.fromkeys(map(tuple, guards))
+    """Tighten literal endpoints within one pure phase, preserving first-use order."""
+    atoms, strength = {}, {}
+    for g in map(tuple, guards):
+        op, i, *params = g
+        if op == "bound":
+            lower, strict, n = params
+        elif op in ("positive", "value"):
+            i = None if op == "value" else i
+            lower, strict, n = True, False, 1
+        else:
+            atoms[g] = g
+            continue
+        key = ("word", i, lower)
+        rank, strict, n = literal_endpoint(lower, strict, n)
+        if (lower and rank == 0) or (key in strength and rank <= strength[key]):
+            continue
+        strength[key] = rank
+        if lower and rank == 1:
+            atoms[key] = ("value", 0) if i is None else ("positive", i)
+        else:
+            atoms[key] = ("bound", i, lower, strict, n)
+    return dict.fromkeys(atoms.values())
 
 
 def entry_guards(emit, row):
@@ -286,10 +322,10 @@ def entry_guards(emit, row):
         emit("CALLER")
     else:
         emit(f"{4 + 32*recipient} LOAD {CLEAN}")
-        address = {op for op, i in guards if i == recipient and op in ("nonzero", "notSelf")}
+        address = {g[0] for g in guards if g[1] == recipient and g[0] in ("nonzero", "notSelf")}
         if address:
             emit(f"{address_test(address)} {FAIL}")
-            guards = [(op, i) for op, i in guards if i != recipient or op not in address]
+            guards = [g for g in guards if g[1] != recipient or g[0] not in address]
     return guards
 
 
@@ -354,9 +390,9 @@ def direct(emit, method, plan, entries, logs):
     # The value is the price input, required positive by the arithmetic kernel.
     # receive uses a constant minimum of one. A named method may accept zero.
     eth = shared["ethInput"]
-    if ("value", 0) not in eth:
-        raise ValueError("missing positive price amount before ethCheck")
-    del eth["value", 0]
+    # A stronger named bound is checked before the join. The empty entry
+    # still requires exactly VALUE > 0. Replay proves both incoming paths.
+    eth.pop(("value", 0), None)
     check = "VALUE ISZERO"
     if ("positive", 0) in eth:
         del eth["positive", 0]
@@ -433,7 +469,7 @@ def routes(emit, method, rows, selectors, entries):
         for row in variants:
             name = row["name"]
             method(name)
-            emit(predicates(entry_guards(emit, row)))
+            emit(predicates(guard_atoms(entry_guards(emit, row))))
             emit(f"{4 + 32*row['target']} LOAD {CLEAN} acquire_{name}: {ACQUIRE}")
             extra = [g for g in guard_atoms(row["shared"]) if g not in shared]
             resume = f"route{side}"
