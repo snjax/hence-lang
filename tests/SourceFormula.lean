@@ -1,4 +1,6 @@
 import Hence.DSL.Source.Factory
+import Lean.Compiler.CSimpAttr
+import Lean.Meta.Basic
 
 open Hence.DSL
 
@@ -25,7 +27,30 @@ private def exhausted {α : Type} (result : Except String α) : IO Unit :=
   | .error msg => throw (IO.userError ("unexpected parser failure " ++ msg))
   | .ok _ => throw (IO.userError "accepted excessive total expansion")
 
+-- Fail promptly if the early-exit replacement is lost. Evaluating the
+-- entire tree used by the executable test below would stall the suite.
+open Lean in
+run_meta do
+  unless (← Compiler.CSimp.replaceConstant? (← getEnv) (mkConst ``Source.Work.budget)).isSome do
+    throwError "executable work budget must stop at exhaustion"
+
+-- A DAG with 17 unique nodes represents 131071 occurrences. The shared
+-- subtrees may be evaluated once, but their cost still adds up twice.
+private def repeated : Nat → Expr
+  | 0 => .arg 0
+  | n+1 => let x := repeated n; .add x x
+
+private def full : Expr := .field "x" (repeated 16)
+
+example : Source.Work.budget Source.Work.limit full = some 0 := by decide +kernel
+example : Source.Work.budget Source.Work.limit (.field "x" full) = none := by decide +kernel
+
 private def limits : IO Unit := do
+  unless Source.Work.budget Source.Work.limit full == some 0 do
+    throw (IO.userError "rejected an expansion exactly at the work limit")
+  -- The executable parser must stop after 131072 occurrences even when
+  -- evaluating the complete expansion would take more than 2^48 visits.
+  exhausted (Source.runParser (Source.Work.expression (repeated 48)))
   -- The repeated expression at each individual call has only 1023 nodes.
   -- Every declaration and every use counts, including in another method.
   let formulas := "formula d0(x: Nat) = x " ++ String.join ((List.range 9).map fun k =>
