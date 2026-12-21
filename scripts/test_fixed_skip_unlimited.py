@@ -97,6 +97,28 @@ class SkipUnlimited(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invert_max"):
             build(**opts, match_code=image.code, invert_max=True)
 
+    def test_early_allowance(self):
+        for base, options in CASES:
+            opts = local(base)
+            flags = dict(options, compact_indexed=True, compact_debits=True, invert_max=True)
+            original = build(**opts, **flags)
+            early = build(**opts, **flags, early_allowance=True)
+            self.assertIn(bytes.fromhex("805480195f108304"), original.code)
+            prefix = bytes.fromhex("8054828110")
+            self.assertIn(prefix, early.code)
+            self.assertEqual(len(original.code), len(early.code))
+            self.assertEqual(original.code.count(0), early.code.count(0))
+            for image in (original, early):
+                self.assertEqual(image, build(**opts, guarded=image.guarded, match_code=image.code))
+            wrong = early.code.replace(prefix, prefix[:-1] + b"\x11", 1)
+            with self.assertRaisesRegex(ValueError, "runtime.hex differs"):
+                build(**opts, guarded=early.guarded, match_code=wrong)
+            for disabled in (dict(skip_unlimited=True), dict(compact_debits=False), dict(invert_max=False)):
+                hints = flags | disabled
+                self.assertEqual(build(**opts, **hints), build(**opts, **hints, early_allowance=True))
+        with self.assertRaisesRegex(ValueError, "early_allowance"):
+            build(**opts, match_code=early.code, early_allowance=True)
+
     def test_branch_pricing(self):
         for unlimited in (True, False):
             rows = catalogue(unlimited=unlimited)["updates"].rows
@@ -161,6 +183,10 @@ class SkipUnlimited(unittest.TestCase):
             for base, options in CASES:
                 with self.subTest(base=base):
                     opts = local(base)
+                    flags = dict(options, compact_indexed=True, compact_debits=True, invert_max=True)
+                    older, early = (self.exercise(rpc, opts, base, dict(flags, early_allowance=flag),
+                                                  False, detailed=True) for flag in (False, True))
+                    self.assertEqual([a-b for a, b in zip(older, early, strict=True)], [22, 0, 0, 0, 0])
                     before, after = [self.exercise(rpc, opts, base, options, flag) for flag in (False, True)]
                     self.assertLess(after, before)
                     for skip in (False, True):
@@ -205,11 +231,13 @@ class SkipUnlimited(unittest.TestCase):
         grant(1)
         denied = spend(dst, 2, False, 1, 0)
         grant(maximum-1)
+        spend(owner, maximum, False, maximum-1, 0)
         low = spend(owner, 11, False, maximum-1, 1)
         finite = spend(owner, 2, True, maximum-3, 3)
         grant(maximum)
         writes = 0 if skip else 1
         spend(dst, 0, True, maximum, 0 if options.get("zero_transfer_percent") else 2+writes)
+        spend(owner, maximum, False, maximum, writes)
         insufficient = spend(owner, 11, False, maximum, writes)
         spend(owner, 10, True, maximum, 2+writes)
         gas = spend(dst, 4, True, maximum, 2+writes)

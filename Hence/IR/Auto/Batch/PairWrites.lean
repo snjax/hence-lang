@@ -338,6 +338,20 @@ theorem charged {x n : Nat} (fits : x < 2^256) (h : (1+x) % 2^256 ≠ 0) :
     finiteDebit x n = n := by
   simpa [EVM.modulus, h, EVM.flag] using (finiteQuotient (n:=n) fits).symm
 
+/-- The early guard compares the original requested amount. Only at MAX
+    does the debit differ, and a word cannot exceed that allowance. -/
+theorem earlyDebit {x n : Nat} (ok : ¬ x < n) (fits : x < EVM.modulus) :
+    DSL.Checked.sub x (finiteDebit x n) = some ((x + 2^256 - finiteDebit x n) % 2^256) := by
+  apply AddressTail.rawDebit _ fits
+  unfold finiteDebit
+  split <;> omega
+
+theorem earlyFailure {x n : Nat} (bad : x < n) (fits : n < EVM.modulus) :
+    DSL.Checked.sub x (finiteDebit x n) = none := by
+  apply AddressTail.refuseDebit
+  unfold finiteDebit EVM.modulus at *
+  split <;> omega
+
 theorem finiteBound {x n : Nat} (h : n < EVM.modulus) : finiteDebit x n < EVM.modulus := by
   unfold finiteDebit
   split
@@ -451,8 +465,8 @@ elab_rules : tactic
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro
-          all_goals try simp (disch := assumption) only [waived, charged, noDebit,
-            Normalize.liftSome, DSL.Fixed.Flow.bind, sameStore]
+          all_goals try simp (disch := assumption) only [waived, charged, noDebit, earlyDebit, earlyFailure,
+            Normalize.liftSome, Normalize.liftNone, DSL.Fixed.Flow.bind, sameStore]
           all_goals try $debit:tactic
           all_goals try $refinePath:tactic
           all_goals try normalize_noop

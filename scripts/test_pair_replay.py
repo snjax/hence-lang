@@ -47,13 +47,13 @@ def regression(ns, program, grant, spend, unlimited):
     assert updates.rows[spend]["tests"][0][0] == ("subFinite" if unlimited else "sub")
 
     def compile_image(actions=updates, *, compact=False, fuse=False, indexed=False, pairs=False,
-                      size_keys=False, expected=100, skip=False, invert=False):
+                      size_keys=False, expected=100, skip=False, invert=False, early=False):
         return v.fixed_update_image.compile_runtime(
             actions, getters=getters, methods=methods, order=list(methods),
             remotes=list(v.fixed_remote.plans(remotes)), sends=sends,
             expected_calls=expected, creation_plan=plan, compact_debits=compact,
             fuse_widths=fuse, compact_indexed=indexed, compact_pairs=pairs, size_keys=size_keys,
-            skip_unlimited=skip, invert_max=invert)
+            skip_unlimited=skip, invert_max=invert, early_allowance=early)
 
     def trace(image, name):
         i = pair_ids[name]
@@ -157,6 +157,25 @@ theorem {label}Ok : {prop} (pick {methods_ref} [{pair_ids[spend]}]) {label} := b
             pc = inverse.code.index(bytes.fromhex("80548019"), inverse.body_pc[pair_ids[spend]]) + 3
             wrong = replace(inverse, code=inverse.code[:pc] + b"\x15" + inverse.code[pc+1:])
             request += reject("wrong" + label, spend, wrong)
+        early = compile_image(compact=True, fuse=True, indexed=True, pairs=True,
+                              size_keys=True, invert=True, early=True)
+        path = trace(early, spend)
+        assert path.index(".deny ") < path.index(".inv")
+        request += f"""
+def earlyPath : List WidthGuard.Trace := [{path}]
+theorem earlyOk : {prop} (pick {methods_ref} [{pair_ids[spend]}]) earlyPath := by
+  {TACTIC}
+#print axioms earlyOk
+"""
+        # These mutations still decode. Reject comparing the wrong operands, or
+        # waiving the debit at the wrong allowance.
+        for label, needle, index, opcode in (
+                ("reversedEarlyGuard", "8054828110", 4, 0x11),
+                ("wrongAmount", "8054828110", 2, 0x81),
+                ("wrongMask", "80195f108304", 1, 0x15)):
+            pc = early.code.index(bytes.fromhex(needle), early.body_pc[pair_ids[spend]]) + index
+            wrong = replace(early, code=early.code[:pc] + bytes([opcode]) + early.code[pc+1:])
+            request += reject(label, spend, wrong)
         compact = compile_image(compact=True)
         short = trace(compact, spend)
         assert short.count(".deny ") == short.count(".binary .sub") == 2

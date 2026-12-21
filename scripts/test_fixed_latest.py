@@ -42,7 +42,7 @@ class Latest(unittest.TestCase):
             sized = project.automatic_profiles(guided, sized=True)
             for profile in sized.values():
                 self.assertNotIn("invert_max", profile)
-                profile["invert_max"] = True
+                profile.update(invert_max=True, early_allowance=True)
             self.assertEqual(project.automatic_profiles(guided, latest=True), sized)
         for example in ("Pool.json", "Market.json"):
             spec = {k: str(EXAMPLES / v) for k, v in json.loads((EXAMPLES / example).read_text()).items()}
@@ -85,7 +85,8 @@ class Latest(unittest.TestCase):
                 for skip in (True, False):
                     image = fixed_update_image.compile_runtime(updates, **opts, skip_unlimited=skip)
                     self.assertEqual(image.guarded, locked)
-                    self.assertEqual(bytes.fromhex("80548019") in image.code, indexed and unlimited)
+                    prefix = "80548019" if skip else "8054828110"
+                    self.assertEqual(bytes.fromhex(prefix) in image.code, indexed and unlimited)
                     self.assertEqual(image, fixed_update_image.compile_runtime(updates, guarded=locked, match_code=image.code))
 
     def test_flags(self):
@@ -112,7 +113,7 @@ class Latest(unittest.TestCase):
             token_cli("build", built, "--optimize")
             token_cli("verify", built)
             token_cli("certify", scoped, "--optimize", "--pair-scope", scope)
-            self.assertIn("80548019", (built / "runtime.hex").read_text())
+            self.assertIn("8054828110", (built / "runtime.hex").read_text())
             self.assertEqual({f.name: f.read_bytes() for f in built.iterdir()},
                              {f.name: f.read_bytes() for f in (scoped / "package").iterdir()})
 

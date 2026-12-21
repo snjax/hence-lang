@@ -917,7 +917,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                      early_topic=False, price_headers=False, guard_args=False, size_keys=False, packed_entry=False,
                      stack_windows=False, sized_entry=False, skip_unlimited=False, invert_max=False,
                      optimize=False, require_guard=False, allowance_history=(), inline_images=False,
-                     automatic_provider=False, direct_runtime=None):
+                     automatic_provider=False, direct_runtime=None, early_allowance=False):
     """Generate from the pinned local source. Never elaborate code from the package."""
     if allow_constructor_suffix and action != "build":
         raise ValueError("constructor mode can only be selected when building a Fixed package")
@@ -1081,7 +1081,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                   compact_sequences=compact_sequences, early_topic=early_topic,
                   price_headers=price_headers, guard_args=guard_args, size_keys=size_keys,
                   packed_entry=packed_entry, stack_windows=stack_windows, sized_entry=sized_entry,
-                  skip_unlimited=skip_unlimited, invert_max=invert_max)
+                  skip_unlimited=skip_unlimited, invert_max=invert_max, early_allowance=early_allowance)
     if optimize:
         guided = expected_calls is not None or call_weights is not None
         options = automatic_layout(paired=paired, remote=remote,

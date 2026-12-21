@@ -119,7 +119,7 @@ def automatic_profiles(guided, *, minimax=False, compact=False, entry=False, gua
     entry = entry or guard
     common = dict(mixed_jumps=True, place_methods=True)
     if latest:
-        common["invert_max"] = True
+        common.update(invert_max=True, early_allowance=True)
     if entry:
         common["price_headers"] = True
     if not guided:

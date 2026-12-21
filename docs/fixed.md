@@ -42,6 +42,8 @@ The file is a nonempty JSON array. Each request has a 20-byte `from` address, he
 [{"from":"0x0000000000000000000000000000000000000001","data":"0x18160ddd","value":"0x0"}]
 ```
 
+For indexed transfers with an unlimited allowance, the compact implementation can reject a request before computing the debit. Even the largest `uint256` request fits the unlimited allowance. The early comparison therefore rejects only insufficient finite allowances. It saves 22 gas on those refusals and leaves successful calls and deployment unchanged. The alternative layout that skips writes at the maximum allowance retains its own branch.
+
 Verification reconstructs the implementation from the source and the exact bytes without the forecast. The forecast neither restricts the accepted calls nor discharges storage assumptions.
 
 ### Typed errors

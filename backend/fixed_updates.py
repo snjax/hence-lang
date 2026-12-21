@@ -5,6 +5,7 @@ consume the original endpoint and the linked image independently.
 """
 from collections import Counter
 from dataclasses import dataclass, replace
+from enum import Enum
 from fractions import Fraction
 
 if __package__:
@@ -691,7 +692,13 @@ def _debit(reject, compact, *, proven=False):
     return f"{checked.GUARDS['SUB!']} {reject}"
 
 
-def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=False, branch=None, invert_max=False):
+class Quotient(Enum):
+    """Ordering of the unlimited allowance mask and unsigned debit check."""
+    MASK_FIRST = 1
+    CHECK_FIRST = 2
+
+
+def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=None, branch=None, invert_max=False):
     # Keep the original amount below the key and the checked operands.
     # The indexed LOG frame already has both constants at depth 3
     # when needed to store the spender and hash the two address words.
@@ -699,7 +706,7 @@ def _spend(row, emit, reject, owner, *, compact=False, framed=False, quotient=Fa
     _spend_at_key(row, emit, reject, compact=compact, quotient=quotient, branch=branch, invert_max=invert_max)
 
 
-def _spend_at_key(row, emit, reject, *, compact=False, quotient=False, branch=None, invert_max=False):
+def _spend_at_key(row, emit, reject, *, compact=False, quotient=None, branch=None, invert_max=False):
     """Spend at the key on top of the amount. Preserve the amount for the balance move."""
     if row["tests"][0][0] == "subFinite":
         # Both guards are zero exactly at MAX. Only the zero test is shared.
@@ -709,7 +716,13 @@ def _spend_at_key(row, emit, reject, *, compact=False, quotient=False, branch=No
             finite, move = branch
             emit(f"DUP1 SLOAD DUP1 {guard} @{finite} JUMPI POP POP @{move} JUMP")
             emit(f"{finite}: DEST DUP3 SWAP1")
-        elif quotient:
+        elif quotient is Quotient.CHECK_FIRST:
+            # A word amount cannot exceed MAX. Test the original operands
+            # first, then compute the effective debit only on success.
+            # Same size and success cost, 22 less gas on a rejected debit.
+            emit(f"DUP1 SLOAD DUP3 DUP2 LT {reject} DUP1 {guard} 0 LT DUP4 DIV SWAP1 SUB SWAP1 SSTORE")
+            return
+        elif quotient is Quotient.MASK_FIRST:
             # DIV by zero in the EVM returns zero. The divisor is one
             # for every finite allowance and zero just for unlimited.
             emit(f"DUP1 SLOAD DUP1 {guard} 0 LT DUP4 DIV SWAP1")
@@ -1092,7 +1105,7 @@ class Updates:
         return [name for name, row in self.rows.items() if row["replay"] == mode]
 
     def emit(self, name, arm, emit, *, reject, done, event=None, stage=False, defer_inputs=False,
-             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=False, size_keys=False,
+             retain_indexed=False, join=None, compact_debits=False, fuse_widths=False, quotient=None, size_keys=False,
              skip_label=None, invert_max=False):
         """A sequence begins at ACQUIRE. Its width checks belong to the lifted trace."""
         row = self.rows[name]
