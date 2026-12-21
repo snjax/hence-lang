@@ -405,7 +405,13 @@ elab_rules : tactic
       (e.getAppArgs[1]!).isConstOf ``Bool.false)
   -- A deferred path with an empty error catalog has ordinary checked
   -- debits, but still needs to certify that its revert data is empty.
-  let debit ← if rules.size == baseRules || immediate.isSome then `(tactic| normalize_debit) else `(tactic| skip)
+  let raw := rules.size == baseRules || immediate.isSome
+  let debit ← if raw then `(tactic| normalize_debit) else `(tactic| skip)
+  -- CHECK_FIRST lifts to an explicit guard plus a raw SUB. Only then may
+  -- the guard replace the checked source debit. In a checked trace the
+  -- evaluator itself supplies sub = none / sub = some z at each branch.
+  -- Keep the same expression on the source side for that substitution.
+  let early := if raw then #[mkIdent ``earlyDebit, mkIdent ``earlyFailure] else #[]
   -- simp_all clears reflexive error layouts on typed paths. Later
   -- event and denial passes still refer to those local declarations.
   let refinePath ← if errors.isSome then
@@ -468,7 +474,7 @@ elab_rules : tactic
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro
-          all_goals try simp (disch := assumption) only [waived, charged, noDebit, earlyDebit, earlyFailure,
+          all_goals try simp (disch := assumption) only [waived, charged, noDebit, $[$early:ident],*,
             Normalize.liftSome, Normalize.liftNone, DSL.Fixed.Flow.bind, sameStore]
           all_goals try $debit:tactic
           all_goals try $refinePath:tactic
