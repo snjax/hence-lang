@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
+import auto_ambiguity
 import auto_pack
 import auto_parameter
 from auto_ast import initial_plan
@@ -82,7 +83,7 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_g
     raw = Path(source).read_bytes()
     parsed = frontend(raw, candidate)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=out.parent) as tmp:
+    with auto_ambiguity.diagnosing(raw, parsed), TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
         prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards, pack=pack)

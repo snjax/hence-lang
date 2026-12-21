@@ -250,7 +250,7 @@ def main():
                        env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
     for name in ("test_pool_workspace", "test_pool_cli", "test_stable", "test_stable_cache", "test_pool_closure", "test_delivery_closure",
-                 "test_auto_unique",
+                 "test_auto_unique", "test_auto_ambiguity",
                  "test_pool_scenario", "test_auto_explain", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_skip_unlimited",
                  "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",

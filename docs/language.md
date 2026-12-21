@@ -39,6 +39,15 @@ Think of the updates as constraints on one transition. The compiler chooses the 
 
 For `= ?`, write enough constraints to determine a single result. In [Allocation](../examples/auto/Allocation.hence), `free + reserved + fees == 10000` determines the missing value. If you replace `==` with `<=`, the first call to `allocate(0, 1)` leaves `free = 9999` and `reserved = 0`. Both `fees = 0` and `fees = 1` now satisfy the invariant. The Auto verifier rejects a package that picks either answer.
 
+To reproduce this case, edit a copy of `Allocation.hence` as above and run `hence explain Allocation.hence`. The diagnostic includes the call and the two values.
+
+```text
+Ambiguous specification. Lean confirmed two valid states after allocate(0, 1) as the first call by the deployer (0x10000).
+  fees = 0 or fees = 1
+```
+
+After a failure, Auto can look for a first call with two allowed outcomes in `hence explain` and `hence build`. Lean checks the source bytes, successful deployment, guards, equations for every key, and both final states. The search samples small arguments and values near the initial reserves. It handles up to two implicit scalar fields, up to four inputs, a no-argument constructor, no peer replies and source files up to 4096 bytes. A timeout or a missed example leaves the original error in place.
+
 The build can also fail if the prover cannot establish [uniqueness](conformance.md#unique-results) or the compiler cannot implement the equations. A failed proof alone does not establish that two results are possible.
 
 ## Transition invariants

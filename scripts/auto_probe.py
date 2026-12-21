@@ -103,9 +103,14 @@ theorem discrepancy :
   by decide +kernel
 #print axioms discrepancy
 """
+    return confirm(diagnostic + witness, "mulDiv")
+
+
+def confirm(source, label):
+    """Require a closed, kernel-checked theorem and review every reported axiom."""
     with TemporaryDirectory(dir=ROOT/".work") as tmp:
         path = Path(tmp) / "Witness.lean"
-        path.write_text(diagnostic + witness)
+        path.write_text(source)
         command = ["lake", "env", "lean", "--trust=0", "-M1100", str(path)]
         with subprocess.Popen(command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, start_new_session=True) as result:
@@ -115,7 +120,7 @@ theorem discrepancy :
                 # Lake starts Lean as its child. Bound both, including when
                 # processing an externally supplied candidate during replay.
                 os.killpg(result.pid, signal.SIGKILL)
-                raise ValueError("mulDiv diagnostic exceeded its time budget") from exc
+                raise ValueError(f"{label} diagnostic exceeded its time budget") from exc
     report = report.strip()
     prefix = "'discrepancy' depends on axioms: ["
     return (not result.returncode and report.startswith(prefix) and report.endswith("]")
