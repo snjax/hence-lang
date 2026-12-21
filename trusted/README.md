@@ -53,7 +53,7 @@ to the two constructors and the presence of external readers.
 | Scalar properties | 7 | Model-only order and ratio claims and their links to deployments |
 | Account books | 4 | Base delivery, local entry and their extensions to stored supply |
 | Binary functions and libraries | 3 | Inline substitution and two library dispatch modes |
-| Upgrades | 10 | Replacement through retained proxy behavior |
+| Upgrades | 11 | State uniqueness for both versions, from replacement through funded proxy clients |
 | Historical Market | 15 | Delivery, model, entry, token histories and receipt checks |
 | Historical 3pool | 5 | External and linked delivery, traces, additional requests and constructor inputs |
 

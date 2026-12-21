@@ -974,6 +974,8 @@ hence upgrade examples/auto/Reserve.hence .work/First \
 
 The `--layout-from` tells the generator which physical slots to keep behind the names. `upgrade` rechecks both specifications, ABI and both sets of bytes. It tests [compatibility](../Hence/IR/Auto/Upgrade.lean) on all states satisfying old invariants with zero unoccupied slots. Any field of the previous version should be kept with its value, each new field should read as zero when replaced. All new invariants must be used at the same time. These conditions are also checked for fields calculated from formulas.
 
+Every Auto upgrade also checks [state uniqueness](../Hence/DSL/Determinism.lean) for both source files. For a given starting state, call context and sequence of replies, every method and the constructor must admit at most one final state. This includes constructors with parameters. Uniqueness alone does not guarantee success. The gas and execution certificates establish when a call must succeed.
+
 The [Compatible.migrateVersion](../Hence/IR/Auto/Version.lean) theorem applies the result after successful creation and any finite call history. The implementation between calls is replaced, the data stays in place. The second version is not started when replaced. This profile does not check the mechanism of changing the code, the authority of the administrator and the presence of service slots proxy.
 
 Without additional flags, you can change the interface. `--keep-abi` requires you to save methods, input and output types, call mode, `indexed` position events, and typed errors. New methods are acceptable. In the example above, the `available()` method still returns `uint256`, but the limit has increased from 10 000 to 20 000.
@@ -986,9 +988,9 @@ hence upgrade examples/auto/Reserve.hence .work/First \
   examples/auto/ExtendedReserve.hence .work/Extended --keep-behavior --out .work/Retained.lean
 ```
 
-The [Conduct verification](../Hence/IR/Auto/Retention.lean) requires the preservation of the previous invariants and lock mode. With the same values of fields, context and answers, the calculated plans match. For any previous method, executing the new bytecode on the new storage scheme satisfies the original DSL transition. With several permissible solutions of equations, the choice of a specific value can change. The gas cost inspection does not compare.
+[Behavior retention](../Hence/IR/Auto/Retention.lean) checks the previous invariants, lock policy and method plans. For an old method on a valid replacement state, the same inputs and replies give the same plan. If the new code succeeds, its logical result must satisfy the old specification. State uniqueness rules out choosing another solution to the old equations. Gas costs can change.
 
-The algorithm compares disassembled bodies and the results of methods. The order of the declarations can be changed. The equivalent replacement of the formula, as well as the additional entry into the new field from the previous method, may require a separate proof. Self-added methods can change future states.
+Declarations may move within the file. A formula written differently, even if mathematically equivalent, may need a separate proof. A new method can still affect future states.
 
 In the release archive, the `pair.json` file links the migration certificate to the hashes of both manifestos. The `retention` field contains `abi` or `behavior` if the pair is checked accordingly. In the absence of a field, only the compatibility of the state is checked.
 

@@ -40,6 +40,19 @@ class Artifact:
     def introduction(self):
         return ".batch" if self.batch else ".parameter" if self.parameterized else ".fixed"
 
+    def uniqueness(self, raw, name):
+        """Bind every method and the actual constructor to the same source bytes as Version."""
+        if self.parameterized:
+            claim = (f"∃ d entry, DSL.Source.Factory.Translation {raw} ⟨⟨d,[]⟩,entry⟩ ∧ "
+                     "DSL.Contract.Determined d entry")
+            entry = f"{name}.ctor, "
+        else:
+            claim = (f"∃ d, DSL.Source.Translation {raw} ⟨d,[]⟩ ∧ "
+                     "DSL.Contract.Determined d d.initializer")
+            entry = ""
+        evidence = f"⟨{name}.spec, {entry}{name}.verified.source, {name}.UniqueState.determined⟩"
+        return claim, evidence
+
     @classmethod
     def read(cls, source, package, *, trust=None):
         raw = source.read_bytes()
@@ -311,27 +324,35 @@ def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, mig
     abi = "".join(f' ++ "," ++ (DSL.abiJson ((DSL.ViewRouter.description {list(r.source)}).contract '
                   f'{placement[2]}).abi).compress' for r in readers)
     scope = "open EVM\n" if migrate_layout else ""
+    first, first_proof = a.uniqueness("firstSource", "Earlier")
+    second, second_proof = b.uniqueness("secondSource", "Later")
     expected = f"""import {module}
 import Hence.DSL.Source.Json
+import Hence.DSL.Determinism
 namespace Hence.Request
 {scope}set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
   IR.Auto.{claim} firstSource {list(a.creation)} {list(a.runtime)}
-    secondSource {list(b.creation)} {list(b.runtime)}
+    secondSource {list(b.creation)} {list(b.runtime)} ∧
+  ({first}) ∧
+  ({second})
 def exportABI : IO Unit := match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress{abi} ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
 #eval exportABI
 end Hence.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
-theorem delivered : Delivery := AutoUpgrade.verified
+theorem delivered : Delivery :=
+  ⟨AutoUpgrade.verified,
+    {first_proof},
+    {second_proof}⟩
 #print axioms delivered
 end Hence.Request
 """

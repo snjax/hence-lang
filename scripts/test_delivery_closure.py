@@ -43,6 +43,12 @@ class Inventories(unittest.TestCase):
         self.assertEqual(groups["book-local"], groups["book-local-stored"])
         self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
 
+    def test_upgrade_uniqueness(self):
+        groups, profiles = closure.policies()
+        for profile in profiles:
+            if profile.startswith("upgrade-"):
+                self.assertIn("Hence.DSL.Determinism", groups[profile], profile)
+
     def test_upgrade_abi(self):
         profile = "upgrade-RetainedVersion"
         fixed = closure.policy(profile)

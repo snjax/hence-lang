@@ -27,6 +27,18 @@ def test_versions(base):
         certify(a, b, proof, keep_behavior=True)
         print("Verified retention across", a.introduction, b.introduction, flush=True)
 
+    # Keep both byte images and the upgrade theorem intact. The external
+    # request must reject a weaker fact even if it has the requested name.
+    proof = assemble(old, new, keep_behavior=True)
+    for version in ("Earlier", "Later"):
+        prefix, ns, body = proof.partition(f"namespace Hence.{version}\n")
+        assert ns
+        body = body.replace("theorem determined :", "theorem original :", 1).replace(
+            "end UniqueState", "theorem determined : True := True.intro\nend UniqueState", 1)
+        reject(old, new, prefix + ns + body,
+               "Request.lean:", version + ".UniqueState.determined", "mismatch")
+        print("Rejected unrelated uniqueness theorem for", version, flush=True)
+
     # A real ABI certificate and a compatible layout still cannot discharge
     # the independent request for a behavior certificate.
     weak = assemble(old, new, keep_abi=True)

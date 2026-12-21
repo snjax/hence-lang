@@ -1506,6 +1506,7 @@ Hence.IR.Auto.Batch.ProjectInputs
 
 [upgrade-ReplacementFor Delivery abi-auto]
 +model
+Hence.DSL.Determinism
 Hence.DSL.Source.Factory
 Hence.EVM.Bytes
 Hence.EVM.Deployment
