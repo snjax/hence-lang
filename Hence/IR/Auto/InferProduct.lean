@@ -1,4 +1,5 @@
 import Hence.IR.Auto.InferQueries
+import Hence.DSL.UInt
 
 /-! Symbolically evaluate checked Option functions, including nested
 records of words. Inputs and outputs are flattened in declaration order.
@@ -49,6 +50,7 @@ private def distance (a b : Nat) := max a b - min a b
 private def word (s : PureQuery.Scope) (steps : Array Step) (arg : Expr) :
     MetaM (Array Step × Source) := do
   let e := arg.consumeMData
+  let e ← if e.isAppOfArity ``DSL.UInt.subExact 3 then unfoldDefinition e else pure e
   if e.isAppOf ``HSub.hSub && e.appFn!.appArg!.isAppOf ``Max.max then
     let m := e.appFn!.appArg!
     let x := m.appFn!.appArg!

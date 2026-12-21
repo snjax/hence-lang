@@ -141,7 +141,8 @@ def controls(linked):
                     "IR.Auto.Batch.JournalPartition", "IR.Auto.Batch.JournalDirect",
                     "IR.Auto.Batch.ProjectInputs", "IR.Auto.Batch.JournalReport", "IR.Auto.Batch.JournalDialogue"])
     modules.extend(["DSL.Examples.Quota", "DSL.Examples.QuotaReport", "DSL.Exchange.Actions", "DSL.Syntax"])
-    probes = ["SourceFits", "ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
+    modules.append("IR.Auto.InferProduct")
+    probes = ["CheckedDistance", "SourceFits", "ServiceEffects", "ServiceTrace", "ServiceEvery", "ServiceEquiv", "FixedMeasure", "FixedProperties",
               "Activation", "ModelReplay", "ValueReplay", "CompareReplay"]
     modules.extend(["IR.Auto.WorldProperty", "IR.Auto.FrameGas", "DSL.Source.Factory", "IR.Auto.Batch.GetterGas"])
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
