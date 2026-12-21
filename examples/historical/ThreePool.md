@@ -26,7 +26,39 @@ hence verify "$src" .work/Views --engine three-pool-linked --trust native
 
 The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
 
-The file extends a local model. It accepts one fee rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
+## Set limits on proposals
+
+In [ThreePoolPolicy.hence](ThreePoolPolicy.hence) the owner can propose a swap fee up to 0.03% and an admin share up to 70% of the fee. The owner must wait two days before applying a fee change or transferring ownership.
+
+```text
+contract ThreePool {
+  const maxFee = 3000000
+  const maxAdminFee = 7000000000
+  const adminDelay = 2 * 86400
+
+  checked lpRate(fee: UInt) = fee * 3 / 8
+}
+```
+
+Both caps are inclusive fractions in units of 10⁻¹⁰. They apply to `commit_new_fee`. The constructor takes its initial fees independently, so an existing rate may exceed a new cap. The first valid application time is the proposal timestamp plus `adminDelay` seconds. Omitting a constant keeps its default.
+
+| Constant | Default | Accepted values |
+| --- | ---: | --- |
+| `maxFee` | 5,000,000,000 | 0 through 10,000,000,000 |
+| `maxAdminFee` | 10,000,000,000 | 0 through 10,000,000,000 |
+| `adminDelay` | 259,200 | Positive checked integer |
+
+```sh
+src=examples/historical/ThreePoolPolicy.hence
+hence explain "$src" --engine three-pool-linked
+hence build "$src" .work/Policy --engine three-pool-linked --trust native
+hence verify "$src" .work/Policy --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py --policy .work/Policy
+```
+
+The last command uses the checkout and pinned Anvil. It tries both caps plus one, queues both caps exactly, then tests both actions one second before their deadlines and at the deadlines. The ABI stays at 38 methods. Lean parses the approved bytes again and checks all three parameters against the model used in the bytecode proof.
+
+The file extends a local model. It accepts the three optional constants, one fee rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
 
 ## What the certificate covers
 

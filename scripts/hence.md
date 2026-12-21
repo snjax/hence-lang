@@ -349,7 +349,7 @@ python3 scripts/test_three_pool_payout_gas.py .work/PoolTrace
 
 ### Verification of formulas and external contracts
 
-Both ThreePool profiles accept a [fee rule](../examples/historical/ThreePool.hence) in a single file. A fee change leaves the 38-method interface intact. The rest of the model comes from the local verifier.
+Both ThreePool profiles accept a [fee rule](../examples/historical/ThreePool.hence), [proposal limits](../examples/historical/ThreePool.md#set-limits-on-proposals) and optional getters in one file. Declare `maxFee`, `maxAdminFee` and `adminDelay` before the rule. These constants govern queued proposals and keep the 38-method interface intact. The local verifier supplies the rest of the model. Check the selected values with `hence explain` or read `proposals` in the build and verification reports.
 
 ```sh
 hence explain examples/historical/ThreePool.hence --engine three-pool-linked

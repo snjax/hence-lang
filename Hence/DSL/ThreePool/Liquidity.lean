@@ -11,6 +11,28 @@ def perCoin (f : Nat → Option Nat) : Option Triple := do
 
 def ruleBytes := (include_str "ThreePool.hence").toUTF8.data.toList.map UInt8.toNat
 
+structure Governance where
+  maxFee : Nat := 5 * 10^9
+  maxAdminFee : Nat := 10^10
+  adminDelay : Nat := 3 * 86400
+  deriving DecidableEq, Repr, Lean.ToExpr
+
+/-- Limits on queued changes. The historical constructor takes its initial
+    rates independently. The delay is shared by both proposal types. -/
+def governanceFor (raw : List Nat) : Except String Governance := do
+  let (args, _) ← Checked.Scale.parameters raw "ThreePool"
+  let mut g : Governance := {}
+  for (key, value) in args do
+    match key with
+    | "maxFee" => g := { g with maxFee := value }
+    | "maxAdminFee" => g := { g with maxAdminFee := value }
+    | "adminDelay" => g := { g with adminDelay := value }
+    | _ => throw s!"unknown governance constant {key}"
+  unless g.maxFee ≤ feeDenominator && g.maxAdminFee ≤ feeDenominator do
+    throw "fee limits must not exceed the fee denominator"
+  unless g.adminDelay > 0 do throw "expected a positive adminDelay"
+  return g
+
 def lpRate : Nat → Option Nat := by_elab
   Checked.Scale.quote (include_str "ThreePool.hence") "ThreePool" "lpRate" ``mulDiv
 

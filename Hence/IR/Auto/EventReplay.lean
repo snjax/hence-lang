@@ -127,6 +127,29 @@ theorem symbolic {σ : Type} {events : List Event} {encode : σ → List Nat}
   rw [eq]
   exact step _ valid
 
+/- Record projections and arithmetic may denote literal guard limits. Never
+   normalize an open operand or trust the evaluator's proposed numeral. -/
+open Lean Elab Meta Tactic in
+elab "reduce_guard_limits" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  let limits ← IO.mkRef (#[] : Array Expr)
+  target.forEach fun e => do
+    if e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``LT.lt 4 ||
+        e.isAppOfArity ``GE.ge 4 || e.isAppOfArity ``GT.gt 4 then
+      for x in #[e.appFn!.appArg!, e.appArg!] do
+        if !x.hasLooseBVars && !x.hasFVar && !x.hasMVar then
+          limits.modify fun xs => if xs.contains x then xs else xs.push x
+  for x in (← limits.get) do
+    if (← getGoals).isEmpty then break
+    unless ← isDefEq (← inferType x) (mkConst ``Nat) do continue
+    if (← getNatValue? x).isSome then continue
+    let some n ← getNatValue? (← whnf x) | continue
+    let scalar ← Term.exprToSyntax x
+    let value := Syntax.mkNumLit (toString n)
+    evalTactic (← `(tactic|
+      (have same : $scalar = $value := by decide +kernel
+       try simp only [same])))
+
 /- Match closed addends to immediates before simplifying the path. Generalize
 both sides separately, so the kernel never has to compare an open addition
 to its numeral expansion under each branch. Even a wrong hint must provide
@@ -165,6 +188,7 @@ method. No source-specific sequence of branches or program counters is supplied.
 macro "replay_guarded" "[" rules:ident,* "]" : tactic => `(tactic|
   (replay_each_endpoint
       factor_words
+      reduce_guard_limits
       constructor
       · check_widths []
       intro j f a s fits input

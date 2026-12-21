@@ -70,6 +70,7 @@ macro "replay_ready_with" "[" rules:ident,* "]" "(" reduce:ident "," expected:id
     tactic => `(tactic|
   (replay_each_endpoint
       factor_words
+      reduce_guard_limits
       constructor
       · check_widths [ackAction]
       intro j $f:ident a s ready input

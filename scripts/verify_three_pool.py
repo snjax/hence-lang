@@ -41,20 +41,21 @@ set_option maxRecDepth 64000
   let raw := {list(raw)}
   match DSL.Checked.Scale.parse raw "ThreePool" "lpRate" with
   | .ok s =>
-    match DSL.ThreePool.publicViews raw, DSL.ThreePool.interfaceFor raw with
-    | .ok views, .ok abi =>
+    match DSL.ThreePool.publicViews raw, DSL.ThreePool.interfaceFor raw, DSL.ThreePool.Math.governanceFor raw with
+    | .ok views, .ok abi, .ok g =>
       unless abi.valid do throw (IO.userError "Invalid pool ABI")
-      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, views)).compress)
-    | .error e, _ | _, .error e => throw (IO.userError e)
+      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, views,
+        [g.maxFee, g.maxAdminFee, g.adminDelay])).compress)
+    | .error e, _, _ | _, .error e, _ | _, _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
 '''
     result = lake_build.run(ROOT, "env", "lean", "--stdin", text=True, input=query, capture_output=True)
     if result.returncode:
         raise ValueError((result.stdout + result.stderr).strip())
-    (n, (d, views)), = (json.loads(x[7:]) for x in result.stdout.splitlines() if x.startswith("CONFIG "))
+    (n, (d, (views, policy))), = (json.loads(x[7:]) for x in result.stdout.splitlines() if x.startswith("CONFIG "))
     if not (0 <= n < 2**256 and 0 < d < 2**256):
         raise ValueError("Invalid lpRate operands")
-    return n, d, tuple((name, field) for name, field in views)
+    return n, d, tuple((name, field) for name, field in views), tuple(policy)
 
 
 def parse_rate(raw):
@@ -66,9 +67,11 @@ def rate_binding(raw):
     return (f"import {RATE_MODULE}\n",
             f"def rateSource : List Nat := {list(raw)}\n",
             '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n'
+            '  (DSL.ThreePool.Math.governanceFor rateSource).toOption = some DSL.ThreePool.governance ∧\n'
             '  DSL.Fixed.Projection.Realizes DSL.ThreePool.projections DSL.ThreePool.baseMethods\n'
             '    (DSL.ThreePool.publicViews rateSource) DSL.ThreePool.methods ∧\n',
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
+            "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨DSL.Fixed.Projection.realizes _ _ _ _ (by decide +kernel) rfl, ?_⟩\n")
 
 

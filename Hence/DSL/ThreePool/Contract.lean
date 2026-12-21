@@ -8,6 +8,11 @@ open scoped Fixed
 
 def day : Nat := 86400
 
+def governance : Governance := by_elab
+  match governanceFor ruleBytes with
+  | .ok g => return Lean.toExpr g
+  | .error reason => Lean.throwError reason
+
 def baseMethods : List (Endpoint Pool) := api (s, msg) {
   view A() : uint256 => do return ← s.amp msg.time
 
@@ -118,8 +123,8 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
 
   external commit_new_fee(fee: uint256, admin: uint256) => do
     require (msg.sender = s.owner ∧ s.feeDeadline = 0)
-    require (fee ≤ 5*10^9 ∧ admin ≤ 10^10)
-    let deadline ← add msg.time (3*day)
+    require (fee ≤ governance.maxFee ∧ admin ≤ governance.maxAdminFee)
+    let deadline ← add msg.time governance.adminDelay
     emit {s with feeDeadline := deadline, futureFee := fee, futureAdminFee := admin}
       Events.queueFee [deadline,fee,admin]
 
@@ -134,7 +139,7 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
 
   external commit_transfer_ownership(candidate: address) => do
     require (msg.sender = s.owner ∧ s.ownerDeadline = 0)
-    let deadline ← add msg.time (3*day)
+    let deadline ← add msg.time governance.adminDelay
     emit {s with ownerDeadline := deadline, futureOwner := candidate}
       Events.queueOwner [deadline,candidate]
 

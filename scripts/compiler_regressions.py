@@ -224,6 +224,8 @@ def main():
         lake_build.build(*("Hence.IR.Auto.Batch." + mod for mod in modules))
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
+    lake_build.build("Hence.IR.Auto.EventReplay")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/GuardLimits.lean", check=True)
     controls(args.linked)
     run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_checked_relation.py")

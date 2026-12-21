@@ -81,6 +81,7 @@ def main():
         flags = ["--engine", opts.specialize or "three-pool-linked"]
         explanation = hence("explain", rule, *flags)
         assert "Internal lpRate(fee) = fee * 301 / 800" in explanation
+        assert "maxFee = 5000000000, maxAdminFee = 10000000000, adminDelay = 259200" in explanation
         changed.write_bytes(expected.replace(b"301 / 800", b"(300 + 1) / (8 * 100)"))
         assert hence("explain", changed, *flags) == explanation
         expr = b"= fee * 301 / 800"
@@ -92,6 +93,21 @@ def main():
         assert hence("explain", changed, *flags) == explanation
         public = explanation.split("Methods  ")[1].strip().split(", ")
         assert len(public) == 38 and "lpRate" not in public
+        policy = hence("explain", original / "ThreePoolPolicy.hence", *flags)
+        assert "maxFee = 3000000, maxAdminFee = 7000000000, adminDelay = 172800" in policy
+        assert policy.split("Methods  ")[1].strip().split(", ") == public
+        for declaration, reason in (
+            (b"maxFees = 1", "unknown governance constant"),
+            (b"maxFee = 3 const maxFee = 4", "duplicate constant"),
+            (b"adminDelay = 0", "positive adminDelay"),
+            (b"adminDelay = 3 - 5", "undefined constant"),
+            (b"maxAdminFee = 3 / 0", "undefined constant"),
+            (b"maxFee = 10000000001", "fee denominator"),
+            (b"maxAdminFee = 10000000001", "fee denominator"),
+        ):
+            changed.write_bytes(expected.replace(b"{", b"{ const " + declaration + b" "))
+            hence("explain", changed, *flags, reject=reason)
+        print("Checked proposal limits, unchanged ABI and seven malformed constants", flush=True)
         views = original / "ThreePoolViews.hence"
         more = hence("explain", views, *flags).split("Methods  ")[1].strip().split(", ")
         assert more == public + ["deadline", "lp", "paused"]

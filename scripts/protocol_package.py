@@ -40,8 +40,9 @@ def explain(engine, files):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = files[pool.RATE]
-        n, d = pool.parse_rate(raw)
+        n, d, _, (fee, admin, delay) = pool.parse_config(raw)
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
+        print(f"Proposals maxFee = {fee}, maxAdminFee = {admin}, adminDelay = {delay} seconds")
         if files.keys() == {pool.RATE}:
             files = pool.approved(pool.APPROVED)
         modules = ("Hence.DSL.ThreePool.Contract", "Hence.DSL.Fixed.Json",
@@ -156,11 +157,12 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
-        n, d, views = pool.parse_config(raw)
-        # Reuse only identical projections and operands. Reducing the
+        config = pool.parse_config(raw)
+        n, d, _, (fee, admin, delay) = config
+        # Reuse only identical policy, projections and operands. Reducing the
         # fraction here would silently change the multiplication boundary.
         # The delivery still proves equality to the unmodified input AST.
-        if (n, d, views) != pool.parse_config(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
+        if config != pool.parse_config(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
             return specialize(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         if not (source / "Contract.lean").exists():
@@ -169,6 +171,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
                     (source / name).write_bytes(data)
         report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         report["lpRate"] = {"numerator": n, "denominator": d}
+        report["proposals"] = dict(maxFee=fee, maxAdminFee=admin, adminDelay=delay)
         return report
     if engine == "market-slices":
         from market_fee import dispatch

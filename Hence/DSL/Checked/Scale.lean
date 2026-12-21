@@ -25,10 +25,29 @@ private def parseViews : Nat → List String → Except String (List (String × 
       return (name,field) :: more
   | _, _ => throw "expected one rule with an argument multiplied and divided by constants, followed by optional views"
 
-def Scale.declarations (raw : List Nat) (model rule : String) :
-    Except String (Expr × List (String × String)) := do
+/-- Closed constants for an imported model. The model must resolve every
+    name and bind its selected values in the delivery statement. -/
+private def constants : Nat → List String →
+    Except String (List (String × Nat) × List String)
+  | fuel+1, "const" :: key :: "=" :: tokens => do
+    unless BinarySource.identifier key do throw "expected constant name"
+    let (e, rest) ← expression [] tokens
+    let some value := e.eval [] | throw s!"undefined constant {key}"
+    let (more, tail) ← constants fuel rest
+    if more.any (fun p => p.1 == key) then throw s!"duplicate constant {key}"
+    return ((key, value) :: more, tail)
+  | _, "const" :: _ => throw "invalid or excessive constant declarations"
+  | _, ts => return ([], ts)
+
+def Scale.parameters (raw : List Nat) (model : String) :
+    Except String (List (String × Nat) × List String) := do
   let (name,ts) ← BinarySource.header raw
   unless name = model do throw s!"expected contract {model}"
+  constants 16 ts
+
+def Scale.declarations (raw : List Nat) (model rule : String) :
+    Except String (Expr × List (String × String)) := do
+  let (_,ts) ← parameters raw model
   let "checked"::fn::"("::x::":"::"UInt"::")"::tokens := ts
       | throw s!"expected checked {rule}(fee: UInt) = expression"
   unless fn = rule && BinarySource.identifier x && x != "checked" do
