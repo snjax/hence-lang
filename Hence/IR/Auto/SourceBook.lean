@@ -147,23 +147,130 @@ private theorem agrees (ms : List Method) {excluded : List String} (h : staticEx
 
 end
 
+/- Translation validation for word projections. Check the parsed expression against
+   its row independently of lowering and carry the checked equality through
+   both interpreters. The proof covers out-of-range results as well. -/
+private def projects (spec : DSL.Contract) (m : DSL.Method) (r : Row) :=
+  m.output == .uint && m.body.all (knownRead m.inputs) &&
+  match m.result, r.op with
+  | .scalar n, .total => spec.scalars.contains n && m.inputs.isEmpty
+  | .field n (.arg 0), .balance => spec.fields.contains n && m.inputs == [.address]
+  | .relation n (.arg 0) (.arg 1), .permission => spec.relations.contains n && m.inputs == [.address,.address]
+  | _, _ => false
+
+def checksViews (spec : DSL.Contract) (rs : List Row) : Bool :=
+  spec.methods.length == rs.length &&
+  (spec.methods.zip rs).all fun (m,r) => m.mutability != .view || projects spec m r
+
+private def value (s : State) (n : Nat) : Flow (Result State) := do
+  let v ← (pure n : Flow Nat)
+  require (Atom.uint.accepts v = true)
+  return {state := s, values := [v]}
+
+private theorem value_agrees (s : State) (m : DSL.Method) (c : DSL.Context) (n : Nat)
+    (out : m.output = .uint)
+    (hr : m.result.eval {c with responses := []} = some n) :
+    ∃ a, viewAnswer s (some (({}:DSL.Frame).close m c)) = some a ∧
+      (value s n).replay [] = some a := by
+  simp [DSL.Frame.close, DSL.underfunded, DSL.Method.outputValue,out, DSL.Expr.output, hr, DSL.Ty.fits,
+        value,Bind.bind,Pure.pure,Flow.bind,require,Atom.accepts]
+  by_cases fit : n < 2^256 <;> simp only [Nat.reducePow] at fit <;> simp [fit, Flow.bind, Flow.replay, viewAnswer]
+
+private theorem project (spec : DSL.Contract) (m : DSL.Method) (r : Row)
+    (ok : projects spec m r = true)
+    (s : State) (msg : Context) (args : List Nat) (ro : Bool)
+    (len : m.inputs.length = args.length) :
+    let ctx : DSL.Context := {read := readAt spec s, sender := msg.sender, args, static := ro}
+    ∃ v, m.result.eval ctx = some v ∧ r.endpoint.body s msg args = value s v := by
+  simp only [projects,Bool.and_eq_true] at ok
+  obtain ⟨_,h⟩ := ok
+  split at h <;> try contradiction
+  all_goals
+    simp at h
+    obtain ⟨mem,inputs⟩ := h
+    simp [inputs] at len
+    rcases args with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at len
+    simp [*,DSL.Expr.eval,readAt,Row.endpoint]
+    rfl
+
+private theorem reads (c : DSL.Context) (inputs : List DSL.Ty) (rs : List DSL.Rule)
+    (len : inputs.length = c.args.length)
+    (ok : rs.all (knownRead inputs) = true) :
+    rs.foldlM (DSL.Frame.step c) {} = some {} := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨t,h⟩ := Bool.and_eq_true_iff.mp ok
+    simp [List.foldlM_cons,readStep c inputs r len t,ih h]
+
+private theorem viewBody (spec : DSL.Contract) (m : DSL.Method) (r : Row)
+    (gate : Admission m r.endpoint) (mode : m.mutability = .view)
+    (check : projects spec m r = true) : ViewAgreement spec m r.endpoint := by
+  intro s msg args ro c
+  obtain ⟨_,_,h⟩ := gate c s msg
+  cases admitted : m.toSignature.accepts args with
+  | false =>
+    simp [c,admitted,execute] at h
+    exact ⟨_, by rw [show m.execute c = _ from h.1]; rfl, h.2⟩
+  | true =>
+    have ok : m.toSignature.accepts c.args = true := admitted
+    simp [ok,mode,execute] at h
+    have run : r.endpoint.run s msg c.args false c.static [] =
+               (r.endpoint.body s msg c.args).replay [] := by simpa using h
+    have len : m.inputs.length = c.args.length := eq_of_beq (Bool.and_eq_true_iff.mp ok).1
+    obtain ⟨n,eval,body⟩ := project spec m r check s msg args ro len
+    have prefixOk := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1)
+    obtain ⟨a,src,fixed⟩ := value_agrees s m c n (eq_of_beq prefixOk.1) eval
+    refine ⟨a,?_,run.trans ?_⟩
+    · simpa [DSL.Method.execute,ok,reads c m.inputs m.body len prefixOk.2] using src
+    · change (r.endpoint.body s msg args).replay [] = some a
+      rw [body]
+      exact fixed
+
+private theorem paired {ms : List DSL.Method} {ds : List (Endpoint State)}
+    (admit : Admissions ms ds) : ∀ p ∈ ms.zip ds, Admission p.1 p.2 := by
+  induction ms generalizing ds with
+  | nil => simp
+  | cons m ms ih =>
+    cases ds with
+    | nil => contradiction
+    | cons d ds =>
+      simpa using And.intro admit.1 (ih admit.2)
+
+private theorem viewAll (spec : DSL.Contract) (rs : List Row)
+    (admit : Admissions spec.methods (rs.map Row.endpoint)) (h : checksViews spec rs = true) :
+    Views spec (rs.map Row.endpoint) := by
+  obtain ⟨size,checked⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨by simpa using eq_of_beq size, ?_⟩
+  intro p mem mode
+  have joint := paired admit p mem
+  rw [List.zip_map_right] at mem
+  obtain ⟨⟨m,r⟩,hr,rfl⟩ := List.mem_map.mp mem
+  apply viewBody spec m r joint mode
+  change m.mutability = .view at mode
+  simpa [mode] using List.all_eq_true.mp checked (m,r) hr
+
 theorem bindSource {raw : List Nat} {model : Model} {ds : List (Endpoint State)} {events : List Event}
     {errors : List ErrorDecl}
-    (checked : (parse raw).toOption = some model ∧
+    (validation : ((parse raw).toOption = some model ∧
       (DSL.Source.Factory.parse raw).toOption.map (fun f => (f.entry.inputs, f.program.contract.abi)) =
         interfaceOf ds events errors ∧
       (DSL.Source.Factory.parse raw).toOption.map (fun f => staticExceptions f.program.contract.methods) =
-        some model.staticExceptions)
+        some model.staticExceptions) ∧
+      (DSL.Source.Factory.parse raw).toOption.map (fun f => checksViews f.program.contract model.rows) = some true)
     (methods : ds = model.rows.map Row.endpoint) (logs : events = model.events)
     (faults : errors = model.errors) : Bound raw model ds events errors := by
+  obtain ⟨checked,views⟩ := validation
   refine ⟨checked,methods,logs,faults,?_⟩
   intro f decoded
-  refine ⟨?_,agrees _ (by simpa [decoded] using checked.2.2)⟩
-  apply entryAll
   have shape := checked.2.1.symm
   rw [decoded, Option.map_some] at shape
   simp [interfaceOf,Option.bind_eq_some_iff] at shape
   obtain ⟨_,ks,_,_,_,_,_,_,_,h⟩ := shape
-  exact ks.trans (congrArg some (congrArg DSL.Interface.functions h))
+  have admitted : Admissions f.program.contract.methods ds :=
+    entryAll _ _ (ks.trans (congrArg some (congrArg DSL.Interface.functions h)))
+  refine ⟨admitted,agrees _ (by simpa [decoded] using checked.2.2),?_⟩
+  subst ds
+  exact viewAll _ _ admitted (by simpa [decoded] using views)
 
 end HenceSourceBook

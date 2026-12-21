@@ -1,4 +1,4 @@
-import Hence.DSL.Fixed.Source
+import Hence.IR.Auto.SourceBook
 import Hence.DSL.Fixed.Trace
 import Hence.DSL.Fixed.Json
 
@@ -95,6 +95,28 @@ def balanceFirst := permissionOnly.replace
 #guard (check (typed.replace "let spender = Account(msg.sender)"
   "let spender = Account(msg.sender)\n    supply = amount")).isNone
 
+/-- The independent read validator must reject changed slot names, aliases,
+    an erased guard, missing methods or a different row under the same ABI. -/
+def validates (s : String) : Bool := Id.run do
+  let .ok f := Hence.DSL.Source.Factory.parse (s.toUTF8.data.toList.map UInt8.toNat) | return false
+  let c := f.program.contract
+  let .ok b := lower f | return false
+  let a::d::p::_ := c.methods | return false
+  let some r := b.rows[0]? | return false
+  let check m := checksViews {c with methods := m} b.rows
+  return check c.methods &&
+    !checksViews c (b.rows.drop 1) &&
+    !checksViews c (b.rows.set 0 {r with op := .balance}) &&
+    !check (c.methods.set 0 {a with result := .scalar "missing"}) &&
+    !check (c.methods.set 1 {d with result := .field "balance" .sender}) &&
+    !check (c.methods.set 1 {d with body := [⟨[], .require (.lit 0) none⟩]}) &&
+    !check (c.methods.set 2 {p with result := .relation "limit" (.arg 1) (.arg 0)})
+
+#guard validates token
+#guard validates typedLate
+#guard validates (token.replace "totalSupply" "issued")
+#guard validates ((token.replace "supply" "quantity").replace "limit" "grants")
+
 end TestSourceBook
 
 open Hence DSL
@@ -153,6 +175,7 @@ def replay (text : String) : Except String Nat := do
   let f ← DSL.Source.Factory.parse raw
   let c := f.program.contract
   let b ← HenceSourceBook.lower f
+  unless HenceSourceBook.checksViews c b.rows do throw "uncertified getter"
   let ds := b.rows.map HenceSourceBook.Row.endpoint
   let abi := HenceSourceBook.interfaceOf ds b.events b.errors
   unless abi == some (f.entry.inputs, c.abi) do throw "interface differs"

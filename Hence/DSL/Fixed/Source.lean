@@ -301,6 +301,28 @@ def EntryAgreement (ms : List DSL.Method) (excluded : List String) : Prop :=
     (c.static = false ∨ m.toSignature.accepts c.args = false ∨ m.name ∉ excluded) →
     execute m c = m.execute c
 
+/-- Project the account book to the declared names. Undeclared keys remain zero. -/
+def readAt (c : DSL.Contract) (s : State) : DSL.State
+  | .scalar n => if c.scalars.contains n then s.supply else 0
+  | .field n x => if c.fields.contains n then s.balances x else 0
+  | .relation n x y => if c.relations.contains n then s.limits x y else 0
+
+def viewAnswer (s : State) : Option DSL.Plan → Option (Answer (Result State))
+  | some ⟨⟨.success n, []⟩, []⟩ => some (.success ⟨s,[n],[]⟩)
+  | some ⟨⟨.failure .empty, []⟩, []⟩ => some (.revert none)
+  | _ => none
+
+/-- Every unlocked getter returns exactly the source word without any traces
+    or writes, or both executions revert with empty data. -/
+def ViewAgreement (spec : DSL.Contract) (m : DSL.Method) (d : Endpoint State) :=
+  ∀ (s : State) (msg : Context) (args : List Nat) (ro : Bool),
+    let c : DSL.Context := {read := readAt spec s, sender := msg.sender, args, static := ro}
+    ∃ a, viewAnswer s (m.execute c) = some a ∧ d.run s msg args false ro [] = some a
+
+def Views (spec : DSL.Contract) (ds : List (Endpoint State)) :=
+  spec.methods.length = ds.length ∧
+  ∀ p ∈ spec.methods.zip ds, p.1.mutability = .view → ViewAgreement spec p.1 p.2
+
 /-- Check both the closed denotation and the original ABI in the kernel.
 Successful parsing in the first conjunct rules out two failed decodings. -/
 def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (events : List Event)
@@ -312,6 +334,7 @@ def Bound (raw : List Nat) (model : Model) (methods : List (Endpoint State)) (ev
       some model.staticExceptions) ∧
   methods = model.rows.map Row.endpoint ∧ events = model.events ∧ errors = model.errors ∧
   ∀ f, (DSL.Source.Factory.parse raw).toOption = some f →
-    Admissions f.program.contract.methods methods ∧ EntryAgreement f.program.contract.methods model.staticExceptions
+    Admissions f.program.contract.methods methods ∧
+    EntryAgreement f.program.contract.methods model.staticExceptions ∧ Views f.program.contract methods
 
 end HenceSourceBook

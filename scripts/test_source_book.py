@@ -211,5 +211,6 @@ if __name__ == "__main__":
             cli("build", SOURCE, package)
             result = cli("verify", SOURCE, package)
             assert "STATICCALL entry agrees" in result
+            assert "Getter bodies agree with the source interpreter" in result
             check_chain(package)
             check_edits(folder, package)

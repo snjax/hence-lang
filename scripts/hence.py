@@ -346,7 +346,11 @@ def perform(args, source):
                       "source checks can return an error in " + ", ".join(info["staticExceptions"]) + ".")
             else:
                 print("STATICCALL entry agrees with the parsed rules for all decoded methods.")
-            print("Body proofs target Fixed. Equivalence of all bodies to the source interpreter remains open.")
+            if args.command == "explain":
+                print("The verifier checks getter bodies against the source interpreter.")
+            else:
+                print("Getter bodies agree with the source interpreter.")
+            print("Writer and constructor body proofs still target Fixed.")
             return result
         if engine == "static":
             if len(info["methods"]) > 1:
