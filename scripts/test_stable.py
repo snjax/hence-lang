@@ -109,6 +109,7 @@ class StableTests(unittest.TestCase):
                 return (Path(tmp) / "StableLink" / "Stable" / (name + ".lean")).read_text()
             self.assertIn(".getter0 => ⟨0,0x706e5257,4,", generated("Methods"))
             self.assertIn(".getter1 => ⟨11,0xe50d33e3,4,", generated("Methods"))
+            self.assertNotIn("SizedRouter", generated("Methods"))
             self.assertIn("s % 21", generated("Table"))
             self.assertIn("getter1Value", generated("ViewPaths"))
             self.assertIn('s (.scalar "provider")', generated("View"))
@@ -121,6 +122,31 @@ class StableTests(unittest.TestCase):
                     altered[pc] ^= 1
                     with self.assertRaisesRegex(ValueError, "getter (body|header)"):
                         specialize("ViewPaths", "", link, altered)
+
+    def test_zero_suffix_guard(self):
+        from stable_views import specialize
+        # issued36() hashes to 0x9cc08a00. A three-byte input would satisfy
+        # the selector equality alone because CALLDATALOAD right-pads zeros.
+        row = Getter(3, "issued36", "shares", "uint256", 0x9cc08a00)
+        for getters, extra in (
+                ((row,), 28),
+                ((replace(row, field="provider", output="address"),), 24),
+                ((OWNER, row, replace(SHARES, index=12)), 70)):
+            link = replace(LINK, getters=getters)
+            raw = assemble(link)["stable.runtime"]
+            self.assertEqual(len(raw), len(self.images["stable.runtime"]) + extra)
+            guard = raw.index(bytes.fromhex("5b639cc08a0018")) + 7
+            self.assertEqual(raw[guard:guard+5], bytes.fromhex("6004361017"))
+            methods = specialize("Methods", "", link, raw)[1]
+            self.assertIn("import Hence.Proof.SizedRouter", methods)
+            self.assertIn("Proof.Router.compact", methods)
+            paths = specialize("Paths", "", link, raw)[1]
+            self.assertIn("Proof.Router.sizedFailure", paths)
+            self.assertIn("flag (i.data.length < 4)", paths)
+            altered = bytearray(raw)
+            altered[guard+1] = 3
+            with self.assertRaisesRegex(ValueError, "getter header"):
+                specialize("ViewPaths", "", link, altered)
 
     def test_scalar_view_rejections(self):
         import stable

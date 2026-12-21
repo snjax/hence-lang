@@ -130,19 +130,20 @@ def _metadata(link, runtime):
     for i, row in enumerate(link.getters):
         name = f"getter{i}"
         labels[name] = pc
-        labels[name + ".body"] = pc + 10
-        # DEST PUSH4 selector XOR PUSH1 reject JUMPI. Read the actual bytes
+        guard = bytes.fromhex("6004361017") if row.selector % 256 == 0 else b""
+        start = labels[name + ".body"] = pc + 10 + len(guard)
+        # DEST PUSH4 selector XOR [size check] PUSH1 reject JUMPI. Read the actual bytes
         # before decoding any stack expressions or traversing control flow.
         if (runtime[pc:pc+2] != b"\x5b\x63" or
                 int.from_bytes(runtime[pc+2:pc+6], "big") != row.selector or
-                runtime[pc+6:pc+10] != bytes.fromhex("18603657")):
+                runtime[pc+6:start] != b"\x18" + guard + bytes.fromhex("603657")):
             raise ValueError(f"unsupported Stable getter header at {pc}")
         end = pc + backend.getter_size(row)
         # PUSH0 NOT SLOAD, extract the high or low field, PUSH1 reply JUMP.
-        # The high field needs one alignment byte after the terminal jump.
-        body = {"provider": "5f195460601c60915600", "shares": "5f195460a01b60a01c609156"}
-        if runtime[pc+10:end] != bytes.fromhex(body[row.field]):
-            raise ValueError(f"unsupported Stable getter body at {pc+10}")
+        # ALIGN2 can leave a single zero byte after the terminal jump.
+        body = {"provider": "5f195460601c609156", "shares": "5f195460a01b60a01c609156"}
+        if runtime[start:end] != bytes.fromhex(body[row.field]).ljust(end-start, b"\x00"):
+            raise ValueError(f"unsupported Stable getter body at {start}")
         pc = end
     return dict(methods=methods, labels=labels, mode=mode, shift=template["shift"])
 
@@ -161,6 +162,10 @@ def specialize(part, text, link, runtime):
     if part == "Table":
         return False, _table(text, meta["mode"])
     if part == "Dispatch":
+        if router.sized(meta):
+            text = _replace(text, "(binding m).2.2.2", "(binding m).2.2")
+            text = _replace(text, "⟨id,size,last,_⟩", "⟨id,size,_⟩")
+            text = _replace(text, "Proof.Router.check id size last", "Proof.Router.checkSized id size")
         pattern = " | ".join("." + n for n in ["totalShares", *rows])
         return False, _replace(text, ".totalShares => []", pattern + " => []", 2)
     if part == "Certified":

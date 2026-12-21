@@ -49,8 +49,9 @@ def extract(getter):
 
 
 def getter_size(getter):
-    # Fixed header, PUSH0 NOT SLOAD, shifts, PUSH1 reply JUMP, ALIGN2.
-    return (10 + 3 + 3*len(extract(getter)) + 3 + 1) & ~1
+    # Header, optional PUSH1 4 SIZE LT OR, PUSH0 NOT SLOAD, shifts, jump, ALIGN2.
+    header = 10 if getter.selector % 256 else 15
+    return (header + 3 + 3*len(extract(getter)) + 3 + 1) & ~1
 
 
 def dispatch(getters=()):
@@ -69,9 +70,9 @@ def dispatch(getters=()):
     tags = [tag for _, _, tag in rows]
     if len(set(tags)) != len(tags):
         raise ValueError("duplicate Stable selector")
-    if any(type(tag) is not int or not 0 <= tag < 2**32 or tag % 256 == 0 for tag in tags):
-        raise ValueError("Stable compact router requires four-byte selectors with a nonzero last byte")
-    mode = bucket.choose(tags, False, max_depth=1) if getters else "low"
+    if any(type(tag) is not int or not 0 <= tag < 2**32 for tag in tags):
+        raise ValueError("Stable compact router requires four-byte selectors")
+    mode = bucket.choose(tags, False, max_depth=1, sized_arms=True) if getters else "low"
     methods = {}
     table = ["reject"] * 32
     for name, signature, selector in rows:
@@ -113,7 +114,7 @@ def runtime(hints=True, *, assets=None, pool=POOL, rate=6000, fee=2500, admin=2,
         emit(f"ALIGN2 {name}: DEST")
         code.source.append(b"\x63" + m["selector"].to_bytes(4, "big"))
         emit("XOR")
-        if m["size"] > 4:
+        if m["size"] > 4 or m["selector"] % 256 == 0:
             emit(f"{m['size']} SIZE LT OR")
         emit(f"@reject JUMPI {name}.body:")
 
