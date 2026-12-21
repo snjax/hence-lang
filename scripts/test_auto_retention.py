@@ -6,7 +6,7 @@ from auto_upgrade import assemble, certify
 import lake_build
 from test_auto_address_upgrade import ROOT, WORK, compile_source
 from test_auto_parameter_upgrade import ORDINARY, GUARDIAN, BOTH
-from test_hence import weaken_uniqueness
+from test_hence import weaken_transparency, weaken_uniqueness
 
 
 def reject(before, after, text, *markers):
@@ -34,7 +34,9 @@ def test_versions(base):
     for version in ("Earlier", "Later"):
         reject(old, new, weaken_uniqueness(proof, version),
                "Request.lean:", version + ".UniqueState.determined", "mismatch")
-        print("Rejected unrelated uniqueness theorem for", version, flush=True)
+        reject(old, new, weaken_transparency(proof, version),
+               "Request.lean:", version + ".transparent", "mismatch")
+        print("Rejected unrelated uniqueness and calldata theorems for", version, flush=True)
 
     # A real ABI certificate and a compatible layout still cannot discharge
     # the independent request for a behavior certificate.

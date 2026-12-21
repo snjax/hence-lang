@@ -7,7 +7,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_hence import ROOT, run, weaken_uniqueness
+from test_hence import ROOT, run, weaken_transparency, weaken_uniqueness
 from test_library_forward import FIRST
 
 
@@ -38,7 +38,7 @@ def wide(work):
 
 
 def bad_binding(source, client, package, *, kind=None):
-    """Check peer bytecode and state uniqueness in the independent delivery theorem."""
+    """Check peer bytecode, uniqueness and suffix transparency in the independent theorem."""
     import checked
     import verify
     import view_link
@@ -69,7 +69,8 @@ def bad_binding(source, client, package, *, kind=None):
     else:
         reject(boot + bytes([0]), runtime, proof, "StaticViews.paired")
     reject(boot, runtime, weaken_uniqueness(proof), "Generated.UniqueState.determined")
-    print("Kernel rejected a changed peer image and a weaker uniqueness theorem.", flush=True)
+    reject(boot, runtime, weaken_transparency(proof), "Generated.transparent")
+    print("Kernel rejected a changed peer image and weaker uniqueness and calldata theorems.", flush=True)
 
 
 def exercise(work, *, anvil=False, controls=False):

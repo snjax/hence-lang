@@ -111,13 +111,19 @@ def deployment(abi, batch):
     return dependency, parser, claim, fields
 
 
-def uniqueness(factory, *, raw=None, name="Generated"):
-    """Use the deployment witness or, for a linked peer, the same parsed source."""
+def uniqueness(factory, *, raw=None, runtime=None, name="Generated"):
+    """Direct deployments also check SameReceipt. Links hide their deployment
+    witness, so bind the source and the calldata guarantee to the same peer.
+    """
     entry = "entry" if factory else "d.initializer"
     claim = f"DSL.Contract.Determined d {entry}"
     evidence = f"{name}.UniqueState.determined"
-    if raw is None:
+    if raw is None and runtime is None:
         return claim, evidence
+    if raw is None or runtime is None:
+        raise ValueError("linked source and runtime must be supplied together")
+    claim += f" ∧ IR.Auto.Extension.Transparent d {list(runtime)}"
+    evidence += f", {name}.transparent"
     # The link hides its contract witness. Both predicates require the exact
     # parser result on these bytes, including any constructor arguments.
     if factory:

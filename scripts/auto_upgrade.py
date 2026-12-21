@@ -311,11 +311,12 @@ def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, mig
     abi = "".join(f' ++ "," ++ (DSL.abiJson ((DSL.ViewRouter.description {list(r.source)}).contract '
                   f'{placement[2]}).abi).compress' for r in readers)
     scope = "open EVM\n" if migrate_layout else ""
-    first, first_proof = checker.uniqueness(a.parameterized, raw="firstSource", name="Earlier")
-    second, second_proof = checker.uniqueness(b.parameterized, raw="secondSource", name="Later")
+    first, first_proof = checker.uniqueness(a.parameterized, raw="firstSource", runtime=a.runtime, name="Earlier")
+    second, second_proof = checker.uniqueness(b.parameterized, raw="secondSource", runtime=b.runtime, name="Later")
     expected = f"""import {module}
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
+import Hence.IR.Auto.Extension
 namespace Hence.Request
 {scope}set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}

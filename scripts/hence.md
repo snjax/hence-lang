@@ -1009,6 +1009,8 @@ The `--layout-from` tells the generator which physical slots to keep behind the 
 
 Every Auto upgrade also checks [state uniqueness](../Hence/DSL/Determinism.lean) for both source files. For a given starting state, call context and sequence of replies, every method and the constructor must admit at most one final state. This includes constructors with parameters. Uniqueness alone does not guarantee success. The gas and execution certificates establish when a call must succeed.
 
+Each implementation also carries a [calldata suffix proof](../Hence/IR/Auto/Extension.lean) tied to its source and runtime. Given a complete static ABI request and the same frame gas, appending bytes preserves the decoded arguments and the execution receipt under the implementation's entry assumptions. This statement covers calls to the two implementations. Proxy dispatch and migration use their own entry conditions.
+
 The [Compatible.migrateVersion](../Hence/IR/Auto/Version.lean) theorem applies the result after successful creation and any finite call history. The implementation between calls is replaced, the data stays in place. The second version is not started when replaced. This profile does not check the mechanism of changing the code, the authority of the administrator and the presence of service slots proxy.
 
 Without additional flags, you can change the interface. `--keep-abi` requires you to save methods, input and output types, call mode, `indexed` position events, and typed errors. New methods are acceptable. In the example above, the `available()` method still returns `uint256`, but the limit has increased from 10 000 to 20 000.
@@ -1311,6 +1313,8 @@ hence verify "$client" .work/LimitsView --engine static \
   --at "$at" --peer "$peer" --peer-package .work/Limits
 cat .work/LimitsView/assumptions.json
 ```
+
+The client's delivery theorem requires state uniqueness for the parsed peer and calldata suffix transparency for its exact runtime. This covers the peer's entire ABI, including methods outside the client's view list.
 
 For an `auto` external contract assembled with `--trust`, repeat the same flag and value on both client teams. The verifier will check the dependences of the composite theorem with `trust.json`. [formulae](../examples/static/README.md#use-an-approved-peer-build) profiles `checked` and [library](../examples/static/README.md#several-views-of-the-same-certified-library) have their own rules. There is only a strict check, and the package can be restored according to the approved `--peer`.
 

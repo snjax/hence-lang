@@ -1528,6 +1528,7 @@ Hence.IR.Auto.Batch.Pairwise
 Hence.IR.Auto.Batch.Source
 Hence.IR.Auto.Batch.Store
 Hence.IR.Auto.Deploy
+Hence.IR.Auto.Extension
 Hence.IR.Auto.Genesis.Creator
 Hence.IR.Auto.Genesis.Deploy
 Hence.IR.Auto.Genesis.Endow
@@ -1739,6 +1740,7 @@ Hence.Proof.ViewRouter.Tail
 +model
 Hence.DSL.Determinism
 Hence.IR.Auto.Deploy
+Hence.IR.Auto.Extension
 Hence.IR.Auto.Genesis.Creator
 Hence.IR.Auto.Genesis.Deploy
 Hence.IR.Auto.Genesis.Endow

@@ -39,9 +39,10 @@ namespace Hence.StaticViews
 {link}
 end Hence.StaticViews
 """
-    unique, determined = verify_auto.uniqueness(kind is not None, raw="peer")
+    unique, determined = verify_auto.uniqueness(kind is not None, raw="peer", runtime=server)
     expected = f"""import {module}
 import Hence.DSL.Determinism
+import Hence.IR.Auto.Extension
 import {view_router.REPORT}
 import Hence.DSL.Source.Json
 namespace Hence.Request

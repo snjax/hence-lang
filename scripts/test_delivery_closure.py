@@ -52,6 +52,12 @@ class Inventories(unittest.TestCase):
             elif profile.startswith("property-"):
                 self.assertNotIn("Hence.DSL.Determinism", groups[profile], profile)
 
+    def test_peer_suffixes(self):
+        groups, _ = closure.policies()
+        for name, modules in groups.items():
+            if name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
+                self.assertIn("Hence.IR.Auto.Extension", modules, name)
+
     def test_static_profiles(self):
         basic, linked, pinned = [closure.policy("static-" + name)
                                  for name in ("Standalone", "Linked", "Pinned")]

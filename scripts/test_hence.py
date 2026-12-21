@@ -30,6 +30,15 @@ def weaken_uniqueness(proof, namespace="Generated"):
     return prefix + ns + head + "theorem determined : True := True.intro\n" + end + tail
 
 
+def weaken_transparency(proof, namespace="Generated"):
+    """Replace the peer's tail guarantee while retaining all implementation lemmas."""
+    prefix, ns, body = proof.partition(f"namespace Hence.{namespace}\n")
+    head, end, tail = body.partition(f"end Hence.{namespace}")
+    assert ns and end and head.count("theorem transparent :") == 1
+    head = head.replace("theorem transparent :", "theorem originalTail :")
+    return prefix + ns + head + "theorem transparent : True := True.intro\n" + end + tail
+
+
 def run(directory, *args, success=True, contains=""):
     proc = subprocess.run([sys.executable, CLI, *args], cwd=directory, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
