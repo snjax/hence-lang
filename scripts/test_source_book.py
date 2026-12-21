@@ -248,9 +248,16 @@ def check_edits(folder, package):
     cli("build", late, exact)
     result = cli("verify", late, exact)
     assert "STATICCALL entry agrees" in result
+    # Swap a single real image at a time. If both differ, runtime layout
+    # recovery can reject the candidate before the creation code is checked.
+    mixed = folder / "mixed"
+    shutil.copytree(exact, mixed)
     for name in ("creation.hex", "runtime.hex"):
         assert (typed / name).read_bytes() != (exact / name).read_bytes()
-    cli("verify", late, typed, reject="creation.hex differs")
+        shutil.copyfile(typed / name, mixed / name)
+        cli("verify", late, mixed, reject=f"{name} differs from local compilation")
+        shutil.copyfile(exact / name, mixed / name)
+    cli("verify", late, typed, reject=".hex differs from local compilation")
     check_chain(exact, typed=True, after_move=True)
     reordered = folder / "Reordered.hence"
     reordered.write_text(with_errors(text, balance_first=True))
