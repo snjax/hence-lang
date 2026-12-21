@@ -1,3 +1,4 @@
+import Hence.IR.Auto.ServiceReadResult
 import Hence.Market.SwapProgress
 
 /-! Bind a successful swap to the program selected by the original frame.
@@ -19,6 +20,7 @@ def SwapResult (actions : List Nat) (p : DSL.Service.Program)
     let ev := ServiceCompletion.event actions imports name
     let selected := ServiceRoute.route p (Pure.input f)
     Reads f.owner readRs readTr observations ∧
+    readTr.all (ServiceReadResult.acknowledged (ServiceReadResult.signatures imports)) = true ∧
     Payments f.owner observations paidRs calls o.observed logs ∧
     ServiceCompletion.declaration ev name = true ∧
     o.exit = .returned (words.flatMap (EVM.write 32)) ∧
@@ -35,12 +37,12 @@ theorem SwapResult.returned (h : SwapResult actions p j f st o) :
     ∃ rs words tr, p.admits (ServiceRoute.route p (Pure.input f)).1 (Exchange.ambient j f)
       {sender := f.sender.val, args := (ServiceRoute.route p (Pure.input f)).2, read := st, static := f.readOnly}
       rs ⟨.success words,tr⟩ st ∧ o.exit = .returned (words.flatMap (EVM.write 32)) := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,exit,_,model⟩ := h
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,exit,_,model⟩ := h
   exact ⟨_,_,_,model,exit⟩
 
 theorem SwapResult.blocked (h : SwapResult actions p j f st o) :
     ∀ v ∈ o.observed, Gate.Blocked f.owner v := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,reads,paid,_⟩ := h
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,reads,_,paid,_⟩ := h
   obtain ⟨_,eq,safe⟩ := paid.blocked
   rw [eq]
   intro v mem
@@ -53,6 +55,7 @@ private theorem ofReceipt {q : Process} {post}
     (receipt : ServiceSettlement.Receipt actions imports q o post)
     (snap : snapshot q = snapshot (start j f))
     (reads : Reads f.owner readRs readTr q.observations)
+    (ack : readTr.all (ServiceReadResult.acknowledged (ServiceReadResult.signatures imports)) = true)
     (admitted : ∀ rs trace words, post rs trace words →
       let selected := ServiceRoute.route p (Pure.input f)
       p.admits selected.1 (Exchange.ambient j f)
@@ -66,7 +69,7 @@ private theorem ofReceipt {q : Process} {post}
   rw [owner] at pay
   rw [owner,sender] at last
   rw [sender] at result
-  exact ⟨readRs,readTr,_,rs,calls,logs,words,name,sold,bought,reads,pay,decl,exit,last,result⟩
+  exact ⟨readRs,readTr,_,rs,calls,logs,words,name,sold,bought,reads,ack,pay,decl,exit,last,result⟩
 
 /-- All direct entries, including receive. -/
 theorem Checked.directResult (h : Checked actions boot body base total w)
@@ -92,7 +95,7 @@ theorem Checked.directResult (h : Checked actions boot body base total w)
   rw [List.append_nil] at reads
   change q.observations = logs at obs
   rw [← obs] at reads
-  refine ofReceipt receipt ready.snap reads ?_
+  refine ofReceipt receipt ready.snap reads rfl ?_
   intro rs trace words model
   have selected : ServiceRoute.route p (Pure.input f) = _ := args.resolved
   dsimp only
@@ -123,7 +126,9 @@ theorem Checked.routedResultPost (h : Checked actions boot body base total w)
       (fun _ => rep.factory) ran ok
   obtain ⟨q,_,_,_,_,_,_,_,snap,_,_,done,seen⟩ := finish
   have slot : ServiceRouteSource.sameFactory j f r st := fun _ => rep.factory.symm
-  refine ofReceipt (done st slot rfl).2 (snap.trans ready.snap) (seen st slot) ?_
+  refine ofReceipt (done st slot rfl).2 (snap.trans ready.snap) (seen st slot) ?_ ?_
+  · unfold ServiceRouteSource.history
+    split <;> cases r.exact <;> rfl
   intro rs trace words model
   have admitted := model.2 clean valid
   have selected : ServiceRoute.route p (Pure.input f) = _ := args.resolved

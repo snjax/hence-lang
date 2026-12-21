@@ -47,13 +47,17 @@ def main():
         assert set(groups["liquidityRun.success"]) == lp
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
-        payments = coverage["paymentFailures"]
-        assert payments["signatures"] == groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
-        assert payments["exhausted"] == "inconclusive" and not payments["parentResultAssumed"]
-        assert payments["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
-        assert set(payments["rejected"]["send"]) == {"revert", "exception"}
-        assert set(payments["rejected"]["peer"]) == {"revert", "exception", "empty", "short"}
-        assert all(set(payments["rejected"][key]) == set(payments["rejected"]["peer"]) | {"false", "dirtyBool"}
+        interactions = coverage["interactionFailures"]
+        assert interactions["signatures"] == groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
+        assert interactions["exhausted"] == "inconclusive" and not interactions["parentResultAssumed"]
+        assert interactions["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
+        assert interactions["check"] == "Market.Replay.rejectedCall"
+        rejected = interactions["rejected"]
+        assert rejected["balanceOf"] == rejected["peerQuote"] == rejected["peer"]
+        assert rejected["factory"] == rejected["balanceOf"] + ["dirtyAddress"]
+        assert set(interactions["rejected"]["send"]) == {"revert", "exception"}
+        assert set(interactions["rejected"]["peer"]) == {"revert", "exception", "empty", "short"}
+        assert all(set(interactions["rejected"][key]) == set(interactions["rejected"]["peer"]) | {"false", "dirtyBool"}
                    for key in ("transfer", "transferFrom"))
         history = coverage["storageHistory"]
         assert history["scope"] == "admissibleSequences" and history["fromDeployment"]
@@ -192,8 +196,8 @@ def main():
                 "liquidityLogs", "lpSource", "liquidityEntryPaths", "liquidityPay"} <= names
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import Hence.Market.StateHistory" in expected
-        assert "paymentFailures : ∀ {p}" in expected and "w.paymentFailures raw body p" in expected
-        assert "Candidate.stages.verify.paymentFailures" in binding
+        assert "interactionFailures : ∀ {p}" in expected and "w.interactionFailures raw body p" in expected
+        assert "Candidate.stages.verify.interactionFailures" in binding
         assert "Market.Replay.NetworkCertified shares base actions boot body" in expected and "Candidate" not in expected
         assert "delivered.networks" in binding and "Market.Replay.Deployments" in binding
         assert coverage["networks"]["theorem"] == "Market.Replay.Deployments"

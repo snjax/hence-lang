@@ -16,7 +16,7 @@ import verify_market as package
 ENTRY = replay.HISTORY
 ABI = "Hence.DSL.Service.Json"
 TOKEN_HISTORY = "Hence.Market.TokenHistory"
-PAYMENT_FAILURE = "Hence.Market.PaymentFailure"
+INTERACTION_FAILURE = "Hence.Market.InteractionFailure"
 
 SOURCE_BINDING = """
 namespace Hence.Candidate
@@ -409,15 +409,17 @@ class MarketAudit(auto_trust.Audit):
                                                requires=["successfulPrice", "passedLimits", "fundedTransferFromTrue",
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
-        payments = dict(
+        interactions = dict(
             signatures=groups["swap"] + groups["routedResult"] + liquidity,
-            check="IR.Auto.ServicePaymentResult.probe", theorem="Required.paymentFailures",
+            check="Market.Replay.rejectedCall", theorem="Required.interactionFailures",
             parentResultAssumed=False, exhausted="inconclusive",
             requires=["admittedUnlockedGatedFrame", "matchingState", "liveKeys", "separateKeys",
                       "installedDirectRuntime", "validAmbient"],
             executable=["supportedPrefix", "rejectedCall", "localTail"],
             symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
-            rejected=dict(transfer=child_failures + ["false", "dirtyBool"],
+            rejected=dict(balanceOf=child_failures, peerQuote=child_failures,
+                          factory=child_failures + ["dirtyAddress"],
+                          transfer=child_failures + ["false", "dirtyBool"],
                           transferFrom=child_failures + ["false", "dirtyBool"],
                           peer=child_failures, send=["revert", "exception"]),
             proves=["observedChild", "restoredJournal", "revertOrException"],
@@ -481,7 +483,7 @@ class MarketAudit(auto_trust.Audit):
         return dict(checkedFields=groups, lifetime=False, externalBehavior="ABI", storageHistory=history,
                     networks=networks,
                     earlyRequirements=dict(self.guards), earlySummary=early, directPriceBounds=bounds,
-                    initialPayment=seed, routedGuardFailures=routed, paymentFailures=payments,
+                    initialPayment=seed, routedGuardFailures=routed, interactionFailures=interactions,
                     localFrameGasCaps=local,
                     quoteFrameGas=dict(sufficient=costs("quotes.observed"), boundsConsumption=False,
                                        requires=["matchingTokenSlot", "representableBalance",
@@ -554,16 +556,16 @@ import {replay.FRAME_GAS}
 import {module}
 import {ABI}
 import Hence.Market.RootInputs
-import {PAYMENT_FAILURE}
+import {INTERACTION_FAILURE}
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {package.literals(files)}
 structure Required : Prop extends
     Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
-  paymentFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
+  interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
     ∃ raw w, DSL.Exchange.Full.Sources shares base actions raw ∧
-      Market.Replay.Checked raw boot body {base} {total} w ∧ w.paymentFailures raw body p
+      Market.Replay.Checked raw boot body {base} {total} w ∧ w.interactionFailures raw body p
 def History (raw : List Nat) (w : Market.Replay.Witness) (p : DSL.Service.Program) (live : LP.Scope) :=
   w.execution raw boot body {base} {total} p live ∧ w.journal raw boot body {base} {total} p live ∧
   w.active raw boot body {base} {total} p live
@@ -584,9 +586,9 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem {main} : Required where
   toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
-  paymentFailures := fun {{_}} src =>
+  interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
-      Candidate.stages.verify.paymentFailures (Candidate.sources.translation.mp src)⟩
+      Candidate.stages.verify.interactionFailures (Candidate.sources.translation.mp src)⟩
 example : Market.Replay.Deployments shares base actions boot body {base} {total} :=
   {main}.networks
 theorem fundedNetworks : Market.Replay.FundedDeployments shares base actions boot body {base} {total} :=
@@ -678,7 +680,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", PAYMENT_FAILURE, *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", INTERACTION_FAILURE, *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)

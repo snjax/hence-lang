@@ -334,9 +334,9 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.Safety.revertRule", "IR.Auto.ServiceReplay.FromCreation.reverts",
     "IR.Auto.ServiceReplay.Decoding.deniedFunded",
     "IR.Auto.ServiceReplay.FromCreation.funded", "Market.Replay.Checked.callFunded",
-    "IR.Auto.ServicePaymentResult.probe_sound", "IR.Auto.ServicePaymentResult.Rejected.sound",
-    "IR.Auto.ServicePaymentResult.receipts",
-    "Market.Replay.Applied.payments", "Market.Replay.Checked.paymentFailures",
+    "IR.Auto.ServiceInteractionProbe.probe_sound", "IR.Auto.ServiceInteractionProbe.Rejected.sound",
+    "IR.Auto.ServiceReadResult.accepted", "IR.Auto.ServiceInteractionProbe.receipts",
+    "Market.Replay.Applied.interactions", "Market.Replay.Checked.interactionFailures",
     "IR.Auto.ServiceReplay.play_total", "IR.Auto.ServiceReplay.FromCreation.play_total",
     "IR.Auto.ServiceReplay.driveJournal_total", "IR.Auto.ServiceReplay.Request.installed",
     "IR.Auto.ServiceReplay.Eligible.toReady", "IR.Auto.ServiceReplay.Sufficient.images",
@@ -1062,7 +1062,7 @@ def main():
 
 MARKET_TESTS = (
     "imports", "entry", "replay", "history", "liquidity_execution", "surface", "segments", "pc",
-    "trade", "word_bounds", "payment_failures", "reserve", "trades", "price_inputs", "price_limits",
+    "trade", "word_bounds", "interaction_failures", "reserve", "trades", "price_inputs", "price_limits",
     "quote_result", "quote_gas", "swap_gas", "peer_gas", "settlement", "payout", "pay_eth", "direct_eth",
     "peer_quote", "static_gas", "peer_payment", "completion", "receipt", "peer_completion",
     "proportion", "lp_limits", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",

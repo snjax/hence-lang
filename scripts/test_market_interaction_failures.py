@@ -1,9 +1,9 @@
-"""Exercise rejection discovery at PC zero across payment roles and nested failures."""
+"""Exercise rejection discovery at PC zero across reads, payments and nested failures."""
 import subprocess
 
 import market_replay as replay
 from test_market_word_bounds import bounded
-from verify_market_entry import PAYMENT_FAILURE
+from verify_market_entry import INTERACTION_FAILURE
 
 
 def frames(plan):
@@ -41,11 +41,14 @@ def burn : Bytes := [95,86]
 
 -- The token can catch a failed CALL, a DELEGATECALL inheriting the pool
 -- sender, or an attempted callback to the locked pool, then return true.
-def caught (target : UInt8) (delegate : Bool) : Bytes :=
+def caught (target : UInt8) (delegate : Bool) (result : UInt8 := 1) : Bytes :=
   [95,95,95,95] ++ (if delegate then [] else [95]) ++
-    [96,target,0x5a,if delegate then 0xf4 else 0xf1,0x50] ++ reply 1
+    [96,target,0x5a,if delegate then 0xf4 else 0xf1,0x50] ++ reply result
 
 structure Fixture where
+  read : Bytes := reply 20
+  price : Bytes := reply 2
+  factory : Option Bytes := none
   transfer : Bytes := reply 1
   peer : Bytes := reply 0
   receiver : Bytes := []
@@ -67,12 +70,12 @@ def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Opti
       state := {current := slots, original := slots}
       balance := fun a => if a == 200 then value + supply else 0
       code := fun a => if a == 200 then code else
-        if a == 300 then (if supply == 0 then reply 200 else [97,1,244,95,82,96,32,95,243]) else
-        if a == 400 then dispatch (reply 20) c.transfer else
-        if a == 500 then dispatch (reply 2) c.peer else
+        if a == 300 then c.factory.getD (if supply == 0 then reply 200 else [97,1,244,95,82,96,32,95,243]) else
+        if a == 400 then dispatch c.read c.transfer else
+        if a == 500 then dispatch c.price c.peer else
         if a == 201 then stop else c.receiver}
     depth := c.depth}
-  (probe c.fuel j f, run j f)
+  (rejectedCall c.fuel j f, run j f)
 
 def check (sample : Case) (c : Fixture) : Bool :=
   let (_,_,value,supply,_) := sample
@@ -90,11 +93,17 @@ def check (sample : Case) (c : Fixture) : Bool :=
   | (none, none) => c.unsupported
   | (_, _) => false
 
-def matrix (sample : Case) : Bool :=
-  let (_,_,_,_,other) := sample
+def dirty : Bytes := [96,1,96,160,27,95,82,96,32,95,243]   -- 1 << 160
+
+def matrix (row : Case × Bool × Bool) : Bool :=
+  let (sample,lookup,quote) := row
+  let (_,_,_,supply,other) := sample
   let invalid := [stop,burn,[0],(reply 1).set 5 31]
   check sample {} &&
     check sample {transfer := (reply 1).set 5 33, peer := (reply 2).set 5 33, receiver := reply 2} &&
+    (supply == 0 || invalid.all fun x => check sample {read := x, want := 400}) &&
+    (!lookup || (dirty :: invalid).all fun x => check sample {factory := x, want := 300}) &&
+    (!quote || invalid.all fun x => check sample {price := x, want := 500}) &&
     (reply 0 :: reply 2 :: invalid).all (fun x => check sample {transfer := x, want := 400}) &&
     if other == 500 then invalid.all fun x => check sample {peer := x, want := other}
     else other == 0 || [stop,burn].all fun x => check sample {receiver := x, want := other}
@@ -115,7 +124,10 @@ def edge (sample : Case) : Bool :=
   | _ => false
 
 def controls (sample : Case) : Bool :=
-  edge sample && check sample {transfer := stop, fuel := 1} &&
+  edge sample &&
+    check sample {read := caught 200 false 20, nested := true} &&
+    check sample {read := caught 201 true 20, nested := true} &&
+    check sample {transfer := stop, fuel := 1} &&
     check sample {transfer := [0x41], unsupported := true} &&
     check sample {depth := 1024} &&
     [caught 201 false,caught 201 true,caught 200 false].all fun x =>
@@ -128,18 +140,25 @@ def exercise(plan):
     assert len(rows) == 20 and len({r[0] for r in rows}) == 19
     assert sum(r[-1] == 500 for r in rows) == 8 and sum(r[-1] in (100, 600) for r in rows) == 7
     code, _, _ = replay.market.link_runtime(plan)
-    tests = ",\n".join(map(str, rows))
-    text = f"""import {PAYMENT_FAILURE}
-namespace Hence.TestPaymentFailures
-open World World.Execution IR.Auto.ServicePaymentResult
+    ids = replay.market.entries(plan)
+    lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
+    quotes = {ids[r["name"]][0] for r in plan["routes"] if r["path"] == "Output"}
+    assert len(lookup) == len(quotes) == 4
+    tests = ",\n".join(
+        f"({row}, {str(row[3] == 0 or row[0] in lookup).lower()}, {str(row[0] in quotes).lower()})"
+        for row in rows)
+    text = f"""import {INTERACTION_FAILURE}
+namespace Hence.TestInteractionFailures
+open World World.Execution
+open Market.Replay (rejectedCall)
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
 {replay.literal("code", "EVM.Bytes", code)}
 {CHECKS}
-def samples : List Case := [{tests}]
+def samples : List (Case × Bool × Bool) := [{tests}]
 example : samples.all matrix = true := by native_decide
 example : controls (0,[],5,20,0) = true := by native_decide
-end Hence.TestPaymentFailures
+end Hence.TestInteractionFailures
 """
     try:
         replay.check(text)
@@ -151,10 +170,10 @@ def main():
     source = replay.DEFAULT.read_text()
     changed = bounded(source).replace("addLiquidity", "issueUnits").replace(
         "ethToTokenSwapInput", "buyUnits").replace("tokenToTokenSwapInput", "bridgeInput")
-    replay.lake_build.build(PAYMENT_FAILURE, stdout=subprocess.DEVNULL)
+    replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for plan in replay.market.trade_plans([source, changed]):
         exercise(plan)
-    print("Market payment discovery checked across 20 paths on each of two linked runtimes.")
+    print("Market CALL and STATICCALL rejection checked across 20 paths on each of two linked runtimes.")
 
 
 if __name__ == "__main__":
