@@ -34,6 +34,14 @@ cp "$src" original.hence
 if hence examples 2>error; then exit 1; fi
 grep -q 'File exists' error
 cmp "$src" original.hence
+pool=examples/pools/projects/FullStable.hence
+hence explain "$pool" > stable.json
+grep -q '"pool_runtime_bytes": 1871' stable.json
+hence prove "$pool" --no-round-trip --out Flow.lean | tee flow.log
+grep -q 'Hence.SourceClaim.noRoundTrip' flow.log
+grep -q 'TokenFlow.NoRoundTrip c' Flow.lean
+hence explain examples/fixed/Token.hence > token.log
+grep -q 'transferFrom' token.log
 hence demo arbitrage | tee arbitrage.log
 grep -q 'A sent 10000000000000000000, A received 9988004194104307008' arbitrage.log
 if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi

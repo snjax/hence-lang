@@ -79,14 +79,14 @@ def evaluate(stage, case, folder, source, row):
     if request.read_bytes() != source:
         raise ValueError("approved source changed during run")
     if stage == "build":
-        # --plan assembles the six images but does not produce a certificate.
-        preview = json.loads(command(folder, stage, "pool_project", request, "--plan"))
+        # Explain assembles all six images. The next step checks them.
+        preview = json.loads(command(folder, stage, "hence", "explain", request))
         if preview["profile"] != "Stable" or preview["project_sha256"] != release.sha(source):
             raise ValueError("preview does not match the approved Stable source")
         return preview
     if stage == "proof":
-        # --out rebuilds and compares the proof even if the package already exists.
-        command(folder, stage, "pool_project", request, "--out", target)
+        # Build checks the proof even if the package already exists.
+        command(folder, stage, "hence", "build", request, target)
     files = release.linked_package(target)
     if files["project.hence"] != source:
         raise ValueError("package differs from approved source")
@@ -107,7 +107,7 @@ def evaluate(stage, case, folder, source, row):
         snapshot = Path(temp)
         release.write_linked(snapshot, files)
         if stage == "replay":
-            command(folder, stage, "pool_project", request, "--check", snapshot)
+            command(folder, stage, "hence", "verify", request, snapshot)
             manifest = json.loads(files["manifest.json"])
             result = dict(tree_sha256=digest, axioms=manifest["axioms"],
                           modules=len(manifest["modules"]), toolchain=manifest["toolchain"])
