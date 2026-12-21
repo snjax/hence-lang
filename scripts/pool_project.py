@@ -1,9 +1,10 @@
 """Plan, prove or independently verify a pool deployment from one closed .hence file."""
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -251,6 +252,34 @@ def theorem(plan, images):
     return "\n" + parser + re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), template)
 
 
+# A package must be independent of the checkout path and installation depth.
+# Never resolve a dependency from the supplied project, even for local replays.
+PORTABLE = b'path = "hence"\n'
+
+
+def _local_path(folder):
+    return ("path = " + json.dumps(os.path.relpath(lp.ROOT, folder)) + "\n").encode()
+
+
+def _replace_path(folder, old, new):
+    path = folder / "lakefile.toml"
+    config = path.read_bytes()
+    if not config.endswith(b'[[require]]\nname = "hence"\n' + old):
+        raise ValueError("unexpected local Lake configuration")
+    path.write_bytes(config[:-len(old)] + new)
+
+
+@contextmanager
+def local_engine(folder):
+    """Bind a freshly generated project to the verifier for the duration of replay."""
+    local = _local_path(folder)
+    _replace_path(folder, PORTABLE, local)
+    try:
+        yield
+    finally:
+        _replace_path(folder, local, PORTABLE)
+
+
 def write(folder, plan, images):
     extra = theorem(plan, images)
     origin = plan.request.origin
@@ -262,10 +291,11 @@ def write(folder, plan, images):
     root = folder / (plan.module + ".lean")
     imports = "import Hence.DSL.PoolSource\n" if plan.full else ""
     root.write_text(imports + root.read_text() + extra)
+    _replace_path(folder, _local_path(folder), PORTABLE)
     return modules
 
 
-def audit(folder, plan, images, modules):
+def audit(folder, plan, images, modules, *, portable_config):
     roots = [f"Hence.{plan.profile}.requested"]
     origin = plan.request.origin
     if plan.stable:
@@ -275,6 +305,8 @@ def audit(folder, plan, images, modules):
     path = folder / "manifest.json"
     info = json.loads(path.read_bytes())
     info["sha256"]["project.hence"] = hashlib.sha256(plan.source).hexdigest()
+    if portable_config is not None:
+        info["sha256"]["lakefile.toml"] = hashlib.sha256(portable_config).hexdigest()
     info["project"] = dict(profile=plan.profile, **plan.pricing, maxPoolGas=plan.request.gas or None,
                            maxPoolBytes=plan.request.size or None, runtimeBytes=plan.price(images)[2])
     path.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
@@ -300,13 +332,23 @@ def prove(plan, target, *, check):
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)
         modules = write(folder, plan, images)
+        config = Path("lakefile.toml")
+        canonical = (folder / config).read_bytes()
+        legacy = False
         if supplied is not None:
+            # Legacy packages are accepted only at their original relative
+            # location. Match every byte before translating the old marker.
+            legacy_config = canonical[:-len(PORTABLE)] + _local_path(folder)
+            if legacy_config != canonical and supplied.get(config) == legacy_config:
+                legacy = True
+                supplied[config] = canonical
             if plan.stable:
                 compare({k: v for k, v in supplied.items() if k not in stable.GENERATED}, files(folder))
             else:
                 compare(supplied, files(folder), initial=True)
         with ws.stable_build(folder, target, modules) if plan.stable else nullcontext():
-            audit(folder, plan, images, modules)
+            with local_engine(folder):
+                audit(folder, plan, images, modules, portable_config=None if legacy else canonical)
             if supplied is not None:
                 compare(supplied, files(folder))
             else:

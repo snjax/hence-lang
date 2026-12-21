@@ -35,6 +35,24 @@ three linked token addresses. It accepts no packages or solver assumptions.
 Build and verification cover the deployment separately. For pool projects
 the CLI always checks proofs in Lean with the standard axiom policy.
 
+Pool packages can move between directories. Keep all files together and
+use the same Hence version to verify them. The manifest binds the portable
+`lakefile.toml`. The verifier regenerates the project in a private directory
+and binds its dependency to the local installation. It never runs Lake on
+the delivered files. Older packages containing a relative checkout path
+still require their original directory layout.
+
+## Supply conservation
+
+```sh
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean
+```
+
+For the [account model](../docs/fixed.md), this checks initial issuance and
+preservation of the sum of balances over every admitted history. Like
+`--no-round-trip`, this command works on the source alone. Use `verify`
+separately for a particular deployment.
+
 ## Publishing state before an external call
 
 Fixed chooses reentrancy protection automatically in `explain`, `build` and `verify`. The `--engine cei` option remains an alias for `--engine fixed`. Lean can execute commands in source files. Review your source before selecting `--engine fixed`. When invoked through the development script in a Git checkout, the CLI recognizes unmodified `examples/fixed/*.lean` files by comparing their bytes with `HEAD` and passing the checked copy to Lean. With the npm package or a release archive, explicitly select `--engine fixed` for trusted sources.

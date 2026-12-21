@@ -98,13 +98,16 @@ def evaluate(stage, case, folder, source, row):
             if release.sha(image) != expected:
                 raise ValueError(f"{name} differs from preview")
         return dict(tree_sha256=digest)
-    # A sibling snapshot preserves the package's relative Lake dependency.
-    # The verifier reconstructs its own proof from the images and approved DSL.
+    # Exercise cross-directory replay. Older packages still need a sibling
+    # snapshot because they recorded a relative path to the producer.
     previous = row["proof"] if stage == "replay" else row["replay"]
     if previous["status"] == "passed" and previous["result"]["tree_sha256"] != digest:
         raise ValueError("package changed between stages")
     with TemporaryDirectory(dir=folder) as temp:
         snapshot = Path(temp)
+        if files["lakefile.toml"].endswith(pool_project.PORTABLE):
+            snapshot /= "relocated"
+            snapshot.mkdir()
         release.write_linked(snapshot, files)
         if stage == "replay":
             command(folder, stage, "hence", "verify", request, snapshot)

@@ -1,5 +1,7 @@
 """Source, proof and artifact regressions for the single-file pool interface."""
 from dataclasses import replace
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -342,6 +344,52 @@ class Projects(unittest.TestCase):
             test = Path(tmp) / "CheckPlan.lean"
             test.write_text(parser + "\n".join(commands) + "\n")
             lp.run(lp.ROOT, "env", "lean", "--trust=0", str(test))
+
+    def test_portable_projects(self):
+        for name in PRICES:
+            with self.subTest(profile=name), TemporaryDirectory(dir=lp.WORK) as tmp:
+                plan, images = self.plans[name], self.images[name]
+                first = Path(tmp) / "before"
+                moved = Path(tmp) / "other location" / "after"
+                for folder in (first, moved):
+                    folder.mkdir(parents=True)
+                    project.write(folder, plan, images)
+                self.assertEqual(project.files(first), project.files(moved))
+                config = moved / "lakefile.toml"
+                canonical = config.read_bytes()
+                self.assertTrue(canonical.endswith(project.PORTABLE))
+                with project.local_engine(moved):
+                    self.assertTrue(config.read_bytes().endswith(project._local_path(moved)))
+                self.assertEqual(canonical, config.read_bytes())
+                with patch.object(project, "audit", side_effect=RuntimeError("reached audit")):
+                    with self.assertRaisesRegex(RuntimeError, "reached audit"):
+                        project.prove(plan, moved, check=True)
+                    config.write_bytes(canonical.replace(project.PORTABLE, b'path = "/unapproved"\n'))
+                    with self.assertRaisesRegex(ValueError, "lakefile.toml"):
+                        project.prove(plan, moved, check=True)
+
+    def test_package_binds_lake_dependency(self):
+        def fake_audit(folder, *args, **kwargs):
+            (folder / "manifest.json").write_text('{"sha256": {}}')
+
+        plan = self.plans["Stable"]
+        with TemporaryDirectory(dir=lp.WORK) as tmp, \
+                patch.object(project.stable, "audit", side_effect=fake_audit):
+            folder = Path(tmp) / "package"
+            project.prove(plan, folder, check=False)
+            config = folder / "lakefile.toml"
+            record = folder / "manifest.json"
+            hashes = json.loads(record.read_bytes())["sha256"]
+            self.assertEqual(hashes["lakefile.toml"], hashlib.sha256(config.read_bytes()).hexdigest())
+            project.prove(plan, folder, check=True)
+            project._replace_path(folder, project.PORTABLE, project._local_path(folder))
+            with self.assertRaisesRegex(ValueError, "manifest.json"):
+                project.prove(plan, folder, check=True)
+            # The old writer embedded a relative path and did not record its hash.
+            legacy = json.loads(record.read_bytes())
+            del legacy["sha256"]["lakefile.toml"]
+            record.write_text(json.dumps(legacy, sort_keys=True, indent=2) + "\n")
+            project.prove(plan, folder, check=True)
 
     def test_candidate_is_data(self):
         for name, plan in self.plans.items():
