@@ -59,9 +59,12 @@ For the [account model](../docs/fixed.md), this checks initial issuance and
 preservation of the sum of balances over every admitted history. Like
 `--no-round-trip`, this command works on the source alone. To check a
 local token deployment as well, append `--package .work/token --trust native`.
-The exported proof includes the package theorem, the issuance claim and the
-same assumptions about coverage and separation of allowance keys. The adjacent
-`.trust.json` lists trusted facts for the combined theorem.
+After successful deployment at a non-precompile address, `StoredSupply`
+proves conservation in the actual storage after every finite history of
+direct calls. It needs no assumptions about allowance keys. The separate
+`SupplyDelivery` result for the full account book still requires key
+coverage and separation. The adjacent `.trust.json` lists trusted facts
+for the combined theorem.
 
 ## Publishing state before an external call
 

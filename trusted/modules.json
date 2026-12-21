@@ -114,6 +114,7 @@
     "scripts/fixed_property.py",
     "scripts/book_property.py",
     "scripts/BookSupply.lean.in",
+    "scripts/BookLift.lean.in",
     "scripts/fixed_post.py",
     "scripts/auto_trust.py",
     "scripts/lake_build.py",

@@ -39,11 +39,22 @@ def check_delivery(folder, package):
     if not bad.returncode or "differs" not in bad.stdout or out.exists() or sidecar.exists():
         raise AssertionError(bad.stdout)
     path.write_bytes(SOURCE.read_bytes())
-    subprocess.run(args, cwd=ROOT, check=True)
+    proc = subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if (proc.returncode or "StoredSupply verified" not in proc.stdout
+            or "Full account book histories still require LP.Separate and PairHistory.Covers" not in proc.stdout):
+        raise AssertionError(proc.stdout)
     trust = json.loads(sidecar.read_bytes())
     assert trust["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
     assert trust["theorem"] == "Hence.Request.delivered"
-    assert "∧ SupplyDelivery" in out.read_text()
+    original = json.loads((package / "trust.json").read_bytes())
+    assert original["additional"] == trust["additional"]
+    text = out.read_text()
+    assert "∧ SupplyDelivery ∧ StoredSupply" in text
+    stored = text.split("def StoredSupply : Prop :=", 1)[1].split("theorem", 1)[0]
+    assert "storage 0 = EVM.read 32 data" in stored and "storage (1 + k)" in stored
+    assert "IR.Auto.Coverage.Direct request.addr" in stored
+    for premise in ("LP.Separate", "PairHistory.Covers", "LP.Scope", "SupportedSeries"):
+        assert premise not in stored
     result = subprocess.run(["lake", "env", "lean", "--trust=0", out], cwd=ROOT, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode or "sorryAx" in result.stdout or "Hence.Request.delivered" not in result.stdout:
@@ -60,6 +71,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
+        # The projection tactic must fail for a measure, ordinary slot or
+        # invariant that changes under replacement of the paired table.
+        import lake_build
+        lake_build.build("Hence.IR.Auto.Batch.PairProjection", stdout=subprocess.DEVNULL)
+        subprocess.run(["lake", "env", "lean", "--trust=0", "tests/FixedPairProjection.lean"],
+                       cwd=ROOT, check=True)
         source = SOURCE.read_text()
         test(folder, "Token", source)
         test(folder, "Fees", with_errors(source).replace("Account", "Holder")

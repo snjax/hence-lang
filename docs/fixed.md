@@ -104,11 +104,18 @@ hence prove examples/fixed/Token.hence --conserves-supply \
 lake env lean --trust=0 Delivered.lean
 ```
 
-This command rechecks the package, then proves conservation for its exact creation and runtime bytes. It accepts both direct and guarded local entry. To build the guarded variant, add `--guarded` to the token build command above. The proof covers successful creation followed by any supported finite history of direct calls, including reverts. The initial amount comes from the actual constructor arguments. The exported theorem retains the original delivery claim and adds `SupplyDelivery`. Its companion `Delivered.lean.trust.json` records the extra trusted facts and the digest of the exported file. Changing even whitespace in the approved source requires a new package.
+This command rechecks the package, then proves conservation for its exact creation and runtime bytes. It accepts both direct and guarded local entry. To build the guarded variant, add `--guarded` to the token build command above. The theorem covers successful creation at a non-precompile address followed by any finite history of direct calls, including reverts. Changing even whitespace in the approved source requires a new package.
 
-The execution result assumes distinct concrete keys for the declared allowance pairs (`LP.Separate`) and coverage of every pair touched by the history (`PairHistory.Covers`). The model-only result has neither storage assumption.
+The exported `Hence.Request.delivered` retains the package theorem and adds two distinct results.
 
-The bytecode certificate also includes [`PairHistory.Properties`](../Hence/IR/Auto/Batch/PairHistory.lean). Any property proved for every canonical constructor and call history applies to the final account book linked to the actual EVM receipts and state, under the same deployment and storage assumptions. Reverted calls keep the previous book. The property can depend on the original constructor context and arguments.
+| Result | Guarantee | Allowance assumptions |
+| --- | --- | --- |
+| `StoredSupply` | Slot 0 and the sum of all slots at `1 + address` equal the first word of the constructor arguments. | None |
+| `SupplyDelivery` | The full account book follows one source history, including its allowance values, and retains the initial supply. | Distinct keys for the tracked pairs (`LP.Separate`) and coverage of every pair accessed (`PairHistory.Covers`) |
+
+The [projection rule](../Hence/IR/Auto/Batch/PairProjection.lean) reads the allowance table from the actual storage before each call. The verifier checks that replacing this table preserves the ordinary slots, the invariant and the measured quantity. Even if two pairs shared a storage key, a delegated transfer could only redistribute balances. This proves conservation. It gives no guarantee about who was authorized to spend in that case. No extra EVM instructions are needed.
+
+The [general history rule](../Hence/IR/Auto/Batch/PairHistory.lean) still applies to any property proved for every canonical constructor and call history, under the storage assumptions of the full account book. The companion `Delivered.lean.trust.json` records extra trusted facts and the digest of the exported file.
 
 ## External calls and trust
 

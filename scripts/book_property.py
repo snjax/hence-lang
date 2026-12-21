@@ -11,6 +11,7 @@ import fixed_source
 import lake_build
 
 IMPORTS = ("Hence.DSL.Fixed.Property", "Hence.DSL.Fixed.BalanceRules")
+PROJECTION = "Hence.IR.Auto.Batch.PairProjection"
 
 
 def certificate(source):
@@ -56,7 +57,7 @@ def linked(source, package, trust):
     template = Path(__file__).with_name("BookLift.lean.in").read_text()
     lift = template.replace("@GUARDED@", "false" if direct else "true")
     model = Path(__file__).with_name("BookSupply.lean.in").read_text()
-    imports = "".join(f"import {mod}\n" for mod in IMPORTS)
+    imports = "".join(f"import {mod}\n" for mod in (*IMPORTS, PROJECTION))
     # Importing Remote.Replay in a single file reserves the tactic keyword
     # model. Escape the generated identifier in both the audit and the export.
     # Only generated Lean enters this string. The user source is a list of bytes.
@@ -64,12 +65,18 @@ def linked(source, package, trust):
     expected = imports + spec + lift
     goal = "Delivery ∧ LocalDelivery" if local else "Delivery"
     term = "original.1" if local else "original"
+    policy = fixed_pair_certificate.local_policy(" false" if direct else "")
     binding = files["Request.lean"]
     if binding.count("theorem delivered :") != 1 or binding.count("#print axioms delivered") != 1:
         raise ValueError("missing package root")
     binding = binding.replace("theorem delivered :", "theorem original :").replace(
-        "#print axioms delivered", f"""theorem delivered : ({goal}) ∧ SupplyDelivery :=
-  ⟨original, liftIssue {term}⟩
+        "#print axioms delivered", f"""theorem stored : StoredSupply := by
+  have cert := FixedRequest.certified
+  rw [FixedRequest.safe_eq] at cert
+  exact liftPhysical cert {policy} (by verify_no_peers _root_.HenceSourceBook.methods)
+
+theorem delivered : ({goal}) ∧ SupplyDelivery ∧ StoredSupply :=
+  ⟨original, liftIssue {term}, stored⟩
 #print axioms delivered""")
     with TemporaryDirectory() as tmp:
         report = auto_trust.check(files, Path(tmp), expected, binding, trust, ("FixedRequest",))
@@ -83,10 +90,13 @@ def prove(source, out, package=None, trust=None):
     lake_build.build(fixed_source.MODULE, *IMPORTS, stdout=subprocess.DEVNULL)
     preflight(source)
     if package is not None:
+        lake_build.build(PROJECTION, stdout=subprocess.DEVNULL)
         proof, report = linked(source, package, trust)
         auto_trust.publish(out, proof, report)
-        print("Verified the initial issuance and sum of balances on every supported direct history "
-              "from successful creation, subject to LP.Separate and PairHistory.Covers.")
+        print("StoredSupply verified. After successful creation at a non-precompile address, "
+              "the supply and sum of balances in storage equal the constructor amount "
+              "after every finite history of direct calls. No allowance key assumptions.")
+        print("Full account book histories still require LP.Separate and PairHistory.Covers.")
         return
     proof = certificate(source)
     with TemporaryDirectory(dir=lake_build.ROOT / ".lake") as folder:
