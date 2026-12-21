@@ -48,7 +48,11 @@ def main():
         assert coverage["checkedFailures"] == ["invalidABI", "nonpayableValue", "lockedEntry"]
         assert coverage["rollback"] == "completedFramesAndChildren"
         interactions = coverage["interactionFailures"]
-        assert interactions["signatures"] == groups["swap"] + groups["routedResult"] + groups["liquidityRun.success"]
+        assert interactions["firstChildOnly"] == groups["quotes.observed"]
+        assert interactions["signatures"] == (groups["swap"] + groups["routedResult"] +
+                                               groups["liquidityRun.success"] + groups["quotes.observed"])
+        assert len(interactions["signatures"]) == len(set(interactions["signatures"])) == 23
+        assert "sourceFailure" in interactions["fundedWritableOrView"]
         assert interactions["exhausted"] == "inconclusive" and not interactions["parentResultAssumed"]
         assert interactions["symbolic"] == ["Coverage.Children", "Coverage.Reached", "rejectedCall"]
         assert interactions["check"] == "Market.Replay.rejectedCall"

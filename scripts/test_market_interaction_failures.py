@@ -57,11 +57,13 @@ structure Fixture where
   nested : Bool := false
   unsupported : Bool := false
   depth : Nat := 0
+  snapshot : Bool := false
+  readOnly : Bool := false
 
 def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Option Outcome :=
   let (sel,args,value,supply,_) := sample
   let data := if args.isEmpty then [] else EVM.write 4 sel ++ args.flatMap (EVM.write 32)
-  let f : Frame := ⟨200,200,100,value,data,gas,false⟩
+  let f : Frame := ⟨200,200,100,value,data,gas,c.readOnly⟩
   let slots := fun (a : Address) (k : Nat) =>
     if a != 200 then 0 else if k == 0 then 400 else if k == Exchange.factorySlot then 300 else
     if k == 1 || k == LP.units 100 then supply else 0
@@ -75,13 +77,14 @@ def trial (sample : Case) (c : Fixture) (gas : Nat) : Option Observation × Opti
         if a == 500 then dispatch c.price c.peer else
         if a == 201 then stop else c.receiver}
     depth := c.depth}
-  (rejectedCall c.fuel j f, run j f)
+  (probe readSignatures c.snapshot c.fuel j f, run j f)
 
 def check (sample : Case) (c : Fixture) : Bool :=
   let (_,_,value,supply,_) := sample
   match trial sample c 2000000 with
   | (some v, some o) =>
       v.frame.codeAt.val == c.want && v.frame.sender == 200 && o.observed.contains v &&
+        (!c.snapshot || o.observed.head? == some v) &&
         o.exit == .reverted [] && o.pending.ledger.state.logs.isEmpty &&
         o.pending.ledger.state.transient 200 0 == 0 && o.pending.ledger.state.current 200 1 == supply &&
         o.pending.ledger.balance 200 == value + supply
@@ -94,6 +97,31 @@ def check (sample : Case) (c : Fixture) : Bool :=
   | (_, _) => false
 
 def dirty : Bytes := [96,1,96,160,27,95,82,96,32,95,243]   -- 1 << 160
+
+-- Ask this same pool for the same quote. With only 15,000 gas left in
+-- the nested call the token reverts, then the outer token returns 20.
+-- Both balanceOf calls have the same owner, sender, target and calldata.
+def recurse (sel : Nat) : Bytes :=
+  let body := [0x63] ++ EVM.write 4 sel ++
+    [96,224,27,95,82,96,1,96,4,82,95,95,96,36,95,96,200,97,0x3a,0x98,0xfa,0x50] ++ reply 20
+  [97,0x75,0x30,0x5a,0x10,96,UInt8.ofNat (8 + body.length),0x57] ++ body ++ [0x5b] ++ stop
+
+def snapshot (sel : Nat) : Bool :=
+  let sample : Case := (sel,[1],0,20,0)
+  [true,false].all fun readOnly =>
+    let c : Fixture := {snapshot := true, readOnly}
+    check sample c &&
+      [stop,burn,[0],(reply 1).set 5 31].all (fun x => check sample {c with read := x, want := 400}) &&
+      match trial sample {c with read := recurse sel} 2000000 with
+      | (none,some o) =>
+        o.exit.success && match o.observed with
+        | [first,callback,nested] =>
+          first.exit.success && !callback.exit.success && !nested.exit.success &&
+            first.frame.sender == nested.frame.sender && first.frame.owner == nested.frame.owner &&
+            first.frame.codeAt == nested.frame.codeAt && first.frame.data == nested.frame.data &&
+            failed readSignatures 200 nested
+        | _ => false
+      | _ => false
 
 def matrix (row : Case × Bool × Bool) : Bool :=
   let (sample,lookup,quote) := row
@@ -143,19 +171,22 @@ def exercise(plan):
     ids = replay.market.entries(plan)
     lookup = {ids[r["name"]][0] for r in plan["routes"] if r["lookup"]}
     quotes = {ids[r["name"]][0] for r in plan["routes"] if r["path"] == "Output"}
-    assert len(lookup) == len(quotes) == 4
+    views = [ids[r["name"]][0] for r in plan["surface"]["quotes"]]
+    assert len(lookup) == len(quotes) == len(set(views)) == 4
     tests = ",\n".join(
         f"({row}, {str(row[3] == 0 or row[0] in lookup).lower()}, {str(row[0] in quotes).lower()})"
         for row in rows)
     text = f"""import {INTERACTION_FAILURE}
 namespace Hence.TestInteractionFailures
 open World World.Execution
-open Market.Replay (rejectedCall)
+open IR.Auto.ServiceInteractionProbe (probe failed)
+open Market.Replay (readSignatures)
 set_option maxRecDepth 32000
 set_option maxHeartbeats 5000000
 {replay.literal("code", "EVM.Bytes", code)}
 {CHECKS}
 def samples : List (Case × Bool × Bool) := [{tests}]
+example : ({views} : List Nat).all snapshot = true := by native_decide
 example : samples.all matrix = true := by native_decide
 example : controls (0,[],5,20,0) = true := by native_decide
 end Hence.TestInteractionFailures
@@ -173,7 +204,7 @@ def main():
     replay.lake_build.build(INTERACTION_FAILURE, stdout=subprocess.DEVNULL)
     for plan in replay.market.trade_plans([source, changed]):
         exercise(plan)
-    print("Market CALL and STATICCALL rejection checked across 20 paths on each of two linked runtimes.")
+    print("Market CALL and STATICCALL rejection checked across 20 gated paths and 4 snapshot quotes on each of two linked runtimes.")
 
 
 if __name__ == "__main__":

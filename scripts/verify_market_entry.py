@@ -410,10 +410,10 @@ class MarketAudit(auto_trust.Audit):
                                                          "gasToCall", "completedChildIfLaunched"],
                                                reasons=["localRefusal", *child_failures]))
         interactions = dict(
-            signatures=groups["swap"] + groups["routedResult"] + liquidity,
-            check="Market.Replay.rejectedCall", theorem="Required.interactionFailures",
+            signatures=groups["swap"] + groups["routedResult"] + liquidity + snapshot,
+            firstChildOnly=snapshot, check="Market.Replay.rejectedCall", theorem="Required.interactionFailures",
             parentResultAssumed=False, exhausted="inconclusive",
-            requires=["admittedUnlockedGatedFrame", "matchingState", "liveKeys", "separateKeys",
+            requires=["admittedUnlockedFrame", "matchingState", "liveKeys", "separateKeys",
                       "installedDirectRuntime", "validAmbient"],
             executable=["supportedPrefix", "rejectedCall", "localTail"],
             symbolic=["Coverage.Children", "Coverage.Reached", "rejectedCall"],
@@ -423,7 +423,7 @@ class MarketAudit(auto_trust.Audit):
                           transferFrom=child_failures + ["false", "dirtyBool"],
                           peer=child_failures, send=["revert", "exception"]),
             proves=["observedChild", "restoredJournal", "revertOrException"],
-            fundedWritable=["emptyRevert", "sourceFailure", "exactReplyConsumption", "unchangedSourceState"])
+            fundedWritableOrView=["emptyRevert", "sourceFailure", "exactReplyConsumption", "unchangedSourceState"])
         execution = dict(inputs="framesWithoutReceipts", parentResultAssumed=False,
                          carries="ownerPersistentStorage", orderedReceipts=True,
                          requires=["deploymentGas", "installedDirectRuntime", "nonPrecompile",

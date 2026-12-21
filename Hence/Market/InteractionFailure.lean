@@ -3,7 +3,7 @@ import Hence.Market.FrameGas
 
 /-! A rejected child forces rollback. The executable premise starts at
     byte zero with an ordinary frame and consumes no parent receipt.
-    Apply the same inversion rule to every admitted gated entry. -/
+    Apply inversion to both guarded entries and snapshot reads. -/
 namespace Hence.Market.Replay
 open World World.Execution IR IR.Auto DSL.Exchange.Full ServiceInteractionProbe
 attribute [local irreducible] run project
@@ -15,7 +15,9 @@ variable {actions : List Nat} {boot body : EVM.Bytes} {base total : Nat} {w : Wi
 
 abbrev readSignatures := ServiceReadResult.signatures imports
 
-def rejectedCall := probe readSignatures
+/-- Obtain the search policy from the verified dispatcher. -/
+def rejectedCall (w : Witness) (fuel : Nat) (j : State) (f : Frame) :=
+  probe readSignatures (decide (w.protection f = .snapshot)) fuel j f
 
 private theorem SwapResult.clear (h : SwapResult actions p j f s o) :
     Clear readSignatures f.owner o.observed := by
@@ -53,49 +55,70 @@ theorem Applied.interactions (h : Applied actions w p live j f s o t)
     obtain ⟨_,_,_,lp⟩ := post
     exact lp.accounting.clear
 
+/-- Snapshot children can re-enter and catch a failure inside the same
+    contract. At a snapshot entry only the first direct call is justified
+    by the one-read postcondition. Its receipt precedes every descendant. -/
+theorem Applied.accepted {v : Observation} (h : Applied actions w p live j f s o t)
+    (seen : v ∈ o.observed) (head : w.protection f = .snapshot → o.observed.head? = some v) :
+    failed readSignatures f.owner v = false := by
+  cases mode : w.protection f with
+  | gated => exact h.interactions mode v seen
+  | snapshot =>
+    have first := head mode
+    rcases h with ⟨_,gated,_⟩ | ⟨r,_,_,role,post⟩
+    · rw [gated] at mode; contradiction
+    cases r <;> try (rw [role,Role.protection] at mode; contradiction)
+    obtain ⟨token,n,_,_,read,_⟩ := post.2.1
+    obtain ⟨_,_,_,_,matched,history,_⟩ := read.receipt
+    rw [history] at first
+    cases Option.some.inj first
+    have ack := ServiceReadResult.accepted (types := readSignatures)
+      (req := Market.Request.read token f.owner) (ans := .abi (.returned n)) rfl matched
+    simp [failed,ack]
+
 /-- The full journal is restored even if the remaining gas cannot pay for
-    the rejection. With a sufficient frame budget and a writable frame,
+    the rejection. With a sufficient frame budget and a permitted call mode,
     the only possibility is the exact source-level empty revert. -/
 def Witness.interactionFailures (w : Witness) (actions : List Nat) (body : EVM.Bytes)
     (p : DSL.Service.Program) : Prop :=
   ∀ {live j f s v}, LP.Separate live → ServiceReplay.Installed body j f →
     Inputs live j f → StateAt p live (project j f.owner) s → ¬ Gate.locked j f.owner →
-    ¬ ServiceReplay.denied p (Pure.input f) → w.protection f = .gated →
-    Rejected readSignatures j f v →
+    ¬ ServiceReplay.denied p (Pure.input f) →
+    Rejected readSignatures (decide (w.protection f = .snapshot)) j f v →
     ∃ o, run j f = some o ∧ v ∈ o.observed ∧ failed readSignatures f.owner v = true ∧
+      (w.protection f = .snapshot → o.observed.head? = some v) ∧
       Rollback.Restored j f.gas o ∧
-      ((o.exit = .reverted [] ∧ ServiceReplay.SourceRevert p j f s o [] .gated) ∨
+      ((o.exit = .reverted [] ∧ ServiceReplay.SourceRevert p j f s o [] (w.protection f)) ∨
        (o.exit = .exception ∧ o.gasLeft = 0 ∧
-         (f.readOnly = true ∨ f.gas < w.callBudget actions body f)))
+         ((f.readOnly = true ∧ w.viewFrame f = false) ∨ f.gas < w.callBudget actions body f)))
 
 theorem Checked.interactionFailures (h : Checked actions boot body base total w)
     (src : DSL.Service.Translation actions imports p) : w.interactionFailures actions body p := by
-  intro live j f s v sep img fit st free allowed gated found
-  obtain ⟨o,ran,seen,bad⟩ := found.sound h.opcodes img.image img.native
+  intro live j f s v sep img fit st free allowed found
+  obtain ⟨o,ran,seen,bad,head⟩ := found.sound h.opcodes img.image img.native
   have failedExit : o.exit.success = false := by
     apply Bool.eq_false_iff.mpr
     intro ok
     obtain ⟨_,app,_⟩ := h.stateStep src sep img fit st ran ok free allowed
-    rw [app.interactions gated v seen] at bad
+    rw [app.accepted seen (fun eq => head (decide_eq_true eq))] at bad
     contradiction
   have restored := (h.safety.rollback img.image ran).1 failedExit
-  refine ⟨o,ran,seen,bad,restored,?_⟩
+  refine ⟨o,ran,seen,bad,fun eq => head (decide_eq_true eq),restored,?_⟩
   rcases restored.reason with rev | ⟨exc,spent,_⟩
   · left
     have rejection := h.classifiedRule src sep img fit st ran rev
-    rw [gated] at rejection
     rcases rejection with ⟨busy,_⟩ | ⟨_,source⟩
     · exact (free busy).elim
     exact ⟨rev.trans (congrArg Exit.reverted source.1), source.1 ▸ source⟩
   · refine .inr ⟨exc,spent,?_⟩
-    by_cases static : f.readOnly = true
-    · exact .inl static
-    right
-    apply Nat.lt_of_not_le
-    intro enough
-    have funded := h.callFunded src img fit sep st free allowed
-      (.inl (Bool.eq_false_iff.mpr static)) enough ran
-    rw [exc] at funded
-    simp at funded
+    by_cases permitted : f.readOnly = false ∨ w.viewFrame f = true
+    · right
+      apply Nat.lt_of_not_le
+      intro enough
+      have funded := h.callFunded src img fit sep st free allowed permitted enough ran
+      rw [exc] at funded
+      simp at funded
+    left
+    simpa using permitted
 
 end Hence.Market.Replay

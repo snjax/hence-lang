@@ -27,10 +27,13 @@ def localTail : Nat → Process → Bool
     | .halt .. => true
     | _ => false
 
-def find (types : List DSL.Signature) (pool : Address) : Nat → Process → Option Observation
+/-- A snapshot rule may only know how to validate the first direct child.
+    Subsequent observations could belong to recursive calls on the same
+    owner with the same calldata. Never scan the flattened list for them. -/
+def find (types : List DSL.Signature) (firstOnly : Bool) (pool : Address) : Nat → Process → Option Observation
   | 0,_ => none
   | n+1,p => match step p with
-    | .next q => find types pool n q
+    | .next q => find types firstOnly pool n q
     | .enter t =>
       if Calls.precompile t.child.codeAt then none
       else match drive t.entry n (start t.entry t.child) with
@@ -39,14 +42,14 @@ def find (types : List DSL.Signature) (pool : Address) : Nat → Process → Opt
           let o : Observation := ⟨t.msg.kind,t.child,a.exit,a.gasLeft⟩
           if failed types pool o then
             if localTail n (resume t a) then some o else none
-          else find types pool n (resume t a)
+          else if firstOnly then none else find types firstOnly pool n (resume t a)
     | _ => none
 
-def probe (types : List DSL.Signature) (fuel : Nat) (j : State) (f : Frame) :=
-  find types f.owner fuel (start j f)
+def probe (types : List DSL.Signature) (firstOnly : Bool) (fuel : Nat) (j : State) (f : Frame) :=
+  find types firstOnly f.owner fuel (start j f)
 
 variable {types : List DSL.Signature} {n : Nat} {j : State} {p : Process} {f : Frame} {a : Outcome}
-  {pool : Address} {v : Observation}
+  {pool : Address} {v : Observation} {firstOnly : Bool}
 
 /-- Require a supported local continuation. Halt status, final gas,
     storage and logs do not enter this test. -/
@@ -63,14 +66,15 @@ private theorem tailRun (done : localTail n p = true) (entry : State) :
       exact ih done
     all_goals contradiction
 
-theorem find_sound (found : find types pool n p = some v) (entry : State) :
-    ∃ out, eval entry p = some out ∧ v ∈ out.observed ∧ failed types pool v = true := by
+theorem find_sound (found : find types firstOnly pool n p = some v) (entry : State) :
+    ∃ out, eval entry p = some out ∧ v ∈ out.observed ∧ failed types pool v = true ∧
+      (firstOnly = true → p.observations = [] → out.observed.head? = some v) := by
   induction n generalizing p with
   | zero => contradiction
   | succ n ih =>
     rw [find] at found
     cases move : step p <;> rw [move] at found
-    case next => rw [eval_next move]; exact ih found
+    case next => rw [eval_next move, ← historyNext move]; exact ih found
     case enter t =>
       dsimp only at found
       split at found
@@ -87,34 +91,43 @@ theorem find_sound (found : find types pool n p = some v) (entry : State) :
             next localOnly =>
               cases found
               obtain ⟨out,ran,observed⟩ := tailRun localOnly entry
-              refine ⟨out,ran,?_,bad⟩
+              refine ⟨out,ran,?_,bad,?_⟩
+              · rw [observed]
+                exact List.mem_append_right _ List.mem_cons_self
+              intro _ empty
               rw [observed]
-              exact List.mem_append_right _ List.mem_cons_self
+              simp [resume, Calls.finishCall, (Calls.entered (entered_step move)).history, empty]
             contradiction
-          exact ih found
+          split at found
+          · contradiction
+          next later =>
+            obtain ⟨out,ran,seen,bad,_⟩ := ih found
+            exact ⟨out,ran,seen,bad,fun h => (later h).elim⟩
     all_goals contradiction
 
-theorem probe_sound (native : Calls.precompile f.codeAt = false) (found : probe types n j f = some v) :
-    ∃ out, run j f = some out ∧ v ∈ out.observed ∧ failed types f.owner v = true := by
-  obtain ⟨out,ran,seen,bad⟩ := find_sound found j
-  exact ⟨out,run_of_path native (.refl _) ran,seen,bad⟩
+theorem probe_sound (native : Calls.precompile f.codeAt = false) (found : probe types firstOnly n j f = some v) :
+    ∃ out, run j f = some out ∧ v ∈ out.observed ∧ failed types f.owner v = true ∧
+      (firstOnly = true → out.observed.head? = some v) := by
+  obtain ⟨out,ran,seen,bad,head⟩ := find_sound found j
+  exact ⟨out,run_of_path native (.refl _) ran,seen,bad,fun h => head h rfl⟩
 
 /-- Unbounded interface for symbolic callers. Supply a reached parent
     instruction and the failed child, or let the executable probe certify
     the whole premise. Neither alternative assumes a parent receipt. -/
-def Rejected (types : List DSL.Signature) (j : State) (f : Frame) (v : Observation) : Prop :=
-  (∃ fuel, probe types fuel j f = some v) ∨
+def Rejected (types : List DSL.Signature) (firstOnly : Bool) (j : State) (f : Frame) (v : Observation) : Prop :=
+  (∃ fuel, probe types firstOnly fuel j f = some v) ∨
     (Coverage.Children j f ∧ ∃ p t b, Coverage.Reached (start j f) p ∧ step p = .enter t ∧
-      run t.entry t.child = some b ∧ v = ⟨t.msg.kind,t.child,b.exit,b.gasLeft⟩ ∧ failed types f.owner v = true)
+      run t.entry t.child = some b ∧ v = ⟨t.msg.kind,t.child,b.exit,b.gasLeft⟩ ∧ failed types f.owner v = true ∧
+      (firstOnly = true → p.observations = []))
 
-theorem Rejected.sound {body} (rejected : Rejected types j f v)
+theorem Rejected.sound {body} (rejected : Rejected types firstOnly j f v)
     (cert : Coverage.accepts body = true) (image : j.ledger.code f.codeAt = body)
     (native : Calls.precompile f.codeAt = false) :
-    ∃ out, run j f = some out ∧ v ∈ out.observed ∧ failed types f.owner v = true := by
-  rcases rejected with ⟨_,found⟩ | ⟨children,p,t,b,path,move,child,rfl,bad⟩
+    ∃ out, run j f = some out ∧ v ∈ out.observed ∧ failed types f.owner v = true ∧
+      (firstOnly = true → out.observed.head? = some v) := by
+  rcases rejected with ⟨_,found⟩ | ⟨children,p,t,b,path,move,child,rfl,bad,head⟩
   · exact probe_sound native found
   obtain ⟨out,ran⟩ := Coverage.run_total cert image native children
-  refine ⟨out,ran,?_,bad⟩
   obtain ⟨_,tree,_⟩ := watchRun (protect := Executed) (fun _ h => h) rfl ran
   cases path.suffix tree with
   | next op | halt op => rw [move] at op; contradiction
@@ -123,8 +136,10 @@ theorem Rejected.sound {body} (rejected : Rejected types j f v)
     cases op
     cases executed.eq_of_run child
     obtain ⟨_,seen,_⟩ := tail.observations
-    rw [seen]
-    exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+    refine ⟨out,ran,?_,bad,?_⟩ <;> rw [seen]
+    · exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+    intro h
+    simp [resume, Calls.finishCall, (Calls.entered (entered_step move)).history,head h]
 
 def Clear (types : List DSL.Signature) (pool : Address) (obs : List Observation) : Prop :=
   ∀ o ∈ obs, failed types pool o = false
