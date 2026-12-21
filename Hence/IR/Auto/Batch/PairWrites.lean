@@ -392,28 +392,14 @@ elab_rules : tactic
     $[errors $errors:ident]? $[nativeHashes%$fast]?) =>
     withMainContext do
   let es ← elabTerm events none
-  let rules := #[store, events] ++ (← Update.eventRules es) ++ extra.getElems
-  let baseRules := rules.size
+  let outcomes := #[store, events] ++ (← Update.eventRules es) ++ extra.getElems
   let rules ← if let some errs := errors then do
     let check ← if fast.isSome then `(tactic| native_decide) else `(tactic| decide +kernel)
-    pure (rules ++ (← FrameProof.errorRules (← elabTerm errs none) check))
-  else pure rules
-  -- Typed paths branch on the debit precondition before arithmetic.
-  -- Preserve the DSL sub-expression until checking its actual result.
-  let target := (← instantiateMVars (← getMainTarget))
-  let immediate := target.find? (fun e => e.isAppOf ``DeferredBody && e.getAppNumArgs ≥ 2 &&
-      (e.getAppArgs[1]!).isConstOf ``Bool.false)
-  -- A deferred path with an empty error catalog has ordinary checked
-  -- debits, but still needs to certify that its revert data is empty.
-  let raw := rules.size == baseRules || immediate.isSome
-  let debit ← if raw then `(tactic| normalize_debit) else `(tactic| skip)
-  -- CHECK_FIRST lifts to an explicit guard plus a raw SUB. Only then may
-  -- the guard replace the checked source debit. In a checked trace the
-  -- evaluator itself supplies sub = none / sub = some z at each branch.
-  -- Keep the same expression on the source side for that substitution.
-  let early := if raw then #[mkIdent ``earlyDebit, mkIdent ``earlyFailure] else #[]
-  -- simp_all clears reflexive error layouts on typed paths. Later
-  -- event and denial passes still refer to those local declarations.
+    pure (outcomes ++ (← FrameProof.errorRules (← elabTerm errs none) check))
+  else pure outcomes
+  -- Keep reflexive error layouts for the denial pass. normalize_noop
+  -- can still clear those facts on a success path, so the later log
+  -- pass uses only the stable outcome rules.
   let refinePath ← if errors.isSome then
     `(tactic| simp only [*, ↓reduceIte, Normalize.liftNone, Normalize.liftSome,
       DSL.Fixed.Flow.bind, true_and, EVM.modulus])
@@ -474,13 +460,24 @@ elab_rules : tactic
             AddressTail.index, AddressTail.indexR, AddressTail.keyOf, AddressTail.observe, storeAbove, readAbove, transferUnits,
             Normalize.liftBind, Normalize.bindAssoc, Accounts.liftedFailure, $[$rules:ident],*]
           repeat' first | apply And.intro | intro
-          all_goals try simp (disch := assumption) only [waived, charged, noDebit, $[$early:ident],*,
+          -- Checked SUB branches already carry the equation for that
+          -- path (sub = none / some z). Keep the source subtraction until
+          -- refinePath can use it. Only use raw debit rules in the absence
+          -- of such an equation. An unused error declaration is irrelevant.
+          all_goals try
+            run_tac withMainContext do
+              for localDecl in ← getLCtx do
+                if localDecl.type.isAppOfArity ``Eq 3 &&
+                    localDecl.type.appFn!.appArg!.isAppOf ``DSL.Checked.sub then failure
+            try simp (disch := assumption) only [earlyDebit, earlyFailure, Normalize.liftSome,
+              Normalize.liftNone, DSL.Fixed.Flow.bind]
+            try normalize_debit
+          all_goals try simp (disch := assumption) only [waived, charged, noDebit,
             Normalize.liftSome, Normalize.liftNone, DSL.Fixed.Flow.bind, sameStore]
-          all_goals try $debit:tactic
           all_goals try $refinePath:tactic
           all_goals try normalize_noop
           all_goals try normalize_event_steps (true, false) [Normalize.bindAssoc, Accounts.liftedFailure,
-            Normalize.liftNone, Normalize.liftSome, assign, $[$rules:ident],*]
+            Normalize.liftNone, Normalize.liftSome, assign, $[$outcomes:ident],*]
           all_goals try simp (disch := assumption) only [sameStore]
           all_goals try
             run_tac do unless (← getMainTarget).isAppOf ``LT.lt do failure

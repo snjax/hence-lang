@@ -56,16 +56,23 @@ class History(unittest.TestCase):
 def check_debit_barrier(code, broken):
     from test_source_book import check_lifted_barrier
     ns = fixed_views.fixed_source.NAMESPACE
-    source = fixed_views.fixed_source.declarations(SOURCE.read_bytes())
-    plan, getters, updates, methods, *_ = fixed_views.propose(fixed_views._prelude(ns, source), ns)
-    out = fixed_views.fixed_update_image.compile_runtime(
-        updates, getters=getters, methods=methods, order=list(methods), guarded=False,
-        creation_plan=plan, match_code=code)
-    idx = list(methods).index("transfer")
-    start = out.body_pc[idx]
-    valid = fixed_views.lift.guarded_reason(code, start, delayed=True)
-    invalid = fixed_views.lift.guarded_reason(broken, start, delayed=True)
-    check_lifted_barrier(source, idx, valid, invalid)
+    # An unused error changes the ABI catalog but not either debit.
+    # Exercise the actual raw allowance path with the extra declaration,
+    # and the ordinary balance path with the source that produced the image.
+    original = SOURCE.read_bytes()
+    extra = original.replace(b"  constructor(", b"  error Ack(address)\n  constructor(")
+    assert extra != original
+    for name, raw in (("transfer", original), ("transferFrom", extra)):
+        source = fixed_views.fixed_source.declarations(raw)
+        plan, getters, updates, methods, *_ = fixed_views.propose(fixed_views._prelude(ns, source), ns)
+        out = fixed_views.fixed_update_image.compile_runtime(
+            updates, getters=getters, methods=methods, order=list(methods), guarded=False,
+            creation_plan=plan, match_code=code)
+        idx = list(methods).index(name)
+        start = out.body_pc[idx]
+        valid = fixed_views.lift.guarded_reason(code, start, delayed=True)
+        invalid = fixed_views.lift.guarded_reason(broken, start, delayed=True)
+        check_lifted_barrier(source, idx, valid, invalid, table="pairBase" in updates.rows[name])
     print("Lean rejected a lost static exception on the debit failure path.", flush=True)
 
 
