@@ -334,6 +334,8 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine)
         candidate = info.get("candidate")
         engine = info["engine"]
+        if getattr(args, "guarded", False) and engine != "book":
+            raise ValueError("--guarded requires Fixed or a source account book")
         if engine == "book" and args.engine in (None, "auto"):
             import fixed_source
             from verify_fixed import run
@@ -701,8 +703,10 @@ def main():
             except ValueError as exc:
                 parser.error(str(exc))
             args.engine = "fixed"
-        if (args.closed_peers or args.guarded) and args.engine != "fixed":
-            parser.error("--closed-peers and --guarded require Fixed")
+        if args.closed_peers and args.engine != "fixed":
+            parser.error("--closed-peers requires Fixed")
+        if args.guarded and args.engine not in (None, "auto", "fixed"):
+            parser.error("--guarded requires Fixed or a source account book")
         if args.guarded and (getattr(args, "direct_entry", False) or getattr(args, "optimize", False)):
             parser.error("--guarded cannot be combined with --direct-entry or --optimize")
     if args.command == "explain" and getattr(args, "trust", None) and args.engine not in ("market", "market-factory"):
@@ -872,10 +876,10 @@ def main():
                 return ratio_property.prove(args.source.read_bytes(), *args.nondecreasing_ratio,
                                             args.out, args.package)
             if args.conserves_supply:
-                if args.package or args.assume or args.trust or args.engine != "auto":
-                    raise ValueError("--conserves-supply accepts only an account book source and optional --out")
+                if args.assume or args.engine != "auto" or (args.trust and not args.package):
+                    raise ValueError("--conserves-supply requires an account book and uses --trust only with --package")
                 import book_property
-                return book_property.prove(args.source.read_bytes(), args.out)
+                return book_property.prove(args.source.read_bytes(), args.out, args.package, args.trust)
             if args.no_round_trip:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--no-round-trip accepts only a pool source and optional --out and --package")

@@ -1,4 +1,5 @@
-"""Source-only issuance properties and rejection controls. No EVM process."""
+"""Check account issuance, optional packaged executions and their self-contained exports."""
+import argparse
 from pathlib import Path
 import subprocess
 import sys
@@ -7,14 +8,14 @@ from tempfile import TemporaryDirectory
 from test_source_book import SOURCE, ROOT, with_errors
 
 
-def test(folder, name, text, *, success):
+def test(folder, name, text, *, rejection=None):
     path, out = folder / (name + ".hence"), folder / (name + ".lean")
     path.write_text(text)
     proc = subprocess.run([sys.executable, "-B", "scripts/hence.py", "prove", path,
                            "--conserves-supply", "--out", out], cwd=ROOT, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if not success:
-        if not proc.returncode or out.exists() or "Proved for" in proc.stdout:
+    if rejection:
+        if not proc.returncode or out.exists() or rejection not in proc.stdout or "Proved for" in proc.stdout:
             raise AssertionError(proc.stdout)
         print(f"Rejected {name}", flush=True)
         return
@@ -26,14 +27,47 @@ def test(folder, name, text, *, success):
     print(f"Checked {name}", flush=True)
 
 
+def check_delivery(folder, package):
+    import hashlib
+    import json
+    path, out = folder / "Update.hence", folder / "Delivered.lean"
+    args = [sys.executable, "-B", "scripts/hence.py", "prove", path, "--conserves-supply",
+            "--package", package, "--trust", "native", "--out", out]
+    path.write_bytes(SOURCE.read_bytes() + b"\n")
+    sidecar = out.with_name(out.name + ".trust.json")
+    bad = subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if not bad.returncode or "differs" not in bad.stdout or out.exists() or sidecar.exists():
+        raise AssertionError(bad.stdout)
+    path.write_bytes(SOURCE.read_bytes())
+    subprocess.run(args, cwd=ROOT, check=True)
+    trust = json.loads(sidecar.read_bytes())
+    assert trust["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
+    assert trust["theorem"] == "Hence.Request.delivered"
+    assert "∧ SupplyDelivery" in out.read_text()
+    result = subprocess.run(["lake", "env", "lean", "--trust=0", out], cwd=ROOT, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode or "sorryAx" in result.stdout or "Hence.Request.delivered" not in result.stdout:
+        raise AssertionError(result.stdout)
+    for entry in trust["additional"]:
+        assert entry["name"].removeprefix("Hence.") in result.stdout, entry
+    print(f"Checked deployment, trust export and stale-source rejection for {package}", flush=True)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--package", action="append", type=Path, default=[],
+                        help="also replay a Token.hence package built with --trust native")
+    args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         source = SOURCE.read_text()
-        test(folder, "Token", source, success=True)
+        test(folder, "Token", source)
         test(folder, "Fees", with_errors(source).replace("Account", "Holder")
-             .replace("external transfer(", "external send("), success=True)
+             .replace("external transfer(", "external send("))
         test(folder, "Unissued", source.replace("creator.balance = initial", "creator.balance = 0"),
-             success=False)
+             rejection="expected the entire initial supply to be issued to msg.sender")
         test(folder, "ExtraMint", source.replace("    dst.balance = ?", "    dst.balance += amount\n"
-                                                "    supply += amount"), success=False)
+                                                "    supply += amount"), rejection="transfer is outside the conserved account book profile")
+        for package in args.package:
+            with TemporaryDirectory() as target:
+                check_delivery(Path(target), package.resolve())

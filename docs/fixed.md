@@ -76,6 +76,18 @@ For each valid constructor amount `n`, the proof establishes successful initiali
 
 Lean checks the exact source bytes and every endpoint of the parsed account book. The proof works with either allowance policy and with typed errors. It needs no EVM image or storage assumptions. It uses the specialized [account book interpretation](../Hence/DSL/Fixed/Source.lean). The separate build and verification steps above check deployment and execution under the reported storage assumptions.
 
+### Checking the deployed token
+
+```sh
+hence prove examples/fixed/Token.hence --conserves-supply \
+  --package .work/token --trust native --out Delivered.lean
+lake env lean --trust=0 Delivered.lean
+```
+
+This command rechecks the package, then proves conservation for its exact creation and runtime bytes. It accepts both direct and guarded local entry. To build the guarded variant, add `--guarded` to the token build command above. The proof covers successful creation followed by any supported finite history of direct calls, including reverts. The initial amount comes from the actual constructor arguments. The exported theorem retains the original delivery claim and adds `SupplyDelivery`. Its companion `Delivered.lean.trust.json` records the extra trusted facts and the digest of the exported file. Changing even whitespace in the approved source requires a new package.
+
+The execution result assumes distinct concrete keys for the declared allowance pairs (`LP.Separate`) and coverage of every pair touched by the history (`PairHistory.Covers`). The model-only result has neither storage assumption.
+
 The bytecode certificate also includes [`PairHistory.Properties`](../Hence/IR/Auto/Batch/PairHistory.lean). Any property proved for every canonical constructor and call history applies to the final account book linked to the actual EVM receipts and state, under the same deployment and storage assumptions. Reverted calls keep the previous book. The property can depend on the original constructor context and arguments.
 
 ## External calls and trust

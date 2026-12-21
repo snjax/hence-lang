@@ -1,0 +1,51 @@
+namespace Hence.SourceClaim
+open DSL.Fixed HenceSourceBook
+
+def Issued (_ : Context) (xs : List Nat) (b : HenceSourceBook.State) : Prop :=
+  ∃ n, xs = [n] ∧ n < 2^256 ∧ b.supply = n ∧ sumsTo b.balances n
+
+theorem holds {ds : List (Endpoint State)} (kept : ConservesSupply ds) :
+    ∀ c xs a b, c.Canonical → init.init c xs = .done a → Property.History ds a b → Issued c xs b := by
+  intro c xs a b canon start hist
+  have valid : ∃ n, xs = [n] ∧ n < 2^256 := by
+    match xs with
+    | [] | _::_::_ => simp [init, boot, Field.layout, accepts] at start
+    | [n] =>
+      refine ⟨n, rfl, ?_⟩
+      apply Classical.byContradiction
+      intro bad
+      simp [init, boot, Field.layout, accepts, Atom.accepts, bad] at start
+  obtain ⟨n, rfl, width⟩ := valid
+  obtain ⟨s, hs, all⟩ := kept c n canon width
+  rw [start] at hs
+  cases hs
+  exact ⟨n, rfl, width, all b hist⟩
+
+theorem resolve {bytes : List Nat} {m : Model} {ds : List (Endpoint State)}
+    (eq : (parse bytes).toOption = some m)
+    (rows : ds = m.rows.map Row.endpoint)
+    (claim : ∃ x, (parse bytes).toOption = some x ∧ ConservesSupply (x.rows.map Row.endpoint)) :
+    ConservesSupply ds := by
+  obtain ⟨x, px, kept⟩ := claim
+  rw [eq] at px
+  cases Option.some.inj px
+  exact rows.symm ▸ kept
+end Hence.SourceClaim
+
+namespace Hence.Request
+open DSL.Fixed IR.Auto.Batch FixedRequest HenceSourceBook
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
+
+def SupplyDelivery : Prop :=
+  ∃ p router gs reads writes,
+    PairCertificate pinnedInit pinnedRuntime p init slots pairBase condition router
+      FixedRequest.events methods gs reads writes @GUARDED@ ∧
+    PairHistory.PropertyResult pinnedInit pinnedRuntime p init slots pairBase condition router
+      FixedRequest.events methods gs reads writes @GUARDED@ SourceClaim.Issued
+
+theorem liftIssue (h : Delivery) : SupplyDelivery := by
+  obtain ⟨p, router, gs, reads, writes, cert, _, _, _, _, _, _, _, bound, properties, _⟩ := h
+  have kept := SourceClaim.resolve bound.1.1 bound.2.1 SourceClaim.issuedSupply
+  exact ⟨p, router, gs, reads, writes, cert, properties SourceClaim.Issued (SourceClaim.holds kept)⟩
+end Hence.Request

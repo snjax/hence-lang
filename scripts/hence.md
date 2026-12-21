@@ -56,9 +56,12 @@ hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lea
 ```
 
 For the [account model](../docs/fixed.md), this checks initial issuance and
-preservation of the sum of balances over every admitted history. This
-command works on the source alone. Use `verify`
-separately for a particular deployment.
+preservation of the sum of balances over every admitted history. Like
+`--no-round-trip`, this command works on the source alone. To check a
+local token deployment as well, append `--package .work/token --trust native`.
+The exported proof includes the package theorem, the issuance claim and the
+same assumptions about coverage and separation of allowance keys. The adjacent
+`.trust.json` lists trusted facts for the combined theorem.
 
 ## Publishing state before an external call
 
