@@ -755,6 +755,39 @@ In the `fixed` profile, you can add scalar fields to the end of the [counter](..
 
 For [Count](../examples/auto/Count.hence), range verification is built into the `state total: uint256` declaration. The `hence build examples/auto/Count.hence .work/Count --engine auto` command checks the transitions, saving invariants and [result of each call](../Hence/IR/Auto/World.lean) for any gas budget already open frame. The `verify` command builds this target from the source and bytes of the package. The `auto` profile includes local operations only. Conditions for external reads are given by [separately](#external-reads).
 
+## A successful path to each Auto method
+
+An administrator can rotate a key only after claiming it. A misspelled guard could prevent every rotation and still describe a contract that faithfully rejects every attempt. Require a successful example for **each** entry when building or verifying an Auto contract.
+
+```sh
+hence build examples/auto/Authority.hence .work/Authority --cover
+hence verify examples/auto/Authority.hence .work/Authority --cover
+```
+
+The CLI searches for paths and prints an `Entry coverage` JSON record with the approved source and image hashes, its own trust report and a `witness` object. Save that object as `paths.json` to replay the same cases. You can also write your own.
+
+```json
+{
+  "creator": 65536,
+  "constructor": [],
+  "paths": {
+    "owner":  [["owner", 65536, []]],
+    "claim":  [["claim", 65536, []]],
+    "rotate": [["claim", 65536, []], ["rotate", 65536, [65537, 1]]]
+  }
+}
+```
+
+```sh
+hence verify examples/auto/Authority.hence .work/Authority --paths paths.json
+```
+
+Each row starts from the same fresh deployment. A call contains the method name, caller address and ABI words as unsigned JSON integers. Use 0 or 1 for a Boolean and the high word first for a two-word integer. Keep full precision when editing addresses or large amounts. Constructor words use the same convention. The last call must be the named method. The CLI accepts one path of 1 to 32 calls per entry and a file up to 64 KiB.
+
+Both flags require the ordinary universal delivery proof and a separate [Lean check](../Hence/IR/Auto/Reach.lean) against the same bytes. Repeat the flag on verification. A package alone makes no claim about successful examples. To use native evaluation add `--trust native` to both commands.
+
+Search prefers positive amounts and tries short setup sequences. A missing path stops a requested check. Search is incomplete, so you can supply a longer path, a different creator or different constructor arguments with `--paths`. A successful example can still transfer zero or leave state unchanged. Use explicit inputs or [model properties](#model-property) for stronger economic requirements.
+
 ## Sufficient gas for deployment and Auto calls
 
 For the `auto` profile, the `--gas` flag asks for additional proof for the constructor and each method, which can be obtained for the package already assembled.

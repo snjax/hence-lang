@@ -114,7 +114,7 @@ def checked_package(source, folder, verify, *, engine, layout=None):
 
 def process(engine, source, folder, verify, *, smt=None, layout_from=None, layout=None,
             at=None, peer=None, peer_package=None, router=None, trust=None, candidate=None, views=None,
-            pack=False, gas=False):
+            pack=False, gas=False, cover=None):
     if pack and (engine != "auto" or layout_from is not None):
         raise ValueError("--pack requires auto without a pinned layout")
     paired = engine == "static" and views is not None and views["mode"] == "paired"
@@ -167,11 +167,11 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     elif engine == "auto":
         if verify:
             from verify_auto import verify as replay
-            replay(source, folder, trust=trust, gas=gas)
+            replay(source, folder, trust=trust, gas=gas, cover=cover)
         else:
             from auto import build, previous
             build(source, folder, smt=smt, pinned=previous(layout_from), router=router, trust=trust,
-                  candidate=candidate, pack=pack, gas=gas)
+                  candidate=candidate, pack=pack, gas=gas, cover=cover)
     elif engine == "bundle":
         from bundle import generate, scope
         plan = generate(source, folder, check=verify)
@@ -262,6 +262,9 @@ def publication_profile(args, source):
 
 
 def perform(args, source):
+    cover = getattr(args, "cover", None)
+    if cover is not None and args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes()):
+        raise ValueError("--cover and --paths require an Auto contract")
     calls = getattr(args, "expected_calls", None)
     weights = method_weights(getattr(args, "call_weight", None))
     if args.engine == "pool" or (args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes())):
@@ -346,6 +349,8 @@ def perform(args, source):
         info = discover(source, candidate=reuse, engine=args.engine, explain=args.command == "explain")
         candidate = info.get("candidate")
         engine = info["engine"]
+        if cover is not None and engine != "auto":
+            raise ValueError("--cover and --paths require an Auto contract")
         if calls is not None and engine != "book":
             raise ValueError("--expected-calls requires --engine fixed or accounts, or 0 for source books")
         if getattr(args, "call_history", None) and engine != "book":
@@ -438,10 +443,10 @@ def perform(args, source):
             raise ValueError(f"{flag} requires auto without a fixed router, layout, peer or SMT solver")
         import auto_tune
         auto_tune.run(source, folder, args.workload, verify=args.command == "verify", trust=args.trust,
-                      candidate=candidate, pack=getattr(args, "pack", False), auto_pack=args.auto_pack, gas=gas)
+                      candidate=candidate, pack=getattr(args, "pack", False), auto_pack=args.auto_pack, gas=gas, cover=cover)
     elif args.command == "verify":
         process(engine, source, folder, True, layout=layout, at=args.at, peer=args.peer,
-                peer_package=peer_package, trust=args.trust, views=views, gas=gas)
+                peer_package=peer_package, trust=args.trust, views=views, gas=gas, cover=cover)
     else:
         if folder.exists() or folder.is_symlink():
             raise ValueError(f"output already exists at {folder}. Use verify or choose a new path.")
@@ -451,7 +456,7 @@ def perform(args, source):
             process(engine, source, target, False, smt=args.smt, layout_from=args.layout_from,
                     layout=layout, at=args.at, peer=args.peer, peer_package=peer_package,
                     router=args.router, trust=args.trust,
-                    candidate=candidate, views=views, pack=args.pack, gas=gas)
+                    candidate=candidate, views=views, pack=args.pack, gas=gas, cover=cover)
             target.rename(folder)
     print(f"Verified  {folder}")
 
@@ -545,6 +550,11 @@ def main():
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
                                   "For a certified scalar peer, repeat its exact build policy")
+            coverage = cmd.add_mutually_exclusive_group()
+            coverage.add_argument("--cover", action="store_true", default=argparse.SUPPRESS,
+                                  help="Auto: require a certified success path to every entry")
+            coverage.add_argument("--paths", type=Path, dest="cover", metavar="JSON", default=argparse.SUPPRESS,
+                                  help="Auto: certify supplied entry paths instead of searching")
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
                              help="three-pool-linked, fixed and auto: include checked gas bounds, assumptions "
                                   "and unknowns in the final JSON for these exact images")
@@ -745,6 +755,8 @@ def main():
             except ValueError as exc:
                 parser.error(str(exc))
             args.engine = "fixed"
+        if getattr(args, "cover", None) is not None and args.engine not in (None, "auto"):
+            parser.error("--cover and --paths require an Auto contract")
         if args.closed_peers and args.engine != "fixed":
             parser.error("--closed-peers requires Fixed")
         if args.guarded and args.engine not in (None, "auto", "fixed"):

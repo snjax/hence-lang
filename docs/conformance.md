@@ -43,6 +43,14 @@ The [verifier](../scripts/verify_auto.py) requires uniqueness for direct Auto de
 
 The [autoprover](../scripts/auto_unique.py) can use an equality, conservation of a field total or a tight integer band. For an explicit method it checks all writes together, without enumerating the guard combinations. Run `python3 -B scripts/test_auto_unique.py --linked` to exercise a weakened invariant and a missing theorem against unchanged bytecode. Rebuild Auto packages created before this requirement.
 
+## Entry reachability
+
+A source can require every call to revert. The [Auto coverage check](../scripts/hence.md#a-successful-path-to-each-auto-method) adds a separate existence requirement to the ordinary delivery proof. The verifier pins the source, ABI, creation and runtime bytes and every proposed call in [the statement](../scripts/auto_cover.py). It independently checks the statement dependencies, proof and trust report. No search result can discharge an execution obligation.
+
+[Reach.Covers](../Hence/IR/Auto/Reach.lean) requires a nonempty method list and exactly one successful path ending at each index in source order. Every path begins with the same successful constructor arguments, creator and installed image. Each call uses its declared selector, checked ABI words and zero value. Only persistent storage carries over to the next entered frame. Every step must return success, including intermediate calls. Reverts, exceptions, unsupported execution and stale code fail the check.
+
+The witness uses the Cancun deployment and local storage machines, address 131072, 15 million creation gas and one million gas per entered frame. Senders are non-precompile addresses distinct from the contract. These model inputs omit transaction inclusion, sender balances, signatures and address derivation. This proves one successful example per entry for the selected configuration. It does not establish success for every constructor input, caller or branch. The main delivery theorem continues to quantify over its full input domain.
+
 ## Storage preservation
 
 The verifier compares persistent storage at entry and completion. Reverts restore the input journal. A final-state check alone allows temporary writes followed by restoration, so visibility during external calls needs a separate proof.

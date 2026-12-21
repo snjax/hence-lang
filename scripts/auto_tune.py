@@ -270,7 +270,7 @@ def explain(report):
 
 
 def run(source: Path, folder: Path, workload: Path | None, *, verify, trust=None, candidate=None,
-        pack=False, auto_pack=False, gas=False):
+        pack=False, auto_pack=False, gas=False, cover=None):
     raw = source.read_bytes()
     profile = workload.read_bytes() if workload is not None else None
     record = folder.with_name(folder.name+".gas.json")
@@ -295,11 +295,11 @@ def run(source: Path, folder: Path, workload: Path | None, *, verify, trust=None
             for name in ("creation.hex", "runtime.hex", "plan.json", "source.hence", "abi.json"):
                 if (folder / name).read_bytes() != (winner / name).read_bytes():
                     raise ValueError(f"selection does not match delivered {name}")
-            checker.audit(folder, raw, parsed, trust=trust, gas=gas)
+            checker.audit(folder, raw, parsed, trust=trust, gas=gas, cover=cover)
         else:
             # No proof is inferred from sampling. Only publish the selected image
             # after the same independent bytecode replay as an ordinary package.
-            checker.audit(winner, raw, parsed, create=True, trust=trust, gas=gas)
+            checker.audit(winner, raw, parsed, create=True, trust=trust, gas=gas, cover=cover)
             tmp = Path(work) / "report"
             tmp.write_bytes(data)
             winner.rename(folder)

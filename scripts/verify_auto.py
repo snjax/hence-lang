@@ -276,7 +276,7 @@ def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
                 trust=used if used is not None else "kernel")
 
 
-def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
+def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=None):
     if trust in ("z3", "cvc5"):
         dependencies("Hence.Automation.Solver")
     (init, runtime, proof, manifest), prices = _evidence(
@@ -312,6 +312,9 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False):
             used = deliver(("\n".join(parts) + "\n").encode(), prices)
         summary = _report(raw, parsed, init, runtime, used, **prices)
         print("Frame gas  " + json.dumps(summary, sort_keys=True), flush=True)
+    if cover is not None:
+        import auto_cover
+        auto_cover.verify(raw, init, runtime, parsed, cover, trust)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)
@@ -327,9 +330,9 @@ def linked_evidence(package, raw, parsed, trust):
     return evidence(package, raw, parsed)
 
 
-def verify(source: Path, bundle: Path, *, trust=None, gas=False):
+def verify(source: Path, bundle: Path, *, trust=None, gas=False, cover=None):
     raw = Path(source).read_bytes()
-    audit(Path(bundle), raw, parse(raw), trust=trust, gas=gas)
+    audit(Path(bundle), raw, parse(raw), trust=trust, gas=gas, cover=cover)
 
 
 if __name__ == "__main__":

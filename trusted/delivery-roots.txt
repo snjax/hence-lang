@@ -98,12 +98,11 @@ Hence.DSL.Source.Work
 Hence.DSL.Standard
 Hence.DSL.Width
 
-[model]
+[source-semantics]
 Hence.DSL.BinarySource.Header
 Hence.DSL.Boundary
 Hence.DSL.Check
 Hence.DSL.Core
-Hence.DSL.Equations
 Hence.DSL.Semantics
 Hence.DSL.Source
 Hence.DSL.Source.Blocks
@@ -116,6 +115,10 @@ Hence.DSL.Source.Round
 Hence.DSL.Source.Storage
 Hence.DSL.Source.Work
 Hence.DSL.Width
+
+[model]
++source-semantics
+Hence.DSL.Equations
 
 [auto-common]
 +model
@@ -1805,3 +1808,18 @@ Hence.DSL.Source.Round
 Hence.DSL.Source.Storage
 Hence.DSL.Source.Work
 Hence.DSL.Width
+
+[paths Delivery abi-auto]
++source-semantics
+Hence.EVM.Bytes
+Hence.EVM.Deployment
+Hence.EVM.Keccak
+Hence.EVM.Machine
+Hence.EVM.Storage
+Hence.IR.Auto.Reach
+Hence.IR.Dispatch
+Hence.IR.StaticABI
+
+[paths-factory Delivery abi-factory]
++paths
+Hence.DSL.Source.Factory
