@@ -185,28 +185,33 @@ def check_static_barrier(src):
     ns = compiler.fixed_source.NAMESPACE
     source = compiler.fixed_source.declarations(src)
     plan, getters, updates, methods, *_ = compiler.propose(compiler._prelude(ns, source), ns)
-    idx = list(methods).index("transfer")
 
-    def propose():
+    def propose(idx):
         out = compiler.fixed_update_image.compile_runtime(updates, getters=getters, methods=methods,
                                                            order=list(methods), guarded=True, creation_plan=plan)
         return compiler.lift.guarded_reason(out.code, out.body_pc[idx], delayed=True)
 
-    valid = propose()
-    assert updates.rows["transfer"]["probe"] == 1
-    updates.rows["transfer"]["probe"] = 0
-    invalid = propose()
-    check_lifted_barrier(source, idx, valid, invalid)
-    print("Rejected premature STATICCALL barrier in lifted transfer", flush=True)
+    # The pair path also exercises an explicit typed allowance comparison
+    # followed by a checked finite debit, including its sub = none branch.
+    for name, guards in (("transfer", 1), ("transferFrom", 2)):
+        idx = list(methods).index(name)
+        row = updates.rows[name]
+        assert row["probe"] == guards
+        valid = propose(idx)
+        row["probe"] = guards - 1
+        invalid = propose(idx)
+        row["probe"] = guards
+        check_lifted_barrier(source, idx, valid, invalid, table="pairBase" in row)
+        print(f"Rejected premature STATICCALL barrier in lifted {name}", flush=True)
 
 
-def check_lifted_barrier(source, idx, valid, invalid):
+def check_lifted_barrier(source, idx, valid, invalid, *, table=False):
     """Run the Lean body replay even on a candidate rejected by the linker."""
     import fixed_views as compiler
 
     ns = compiler.fixed_source.NAMESPACE
     assert valid != invalid
-    prop = f"obligations (PairWrites.DeferredBody false ({ns}.barrier {ns}.model) events slots pairBase) (pick {ns}.methods [{idx}])"
+    prop = f"obligations (PairWrites.DeferredBody {str(table).lower()} ({ns}.barrier {ns}.model) events slots pairBase) (pick {ns}.methods [{idx}])"
     replay = (f"replay_pair_updates slots with events using [scalarSlots, accountBase, pairBase, {ns}.barrier, "
               f"{ns}.Row.barrier, {ns}.model, List.find?, List.take] errors pairErrors nativeHashes")
     req = ("import Hence.IR.Auto.Batch.PairWrites\nimport Hence.IR.Auto.Batch.PairLayout\n"
