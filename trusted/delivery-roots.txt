@@ -176,6 +176,7 @@ Hence.Proof.Inventory.BootLiteral
 
 [history]
 +auto-common
+Hence.DSL.Determinism
 Hence.DSL.Property
 Hence.IR.Auto.Property
 Hence.IR.Auto.WorldProperty

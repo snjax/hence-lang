@@ -23,7 +23,7 @@ def documents(raw, address, init, rt, base, total, source, boot, server, proof, 
   refine ⟨certified, .{kind} Generated.verified, by decide +kernel, by decide +kernel, ?_⟩
   simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])"""
     elif kind is None:
-        # Preserve the original statement and certificate bytes for fixed peers.
+        # Fixed peers use the deployment witness with no constructor arguments.
         module, parser, claim, flag = MODULE, "DSL.Source.parse", "Paired", ""
         link = f"""theorem paired : Proof.ViewRouter.Linked source dest init rt {base} {total}
     Generated.source Generated.creation Generated.code Generated.spec Generated.layout
@@ -39,7 +39,9 @@ namespace Hence.StaticViews
 {link}
 end Hence.StaticViews
 """
+    unique, determined = verify_auto.uniqueness(kind is not None, raw="peer")
     expected = f"""import {module}
+import Hence.DSL.Determinism
 import {view_router.REPORT}
 import Hence.DSL.Source.Json
 namespace Hence.Request
@@ -48,7 +50,8 @@ def raw : List Nat := {list(raw)}
 def peer : List Nat := {list(source)}
 def Delivery : Prop :=
   Proof.ViewRouter.{claim} raw ⟨{address},by decide +kernel⟩ {list(init)} {list(rt)} {base} {total}
-    peer {list(boot)} {list(server)}{flag}
+    peer {list(boot)} {list(server)}{flag} ∧
+  {unique}
 
 #eval match {parser} peer with
   | .error _ => throw (IO.userError "invalid scalar peer")
@@ -63,7 +66,7 @@ end Hence.Request
 import Certificate
 namespace Hence.Request
 {checked.SETTINGS}
-theorem delivered : Delivery := StaticViews.paired.paired
+theorem delivered : Delivery := ⟨StaticViews.paired.paired, {determined}⟩
 end Hence.Request
 #print axioms Hence.Request.delivered
 """

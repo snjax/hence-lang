@@ -7,7 +7,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from test_hence import ROOT, run
+from test_hence import ROOT, run, weaken_uniqueness
 from test_library_forward import FIRST
 
 
@@ -38,7 +38,7 @@ def wide(work):
 
 
 def bad_binding(source, client, package, *, kind=None):
-    """A valid proof for different peer bytes must fail at the delivery theorem."""
+    """Check peer bytecode and state uniqueness in the independent delivery theorem."""
     import checked
     import verify
     import view_link
@@ -47,25 +47,29 @@ def bad_binding(source, client, package, *, kind=None):
         return bytes.fromhex((package / key).read_text().strip().removeprefix("0x"))
 
     meter = json.loads((package / "meter.json").read_text())
+
+    def reject(boot, runtime, proof, marker):
+        _, expected, binding = view_link.documents(
+            client.read_bytes(), FIRST, image("creation.hex"), image("runtime.hex"),
+            meter["creationIntrinsic"], meter["deployment"], source.read_bytes(),
+            boot, runtime, b"", kind)
+        with TemporaryDirectory(dir=checked.WORK) as tmp:
+            try:
+                verify.replay({"Certificate.lean": proof}, Path(tmp), expected, binding)
+            except SystemExit as ex:
+                if "Request.lean" not in str(ex) or marker not in str(ex):
+                    raise
+            else:
+                raise AssertionError(f"kernel skipped peer binding for {marker}")
+
     boot, runtime = image("peer-creation.hex"), image("peer-runtime.hex")
+    proof = (package / "Certificate.lean").read_text()
     if kind is None:
-        runtime += bytes([0])
+        reject(boot, runtime + bytes([0]), proof, "StaticViews.paired")
     else:
-        boot += bytes([0])
-    _, expected, binding = view_link.documents(
-        client.read_bytes(), FIRST, image("creation.hex"), image("runtime.hex"),
-        meter["creationIntrinsic"], meter["deployment"], source.read_bytes(),
-        boot, runtime, b"", kind)
-    with TemporaryDirectory(dir=checked.WORK) as tmp:
-        try:
-            verify.replay({"Certificate.lean": (package / "Certificate.lean").read_text()},
-                          Path(tmp), expected, binding)
-        except SystemExit as ex:
-            if "Request.lean" not in str(ex) or "StaticViews.paired" not in str(ex):
-                raise
-        else:
-            raise AssertionError("kernel accepted a peer image with one extra byte")
-    print("Kernel rejected a valid proof bound to a different supplied peer image.", flush=True)
+        reject(boot + bytes([0]), runtime, proof, "StaticViews.paired")
+    reject(boot, runtime, weaken_uniqueness(proof), "Generated.UniqueState.determined")
+    print("Kernel rejected a changed peer image and a weaker uniqueness theorem.", flush=True)
 
 
 def exercise(work, *, anvil=False, controls=False):

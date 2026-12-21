@@ -78,10 +78,11 @@ def certify(raw, asset, shares, abi, proof, package=None):
         init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, None)
         run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
         scopes.append("Generated")
-        imports += "\nimport Hence.IR.Auto.WorldProperty"
+        unique, determined = verify_auto.uniqueness(False)
+        imports += "\nimport Hence.IR.Auto.WorldProperty\nimport Hence.DSL.Determinism"
         rel = f"DSL.Property.Ratio.Holds {names}"
         statement += f""" ∧
-  ∃ d l xs, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)} ∧ IR.Auto.Durable l ∧
+  ∃ d l xs, IR.Auto.Verified raw d l xs {list(init)} {list(runtime)} ∧ {unique} ∧ IR.Auto.Durable l ∧
     IR.Auto.WorldRelation d l {list(runtime)} ({rel}) ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
       IR.Auto.Good d l t ∧ {rel} (IR.Auto.state l s) (IR.Auto.state l t)"""
@@ -91,7 +92,7 @@ def certify(raw, asset, shares, abi, proof, package=None):
   have proved := ModelCertificate.certified.resolve Generated.verified.source
   have rt := Generated.verified.runtime
   refine ⟨checked, Generated.spec, Generated.layout, Generated.assignments,
-    Generated.verified, stable, rt.worldRelation (rel := {rel})
+    Generated.verified, {determined}, stable, rt.worldRelation (rel := {rel})
       (fun h k => DSL.Property.Ratio.trans h k) proved, ?_⟩
   intro s t ok calls
   have h := rt.sourceHistory ok calls

@@ -340,9 +340,11 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
         init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
         dependency, parser, deployment, fields = verify_auto.deployment(json.dumps(abi), auto_parameter.batch(data))
         run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
-        imports += f"\nimport Hence.IR.Auto.{dependency}\nimport Hence.IR.Auto.WorldProperty"
+        unique, determined = verify_auto.uniqueness(factory)
+        imports += (f"\nimport Hence.IR.Auto.{dependency}\nimport Hence.IR.Auto.WorldProperty"
+                    "\nimport Hence.DSL.Determinism")
         statement += f""" ∧
-  {deployment} {list(init)} {list(runtime)} ∧
+  {deployment} {list(init)} {list(runtime)} ∧ {unique} ∧
   ∃ e, ({prop}.parse raw {list(query)}).toOption = some e ∧
     IR.Auto.Durable l ∧
     IR.Auto.WorldProperty d l {list(runtime)} e {direction(order)} ∧
@@ -357,7 +359,7 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
     simp [IR.Auto.Durable, Generated.layout] <;> repeat' first | constructor | (intro a b same; rw [same])
   obtain ⟨total, steps⟩ := {facts}
   have rt := Generated.verified.runtime
-  exact ⟨checked, Generated.spec, {fields}, Generated.verified,
+  exact ⟨checked, Generated.spec, {fields}, Generated.verified, {determined},
     ModelCertificate.measure, parsed, stable, rt.worldHistories total steps,
     fun _ _ => rt.histories total steps⟩"""
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)

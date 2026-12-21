@@ -37,7 +37,9 @@ The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows 
 
 Each Auto delivery requires [Contract.Determined](../Hence/DSL/Determinism.lean) for the selected constructor and every declared method. Fix the entry context and replies. The method determines a plan, including the result and trace. Any two final states realizing that plan must agree on **every** logical key. Failure restores the initial state. The property also covers aliases and fields omitted from physical storage.
 
-Uniqueness alone holds vacuously if no state satisfies the equations. The separate execution proof supplies the witness under its deployment and runtime premises. A failed equation or invariant gives no permission to insert a revert. This check applies to direct Auto deliveries, including parameterized constructors and gas certificates. Other profiles have separate statements.
+Uniqueness alone holds vacuously if no state satisfies the equations. The separate execution proof supplies the witness under its deployment and runtime premises. A failed equation or invariant gives no permission to insert a revert.
+
+The [verifier](../scripts/verify_auto.py) requires uniqueness for direct Auto deliveries, including parameterized constructors and gas certificates. It applies the same check to both versions of an upgrade, to the peer in a certified view and to any Auto package linked to an order or ratio proof. A standalone proof about the source model remains independent of deployment. It can hold for every allowed transition even when the equations have several solutions.
 
 The [autoprover](../scripts/auto_unique.py) can use an equality, conservation of a field total or a tight integer band. For an explicit method it checks all writes together, without enumerating the guard combinations. Run `python3 -B scripts/test_auto_unique.py --linked` to exercise a weakened invariant and a missing theorem against unchanged bytecode. Rebuild Auto packages created before this requirement.
 

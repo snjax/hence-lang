@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from property_proof import ROOT, WORK, certify, generate, parse, prove
 
@@ -16,6 +17,21 @@ def rejected(action, expected):
     raise AssertionError("unexpected certificate")
 
 
+def reject_weak_package(action):
+    """Simulate bad proof generation after the package and manifest have matched."""
+    import verify_auto
+    from test_hence import weaken_uniqueness
+    evidence = verify_auto.linked_evidence
+
+    def weaker(*args):
+        init, rt, proof, manifest = evidence(*args)
+        return init, rt, weaken_uniqueness(proof.decode()).encode(), manifest
+
+    with patch.object(verify_auto, "linked_evidence", weaker):
+        rejected(action, "generated.uniquestate.determined")
+    print("Rejected a linked package with a weaker uniqueness theorem", flush=True)
+
+
 def directions(tmp, linked):
     raw = (ROOT / "examples/auto/Claim.hence").read_bytes()
     query = b"reserve"
@@ -26,6 +42,8 @@ def directions(tmp, linked):
     output = tmp / "reserve.lean"
     prove(raw, query, output, package, order="nonincreasing")
     abi = parse(raw, query)["abi"]
+    if linked:
+        reject_weak_package(lambda: certify(raw, query, abi, output.read_text(), package, order="nonincreasing"))
     rejected(lambda: certify(raw, query, abi, output.read_text(), order="constant"), "type mismatch")
     rejected(lambda: prove(raw, query), "omega could not prove")
     total = (ROOT / "examples/auto/formulas/Seats.hence").read_bytes()

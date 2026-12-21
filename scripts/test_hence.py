@@ -21,6 +21,15 @@ SAMPLES = {
 }
 
 
+def weaken_uniqueness(proof, namespace="Generated"):
+    """Keep the real method and deployment proofs but weaken one named obligation."""
+    prefix, ns, body = proof.partition(f"namespace Hence.{namespace}\n")
+    head, end, tail = body.partition("end UniqueState")
+    assert ns and end and head.count("theorem determined :") == 1
+    head = head.replace("theorem determined :", "theorem original :")
+    return prefix + ns + head + "theorem determined : True := True.intro\n" + end + tail
+
+
 def run(directory, *args, success=True, contains=""):
     proc = subprocess.run([sys.executable, CLI, *args], cwd=directory, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

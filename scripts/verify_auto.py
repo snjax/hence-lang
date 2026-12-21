@@ -111,6 +111,24 @@ def deployment(abi, batch):
     return dependency, parser, claim, fields
 
 
+def uniqueness(factory, *, raw=None, name="Generated"):
+    """Use the deployment witness or, for a linked peer, the same parsed source."""
+    entry = "entry" if factory else "d.initializer"
+    claim = f"DSL.Contract.Determined d {entry}"
+    evidence = f"{name}.UniqueState.determined"
+    if raw is None:
+        return claim, evidence
+    # The link hides its contract witness. Both predicates require the exact
+    # parser result on these bytes, including any constructor arguments.
+    if factory:
+        source = f"∃ d entry, DSL.Source.Factory.Translation {raw} ⟨⟨d,[]⟩,entry⟩"
+        ctor = f"{name}.ctor, "
+    else:
+        source = f"∃ d, DSL.Source.Translation {raw} ⟨d,[]⟩"
+        ctor = ""
+    return f"({source} ∧ {claim})", f"⟨{name}.spec, {ctor}{name}.verified.source, {evidence}⟩"
+
+
 def checked_fees(abi, fees):
     """Only ABI names from the independently parsed interface may reach Lean."""
     from auto_spec import quote, seq
@@ -125,7 +143,7 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
-    entry = "d.initializer" if dependency == "Deploy" else "entry"
+    unique, determined = uniqueness(dependency != "Deploy")
     price_import = price_claim = price_evidence = ""
     deploy_claim = deploy_evidence = ""
     if (fees is None) != (creation_limit is None):
@@ -158,7 +176,7 @@ def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
     IR.Auto.StorageMap d l ∧
-    DSL.Contract.Determined d {entry} ∧
+    {unique} ∧
     {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧ IR.Auto.Extension.SameReceipt d j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
@@ -176,7 +194,7 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
   ⟨Generated.spec, {fields}, Generated.verified, Generated.storageMap,
-    Generated.UniqueState.determined, {deploy_evidence}by
+    {determined}, {deploy_evidence}by
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h

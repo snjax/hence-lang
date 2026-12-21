@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 import ratio_property as ratio
 from property_proof import ROOT, WORK, parse
-from test_property import rejected
+from test_property import rejected, reject_weak_package
 
 SOURCE = ROOT / "examples/auto/ShareLedger.hence"
 
@@ -56,6 +56,7 @@ def linked(folder, proof, abi):
         images.add((bundle / "runtime.hex").read_bytes())
         ratio.certify(raw, "assets", "issued", abi, proof, bundle)
     assert len(images) == 2
+    reject_weak_package(lambda: ratio.certify(raw, "assets", "issued", abi, proof, bundle))
     print("Verified one source proof on two different runtime images", flush=True)
 
 

@@ -6,6 +6,7 @@ from auto_upgrade import assemble, certify
 import lake_build
 from test_auto_address_upgrade import ROOT, WORK, compile_source
 from test_auto_parameter_upgrade import ORDINARY, GUARDIAN, BOTH
+from test_hence import weaken_uniqueness
 
 
 def reject(before, after, text, *markers):
@@ -31,11 +32,7 @@ def test_versions(base):
     # request must reject a weaker fact even if it has the requested name.
     proof = assemble(old, new, keep_behavior=True)
     for version in ("Earlier", "Later"):
-        prefix, ns, body = proof.partition(f"namespace Hence.{version}\n")
-        assert ns
-        body = body.replace("theorem determined :", "theorem original :", 1).replace(
-            "end UniqueState", "theorem determined : True := True.intro\nend UniqueState", 1)
-        reject(old, new, prefix + ns + body,
+        reject(old, new, weaken_uniqueness(proof, version),
                "Request.lean:", version + ".UniqueState.determined", "mismatch")
         print("Rejected unrelated uniqueness theorem for", version, flush=True)
 
