@@ -35,7 +35,7 @@ class ForecastAudit(unittest.TestCase):
         self.files = {
             "runtime.hex": "00", "Certificate.lean": "theorem readSemantics :",
             "abi.json": json.dumps([dict(type="function", name="balance", inputs=[])]),
-            "assumptions.json": json.dumps(dict(staticcalls=[
+            "assumptions.json": json.dumps(dict(profile="abi-only", staticcalls=[
                 dict(name="balance", method="balanceOf", args=["self"])])),
         }
         self.trust = dict(policy="native", additional=[
