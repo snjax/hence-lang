@@ -4,7 +4,13 @@ import json
 import sys
 from tempfile import TemporaryDirectory
 
+import auto_migration
+import auto_proxy
+import auto_recode
 import lake_build
+from auto_trust import Tactics
+from test_auto_bank_upgrade import layout as storage_layout
+from verify_fixed import ALLOWED
 from proxy_runtime import Layout
 
 ROOT = lake_build.ROOT
@@ -12,12 +18,75 @@ sys.path.insert(0, str(ROOT))
 from backend.proxy_widths import length_block, synthesize
 
 
-def reject(emit, *args):
+def reject(emit, *args, **kwargs):
     try:
-        emit(*args)
+        emit(*args, **kwargs)
     except ValueError:
         return
     raise AssertionError(f"{emit.__name__} accepted unsupported inputs")
+
+
+def migrations(high, low):
+    # Exercise the storage plan and the opcode replay independently of
+    # production delivery, which still requires the legacy proxy image.
+    addresses = (100, 301, 302)
+    tactics = Tactics(None)
+    imports = """import Hence.IR.Auto.MigrationAdmin
+import Hence.IR.Auto.BoundedRelay
+set_option maxRecDepth 20000
+set_option maxHeartbeats 500000
+set_option linter.unusedSimpArgs false
+namespace Hence
+open DSL IR.Auto
+"""
+
+    def replay(src, *, error=None, names=()):
+        run = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=imports + src,
+                             text=True, capture_output=True)
+        output = run.stdout.strip()
+        if error:
+            assert run.returncode == 1 and error in output.splitlines()[0], (output, run.stderr)
+            return
+        assert run.returncode == 0, (output, run.stderr)
+        for name, line in zip(names, output.splitlines(), strict=True):
+            marker = f"'Hence.{name}' depends on axioms: ["
+            assert line.startswith(marker) and line.endswith("]"), output
+            assert set(line[len(marker):-1].split(", ")) <= ALLOWED, output
+
+    def generate(count, layout):
+        a = storage_layout({}, *((f"k{i}", i) for i in range(count)))
+        b = storage_layout({}, *((f"k{i}", (i+1) % max(count, 2)) for i in range(count)))
+        body = auto_migration.runtime(a, b, proxy=addresses)
+        code = layout.runtime(addresses, body)
+        assert auto_proxy.local(addresses, code, layout=layout) == body
+        assert auto_migration.trace(code, proxy=addresses, layout=layout) == auto_migration.trace(
+            auto_proxy.runtime(addresses, body), proxy=addresses)
+        ns = f"Trial{count}"
+        start = (f"namespace {ns}\n" + a.proof.replace("Hence.Generated", "Earlier")
+                 + b.proof.replace("Hence.Generated", "Later") + auto_recode.proof(a, b, tactics))
+        proof = auto_migration.proof(a, b, code, tactics, proxy=addresses, layout=layout)
+        if count == 1:
+            # k0 moves from slot 0 to slot 1. Bypass standalone comparisons
+            # to ensure each part of the generated proof checks its bytes.
+            reject(auto_migration.trace, code, layout=layout)
+            gated = Layout(layout.mode, layout.cells, 5)
+            reject(auto_migration.trace, code, proxy=addresses, layout=gated)
+            for pc in (layout.delegate_pc, layout.admin_pc + 3, -5):
+                damaged = bytearray(code)
+                damaged[pc] ^= 1
+                reject(auto_migration.trace, damaged, proxy=addresses, layout=layout)
+                replay(start + proof.replace(str(list(code)), str(list(damaged))),
+                       error="Application type mismatch" if pc == -5 else "Tactic `decide` proved")
+            wrong = layout.runtime(addresses, bytes.fromhex("5f6001546001555f5500"))
+            replay(start + auto_migration.proof(a, b, wrong, tactics, proxy=addresses, layout=layout),
+                   error="omega could not prove")
+        return start + proof + f"\nend {ns}\n"
+
+    cases = [(0, high), (1, low), (4, high)]
+    valid = "".join(generate(*case) for case in cases)
+    names = [f"Trial{n}.{k}" for n, _ in cases for k in ("compatible", "relayChecked", "adminChecked", "executes")]
+    replay(valid + "".join(f"#print axioms {name}\n" for name in names), names=names)
+    print("Verified 3 migration plans and rejected modified relay, guard, version and source slot")
 
 
 def check(base):
@@ -46,10 +115,9 @@ def check(base):
                     code = layout.relay(100, 301, 302, wide)
                     relays.append(dict(gated=gated, wide=wide, migration=False, code=list(code)))
                     if not gated:
-                        # Arbitrary migration body. Only the forwarding path is certified.
                         prefix = layout.prefix(100, 301, 302, wide)
                         relays.append(dict(gated=False, wide=wide, migration=True,
-                                           code=list(prefix + bytes.fromhex("605b00"))))
+                                           code=list(prefix + auto_proxy.COMMIT)))
         trials.append(dict(first=str(paths[a]), second=str(paths[b]), mode=mode, relays=relays,
                            cells=list(cells), block=list(block), accept=accept))
 
@@ -94,12 +162,14 @@ def check(base):
         methods = [dict(contract["methods"][0], inputs=words), *contract["methods"][1:]]
         reject(synthesize, alloc, dict(alloc, ast={"contract": dict(contract, methods=methods)}))
 
+    migrations(Layout.propose(fixed, docs["FixedUnitsV2"]), Layout.propose(alloc, docs["Booking"]))
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "scripts/TestProxyWidths.lean",
                    input=json.dumps(trials), text=True, check=True)
 
 
 if __name__ == "__main__":
-    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.BoundedRelay", "Hence.IR.Auto.ProxyGate")
+    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.BoundedRelay",
+                     "Hence.IR.Auto.MigrationAdmin", "Hence.IR.Auto.ProxyGate")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:

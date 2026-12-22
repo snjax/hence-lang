@@ -48,15 +48,16 @@ def runtime(addresses, body):
     return code
 
 
-def local(addresses, code, *, bound_image=False):
+def local(addresses, code, *, bound_image=False, layout=None):
     validate(addresses)
-    # ProxyMigration requires d.runtime = code and d.toConfig = the requested
-    # addresses. Its proof checks the whole header in Lean without reassembly.
-    # A standalone trace lacks this obligation and must compare the header here.
-    if (len(code) > 24576 or len(code) < ENTRY + len(COMMIT) or not code.endswith(COMMIT)
-            or (not bound_image and code[:ENTRY] != prefix(*addresses))):
+    # Generated proofs bind the header via Recode.Image or both bounded
+    # relay and admin checks. Standalone traces must compare it here.
+    entry = ENTRY if layout is None else layout.entry
+    header = prefix if layout is None else layout.prefix
+    if (len(code) > 24576 or len(code) < entry + len(COMMIT) or not code.endswith(COMMIT)
+            or (not bound_image and code[:entry] != header(*addresses))):
         raise ValueError("invalid migration proxy, guard, addresses or version commit")
-    return code[ENTRY:-len(COMMIT)] + b"\x00"
+    return code[entry:-len(COMMIT)] + b"\x00"
 
 
 def creation(first, code):

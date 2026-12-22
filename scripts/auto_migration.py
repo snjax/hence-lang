@@ -67,13 +67,15 @@ def runtime(a, b, *, proxy=None):
     return values + stores + b"\x00"
 
 
-def trace(code, *, proxy=None, bound_image=False):
+def trace(code, *, proxy=None, bound_image=False, layout=None):
     """Emit a proof of the actual opcodes. Lean checks the PCs, stack limits,
     the gas bound, receipt and each word against the independently bound plan.
     """
+    if layout is not None and proxy is None:
+        raise ValueError("bounded relay requires a migration proxy")
     if proxy is not None:
         from auto_proxy import local
-        code = local(proxy, code, bound_image=bound_image)
+        code = local(proxy, code, bound_image=bound_image, layout=layout)
     pcs = list(boundaries(code))
     if (not code or len(code) > 24576 or pcs[-1] != len(code) or code[pcs[-2]] != 0):
         raise ValueError("expected a complete migration runtime ending in STOP")
@@ -145,12 +147,29 @@ def trace(code, *, proxy=None, bound_image=False):
     return gas, "\n".join(steps)
 
 
-def proof(a, b, code, tactics, *, proxy=None):
-    cap, steps = trace(code, proxy=proxy, bound_image=True)
+def proof(a, b, code, tactics, *, proxy=None, layout=None):
+    cap, steps = trace(code, proxy=proxy, bound_image=True, layout=layout)
     if proxy is None:
         start = f"""theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
   intro s valid safety i e
   have h0 : Reached migrationCode i e s 0 {{}} s := Reached.start (Storage.Path.refl _ _) .refl"""
+    elif layout is not None:
+        # The actual code fixes the PC of the first migration instruction.
+        # Source and ABI linkage remain separate from this opcode trace.
+        admin, first, second = proxy
+        start = f"""def relay : Proof.Account.Proxy.Config := ⟨{admin}, {first}, {second}, true⟩
+def bounds : ProxyWidths.Table := ⟨.{layout.mode}, {list(layout.cells)}⟩
+
+theorem relayChecked : BoundedRelay.check relay bounds false migrationCode = true := by
+  {tactics.closed}
+
+theorem adminChecked : Migration.Admin.check relay (some bounds) migrationCode = true := by
+  {tactics.closed}
+
+theorem executes : Migration.ActivatesAt migration Earlier.layout relay migrationCode {cap} := by
+  intro s valid safety i e hit permit
+  have h0 := Migration.Admin.allowed (i := i) adminChecked e s hit
+  rw [ite_eq_left permit] at h0"""
     else:
         from auto_proxy import ENTRY
         admin, first, second = proxy

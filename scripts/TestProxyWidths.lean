@@ -1,5 +1,6 @@
 import Hence.DSL.Source.Factory
 import Hence.IR.Auto.BoundedRelay
+import Hence.IR.Auto.MigrationAdmin
 import Hence.IR.Auto.ProxyGate
 
 open Lean Hence IR.Auto.ProxyWidths
@@ -57,6 +58,35 @@ open Proof.Account.Proxy World World.Execution
 
 open IR.Auto
 
+-- The switch-only migration isolates the one-shot guard and version commit.
+def checkedAdmin (t : Table) (d : Config) (c : Bytes) (upgrade : Bool) : IO Unit := do
+  let check := Migration.Admin.check d (some t)
+  unless check c == upgrade do throw (IO.userError "wrong migration guard classification")
+  unless upgrade do return
+  let pc := Prepare.adminPC 0 (some t)
+  let entry := Migration.Admin.entry (some t)
+  if Migration.Admin.check d none c || entry != pc + 44 || check (c.take (entry-1)) then
+    throw (IO.userError "accepted displaced or truncated guard")
+  -- The delegated typed-error path between pc+36 and pc+40 is skipped.
+  for k in List.range 14 ++ List.range' (pc-4) 40 ++ List.range' (pc+40) 4 do
+    if check (c.set k (c[k]! ^^^ 1)) then
+      throw (IO.userError s!"accepted changed migration guard byte {k}")
+  let runSwitch := fun (caller value version : Nat) (static : Bool) (gas : Nat)
+      (expected : EVM.Result) (after : Nat) => do
+    let i : EVM.Input := ⟨EVM.write 4 selector ++ List.replicate 128 0xff,value⟩
+    let e : EVM.Storage.Env := {caller,static,original := fun _ => version}
+    let s : EVM.Storage.State := {current := e.original}
+    let (outcome,post) := EVM.Storage.run c i e gas s
+    unless outcome == expected && post.current tag == after do
+      throw (IO.userError s!"wrong version switch result at {gas} gas")
+  runSwitch 100 0 0 false 22198 (.done false [] 0) 1
+  runSwitch 100 0 0 false 22197 .exception 0
+  runSwitch 100 0 1 false 2195 (.done true [] 0) 1
+  runSwitch 100 0 1 false 2194 .exception 1
+  runSwitch 100 0 0 true 30000 .exception 0
+  runSwitch 101 0 0 false 65 (.done true [] 0) 0
+  runSwitch 100 1 0 false 65 (.done true [] 0) 0
+
 def checkedRelay (t : Table) (spec : Relay) : IO (Config × Bytes × Bytes) := do
   unless spec.code.all (· < 256) do throw (IO.userError "expected relay bytes")
   let d : Config := ⟨100,301,302,spec.wide⟩
@@ -64,6 +94,7 @@ def checkedRelay (t : Table) (spec : Relay) : IO (Config × Bytes × Bytes) := d
   let old := if spec.gated then d.gatedRuntime else d.runtime
   let pc := Prepare.adminPC base (some t)
   let c := spec.code.map Nat.toUInt8
+  checkedAdmin t d c spec.migration
   let check := BoundedRelay.check d t spec.gated
   unless Prepare.check d none old base && check c do
     throw (IO.userError "relay rejected")
@@ -206,3 +237,4 @@ def main : IO Unit := do
   IO.println s!"Checked {trials.length} width proposals, {accepted.length} blocks and {inputs} inputs at both gas limits"
   IO.println s!"Checked full/bounded proxy prefixes for {methods} methods at three gas limits"
   IO.println s!"Checked byte mutations, routing, delegate results and gas on {accepted.length * 6} relay layouts"
+  IO.println s!"Checked one-time admin guards and version switches on {accepted.length * 2} migration layouts"
