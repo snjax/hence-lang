@@ -1,4 +1,14 @@
-"""Measure real Hence builds and independent replays. Never install a proof cache."""
+"""Measure real Hence builds and independent replays. Never install a proof cache.
+
+theorem_inputs compares each run to the first build. Count theorem records in the
+three generated modules passed to leanchecker, including compiler-generated proofs.
+The kernel can skip duplicates already imported. These counts measure inputs.
+changed means Lean's ConstantInfo comparison found a different record. For equal
+records, dependency_changed follows references in local types and bodies. External
+imports are outside this comparison. local_unchanged gives no permission to reuse a
+proof. Removed records are excluded from total. Copy time (snapshot_s) overlaps
+the measured CLI and is included in wall_s. The comparison runs after all timings.
+"""
 import argparse
 from collections import Counter
 import hashlib
@@ -8,6 +18,7 @@ from pathlib import Path
 import re
 import resource
 import runpy
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -25,10 +36,27 @@ CASES = {
 }
 
 
+def save_inputs(directory, env, modules):
+    # The CLI checks the same private images before and after replay. Keep
+    # short-lived copies outside the package and Lean's search path.
+    base = Path(env["LEAN_PATH"].split(os.pathsep, 1)[0])
+    for module in modules:
+        if module not in MODULES:
+            raise ValueError(f"Unexpected replay input {module}")
+        for suffix in ("", ".server", ".private"):
+            path = base / (module + ".olean" + suffix)
+            if suffix and not path.exists():
+                break
+            with path.open("rb") as source, (directory / path.name).open("xb") as out:
+                shutil.copyfileobj(source, out)
+
+
 def measure(output, args):
     """One CLI invocation per interpreter, including independent child RSS accounting."""
     run = subprocess.run
     events = []
+    directory = output.with_suffix(".inputs")
+    directory.mkdir()
     started = time.monotonic()
 
     def observed(command, *pos, **kw):
@@ -48,6 +76,9 @@ def measure(output, args):
             event.update(phase="compile", module=path.stem, theorem_declarations=len(declarations))
         elif cmd[:2] == ["leanchecker", "-v"]:
             event.update(phase="replay", modules=re.findall(r"^replaying (\S+)$", proc.stdout, re.M))
+            if proc.returncode == 0:
+                save_inputs(directory, kw["env"], event["modules"])
+                event["snapshot_s"] = round(time.monotonic() - end, 6)
         else:
             return proc
         event["exit"] = proc.returncode
@@ -71,6 +102,18 @@ def require_replay(events):
     replayed = sorted(m for e in events if e["phase"] == "replay" for m in e["modules"])
     if compiled != MODULES or replayed != MODULES or any(e["exit"] for e in events):
         raise ValueError(f"Incomplete replay: compiled {compiled}, replayed {replayed}")
+
+
+def theorem_inputs(directories):
+    """Observe the already checked objects once, outside the timed processes."""
+    result = subprocess.run(["lean", "--run", "bench/ReplayDelta.lean", *directories],
+                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode:
+        raise RuntimeError(f"Replay input comparison failed\n{result.stdout}")
+    reports = [json.loads(line) for line in result.stdout.splitlines()]
+    if len(reports) != len(directories) or any(sorted(row) != MODULES for row in reports):
+        raise ValueError("Incomplete replay input comparison")
+    return reports
 
 
 def invoke(mode, source, package):
@@ -162,6 +205,10 @@ def sample(case, tmp):
         rows[stage] = {"source_sha256": hashlib.sha256(raw).hexdigest(),
                        "trusted_facts": Counter(f["provider"] for f in trust["additional"]),
                        "build": build, "verify": verify}
+    runs = [(stage, mode) for stage in rows for mode in ("build", "verify")]
+    reports = theorem_inputs([tmp / f"{stage}-{mode}.inputs" for stage, mode in runs])
+    for (stage, mode), report in zip(runs, reports, strict=True):
+        rows[stage][mode]["theorem_inputs"] = report
     return rows
 
 
