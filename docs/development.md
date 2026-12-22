@@ -28,6 +28,27 @@ hence verify examples/fixed/Token.lean .work/Token --engine fixed --trust native
 
 Inspect `creation.hex`, `runtime.hex`, `abi.json`, hashes and certificate premises. Review each entry in `assumptions.json` if present. The release permits Lean native evaluation and trusted answers from Z3 and cvc5. Record the mechanisms that the verification report actually lists.
 
+## Measuring rebuilds
+
+On Linux, compare the first build, an unchanged rebuild and an edit to one method with the same ABI. Each stage runs a fresh build and an independent verification under `--trust native`. The Auto examples change one arithmetic coefficient. The Token variant spends even an unlimited allowance.
+
+```sh
+python3 -B bench/test_rebuild.py
+LEAN_NUM_THREADS=2 python3 -B bench/rebuild.py Surcharge ProRata Token > /tmp/hence-rebuild.json
+```
+
+For a cold measurement, start in a fresh worktree and use `--cold` with a single case. This checks that the project's `.lake/build` directory does not exist. It leaves the toolchain and system caches alone.
+
+```sh
+git worktree add --detach ../hence-cold HEAD
+cd ../hence-cold
+LEAN_NUM_THREADS=2 python3 -B bench/rebuild.py --cold Surcharge > /tmp/hence-cold.json
+```
+
+Use `wall_s` for elapsed time. The subprocess events include Lake preparation, parsing, Lean compilation and kernel replay. Some events overlap. `largest_child_rss_kib` measures the largest child process, excluding the combined memory of concurrent processes. `theorem_declarations` counts explicit theorems and lemmas in the generated files. Tactic subgoals can vary independently. `trusted_facts` counts additional dependencies of the delivery theorem by provider.
+
+Each measured run must compile and replay Expected, Certificate and Request. The unchanged rebuild must reproduce every package file. The edit must change both code images. The benchmark then checks rejection of the stale package and a mixed package containing an old proof input, even after updating its public hash where applicable. The benchmark only observes verification and never caches a proof result.
+
 ## Verification of specification changes
 
 In [SpendingLimit](../examples/fixed/SpendingLimit.lean), lower the limit per debit from 10 to 9. First verify that the new specification rejects the old package. Check that the failure is a specification mismatch.
