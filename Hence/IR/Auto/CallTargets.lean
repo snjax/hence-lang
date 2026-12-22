@@ -107,16 +107,20 @@ private def walk (keys : List Address) (code : Bytes) : Nat → Nat → Nat → 
 attribute [local instance] lexOrd
 private abbrev Point := Nat × Stack × Saved
 private abbrev Table := Std.TreeSet Point
-private abbrev Keep := Std.TreeSet Nat
+private structure Keep where
+  known : Std.TreeSet Nat
+  operands : Bool
 
-private def keep (keys : List Address) (code : Bytes) : Keep :=
-  .ofList (EVM.jumpdests code ++ keys.map Fin.val)
-
--- At joins keep only literal return addresses and installed low-160
--- targets. Forgetting a value gives no new assumptions to the checker.
+-- First retain only jump destinations and installed low-160 targets at
+-- joins. On retry, retain two known operands before PUSH or a folded
+-- binary operation. Keeping all constants can unroll counting loops.
 private def normalize (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) :=
   if code[pc]? == some 0x5b then
-    xs.map fun x => x.filter fun n => keep.contains n || keep.contains (n % 2^160)
+    let next := (code[pc+1]?.getD 0).toNat
+    let operands := keep.operands && (next == 1 || next == 2 || next == 0x1a ||
+      next == 0x5f || 0 < EVM.width next)
+    xs.mapIdx fun i x => x.filter fun n =>
+      (operands && i < 2) || keep.known.contains n || keep.known.contains (n % 2^160)
   else xs
 
 private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) (slot : Saved) : Point :=
@@ -144,15 +148,15 @@ private def validate (keys : List Address) (code : Bytes) (keep : Keep) (states 
       graphBranch code pc op xs slot (fun i ys =>
         states.contains (point code keep i ys (remember code op xs slot)))
 
-private def graph (keys : List Address) (code : Bytes) : Bool :=
-  let retain := keep keys code
+private def graph (keys : List Address) (code : Bytes) (operands : Bool) : Bool :=
+  let retain : Keep := ⟨.ofList (EVM.jumpdests code ++ keys.map Fin.val), operands⟩
   validate keys code retain (collect code retain 32768 {} [(0,[],none)])
 
 /-- The literal scan and short bounded walk avoid materializing a graph
     on small programs. For larger paths, prove a finite invariant. -/
 def checks (keys : List Address) (code : Bytes) :=
   Coverage.Direct.checks keys code || FrameSupport.localOnly code ||
-    (walk keys code 64 8 0 [] || graph keys code)
+    (walk keys code 64 8 0 [] || [false,true].any (graph keys code))
 
 /-- Check the entire installed table, including unreachable peers. Duplicate
     entries could make the installation premise contradictory. -/
@@ -421,7 +425,7 @@ private theorem weakened {code : Bytes} {pc : Nat} {keep : Keep} {ys : List Nat}
   split
   · intro i n h
     apply fit
-    rw [List.getElem?_map] at h
+    rw [List.getElem?_mapIdx] at h
     obtain ⟨_,eq,kept⟩ := Option.map_eq_some_iff.mp h
     exact eq.trans (congrArg some (Option.filter_eq_some_iff.mp kept).1)
   exact fit
@@ -454,13 +458,15 @@ private theorem graphSeen {keep : Keep} {states : Table}
     first | exact remembers fit word move | exact forget _ move
 
 private theorem traced (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true ∨
-    graph keys (j.ledger.code f.codeAt) = true) (path : Coverage.Reached (start j f) p) :
+    ∃ operands, graph keys (j.ledger.code f.codeAt) operands = true)
+    (path : Coverage.Reached (start j f) p) :
     ∃ xs, permits keys (opcode p) xs = true ∧ Fits xs p.cpu.stack := by
   rcases ok with walked | loop
   · obtain ⟨_|n,s,xs,h,fit⟩ := seen walked path
     · contradiction
     rw [walk] at h
     exact ⟨xs,(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1,fit⟩
+  obtain ⟨_,loop⟩ := loop
   exact graphSeen loop path
 
 theorem target (checked : checks keys (j.ledger.code f.codeAt) = true)
@@ -475,7 +481,10 @@ theorem target (checked : checks keys (j.ledger.code f.codeAt) = true)
         leaf (fun _ => rfl) rfl path
     simp only [Coverage.localOpcode,Bool.and_eq_true,bne_iff_ne] at localStep
     simp [localStep.1.1.2,localStep.1.2,localStep.2] at called
-  obtain ⟨xs,allowed,fit⟩ := traced checked path
+  have covered := checked.imp_right fun h =>
+    let ⟨mode,_,ok⟩ := List.any_eq_true.mp h
+    Exists.intro mode ok
+  obtain ⟨xs,allowed,fit⟩ := traced covered path
   unfold permits at allowed
   rw [ite_eq_left called] at allowed
   split at allowed <;> try contradiction

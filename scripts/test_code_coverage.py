@@ -201,6 +201,20 @@ example :
     !targets (literal [0x5f] [0x60,1,0x5f,0x5f,0x5f,0x60,30,0x5a,0xfa,0x50,0x5f]) &&
     !targets (literal [0x5f] [0x60,32,0x60,54,0x5f,0x39,0x5f] ++ EVM.write 32 41)
     := by native_decide
+
+-- Both the return PC and an offset are live at the first join. After
+-- return the ADD selects the target. Padding forces graph analysis.
+def offsetCode (delta : Bytes) : Bytes :=
+  (List.replicate 32 [0x5f,0x50]).flatten ++ args 0xf4 ++ delta ++
+    [0x60,80,0x60,75,0x56,0x5b,0x60,30,0x90,0x56,0x5b,1,0x5a,0xf4,0]
+example : targets (offsetCode [0x60,10]) && targets (offsetCode [0x60,0]) &&
+    !targets (offsetCode [0x60,11]) && !targets (offsetCode [0x5f,0x35]) &&
+    !targets (offsetCode [0x5f,0x54]) := by native_decide
+
+-- Forgetting a live counter at an unrelated join keeps the graph finite.
+def counting : Bytes := [0x5f,0x5b,0x60,1,0x01,0x33,0x60,1,0x57,0x50] ++
+  invoke 0xf4 [0x60,30] ++ [0]
+example : targets counting := by native_decide
 end TargetControls
 """
 
@@ -355,15 +369,14 @@ example {{j : State}} {{f : Frame}} (installed : Coverage.Direct.Installed ({tab
             key = f"linked{name}_{i}"
             image = bytes.fromhex(runtime.removeprefix("0x"))
             lines.append(literal(key, "EVM.Bytes", image))
-            expected = "false" if (name, label) == ("V1", "solar/gas/1") else "true"
             lines.append(f"-- {name} at CREATE addresses, {label}")
             table = f"[({addresses[peers]},{key}),{','.join(rows)}]"
-            lines.append(f"example : CallTargets.closed {table} = {expected} := by native_decide")
-            if label == "solc/viaIR/1":
+            lines.append(f"example : CallTargets.closed {table} = true := by native_decide")
+            if label in {"solc/viaIR/1", "solar/gas/1"}:
                 for peer in rows:
                     missing = ",".join(row for row in rows if row != peer)
                     lines.append(f"example : CallTargets.closed [({addresses[peers]},{key}),{missing}] = false := by native_decide")
-                if name == "V1":
+                if name == "V1" and label == "solc/viaIR/1":
                     deployment("V1", tokens[0], tokens[2], image, trust="native")
     lines.append("end PoolControls")
     return "\n".join(lines)
@@ -418,7 +431,7 @@ def main():
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
           (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else "") +
-          (", 34/36 benchmark and 31/32 CREATE-address V1/Stable networks accepted" if args.pools else ""))
+          (", 34/36 benchmark and 32/32 CREATE-address V1/Stable networks accepted" if args.pools else ""))
 
 
 if __name__ == "__main__":
