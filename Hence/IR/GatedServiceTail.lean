@@ -31,6 +31,17 @@ def prefixOK (code : Bytes) (pc size : Nat) : Bool :=
   else Region.sees code pc [.op 0x5b,.op 0x50] &&
     Region.sees code (lengthPC code pc) [.lit 1 size,.op 0x36,.op 0x10]
 
+/-- Reduce the prefix against a single suffix of the image. This avoids
+walking from PC zero separately for every byte in each test. -/
+theorem prefixDrop (c : Bytes) (pc size : Nat) :
+    prefixOK c pc size = prefixOK (c.drop pc) 0 size := by
+  unfold prefixOK lengthPC valueCheck
+  simp only [List.getElem?_drop, Nat.zero_add]
+  split
+  · rfl
+  split <;> simp only [Region.sees,List.getElem?_drop,List.drop_drop,Nat.add_zero,
+    Nat.zero_add,Nat.add_assoc]
+
 private def price (code : Bytes) (pc size : Nat) :=
   if size = 4 then 0 else 3 + (if valueCheck code pc then 10 else 8)
 

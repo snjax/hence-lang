@@ -797,10 +797,12 @@ Hence.World.WordReturn
 +market
 +abi-service
 Hence.IR.Auto.ServiceEquiv
+Hence.IR.GatedServiceTail
 Hence.Market.Equivalent
 
 [market-replay Required abi-market]
 +market
+Hence.IR.GatedServiceTail
 Hence.DSL.Bounded
 Hence.DSL.Fixed.Core
 Hence.DSL.Fixed.Protocol

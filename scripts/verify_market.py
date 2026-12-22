@@ -15,6 +15,8 @@ SOURCES = ("LiquidityToken.hence", "Exchange.hence", "ExchangeActions.hence")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
 NETWORKS = "Hence.Market.NetworkDelivery"
+STATIC = "Hence.Market.StaticTail"
+TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
@@ -71,9 +73,16 @@ def network_literals(files):
     return literals(files) + f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
 
 
+def static_proof(model):
+    return f"""  have tails : {TAIL} := by
+    rw [service{".certified" if model else ""}.image.2]
+    exact Market.StaticTail.checkedBodies (by native_decide)
+"""
+
+
 def request(files, *, model=False):
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
-    imports = f"import {MODEL}\n" if model else ""
+    imports = f"import {MODEL}\nimport {STATIC}\n" if model else ""
     expected = f"""{imports}import {NETWORKS}
 import Hence.DSL.Service.Json
 namespace Hence.Request
@@ -81,7 +90,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {network_literals(files)}
 def Required : Prop :=
-  {claim} shares base actions boot body ∧ Market.NetworkHistories body
+  {claim} shares base actions boot body ∧ Market.NetworkHistories body{" ∧ " + TAIL if model else ""}
 
 def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 #eval exportABI
@@ -93,7 +102,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required := by
   have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
-  exact ⟨service, service{".certified" if model else ""}.networks⟩
+{static_proof(model) if model else ""}  exact ⟨service, service{".certified" if model else ""}.networks{", tails" if model else ""}⟩
 #print axioms delivered
 end Hence.Request
 """
@@ -187,7 +196,7 @@ def emit(source):
 
 def model_delivery(source, folder, create):
     files = emit(source) if create else load(source, folder)
-    lake_build.build(MODEL, NETWORKS, "Hence.DSL.Service.Json")
+    lake_build.build(MODEL, STATIC, NETWORKS, "Hence.DSL.Service.Json")
     abi, trust = check(files, model=True)
     if create:
         files["abi.json"] = abi

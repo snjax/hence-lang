@@ -12,10 +12,10 @@ from service_requests import read_requests
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
-from verify_market import MODEL, MODEL_PROOF, NETWORKS, load, participant_report
+from verify_market import MODEL, MODEL_PROOF, NETWORKS, STATIC, TAIL, load, participant_report, static_proof
 from verify_market import network_literals as literals
 
-MODULES = (NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
+MODULES = (STATIC, NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
            "Hence.Market.Book", *service_network.MODULES)
 FRESH = ("Hence.Market.Selected", "Hence.IR.Auto.Batch.TransactionReport")
 OPTIONS = """namespace Hence.Request
@@ -107,6 +107,7 @@ def Required : Prop :=
   Registry.Certified registry init2 image2 ∧
   NetworkDelivery ∧
   Market.NetworkHistories body ∧
+  {TAIL} ∧
   installed trace ∧
   ServiceTrace.withLeaves images DSL.Exchange.Full.program layout initial trace [tokenModel] = none{extra}
 
@@ -126,8 +127,8 @@ theorem delivered : Required := by
   have provider : Registry.Certified registry init2 image2 :=
     Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
   have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
-  refine ⟨service, token, ?_, provider, networkDelivery token provider h₂,
-    service{".certified" if model else ""}.networks, ?_, ?_⟩
+{static_proof(model)}  refine ⟨service, token, ?_, provider, networkDelivery token provider h₂,
+    service{".certified" if model else ""}.networks, tails, ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
   · unfold installed
