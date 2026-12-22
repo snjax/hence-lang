@@ -139,7 +139,7 @@ end Flow.Requests
 /-- Traverse the call graph in the DSL. Keep the conditions from require,
 insist and checked ABI indices. Arbitrary option arithmetic and replies
 are universally quantified, so an unknown call can never be skipped. -/
-macro "check_requests " "[" defs:ident,* "]" : tactic =>
+macro "check_requests_using " "[" defs:ident,* "]" " with " solveMore:tactic : tactic =>
   `(tactic| (
     simp only [Inputs, Field.Legal, Atom.Legal, $[$defs:ident],*]
     intros
@@ -166,9 +166,13 @@ macro "check_requests " "[" defs:ident,* "]" : tactic =>
       | assumption
       | rfl
       | exact of_decide_eq_true rfl
+      | $solveMore:tactic
       | contradiction
       | (simp only [imp_false] at *; omega)
       | (split <;> first | solve | simp | omega)))
+
+macro "check_requests " "[" defs:ident,* "]" : tactic =>
+  `(tactic| check_requests_using [$[$defs:ident],*] with fail)
 
 /-- Verify all queries and actions in a fixed-width interface. -/
 macro "verify_requests " table:ident " with " "[" defs:ident,* "]" : tactic =>

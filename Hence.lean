@@ -16,6 +16,7 @@ import Hence.CurveLP.Wire
 import Hence.IR.Auto.Batch.JournalLedger
 import Hence.IR.Auto.Batch.JournalPrefix
 import Hence.IR.Auto.Batch.JournalBook
+import Hence.IR.Auto.Batch.JournalParticipants
 import Hence.Market.Book
 import Hence.Market.Selected
 import Hence.IR.Auto.Batch.AddressInvariant
@@ -96,6 +97,7 @@ import Hence.IR.Auto.InferRoles
 import Hence.IR.Auto.Stitch
 import Hence.IR.Auto.Batch.Behavior
 import Hence.ThreePool.Linked
+import Hence.ThreePool.AddressArguments
 import Hence.IR.Auto.Batch.Funded
 import Hence.IR.Auto.Batch.LeafRead
 import Hence.IR.Auto.Batch.MovePlan

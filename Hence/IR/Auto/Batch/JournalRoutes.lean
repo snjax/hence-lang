@@ -11,11 +11,14 @@ attribute [local irreducible] World.Execution.run Creation.run
 def localPeers (roots : List Root) (token : Address) :=
   roots.all fun r => r.addr == token || World.Execution.Coverage.localOnly r.code
 
-def ForeignEntries (dep : Option Deployment) (token : Address) (hs : List DSL.Fixed.Header) :=
+def ForeignChecks (dep : Option Deployment) (token : Address) (check : Remote.Images → Frame → Frame → Prop) :=
   ∀ a, dep = some a → ∀ xs qs k, direct a xs = true →
     ServiceRoots.Admits a.network (fun _ _ => True) Coverage.Ordinary a.entry xs →
     driveJournal a.entry xs = some (qs,k) →
-    ∀ q ∈ qs, q.frame.owner ≠ token → ∀ x ∈ q.receipt.observed, checkedFrame token hs x.frame
+    ∀ q ∈ qs, q.frame.owner ≠ token → ∀ x ∈ q.receipt.observed, check a.entry.ledger.code q.frame x.frame
+
+def ForeignEntries (dep : Option Deployment) (token : Address) (hs : List DSL.Fixed.Header) :=
+  ForeignChecks dep token (fun _ _ => checkedFrame token hs)
 
 variable {σ : Type} {init rt : Bytes} {plan : Timed.Plan} {ctor : DSL.Fixed.Constructor σ}
     {encode targets : σ → List Nat} {inv : σ → Prop} {router : Bucket.Plan}
@@ -32,18 +35,21 @@ def ExceptTotal (dep : Option Deployment) (token : Address) (accepts : Exception
     ∀ i : Request, direct a [i] = true → World.Execution.run (i.credit k) i.frame = none →
       i.frame.owner = token ∧ accepts (World.Pure.input i.frame)
 
-private def NextRoot (dep : Option Deployment) (token : Address) (hs : List DSL.Fixed.Header)
+private def NextRoot (dep : Option Deployment) (token : Address) (check : Remote.Images → Frame → Frame → Prop)
     (accepts : ExceptionSet) :=
   ∀ a, dep = some a → ∀ xs qs k, ServiceRoots.Admits a.network (fun _ _ => True)
     Coverage.Ordinary a.entry xs → driveJournal a.entry xs = some (qs,k) →
     ∀ i : Request, direct a [i] = true → ¬ (i.frame.owner = token ∧ accepts (World.Pure.input i.frame)) →
       ∃ o, World.Execution.run (i.credit k) i.frame = some o ∧
-        ∀ x ∈ o.observed, checkedFrame token hs x.frame
+        ∀ x ∈ o.observed, check a.entry.ledger.code i.frame x.frame
 
 private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
     (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (fixed : DSL.Fixed.FixedPeers targets ds)
-    (bound : Timed.BoundRoles router ds groups encode targets codes (localABI c.profile.code hs))
+    {check : Remote.Images → Frame → Frame → Prop}
+    (bound : ∀ ⦃j a f o b⦄, IR.Auto.Coverage.StrictStep router ds groups encode j a f o b →
+      Remote.pins j.ledger.code (targets a) codes = true → j.ledger.code token = c.profile.code →
+      ∀ x ∈ o.observed, check j.ledger.code f x.frame)
     (active : FromActivation init rt plan ctor encode inv router ds groups pre targets codes accounted peers txs)
     (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
     (present : installed init rt peers txs token c = true)
@@ -52,7 +58,7 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catal
     (exposed : access init rt peers txs roots = true)
     (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
       ∃ r ∈ roots, r.permits f) :
-    NextRoot (deploy ((init,rt)::peers) txs roots) token hs accepts := by
+    NextRoot (deploy ((init,rt)::peers) txs roots) token check accepts := by
   obtain ⟨d,s,fee,z,found,native,created,invoked,initial,valid,base⟩ := active
   obtain ⟨d',s',fee',same,made,all⟩ := network
   cases Option.some.inj (found.symm.trans same)
@@ -91,8 +97,10 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catal
     obtain ⟨o,actual⟩ := Coverage.network_total (cover online native own pinned)
     obtain ⟨_,step,_⟩ := cert.runtime.strictNext cert.supplied cert.closed online own actual
     refine ⟨o,actual,?_⟩
-    exact delivered (bound step pinned) ((congrFun sameCode token).trans
-      ((Creation.others present.1).1.trans present.2.2)) (by simp)
+    change ∀ x ∈ o.observed, check entry.ledger.code i.frame x.frame
+    rw [← sameCode]
+    exact bound step pinned ((congrFun sameCode token).trans
+      ((Creation.others present.1).1.trans present.2.2))
   · by_cases owner : i.frame.owner = token
     · obtain ⟨o,actual,empty⟩ := receiptOfPermitted (j := i.credit mid) selected
         (ordinary i.frame owner direct (fun accepted => outside ⟨owner,accepted⟩))
@@ -109,10 +117,13 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catal
     obtain ⟨o,actual⟩ := Coverage.local_total (f := i.frame) quiet loaded (addr.symm ▸ passed.1.1)
     exact ⟨o,actual,by simp [Coverage.local_quiet quiet loaded actual]⟩
 
-theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
+theorem foreignChecks {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
     (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (fixed : DSL.Fixed.FixedPeers targets ds)
-    (bound : Timed.BoundRoles router ds groups encode targets codes (localABI c.profile.code hs))
+    {check : Remote.Images → Frame → Frame → Prop}
+    (bound : ∀ ⦃j a f o b⦄, IR.Auto.Coverage.StrictStep router ds groups encode j a f o b →
+      Remote.pins j.ledger.code (targets a) codes = true → j.ledger.code token = c.profile.code →
+      ∀ x ∈ o.observed, check j.ledger.code f x.frame)
     (active : FromActivation init rt plan ctor encode inv router ds groups pre targets codes accounted peers txs)
     (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
     (present : installed init rt peers txs token c = true)
@@ -121,7 +132,7 @@ theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog
     (exposed : access init rt peers txs roots = true)
     (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
       ∃ r ∈ roots, r.permits f) :
-    ForeignEntries (deploy ((init,rt)::peers) txs roots) token hs ∧
+    ForeignChecks (deploy ((init,rt)::peers) txs roots) token check ∧
     ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts := by
   have nextCall := nextRoot (c := c) cert fixed bound active network present others cover exposed ordinary
   constructor
@@ -142,5 +153,23 @@ theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog
       played i request outside
     rw [stuck] at actual
     contradiction
+
+theorem foreignEntries {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catalog Scope}
+    (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
+    (fixed : DSL.Fixed.FixedPeers targets ds)
+    (bound : Timed.BoundRoles router ds groups encode targets codes (localABI c.profile.code hs))
+    (active : FromActivation init rt plan ctor encode inv router ds groups pre targets codes accounted peers txs)
+    (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
+    (present : installed init rt peers txs token c = true)
+    (others : localPeers roots token = true)
+    (cover : Timed.NetworkRoles rt pre targets codes)
+    (exposed : access init rt peers txs roots = true)
+    (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
+      ∃ r ∈ roots, r.permits f) :
+    ForeignEntries (deploy ((init,rt)::peers) txs roots) token hs ∧
+    ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts := by
+  exact foreignChecks (check := fun _ _ => checkedFrame token hs) cert fixed
+    (fun _ _ _ _ _ step pinned loaded => delivered (bound step pinned) loaded (by simp))
+    active network present others cover exposed ordinary
 
 end Hence.IR.Auto.Batch.JournalReplay

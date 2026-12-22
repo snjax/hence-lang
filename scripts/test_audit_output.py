@@ -41,7 +41,7 @@ class LeanBatch(unittest.TestCase):
             ClientBudget ProjectAdmission LocalSelector UpdateFilters
             Coverage Bounds Constructor Lifetime Progress RemoteBudget SequenceBudget
             ReadEstimates LeafRead MoveGas LiquidityGas FlowGas QueryGas
-            ExternalTotal LocalMethods Stitch Roles RoleEffects LPExternal Projection
+            ExternalTotal LocalMethods Stitch Roles AddressArguments RoleEffects LPExternal Projection
             FixedPostExpr FixedPost FixedSends Preservation ServiceQuery ServiceReserve
             ServiceCharge ServiceTradeDecision InferKernelRows InferSeriesRows InferQueryRows
             LocatePair LocatePayout FixedMeasure FixedProperties AutoWorld AutoWorldProperty

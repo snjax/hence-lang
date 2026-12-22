@@ -113,6 +113,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.FrameProof.Remote.Local.tagged", "IR.Auto.FrameProof.Remote.Local.serves",
     "IR.Auto.FrameProof.Remote.Local.fromMethodBytes", "IR.Auto.Batch.Timed.Certified.totalWithInterfaces",
     "ThreePool.peerRequirements", "ThreePool.totalWithInterfaces",
+    "ThreePool.localArguments", "IR.Auto.Batch.Timed.Certified.participantFrames",
+    "IR.Auto.Batch.JournalReplay.foreignParticipants",
     "ThreePool.routed", "ThreePool.link", "CurveLP.mint", "CurveLP.burnFrom", "IR.Auto.Batch.Timed.Certified.totalWithRoles",
     "IR.Auto.Coverage.SupportedSeries.ofDependencies", "ThreePool.fixedPeers", "ThreePool.totalWithPeers",
     "IR.Auto.Batch.Timed.Certified.totalWithPeers", "IR.Auto.Coverage.Complete.totalHistory",
@@ -889,7 +891,7 @@ def protocol_probes(bundle):
         "ReadWord", "WriteWord", "GuardSlot", "CopyInit", "CheckCreated", "CreateRefusal", "SetupPayload", "EmptyReply",
         "ClientBudget", "ProjectAdmission", "LocalSelector", "UpdateFilters",
         "Lifetime", "Progress", "RemoteBudget", "SequenceBudget", "ExternalTotal", "TokenReceipts",
-        "LocalMethods", "Roles", "LPExternal", "Projection", "Preservation",
+        "LocalMethods", "Roles", "AddressArguments", "LPExternal", "Projection", "Preservation",
         "ServiceQuery", "ServiceReserve", "ServiceCharge", "ServiceTradeDecision",
     ) + (() if bundle else LINKED_PROBES)
 

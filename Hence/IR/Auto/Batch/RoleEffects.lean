@@ -55,6 +55,16 @@ theorem Services.routed (services : Services P roles codes)
           exact head h child here.1 here.2 valid ran
         · exact ih tail rest later
 
+/-- The request invariant may depend on the parent entry context. Only
+    the installed images and caller must remain fixed during the scan. -/
+def Rule (P : EffectLaw) (images : Images) (caller : World.Address) (allowed : Request → Prop) :=
+  ∀ ⦃req j f o⦄, allowed req → Child images caller req j f →
+    req.method.accepts req.args = true → World.Execution.run j f = some o → P caller req j f o
+
+theorem Services.rule (services : Services P roles codes)
+    (pinned : pins images ns codes = true) : Rule P images caller (Routed roles ns) :=
+  fun _ _ _ _ => services.routed pinned
+
 /-- The child and its descendants occupy one contiguous segment. A deeper
     callback is not mistaken for a new call made by this parent. -/
 def segment (req : Request) (f : World.Frame) (o : Outcome) : List Observation :=
@@ -311,9 +321,8 @@ private theorem recorded {t : Storage.State} {raw : Bytes} {r : DSL.Fixed.Result
   change o.pending.ledger.state.current f.owner = _
   simp only [ledger,patch,ite_true]
 
-theorem Handles.scan (h : Handles j f held post obs prog (some o))
-    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
-    (requests : prog.Requests (Routed roles ns)) :
+theorem Handles.scanBy {allowed : Request → Prop} (h : Handles j f held post obs prog (some o))
+    (rule : Rule P j.ledger.code f.owner allowed) (requests : prog.Requests allowed) :
     ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) := by
   generalize he : some o = out at h
   induction h with
@@ -329,13 +338,19 @@ theorem Handles.scan (h : Handles j f held post obs prog (some o))
     have child := site.child fits
     obtain ⟨vs,path,ok⟩ := ih (requests.2 _) he
     refine ⟨_, .step ?_ child site.inputs actual
-      (services.routed pinned requests.1 child site.inputs actual) ?_,
+      (rule requests.1 child site.inputs actual) ?_,
       .cons (by simp [Visit.entryValue,site.view]) ok⟩
     · exact ⟨site.others,site.gates⟩
     rw [segment,site.view]
     apply path.rebase
     apply Between.static _ actual (child.static site.view)
     exact ⟨site.others,site.gates⟩
+
+theorem Handles.scan (h : Handles j f held post obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) :=
+  h.scanBy (services.rule pinned) requests
 
 theorem Handles.delivered (h : Handles j f held post obs prog (some o))
     (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
@@ -391,10 +406,9 @@ private theorem Sent.resume {p : Process} {target : World.Address} {kind : Kind}
   | read => exact site.current.static actual rfl
   | move => exact ⟨fun _ _ => rfl,by intro addr ne; simp [Kind.after,writeTransient,ne]⟩
 
-theorem Handles.scan {entry : State}
+theorem Handles.scanBy {allowed : Request → Prop} {entry : State}
     (h : Handles entry f post j obs prog (some o))
-    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
-    (requests : prog.Requests (Routed roles ns)) :
+    (rule : Rule P j.ledger.code f.owner allowed) (requests : prog.Requests allowed) :
     ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) := by
   generalize he : some o = out at h
   induction h with
@@ -404,17 +418,24 @@ theorem Handles.scan {entry : State}
     exact ⟨[],.done (fun _ _ => Between.patched ledger), fun _ _ => ⟨_,rfl,recorded ledger rfl result⟩⟩
   | unsupported => contradiction
   | deep _ _ _ ih =>
-    obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
+    obtain ⟨vs,path,ok⟩ := ih rule (requests.2 _) he
     exact ⟨vs,path,.deep ok⟩
   | @answered _ _ _ _ _ _ _ childOut _ site fits actual _ _ ih =>
     have child := site.child fits
     obtain ⟨valid,eq⟩ := site.segment_eq childOut
     rw [site.images_after fits actual] at ih
-    obtain ⟨vs,path,ok⟩ := ih pinned (requests.2 _) he
+    obtain ⟨vs,path,ok⟩ := ih rule (requests.2 _) he
     refine ⟨_,.step site.current child valid actual
-      (services.routed pinned requests.1 child valid actual) ?_,.cons (site.entryValue _) ok⟩
+      (rule requests.1 child valid actual) ?_,.cons (site.entryValue _) ok⟩
     rw [eq]
     exact path.rebase (site.resume actual)
+
+theorem Handles.scan {entry : State}
+    (h : Handles entry f post j obs prog (some o))
+    (services : Services P roles codes) (pinned : pins j.ledger.code ns codes = true)
+    (requests : prog.Requests (Routed roles ns)) :
+    ∃ vs, Scan P j.ledger.code f.owner o j obs vs ∧ Matches prog o vs (Recorded post f o) :=
+  h.scanBy (services.rule pinned) requests
 
 theorem Handles.delivered {entry : State}
     (h : Handles entry f post j obs prog (some o))
@@ -546,11 +567,12 @@ def ScanRoles (router : Bucket.Plan) (ds : List (Endpoint σ)) (groups : List (G
 
 /-- Scan a classified invocation independently of its storage layout.
     Only a local commit may have a layout-specific overlay. -/
-theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {post : σ → Prop}
-    (routes : Routes roles targets ds) (services : Remote.Services P roles codes)
+theorem scanClassifiedBy {j : State} {a : σ} {f : World.Frame} {o : Outcome} {post : σ → Prop}
+    {allowed : DSL.Fixed.Request → Prop}
+    (rule : Remote.Rule P j.ledger.code f.owner allowed)
+    (routes : ∀ d ∈ ds, (Remote.program d a j f).Requests allowed)
     (classified : Classification router ds groups encode j a f)
     (actual : World.Execution.run j f = some o)
-    (pinned : Remote.pins j.ledger.code (targets a) codes = true)
     (promote : ∀ z, Applied encode (project j f.owner) z (project o.pending f.owner) → post z)
     (localDone : ∀ d ∈ ds, Hit f d → Allows f d → ∀ r, Remote.program d a j f = .done r →
       o.exit.success = true → o.exit = .returned (FrameProof.payload r.values) ∧ post r.state) :
@@ -567,21 +589,20 @@ theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {pos
   | @selected _ d mem hit allow g _ _ checked =>
     cases calls : g.mode.calls with
     | true =>
-      have used : (Remote.program d a j f).Requests (Routed roles (targets a)) :=
-        routes d mem a _ _
+      have used := routes d mem
       generalize g.mode = mode at calls checked
       cases mode with
       | remote =>
         have receipt := Remote.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
+        obtain ⟨vs,path,replay⟩ := receipt.scanBy rule used
         refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
         rintro r ⟨_,_,out,current,agrees⟩
         exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),promote _ (current.trans agrees.2.2.2.2)⟩
       | sequence =>
         have receipt := Remote.Sequence.PricedReceipt.receipt checked f.gas
         simp only [actual] at receipt
-        obtain ⟨vs,path,replay⟩ := receipt.scan services pinned used
+        obtain ⟨vs,path,replay⟩ := receipt.scanBy rule used
         refine ⟨vs,path,fun _ => ⟨d,mem,hit,allow,replay.imp ?_⟩⟩
         rintro r ⟨_,_,out,current,agrees⟩
         exact ⟨out.trans (congrArg World.Exit.returned agrees.2.1),promote _ (current.trans agrees.2.2.2)⟩
@@ -602,13 +623,27 @@ theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {pos
         cases Option.some.inj (actual.symm.trans fail)
         exact ⟨[],.done (fun seen => False.elim (seen rfl)),by intro ok; contradiction⟩
 
-theorem Certified.scanRoles
+theorem scanClassified {j : State} {a : σ} {f : World.Frame} {o : Outcome} {post : σ → Prop}
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes)
+    (classified : Classification router ds groups encode j a f)
+    (actual : World.Execution.run j f = some o)
+    (pinned : Remote.pins j.ledger.code (targets a) codes = true)
+    (promote : ∀ z, Applied encode (project j f.owner) z (project o.pending f.owner) → post z)
+    (localDone : ∀ d ∈ ds, Hit f d → Allows f d → ∀ r, Remote.program d a j f = .done r →
+      o.exit.success = true → o.exit = .returned (FrameProof.payload r.values) ∧ post r.state) :
+    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Observed ds post a j f o vs :=
+  scanClassifiedBy (services.rule pinned) (fun d mem => routes d mem a _ _)
+    classified actual promote localDone
+
+theorem Certified.scanStep
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)
-    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
-    ScanRoles router ds groups encode targets codes P := by
-  intro j a f o b step pinned
-  apply scanClassified (post := fun z => Applied encode (project j f.owner) z (project o.pending f.owner))
-    routes services step.classified step.actual pinned (fun _ h => h)
+    {j a f o b} (step : StrictStep router ds groups encode j a f o b)
+    {allowed : DSL.Fixed.Request → Prop}
+    (rule : Remote.Rule P j.ledger.code f.owner allowed)
+    (routes : ∀ d ∈ ds, (Remote.program d a j f).Requests allowed) :
+    ∃ vs, Calls.Scan P j.ledger.code f.owner o j [] vs ∧ Calls.Accepted ds encode a j f o vs := by
+  apply scanClassifiedBy (post := fun z => Applied encode (project j f.owner) z (project o.pending f.owner))
+    rule routes step.classified step.actual (fun _ h => h)
   intro d mem hit _ r eq ok
   cases step.step with
   | abort failed => rw [failed] at ok; contradiction
@@ -620,6 +655,13 @@ theorem Certified.scanRoles
     | nil =>
       cases Option.some.inj path
       exact ⟨output,change⟩
+
+theorem Certified.scanRoles
+    (_v : Certified init rt plan ctor encode inv router events ds groups ready)
+    (routes : Routes roles targets ds) (services : Remote.Services P roles codes) :
+    ScanRoles router ds groups encode targets codes P := by
+  intro j a f o b step pinned
+  exact _v.scanStep step (services.rule pinned) (fun d mem => routes d mem a _ _)
 
 theorem Certified.threadedRoles
     (_v : Certified init rt plan ctor encode inv router events ds groups ready)
