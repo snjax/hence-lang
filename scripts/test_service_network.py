@@ -95,6 +95,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Purchases accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Sales accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
@@ -144,6 +145,13 @@ example {k i} (h : Market.Replay.Next.Purchases accountBook tokenSites site2.tar
       Market.Direct.Buy.supported arm = true ∧
       driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
       Market.Replay.Next.Purchased k i arm o := h i pass
+
+example {k i} (h : Market.Replay.Next.Sales accountBook tokenSites site2.target k)
+    (pass : Market.Replay.Next.checkSale accountBook tokenSites site2.target k i = true) :
+    ∃ arm o, Market.Replay.Next.swapArm i.frame = some arm ∧
+      Market.Direct.Sell.supported arm = true ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      Market.Replay.Next.Sold k i arm o := h i pass
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -366,6 +374,57 @@ private def interactions (k : World.Execution.State) (xs : List IR.Auto.ServiceR
 private def mixedInputs (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :=
   Next.mixed accountBook serviceRoots plan tokenSites k xs
 
+-- Validate the economic prediction against an independently executed frame.
+private def saleControls (k : World.Execution.State) (i : IR.Auto.ServiceReplay.Request)
+    (arm : Market.Direct.Arm) (o : World.Execution.Outcome) : Bool := Id.run do
+  let f := i.frame
+  let x := Market.Direct.Meter.token k f.owner
+  let sell := Next.checkSale accountBook tokenSites f.owner
+  let wrong := {k with ledger.code := fun a => if a == x then [] else k.ledger.code a}
+  if sell wrong i || sell k {i with keep := false} || Next.checkSale accountBook [] f.owner k i then
+    return false
+  -- The reverting recipient returns unused stipend gas. The full CALL fee
+  -- must be available before the child returns, even on this failure.
+  let spent := f.gas - o.gasLeft
+  let mut cap := spent
+  if let [_,receiver] := o.observed then
+    if receiver.exit != .reverted [] || receiver.gasLeft != 2251 || spent != 17082 then return false
+    cap := spent + (receiver.gasLeft - 21)
+    for g in [cap-1,cap] do
+      let some ([y],_) := driveJournal k [{i with frame.gas := g}] | return false
+      if y.receipt.exit != (if g == cap then .reverted [] else .exception) then return false
+  if !sell k {i with frame.gas := cap} || sell k {i with frame.gas := cap-1} then return false
+  let after := i.settle k o
+  let dst := Next.saleRecipient k i arm
+  let before := k.ledger.state.current
+  match Next.saleFill k i arm with
+  | none =>
+    let fee := i.used o (i.before k) * i.fee.getD 0
+    return o.exit == .reverted [] && [f.owner,f.sender,dst].all (fun a =>
+      after.ledger.balance a + (if a == f.sender then fee else 0) == k.ledger.balance a &&
+      IR.Auto.TokenPeers.reserve after a x == IR.Auto.TokenPeers.reserve k a x) &&
+      Market.Direct.Sell.allowance after f x == Market.Direct.Sell.allowance k f x
+  | some a =>
+    let out := Market.Direct.Sell.exactOutput arm
+    let fee := i.used o o.pending * i.fee.getD 0
+    if o.exit != .returned (EVM.write 32 a.result) || o.observed.map (·.frame.value) != [0,a.bought,0] ||
+        (if out then a.sold else a.bought) != a.result || (if out then a.bought else a.sold) != 10^15 ||
+        sell k {i with frame.readOnly := true} || !decide (Market.Direct.Sell.pulled k after f x a.sold) ||
+        after.ledger.balance f.owner + a.bought != k.ledger.balance f.owner ||
+        after.ledger.balance dst + (if dst == f.sender then fee else 0) != k.ledger.balance dst + a.bought ||
+        after.ledger.balance f.sender + fee != k.ledger.balance f.sender + (if dst == f.sender then a.bought else 0)
+        then return false
+    let slot := Token.allowanceSlot f.sender.val f.owner.val
+    -- Check the allowance boundary, infinite approval and insufficient balance.
+    for (key,v) in [(slot,a.sold-1),(slot,a.sold),(slot,EVM.modulus-1),(Token.balanceSlot f.sender.val,a.sold-1)] do
+      let m := {k with ledger.state.current := fun t s => if t == x && s == key then v else before t s}
+      let some ([y],b) := driveJournal m [i] | return false
+      let expected := if v < a.sold then World.Exit.reverted [] else o.exit
+      let allowance := if v == a.sold then 0 else Market.Direct.Sell.allowance m f x
+      if !sell m i || (Next.saleFill m i arm).isSome != (v >= a.sold) || y.receipt.exit != expected ||
+          Market.Direct.Sell.allowance b f x != allowance then return false
+    return true
+
 private def compareAll : Bool := Id.run do
   let some xs := workload | return false
   let some (some (rows,next)) := mixedInputs launched xs | return false
@@ -381,6 +440,8 @@ private def compareAll : Bool := Id.run do
   let mut narrowLocal := 0
   let mut narrowPrice := 0
   let mut purchases := 0
+  let mut sales := 0
+  let mut sold : List Nat := []
   let mut exactOutputs := 0
   let mut refunds : List Nat := []
   let mut receipts : List Nat := []
@@ -395,7 +456,13 @@ private def compareAll : Bool := Id.run do
     if (Bundle.sites serviceRoots).contains f.owner && (Next.swapArm f).isSome then
       let some arm := Next.swapArm f | return false
       let buy := Next.checkPurchase accountBook tokenSites f.owner
-      if buy k i != Market.Direct.Buy.supported arm then return false
+      let sell := Next.checkSale accountBook tokenSites f.owner
+      if buy k i != Market.Direct.Buy.supported arm || sell k i != Market.Direct.Sell.supported arm then
+        return false
+      if Market.Direct.Sell.supported arm then
+        sales := sales + 1
+        if !saleControls k i arm q.receipt then return false
+        if let some a := Next.saleFill k i arm then sold := a.result :: sold
       if Market.Direct.Buy.supported arm then
         purchases := purchases + 1
         let x := Market.Direct.Meter.token k f.owner
@@ -524,6 +591,8 @@ private def compareAll : Bool := Id.run do
       classified.count .route != 33 || classified.count .liquidity != 18 ||
       narrowLocal != 48 || narrowPrice != 20 || pools.countP (·.receipt.exit.success) != 74 then
     return false
+  if sales != 18 || sold.reverse != [9980990375996,9980954116087,100209214399833411,100245702170038503] then
+    return false
   if purchases != 21 || exactOutputs != 4 || refunds != [12345,12345] ||
       receipts.reverse != [99681930384619369,99645749918694345,99609589157097050,
         10041037013187,10041073601002,10041110189017,10041146777232] then return false
@@ -563,6 +632,10 @@ private def receiverControls : Bool := Id.run do
   let patch := fun (bytes : World.Bytes) =>
     {k with ledger.code := fun a => if a = second then bytes else k.ledger.code a}
   let reject := patch [0x5f,0x5f,0xfd]
+  let pricedSale := Next.checkSale accountBook tokenSites site2.target
+  if !pricedSale k registry || !pricedSale reject i || pricedSale k bad || pricedSale k pool ||
+      pricedSale (patch [0]) i || pricedSale (patch [0xfe]) i || pricedSale (patch [0xf1]) i ||
+      pricedSale (patch (site4.image.set 13 0x16)) i then return false
   -- Never extend the empty-input result to ERC-20 calldata. Replacing
   -- the guard's final OR with AND also invalidates the payout check.
   if Market.Exact.leaf k.ledger.code site4.target || !check k registry ||
@@ -683,6 +756,19 @@ def main():
         assert "codeFreeNonPrecompileSenderOnPositiveRefund" in purchase["requires"]
         assert purchase["guarantees"] == ["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement",
                                           "unchangedStorageOnRevert"]
+        sale = inputs["participants"]["pricedSale"]
+        assert sale["rule"] == "Market.Replay.Next.Sales" and sale["theorem"] == swap["theorem"]
+        assert sale["methods"] == 4 and not sale["receive"] and sale["sufficientOnly"]
+        assert sale["checkRunsFrames"] and sale["replayChild"] and not sale["replayParent"]
+        assert not sale["minimumClaimed"] and sale["frameGas"] == "meteredPerRequest"
+        assert sale["forecast"] == "Market.Replay.Next.saleFill"
+        assert sale["fields"] == ["soldTokens", "boughtETH", "resultWord"]
+        assert sale["children"] == ["balanceOf", "ethPayout", "transferFrom"]
+        assert sale["ethCoverage"] == "Market.Exact.receiver"
+        assert sale["lateRevertRequires"] == "childRevertWithEnoughGasForRollback"
+        assert sale["guarantees"] == ["tokenBalanceDeltasAfterSettlement", "finiteOrUnlimitedAllowance",
+                                     "ethPayoutSeparateFromGasSettlement", "unchangedStorageOnRevert",
+                                     "noEthPayoutOnRevert"]
         covered = inputs["participants"]["coveredSwap"]
         assert covered["rule"] == "Market.Replay.Next.Transfers" and covered["theorem"] == swap["theorem"]
         assert covered["forecast"] == swap["forecast"] and covered["methods"] == 8 and covered["receive"]

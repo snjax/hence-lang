@@ -21,6 +21,7 @@ TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
 SWAP_METHODS = 8
 PURCHASE_METHODS = 4
+SALE_METHODS = 4
 ROUTE_METHODS = 8
 LIQUIDITY_METHODS = 2
 QUOTE_METHODS = 4
@@ -84,6 +85,11 @@ def network_literals(files):
         "    | .direct d e send => Market.Direct.Buy.supported (Market.Direct.Named.arm d e send)\n"
         f"    | _ => false) = {PURCHASE_METHODS} := rfl\n"
         "example : Market.Direct.Buy.supported .receive = true := rfl\n"
+        "example : (Market.Replay.Next.swapRows.countP fun\n"
+        "    | .direct d e send => Market.Direct.Sell.supported (Market.Direct.Named.arm d e send)\n"
+        f"    | _ => false) = {SALE_METHODS} := rfl\n"
+        "example (k : Market.Direct.Arm) : Market.Direct.Sell.supported k = "
+        "(!Market.Direct.Buy.supported k) := by cases k <;> rfl\n"
         f"example : Market.Replay.Next.routeRows.length = {ROUTE_METHODS} := rfl\n"
         f"example : Market.Replay.Next.liquidityRows.length = {LIQUIDITY_METHODS} := rfl\n"
         f"example : Market.Replay.Next.quoteGas = {QUOTE_FRAME_GAS} := rfl\n"
@@ -160,6 +166,20 @@ def participant_report():
             outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
             guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"], **extra)
 
+    def priced(name, count, post, fields, selector, requires, children, guarantees, receive=False, **extra):
+        stem = "Market.Replay.Next."
+        return dict(
+            theorem=stem + "AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule=stem + name.capitalize() + "s",
+            check=stem + "check" + name.capitalize(), forecast=stem + name + "Fill", fields=fields,
+            recipient=stem + name + "Recipient", postcondition=stem + post,
+            requires=["directPoolEntry", "Request.payable", "Request.keep", "Replay.inBook",
+                      selector, "tokenInCertifiedList", "Token.code", "unlocked", "sufficientFrameGas", *requires],
+            methods=count, receive=receive, sufficientOnly=True, minimumClaimed=False,
+            frameGas="meteredPerRequest", checkRunsFrames=True, replayParent=False, replayChild=True,
+            children=children, outcomes=["exactReturnBytes", "emptyRevert"],
+            guarantees=guarantees, **extra)
+
     def series(mixed):
         return dict(
             theorem="Market.Replay.Next." + ("Mixed" if mixed else "Sequences"),
@@ -192,22 +212,21 @@ def participant_report():
                           receive=True),
         coveredSwap=covered("swap", "Transfers", SWAP_METHODS, "swapSelectorOrEmptyData",
                             "earlyExitOrCoveredChildren", ["token", "possibleEthPayoutOrRefund"], receive=True),
-        pricedPurchase=dict(
-            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
-            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Purchases",
-            check="Market.Replay.Next.checkPurchase", forecast="Market.Replay.Next.purchaseFill",
-            amount="Market.Replay.Next.purchaseAmount", fields=["soldETH", "boughtTokens", "resultWord"],
-            recipient="Market.Replay.Next.purchaseRecipient", postcondition="Market.Replay.Next.Purchased",
-            requires=["directPoolEntry", "Request.payable", "Request.keep", "Replay.inBook",
-                      "ethToTokenSelectorOrEmptyData", "tokenInCertifiedList", "Token.code",
-                      "unlocked", "sufficientFrameGas", "enteredTokenCallsPass",
-                      "distinctPoolAndSenderOnSuccess", "codeFreeNonPrecompileSenderOnPositiveRefund"],
-            methods=PURCHASE_METHODS, receive=True, sufficientOnly=True, minimumClaimed=False,
-            frameGas="meteredPerRequest", checkRunsFrames=True, replayParent=False, replayChild=True,
-            children=["balanceOf", "possibleEthRefund", "transfer"],
-            outcomes=["exactReturnBytes", "emptyRevert"],
-            guarantees=["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement",
-                        "unchangedStorageOnRevert"]),
+        pricedPurchase=priced(
+            "purchase", PURCHASE_METHODS, "Purchased", ["soldETH", "boughtTokens", "resultWord"],
+            "ethToTokenSelectorOrEmptyData",
+            ["enteredTokenCallsPass", "distinctPoolAndSenderOnSuccess", "codeFreeNonPrecompileSenderOnPositiveRefund"],
+            ["balanceOf", "possibleEthRefund", "transfer"],
+            ["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement", "unchangedStorageOnRevert"],
+            receive=True, amount="Market.Replay.Next.purchaseAmount"),
+        pricedSale=priced(
+            "sale", SALE_METHODS, "Sold", ["soldTokens", "boughtETH", "resultWord"], "tokenToEthSelector",
+            ["enteredReserveReadMatchesStorage", "codeFreeNonPrecompileOrCoveredRevertingRecipientOnPayout",
+             "enteredTransferFromMatchesBalanceAndAllowance", "distinctPoolFromSenderAndRecipientOnSuccess"],
+            ["balanceOf", "ethPayout", "transferFrom"],
+            ["tokenBalanceDeltasAfterSettlement", "finiteOrUnlimitedAllowance", "ethPayoutSeparateFromGasSettlement",
+             "unchangedStorageOnRevert", "noEthPayoutOnRevert"],
+            ethCoverage="Market.Exact.receiver", lateRevertRequires="childRevertWithEnoughGasForRollback"),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         coveredRoute=covered("route", "Routed", ROUTE_METHODS, "routeSelector", "boundedProbe",
                              ["enteredDynamicTargets"], probe=True),

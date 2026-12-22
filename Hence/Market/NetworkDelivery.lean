@@ -1,6 +1,7 @@
 import Hence.Market.Delivery
 import Hence.Market.NextSeries
 import Hence.Market.PurchaseProgress
+import Hence.Market.SaleProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -41,7 +42,7 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
         Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
         LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
         Priced who tokens d.target k ∧ Purchases who tokens d.target k ∧
-        Transfers who d.target k ∧ Positions who d.target k ∧
+        Sales who tokens d.target k ∧ Transfers who d.target k ∧ Positions who d.target k ∧
         Routed who d.target k ∧ Definite who d.target k ∧ Series.Sound k (interaction who d.target k)
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
@@ -77,7 +78,7 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have routesCovered := routed img native valid clean atSite sep
   have sound := combined img native trades forecasts liquidity prices
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    trades,forecasts,liquidity,prices,sufficient,purchases trades,t,l,routesCovered,
+    trades,forecasts,liquidity,prices,sufficient,purchases trades,sales trades,t,l,routesCovered,
     definite img native prices t routesCovered l sound,sound⟩
 
 theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
@@ -94,7 +95,7 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
   cases pair with
   | mk qs k =>
     intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
 theorem AfterPrefixes.schedule {roots plan : List Bundle.Item} {tokens : List Address}
@@ -107,7 +108,7 @@ theorem AfterPrefixes.schedule {roots plan : List Bundle.Item} {tokens : List Ad
   cases pair with
   | mk qs k =>
     intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done,_⟩ := facts who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done,_⟩ := facts who ready covers d mem
     exact done
 
 end Replay.Next
