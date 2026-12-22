@@ -1,4 +1,4 @@
-import Hence.World.TailGraph
+import Hence.World.TailBlocks
 import Hence.World.TailNonempty
 
 namespace Hence.Tests.TailGraph
@@ -57,5 +57,26 @@ private def combined : Bytes :=
   [0x60,11,0x36,0x60,6,0x57,0x5b,0x36,0x15,0x50,0x56,0x5b,0]
 #guard Graph.check Nonempty.target combined 1 0
 #guard !Graph.check Nonempty.target (combined.set 12 0x36) 1 0
+
+-- Kernel certificates must reject incomplete plans, incorrect argument
+-- widths and the substitution of one caller's saved stack for another.
+example : Body (readLoop 4) 36 0 :=
+  Blocks.checked (jump := Graph.plain) (rows := [(0,[])]) Graph.plain_sound (by decide +kernel)
+
+example : Body guarded 4 0 :=
+  Blocks.checked (jump := Nonempty.target) (rows := [(0,[]), (5,[])])
+    Nonempty.transport (by decide +kernel)
+
+example : Blocks.valid (readLoop 4) Graph.plain 35 0 [(0,[])] = false := by decide +kernel
+example : Blocks.valid guarded Nonempty.target 0 0 [(0,[]), (5,[])] = false := by decide +kernel
+example : Blocks.valid guarded Nonempty.target 4 0 [(0,[])] = false := by decide +kernel
+example : Blocks.valid [0x33,0x56] Graph.plain 4 0 [(0,[])] = false := by decide +kernel
+
+private def goodReturns := twoReturns.set 18 0
+private def sites : Blocks.Rows := [(0,[]), (9,[]), (11,[]), (17,[]), (19,[some 9]), (19,[some 17])]
+example : Blocks.valid goodReturns Graph.plain 4 0 sites = true := by decide +kernel
+example : Blocks.valid goodReturns Graph.plain 4 0 (sites.take 5) = false := by decide +kernel
+example : Blocks.valid twoReturns Graph.plain 4 0 sites = false := by decide +kernel
+example : Blocks.valid goodReturns Graph.plain 4 0 sites.tail = false := by decide +kernel
 
 end Hence.Tests.TailGraph

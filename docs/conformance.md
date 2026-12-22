@@ -10,15 +10,15 @@ Each certificate makes a claim about particular runtime bytes. For Fixed, inspec
 | Fixed with selective lock | `FixedEntry.TailIndependent` | `WriteSet.PrefixConfined`, `Surface.StableReads` | `Window.Policy`, `Window.CheckedCalls` and `Gate.Screened` |
 | Closed group | `TailIndependent` for the client | `NetworkFrame.Guarantee` and `NetworkFrame.History` for the entire group | Isolation of active owners and shared rollback |
 | FullFlash, lender | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` and `WindowSpec` |
-| Market with native verification or a journal | `GatedService.TailIndependent` for the 34 named methods | Checked storage projections under the stated key conditions | [Market network histories](../Hence/Market/NetworkDelivery.lean) |
+| Market, including kernel-only certificates | `GatedService.TailIndependent` for the 34 named methods | Checked storage projections under the stated key conditions | [Market network histories](../Hence/Market/NetworkDelivery.lean) |
 | Market slices | `GatedService.TailIndependent` for each named method in the supplied DSL | Partial method checks listed in `coverage.checkedFields` | [Service network](../Hence/Market/Universal.lean) |
-| ThreePool linked | `FixedEntry.TailIndependent` for the pool's 38 methods | [Pool, LP and coin projections](../examples/historical/ThreePool.md) | [Linked deployment and peer requirements](../Hence/ThreePool/Linked.lean) |
+| ThreePool standalone and linked | `FixedEntry.TailIndependent` for the pool's 38 methods | [Pool storage](../examples/historical/ThreePool.md), plus LP and coin projections when linked | Standalone assumes the peer interfaces. [Linked verification](../Hence/ThreePool/Linked.lean) checks the peer images. |
 
 For [local pair tables with direct entry](reentrancy.md#local-token), the default build checks `Delivery ∧ LocalDelivery`. The bytecode never reads transient storage and can write only zero to it.
 
 Publication and guarded scalar builds with a `stableLocalReads` list check `Delivery ∧ PrefixDelivery`. The second part certifies [preservation of selected fields throughout execution](reentrancy.md#locks-and-exceptions).
 
-Read the certificate for the exact profile. For example, the standalone kernel-only Market and ThreePool certificates omit the suffix proof. An ABI entry alone establishes none of these guarantees.
+For [Market](../Hence/Market/KernelTail.lean) and [ThreePool](../Hence/ThreePool/KernelTail.lean), the standalone verifier reuses a kernel proof for the approved runtime after checking the deployed bytes. The [block checker](../Hence/World/TailBlocks.lean) checks every named entry, both sides of conditional jumps and resumptions after calls. For a known selector with all static arguments present, extra bytes preserve the execution result at equal frame gas. This claim excludes transaction intrinsic gas, receive and fallback calls. The CLI reports the exact scope in `suffixIndependence`.
 
 ## From creation to the last receipt
 

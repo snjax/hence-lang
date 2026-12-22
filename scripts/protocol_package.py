@@ -263,7 +263,8 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
         from verify_three_pool import run
         files = run(source, folder, export=create)
         scope = "ThreePool.Lifetime+TotalWithChecks"
-    return dict(scope=scope, trust={"policy": "kernel"},
+        suffixes = suffix_independence("IR.FixedEntry.TailIndependent")
+    return dict(scope=scope, trust={"policy": "kernel"}, suffixIndependence=suffixes,
                 sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
 
 

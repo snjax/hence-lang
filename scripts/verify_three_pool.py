@@ -955,13 +955,16 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
         literals = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
     else:
         literals = image("boot", init) + "\n" + body
-    imports = defs = claim = proof = ""
-    if peers is not None:
+    defs = ""
+    claim = "  IR.FixedEntry.TailIndependent body DSL.ThreePool.abi.methods ∧\n"
+    if peers is None:
+        imports = "import Hence.ThreePool.KernelTail\n"
+        proof = "  refine ⟨ThreePool.kernelTail, ?_⟩\n"
+    else:
         lp, coin = peers
         imports = "import Hence.ThreePool.Linked\nimport Hence.ThreePool.StaticTail\n"
         defs = image("lpImage", lp) + image("coinImage", coin)
-        claim = ("  IR.FixedEntry.TailIndependent body DSL.ThreePool.abi.methods ∧\n"
-                 "  ThreePool.Linked boot body lpImage coinImage ∧\n")
+        claim += "  ThreePool.Linked boot body lpImage coinImage ∧\n"
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
   have coinBytes : coinImage = Token.code := by {compare}
   rw [lpBytes,coinBytes]
@@ -1278,6 +1281,8 @@ def build(*, linked=False):
     modules = [MODULE, "Hence.DSL.Fixed.Json", "Hence.ThreePool.Solvers", "Hence.IR.Auto.Batch.FixedNetwork"]
     if linked:
         modules.extend(("Hence.ThreePool.Linked", "Hence.ThreePool.StaticTail"))
+    else:
+        modules.append("Hence.ThreePool.KernelTail")
     lake_build.build(*modules)
 
 

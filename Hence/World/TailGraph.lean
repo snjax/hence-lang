@@ -69,38 +69,37 @@ def check (jump : Shortcut) (code : EVM.Bytes) (size pc : Nat) : Bool :=
 
 variable {jump : Shortcut} {code : EVM.Bytes} {size pc : Nat}
 
-theorem validated {states : Table} (sound : Sound jump)
-    (ok : validate jump code size pc states = true) : Body code size pc := by
+/-- Inductive cutpoints and immediate control-flow edges share the same
+    semantic argument. A witness must justify every step, including both
+    destinations of a conditional and the resumption of an external call. -/
+theorem closed (sound : Sound jump) (good : Nat → Stack → Prop)
+    (root : good pc [])
+    (stepOK : ∀ pc xs, good pc xs →
+      (∃ dest, jump code pc = some dest ∧ 0 < size ∧ good dest.1 (dest.2.map some ++ xs)) ∨
+      ∃ k, accepts code size pc xs k = true ∧ ∀ n ys, k n ys = true → good n ys) :
+    Body code size pc := by
   intro p img entry full j bs
-  obtain ⟨root,all⟩ := Bool.and_eq_true_iff.mp ok
   have go (p : Process) (img : image p = code) (full : size ≤ p.env.data.length)
-      (xs : Stack) (mem : (p.cpu.pc,xs) ∈ states) (fit : Fits xs p.cpu.stack) :
+      (xs : Stack) (mem : good p.cpu.pc xs) (fit : Fits xs p.cpu.stack) :
       eval j p = eval j (append p bs) := by
     induction gas : p.env.gas using Nat.strongRecOn generalizing p xs with
     | ind gas ih =>
-      have row : closedAt jump code size states p.cpu.pc xs = true :=
-        List.all_eq_true.mp all _ (Std.TreeSet.mem_toList.mpr mem)
-      rw [← img] at row
-      unfold closedAt at row
-      split at row
-      · rename_i dest found
-        obtain ⟨positive,pass⟩ := Bool.and_eq_true_iff.mp row
-        apply sound j bs found (Nat.lt_of_lt_of_le (of_decide_eq_true positive) full)
+      rcases stepOK _ _ mem with ⟨dest,found,positive,pass⟩ | ⟨k,row,contOK⟩
+      · rw [← img] at found
+        apply sound j bs found (Nat.lt_of_lt_of_le positive full)
         intro q same less input target stack
         rw [gas] at less
-        unfold successor at pass
         rw [← target] at pass
         exact ih _ less q (same.trans img) (input.symm ▸ full) _
-          (Std.TreeSet.contains_iff_mem.mp pass) (stack.symm ▸ pushed fit dest.2) rfl
-      · obtain ⟨len,copy,bound⟩ := safeBranch (f := p.cpu) row fit
+          pass (stack.symm ▸ pushed fit dest.2) rfl
+      · rw [← img] at row
+        obtain ⟨len,copy,bound⟩ := safeBranch (f := p.cpu) row fit
         have result := progress row fit
         have cont (q : Process) (same : image q = image p) (less : q.env.gas < p.env.gas)
-            (ready : Ready p (fun n ys => states.contains (n,ys)) q) :
-            eval j q = eval j (append q bs) := by
+            (ready : Ready p k q) : eval j q = eval j (append q bs) := by
           obtain ⟨input,ys,pass,fits⟩ := ready
           rw [gas] at less
-          exact ih _ less q (same.trans img) (input.symm ▸ full) ys
-            (Std.TreeSet.contains_iff_mem.mp pass) fits rfl
+          exact ih _ less q (same.trans img) (input.symm ▸ full) ys (contOK _ _ pass) fits rfl
         apply transport j (step_append p bs len copy (fun x ys o s => Nat.le_trans (bound x ys o s) full))
         · intro q move
           rw [move] at result
@@ -109,7 +108,26 @@ theorem validated {states : Table} (sound : Sound jump)
           rw [move] at result
           exact cont _ (resume_image move ran) (decrease (entered_step move) (a := a) (metered ran)) (result a)
   rw [← entry] at root
-  exact go p img full [] (Std.TreeSet.contains_iff_mem.mp root) (by simp [Fits])
+  exact go p img full [] root (by simp [Fits])
+
+theorem validated {states : Table} (sound : Sound jump)
+    (ok : validate jump code size pc states = true) : Body code size pc := by
+  obtain ⟨root,all⟩ := Bool.and_eq_true_iff.mp ok
+  apply closed sound (fun n ys => states.contains (n,ys) = true) root
+  intro i xs mem
+  have row : closedAt jump code size states i xs = true :=
+    List.all_eq_true.mp all _ (Std.TreeSet.mem_toList.mpr (Std.TreeSet.contains_iff_mem.mp mem))
+  unfold closedAt at row
+  split at row
+  · rename_i dest found
+    obtain ⟨positive,pass⟩ := Bool.and_eq_true_iff.mp row
+    exact .inl ⟨dest, found, of_decide_eq_true positive, pass⟩
+  exact .inr ⟨_,row,fun _ _ pass => pass⟩
+
+/-- A proposed block table. It is always checked against the full image. -/
+def labels (jump : Shortcut) (code : EVM.Bytes) (size pc : Nat) : List Point :=
+  (collect jump code size 32768 {} [(pc,[])]).toList.filter fun (k,xs) =>
+    k == pc && xs.isEmpty || code[k]?.getD 0 == 0x5b
 
 theorem checked (sound : Sound jump) (ok : check jump code size pc = true) : Body code size pc :=
   validated sound ok

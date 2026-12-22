@@ -233,7 +233,7 @@ def main():
         lake_build.run(ROOT, "env", "lean", "--trust=0", probe, check=True)
     print("timed constructor and seven byte mutations checked", flush=True)
     lake_build.build("Hence.IR.Auto.EventReplay", "Hence.IR.Auto.Batch.JournalCoverage",
-                     "Hence.World.TailGraph", "Hence.World.TailNonempty")
+                     "Hence.World.TailBlocks", "Hence.World.TailNonempty")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/TailGraph.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/JournalCoverage.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/GuardLimits.lean", check=True)

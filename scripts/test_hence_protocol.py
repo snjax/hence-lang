@@ -7,8 +7,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from protocol_package import PROTOCOLS, ROOT
-from test_three_pool_rebuild import images
+from protocol_package import PROTOCOLS, ROOT, suffix_independence
+from test_three_pool_rebuild import check_linked_claims, images
 import verify_market as market
 import verify_three_pool as three
 
@@ -196,6 +196,9 @@ def main():
                 out = hence(command, source, folder, *flags)
                 report = json.loads(out.splitlines()[-1])
                 assert report["scope"] == scope
+                if engine in ("market", "three-pool", "three-pool-linked"):
+                    module = "GatedService" if engine == "market" else "FixedEntry"
+                    assert report["suffixIndependence"] == suffix_independence(f"IR.{module}.TailIndependent")
                 if source == pool:
                     assert report["reserveMultipliers"] == [1, 10**12, 10**12]
                     assert report["lpRate"] == {"numerator": 3, "denominator": 8}
@@ -242,7 +245,7 @@ def main():
                     assert coverage["sufficientGasForCalls"]
                     assert set(coverage["liquidityFrameGas"]["sufficient"]) == lp
                 if linked:
-                    assert [x["provider"] for x in report["trust"]["additional"]] == ["native_decide"] * 5
+                    check_linked_claims(report["trust"], native_images=True)
                     lp, token = [hashlib.sha256(bytes.fromhex((ROOT / "backend" / f"{name}.runtime.hex")
                                  .read_text().strip().removeprefix("0x"))).hexdigest() for name in ("curve_lp", "token")]
                     assert report["runtimeSHA256"] == {"lp": lp, "coins": [token] * 3}

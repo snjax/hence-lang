@@ -46,11 +46,11 @@ private def known := knownWith false
 
    The Boolean checker and the worklist generator share this transfer
    function. The latter collects both successors of a conditional. -/
-def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
-    (code : Bytes) (size pc op : Nat) (xs : Stack) (cont : Nat → Stack → α) : α :=
+def forward {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+    (immediate : Unit → Bytes) (size pc op : Nat) (xs : Stack) (cont : Nat → Stack → α) : α :=
   let go := cont (pc+1)
   if 0 < width op then
-    cont (pc+1+width op) (some (read (width op) (code.drop (pc+1))) :: xs)
+    cont (pc+1+width op) (some (read (width op) (immediate ())) :: xs)
   else if 0x80 ≤ op ∧ op ≤ 0x8f then
     go (atIndex xs (op-0x80) :: xs)
   else if 0x90 ≤ op ∧ op ≤ 0x9f then
@@ -75,6 +75,10 @@ def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) �
   | 0x5b => go xs
   | 0x5f => go (some 0 :: xs)
   | _ => extraWith (status false) op xs go
+
+def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+    (code : Bytes) (size pc op : Nat) (xs : Stack) (cont : Nat → Stack → α) : α :=
+  forward status both (fun _ => code.drop (pc+1)) size pc op xs cont
 
 def branch := successors id (fun x y => x && y ())
 
@@ -210,7 +214,7 @@ private theorem pureStep (ok : branch code size f.pc (code[f.pc]?.getD 0).toNat 
     · exact ⟨_,jump,fit.drop 2⟩
     exact True.intro
   · exact ⟨_,ok,literal fit (fun _ => Option.some.inj)⟩
-  · unfold branch successors at ok
+  · unfold branch successors forward at ok
     dsimp only at ok
     split
     · rw [ite_eq_left (by assumption)] at ok
@@ -247,7 +251,7 @@ private theorem extraStep {op : Nat} (ok : branch code size f.pc op xs cont = tr
     have nw : ¬ 0 < width op := by simp [width]; omega
     have nd : ¬ (0x80 ≤ op ∧ op ≤ 0x8f) := by omega
     have ns : ¬ (0x90 ≤ op ∧ op ≤ 0x9f) := by omega
-    simp only [branch, successors, ite_eq_right nw, ite_eq_right nd, ite_eq_right ns, ite_eq_left log] at ok
+    simp only [branch, successors, forward, ite_eq_right nw, ite_eq_right nd, ite_eq_right ns, ite_eq_left log] at ok
     split
     · split
       · exact True.intro

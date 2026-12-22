@@ -88,12 +88,10 @@ class Inventories(unittest.TestCase):
     def test_pool_suffixes(self):
         groups, profiles = closure.policies()
         for name in profiles:
-            if name.startswith("market-"):
+            if name == "market" or name.startswith("market-"):
                 self.assertIn("Hence.IR.GatedServiceTail", groups[name], name)
-            if name.startswith("three-"):
+            if name == "three" or name.startswith("three-"):
                 self.assertIn("Hence.IR.FixedTail", groups[name], name)
-        for base, module in (("market", "GatedServiceTail"), ("three", "FixedTail")):
-            self.assertNotIn("Hence.IR." + module, groups[base])
 
     def test_bounded_reader_extensions(self):
         groups, _ = closure.policies()

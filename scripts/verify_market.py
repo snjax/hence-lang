@@ -16,6 +16,7 @@ IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
 NETWORKS = "Hence.Market.NetworkDelivery"
 STATIC = "Hence.Market.StaticTail"
+KERNEL_TAIL = "Hence.Market.KernelTail"
 TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
 SWAP_METHODS = 8
@@ -88,16 +89,17 @@ def network_literals(files):
         "DSL.Exchange.Full.program.endpoints := Market.Replay.Next.surface\n")
 
 
-def static_proof(model):
+def static_proof(model, *, kernel=False):
+    proof = "Market.kernelTail" if kernel else "Market.StaticTail.checkedBodies (by native_decide)"
     return f"""  have tails : {TAIL} := by
     rw [service{".certified" if model else ""}.image.2]
-    exact Market.StaticTail.checkedBodies (by native_decide)
+    exact {proof}
 """
 
 
 def request(files, *, model=False):
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
-    imports = f"import {MODEL}\nimport {STATIC}\n" if model else ""
+    imports = f"import {MODEL}\nimport {STATIC}\n" if model else f"import {KERNEL_TAIL}\n"
     expected = f"""{imports}import {NETWORKS}
 import Hence.DSL.Service.Json
 namespace Hence.Request
@@ -105,7 +107,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {network_literals(files)}
 def Required : Prop :=
-  {claim} shares base actions boot body ∧ Market.NetworkHistories body{" ∧ " + TAIL if model else ""}
+  {claim} shares base actions boot body ∧ Market.NetworkHistories body ∧ {TAIL}
 
 def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 #eval exportABI
@@ -117,7 +119,7 @@ set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 theorem delivered : Required := by
   have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
-{static_proof(model) if model else ""}  exact ⟨service, service{".certified" if model else ""}.networks{", tails" if model else ""}⟩
+{static_proof(model, kernel=not model)}  exact ⟨service, service{".certified" if model else ""}.networks, tails⟩
 #print axioms delivered
 end Hence.Request
 """
@@ -321,7 +323,7 @@ def export(source, output):
 def run(source, folder, *, create=False):
     if folder.is_symlink() or (create and folder.exists()):
         raise ValueError(f"Expected {'a new' if create else 'a regular'} package directory")
-    lake_build.build(NETWORKS, "Hence.DSL.Service.Json")
+    lake_build.build(NETWORKS, KERNEL_TAIL, "Hence.DSL.Service.Json")
     if create:
         files = export(source, folder)
     else:

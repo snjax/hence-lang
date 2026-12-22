@@ -538,6 +538,7 @@ Hence.Proof.LibraryProperty
 +placement-create-routing
 
 [market Required abi-market]
+Hence.IR.GatedServiceTail
 +model
 Hence.DSL.Ambient
 Hence.DSL.Conservation
@@ -825,12 +826,10 @@ Hence.World.WordReturn
 +market
 +abi-service
 Hence.IR.Auto.ServiceEquiv
-Hence.IR.GatedServiceTail
 Hence.Market.Equivalent
 
 [market-replay Required abi-market]
 +market
-Hence.IR.GatedServiceTail
 Hence.DSL.Bounded
 Hence.DSL.Fixed.Core
 Hence.DSL.Fixed.Protocol
@@ -1337,6 +1336,7 @@ Hence.DSL.FactoryProperty
 Hence.DSL.Property.Order
 
 [three Required abi-three]
+Hence.IR.FixedTail
 Hence.DSL.BinarySource.Header
 Hence.DSL.Check
 Hence.DSL.Checked
@@ -1530,7 +1530,6 @@ Hence.World.StaticRead
 
 [three-linked Required abi-three]
 +three
-Hence.IR.FixedTail
 Hence.CurveLP.Arguments
 Hence.CurveLP.Code
 Hence.CurveLP.Dispatch

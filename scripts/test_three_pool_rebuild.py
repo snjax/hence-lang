@@ -139,6 +139,10 @@ def check_linked_trust(proof, native_images):
     report = json.loads(proof.with_suffix(".lean.trust.json").read_text())
     assert report["theorem"] == "Hence.Request.delivered" and report["policy"] == "native"
     assert report["sourceProofSHA256"] == digest(proof.read_bytes())
+    check_linked_claims(report, native_images)
+
+
+def check_linked_claims(report, native_images):
     expected = {
         "decide (Hence.World.Execution.Tail.Graph.all Hence.World.Execution.Tail.Graph.plain "
         "Hence.ThreePool.code (Hence.IR.FixedEntry.sites Hence.ThreePool.rows) = true) = true",
