@@ -6,6 +6,8 @@ python3 -B scripts/beta_pools.py --replay --only fee
 Each requested stage must pass for every selected case. A nonzero exit can
 therefore be expected on a partially supported compiler. JSON goes to stdout
 and OUT/report.json. Stage logs and reusable packages live under OUT/<case>.
+In --full mode each successful proof is followed immediately by that
+package's independent replay. Stage times sum the individual runs.
 """
 import argparse
 import json
@@ -139,7 +141,15 @@ def main():
     for key in ("LEAN_PATH", "LEAN_SRC_PATH", "ELAN_TOOLCHAIN", "PYTHONPATH", "PYTHONOPTIMIZE"):
         os.environ.pop(key, None)
     out = args.out.resolve()
-    active = STAGES if args.full else STAGES[:2] + (STAGES[4:] if args.replay else ())
+    # Stable retains one audited Lake build. Verify the relocated package
+    # before another edit invalidates its modules. Each verify still invokes
+    # the independent CLI and replays the complete module set.
+    groups = [("parse",), ("preflight",)]
+    if args.full:
+        groups.extend([("build",), ("proof", "replay"), ("execution",)])
+    elif args.replay:
+        groups.extend([("replay",), ("execution",)])
+    active = tuple(stage for group in groups for stage in group)
     source = SOURCE.read_bytes().decode()
     sources = {case: approved(case, source) for case in args.only}
     rows = {}
@@ -164,33 +174,44 @@ def main():
                     for state in ("passed", "failed", "blocked", "unrequested")} for stage in STAGES}
         release.dump(out / "report.json", report)
 
+    def run_one(stage, case, row):
+        print(f"{case} {stage}", file=sys.stderr, flush=True)
+        start = monotonic()
+        try:
+            result = evaluate(stage, case, out / case, sources[case], row)
+            row[stage] = dict(status="passed", result=result)
+        except (Exception, SystemExit) as exc:
+            row[stage] = dict(status="failed", message=str(exc)[-1500:])
+        elapsed = round(monotonic()-start, 3)
+        row[stage]["seconds"] = elapsed
+        report["seconds"][stage] = round(report["seconds"].get(stage, 0) + elapsed, 3)
+        save()
+
     plan = None
-    for stage in active:
+    for group in groups:
+        stage = group[0]
         batch = {case: row for case, row in rows.items()
                  if all(row[prior]["status"] == "passed" for prior in active[:active.index(stage)])}
         if not batch:
             break
-        start = monotonic()
         if stage in ("parse", "preflight"):
+            start = monotonic()
             try:
                 plan = preflight(stage, batch, sources, out, plan)
             except (Exception, SystemExit) as exc:
                 for row in batch.values():
                     row[stage] = dict(status="failed", message=str(exc)[-1500:])
+            report["seconds"][stage] = round(monotonic()-start, 3)
+            save()
         else:
             for case, row in batch.items():
-                print(f"{case} {stage}", file=sys.stderr, flush=True)
-                t = monotonic()
-                try:
-                    result = evaluate(stage, case, out / case, sources[case], row)
-                    row[stage] = dict(status="passed", result=result)
-                except (Exception, SystemExit) as exc:
-                    row[stage] = dict(status="failed", message=str(exc)[-1500:])
-                row[stage]["seconds"] = round(monotonic()-t, 3)
-                save()
-        report["seconds"][stage] = round(monotonic()-start, 3)
-        save()
-        print(f"{stage} {report['counts'][stage]['passed']}/{len(rows)}", file=sys.stderr)
+                for step in group:
+                    run_one(step, case, row)
+                    if row[step]["status"] != "passed":
+                        break
+        for step in group:
+            if step in report["seconds"]:
+                print(f"{step} {report['counts'][step]['passed']}/{len(rows)}", file=sys.stderr)
     print(json.dumps(report, indent=2))
     return int(report["counts"][active[-1]]["passed"] != len(rows))
 
