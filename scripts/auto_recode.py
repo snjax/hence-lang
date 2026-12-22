@@ -1,6 +1,6 @@
 """Generate a snapshot migration and its obligations for two validated Auto layouts."""
 
-from auto_proof import render_layout
+from auto_proof import decode_formula, render_layout
 from auto_spec import quote, seq
 
 
@@ -35,11 +35,37 @@ def request(a, b):
     return " ".join([render_layout(a.contract, a), render_layout(b.contract, b), plan(a, b)])
 
 
+def materialized(a, b):
+    """Virtual fields in the old layout which have a physical target."""
+    return sorted(a.derived.keys() & (set(b.slots) | {p.high for p in b.packing}))
+
+
+def arithmetic_hints(a, b, tactics):
+    """Prove partial operations defined on every admissible old snapshot."""
+    def operations(t):
+        if len(t) == 3:
+            yield from operations(t[1])
+            yield from operations(t[2])
+            if t[0] in ("sub", "div"):
+                yield t
+
+    # Formulas come from checked_image. Share obligations on repeated subtrees.
+    trees = dict.fromkeys(t for k in materialized(a, b) for t in operations(a.derived[k]))
+    for i, (op, left, right) in enumerate(trees):
+        x, y = decode_formula(a, left), decode_formula(a, right)
+        if op == "div":
+            yield f"  have positive{i} : 0 < {y} := by {tactics.arithmetic}"
+            yield f"  have quotientBound{i} := Nat.div_le_self {x} {y}"
+        else:
+            yield f"  have ordered{i} : {y} ≤ {x} := by {tactics.arithmetic}"
+
+
 def proof(a, b, tactics):
     # Supply numerical word bounds for arithmetic without expanding the old
     # Valid predicate in the general proof of the target's validity.
     hints = "\n".join(f"  have bound{k} := valid {k} (by decide)\n"
                       f"  simp only [EVM.modulus,Nat.reducePow] at bound{k}" for k in sorted(occupied(a)))
+    facts = "".join(line + "\n" for line in arithmetic_hints(a, b, tactics))
     return f"""def migration : Migration.Plan := {plan(a, b)}
 
 theorem compatible : Migrates migration Earlier.spec Earlier.layout Later.spec Later.layout := by
@@ -62,7 +88,7 @@ theorem compatible : Migrates migration Earlier.spec Earlier.layout Later.spec L
   have start := inv
   simp [Earlier.spec,Contract.invariant,Ty.fits,Invariant.holdsAt,Expr.eval,state,Earlier.layout,
     List.lookup,bind,Option.bind,pure,EVM.modulus] at inv
-  have safe : ∀ w ∈ migration, Migration.Encoding.Safe (state Earlier.layout s) w.2 := by
+{facts}  have safe : ∀ w ∈ migration, Migration.Encoding.Safe (state Earlier.layout s) w.2 := by
     simp [migration,Migration.Encoding.Safe,Migration.Encoding.eval,state,Earlier.layout,List.lookup,EVM.modulus]
     all_goals repeat' apply And.intro
     all_goals {tactics.arithmetic}

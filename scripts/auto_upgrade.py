@@ -197,7 +197,7 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     {evidence}, compatible{extra}⟩"""
     if execution is not None:
         import auto_migration
-        compatibility += auto_migration.proof(a, execution, tactics, proxy=migration_proxy)
+        compatibility += auto_migration.proof(a, b, execution, tactics, proxy=migration_proxy)
         if migration_proxy is not None:
             import auto_proxy
             compatibility += auto_proxy.isolated("Earlier", tactics) + auto_proxy.isolated("Later", tactics)

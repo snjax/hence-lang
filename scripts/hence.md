@@ -1098,7 +1098,25 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
 
 **Never expose the unguarded runtime as a public upgrade.** Without `--migration-proxy` or `--migration-create`, the hex file contains unguarded code for a frame using the old storage owner's slots. It has no constructor, selector, caller check or replay protection. It will try to migrate on any non-static call with any calldata. A surrounding protocol must authorize the operation, execute it exactly once and atomically switch to the new implementation only on success. This command writes files locally and sends no transaction. The proof assumes unused slots are zero. A proxy with private administrator or implementation slots needs a separate proof of its storage model and control flow.
 
-The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. An unguarded runtime requires at least one scalar write. The proxy modes also support switching the version alone. Materializing a previously derived formula is unsupported. Unproved arithmetic, layout overlap or a moved bank also prevent issuance.
+The compiler reads all source values before writing any target. The [execution certificate](../Hence/IR/Auto/RecodeCode.lean) checks the exact bytes at PC 0, the gas threshold for each entry state, unchanged logs, empty output, the full storage result and satisfaction of the new specification. A static frame or insufficient gas faults and rolls back the frame. The history theorem carries validity from a successful old deployment through any sequence of old calls, the successful migration and any sequence of new calls. Frame gas excludes the cost of entering the frame. The compiler supports scalar moves, packed lanes, two-word values and clearing retired slots. An unguarded runtime requires at least one scalar write. The proxy modes also support switching the version alone. Unproved arithmetic, layout overlap or a moved bank prevent issuance.
+
+#### Storing a previously computed field
+
+The packed [Rate](../examples/auto/curves/Rate.hence) implementation computes `rate` from `budget` and `units` on each read. Suppose the next version stores the quote in slot 2. With a budget of 123 and five units, migration must store 24 there. The new constructor's initial value of zero only applies to a fresh deployment.
+
+This example uses the packed package above. Explicitly initializing the rate in the new version makes Auto allocate a word for it. The two versions retain the same invariant and method bodies.
+
+```sh
+sed 's/units = 1 }/units = 1 rate = 0 }/' "$rate" > .work/StoredRate.hence
+hence build .work/StoredRate.hence .work/StoredRate --engine auto
+hence upgrade "$rate" .work/RatePacked .work/StoredRate.hence .work/StoredRate \
+  --migrate-layout --keep-behavior --migration-create 0x12f 0x12d 128 \
+  --migration-code .work/Quote.hex --migration-init .work/Quote.init --out .work/Quote.lean
+```
+
+Repeat the upgrade command with `--check` to replay the saved certificate. The addresses and starting nonce are local examples. The proxy uses the one-time administrator gate described below.
+
+Auto can lower a checked layout formula over literals, single words and packed lanes into migration bytecode. It supports addition, subtraction, multiplication and integer division within the layout expression grammar. Lean must prove that each subtraction is defined, every divisor is positive and the emitted instructions preserve the exact decoded value. Formulas that require reading both limbs of a wide input remain unsupported. Moving a wide value itself still works.
 
 Run `python3 -B scripts/test_auto_recode.py --linked --anvil` with the benchmark toolchain to replay both directions in a local Cancun node. The test replaces code at the same address to isolate the storage transform. It checks a failed transaction, an ordinary quote and both 112-bit fields at their upper bound.
 

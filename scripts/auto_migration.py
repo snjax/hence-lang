@@ -3,9 +3,27 @@
 This is unguarded frame code. Authorization, one-time invocation and the
 implementation switch belong to the surrounding upgrade protocol.
 """
-from auto_recode import occupied, rows
+from auto_ast import formula
+from auto_recode import materialized, occupied, rows
 from inventory_boot import push
 from segments import boundaries
+
+
+def materialize(image, tree):
+    """Compile a checked Nat decoder, with the left operand on top of the stack."""
+    def visit(t):
+        op, x, *rest = t
+        if op == "lit":
+            return push(x)
+        if op == "scalar":
+            if x in image.wide:
+                raise ValueError("migration formula requires a one-word input")
+            return read(image, x)
+        opcode = {"add": 1, "mul": 2, "sub": 3, "div": 4}[op]
+        return visit(rest[0]) + visit(x) + bytes([opcode])
+
+    # Reject missing or cyclic references before read() can default to zero.
+    return visit(formula(tree, set(image.slots) | {p.high for p in image.packing}))
 
 
 def read(image, key):
@@ -19,7 +37,7 @@ def read(image, key):
     if key in image.slots:
         return push(image.slots[key]) + b"\x54"
     if key in image.derived:
-        raise ValueError(f"migration code cannot materialize derived value {key}")
+        return materialize(image, image.derived[key])
     return push(0)
 
 
@@ -93,12 +111,12 @@ def trace(code, *, proxy=None, bound_image=False):
                 value = int.from_bytes(code[pc+1:pcs[i+1]], "big")
                 step = (f"Storage.step_next (Checked.pushWide (n := {op-95}) (x := {value}) "
                         "(by decide) rfl rfl)")
-            elif op == 0x5f or (op in (0x01, 0x03) and not writes):
+            elif op == 0x5f or (op in (0x01, 0x02, 0x03, 0x04) and not writes):
                 step = f"Region.op{op:02x} rfl"
             else:
                 raise ValueError(f"unexpected migration opcode 0x{op:02x} at pc {pc}")
             term = f"instruction {prev} _ _ ({step}) (of_decide_eq_true rfl)"
-            gas += 2 if op == 0x5f else 3
+            gas += {0x5f: 2, 0x02: 5, 0x04: 5}.get(op, 3)
         steps.append(("    " if writes else "  ") + f"have h{i+1} := {term}")
     if not writes and proxy is None:
         raise ValueError("migration code has no SSTORE")
@@ -127,7 +145,7 @@ def trace(code, *, proxy=None, bound_image=False):
     return gas, "\n".join(steps)
 
 
-def proof(a, code, tactics, *, proxy=None):
+def proof(a, b, code, tactics, *, proxy=None):
     cap, steps = trace(code, proxy=proxy, bound_image=True)
     if proxy is None:
         start = f"""theorem executes : Migration.Executes migration Earlier.layout migrationCode {cap} := by
@@ -145,6 +163,10 @@ theorem executes : Migration.Activates migration Earlier.layout relay {cap} := b
   rw [ite_eq_left permit] at h0"""
     hints = "\n".join(f"  have bound{k} := valid {k} (by decide)\n"
                       f"  simp only [modulus,Nat.reducePow] at bound{k}" for k in sorted(occupied(a)))
+    # Lowering a biased lane can commute the summands inside a denominator.
+    # Preserve existing certificates when no physical field is being added.
+    normalize = ("      try simp (disch := omega) only [Nat.mod_eq_of_lt, Nat.add_comm]\n"
+                 if materialized(a, b) else "")
     # Normalize warmth first. Authorization and previous reads both wrap SLOAD operands.
     # Normalize checked SUB before rewriting EVM words as large Nat literals.
     # Otherwise Presburger arithmetic sees a quotient of a huge modular term.
@@ -161,5 +183,5 @@ def migrationCode : Bytes := {list(code)}
       try simp only [Storage.State.touch]
       repeat' rw [subWord (by unfold modulus at *; omega) (by unfold modulus; omega)]
       simp [Migration.Encoding.eval,state,Earlier.layout,List.lookup,modulus,Storage.State.touch]
-    all_goals first | (rw [Nat.mod_eq_of_lt (by omega)]; omega) | {tactics.arithmetic}
+{normalize}    all_goals first | (rw [Nat.mod_eq_of_lt (by omega)]; omega) | {tactics.arithmetic}
 """

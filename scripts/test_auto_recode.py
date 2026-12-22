@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import auto_migration
 import auto_proxy
 from auto_recode import plan
+from auto_proof import render_layout
 from auto_trust import Tactics
 from auto_upgrade import Artifact, assemble, certify, interface, upgrade
 import lake_build
@@ -106,6 +107,43 @@ def corrupted():
         else:
             raise AssertionError("unsupported migration silently compiled")
     print("Malformed and unsupported migration code rejected", flush=True)
+
+
+def formulas(base):
+    # Test arbitrary old layouts independently of the compiler's choice of
+    # derived fields. The same physical words can violate different obligations.
+    b = layout({}, ("x", 0), ("y", 1), ("value", 2))
+
+    def derived(tree):
+        a = replace(b, slots={"x": 0, "y": 1}, derived={"value": tree})
+        return replace(a, proof=b.proof.replace(render_layout({}, b), render_layout({}, a)))
+
+    x, y = ("scalar", "x"), ("scalar", "y")
+    for op, why in [("div", "possible zero divisor"), ("sub", "possible underflow"),
+                    ("add", "possible word overflow")]:
+        model(derived((op, x, y)), b, why, reject="omega could not prove")
+    model(derived(("div", x, ("lit", 5))), b, "constant divisor")
+    model(derived(("sub", ("add", x, ("lit", 0)), x)), b, "defined subtraction")
+    wide = replace(derived(x), wide={"x": 3})
+    decline(lambda: auto_migration.runtime(wide, b), "one-word input")
+    for name in ("value", "absent"):
+        bad = replace(wide, derived={"value": ("scalar", name)})
+        decline(lambda: auto_migration.runtime(bad, b), "invalid layout expression")
+
+    def build(tag, source):
+        folder = stage(base, tag, source, {})[0]
+        return Artifact.read(folder / "source.hence", folder)
+
+    raw = (ROOT / "examples/auto/Distribution.hence").read_bytes()
+    a = build("computed", raw)
+    ctor = b"  constructor() { earned = 0 fees = 0 }\n  invariant units"
+    b = build("stored", raw.replace(b"  invariant units", ctor))
+    assert set(a.derived) == {"earned", "fees"} and not b.derived
+    model(a, b, "store two computed fields")
+    code = auto_migration.runtime(a, b)
+    assert code.count(b"\x60\x03") == 1
+    model(a, b, "substitute a multiplier", bad_code=code.replace(b"\x60\x03", b"\x60\x02"),
+          reject="omega could not prove")
 
 
 def chain(packed, plain):
@@ -251,7 +289,7 @@ def proxy_chain(earlier, later):
 
         def words(addr):
             return tuple(int(rpc.call("eth_getStorageAt", addr, f"0x{i:064x}", "latest"), 16)
-                         for i in (0, 1, auto_proxy.TAG))
+                         for i in (0, 1, 2, auto_proxy.TAG))
 
         def price():
             return int(rpc.call("eth_call", tx(selector("price()")), "latest"), 16)
@@ -262,8 +300,8 @@ def proxy_chain(earlier, later):
 
         def encoding(image, amount, count, tag):
             if image.packing:
-                return amount + ((count - 1) << 112), 0, tag
-            return amount, count, tag
+                return amount + ((count - 1) << 112), 0, 0, tag
+            return amount, count, (amount // count if "rate" in image.slots else 0), tag
 
         upgrade = selector("upgrade()")
         initial = (words(first), words(second))
@@ -272,9 +310,10 @@ def proxy_chain(earlier, later):
         add(123, 4)
         before = words(at)
         assert before == encoding(earlier, 123, 5, 0) and price() == 24
-        # Both directions must exhaust gas on the version commit, after
-        # both application stores. Repacking retires an existing word.
-        low_gas = 60000 if earlier.packing else 40000
+        # Exhaust gas on the version commit after all application stores,
+        # including the extra zero-to-nonzero write for a materialized rate.
+        extra = int("rate" in later.slots)
+        low_gas = (60000 if earlier.packing else 40000) + 22000 * extra
         for opts in (dict(sender=guest), dict(value=1), dict(gas=low_gas)):
             receipt = rpc.send(tx(upgrade, **opts))
             assert receipt["status"] == "0x0" and words(at) == before and price() == 24
@@ -282,7 +321,7 @@ def proxy_chain(earlier, later):
                 assert int(receipt["gasUsed"], 16) == opts["gas"]
                 trace = rpc.call("debug_traceCall", tx(upgrade, **opts), "latest", {"disableStorage": True})
                 stores = [step for step in trace["structLogs"] if step["op"] == "SSTORE"]
-                assert len(stores) == 3 and stores[-1]["pc"] == len(proxy) - 2, stores
+                assert len(stores) == 3 + extra and stores[-1]["pc"] == len(proxy) - 2, stores
                 assert int(stores[-1]["stack"][-1], 16) == auto_proxy.TAG
         receipt = rpc.send(tx(upgrade + "fa11"))
         assert receipt["status"] == "0x1" and words(at) == encoding(later, 123, 5, 1) and price() == 24
@@ -462,8 +501,8 @@ def launches(base, linked, anvil):
 def rates(base, linked, anvil):
     raw = (ROOT / "examples/auto/curves/Rate.hence").read_bytes()
 
-    def build(tag, pins):
-        folder = stage(base, tag, raw, pins)[0]
+    def build(tag, pins, source=raw):
+        folder = stage(base, tag, source, pins)[0]
         return Artifact.read(folder / "source.hence", folder)
 
     old, new = build("packed", None), build("plain", {})
@@ -484,6 +523,26 @@ def rates(base, linked, anvil):
         chain(old, new)
         proxy_chain(old, new)
         proxy_chain(new, old)
+    # Initializing the same logical rate explicitly keeps it in a physical
+    # slot in the second version. Its migrated value must come from the old
+    # snapshot, even if the target constructor happens to say zero.
+    stored = build("quote", {}, raw.replace(b"units = 1 }", b"units = 1 rate = 0 }"))
+    assert "rate" in old.derived and stored.slots["rate"] == 2
+    if anvil:
+        proxy_chain(old, stored)
+    if linked:
+        first, second = base / "packed", base / "quote"
+        for check in (False, True):
+            upgrade(first / "source.hence", first, second / "source.hence", second, base / "quote.lean",
+                    check=check, migrate_layout=True, keep_behavior=True,
+                    migration_code=base / "quote.hex", migration_init=base / "quote.init",
+                    migration_create=(303, 301, 128))
+    else:
+        model(old, stored, "store a computed quotient from packed lanes", proxy=ADDRESSES)
+    code = auto_migration.runtime(old, stored)
+    p = code.rindex(b"\x60\x01\x01")
+    model(old, stored, "wrong bias in denominator", proxy=ADDRESSES,
+          bad_code=code[:p+1] + b"\x02" + code[p+2:], reject="omega could not prove")
     if not linked:
         model(old, new, "unpack with bias")
         model(new, old, "repack, clear and preserve derived ratio")
@@ -542,6 +601,7 @@ if __name__ == "__main__":
         relay()
         banks()
         words()
+        formulas(Path(tmp))
         rates(Path(tmp), args.linked, args.anvil)
         if args.linked or args.anvil:
             launches(Path(tmp), args.linked, args.anvil)

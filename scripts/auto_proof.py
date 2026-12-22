@@ -46,15 +46,18 @@ theorem storageMap : StorageMap spec layout := by
             yield f"    · exact ⟨_, .direct {quote(key)} (by decide +kernel) (fun _ => rfl)⟩"
 
 
+def decode_formula(image, t):
+    """Render a validated decoder against the original storage snapshot."""
+    if t[0] == "lit":
+        return str(t[1])
+    if t[0] == "scalar":
+        return auto_pack.decoded(image, t[1])
+    op = {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]]
+    return "(" + decode_formula(image, t[1]) + op + decode_formula(image, t[2]) + ")"
+
+
 def render_layout(d, image):
     """Render only validated locations and formulas from a checked image."""
-    def decode(t):
-        if t[0] == "lit":
-            return str(t[1])
-        if t[0] == "scalar":
-            return auto_pack.decoded(image, t[1])
-        return "(" + decode(t[1]) + {"add": "+", "sub": "-", "mul": "*", "div": "/"}[t[0]] + decode(t[2]) + ")"
-
     fields = set(image.slots) | {p.high for p in image.packing}
     lows = {p.low: p.radix for p in image.packing}
     locations = [f"({quote(k)}, .wide {i} {image.wide[k]})" if k in image.wide else
@@ -63,7 +66,7 @@ def render_layout(d, image):
     for p in image.packing:
         locations.append(f"({quote(p.high)}, .derived (fun s => {auto_pack.decoded(image, p.high)}))")
     for k, tree in image.derived.items():
-        rhs = decode(formula(tree, fields))
+        rhs = decode_formula(image, formula(tree, fields))
         locations.append(f"({quote(k)}, .derived (fun s => {rhs}))")
     # BankLayout records the names in source order, with independent bases.
     for name in d.get("fields", ()):
