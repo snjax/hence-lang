@@ -179,6 +179,28 @@ example : targets (lookup 1 40) && !targets (lookup 1 41) && !targets (lookup 3 
 example : let data := List.replicate 32 (30 : UInt8)
           targets (full 31 data) && !targets (full 32 data) &&
           (List.range 32).all fun i => !targets (full 31 (data.set i 41)) := by native_decide
+
+-- Read literals from the exact runtime, using both PUSH0 and PUSH1
+-- offsets. Test partial overwrites at byte 31, a loop, an unknown source,
+-- stale knowledge across a child and consecutive copies at one offset.
+def literal (dst middle : Bytes) (n : UInt8 := 32) (word : Nat := 30) : Bytes :=
+  let src := 14 + dst.length + middle.length
+  [0x5f,0x5f,0x5f,0x5f,0x60,n,0x60,src.toUInt8] ++ dst ++ [0x39] ++ middle ++
+    [0x51,0x5b,0x5a,0xf4,0] ++ EVM.write 32 word
+example : targets (literal [0x5f] [0x5f]) && targets (literal [0x60,128] [0x60,128]) &&
+    !targets (literal [0x5f] [0x5f] 32 41) && !targets (literal [0x5f] [0x5f] 31) &&
+    !targets (literal [0x33] [0x5f]) && !targets (literal [0x5f] [0x33]) &&
+    !targets (literal [0x5f] [0x33,0x60,31,0x52,0x5f]) &&
+    !targets (literal [0x5f] [0x60,1,0x5f,0x60,31,0x37,0x5f]) &&
+    !targets (literal [0x5f] [0x5b,0x33,0x60,10,0x57,0x5f]) := by native_decide
+example :
+    !targets ((literal [0x5f] [0x5f]).set 6 0x33 |>.set 7 0x5b) &&
+    !targets (literal [0x5f] [0x60,1]) &&
+    !targets (literal [0x5f] [0x60,1,0x5f,0x60,31,0x5e,0x5f]) &&
+    !targets (literal [0x5f] [0x33,0x33,0x52,0x5f]) &&
+    !targets (literal [0x5f] [0x60,1,0x5f,0x5f,0x5f,0x60,30,0x5a,0xfa,0x50,0x5f]) &&
+    !targets (literal [0x5f] [0x60,32,0x60,54,0x5f,0x39,0x5f] ++ EVM.write 32 41)
+    := by native_decide
 end TargetControls
 """
 
@@ -310,18 +332,40 @@ def pool_controls(toolchain):
 example {{j : State}} {{f : Frame}} (installed : Coverage.Direct.Installed ({table} {key}) j)
     (root : f.codeAt ∈ ({table} {key}).map Prod.fst) : ∃ a, run j f = some a :=
   CallTargets.total (table:={table} {key}) (by native_decide) installed root""")
-    lines.append("end PoolControls")
+    # Link before optimization. A 160-bit literal changes the generated
+    # control flow. In the one-run solc builds it can live in a data section.
+    import bundle
+    from test_bundle import SENDER
 
-    # Link before optimization. A 160-bit literal can change the generated
-    # control flow and solc may place a constant in the data section.
-    with TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        source = (toolchain.HERE / "V1.sol").read_text()
-        for peer, address in ((30, FIRST), (40, SECOND)):
-            source = source.replace(f"address({peer})", f"address(0x00{address[2:]})")
-        (folder / "V1.sol").write_text(source)
-        image = next(rt for label, (_, rt, _) in toolchain.builds("V1", folder) if label == "solc/viaIR/200")
-        deployment("V1", tokens[0], tokens[2], bytes.fromhex(image), trust="native")
+    bundle.build()
+    addresses = [bundle.address(n) for n in bundle.derive(int(SENDER, 16), 0, 4)]
+    assert addresses[:2] == [FIRST, SECOND]
+    for name, peers in (("V1", 2), ("Stable", 3)):
+        source = (toolchain.HERE / f"{name}.sol").read_text()
+        for i in range(peers):
+            source = source.replace(f"address({30+10*i})", f"address(0x00{addresses[i][2:]})")
+        rows = [f"({addresses[i]},token{i})" for i in range(peers)]
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / f"{name}.sol").write_text(source)
+            variants = list(islice(toolchain.builds(name, folder), 16))
+        if len(variants) != 16:
+            raise ValueError(f"Missing {name} compiler variants after linking")
+        for i, (label, (_, runtime, _)) in enumerate(variants):
+            key = f"linked{name}_{i}"
+            image = bytes.fromhex(runtime.removeprefix("0x"))
+            lines.append(literal(key, "EVM.Bytes", image))
+            expected = "false" if (name, label) == ("V1", "solar/gas/1") else "true"
+            lines.append(f"-- {name} at CREATE addresses, {label}")
+            table = f"[({addresses[peers]},{key}),{','.join(rows)}]"
+            lines.append(f"example : CallTargets.closed {table} = {expected} := by native_decide")
+            if label == "solc/viaIR/1":
+                for peer in rows:
+                    missing = ",".join(row for row in rows if row != peer)
+                    lines.append(f"example : CallTargets.closed [({addresses[peers]},{key}),{missing}] = false := by native_decide")
+                if name == "V1":
+                    deployment("V1", tokens[0], tokens[2], image, trust="native")
+    lines.append("end PoolControls")
     return "\n".join(lines)
 
 
@@ -343,7 +387,7 @@ def main():
     parser.add_argument("--bundle", action="store_true",
                         help="also prove and independently replay a three-image proxy deployment (includes --solc)")
     parser.add_argument("--pools", action="store_true",
-                        help="check 36 V1/Stable images and replay a V1 deployment with native runtime coverage")
+                        help="check 68 V1/Stable images and replay a V1 deployment with native runtime coverage")
     args = parser.parse_args()
     with_proxy = args.solc or args.bundle
     lake_build.build(*MODULES)
@@ -374,7 +418,7 @@ def main():
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
           (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else "") +
-          (", 34 accepted and 2 rejected V1/Stable networks" if args.pools else ""))
+          (", 34/36 benchmark and 31/32 CREATE-address V1/Stable networks accepted" if args.pools else ""))
 
 
 if __name__ == "__main__":

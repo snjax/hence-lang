@@ -108,7 +108,7 @@ private theorem reset (s : List Nat) : Safe rule clear s := by simp [Safe, clear
 
 variable {p q : Process}
 
-private theorem push (op : 0 < EVM.width (Execution.opcode p)) :
+theorem push (op : 0 < EVM.width (Execution.opcode p)) :
     step p = advance p 3 0
       ⟨p.cpu.pc+1+EVM.width (Execution.opcode p),
         EVM.read (EVM.width (Execution.opcode p)) ((image p).drop (p.cpu.pc+1)) :: p.cpu.stack,
@@ -120,7 +120,7 @@ private theorem push (op : 0 < EVM.width (Execution.opcode p)) :
   generalize ((image p)[p.cpu.pc]?.getD 0).toNat = tag at *
   split <;> first | (rw [ite_eq_left op]) | (unfold EVM.width at op; split at op <;> omega)
 
-private theorem pushZero (op : Execution.opcode p = 0x5f) :
+theorem pushZero (op : Execution.opcode p = 0x5f) :
     step p = advance p 2 0 ⟨p.cpu.pc+1, 0 :: p.cpu.stack, p.cpu.memory⟩ p.journal := by
   apply step_pure
   unfold EVM.step

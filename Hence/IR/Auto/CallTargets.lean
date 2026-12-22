@@ -1,5 +1,6 @@
 import Std.Data.TreeSet.Lemmas
 import Hence.World.TailCheck
+import Hence.IR.Region.Suffix
 import Hence.World.CodeDirect
 import Hence.IR.Auto.FrameSupport
 import Hence.Proof.Bundle.Network
@@ -57,9 +58,33 @@ private def masked {α : Type} (both : α → (Unit → α) → α) (xs : Stack)
   | some (some m) => if m < 32 then splitMask both (xs.drop 2) go m else go (none :: xs.drop 2)
   | _ => go (none :: xs.drop 2)
 
+-- Track at most one 32-byte word in memory. It is known only after a
+-- successful CODECOPY with all operands known. Only PUSH preserves the
+-- fact, so no writes, jumps or returned child frames can carry it over.
+private abbrev Saved := Option (Nat × Nat)
+
+private def FitsWord (slot : Saved) (mem : EVM.Bytes) :=
+  ∀ dst value, slot = some (dst,value) → EVM.read 32 (mem.drop dst) = value
+
+private def codeWord (code : EVM.Bytes) (xs : Stack) : Saved :=
+  match xs with
+  | some dst :: some src :: some 32 :: _ => some (dst, EVM.read 32 (EVM.slice code src 32))
+  | _ => none
+
+private def load (slot : Saved) (xs : Stack) :=
+  match slot, xs with
+  | some (dst, word), some fromAddr :: _ => if dst = fromAddr then some word else none
+  | _, _ => none
+
+private def remember (code : Bytes) (op : Nat) (xs : Stack) (slot : Saved) : Saved :=
+  if op = 0x39 then codeWord code xs
+  else if op = 0x5f ∨ 0 < EVM.width op then slot
+  else none
+
 private def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
-    (code : Bytes) (pc op : Nat) (xs : Stack) (k : Nat → Stack → α) : α :=
+    (code : Bytes) (pc op : Nat) (xs : Stack) (slot : Saved) (k : Nat → Stack → α) : α :=
   match op with
+  | 0x51 => k (pc+1) (load slot xs :: xs.drop 1)
   | 0x16 => masked both xs (k (pc+1))
   | 0x1a => k (pc+1) (fold EVM.byteAt xs :: xs.drop 2)
   | _ => basic status both code pc op xs k
@@ -77,10 +102,10 @@ private def walk (keys : List Address) (code : Bytes) : Nat → Nat → Nat → 
     permits keys op xs && decide (charge op ≤ splits) &&
       branch code pc op xs (walk keys code depth (splits - charge op))
 
--- A point is a *pair*. Two return addresses or two token addresses at
+-- A point includes the PC, stack and last copied word. Different targets at
 -- the same PC generate distinct obligations, even inside a loop.
 attribute [local instance] lexOrd
-private abbrev Point := Nat × Stack
+private abbrev Point := Nat × Stack × Saved
 private abbrev Table := Std.TreeSet Point
 private abbrev Keep := Std.TreeSet Nat
 
@@ -89,10 +114,13 @@ private def keep (keys : List Address) (code : Bytes) : Keep :=
 
 -- At joins keep only literal return addresses and installed low-160
 -- targets. Forgetting a value gives no new assumptions to the checker.
-private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) : Point :=
-  (pc,if code[pc]? == some 0x5b then
+private def normalize (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) :=
+  if code[pc]? == some 0x5b then
     xs.map fun x => x.filter fun n => keep.contains n || keep.contains (n % 2^160)
-  else xs)
+  else xs
+
+private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) (slot : Saved) : Point :=
+  (pc,normalize code keep pc xs,slot)
 
 -- Untrusted proposal. Incomplete search, unknown instruction or a
 -- spurious collision cannot discharge a missing successor in validate.
@@ -101,21 +129,24 @@ private def collect (code : Bytes) (keep : Keep) : Nat → Table → List Point 
   | 0, seen, _ => seen
   | fuel+1, seen, pt :: todo =>
     if seen.contains pt then collect code keep fuel seen todo
-    else if pt.2.length > 96 then seen
+    else if pt.2.1.length > 96 then seen
     else
-      let more := successors (fun _ => []) (fun xs ys => xs ++ ys ()) code pt.1
-        (code[pt.1]?.getD 0).toNat pt.2 (fun pc xs => [point code keep pc xs])
+      let op := (code[pt.1]?.getD 0).toNat
+      let slot := remember code op pt.2.1 pt.2.2
+      let more := successors (fun _ => []) (fun xs ys => xs ++ ys ()) code pt.1 op
+        pt.2.1 pt.2.2 (fun pc xs => [point code keep pc xs slot])
       collect code keep fuel (seen.insert pt) (more ++ todo)
 
 private def validate (keys : List Address) (code : Bytes) (keep : Keep) (states : Table) : Bool :=
-  states.contains (0,[]) && states.toList.all fun (pc,xs) =>
+  states.contains (0,[],none) && states.toList.all fun (pc,xs,slot) =>
     let op := (code[pc]?.getD 0).toNat
     permits keys op xs &&
-      graphBranch code pc op xs (fun i ys => states.contains (point code keep i ys))
+      graphBranch code pc op xs slot (fun i ys =>
+        states.contains (point code keep i ys (remember code op xs slot)))
 
 private def graph (keys : List Address) (code : Bytes) : Bool :=
   let retain := keep keys code
-  validate keys code retain (collect code retain 32768 {} [(0,[])])
+  validate keys code retain (collect code retain 32768 {} [(0,[],none)])
 
 /-- The literal scan and short bounded walk avoid materializing a graph
     on small programs. For larger paths, prove a finite invariant. -/
@@ -250,7 +281,93 @@ private theorem masked_ok {xs : Stack} {x y : Nat} {ys : List Nat} {go : Stack �
     exact ⟨_,ok,(fit.drop 2).unknown _⟩
   exact ⟨_,ok,(fit.drop 2).unknown _⟩
 
-private theorem graphProgress (ok : graphBranch (image p) p.cpu.pc (opcode p) xs k = true)
+private theorem sized (data : EVM.Bytes) (off n : Nat) : (EVM.slice data off n).length = n := by
+  simp only [EVM.slice,List.length_append,List.length_replicate,List.length_take]
+  omega
+
+private theorem readCopy (mem code : EVM.Bytes) (dst src : Nat) :
+    EVM.read 32 ((EVM.put mem dst (EVM.slice code src 32)).drop dst) =
+      EVM.read 32 (EVM.slice code src 32) := by
+  have nonempty : (EVM.slice code src 32).isEmpty = false := by
+    rw [List.isEmpty_eq_false_iff]
+    intro zero
+    have h := sized code src 32
+    rw [zero] at h
+    contradiction
+  rw [EVM.put,nonempty,ite_eq_right (by decide),List.append_assoc,
+      List.drop_append_of_le_length (by simp [sized]),List.drop_of_length_le (by simp [sized]),
+      List.nil_append,IR.Region.readAppend _ (by simp [sized])]
+
+private theorem readWord {xs : Stack} {off : Nat} {ys : List Nat} {slot : Saved} {m : Bytes}
+    (fit : Fits xs (off::ys)) (ready : FitsWord slot m) :
+    Fits (load slot xs :: xs.drop 1) (EVM.read 32 (m.drop off)::ys) := by
+  rintro (_|i) n h
+  · change some (load slot xs) = some (some n) at h
+    unfold load at h
+    split at h <;> try (cases Option.some.inj h; done)
+    split at h <;> try (cases Option.some.inj h; done)
+    next dst value fromAddr rest eq =>
+      cases eq
+      obtain rfl := Option.some.inj (fit 0 _ rfl)
+      cases Option.some.inj h
+      exact congrArg some (ready _ _ rfl)
+  exact fit.drop 1 i n h
+
+private theorem saved {xs : Stack} {p q : Process} (op : opcode p = 0x39)
+    (fit : Fits xs p.cpu.stack) (move : step p = .next q) :
+    FitsWord (codeWord (image p) xs) q.cpu.memory := by
+  intro dst value h
+  unfold codeWord at h
+  split at h <;> try contradiction
+  next d s rest =>
+    cases h
+    have hd := fit 0 _ rfl
+    have mid := fit 1 _ rfl
+    have last := fit 2 _ rfl
+    rcases eq : p.cpu.stack with _|⟨x,_|⟨y,_|⟨z,ys⟩⟩⟩ <;>
+      rw [eq] at hd mid last <;> try contradiction
+    obtain rfl := Option.some.inj hd
+    obtain rfl := Option.some.inj mid
+    obtain rfl := Option.some.inj last
+    have actual : step p = advance p (3+3*EVM.words 32+EVM.expand p.cpu.memory x 32) 0
+        ⟨p.cpu.pc+1,ys,EVM.put p.cpu.memory x (EVM.slice (image p) y 32)⟩ p.journal := by
+      apply step_pure
+      unfold opcode at op
+      rw [EVM.step]
+      dsimp only
+      rw [op,eq]
+      rfl
+    rw [actual,advance] at move
+    split at move <;> try contradiction
+    cases move
+    exact readCopy _ _ _ _
+
+private theorem remembers {xs : Stack} {slot : Saved} {p q : Process}
+    (fit : Fits xs p.cpu.stack) (word : FitsWord slot p.cpu.memory) (move : step p = .next q) :
+    FitsWord (remember (image p) (opcode p) xs slot) q.cpu.memory := by
+  unfold remember
+  split
+  · exact saved (by assumption) fit move
+  split
+  · rename_i op
+    rcases op with zero|literal
+    · rw [Coverage.Direct.pushZero zero,advance] at move
+      split at move <;> cases move
+      exact word
+    · rw [Coverage.Direct.push literal,advance] at move
+      split at move <;> cases move
+      exact word
+  exact fun _ _ h => by contradiction
+
+private theorem forget {xs : Stack} {slot : Saved} {p : Process} {t : Call} (a : Outcome)
+    (move : step p = .enter t) :
+    FitsWord (remember (image p) (opcode p) xs slot) (resume t a).cpu.memory := by
+  have op := (Coverage.Direct.target_stack move).1
+  simp only [Bool.or_eq_true,beq_iff_eq] at op
+  rcases op with (h|h)|h <;> rw [h] <;> exact fun _ _ h => by contradiction
+
+private theorem graphProgress {slot : Saved}
+    (ok : graphBranch (image p) p.cpu.pc (opcode p) xs slot k = true) (word : FitsWord slot p.cpu.memory)
     (fit : Fits xs p.cpu.stack) : Tail.After p k (step p) := by
   unfold graphBranch successors at ok
   split at ok
@@ -263,6 +380,7 @@ private theorem graphProgress (ok : graphBranch (image p) p.cpu.pc (opcode p) xs
       rw [eq] at fit <;>
       (rw [step,EVM.Storage.step,EVM.step]; dsimp only; rw [op,eq]) <;>
       try exact True.intro
+  iterate 2 exact Tail.advanced ok (readWord fit word)
   · obtain ⟨zs,pass,fits⟩ := masked_ok ok fit
     exact Tail.advanced pass fits
   exact Tail.advanced ok (folded EVM.byteAt fit)
@@ -298,9 +416,8 @@ private theorem seen (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true)
     exact ⟨n,_,ys,accepted,fits⟩
 
 private theorem weakened {code : Bytes} {pc : Nat} {keep : Keep} {ys : List Nat}
-    (fit : Fits xs ys) : Fits (point code keep pc xs).2 ys := by
-  unfold point
-  dsimp only
+    (fit : Fits xs ys) : Fits (normalize code keep pc xs) ys := by
+  unfold normalize
   split
   · intro i n h
     apply fit
@@ -310,7 +427,7 @@ private theorem weakened {code : Bytes} {pc : Nat} {keep : Keep} {ys : List Nat}
   exact fit
 
 private def Tracks (states : Table) (p : Process) :=
-  ∃ xs, (p.cpu.pc,xs) ∈ states ∧ Fits xs p.cpu.stack
+  ∃ xs slot, (p.cpu.pc,xs,slot) ∈ states ∧ Fits xs p.cpu.stack ∧ FitsWord slot p.cpu.memory
 
 private theorem graphSeen {keep : Keep} {states : Table}
     (ok : validate keys (j.ledger.code f.codeAt) keep states = true)
@@ -318,22 +435,23 @@ private theorem graphSeen {keep : Keep} {states : Table}
     ∃ xs, permits keys (opcode p) xs = true ∧ Fits xs p.cpu.stack := by
   obtain ⟨root,all⟩ := Bool.and_eq_true_iff.mp ok
   have row {q : Process} (before : Coverage.Reached (start j f) q) {xs : Stack}
-      (mem : (q.cpu.pc,xs) ∈ states) := by
+      {slot : Saved} (mem : (q.cpu.pc,xs,slot) ∈ states) := by
     have h := List.all_eq_true.mp all _ (Std.TreeSet.mem_toList.mpr mem)
-    change (permits keys _ _ && graphBranch _ _ _ _ _) = true at h
+    change (permits keys _ _ && graphBranch _ _ _ _ _ _) = true at h
     rw [show j.ledger.code f.codeAt = image q from before.same.symm] at h
     exact Bool.and_eq_true_iff.mp h
   suffices Tracks states p by
-    obtain ⟨xs,mem,fit⟩ := this
+    obtain ⟨xs,slot,mem,fit,_⟩ := this
     exact ⟨_,(row path mem).1,fit⟩
   induction path with
-  | start => exact ⟨[],Std.TreeSet.contains_iff_mem.mp root,by simp [Fits]⟩
+  | start => exact ⟨[],none,Std.TreeSet.contains_iff_mem.mp root,by simp [Fits],by simp [FitsWord]⟩
   | @next prev q before move ih | @returned prev t a before move _ ih =>
-    obtain ⟨xs,mem,fit⟩ := ih
-    have ready := graphProgress (row before mem).2 fit
+    obtain ⟨xs,slot,mem,fit,word⟩ := ih
+    have ready := graphProgress (row before mem).2 word fit
     rw [move] at ready
     first | obtain ⟨_,ys,accepted,fits⟩ := ready | obtain ⟨_,ys,accepted,fits⟩ := ready a
-    exact ⟨_,Std.TreeSet.contains_iff_mem.mp accepted,weakened fits⟩
+    refine ⟨_,_,Std.TreeSet.contains_iff_mem.mp accepted,weakened fits,?_⟩
+    first | exact remembers fit word move | exact forget _ move
 
 private theorem traced (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true ∨
     graph keys (j.ledger.code f.codeAt) = true) (path : Coverage.Reached (start j f) p) :
