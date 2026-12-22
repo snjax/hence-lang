@@ -689,7 +689,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if packed_entry and match_code is None:
         moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
-    def candidate(lock_local, *, costs=None, windows=False, sink=False, compact_credit=None,
+    def candidate(lock_local, *, costs=None, windows=False, sink=False, jump_nonzero=False, compact_credit=None,
                   attach=False, updates=updates, reuse=True, inline=False,
                   compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -711,6 +711,10 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                     or any(updates.rows[n].get("before") or "probe" in updates.rows[n] for n in moves)):
                 return None
             joins = {n: replace(plan, sink_probe=True) if n in moves else plan for n, plan in joins.items()}
+            if jump_nonzero:
+                for name in moves:
+                    if fixed_updates.can_jump_nonzero(updates.rows[name], joins[name]):
+                        joins[name] = replace(joins[name], jump_nonzero=True)
             direct = moves.union(direct)
         if compact_credit and retain_indexed and not (guarded or reads or calls or typed):
             joins = dict(joins or {})
@@ -1214,7 +1218,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         variants = [dict(v, windows=True) for v in variants] + variants
     if replay_stack and bytes.fromhex("5b5f5f5d5f5ffd") in match_code:
         # A hint in a literal cannot prevent replay of any earlier schedule.
-        variants = [dict(v, sink=True) for v in variants if v.get("windows")] + variants
+        variants = [dict(v, sink=True, jump_nonzero=jump)
+                    for jump in (True, False) for v in variants if v.get("windows")] + variants
     if match_code is not None and bytes.fromhex("80548201828110") in match_code:
         # The compact credit has a mandatory literal-free prefix. An
         # unrelated PUSH can contain the bytes, so keep legacy options.
@@ -1279,7 +1284,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
             if trial:
                 joins, savings = trial
                 try:
-                    moved = candidate(False, windows=True, sink=True, attach=attach, costs={},
+                    moved = candidate(False, windows=True, sink=True, jump_nonzero=True, attach=attach, costs={},
                                       **(selected | {"joins": joins}))
                 except fixed_dispatch.RuntimeTooLarge:
                     moved = None
@@ -1288,19 +1293,31 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         elif sink_static:
             # Successful moves save PUSH0 PUSH0 TSTORE. Budget at most
             # one extra jump plus destination per shared boolean reply.
-            try:
-                moved = candidate(False, windows=True, sink=True, attach=attach, costs={}, **selected)
-            except fixed_dispatch.RuntimeTooLarge:
-                moved = None
-            if (moved and moved[1] == linked[1] and moved[3:] == linked[3:]
-                    and fixed_dispatch.deployment(moved[0], creation_plan)
-                    <= fixed_dispatch.deployment(linked[0], creation_plan)):
+            # A frequent zero amount can pay back the extra ISZERO byte.
+            # Reprice each orientation after linking, including PUSH widths.
+            flips = {n for n, move in selected.get("joins", {}).items()
+                     if fixed_updates.can_jump_nonzero(updates.rows[n], move)}
+            original, best = linked, {}
+            for jump in ((True, False) if flips else (False,)):
+                try:
+                    moved = candidate(False, windows=True, sink=True, jump_nonzero=jump,
+                                      attach=attach, costs={}, **selected)
+                except fixed_dispatch.RuntimeTooLarge:
+                    continue
+                if (not moved or moved[1] != original[1] or moved[3:] != original[3:]
+                        or fixed_dispatch.deployment(moved[0], creation_plan)
+                        > fixed_dispatch.deployment(original[0], creation_plan)):
+                    continue
                 savings = {n: 103 if m.joint and m.late_window else -12
                            for n, m in selected["joins"].items() if m.reply or m.joint and m.late_window}
+                if jump:
+                    for name in flips:
+                        savings[name] += fixed_updates.jump_savings(zero_transfer_percent)
+                difference = {name: gas - best.get(name, 0) for name, gas in savings.items()}
                 if fixed_dispatch.prefer_direct(linked, moved, methods, creation_plan,
-                                                expected_calls, call_weights, savings,
+                                                expected_calls, call_weights, difference,
                                                 minimax=minimax_dispatch, price_headers=price_headers):
-                    linked = moved
+                    linked, best = moved, savings
     if linked is None and match_code is None:
         raise fixed_dispatch.RuntimeTooLarge("invalid runtime size")
     if match_code is not None and linked is None and sum(bool(c.reads) for c in calls) >= 2:

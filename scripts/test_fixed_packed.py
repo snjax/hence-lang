@@ -80,6 +80,53 @@ class Packed(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from local compilation"):
                 compile_runtime(**opts, guarded=False, match_code=damaged)
 
+    def test_debit_branch_pricing(self):
+        from test_fixed_pairs import mixed
+        opts = mixed(1, unlimited=True)
+        opts.pop("sends")
+        del opts["methods"]["mint"]
+        opts["updates"].rows["send"]["ack"] = True
+        layout = views.automatic_layout(paired=True, remote=False, require_guard=False, guided=True)
+
+        def build(volume, zeros=100):
+            return compile_runtime(**opts, **layout, expected_calls=volume, zero_transfer_percent=zeros,
+                                   reuse_amount=True, sink_static=True)
+
+        self.assertEqual(fixed_updates.jump_savings(0), 14)
+        self.assertEqual(fixed_updates.jump_savings(100), -8)
+        # All moves are zero. Just below break-even, saving a deployed
+        # ISZERO byte still outweighs the extra jump on a direct move.
+        short, frequent = build(100), build(300)
+        self.assertEqual(len(short.code) + 1, len(frequent.code))
+        premium = fixed_dispatch.deployment(frequent.code, None) - fixed_dispatch.deployment(short.code, None)
+        threshold = (len(opts["methods"]) * premium + 7) // 8
+        self.assertEqual(build(threshold - 1), short)
+        self.assertEqual(build(threshold), frequent)
+        self.assertEqual(build(300, 25), short)
+        for image in (short, frequent):
+            self.assertEqual(image, compile_runtime(**opts, guarded=False, match_code=image.code))
+
+        # Exchanging two real JUMPDESTs yields valid EVM jumps but sends a
+        # nonzero amount directly to LOG3. Never accept that as a schedule.
+        code = short.code
+        start = code.index(bytes.fromhex("6024358061")) + 4
+        branch = code[start:start+8]
+        self.assertEqual(branch[::4], b"\x61\x61")
+        self.assertEqual(branch[3::4], b"\x57\x56")
+        broken = code[:start] + branch[4:7] + b"\x57" + branch[:3] + b"\x56" + code[start+8:]
+        with self.assertRaisesRegex(ValueError, "differs from local compilation"):
+            compile_runtime(**opts, guarded=False, match_code=broken)
+        if os.environ.get("FIXED_LEAN") == "1":
+            # Bypass schedule matching and test the body proof itself.
+            from test_source_book import SOURCE, check_lifted_barrier
+            views.fixed._lake("build", views.fixed_source.MODULE, "Hence.IR.Auto.Batch.PairWrites",
+                              "Hence.IR.Auto.Batch.PairLayout")
+            renamed = SOURCE.read_bytes().replace(b"external transfer(", b"external send(")
+            source = views.fixed_source.declarations(renamed)
+            pc = short.body_pc[list(opts["methods"]).index("send")]
+            check_lifted_barrier(source, 3, lift.guarded_reason(code, pc, delayed=True),
+                                 lift.guarded_reason(broken, pc, delayed=True))
+
     def test_private_credit(self):
         # A high call count makes private tails cheaper than jumping to a
         # shared credit. A zero bypass may skip either credit at execution.

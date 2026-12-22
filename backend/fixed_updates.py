@@ -804,6 +804,7 @@ class MoveLayout:
     late_window: bool = False
     sink_probe: bool = False
     reuse_amount: bool = False
+    jump_nonzero: bool = False
 
 
 @dataclass
@@ -965,6 +966,17 @@ def credit_savings(skipped_percent):
     return Fraction(3 * (100 - skipped_percent), 100)
 
 
+def can_jump_nonzero(row, move):
+    """Two adjacent jumps, never the delegated test preceding an allowance debit."""
+    return bool(move.joint and not move.joint[1] and move.zero and move.late_window
+                and not row["tests"] and "senderBase" in row)
+
+
+def jump_savings(percent):
+    """Drop ISZERO (3) and swap which path pays PUSH + JUMP (11)."""
+    return 3 + Fraction(11 * (100 - 2 * percent), 100)
+
+
 def cold_moves(rows, joins, *, reuse_amount=False):
     """Offer a zero bypass on top of a compact joint debit schedule.
 
@@ -990,6 +1002,8 @@ def cold_moves(rows, joins, *, reuse_amount=False):
             return None
         for name in pair:
             delta = gas[name] + extra[name]
+            if can_jump_nonzero(rows[name], late[name]):
+                delta += jump_savings(percent)
             if reuse_amount:
                 # Both schedules shorten a nonzero credit. The bypass
                 # gains less when the baseline already shortened it.
@@ -1086,6 +1100,13 @@ def _indexed_log(row, emit, reject, done, event, layout, compact, quotient, size
             emit(f"{branch[1]}: DEST")
     else:
         emit(f"4 LOAD CALLER {window} 36 LOAD")
+        if layout and layout.jump_nonzero:
+            # Both destinations consume the same stack, including the
+            # amount for LOG3. JUMPI itself tests whether it is nonzero.
+            if not can_jump_nonzero(row, layout):
+                raise ValueError("nonzero jump requires two direct debit exits")
+            emit(f"DUP1 @{join[0]} JUMPI @{zero} JUMP")
+            return
         if zero:
             emit(f"DUP1 ISZERO @{zero} JUMPI")
     if "pairBase" in row and not row["tests"]:
