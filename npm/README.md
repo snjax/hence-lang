@@ -65,3 +65,25 @@ npm test -- --packed
 The archive is written to `dist/`. The prepare script packs tracked engine inputs from your working tree. It checks the SHA-256 of the pinned python-build-standalone distribution and solver wheels and checks their versions against `requirements-solvers.txt`. It caches downloads under `.work/npm-cli/`. The runtime license is in `python/lib/python3.12/LICENSE.txt`. Solver notices are in its `site-packages` directory.
 
 `npm test` builds a new archive and tests it in a temporary npm prefix. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.
+
+### Test the four frozen Auto contracts
+
+This opt-in checkout test needs Python 3.10+ and the pinned Anvil. Allow several hours for the full run. After `npm run bundle`, run
+
+```sh
+python3 bench/toolchain.py --only anvil
+bash npm/holdouts.sh
+```
+
+The script installs the archive from `dist/` offline in a temporary npm prefix. To test a specific archive of the same version, pass its path to `bash npm/holdouts.sh`. The script checks the frozen sources and scenarios in `tests/auto/holdout-*` before starting Lean.
+
+For each contract it runs `explain`, proves the requested property, builds with `--engine auto --qualify`, moves the package and repeats qualification with `verify`. It compares the reports, checks the gas bounds and entry coverage against the ABI, then replays the property with `prove --check --package` under the default kernel policy.
+
+| Contract | Property |
+| --- | --- |
+| StagedVault | `--nondecreasing-ratio backing supply` |
+| ReserveCredit | `--constant 'cash + loans'` |
+| ExitVault | `--nondecreasing-ratio backing shares` |
+| RevolvingMarket | `--constant 'idle + standby + principal'` |
+
+Finally, `scripts/test_auto_holdouts.py` deploys the moved packages on Cancun Anvil. The JSON report covers six deployments, 50 successful calls and 41 reverts across all four contracts, including checks of return values, storage rollback, getters and malformed addresses.
