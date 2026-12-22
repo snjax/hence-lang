@@ -685,12 +685,14 @@ def main():
     prop.add_argument("--requests", type=Path, dest="book_requests", metavar="CALLS.json",
                       help="verify one ordered history with --conserves-supply --package and --trust native")
     migration = actions.add_parser("migrate-indexed",
-                                   help="verify proxy upgrade() for two indexed DSL models, without application packages")
+                                   help="verify proxy upgrade() for two indexed models and optional runtime histories")
     migration.add_argument("earlier", type=Path, help="original indexed DSL source")
     migration.add_argument("later", type=Path, help="replacement indexed DSL source")
     migration.add_argument("--indexed-relation", metavar="NAME", required=True, help="the unique ordered pair table")
     migration.add_argument("--capacity", type=int, required=True, help="existing permanent column limit")
     migration.add_argument("--new-capacity", type=int, help="same or larger limit, requires empty added columns")
+    migration.add_argument("--package", type=Path, help="also verify the earlier indexed Auto runtime and history")
+    migration.add_argument("--new-package", type=Path, help="also verify the replacement indexed Auto runtime and history")
     migration.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"), required=True,
                            help="pin three distinct ordinary hex addresses in the proxy runtime")
     migration.add_argument("--migration-code", type=Path, required=True, metavar="FILE.hex",
@@ -980,7 +982,8 @@ def main():
             from indexed_migration import upgrade
             addresses = migration_addresses(args.migration_proxy)
             return upgrade(args.earlier, args.later, args.indexed_relation, args.capacity, args.new_capacity,
-                           addresses, args.migration_code, args.out, trust=args.trust, check=args.check)
+                           addresses, args.migration_code, args.out, trust=args.trust, check=args.check,
+                           package=args.package, new_package=args.new_package)
         if args.command == "upgrade":
             if args.engine == "fixed":
                 if args.check:

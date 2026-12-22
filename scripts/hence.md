@@ -1059,7 +1059,30 @@ The [joint certificate](../Hence/IR/Auto/Relation/Migration.lean) checks the lit
 
 Use one indexed relation, with up to 32 scalar and address words in total and 255 balance banks. Scalars can move or be added. Keep the relation, bank order, address declarations and invariants unchanged. Omit `--new-capacity` to preserve the limit. Increasing it requires zero storage for every newly available column. The migration reads no list of users.
 
-This command assumes an initialized proxy with the certified indexed layout. It covers the administrative arm only. Deployment, forwarding and the two application runtimes require separate checks. A package built with the fixed account-book layout cannot supply this storage. Strict replay is the default. For native replay, keep the adjacent `.lean.trust.json` report and repeat `--trust native`.
+The proxy must start in the certified layout with its version tag clear. A package built with the fixed account-book layout cannot supply this storage. The example above checks both source models and the administrative arm. Strict replay is the default. For native replay, keep the adjacent `.lean.trust.json` report and repeat `--trust native`.
+
+To include the actual application code, attach either or both indexed Auto packages. This example adds a getter to [Limits](../examples/auto/Limits.hence) that takes the same two addresses in the reverse order.
+
+```sh
+mkdir -p .work
+old=examples/auto/Limits.hence
+sed '$d' "$old" > .work/Extended.hence
+printf '  external view mirrored(user: Member, peer: Member) = quota(peer, user)\n}\n' >> .work/Extended.hence
+hence build "$old" .work/Before --engine auto --trust native
+hence build .work/Extended.hence .work/After --engine auto --trust native
+set -- "$old" .work/Extended.hence --indexed-relation quota \
+  --capacity 39614081257132168796771975166 --package .work/Before --new-package .work/After \
+  --migration-proxy 0x12f 0x12d 0x12e --migration-code .work/LimitsProxy.hex \
+  --out .work/LimitsUpgrade.lean --trust native
+hence migrate-indexed "$@"
+hence migrate-indexed "$@" --check
+```
+
+Each attached package must match its own source, layout and column limit. The standalone compiler uses 2^95 − 2 columns. With an earlier package this leaves no room to increase the limit. The verifier regenerates the proof of each package independently and binds its literal creation and runtime bytes into the [joint claim](../Hence/IR/Auto/Relation/MigrationRuntime.lean).
+
+For each attached package, successful direct deployment followed by any finite history of entered calls gives a valid indexed state and a clear version tag. From any valid indexed state, calls preserve the reserved region above the table, including a tag already set to one. Gas, calldata and callers may differ at every step. The proof assumes a valid call environment.
+
+With both packages, Lean also proves `Transition`. The old implementation starts from successful creation. After any call history, an authorized, non-static `upgrade()` rolls back below its required gas and commits with sufficient gas. The committed state has the same balances, approvals and IDs. Calls to the new runtime start in this state, without a new constructor. Every subsequent history preserves validity and version one. Proxy deployment, installation at the configured addresses and forwarding through `DELEGATECALL` remain separate obligations.
 
 ### Indexed Auto bytecode
 
@@ -1076,7 +1099,7 @@ The [certificate](../Hence/IR/Auto/Relation/Runtime.lean) binds both byte string
 
 The standalone profile accepts one zero-initialized binary relation, up to eight methods and up to seven individual static arguments per method. Methods can read one pair, or assign or debit a uint256 argument or literal and return `true`. A debit can optionally skip the maximum value of the same pair with `if quota(grantor, me) != 2^256 - 1`. An uncovered debit reverts. No debit allocates a new ID, even when both the grant and the debit are zero. A child `STATICCALL` can succeed when the guard skips the only write. Attempting a write causes a static exception.
 
-The profile supports strict checking and `--trust native`. It excludes events, constructors, additional invariants, links, upgrades, tuning, `--gas`, `--cover` and `--qualify`. The six-method [Token](../examples/fixed/Token.hence) still builds with the account-book engine. Its independent `prove --indexed-relation` certificate covers the alternative representation only.
+The profile supports strict checking and `--trust native`. It excludes events, constructors, additional invariants, links, the ordinary `upgrade` command, tuning, `--gas`, `--cover` and `--qualify`. The six-method [Token](../examples/fixed/Token.hence) still builds with the account-book engine. Its independent `prove --indexed-relation` certificate covers the alternative representation only.
 
 ### Exact backing per share
 

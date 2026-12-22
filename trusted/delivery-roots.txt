@@ -1979,3 +1979,23 @@ Hence.IR.Auto.Upgrade
 Hence.IR.Bounded
 Hence.Proof.Account.Proxy.Code
 Hence.World.Frame
+
+[upgrade-indexed-runtime Delivery abi-auto]
++upgrade-indexed
+Hence.EVM.Deployment
+Hence.IR.Auto.Deploy
+Hence.IR.Auto.Genesis.Creator
+Hence.IR.Auto.Genesis.Deploy
+Hence.IR.Auto.Genesis.Endow
+Hence.IR.Auto.Journal
+Hence.IR.Auto.Relation.MigrationRuntime
+Hence.IR.Auto.Routing
+Hence.IR.Dispatch
+Hence.IR.Guard
+Hence.IR.Region
+Hence.IR.StaticABI
+Hence.Proof.Inventory.BootFlexible
+Hence.Proof.Inventory.BootLiteral
+Hence.Proof.Inventory.BootReturn
+Hence.Proof.Inventory.BootState
+Hence.Proof.Inventory.BootWrites

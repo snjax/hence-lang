@@ -1,8 +1,9 @@
 """Certify the administrative proxy arm and two indexed source models.
 
-The approved inputs are two literal .hence sources. No implementation package
-is accepted or inferred. The derived layouts are part of the requested type.
+The two literal .hence sources are mandatory. Optional indexed Auto packages
+add the corresponding runtime histories. The derived layouts are part of the requested type.
 """
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,8 +21,57 @@ import verify_auto as checker
 MODULE = "Hence.IR.Auto.Relation.Migration"
 
 
-def model(raw, scope, name, cap, trust):
-    data = checker.parse(raw, direct=True)
+@dataclass(frozen=True)
+class Implementation:
+    scope: str
+    claim: str
+    proof: str
+    init: bytes
+    runtime: bytes
+
+    @property
+    def witness(self):
+        return f"{self.scope}.history"
+
+    @classmethod
+    def read(cls, package, item, data, scope, name, cap, limit, trust):
+        if cap != indexed_relation.MAX_CAPACITY:
+            raise ValueError("indexed Auto packages require capacity 2^95 - 2")
+        if item.parameterized:
+            raise ValueError("indexed Auto packages require a zero-initialized contract without arguments")
+        # In particular recheck the package's own trust receipt, then combine
+        # only locally regenerated Lean with the migration proof.
+        policy = trust if (package / "trust.json").exists() else None
+        init, runtime, local, _ = checker.audit(package, item.raw, data, trust=policy)
+        scope_name, raw = scope + "Package", ("firstSource" if scope == "Earlier" else "secondSource")
+        layout = render_layout(item.contract, item)
+        claim = (f"IR.Auto.Relation.Package {raw} {layout} {quote(name)} {cap} {limit} "
+                 f"{list(init)} {list(runtime)}")
+        prefix, body = local.decode().split("namespace Hence.Generated\n", 1)
+        proof = prefix + f"namespace Hence.{scope_name}\n" + body.replace(
+            "end Hence.Generated", f"end Hence.{scope_name}")
+        proof += f"""
+namespace Hence.{scope_name}
+theorem history : IR.Auto.Relation.Package source layout relationName capacity {limit} creation code :=
+  IR.Auto.Relation.Verified.package verified
+end Hence.{scope_name}
+"""
+        return cls(scope_name, claim, proof, init, runtime)
+
+
+def combine(proof, linked):
+    if not linked:
+        return proof
+    imports = ["import " + MODULE + "Runtime"]
+    bodies = []
+    for impl in linked:
+        prefix, body = impl.proof.split("namespace ", 1)
+        imports.extend(prefix.strip().splitlines())
+        bodies.append("namespace " + body)
+    return "\n".join([*dict.fromkeys(imports), *bodies, proof.split("\n", 1)[1]])
+
+
+def model(raw, data, scope, name, cap, trust):
     d = data["ast"]["contract"]
     slots = {k: i for i, k in enumerate(d["scalars"] + d["addresses"])}
     if len(d["fields"]) > 255 or len(slots) > 32:
@@ -144,38 +194,54 @@ end Hence.IndexedUpgrade
 """
 
 
-def certify(a, b, proof, name, cap, new_cap, proxy, code, trust):
-    expected = f"""import {MODULE}
+def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked):
+    module = MODULE + "Runtime" if linked else MODULE
+    extra = "".join(" ∧\n  " + impl.claim for impl in linked)
+    witness = "IndexedUpgrade.verified"
+    scopes = ("Earlier", "Later", "IndexedUpgrade")
+    if linked:
+        scopes += tuple(impl.scope for impl in linked)
+        terms = [impl.witness for impl in linked]
+        if len(linked) == 2:
+            gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True)
+            old, new = linked
+            extra += (f" ∧\n  IR.Auto.Relation.Transition firstSource {list(old.init)} {list(old.runtime)} "
+                      f"secondSource {list(new.runtime)} {render_layout(a.contract, a)} "
+                      f"{render_layout(b.contract, b)} {quote(name)} {cap} {new_cap} {list(code)} {proxy[0]} {gas}")
+            terms.append(f"IR.Auto.Relation.Upgrade.transition {witness} {old.witness} {new.witness}")
+        witness = "⟨" + ", ".join([witness, *terms]) + "⟩"
+    expected = f"""import {module}
 import Hence.DSL.Source.Json
 namespace Hence.Request
 set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
-  {request(a, b, name, cap, new_cap, proxy, code)} firstSource secondSource
+  {request(a, b, name, cap, new_cap, proxy, code)} firstSource secondSource{extra}
 def exportABI : IO Unit := match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
 #eval exportABI
 end Hence.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
-theorem delivered : Delivery := IndexedUpgrade.verified
+theorem delivered : Delivery := {witness}
 #print axioms delivered
 end Hence.Request
 """
     with TemporaryDirectory(dir=checker.WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
-                                Path(tmp), expected, binding, trust, ("Earlier", "Later", "IndexedUpgrade"),
-                                inventory=("upgrade-indexed",
+                                Path(tmp), expected, binding, trust, scopes,
+                                inventory=("upgrade-indexed-runtime" if linked else "upgrade-indexed",
                                            "abi-factory" if a.parameterized or b.parameterized else "abi-auto"))
 
 
-def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=None, check=False):
+def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=None, check=False,
+            package=None, new_package=None):
     quote(name)
     new_cap = cap if new_cap is None else new_cap
     if not 1 <= cap <= new_cap <= indexed_relation.MAX_CAPACITY:
@@ -188,9 +254,15 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
             raise ValueError("use separate paths for proof, trust report and migration code")
     if not check:
         auto_trust.check_output(migration_code, None)
-    checker.dependencies(MODULE, "Hence.DSL.Source.Json")
-    a = model(old.read_bytes(), "Earlier", name, cap, trust)
-    b = model(new.read_bytes(), "Later", name, new_cap, trust)
+    packages = [p for p in (package, new_package) if p is not None]
+    if any(p.resolve() in path.resolve().parents for p in packages for path in (migration_code, out)):
+        raise ValueError("keep indexed migration files outside the input packages")
+    checker.dependencies(MODULE + ("Runtime" if packages else ""), "Hence.DSL.Source.Json")
+    old_raw, new_raw = old.read_bytes(), new.read_bytes()
+    prior = checker.parse(old_raw, direct=True)
+    later = checker.parse(new_raw, direct=True)
+    a = model(old_raw, prior, "Earlier", name, cap, trust)
+    b = model(new_raw, later, "Later", name, new_cap, trust)
     if a.banks != b.banks:
         raise ValueError("indexed migration requires unchanged address banks in declaration order")
     if not set(a.contract["scalars"]) <= set(b.contract["scalars"]) or a.contract["addresses"] != b.contract["addresses"]:
@@ -200,9 +272,13 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
     code = read_hex(migration_code, 24576) if check else auto_proxy.runtime(
         proxy, auto_migration.runtime(a, b, proxy=proxy))
     args = name, cap, new_cap, proxy, code, trust
-    proof = assemble(a, b, *args)
+    linked = [Implementation.read(path, item, data, scope, name, count, new_cap, trust)
+              for path, item, data, scope, count in ((package, a, prior, "Earlier", cap),
+                                                     (new_package, b, later, "Later", new_cap))
+              if path is not None]
+    proof = combine(assemble(a, b, *args), linked)
     output.compare(proof)
-    report = certify(a, b, proof, *args)
+    report = certify(a, b, proof, *args, linked)
     output.finish(proof, report)
     if not check:
         migration_code.parent.mkdir(parents=True, exist_ok=True)
@@ -211,5 +287,9 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
     print(f"Verified proxy upgrade() and indexed DSL state for {name}, capacity {cap} to {new_cap}.")
     if new_cap > cap:
         print("Requires zero storage in every newly enabled column.")
-    print("Assumes initialized storage in the certified layout. Implementation runtimes, forwarding "
-          "and deployment are outside this proof.")
+    for label, path in (("Earlier", package), ("Replacement", new_package)):
+        status = "direct deployment, runtime and storage history" if path is not None else "DSL state only"
+        print(f"{label} implementation: {status}.")
+    if len(linked) == 2:
+        print("Verified both runtime histories connected by the authorized upgrade.")
+    print("Proxy deployment, installation at the configured addresses and forwarding are outside this proof.")

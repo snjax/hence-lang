@@ -68,6 +68,88 @@ def token(folder, admin):
     return inputs[code].decode().strip()
 
 
+def forwarding(new, first, second, code):
+    """Exercise both implementations in actual proxy storage on a private Anvil."""
+    import auto
+    from auto_tune import GAS, sandbox
+    parsed = auto.frontend(new.read_bytes())
+    selectors = {m["name"]: tag for m, tag in zip(parsed["ast"]["contract"]["methods"],
+                                                  parsed["selectors"], strict=True)}
+    selectors["upgrade"] = 0xd55ec697
+    addr = "0x" + "0011" * 10
+    admin = f"0x{303:040x}"
+    with sandbox() as (rpc, *_):
+        user, other = rpc.call("eth_accounts")[:2]
+        for i, dest in enumerate((first, second), 301):
+            rpc.call("anvil_setCode", f"0x{i:040x}", (dest / "runtime.hex").read_text().strip())
+        rpc.call("anvil_setCode", addr, "0x" + code.read_text().strip())
+        rpc.call("anvil_impersonateAccount", admin)
+        rpc.call("anvil_setBalance", admin, hex(10**18))
+
+        def tx(sender, name, *args):
+            data = f'0x{selectors[name]:08x}' + ''.join(
+                f"{int(x,16) if isinstance(x,str) else x:064x}" for x in args)
+            return {"to": addr, "from": sender, "gas": hex(GAS), "data": data}
+
+        def read(sender, name, *args):
+            ok, reply = rpc.query(tx(sender, name, *args))
+            return int(reply, 16) if ok else None
+
+        maximum = 2**256-1
+        assert rpc.send(tx(user, "authorize", maximum, other))["status"] == "0x1"
+        assert rpc.send(tx(other, "authorize", 21, user))["status"] == "0x1"
+        assert rpc.send(tx(user, "redeem", other, 4))["status"] == "0x1"
+        assert read(other, "grantedToMe", user) == maximum
+        assert read(other, "mirrored", other, user) is None
+        assert rpc.send(tx(admin, "upgrade"))["status"] == "0x1"
+        assert read(other, "grantedToMe", user) == maximum
+        assert read(other, "mirrored", other, user) == maximum
+        assert read(other, "mirrored", user, other) == 17
+        assert rpc.send(tx(user, "redeem", other, 18))["status"] == "0x0"
+        assert rpc.send(tx(user, "draw", other, 16))["status"] == "0x1"
+        assert read(user, "grantedToMe", other) == 1
+        assert rpc.send(tx(other, "draw", user, 42))["status"] == "0x1"
+        assert read(other, "grantedToMe", user) == maximum
+        assert rpc.send(tx(user, "revoke", other))["status"] == "0x1"
+        assert read(other, "remaining", user, other) == 0
+        assert rpc.send(tx(admin, "upgrade"))["status"] == "0x0"
+        print("Checked Cancun proxy forwarding before and after upgrade, including debits and revocation.", flush=True)
+
+
+def histories(folder, anvil):
+    """Check both packages against their own source and the same migration."""
+    old, new = ROOT / "examples/auto/Limits.hence", folder / "Extended.hence"
+    first, second = folder / "first", folder / "second"
+    new.write_bytes(old.read_bytes().rsplit(b"}", 1)[0] +
+                    b"  external view mirrored(user: Member, peer: Member) = quota(peer, user)\n}\n")
+    for source, dest in ((old, first), (new, second)):
+        run(folder, "build", source, dest, "--engine", "auto", "--trust", "native", contains="Verified Limits")
+    code, proof, args = request(folder, old, new, "quota", 303, native=True)
+    run(folder, *args, "--package", first, success=False, contains="packages require capacity")
+    args[args.index("--capacity")+1] = str(2**95-2)
+    run(folder, *args, "--package", second, success=False, contains="source mismatch")
+    run(folder, *args, "--new-package", first, success=False, contains="source mismatch")
+    run(folder, *args, "--package", first, "--out", first / "proof.lean", success=False,
+        contains="outside the input packages")
+    assert not code.exists() and not proof.exists()
+    args.extend(("--package", first, "--new-package", second))
+    result = run(folder, *args, contains="Verified proxy upgrade()")
+    assert result.count("direct deployment, runtime and storage history") == 2
+    assert "both runtime histories connected" in result
+    report = json.loads((folder / "quota.lean.trust.json").read_bytes())
+    for prefix in ("EarlierPackage", "LaterPackage", "IndexedUpgrade"):
+        assert any(row["name"].startswith("Hence." + prefix + ".") for row in report["additional"])
+    run(folder, *args, "--check", contains="Verified existing indexed migration")
+    if anvil:
+        forwarding(new, first, second, code)
+    before = first / "AutoProof.lean"
+    marker = folder / "ran"
+    before.write_bytes(before.read_bytes() + f'#eval IO.FS.writeFile "{marker}" ""\n'.encode())
+    run(folder, *args, "--check", success=False, contains="proof differs")
+    assert not marker.exists()
+    print("Checked both deployment histories and rejected mismatched and edited packages.", flush=True)
+
+
 def execute(folder):
     """Fixture starts from an initialized proxy, including a full index."""
     from auto_tune import sandbox
@@ -116,6 +198,7 @@ def execute(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--anvil", action="store_true")
+    parser.add_argument("--packages", action="store_true", help="also build, verify and replay both implementation packages")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -124,3 +207,5 @@ if __name__ == "__main__":
             execute(folder)
         else:
             token(folder, 303)
+        if args.packages:
+            histories(folder, args.anvil)
