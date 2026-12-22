@@ -105,7 +105,7 @@ def check(base):
     docs = dict(zip(paths, map(json.loads, out.stdout.splitlines()), strict=True))
     trials = []
 
-    def trial(a, b, mode, cells, accept=True):
+    def trial(a, b, mode, cells, accept=True, *, compact=True):
         block = length_block(mode, cells) if accept else b""
         relays = []
         if accept:
@@ -119,10 +119,11 @@ def check(base):
                         relays.append(dict(gated=False, wide=wide, migration=True,
                                            code=list(prefix + auto_proxy.COMMIT)))
         trials.append(dict(first=str(paths[a]), second=str(paths[b]), mode=mode, relays=relays,
-                           cells=list(cells), block=list(block), accept=accept))
+                           cells=list(cells), block=list(block), accept=accept, compact=compact))
 
     for name in versions:
-        trial(name, name + "V2", *synthesize(docs[name], docs[name + "V2"]))
+        trial(name, name + "V2", *synthesize(docs[name], docs[name + "V2"]),
+              compact=name not in ("FixedUnits", "Guardian"))
     # balanceOf and targetOf share the high bucket at width 36.
     fixed = docs["FixedUnits"]
     mode, cells = synthesize(fixed, docs["FixedUnitsV2"])
@@ -150,7 +151,7 @@ def check(base):
     alloc = docs["Allocation"]
     mode, cells = synthesize(alloc, docs["Booking"])
     assert mode == "low"
-    trial("Allocation", "Booking", mode, cells)
+    trial("Allocation", "Booking", mode, cells, compact=False)
     trial("Allocation", "Booking", "high", cells, False)
     reject(synthesize, alloc, docs["Limits"])
     reject(synthesize, alloc, docs["Collision"])
@@ -168,8 +169,7 @@ def check(base):
 
 
 if __name__ == "__main__":
-    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.BoundedRelay",
-                     "Hence.IR.Auto.MigrationAdmin", "Hence.IR.Auto.ProxyGate")
+    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.BoundedMigration", "Hence.IR.Auto.ProxyGate")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:

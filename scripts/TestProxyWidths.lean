@@ -1,6 +1,5 @@
 import Hence.DSL.Source.Factory
-import Hence.IR.Auto.BoundedRelay
-import Hence.IR.Auto.MigrationAdmin
+import Hence.IR.Auto.BoundedMigration
 import Hence.IR.Auto.ProxyGate
 
 open Lean Hence IR.Auto.ProxyWidths
@@ -20,6 +19,7 @@ structure Trial where
   cells : List Nat
   block : List Nat
   accept : Bool
+  compact : Bool
   deriving FromJson
 
 def contract (path : String) : IO DSL.Contract := do
@@ -181,11 +181,42 @@ def compareRelay (t : Table) (d : Config) (gated : Bool) (c full : Bytes) : IO U
     compare (state [0] 0 0 0) {frame with gas := 114}
     for gas in [119,120] do compare (state [0] 0 1 0) {admin with gas}
 
-def prefixes (t : Table) (specs : List Relay) (calls : List Bytes) : IO Unit := do
+-- The table alone only restricts input lengths. Check that a change to
+-- either approved contract cannot silently widen the returned data.
+def checkResponses (t : Table) (a : DSL.Contract) : IO Unit := do
+  let some m := a.methods.head? | throw (IO.userError "expected a method")
+  let d : Config := ⟨100,301,302,true⟩
+  let compact := {d with wide := false}
+  let base : DSL.Contract := {name := "Example", methods := [
+    {m with output := .uint, mutability := .view, body := [], result := .lit 0}]}
+  let inputs := fun cfg => BoundedABI.inputs cfg t []
+  unless inputs compact base base do throw (IO.userError "rejected scalar baseline")
+  let dynamic := {base with methods := [
+    {m with output := .string, mutability := .view, body := [], result := .text "dynamic"}]}
+  unless dynamic.valid && t.check base dynamic && !(inputs d base dynamic || inputs d dynamic base) do
+    throw (IO.userError "accepted dynamic return")
+  for n in [0,3,4] do
+    let x := {base with errors := [⟨"Denied",List.replicate n .uint⟩]}
+    unless x.valid && t.check x base && !(inputs compact x base || inputs compact base x) &&
+        inputs d x base == (n <= 3) && inputs d base x == (n <= 3) do
+      throw (IO.userError s!"wrong rejection bound on {n} error arguments")
+  if inputs {d with first := 10} base base || inputs {d with second := 10} base base ||
+      inputs {d with first := d.admin} base base || inputs {d with second := d.first} base base ||
+      BoundedABI.inputs d t (List.replicate 24577 0) base base then
+    throw (IO.userError "accepted invalid address or oversized runtime")
+
+def prefixes (t : Table) (specs : List Relay) (calls : List Bytes)
+    (a b : DSL.Contract) (compact : Bool) : IO Unit := do
+  checkResponses t a
   let some first := calls.head? | throw (IO.userError "no relay calls")
   unless specs.length == 6 do throw (IO.userError "missing relay layout")
   for spec in specs do
     let (d,old,c) ← checkedRelay t spec
+    unless BoundedABI.check d t spec.gated c a b == (spec.wide || compact) do
+      throw (IO.userError s!"wrong ABI classification on {a.name}/{b.name}")
+    if BoundedABI.check d t (!spec.gated) c a b ||
+        BoundedABI.check {d with first := 303} t spec.gated c a b then
+      throw (IO.userError "accepted displaced gate or changed implementation")
     compareRelay t d spec.gated c first
     if spec.migration || spec.gated != spec.wide then continue
     let base := if spec.gated then 5 else 0
@@ -214,6 +245,8 @@ def main : IO Unit := do
     let b ← contract x.second
     unless t.check a b == x.accept do
       throw (IO.userError s!"{a.name}/{b.name}, {x.mode}: expected {x.accept}")
+    unless IR.Auto.BoundedABI.inputs ⟨100,301,302,true⟩ t [] a b == x.accept do
+      throw (IO.userError s!"invalid binding for {a.name}/{b.name}")
     if x.accept then
       let code ← checkedBlock t (x.block.map Nat.toUInt8)
       let mut calls := []
@@ -231,10 +264,10 @@ def main : IO Unit := do
         runBlock t code padded full.length
         unless t.forward padded == full do
           throw (IO.userError s!"wrong width for {m.name}")
-      prefixes t x.relays calls
+      prefixes t x.relays calls a b x.compact
       methods := methods + calls.length
   let accepted := trials.filter (·.accept)
   IO.println s!"Checked {trials.length} width proposals, {accepted.length} blocks and {inputs} inputs at both gas limits"
   IO.println s!"Checked full/bounded proxy prefixes for {methods} methods at three gas limits"
-  IO.println s!"Checked byte mutations, routing, delegate results and gas on {accepted.length * 6} relay layouts"
+  IO.println s!"Checked ABI binding, byte mutations, routing, delegate results and gas on {accepted.length * 6} relay layouts"
   IO.println s!"Checked one-time admin guards and version switches on {accepted.length * 2} migration layouts"
