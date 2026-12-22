@@ -81,6 +81,18 @@ def transaction(t, deploy, accounts, used):
     return step, len(children)
 
 
+def check_images(entries, images):
+    """Bind creation and runtime bytes in role order. Ignore manifest paths."""
+    if not isinstance(entries, list) or len(entries) != len(images):
+        raise ValueError("wrong receipt image count")
+    for index, (info, pair) in enumerate(zip(entries, images, strict=True)):
+        for name, code in zip(("creation", "runtime"), pair, strict=True):
+            raw = info.get(name) if isinstance(info, dict) else None
+            if (not isinstance(raw, dict) or raw.get("sha256") != sha256(code).hexdigest()
+                    or uint(raw.get("bytes")) != len(code)):
+                raise ValueError(f"history image differs from supplied bytecode (image {index}, {name})")
+
+
 class Replay:
     def __init__(self, directory, indices, column, images):
         try:
@@ -98,11 +110,7 @@ class Replay:
         if ({k: uint(i) for k, i in m["indices"].items()} != indices or
                 set(indices.values()) != set(range(len(images)))):
             raise ValueError("role to image mapping differs")
-        for info, pair in zip(m["images"], images, strict=True):
-            for name, code in zip(("creation", "runtime"), pair, strict=True):
-                if (info[name]["sha256"] != sha256(code).hexdigest()
-                        or uint(info[name]["bytes"]) != len(code)):
-                    raise ValueError("history image differs from supplied bytecode")
+        check_images(m["images"], images)
         self.addresses = {k: account(v) for k, v in m["addresses"].items()}
         self.opening = m["initialBalances"]
         self.initial = balances(self.opening)

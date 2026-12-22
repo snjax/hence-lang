@@ -8,7 +8,7 @@ for model in market three-pool; do
         src=$hist
         options=(--engine market --compare --requests "$hist/Exchange.requests.json")
     else
-        src=$hist/ThreePool.hence
+        src=$hist/three-pool/ThreePool.hence
         options=(--engine three-pool-linked)
     fi
     options+=(--trust native --replay "$hist/$model")
@@ -49,6 +49,8 @@ if (model === 'market') {
 } else {
   assert.equal(b.scope, 'ThreePool.Linked+Lifetime+TotalWithChecks');
   assert.deepEqual(counts, [64,47,6117185]);
+  assert.deepEqual(b.lpRate, {numerator:3,denominator:8});
+  assert.equal(b.sha256['ThreePool.hence'], digest('examples/historical/three-pool/ThreePool.hence'));
   assert.equal(r.journals.inputs.jointHistory.theorem,'JournalReplay.JointHistory');
 }
 console.log('Verified installed package',model,...counts,r.certificateSHA256);

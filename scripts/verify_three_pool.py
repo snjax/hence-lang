@@ -114,6 +114,29 @@ def receipts(folder):
     return Replay(trace, folder / "gas.tsv", LABEL)
 
 
+def check_manifest(folder, history, files, peers):
+    """Optional benchmark metadata is a consistency check, never a source of code."""
+    if folder is None:
+        return
+    path = folder / "inputs.json"
+    if not path.exists() and not path.is_symlink():
+        return
+    from value_replay import check_images
+    manifest = json.loads(bounded(path, 100_000), object_pairs_hook=verify.unique)
+    roles = history.workload.roles
+    if (not isinstance(manifest, dict) or manifest.get("hardfork") != "Cancun"
+            or manifest.get("deployOrder") != [t["role"] for t in history.workload.trace[:len(roles)]]
+            or json.dumps(manifest.get("indices"), sort_keys=True) != json.dumps(roles, sort_keys=True)
+            or json.dumps(manifest.get("history"), sort_keys=True) != json.dumps(history.report(), sort_keys=True)):
+        raise ValueError("ThreePool receipt manifest differs from the Cancun history or role mapping")
+    lp, coin = peers
+    check_images(manifest.get("images"), [
+        tuple(images(files)),
+        (peer_image(ROOT / "backend/token.creation.hex"), coin),
+        (peer_image(ROOT / "backend/curve_lp.creation.hex"), lp),
+    ])
+
+
 def build_replay():
     lake_build.build("Hence.CurveLP.Replay", "Hence.CurveLP.Bootstrap", "Hence.CurveLP.Catalog",
                      "Hence.IR.Auto.Batch.JournalCheck", "Hence.IR.Auto.Batch.JournalBook", "Hence.CurveLP.Text",
@@ -1088,6 +1111,7 @@ def run(source, folder, *, export=False, rebuild=False, link=None, lp=None, coin
     # checking a delivery we only read bytes, before starting the Lean build.
     files = prepare(source, folder, export=export, rebuild=rebuild, linked=peers is not None)
     history, requests = scenario(trace, requests)
+    check_manifest(trace, history, files, peers)
     if history is not None:
         build_replay()
     files["abi.json"] = certify(files, peers=peers, out=link, native_images=native_images,

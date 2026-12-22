@@ -102,6 +102,9 @@ def snapshot_trace(engine, directory, target, compare):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("Expected a regular replay directory")
     names = {"history.jsonl": 16_000_000, "gas.tsv": 1_000_000}
+    if engine == "three-pool-linked" and ((directory / "inputs.json").exists()
+                                         or (directory / "inputs.json").is_symlink()):
+        names["inputs.json"] = 100_000
     if engine in ("market", "market-slices"):
         names.update({"inputs.json": 100_000, "registry.runtime.hex": 49155,
                       "registry.creation.hex": 49155})
@@ -126,6 +129,7 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
         files.update(pool.read(ROOT / "backend", names))
     # The same closed bytes supply both the theorem and the reported code hashes.
     peers = tuple(pool.decode_peer(files[name], name) for name in names)
+    pool.check_manifest(trace, history, files, peers)
     if history is not None:
         pool.build_replay()
     files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history, requests=requests)

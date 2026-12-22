@@ -34,11 +34,15 @@ hist=examples/historical
 for file in inputs.json gas.tsv history.jsonl v1/inputs.json v1/gas.tsv v1/history.jsonl registry.{creation,runtime}.hex; do
     cmp "$checkout/bench/results/v1-market/replay/$file" "$hist/market/$file"
 done
-for file in gas.tsv history.jsonl; do
+cmp "$checkout/Hence/DSL/ThreePool/ThreePool.hence" "$hist/three-pool/ThreePool.hence"
+for file in inputs.json gas.tsv history.jsonl; do
     cmp "$checkout/bench/results/three_pool/$file" "$hist/three-pool/$file"
 done
 if [[ ${1:-} == --protocols ]]; then
     bash "$checkout/npm/protocols.sh"
+    for image in creation runtime; do
+        cmp "$checkout/bench/results/three_pool/pool.$image.hex" "incoming/three-pool/$image.hex"
+    done
     exit
 fi
 src=examples/auto/Allocation.hence

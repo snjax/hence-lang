@@ -40,8 +40,8 @@ market=(--engine market --trust native --replay "$hist/market" --compare --reque
 pool=(--engine three-pool-linked --trust native --replay "$hist/three-pool")
 hence build "$hist" Exchange "${market[@]}"
 hence verify "$hist" Exchange "${market[@]}"
-hence build "$hist/ThreePool.hence" Pool "${pool[@]}"
-hence verify "$hist/ThreePool.hence" Pool "${pool[@]}"
+hence build "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
+hence verify "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
 ```
 
 Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. The five extra exchange calls start from the state immediately after deployment. The recorded histories cover specific inputs. Read the separate history theorems and their assumptions in the [CLI guide](../scripts/hence.md#which-histories-does-the-certificate-cover).

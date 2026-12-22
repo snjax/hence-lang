@@ -62,6 +62,39 @@ def flags(work):
     assert not out.exists()
 
 
+def manifests(work):
+    from unittest import TestCase
+    import verify_three_pool as pool
+
+    files = {name: (POOL / ("pool." + name)).read_bytes() for name in pool.IMAGES}
+    peers = tuple(pool.peer_image(ROOT / "backend" / (name + ".runtime.hex"))
+                  for name in ("curve_lp", "token"))
+    reject = TestCase().assertRaisesRegex
+    for receipts in (POOL, POOL / "access"):
+        trace = snapshot_trace("three-pool-linked", receipts, work / receipts.name, False)
+        history = pool.receipts(trace)
+        path = trace / "inputs.json"
+        data = json.loads(path.read_bytes())
+        pool.check_manifest(trace, history, files, peers)
+        with reject(ValueError, "history image differs"):
+            pool.check_manifest(trace, history, files, peers[::-1])
+        for name in pool.IMAGES:
+            code = files[name]
+            altered = code[:-3] + (b"00" if code[-3:-1] != b"00" else b"01") + b"\n"
+            with reject(ValueError, "history image differs"):
+                pool.check_manifest(trace, history, {**files, name: altered}, peers)
+        for change in ({"indices": {}}, {"deployOrder": data["deployOrder"][::-1]},
+                       {"history": {**data["history"], "gasUsed": 0}}, {"hardfork": "Berlin"}):
+            path.write_text(json.dumps({**data, **change}))
+            with reject(ValueError, "receipt manifest differs"):
+                pool.check_manifest(trace, history, files, peers)
+        path.unlink()
+        pool.check_manifest(trace, history, files, peers)
+        path.symlink_to(receipts / "inputs.json")
+        with reject(ValueError, "Expected a regular file"):
+            snapshot_trace("three-pool-linked", trace, work / "symlink", False)
+
+
 def specialization(work):
     """The inner command must receive the frozen history, even on a cache hit."""
     from unittest.mock import patch
@@ -243,7 +276,7 @@ def run(work, engine):
     # Alter the selected image while keeping an intact ABI, source and history.
     (folder / ("runtime.hex" if market else "curve_lp.runtime.hex")).write_bytes(b"0x00\n")
     refusal = {"market-slices": "images differ from recompilation",
-               "market": "history image differs", "three-pool-linked": "native_decide"}
+               "market": "history image differs", "three-pool-linked": "history image differs"}
     hence(work, "verify", *args, *comparison, reject=refusal[engine])
     print(f"Replayed {engine} and rejected an altered runtime", flush=True)
 
@@ -255,6 +288,7 @@ if __name__ == "__main__":
     parser.add_argument("--round-trip", choices=("market", "market-slices", "three-pool-linked"), action="append", default=[])
     options = parser.parse_args()
     with TemporaryDirectory() as tmp:
+        manifests(Path(tmp))
         flags(Path(tmp))
         specialization(Path(tmp))
         print("Receipt options, trace selection and image checks passed", flush=True)
