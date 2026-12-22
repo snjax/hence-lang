@@ -153,6 +153,19 @@ example (h : NetworkDelivery) :
     Market.Replay.Next.Mixed serviceSpec.result serviceRoots plan creator tokenSites launched :=
   h.2.2.2.2.2.2.2.1.2.2.2.2
 
+-- Check the real mixed requests from the post-CREATE ledger. Only the
+-- deployment guarantee is needed, independently of replay and admission.
+private theorem schedulePassed :
+    workload.any (Market.Replay.Next.checkSchedule accountBook serviceRoots plan creator tokenSites launched)
+      = true := by native_decide
+
+theorem scheduleRuns
+    (h : Market.NetworkHistories.Deployed serviceRoots plan creator tokenSites launched) :
+    ∃ xs qs k, workload = some xs ∧ driveJournal launched xs = some (qs,k) := by
+  obtain ⟨xs,input,pass⟩ := (Option.any_eq_true _ _).mp schedulePassed
+  obtain ⟨_,qs,k,ran⟩ := h.schedule accountBook xs pass
+  exact ⟨xs,qs,k,input,ran⟩
+
 -- Run the actual CREATE images. Keep separate allowances on the pool and
 -- token, discard a successful overwrite and read both original amounts.
 private def payload (m : Exchange.Method) (args : List Nat) :=
@@ -631,6 +644,19 @@ def main():
         assert definite["checkRunsFrames"] and definite["mayRunEntireFrame"]
         assert definite["replayGroups"] == ["route"]
         assert definite["guarantees"] == ["exactReceiptAndSettlement"]
+        schedule = inputs["participants"]["nextSchedule"]
+        assert schedule["theorem"] == definite["theorem"] + ".schedule"
+        assert schedule["deployed"] == "Market.NetworkHistories.Deployed.schedule"
+        assert schedule["rule"] == "Market.Replay.Next.Schedule"
+        assert schedule["check"] == "Market.Replay.Next.checkSchedule"
+        assert schedule["forecast"] == "Market.Replay.Next.withPeers"
+        assert schedule["poolCheck"] == definite["check"] and schedule["peerCheck"] == routed["coverage"]
+        assert schedule["peerPrefixFuelPerPath"] == 1024
+        assert schedule["checkRunsFrames"] and schedule["mayRunEntireFrame"]
+        assert schedule["sufficientOnly"] and not schedule["finalForecastRequired"]
+        assert schedule["requires"] == ["Book.ready", "ServiceRoots.inPlan plan", "Request.payable",
+                                        "stepCoverage", "Book.covers each nonfinal record"]
+        assert schedule["guarantees"] == ["definiteStepReceipts", "completeJournal"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]

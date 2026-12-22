@@ -241,6 +241,14 @@ The verifier reports this rule in `participants.nextDefinite`. It checks a busy 
 * Local calls use up to 32 certified segments. Price queries require supported call-free code outside the precompiles at the current token address, even when a malformed request would skip the query. Neither check needs a fresh opening or a minimum gas budget. Use `Next.Priced` above for the stronger price guarantee.
 * Swaps, routes and liquidity use the checks above. Only the route check may execute EVM frames, including a complete replay. Forecasting an accepted request can still execute children.
 
+### Check a sequence from deployment
+
+[Next.checkSchedule](../Hence/Market/NextSeries.lean) takes the participant list, pool roots, deployment plan, creator, token addresses, post-CREATE state and requests. The verifier reports the rule in `participants.nextSchedule`. Given [NetworkHistories.Deployed](../Hence/Market/NetworkDelivery.lean) and a passing check, `NetworkHistories.Deployed.schedule` proves that `driveJournal` completes the entire list. [Series.Scheduled](../Hence/IR/Auto/ServiceSchedule.lean) gives the definite forecast, exact receipt and settlement for every step. Reverts and exceptional halts count as receipts. No prior run, receipts or success assumption are required.
+
+The check requires `Book.ready` and direct entry to planned addresses. Pools use `Next.checkNext`. Other targets require `Request.payable` and `Coverage.Suffix.checks` on the credited state with 1,024 steps of prefix fuel per path. The checker forecasts each nonfinal call to advance the ledger and checks `Book.covers` on its record. Peer forecasts execute the EVM. Pool forecasts may execute children. The last call needs only its step check, which can still run an entire route or peer frame.
+
+This sufficient check can decline an executable sequence. It skips participant coverage for the final record, so use `Next.mixed` below for a joint audit through the last call.
+
 ### Predict several Market calls
 
 [Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix all 34 methods and ETH reception across pools. The 12 local methods, including setup, use [generated summaries of storage paths](../Hence/Market/LocalSegments.lean) for exact gas, logs and rollback. The separate `nextLocal` rule still supplies a sufficient gas bound.
@@ -257,7 +265,7 @@ For each request the driver chooses the pool by address, checks direct entry and
 | `some none` | The interpreter cannot complete the journal. For example, a child reaches an unsupported precompile. |
 | `some (some (records, ledger))` | The interpreter gives exactly these records and final ledger, including reverts, rollback and fee settlement. The combined prefix and extension have a joint audit and can be reused as a covered prefix. |
 
-The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The next-receipt check accepts all 160 pool requests, with 74 successes and 86 failures. These comprise 49 local calls, 37 direct trades, two empty requests, 33 routed trades, 18 liquidity calls and 21 price queries. The narrower local and price checks accept 48 and 20 respectively. Eight other requests call deployed peers directly. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
+The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The next-receipt check accepts all 160 pool requests, with 74 successes and 86 failures. These comprise 49 local calls, 37 direct trades, two empty requests, 33 routed trades, 18 liquidity calls and 21 price queries. The narrower local and price checks accept 48 and 20 respectively. Eight other requests call deployed peers directly. The test also verifies `checkSchedule` on all 168 inputs together and derives execution from the deployment guarantee. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
 
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 

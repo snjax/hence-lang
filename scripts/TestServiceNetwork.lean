@@ -124,6 +124,27 @@ example :
      {i with frame.codeAt := coin.target},{i with frame.data := []},{i with frame.data := [0]},
      sample .getEthToTokenInputPrice].all (fun r => !accepts [r]) = true := by native_decide
 
+-- The last request needs a step check, with no forecast or record check.
+-- Every earlier step needs both to advance the ledger for its successor.
+open Market.Replay in
+private def schedules : Bool := Id.run do
+  let j := Bundle.result initial [coin,market]
+  let pool := {sample .approve with frame.gas := 114}
+  let token := {sample .approve owner.val coin.target with keep := false}
+  let missing := sample .approve 567 coin.target
+  let series := Series.checks (fun _ _ => none) (fun _ _ => true) (fun _ => false) j
+  let admit := fun who k =>
+    Next.checkSchedule who [market] [coin,market] sender [coin.target] k
+  let check := admit addresses j
+  return series [pool] && !series [pool,token] && check [] && check [pool,token,pool] &&
+    check [pool,missing] && !check [pool,missing,pool] &&
+    !admit [owner.val] j [pool] && !check [token,{pool with frame.value := 1}] &&
+    !check [pool,{token with frame.value := 1}] && !check [pool,{token with frame.codeAt := owner}] &&
+    !check [pool,sample .approve owner.val sender] &&
+    !admit addresses {j with ledger.code := fun _ => [0xf0]} [token]
+
+example : schedules = true := by native_decide
+
 -- Synthetic observations test footprint extraction, including a discarded
 -- parent and reverted child. An actual audit also requires driveJournal.
 private def nested (i : Request) :=

@@ -1,7 +1,6 @@
 import Hence.Market.Delivery
 import Hence.Market.NextSeries
 import Hence.Market.QuoteProgress
-import Hence.Market.NextProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -97,6 +96,19 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
     obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
+theorem AfterPrefixes.schedule {roots plan : List Bundle.Item} {tokens : List Address}
+    {creator : Address} {j : State} (h : AfterPrefixes roots plan creator tokens j) :
+    Schedule roots plan creator tokens j := by
+  apply Next.schedule
+  intro xs
+  have facts := h xs
+  generalize ServiceRoots.inspect plan j xs = pair at facts ⊢
+  cases pair with
+  | mk qs k =>
+    intro who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done,_⟩ := facts who ready covers d mem
+    exact done
+
 end Replay.Next
 
 /-- The pool roots use the delivered runtime and fresh storage. A token audit
@@ -161,5 +173,11 @@ theorem NetworkHistories.deployed (h : NetworkHistories body)
   obtain ⟨all,_,rest⟩ := h dep.installed linked subset images origins
   obtain ⟨funded,inputs,others⟩ := rest small safe
   exact ⟨⟨all,funded,inputs⟩,others⟩
+
+/-- Every admitted schedule from the CREATE boundary settles in full. -/
+theorem NetworkHistories.Deployed.schedule {roots plan : List Bundle.Item} {tokens : List Address}
+    {creator : Address} {j : State} (h : NetworkHistories.Deployed roots plan creator tokens j) :
+    Replay.Next.Schedule roots plan creator tokens j :=
+  h.2.2.2.1.schedule
 
 end Hence.Market

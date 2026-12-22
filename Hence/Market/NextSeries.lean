@@ -1,6 +1,6 @@
-import Hence.IR.Auto.ServiceForecast
+import Hence.IR.Auto.ServiceSchedule
 import Hence.IR.Auto.Batch.JournalWhole
-import Hence.Market.NextInteraction
+import Hence.Market.NextProgress
 
 /-! Forecast a sequence of interacting Market calls after a checked prefix.
     Only the proof uses prefix inspection. The executable driver starts
@@ -49,7 +49,7 @@ def series (who : List Nat) (roots : List Bundle.Item) (tokens : List Address)
 
 /-- Only a call to another planned contract can reach the interpreter.
     A declined pool forecast remains a decline. -/
-private def withPeers (who : List Nat) (roots : List Bundle.Item)
+def withPeers (who : List Nat) (roots : List Bundle.Item)
     (z : State) (i : Request) : Option (Option Outcome) :=
   if ServiceRoots.inPlan roots i then interaction who i.frame.owner z i
   else if i.payable z then some (run (i.credit z) i.frame) else none
@@ -172,5 +172,57 @@ theorem mixedSequences {result : HistoryResult}
         cases run (i.credit k) i.frame <;> rfl
       next => contradiction
   · contradiction
+
+/-- Admit only direct planned requests. Planned peers, including other
+    contracts that call into a pool, use ordinary EVM coverage. -/
+def checkStep (who : List Nat) (roots plan : List Bundle.Item) (k : State) (i : Request) : Bool :=
+  ServiceRoots.inPlan plan i &&
+    if ServiceRoots.inPlan roots i then checkNext who i.frame.owner k i
+    else decide (i.payable k) && Coverage.Suffix.checks 1024 (i.credit k) i.frame
+
+/-- Check the initial book and forecast only the proper prefixes needed
+    to decide each successive request. The step checks can execute frames. -/
+def checkSchedule (who : List Nat) (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) (xs : List Request) : Bool :=
+  Book.ready who creator && Series.checks (withPeers who roots) (checkStep who roots plan)
+    (fun q => Book.covers who roots tokens [q]) j xs
+
+def Schedule (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
+    (j : State) : Prop :=
+  ∀ who xs, checkSchedule who roots plan creator tokens j xs = true →
+    Series.Scheduled (withPeers who roots) (checkStep who roots plan) j xs ∧
+    ∃ qs k, driveJournal j xs = some (qs,k)
+
+theorem schedule
+    (h : ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
+      ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
+        ∀ d ∈ roots, Definite who d.target k) : Schedule roots plan creator tokens j := by
+  intro who xs yes
+  obtain ⟨ready,pass⟩ := Bool.and_eq_true_iff.mp yes
+  suffices step : Series.Progress (withPeers who roots) (checkStep who roots plan)
+      (ServiceRoots.inPlan plan) (fun q => Book.covers who roots tokens [q]) j from
+    ⟨step.schedule pass,(step.schedule pass).ran⟩
+  intro past prev k played inside seen i ok
+  obtain ⟨active,admit⟩ := Bool.and_eq_true_iff.mp ok
+  refine ⟨active,?_⟩
+  unfold withPeers
+  split at admit
+  next root =>
+    simp only [root,↓reduceIte]
+    have proved := h past
+    rw [inspected played inside] at proved
+    have whole : Book.covers who roots tokens prev = true := by
+      simpa using joinedCoverage (prev:=[]) (who:=who) (roots:=roots) (tokens:=tokens)
+        (by simp [Book.covers,ServiceRoots.Checks.footprint,AddressBook.covers,TokenPeers.calls]) seen
+    obtain ⟨d,mem,same⟩ := List.mem_map.mp
+      (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp root).2)
+    have atSite := proved who ready whole d mem
+    rw [same] at atSite
+    exact atSite i admit
+  next other =>
+    obtain ⟨fee,covered⟩ := Bool.and_eq_true_iff.mp admit
+    have paid := of_decide_eq_true fee
+    obtain ⟨o,ran⟩ := Coverage.Suffix.total covered
+    exact ⟨o,by simp [other,paid,ran],by simp [driveJournal,paid,ran]⟩
 
 end Hence.Market.Replay.Next

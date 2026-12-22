@@ -217,6 +217,16 @@ def participant_report():
                           locked="gateRefusal", miss="dispatchRefusal"),
             checkRunsFrames=True, replayGroups=["route"], mayRunEntireFrame=True, sufficientOnly=True,
             guarantees=["exactReceiptAndSettlement"]),
+        nextSchedule=dict(
+            theorem="Market.Replay.Next.AfterPrefixes.schedule",
+            deployed="Market.NetworkHistories.Deployed.schedule", rule="Market.Replay.Next.Schedule",
+            check="Market.Replay.Next.checkSchedule", forecast="Market.Replay.Next.withPeers",
+            requires=["Book.ready", "ServiceRoots.inPlan plan", "Request.payable", "stepCoverage",
+                      "Book.covers each nonfinal record"],
+            poolCheck="Market.Replay.Next.checkNext", peerCheck="World.Execution.Coverage.Suffix.checks",
+            peerPrefixFuelPerPath=1024, checkRunsFrames=True, mayRunEntireFrame=True,
+            finalForecastRequired=False, sufficientOnly=True,
+            guarantees=["definiteStepReceipts", "completeJournal"]),
         nextSeries=series(False), nextMixed=series(True))
 
 
