@@ -67,7 +67,7 @@ preservation of the sum of balances over every admitted history. Like
 `--no-round-trip`, this command works on the source alone. Use `--check`
 to replay the same strict model proof across [direct and guarded token
 implementations](../docs/fixed.md#reusing-one-proof-across-implementations).
-With a package, `--trust native` applies only to the implementation.
+With a package, the model proof still uses strict replay.
 To export the combined theorem, supply a new output path and omit `--check`.
 After successful deployment at a non-precompile address, `StoredSupply`
 proves conservation in the actual storage after every finite history of
@@ -75,6 +75,15 @@ direct calls. It needs no assumptions about allowance keys. The separate
 `SupplyDelivery` result for the full account book still requires key
 coverage and separation. The adjacent `.trust.json` lists trusted facts
 for the combined theorem.
+
+For [one ordered sequence](../docs/fixed.md#verifying-one-full-allowance-history),
+add `--requests examples/fixed/Token.scope.json` to the command with
+`--package` and `--trust native`. Provide a JSON array of `from`, `data` and
+optional `value` fields. `RequestedHistory` proves key separation and
+coverage for those calls, including rejections. One additional native
+fact checks the inferred pairs. With `--check`, `--out` still names the
+existing strict model proof. Omit `--check` to export a combined proof
+that includes the actual list of calls.
 
 ## Publishing state before an external call
 

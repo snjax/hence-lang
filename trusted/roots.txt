@@ -64,6 +64,7 @@ IR/Auto/Batch/PairLayout
 IR/Auto/Batch/PairNetwork
 IR/Auto/Batch/PairQuery
 IR/Auto/Batch/PairReceipts
+IR/Auto/Batch/PairReplay
 IR/Auto/Batch/PairScope
 IR/Auto/Batch/PairState
 IR/Auto/Batch/PairStorageFrame

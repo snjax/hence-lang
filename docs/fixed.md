@@ -121,7 +121,7 @@ done
 
 The checker compares the file with a local reconstruction byte for byte and runs only its own copy. It checks the model with the Lean kernel on every replay and leaves the file untouched. Changing the allowance policy invalidates the saved proof even if the new policy also conserves supply.
 
-For each package, `--trust native` applies only to implementation verification. The checker replays the original delivery theorem and links that implementation to the same source proof. The combined theorem must use exactly the package's extra trusted facts. The two implementations may differ in code and gas use.
+For these commands, `--trust native` applies only to implementation verification. The checker replays the original delivery theorem and links that implementation to the same source proof. The combined theorem must use exactly the package's extra trusted facts. The two implementations may differ in code and gas use.
 
 ### Checking the deployed token
 
@@ -143,6 +143,22 @@ The exported `Hence.Request.delivered` retains the package theorem and adds two 
 The [projection rule](../Hence/IR/Auto/Batch/PairProjection.lean) reads the allowance table from the actual storage before each call. The verifier checks that replacing this table preserves the ordinary slots, the invariant and the measured quantity. Even if two pairs shared a storage key, a delegated transfer could only redistribute balances. This proves conservation. It gives no guarantee about who was authorized to spend in that case. No extra EVM instructions are needed.
 
 The [general history rule](../Hence/IR/Auto/Batch/PairHistory.lean) still applies to any property proved for every canonical constructor and call history, under the storage assumptions of the full account book. The companion `Delivered.lean.trust.json` records extra trusted facts and the digest of the exported file.
+
+### Verifying one full allowance history
+
+For a finite sequence of direct calls, Lean can discharge both allowance assumptions. Supply a JSON array of inputs in order. The [sample](../examples/fixed/Token.scope.json) includes approvals and delegated transfers.
+
+```sh
+hence prove examples/fixed/Token.hence --conserves-supply \
+  --package .work/token --trust native \
+  --requests examples/fixed/Token.scope.json --out History.lean
+```
+
+Each object needs a 20-byte hex `from` address and hex `data`. An optional `value` is a uint256 integer or hex string, defaulting to zero. The checker rejects extra fields, including supplied results. An empty array covers creation alone.
+
+The extra theorem `RequestedHistory` binds the exact sequence to the same deployment, EVM receipts and source transitions. It keeps repeated calls, invalid calldata, reverts and any bytes after the ABI arguments. The result holds for any gas budget, static flag and transaction boundary at each position. It does not predict one set of return values or guarantee that every call succeeds.
+
+The [history rule](../Hence/IR/Auto/Batch/PairReplay.lean) uses each deployed method's ABI and pair access pattern to infer which keys may be needed. Lean proves coverage and checks storage separation once on those pairs, with one additional `native_decide` fact in `History.lean.trust.json`. This gives no claim about separation for other pairs. To check a different sequence against the same model proof, replace `--out History.lean` with `--out Supply.lean --check` and provide the new request file.
 
 ## External calls and trust
 

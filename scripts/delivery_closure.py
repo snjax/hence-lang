@@ -12,6 +12,8 @@ CLAIMS = {
     "LocalBook": ("Delivery", "LocalDelivery"),
     "StoredBook": ("Delivery", ("SupplyDelivery", "StoredSupply")),
     "StoredLocalBook": (("Delivery", "LocalDelivery"), ("SupplyDelivery", "StoredSupply")),
+    "BookHistory": ("Delivery", ("SupplyDelivery", ("StoredSupply", "RequestedHistory"))),
+    "LocalBookHistory": (("Delivery", "LocalDelivery"), ("SupplyDelivery", ("StoredSupply", "RequestedHistory"))),
 }
 
 

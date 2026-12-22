@@ -52,6 +52,19 @@ class Inventories(unittest.TestCase):
         self.assertEqual(groups["book-local"], groups["book-local-stored"])
         self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
 
+    def test_book_history(self):
+        groups, _ = closure.policies()
+        for base in ("book", "book-local"):
+            old, new = base + "-stored", base + "-history"
+            self.assertEqual(groups[new], groups[old] | {"Hence.IR.Auto.Batch.PairReplay"})
+            self.assertEqual(closure.policy(new)["Hence.Request.exportABI"],
+                             closure.policy(old)["Hence.Request.exportABI"])
+            root = next(iter(closure.policy(new))).split(".")[-1]
+            self.assertEqual(closure.CLAIMS[root][1], ("SupplyDelivery", ("StoredSupply", "RequestedHistory")))
+            log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in closure.policy(old).items())
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                closure.validate(log, new)
+
     def test_deployment_uniqueness(self):
         groups, profiles = closure.policies()
         for profile in profiles:
@@ -156,6 +169,7 @@ def Delivery : Prop := True
 def LocalDelivery : Prop := True
 def SupplyDelivery : Prop := True
 def StoredSupply : Prop := True
+def RequestedHistory : Prop := True
 def exportABI : IO Unit := IO.println "ABI []"
 end Hence.Request
 """
@@ -178,17 +192,21 @@ end Hence.Request
                     self.assertIn("wrong delivery type or owner", log)
 
             # These goals have identical module sets and are all provable.
-            statements = [("(Delivery ∧ LocalDelivery) ∧ SupplyDelivery ∧ StoredSupply", True),
-                          ("Delivery ∧ LocalDelivery", False),
-                          ("(LocalDelivery ∧ Delivery) ∧ SupplyDelivery ∧ StoredSupply", False)]
-            for goal, ok in statements:
+            stored = "(Delivery ∧ LocalDelivery) ∧ SupplyDelivery ∧ StoredSupply"
+            statements = [("stored", stored, True),
+                          ("stored", "Delivery ∧ LocalDelivery", False),
+                          ("stored", "(LocalDelivery ∧ Delivery) ∧ SupplyDelivery ∧ StoredSupply", False),
+                          ("history", stored + " ∧ RequestedHistory", True),
+                          ("history", stored, False),
+                          ("history", stored.replace("StoredSupply", "RequestedHistory ∧ StoredSupply"), False)]
+            for suffix, goal, ok in statements:
                 binding = f"""import Expected
 namespace Hence.Request
 theorem delivered : {goal} := by
-  simp [Delivery, LocalDelivery, SupplyDelivery, StoredSupply]
+  simp [Delivery, LocalDelivery, SupplyDelivery, StoredSupply, RequestedHistory]
 end Hence.Request
 """
-                result = elaborate("Request", closure.instrument(binding, "book-local-stored"))
+                result = elaborate("Request", closure.instrument(binding, "book-local-" + suffix))
                 log = result.stdout + result.stderr
                 self.assertEqual(result.returncode == 0, ok, log)
                 if not ok:

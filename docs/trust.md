@@ -21,9 +21,13 @@ For example, `hence prove Token.hence --conserves-supply` checks issuance
 from the specification alone. Adding `--package DIR` also requires the
 original delivery theorem, the linked supply property and the physical
 storage guarantee. The statement about stored supply has no allowance-key
-premises. A full history of the allowance table still requires separated
-keys and coverage. Review each claim and its premises even when no module
-has changed.
+premises. A full history of the allowance table requires separated keys
+and coverage. With `--requests CALLS.json --trust native` the extra
+[`RequestedHistory` theorem](fixed.md#verifying-one-full-allowance-history)
+proves both for that ordered sequence of direct calls. The verifier accepts
+exactly one additional native fact to check the inferred keys. It still
+requires the original package facts unchanged. Review each claim and its
+premises even when no module has changed.
 
 ## Arithmetic boundary
 

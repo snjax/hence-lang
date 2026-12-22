@@ -41,7 +41,7 @@ it checks the order and nesting of the conjunctions too. Replacing a proof
 of storage conservation with a proof of local entry fails even if both
 statements use precisely the same modules.
 
-The [inventory](delivery-roots.txt) contains 72 verifier profiles. Each
+The [inventory](delivery-roots.txt) contains 74 verifier profiles. Each
 entry names its required type and ABI group. A line starting with `+`
 includes an earlier group. Both sets must match exactly. The
 [checker](../scripts/delivery_closure.py) selects the upgrade ABI according
@@ -53,7 +53,7 @@ to the two constructors and the presence of external readers.
 | Successful entry paths | 2 | One deployment and a successful call history per method, with or without constructor inputs |
 | Scalar properties | 7 | Model-only order and ratio claims and their links to deployments |
 | Indexed relations | 3 | Storage refinement with and without constructor inputs and execution of indexed reads and assignments |
-| Account books | 4 | Base delivery, local entry and their extensions to stored supply |
+| Account books | 6 | Base delivery, local entry, stored supply and input-only histories over checked keys |
 | Binary functions and libraries | 3 | Inline substitution and two library dispatch modes |
 | Library placement | 4 | Inline and linked hosts with either dispatch mode, for an installed address or a three-contract CREATE plan |
 | Pure method properties | 5 | A source-only claim and its transfer to each of the four placement profiles |

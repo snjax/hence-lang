@@ -681,6 +681,8 @@ def main():
                            "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, "
                            "--conserves-supply, --property or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
+    prop.add_argument("--requests", type=Path, dest="book_requests", metavar="CALLS.json",
+                      help="verify one ordered history with --conserves-supply --package and --trust native")
     migration = actions.add_parser("migrate-indexed",
                                    help="verify proxy upgrade() for two indexed DSL models, without application packages")
     migration.add_argument("earlier", type=Path, help="original indexed DSL source")
@@ -1020,6 +1022,8 @@ def main():
         if args.command == "prove":
             from property_proof import ORDERS, prove
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
+            if args.book_requests is not None and (not args.conserves_supply or not args.package or args.trust != "native"):
+                raise ValueError("prove --requests requires --conserves-supply --package and --trust native")
             if any(v is not None for v in (args.at, args.sender, args.nonce, args.peer_package)) and (
                     args.property is None or not args.package):
                 raise ValueError("--at, --sender, --nonce and --peer-package require --property and --package")
@@ -1052,7 +1056,7 @@ def main():
                     raise ValueError("--conserves-supply requires an account book and uses --trust only with --package")
                 import book_property
                 return book_property.prove(args.source.read_bytes(), args.out, args.package, args.trust,
-                                           check=args.check)
+                                           check=args.check, requests=args.book_requests)
             if args.no_round_trip:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--no-round-trip accepts only a pool source and optional --out and --package")

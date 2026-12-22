@@ -21,6 +21,7 @@ import Hence.IR.Auto.Batch.Post
 import Hence.DSL.Fixed.Source
 import Hence.DSL.Fixed.Property
 import Hence.IR.Auto.Batch.PairLayout
+import Hence.IR.Auto.Batch.PairReplay
 import Hence.IR.Auto.Batch.PairStorageFrame
 import Hence.IR.Auto.Batch.Reentry
 import Hence.IR.Auto.Batch.LocalSeries
@@ -62,6 +63,7 @@ run_meta do
     ``IR.Auto.Batch.PairWrites.StaticPaths, ``IR.Auto.FrameProof.Deferred.LinkedFor,
     ``IR.Auto.Batch.PairCertificate, ``IR.Auto.Batch.PairHistory.Total,
     ``IR.Auto.Batch.PairHistory.Properties,
+    ``IR.Auto.Batch.PairReplay.Result,
     ``IR.Auto.Batch.PairHistory.Callbacks, ``IR.Auto.Batch.PairNetwork.Deployments,
     ``IR.Auto.Batch.PairFramed, ``IR.Auto.Coverage.NoPeers,
     ``DSL.Fixed.Post.Claim, ``AlphaCount.slots, ``AlphaCount.condition, ``AlphaCount.abi]

@@ -127,6 +127,24 @@ theorem canonicalSource {b : σ} {linked : State → σ → Prop} {receipts : Li
   | nil => exact fun _ past => past
   | cons _ _ _ step _ ih => exact fun _ past => ih _ (step.transition.advanceProperty past)
 
+def PropertyOutcome (code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
+    (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)
+    (p : Bucket.Plan) (events : List Event) (ds : List (Endpoint σ))
+    (gs : List (Group σ)) (r w : List Nat) (guarded : Bool)
+    (P : Context → List Nat → σ → Prop)
+    (request : Creation.Request) (data runtime : Bytes) (s : Storage.State)
+    (peers : World.Calls.Ledger Accounts) (op : Opening) (calls : List Invocation) (live : LP.Scope) :=
+    request.value = 0 ∧ plan.acceptsLength data.length ∧ runtime = code ∧
+    ∃ a b receipts final, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
+      Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
+      series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
+      Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe)) (ReceiptAt guarded p events slots pairs ds (groups gs r w))
+        calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
+      Linked request.addr (fun x => if x = request.addr then code else peers.code x)
+        code (Ready live slots pairs safe) final b ∧ Property.History ds a b ∧
+      P ⟨request.sender.val,request.addr.val,request.now.val⟩ (decode plan.types.length data) b
+
 /- A canonical history shares the states and execution path of the EVM certificate.
    The initiating amount, creator and deployment environment are available to P. -/
 def PropertyResult (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
@@ -142,16 +160,8 @@ def PropertyResult (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor �
     LP.Separate live → (∀ i ∈ calls, Covers ds r w live i.frame) →
     SupportedSeries request.addr code (Ready live slots pairs safe) ds gs
       (fun a => if a = request.addr then code else peers.code a) calls →
-    request.value = 0 ∧ plan.acceptsLength data.length ∧ runtime = code ∧
-    ∃ a b receipts final, Timed.invoke ctor request (decode plan.types.length data) = .done a ∧
-      Timed.Exact (slots a) s ∧ safe a ∧ pairs a = (fun _ _ => 0) ∧
-      series calls (Creation.activate request.addr runtime s peers op) = some (receipts,final) ∧
-      Explains (Linked request.addr (fun x => if x = request.addr then code else peers.code x)
-        code (Ready live slots pairs safe)) (ReceiptAt guarded p events slots pairs ds (groups gs r w))
-        calls (Creation.activate request.addr runtime s peers op) a receipts final b ∧
-      Linked request.addr (fun x => if x = request.addr then code else peers.code x)
-        code (Ready live slots pairs safe) final b ∧ Property.History ds a b ∧
-      P ⟨request.sender.val,request.addr.val,request.now.val⟩ (decode plan.types.length data) b
+    PropertyOutcome code plan ctor slots pairs safe p events ds gs r w guarded P
+      request data runtime s peers op calls live
 
 def Properties (boot code : Bytes) (plan : Timed.Plan) (ctor : Constructor σ)
     (slots : σ → List Nat) (pairs : σ → Nat → Nat → Nat) (safe : σ → Prop)

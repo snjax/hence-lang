@@ -428,6 +428,14 @@ Hence.World.Reentry
 [book-local-stored StoredLocalBook abi-book]
 +book-local
 
+[book-history BookHistory abi-book]
++book-stored
+Hence.IR.Auto.Batch.PairReplay
+
+[book-local-history LocalBookHistory abi-book]
++book-local-stored
+Hence.IR.Auto.Batch.PairReplay
+
 [library Delivery abi-binary]
 Hence.DSL.BinarySource
 Hence.DSL.BinarySource.Header

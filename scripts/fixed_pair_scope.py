@@ -3,37 +3,7 @@ import json
 import re
 
 import auto_trust
-
-
-def _object(items):
-    result = dict(items)
-    if len(result) != len(items):
-        raise ValueError("duplicate request field")
-    return result
-
-
-def read(path):
-    return _requests(json.loads(path.read_text(), object_pairs_hook=_object))
-
-
-def _requests(rows):
-    if not isinstance(rows, list) or not rows:
-        raise ValueError("--pair-scope needs a nonempty list of requests")
-    result = []
-    for i, row in enumerate(rows):
-        if not isinstance(row, dict) or set(row) not in ({"from", "data"}, {"from", "data", "value"}):
-            raise ValueError(f"request {i} needs from, data and optionally value")
-        sender, data, value = row["from"], row["data"], row.get("value", 0)
-        if not isinstance(sender, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", sender):
-            raise ValueError(f"request {i} needs a 20-byte from address")
-        if not isinstance(data, str) or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", data):
-            raise ValueError(f"request {i} needs hex calldata")
-        if isinstance(value, str) and re.fullmatch(r"0x[0-9a-fA-F]{1,64}", value):
-            value = int(value, 16)
-        if type(value) is not int or not 0 <= value < 2**256:
-            raise ValueError(f"request {i} needs uint256 value")
-        result.append((int(sender, 16), value, bytes.fromhex(data[2:])))
-    return result
+from pair_requests import _object, _requests, literals, read
 
 
 class _AllowanceRequests(list):
@@ -91,10 +61,6 @@ def link_keys(rows, label, i, name, version, closed):
     proof = (f"theorem {theorem} : {goal} := by\n"
              f'  first | {closed} | fail "could not verify allowance(address,address) scope for {name}"')
     return [exact(f"rd{i}", f"wr{i}")], [theorem], proof
-
-
-def literals(rows):
-    return ",\n  ".join(f"⟨{sender}, {value}, {list(data)}⟩" for sender, value, data in rows)
 
 
 def obligation(name, files, trust, rows, suffix, *, source):

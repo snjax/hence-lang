@@ -9,9 +9,11 @@ import auto_trust
 from check import check_axioms
 import fixed_source
 import lake_build
+import pair_requests
 
 IMPORTS = ("Hence.DSL.Fixed.Property", "Hence.DSL.Fixed.BalanceRules")
 PROJECTION = "Hence.IR.Auto.Batch.PairProjection"
+REPLAY = "Hence.IR.Auto.Batch.PairReplay"
 
 
 def escape_model(program):
@@ -41,7 +43,55 @@ set_option maxRecDepth 64000
         raise ValueError((result.stdout + result.stderr).strip())
 
 
-def linked(source, package, trust, proof):
+def history_claim(rows, guarded):
+    # The requested list belongs to the independent goal, before the code proof.
+    return f"""
+namespace Hence.Request
+open IR.Auto.Batch FixedRequest HenceSourceBook
+set_option maxRecDepth 64000
+def requests : List PairScope.Request := [
+  {pair_requests.literals(rows)}]
+def RequestedHistory : Prop :=
+  ∃ p router gs reads writes,
+    PairCertificate pinnedInit pinnedRuntime p init slots pairBase condition router
+      FixedRequest.events methods gs reads writes {guarded} ∧
+    PairReplay.Result pinnedInit pinnedRuntime p init slots pairBase condition router
+      FixedRequest.events methods gs reads writes {guarded} SourceClaim.Issued requests
+end Hence.Request
+"""
+
+
+def history_proof(term, policy):
+    return f"""
+open IR.Auto.Batch
+theorem checkedKeys : PairScope.check (fun k => LP.limit k.1 k.2)
+    (PairScope.collect _root_.HenceSourceBook.methods FixedRequest.pairReadIds
+      FixedRequest.pairWriteIds (requests.map PairScope.probe)) = true := by native_decide
+
+theorem replayed : RequestedHistory := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, bound, _⟩ := {term}
+  have kept := SourceClaim.resolve bound.1.1 bound.2.1 SourceClaim.issuedSupply
+  have cert := FixedRequest.certified
+  rw [FixedRequest.safe_eq] at cert
+  exact ⟨_, _, _, _, _, cert, PairReplay.verify
+    (PairHistory.Total.properties (cert.totalAt {policy}) SourceClaim.Issued (SourceClaim.holds kept))
+    (by verify_no_peers _root_.HenceSourceBook.methods) checkedKeys⟩
+"""
+
+
+def check_facts(original, report, history):
+    facts = report["additional"]
+    if history:
+        extra = [x for x in facts if x["name"].startswith("Hence.Request.")]
+        if (len(extra) != 1 or extra[0]["provider"] != "native_decide" or
+                not extra[0]["name"].startswith("Hence.Request.checkedKeys._native.native_decide.ax_")):
+            raise ValueError("expected exactly one native proof of the requested pair scope")
+        facts = [x for x in facts if x not in extra]
+    if facts != original["additional"]:
+        raise ValueError("supply transfer changed the package's trusted facts")
+
+
+def linked(source, package, trust, proof, rows=None):
     """Keep the original package goal and prove the economic bound on its exact execution."""
     import fixed_views
     import fixed_pair_certificate
@@ -61,17 +111,28 @@ def linked(source, package, trust, proof):
 
     direct = fixed_pair_certificate.direct(bytes.fromhex(files["runtime.hex"]))
     template = Path(__file__).with_name("BookLift.lean.in").read_text()
-    lift = template.replace("@GUARDED@", "false" if direct else "true")
+    guarded = "false" if direct else "true"
+    lift = template.replace("@GUARDED@", guarded)
     # Replace the unique source declaration block with the independently
     # regenerated proof. Both delivery and issuance refer to that same model.
     header, block, body = files["Expected.lean"].partition(fixed_source.declarations(source))
     if not block or block in body:
         raise ValueError("missing or duplicate account book source binding")
     imports = f"import {PROJECTION}\nimport {fixed_source.MODULE}\n"
-    expected = imports + header + proof + escape_model(body) + lift
     goal = "Delivery ∧ LocalDelivery" if local else "Delivery"
     term = "original.1" if local else "original"
     policy = fixed_pair_certificate.local_policy(" false" if direct else "")
+    inventory = "book-local" if local else "book"
+    namespaces = ("FixedRequest",)
+    extra = claim = witness = ""
+    if rows is not None:
+        imports += f"import {REPLAY}\n"
+        lift += history_claim(rows, guarded)
+        extra = history_proof(term, policy)
+        claim, witness = " ∧ RequestedHistory", ", replayed"
+        namespaces += ("Request",)
+    inventory += "-history" if rows is not None else "-stored"
+    expected = imports + header + proof + escape_model(body) + lift
     binding = files["Request.lean"]
     if binding.count("theorem delivered :") != 1 or binding.count("#print axioms delivered") != 1:
         raise ValueError("missing package root")
@@ -81,14 +142,16 @@ def linked(source, package, trust, proof):
   rw [FixedRequest.safe_eq] at cert
   exact liftPhysical cert {policy} (by verify_no_peers _root_.HenceSourceBook.methods)
 
-theorem delivered : ({goal}) ∧ SupplyDelivery ∧ StoredSupply :=
-  ⟨original, liftIssue {term}, stored⟩
+{extra}theorem delivered : ({goal}) ∧ SupplyDelivery ∧ StoredSupply{claim} :=
+  ⟨original, liftIssue {term}, stored{witness}⟩
 #print axioms delivered""")
     with TemporaryDirectory() as tmp:
-        report = auto_trust.check(files, Path(tmp), expected, binding, trust, ("FixedRequest",),
-                                  inventory="book-local-stored" if local else "book-stored")
-    if report is not None and report["additional"] != json.loads(files["trust.json"])["additional"]:
-        raise ValueError("supply transfer changed the package's trusted facts")
+        report = auto_trust.check(files, Path(tmp), expected, binding, trust, namespaces,
+                                  inventory=inventory)
+    if report is None and rows is not None:
+        raise ValueError("missing native report for the requested history")
+    if report is not None:
+        check_facts(json.loads(files["trust.json"]), report, rows is not None)
     # Export the same statements, original proofs and proof of their consequence.
     header, body = fixed_views.certificate_parts(files["Certificate.lean"])
     return header + expected + body + binding.removeprefix("import Expected\nimport Certificate\n"), report
@@ -110,9 +173,12 @@ def check_model(proof):
     return output
 
 
-def prove(source, out, package=None, trust=None, *, check=False):
+def prove(source, out, package=None, trust=None, *, check=False, requests=None):
     # --check always names a strict model proof. Only an exported combined
     # theorem or the separately verified implementation can use native facts.
+    if requests is not None and (package is None or trust != "native"):
+        raise ValueError("prove --requests requires --package and --trust native")
+    rows = pair_requests.history(requests) if requests is not None else None
     output = auto_trust.ProofOutput(out, None if check else trust, check, "supply property")
     proof = certificate(source)
     output.compare(proof)
@@ -121,17 +187,25 @@ def prove(source, out, package=None, trust=None, *, check=False):
     if check or package is None:
         axioms = check_model(proof)
     if package is not None:
-        lake_build.build(fixed_source.MODULE, PROJECTION, stdout=subprocess.DEVNULL)
-        delivery, report = linked(source, package, trust, proof)
+        modules = (REPLAY,) if rows is not None else ()
+        lake_build.build(fixed_source.MODULE, PROJECTION, *modules, stdout=subprocess.DEVNULL)
+        delivery, report = linked(source, package, trust, proof, rows)
         if check:
             output.finish(proof, None)
-            print(f"Verified package using {trust or 'strict'} replay. No extra trusted facts.")
+            notice = ("One extra native check for the requested allowance keys."
+                      if rows is not None else "No extra trusted facts.")
+            print(f"Verified package using {trust or 'strict'} replay. {notice}")
         else:
             output.finish(delivery, report)
         print("StoredSupply verified. After successful creation at a non-precompile address, "
               "the supply and sum of balances in storage equal the constructor amount "
               "after every finite history of direct calls. No allowance key assumptions.")
-        print("Full account book histories still require LP.Separate and PairHistory.Covers.")
+        if rows is None:
+            print("Full account book histories still require LP.Separate and PairHistory.Covers.")
+        else:
+            print(f"RequestedHistory verified for {len(rows)} direct calls in order. "
+                  "LP.Separate and PairHistory.Covers proved for this sequence. "
+                  "Other full account book histories still require those conditions.")
         return
     output.finish(proof, None)
     print("Proved for every valid constructor amount and every finite model history.")

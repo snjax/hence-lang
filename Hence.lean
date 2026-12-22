@@ -35,6 +35,7 @@ import Hence.IR.Auto.Batch.PairObserved
 import Hence.IR.Auto.Batch.PairProduct
 import Hence.IR.Auto.Batch.PairProjection
 import Hence.IR.Auto.Batch.PairProxyLaunch
+import Hence.IR.Auto.Batch.PairReplay
 import Hence.IR.Auto.Batch.PairScalar
 import Hence.IR.Auto.Batch.PairUpgradeBooks
 import Hence.IR.Auto.Batch.PairUpgradeHistory

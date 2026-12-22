@@ -1,4 +1,4 @@
-import Hence.IR.Auto.Batch.PairScope
+import Hence.IR.Auto.Batch.PairReplay
 import Hence.DSL.Fixed.Balances
 
 open Hence EVM DSL.Fixed DSL.Fixed.Concise IR IR.Auto Batch FrameProof World.Execution
@@ -38,6 +38,20 @@ example : ∀ i ∈ trace, PairHistory.Covers methods [0] [1,2] (PairScope.scope
   verify_pair_scope
 example : PairScope.Covered methods [0] [1,2] (trace.map fun i => PairScope.project i.frame) := by
   verify_pair_scope
+
+-- Key deduplication must never drop, reorder or normalize a call. Includes
+-- unmatched selectors, short calldata, invalid addresses, value and a repeat.
+def requested := (trace ++ trace.take 1).map fun i => PairScope.project i.frame
+def settings (i : Nat) : PairReplay.Settings := ⟨i * 100, i % 2 == 0, none⟩
+def replay := PairReplay.calls 70 requested settings
+#guard (PairReplay.calls 70 [] settings).isEmpty
+#guard replay.length == 12
+#guard replay.map (fun i => (i.frame.sender, i.frame.value, i.frame.data)) ==
+  requested.map (fun q => (q.sender, q.value, q.data))
+#guard replay.all (fun i => i.frame.codeAt == 70 && i.frame.owner == 70)
+#guard replay.map (fun i => (i.frame.gas, i.frame.readOnly)) ==
+  (List.range 12).map (fun i => (i * 100, i % 2 == 0))
+#guard PairScope.collect methods [0] [1,2] replay == addresses ++ [(41,42)]
 
 -- One approval is enough for any operation using the same ordered pair.
 def sample := [PairScope.project (call 41 1 [42,100]).frame]

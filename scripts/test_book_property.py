@@ -1,5 +1,6 @@
 """Check account issuance, optional packaged executions and their self-contained exports."""
 import argparse
+import json
 import re
 import shutil
 from pathlib import Path
@@ -9,6 +10,55 @@ from tempfile import TemporaryDirectory
 
 from test_source_book import SOURCE, ROOT, with_errors
 from test_hence import run
+
+
+def check_input(folder):
+    import book_property
+    import fixed_pair_scope
+    import pair_requests
+    calls = folder / "requests.json"
+    query = "prove", SOURCE, "--conserves-supply", "--requests", calls
+    native = "--package", folder / "unused", "--trust", "native"
+    for flags in ((), native[:2], native[2:]):
+        run(folder, *query, *flags, success=False, contains="--requests requires")
+    calls.write_text("[]")
+    assert pair_requests.history(calls) == []
+    try:
+        fixed_pair_scope.read(calls)
+    except ValueError as e:
+        assert "nonempty" in str(e)
+    else:
+        raise AssertionError("--pair-scope must still reject an empty sample")
+    q = {"from": "0x" + "00" * 20, "data": "0x"}
+    for invalid, message in (({}, "list of calls"), ([dict(q, result="0x")], "optionally value"),
+                             ([dict(q, data="0x0")], "hex calldata"), ([dict(q, value=True)], "uint256"),
+                             ([dict(q, value=2**256)], "uint256"), ([{**q, "from": "0x00"}], "20-byte")):
+        calls.write_text(json.dumps(invalid))
+        run(folder, *query, *native, success=False, contains=message)
+    calls.write_text('[{"data":"0x","data":"0x12"}]')
+    run(folder, *query, *native, success=False, contains="duplicate request field")
+    second = {"from": "0x" + "ff" * 20, "data": "0x00aA", "value": "0x3"}
+    calls.write_text(json.dumps([q, second, q]))
+    parsed = pair_requests.history(calls)
+    assert parsed == [(0, 0, b""), (2**160 - 1, 3, b"\x00\xaa"), (0, 0, b"")]
+    claim = book_property.history_claim(parsed, "false")
+    assert f"⟨0, 0, []⟩,\n  ⟨{2**160 - 1}, 3, [0, 170]⟩,\n  ⟨0, 0, []⟩" in claim
+    for changed in (parsed[:-1], parsed[1:] + parsed[:1], [], [*parsed, *parsed]):
+        assert book_property.history_claim(changed, "false") != claim
+    # A second fact, a substituted fact or a new namespace must fail closed.
+    extra = dict(name="Hence.Request.checkedKeys._native.native_decide.ax_1", provider="native_decide")
+    original = dict(additional=[dict(name="Hence.FixedRequest.fake")])
+    book_property.check_facts(original, dict(additional=[*original["additional"], extra]), True)
+    base = original["additional"]
+    for bad in (base, [extra], [*base, extra, extra], [*base, dict(extra, provider="cvc5")],
+                [*base, dict(extra, name="Hence.Request.other._native.native_decide.ax_1")]):
+        try:
+            book_property.check_facts(original, dict(additional=bad), True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+    print("Rejected supplied answers, malformed requests and changed trust reports", flush=True)
 
 
 def test(folder, name, text, *, rejection=None):
@@ -66,12 +116,22 @@ def check_reuse(folder, *, linked=False):
     print("Rejected stale economics, extra trust report and appended Lean code", flush=True)
     if linked:
         direct, guarded = folder / "direct", folder / "guarded"
+        sample = json.loads((ROOT / "examples/fixed/Token.scope.json").read_bytes())
+        calls = folder / "history.json"
+        first = sample[0]
+        rows = [*sample, dict(first, value=1), dict(first, data="0x"), dict(first, data="0xdeadbeef"), first]
+        calls.write_text(json.dumps(rows))
         for package, flags in ((direct, ()), (guarded, ("--guarded",))):
             run(folder, "build", source, package, "--trust", "native", *flags)
-            result = run(folder, *replay, "--package", package, "--trust", "native",
+            history = ("--requests", calls) if package == direct else ()
+            result = run(folder, *replay, "--package", package, "--trust", "native", *history,
                          contains="StoredSupply verified")
             assert "Verified existing supply property proof with strict replay" in result
-            assert "Verified package using native replay. No extra trusted facts." in result
+            if history:
+                assert f"RequestedHistory verified for {len(rows)} direct calls in order" in result
+                assert "One extra native check" in result
+            else:
+                assert "Verified package using native replay. No extra trusted facts." in result
             assert "LP.Separate and PairHistory.Covers" in result
         assert (direct / "abi.json").read_bytes() == (guarded / "abi.json").read_bytes()
         assert (direct / "runtime.hex").read_bytes() != (guarded / "runtime.hex").read_bytes()
@@ -83,12 +143,14 @@ def check_reuse(folder, *, linked=False):
     assert (proof.read_bytes(), proof.stat().st_mtime_ns) == saved and not sidecar.exists()
 
 
-def check_delivery(folder, package, model):
+def check_delivery(folder, package, model, requests):
     import hashlib
-    import json
+    import pair_requests
     path, out = folder / "Update.hence", folder / "Delivered.lean"
     args = [sys.executable, "-B", "scripts/hence.py", "prove", path, "--conserves-supply",
             "--package", package, "--trust", "native", "--out", out]
+    if requests is not None:
+        args.extend(["--requests", requests])
     path.write_bytes(SOURCE.read_bytes() + b"\n")
     sidecar = out.with_name(out.name + ".trust.json")
     bad = subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -96,15 +158,24 @@ def check_delivery(folder, package, model):
         raise AssertionError(bad.stdout)
     path.write_bytes(SOURCE.read_bytes())
     proc = subprocess.run(args, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if (proc.returncode or "StoredSupply verified" not in proc.stdout
-            or "Full account book histories still require LP.Separate and PairHistory.Covers" not in proc.stdout):
+    if proc.returncode or "StoredSupply verified" not in proc.stdout:
         raise AssertionError(proc.stdout)
     trust = json.loads(sidecar.read_bytes())
     assert trust["sourceProofSHA256"] == hashlib.sha256(out.read_bytes()).hexdigest()
     assert trust["theorem"] == "Hence.Request.delivered"
     original = json.loads((package / "trust.json").read_bytes())
-    assert original["additional"] == trust["additional"]
     text = out.read_text()
+    if requests is not None:
+        rows = pair_requests.history(requests)
+        assert f"RequestedHistory verified for {len(rows)} direct calls in order" in proc.stdout
+        assert "∧ StoredSupply ∧ RequestedHistory" in text
+        assert f"def requests : List PairScope.Request := [\n  {pair_requests.literals(rows)}]" in text
+        assert len(trust["additional"]) == len(original["additional"]) + 1
+        assert trust["additional"][:-1] == original["additional"]
+        assert trust["additional"][-1]["name"].startswith("Hence.Request.checkedKeys.")
+    else:
+        assert "Full account book histories still require LP.Separate and PairHistory.Covers" in proc.stdout
+        assert original["additional"] == trust["additional"]
     assert model.read_text() in text
     assert "∧ SupplyDelivery ∧ StoredSupply" in text
     stored = text.split("def StoredSupply : Prop :=", 1)[1].split("theorem", 1)[0]
@@ -117,7 +188,9 @@ def check_delivery(folder, package, model):
     if result.returncode or "sorryAx" in result.stdout or "Hence.Request.delivered" not in result.stdout:
         raise AssertionError(result.stdout)
     for entry in trust["additional"]:
-        assert entry["name"].removeprefix("Hence.") in result.stdout, entry
+        # The export prints from inside the Hence.Request namespace.
+        name = entry["name"].removeprefix("Hence.").removeprefix("Request.")
+        assert name in result.stdout, entry
     print(f"Checked deployment, trust export and stale-source rejection for {package}", flush=True)
 
 
@@ -127,7 +200,10 @@ if __name__ == "__main__":
                         help="transfer one strict proof to two fresh native implementations")
     parser.add_argument("--package", action="append", type=Path, default=[],
                         help="also replay a Token.hence package built with --trust native")
+    parser.add_argument("--requests", type=Path, help="also test an exact history in each packaged export")
     args = parser.parse_args()
+    if args.requests is not None and not args.package:
+        parser.error("--requests requires --package")
     if not __debug__:
         parser.error("assertions are required")
     with TemporaryDirectory() as tmp:
@@ -135,9 +211,12 @@ if __name__ == "__main__":
         # The projection tactic must fail for a measure, ordinary slot or
         # invariant that changes under replacement of the paired table.
         import lake_build
-        lake_build.build("Hence.IR.Auto.Batch.PairProjection", stdout=subprocess.DEVNULL)
-        subprocess.run(["lake", "env", "lean", "--trust=0", "tests/FixedPairProjection.lean"],
-                       cwd=ROOT, check=True)
+        check_input(folder)
+        lake_build.build("Hence.IR.Auto.Batch.PairProjection", "Hence.IR.Auto.Batch.PairReplay",
+                         stdout=subprocess.DEVNULL)
+        for target in ("FixedPairProjection", "PairScope"):
+            subprocess.run(["lake", "env", "lean", "--trust=0", f"tests/{target}.lean"],
+                           cwd=ROOT, check=True)
         source = SOURCE.read_text()
         test(folder, "Token", source)
         check_reuse(folder, linked=args.linked)
@@ -149,4 +228,4 @@ if __name__ == "__main__":
                                                 "    supply += amount"), rejection="transfer is outside the conserved account book profile")
         for package in args.package:
             with TemporaryDirectory() as target:
-                check_delivery(Path(target), package.resolve(), folder / "Token.lean")
+                check_delivery(Path(target), package.resolve(), folder / "Token.lean", args.requests)
