@@ -212,6 +212,17 @@ def linked(root):
     assert stamp.stat().st_mtime_ns == saved
 
 
+def diagnostic():
+    first = "error: Hence/Pool.lean:10:4: mismatched expression"
+    for msg in (first, first[7:].replace("4: ", "4: error: "), "hence: invalid assignment"):
+        log = "started\n" * 750 + msg + "\n" + "completed\n" * 750 + "failed"
+        excerpt = ws._failure(log)
+        assert len(excerpt) <= 4000 and msg in excerpt and excerpt.endswith("failed")
+        assert ws._failure(msg) == msg
+    assert ws._failure("x" * 7500 + "other error") == "x" * 3989 + "other error"
+
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
@@ -219,6 +230,7 @@ def main():
     parser.add_argument("--linked", action="store_true")
     parser.add_argument("--market", action="store_true", help="time real Lean builds of the changed fee")
     args = parser.parse_args()
+    diagnostic()
     work = ws.ROOT / ".work"
     work.mkdir(exist_ok=True)
     for test in (snapshots, inputs, linked) if args.linked else (snapshots, inputs):

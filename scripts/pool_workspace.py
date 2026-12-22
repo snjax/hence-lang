@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -266,6 +267,16 @@ def stable_build(root, package, modules):
         pass
 
 
+def _failure(output):
+    """Keep the first Lean source error when parallel Lake jobs outlive it."""
+    if len(output) <= 4000:
+        return output
+    first = re.search(r"(?m)^(?:error: [^\n]*?\.lean:\d+:\d+:|[^\n]*?\.lean:\d+:\d+: error:|hence: )", output)
+    if first is None or first.start() >= len(output) - 4000:
+        return output[-4000:]
+    return output[first.start():first.start() + 2750] + "\n...\n" + output[-1200:]
+
+
 @contextmanager
 def isolated(engine, folder, configure):
     """Compile only local code. Include the selected parameters in the cache key."""
@@ -283,7 +294,7 @@ def isolated(engine, folder, configure):
             result = subprocess.run([sys.executable, "-Bu", *args], env={**env, **(extra_env or {})}, cwd=root,
                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if result.returncode:
-                raise ValueError(result.stdout[-4000:])
+                raise ValueError(_failure(result.stdout))
             return result.stdout
 
         template = configure(root)
