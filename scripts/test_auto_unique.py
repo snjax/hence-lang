@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import auto
 from auto_spec import model
@@ -35,6 +36,31 @@ def check(folder, rows):
     run(ROOT, "env", "lean", "--trust=0", str(source))
 
 
+def delivery_profiles():
+    # Inspect each request independently of the producer. The constructor and
+    # the runtime must share one deployment witness, also for metered images.
+    method = {"name": "f", "type": "function"}
+    for profile, count, pred, rule in (
+        ("Deploy", 0, "Plain d", "plain"),
+        ("Parameter", 1, "Factory d entry", "single"),
+        ("Batch", 2, "Factory d entry", "batch"),
+    ):
+        abi = [method]
+        if count:
+            abi.append({"type": "constructor", "inputs": [{}] * count})
+        for priced in (False, True):
+            options = dict(fees=[2000], creation_limit=90000) if priced else {}
+            with patch.object(checker.auto_trust, "check") as gate:
+                checker.certify(b"", b"\x01", b"\x02", checker.obj(abi), b"",
+                                batch=count == 2, **options)
+            gate.assert_called_once()
+            expected, binding = gate.call_args.args[2:4]
+            assert gate.call_args.kwargs["inventory"] == "auto-" + profile + ("-gas" if priced else "")
+            assert f"import Hence.IR.Auto.Lifecycle.{profile}\n" in expected
+            assert f"IR.Auto.Lifecycle.{pred} l [1] code ∧" in expected
+            assert f"IR.Auto.Lifecycle.{rule} Generated.verified" in binding
+
+
 def linked(folder, file, parsed):
     raw = file.read_bytes()
     checker.dependencies(*checker.SUPPORT)
@@ -50,6 +76,18 @@ def linked(folder, file, parsed):
     rejected(lambda: checker.certify(raw, init, runtime, checker.obj(parsed["abi"]), changed),
              "uniquestate.determined")
     print("Missing state uniqueness evidence rejected at delivery")
+    replay = checker.auto_trust.check
+
+    def weaken(package, folder, expected, binding, *args, **kwargs):
+        rule = "IR.Auto.Lifecycle.plain Generated.verified Generated.storageMap Generated.transparent"
+        assert binding.count(rule) == 1
+        return replay(package, folder, expected, binding.replace(rule, "Generated.storageMap"),
+                      *args, **kwargs)
+
+    with patch.object(checker.auto_trust, "check", weaken):
+        rejected(lambda: checker.certify(raw, init, runtime, checker.obj(parsed["abi"]), proof),
+                 "ir.auto.lifecycle.plain")
+    print("Storage layout alone cannot discharge the creation and history obligation")
 
 
 def main(replay):
@@ -57,6 +95,7 @@ def main(replay):
              "branches/Reservoir", "curves/StoredBand", "curves/Join", "curves/Redemption")
     files = [ROOT / "examples/auto" / (s + ".hence") for s in names]
     WORK.mkdir(exist_ok=True)
+    delivery_profiles()
     with TemporaryDirectory(dir=WORK) as tmp:
         folder = Path(tmp)
         # From free = 10000, allocate(0,1) now permits fees of both 0 and 1.

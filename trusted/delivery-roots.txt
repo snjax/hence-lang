@@ -185,12 +185,22 @@ Hence.IR.Auto.Property
 Hence.IR.Auto.WorldProperty
 Hence.World.Series
 
-[auto-Parameter Delivery abi-factory]
-+parameter
+[auto-lifecycle]
++auto-common
 Hence.DSL.Determinism
+Hence.DSL.Property
+Hence.IR.Auto.WorldProperty
+Hence.World.Series
 Hence.IR.Auto.Extension
 Hence.IR.Auto.Footprint
+Hence.IR.Auto.Lifecycle
+Hence.Proof.Activate
 Hence.World.GatedStorage
+
+[auto-Parameter Delivery abi-factory]
++parameter
++auto-lifecycle
+Hence.IR.Auto.Lifecycle.Factory
 
 [auto-Parameter-gas Delivery abi-factory]
 +auto-Parameter
@@ -199,10 +209,8 @@ Hence.IR.Auto.FrameGas
 
 [auto-Deploy Delivery abi-auto]
 +deployment
-Hence.DSL.Determinism
-Hence.IR.Auto.Extension
-Hence.IR.Auto.Footprint
-Hence.World.GatedStorage
++auto-lifecycle
+Hence.IR.Auto.Lifecycle.Deploy
 
 [auto-Deploy-gas Delivery abi-auto]
 +auto-Deploy
@@ -211,10 +219,8 @@ Hence.IR.Auto.FrameGas
 
 [auto-Batch Delivery abi-factory]
 +batch
-Hence.DSL.Determinism
-Hence.IR.Auto.Extension
-Hence.IR.Auto.Footprint
-Hence.World.GatedStorage
++auto-lifecycle
+Hence.IR.Auto.Lifecycle.Factory
 
 [auto-Batch-gas Delivery abi-factory]
 +auto-Batch

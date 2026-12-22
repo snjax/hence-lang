@@ -49,7 +49,7 @@ to the two constructors and the presence of external readers.
 
 | Family | Profiles | Scope |
 | --- | ---: | --- |
-| Auto | 6 | Single, parameterized and batch deployments with and without gas budgets |
+| Auto | 6 | Creation and all finite direct frame histories for three constructor forms, with and without gas budgets |
 | Successful entry paths | 2 | One deployment and a successful call history per method, with or without constructor inputs |
 | Scalar properties | 7 | Model-only order and ratio claims and their links to deployments |
 | Account books | 4 | Base delivery, local entry and their extensions to stored supply |

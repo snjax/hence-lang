@@ -20,7 +20,8 @@ FILES = ("source.hence", "abi.json", "plan.json", "runtime.hex", "creation.hex",
 SUPPORT = ("Hence.DSL.Property.Unique", "Hence.IR.Auto.FullMathCode", "Hence.DSL.Conservation", "Hence.IR.Auto.Extension", "Hence.IR.Auto.Footprint", "Hence.IR.Auto.Word", "Hence.IR.Auto.Power", "Hence.IR.Auto.Parameter", "Hence.IR.Auto.Batch",
            "Hence.IR.Auto.Grouped", "Hence.IR.Auto.Indexed",
            "Hence.IR.Auto.Events", "Hence.IR.Auto.Arguments", "Hence.IR.Auto.Leaf",
-           "Hence.IR.Auto.Instruction")
+           "Hence.IR.Auto.Instruction", "Hence.IR.Auto.Lifecycle.Deploy",
+           "Hence.IR.Auto.Lifecycle.Parameter", "Hence.IR.Auto.Lifecycle.Batch")
 
 
 def require_source(raw):
@@ -150,6 +151,8 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
     # any part of this statement or the ABI emitted by the Lean parser.
     dependency, parser, claim, fields = deployment(abi, batch)
     unique, determined = uniqueness(dependency != "Deploy")
+    lifecycle = "Plain d" if dependency == "Deploy" else "Factory d entry"
+    rule = {"Deploy": "plain", "Parameter": "single", "Batch": "batch"}[dependency]
     price_import = price_claim = price_evidence = ""
     deploy_claim = deploy_evidence = ""
     if (fees is None) != (creation_limit is None):
@@ -170,7 +173,7 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
         table = checked_fees(abi, fees)
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
-    expected = f"""import Hence.IR.Auto.{dependency}
+    expected = f"""import Hence.IR.Auto.Lifecycle.{dependency}
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
 import Hence.IR.Auto.Footprint
@@ -182,6 +185,7 @@ def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
   {claim} {list(init)} code ∧
     IR.Auto.StorageMap d l ∧
+    IR.Auto.Lifecycle.{lifecycle} l {list(init)} code ∧
     {unique} ∧
     {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧ IR.Auto.Extension.SameReceipt d j f ∧
@@ -200,6 +204,7 @@ set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
   ⟨Generated.spec, {fields}, Generated.verified, Generated.storageMap,
+    IR.Auto.Lifecycle.{rule} Generated.verified Generated.storageMap Generated.transparent,
     {determined}, {deploy_evidence}by
     intro j f h
     have cert := Generated.verified.runtime

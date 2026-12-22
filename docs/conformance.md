@@ -17,6 +17,14 @@ Publication and guarded scalar builds with a `stableLocalReads` list check `Deli
 
 This table covers the listed profiles. Specialized builds such as proxy and Exchange have their own statements. An ABI entry alone establishes none of these guarantees.
 
+## From creation to the last receipt
+
+Every direct Auto delivery includes a [history theorem](../Hence/IR/Auto/Lifecycle.lean). Choose any creator, a vacant target outside the precompiles, a ledger and an access list. Send zero value and canonical constructor arguments. For all sufficiently large creation budgets the initcode installs the certified bytes in an initialized state. A [constructor with arguments](../Hence/IR/Auto/Lifecycle/Factory.lean) may instead revert with empty data when the source allows that rejection. Use `--gas` for explicit bounds and `--cover` to check successful examples.
+
+After installation, choose any finite sequence of entered frames whose storage owner and code address are the target. Callers, calldata, values, static flags and budgets may vary. An invocation can open a fresh transaction. The verifier derives the starting state from deployment and proves that the whole sequence has receipts. Each receipt must match the source transition, calldata and storage guarantees together. A failed frame leaves the logical state unchanged. For example, a failing withdrawal between two reads cannot change the balance observed by the second read.
+
+The theorem begins at the creation envelope and uses the entered frame model. Address derivation, transaction inclusion, sender nonces and balance transfers by a parent frame lie outside this claim. Linked calls and proxies use their own delivery rules.
+
 ## Trailing calldata
 
 Suppose `data` already contains a selector and all argument words for a static ABI, at least `4 + 32 * n` bytes. Under the profile's preconditions, with identical state, environment and gas on entry, any byte string `suffix` satisfies

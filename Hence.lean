@@ -203,6 +203,9 @@ import Hence.DSL.Fixed.Normalize
 import Hence.IR.Auto.Grouped
 import Hence.IR.Auto.FrameGas
 import Hence.IR.Auto.CreationGas
+import Hence.IR.Auto.Lifecycle.Deploy
+import Hence.IR.Auto.Lifecycle.Batch
+import Hence.IR.Auto.Lifecycle.Parameter
 import Hence.IR.Auto.ConstructorGas
 import Hence.IR.Auto.Remote.Sequence.Linear
 import Hence.ThreePool.TradeDenied
