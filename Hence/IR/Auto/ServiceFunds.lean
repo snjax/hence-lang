@@ -53,6 +53,13 @@ theorem balance_le (b : Book) (x : Address) : b x ≤ total b := by
   have := replace b x 0
   omega
 
+theorem total_mono {a b : Book} (le : ∀ x, a x ≤ b x) : total a ≤ total b := by
+  unfold total
+  generalize addresses.val = accounts
+  induction accounts with
+  | nil => exact Nat.le_refl _
+  | cons x _ ih => exact Nat.add_le_add (le x) ih
+
 /-- An initial sparse allocation can be bounded without enumerating the
     address space. Even duplicate rows only overestimate the actual total. -/
 theorem total_lookup_le (rows : List (Address × Nat)) :

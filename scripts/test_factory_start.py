@@ -24,12 +24,17 @@ private def verify := FactoryStart.check deployImages initial launches creator t
 
 example : ∃ j, FactoryStart.replay deployImages initial launches = some j ∧
     (∀ t ∈ tokenSites, TokenPeers.Origin t creator j ∧ j.ledger.code t ≠ []) ∧
-    j.ledger.code factorySite = image1 ∧ factorySite ∉ tokenSites ∧ publish j = true := by
+    j.ledger.code factorySite = image1 ∧ factorySite ∉ tokenSites ∧
+    Funds.total j.ledger.balance < EVM.modulus ∧ publish j = true := by
   have ok : verify publish = true := by native_decide
   obtain ⟨j,_,ready,h⟩ := FactoryStart.certify ok
-  exact ⟨j,ready.replayed,fun x hx => ⟨ready.origins x hx,ready.live x hx⟩,ready.image,ready.apart,h⟩
+  exact ⟨j,ready.replayed,fun x hx => ⟨ready.origins x hx,ready.live x hx⟩,
+    ready.image,ready.apart,ready.small,h⟩
 
 private def controls : Except String Unit := do
+  if (ValueReplay.openLedger [(creator,EVM.modulus-1)]).isNone ||
+      (ValueReplay.openLedger [(creator,EVM.modulus-1),(factorySite,1)]).isSome then
+    throw "initial supply bound"
   let [a,b,f] := launches | throw "expected two tokens and a factory"
   let accepts := fun imgs funds txs sites code =>
     FactoryStart.check imgs funds txs creator sites factorySite code (fun _ => true)

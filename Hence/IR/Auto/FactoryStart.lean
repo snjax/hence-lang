@@ -1,6 +1,7 @@
 import Hence.EVM.CreateAddress
 import Hence.IR.Auto.Batch.ValueReplay
 import Hence.IR.Auto.TokenOrigins
+import Hence.IR.Auto.ServiceFunds
 import Hence.Token.Deployment
 
 /-! Check token deployments followed by the deployment of a live factory.
@@ -8,7 +9,7 @@ import Hence.Token.Deployment
     is supplied by the next checker and its behavior is verified separately.
     No finite storage sample is used to recover the initial token books. -/
 namespace Hence.IR.Auto.FactoryStart
-open Batch Batch.ValueReplay World World.Execution
+open Batch Batch.ValueReplay World World.Execution ServiceReplay
 
 /-- A role check in addition to the full transaction and receipt validation.
     The image table may assign any indices to these deployments. -/
@@ -28,11 +29,12 @@ private def atSite (creator factory : Address) (code : Bytes) (x : Address) (j :
 private theorem placed (nonzero : creator.val ≠ 0) (row : launch images creator factory code t = true)
     (ok : checkTx images accounts j t = .ok (k,root)) :
     atSite creator factory code t.target k ∧
-    ∀ x, x ≠ t.target → atSite creator factory code x j → atSite creator factory code x k := by
+    (∀ x, x ≠ t.target → atSite creator factory code x j → atSite creator factory code x k) ∧
+    ∀ x, k.ledger.balance x ≤ j.ledger.balance x := by
   simp only [launch,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true',List.isEmpty_iff,Option.any_eq_true] at row
   obtain ⟨⟨⟨⟨sender,native⟩,empty⟩,free⟩,n,kind,⟨boot,image⟩,sel,role⟩ := row
-  obtain ⟨post,gas,ran,img,slots,others⟩ := createEffect kind sel ok
-  constructor
+  obtain ⟨post,gas,ran,img,slots,others,lower⟩ := createEffect kind sel ok
+  refine ⟨?_,?_,lower free⟩
   · unfold atSite
     split
     next same => exact img.trans (by simpa [same] using role)
@@ -60,13 +62,14 @@ variable {initial : Balances} {launches : List Transaction} {tokens : List Addre
 
 private theorem sites (nonzero : creator.val ≠ 0)
     (roles : ∀ t ∈ launches, launch images creator factory code t = true)
-    (ok : launches.foldlM (step images accounts) j = some k) (x : Address)
-    (known : x ∈ launches.map Transaction.target ∨ atSite creator factory code x j) :
-    atSite creator factory code x k := by
+    (ok : launches.foldlM (step images accounts) j = some k) :
+    (∀ x, x ∈ launches.map Transaction.target ∨ atSite creator factory code x j →
+      atSite creator factory code x k) ∧
+    ∀ x, k.ledger.balance x ≤ j.ledger.balance x := by
   induction launches generalizing j with
   | nil =>
     cases ok
-    exact known.resolve_left (by simp)
+    exact ⟨fun _ known => known.resolve_left (by simp),fun _ => Nat.le_refl _⟩
   | cons t ts ih =>
     rw [List.foldlM_cons] at ok
     change (step images accounts j t).bind _ = _ at ok
@@ -77,12 +80,15 @@ private theorem sites (nonzero : creator.val ≠ 0)
       obtain ⟨v,root⟩ := p
       simp [step,ran,Except.toOption] at h
       subst u
-      have item := placed nonzero (roles _ (.head _)) ran
-      apply ih (fun _ m => roles _ (.tail _ m)) tail
+      obtain ⟨created,kept,lower⟩ := placed nonzero (roles _ (.head _)) ran
+      obtain ⟨later,le⟩ := ih (fun _ m => roles _ (.tail _ m)) tail
+      refine ⟨?_,fun x => Nat.le_trans (le x) (lower x)⟩
+      intro x known
+      apply later
       by_cases same : x = t.target
-      · exact .inr (same.symm ▸ item.1)
+      · exact .inr (same.symm ▸ created)
       · simp only [List.map_cons,List.mem_cons,same,false_or] at known
-        exact known.imp_right (item.2 x same)
+        exact known.imp_right (kept x same)
 
 /-- Every transaction is a deployment by one creator with consecutive nonces
     starting at zero. Each token uses the verified constructor, and the final
@@ -111,6 +117,7 @@ structure Ready (images : Images) (initial : Balances) (launches : List Transact
   origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j
   image : j.ledger.code factory = code
   apart : factory ∉ tokens
+  small : Funds.total j.ledger.balance < EVM.modulus
 
 theorem Ready.live (r : Ready images initial launches creator tokens factory code j)
     (x : Address) (hx : x ∈ tokens) : j.ledger.code x ≠ [] := by
@@ -126,13 +133,21 @@ theorem sound (ok : run images initial launches creator tokens factory code = so
   have apart := (List.nodup_cons.mp (List.nodup_cons.mp unique).2).1
   have replayed := ok
   unfold replay at ok
-  obtain ⟨s,_,ran⟩ := Option.bind_eq_some_iff.mp ok
-  have place := sites nonzero (List.all_eq_true.mp roles) ran
-  refine ⟨plan,replayed,?_,?_,apart⟩
+  obtain ⟨s,opened,ran⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨place,lower⟩ := sites nonzero (List.all_eq_true.mp roles) ran
+  refine ⟨plan,replayed,?_,?_,apart,?_⟩
   · intro x mem
     have sep : x ≠ factory := fun same => apart (same ▸ mem)
     simpa only [atSite,ite_eq_right sep] using place x (.inl (targets ▸ List.mem_append_left _ mem))
   · simpa only [atSite,↓reduceIte] using place factory (.inl (by simp [targets]))
+  · apply Nat.lt_of_le_of_lt (Funds.total_mono lower)
+    simp only [openLedger,Bool.or_eq_true,decide_eq_true_eq] at opened
+    split at opened <;> try contradiction
+    rename_i bounded
+    cases opened
+    apply Nat.lt_of_le_of_lt (Funds.total_lookup_le initial)
+    rw [List.sum_eq_foldl_nat,List.foldl_map]
+    exact Nat.lt_of_not_ge (fun h => bounded (.inr h))
 
 /-- Pass the computed initial state into a registration or journal check,
     so one closed decision covers the entire sequence of transactions. -/

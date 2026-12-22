@@ -64,8 +64,12 @@ def controls : Bool := Id.run do
 
 example : controls = true := by native_decide
 theorem readyForReplay :
-    ∃ k, FactorySeries.run profile seeded batch = some k ∧ Published profile seeded batch k ∧ inspect k = true :=
-  FactorySeries.certify valid (by native_decide)
+    ∃ k, FactorySeries.run profile seeded batch = some k ∧ Published profile seeded batch k ∧
+      Funds.total k.ledger.balance ≤ Funds.total seeded.ledger.balance ∧
+      (∀ x ∈ batch, Calls.precompile x.pool = false) ∧ inspect k = true := by
+  obtain ⟨k,ran,published,ok⟩ :=
+    FactorySeries.certify (j := seeded) (xs := batch) (next := inspect) valid (by native_decide)
+  exact ⟨k,ran,published,published.total,published.native,ok⟩
 #print axioms readyForReplay
 end Hence.Request
 """

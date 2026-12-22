@@ -136,7 +136,8 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
 
 /-- A successful installation sets every persistent key of its target. Gas
     prepayment, value transfer and settlement leave all other code and
-    persistent storage untouched. No assumptions on the constructor bytes. -/
+    persistent storage untouched. With zero call value, no balance can
+    increase, including that of the sender after the gas refund. -/
 theorem createEffect {imgs : Images} {accounts : List Address} {j k : State}
     {t : Transaction} {n : Nat} {root : Option FrameReplay.Node}
     {boot image : Bytes} (kind : t.deploy = some n) (selected : imgs[n]? = some (boot,image))
@@ -144,8 +145,9 @@ theorem createEffect {imgs : Images} {accounts : List Address} {j k : State}
     ∃ post gas, EVM.Deployment.run (boot ++ t.input) t.sender.val t.target.val t.value t.limit t.access =
         .created image post gas ∧
       k.ledger.code t.target = image ∧ k.ledger.state.current t.target = post.current ∧
-      ∀ x, x ≠ t.target → k.ledger.code x = j.ledger.code x ∧
-        k.ledger.state.current x = j.ledger.state.current x := by
+      (∀ x, x ≠ t.target → k.ledger.code x = j.ledger.code x ∧
+        k.ledger.state.current x = j.ledger.state.current x) ∧
+      (t.value = 0 → ∀ x, k.ledger.balance x ≤ j.ledger.balance x) := by
   simp only [checkTx,kind,Except.bind,bind,pure,throw,throwThe,MonadExceptOf.throw,Except.pure] at ok
   repeat' (split at ok <;> try contradiction)
   rename_i _ step _ _ _ _
@@ -158,9 +160,18 @@ theorem createEffect {imgs : Images} {accounts : List Address} {j k : State}
   rw [← matched.1]
   refine ⟨post,gas,ran,?_⟩
   simp only [setBalance,Creation.activate,Opening.enter,↓reduceIte,true_and]
-  intro x away
-  simp [away,Calls.Ledger.transfer]
-  split <;> exact ⟨rfl,rfl⟩
+  constructor
+  · intro x away
+    simp [away,Calls.Ledger.transfer]
+    split <;> exact ⟨rfl,rfl⟩
+  · intro zero x
+    simp only [zero,Calls.Ledger.transfer,true_or,ite_true]
+    split
+    · subst x
+      have enough : ¬ j.ledger.balance t.sender < t.limit * t.price + t.value := by assumption
+      have refund := Nat.mul_le_mul_right t.price (Nat.sub_le t.limit t.used)
+      omega
+    · exact Nat.le_refl _
 
 /-- The checked allocation at the beginning of a fresh history. -/
 def openLedger (initial : Balances) : Option State :=

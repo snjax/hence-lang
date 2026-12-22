@@ -1,5 +1,5 @@
 import Hence.IR.Auto.FactoryLink
-import Hence.IR.Auto.ServiceJournal
+import Hence.IR.Auto.ServiceFunds
 
 /-! Replay successful CREATE requests on the state left by the previous
     transaction. A factory is never admitted as an ordinary trading root.
@@ -125,6 +125,7 @@ structure Receipt (net : Profile) (j : State) (x : Issue) (k : State) : Prop whe
     o.exit = .returned (FactoryABI.reply x.pool.val) ∧ k = x.input.settle j o ∧
     ∃ call, o.observed = [call] ∧ FactoryAgreement.Initializes net.cfg net.owner x.pool x.asset call
   separate : x.pool ≠ net.owner
+  native : Calls.precompile x.pool = false
   deployed : initialized k x.pool net.owner x.asset net.runtime
   registry : catalog net k = add (catalog net j) x
   creator : Creator net j k 1
@@ -156,7 +157,7 @@ theorem receipt (cert : Valid net) (ok : advance net j x = some k) : Receipt net
     rcases bad.2 with ex | ex <;> rw [ex] at success <;> contradiction
   cases eq
   obtain ⟨call,obs,setup,out,post,store,init,_⟩ := good
-  refine ⟨checked, ⟨o,ran,post,out,rfl,call,obs,owner ▸ setup⟩, owner ▸ other, ?_, ?_, maker, ?_⟩
+  refine ⟨checked, ⟨o,ran,post,out,rfl,call,obs,owner ▸ setup⟩, owner ▸ other, native, ?_, ?_, maker, ?_⟩
   · rw [← owner]
     apply carry init <;> simp only [Request.settle, keep, Attempt.finish, success, ite_true]
   · unfold catalog add
@@ -182,6 +183,7 @@ inductive History (net : Profile) : State → List Issue → State → Prop wher
 structure Summary (net : Profile) (j : State) (xs : List Issue) (k : State) : Prop where
   history : History net j xs k
   pools : ∀ x ∈ xs, initialized k x.pool net.owner x.asset net.runtime
+  native : ∀ x ∈ xs, Calls.precompile x.pool = false
   registry : catalog net k = xs.foldl add (catalog net j)
   creator : Creator net j k xs.length
   keeps : Existing net j k
@@ -193,7 +195,7 @@ private theorem aggregate (cert : Valid net) (live : net.runtime ≠ [])
   induction xs generalizing j with
   | nil =>
     cases ok
-    exact ⟨.nil, by simp, rfl, ⟨rfl,rfl,rfl⟩, fun _ _ _ => ⟨rfl,rfl,rfl,rfl⟩⟩
+    exact ⟨.nil, by simp, by simp, rfl, ⟨rfl,rfl,rfl⟩, fun _ _ _ => ⟨rfl,rfl,rfl,rfl⟩⟩
   | cons y ys ih =>
     rw [List.foldlM_cons] at ok
     change (advance net j y).bind (fun u => ys.foldlM (advance net) u) = some k at ok
@@ -201,7 +203,7 @@ private theorem aggregate (cert : Valid net) (live : net.runtime ≠ [])
     obtain ⟨u,h,tail⟩ := ok
     have first := receipt cert h
     have rest := ih tail
-    refine ⟨.cons first rest.history, ?_, ?_, ?_, ?_⟩
+    refine ⟨.cons first rest.history, ?_, List.forall_mem_cons.mpr ⟨first.native,rest.native⟩, ?_, ?_, ?_⟩
     · intro p mem
       rcases List.mem_cons.mp mem with rfl | old
       · have same := rest.keeps p.pool first.separate (first.deployed.1.symm ▸ live)
@@ -218,6 +220,25 @@ structure Published (net : Profile) (j : State) (xs : List Issue) (k : State)
     : Prop extends Summary net j xs k where
   unique : (xs.map Issue.pool).Nodup
   distinct : (xs.map Issue.asset).Nodup
+
+/-- Publication installs code and storage with zero endowment. Only the
+    surrounding transaction may reduce the available ETH through fees. -/
+theorem Published.total (h : Published net j xs k) :
+    Funds.total k.ledger.balance ≤ Funds.total j.ledger.balance := by
+  have history := h.history
+  clear h
+  induction history with
+  | nil => exact Nat.le_refl _
+  | @cons j u k x xs receipt _ ih =>
+    obtain ⟨o,_,post,_,rfl,_⟩ := receipt.result
+    apply Nat.le_trans ih
+    apply Funds.settlementOfTotal receipt.checked.1
+    rw [post]
+    rfl
+
+theorem Published.small (h : Published net j xs k) (bound : Funds.total j.ledger.balance < EVM.modulus) :
+    Funds.total k.ledger.balance < EVM.modulus :=
+  Nat.lt_of_le_of_lt h.total bound
 
 theorem sound (cert : Valid net) (ok : run net j xs = some k) : Published net j xs k := by
   unfold run at ok
