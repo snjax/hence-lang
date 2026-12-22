@@ -72,6 +72,8 @@ What if Carol approves Dave after both pools have traded, but neither address ap
 
 The theorem guarantees execution, including the possibility of a revert. It checks the actual LP and token keys used in this sequence. Separate keys give a model audit on the shared journal. Any failure of separation requires two different keys with the same storage slot. See the [input and funding conditions](../../scripts/hence.md#which-histories-does-the-certificate-cover).
 
+The full `market` certificate also covers a sequence that stops partway through. [ServiceRoots.Prefixes](../../Hence/IR/Auto/ServicePrefixes.lean) applies the same guarantees up to the first request outside the deployment, a sender or funding failure, or an unsupported execution that reaches a precompile. Earlier fees and refunds affect this decision. If the second transaction reverts and the third is unfunded, the certified prefix includes the revert. The CLI rejects the whole `--requests` file and identifies index 2.
+
 For one concrete sequence, `--engine market` can discharge the separation checks for a new participant set. Add `--requests examples/historical/Exchange.requests.json` to either full-model command above. The [five calls](Exchange.requests.json) start at the five deployments. The spender appears only in calldata. A discarded approval produces a candidate event but leaves the prior allowance intact. See [inputs, outputs and fee settlement](../../scripts/hence.md#run-a-different-sequence-on-the-same-market-images).
 
 ### Re-examination of expansion changes

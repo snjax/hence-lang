@@ -32,6 +32,9 @@ def children(rows):
 
 
 def check(report, path):
+    universal = report["replay"]["serviceNetwork"]["interleaved"]["universal"]
+    assert universal["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
+                                         checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")
     selected = report["replay"]["selected"]
     assert selected["sha256"] == sha256(path.read_bytes()).hexdigest()
     assert selected["theorem"] == "Market.Replay.Book.Selected" and selected["start"] == "post-CREATE"
@@ -84,9 +87,10 @@ def run(work, linked):
     recorded(verified, path, history, gas)
     assert built["sha256"] == verified["sha256"]
     assert built["replay"]["certificateSHA256"] != verified["replay"]["certificateSHA256"]
-    for change in ({"to": "0x" + "ab"*20}, {"value": 10**40, "gasPrice": 1}):
-        path.write_text(json.dumps([row | change]))
-        hence(work, "verify", *args, path, reject="native_decide")
+    for change, reason in (({"to": "0x" + "ab"*20}, "target outside deployment"),
+                           ({"value": 10**40, "gasPrice": 1}, "invalid sender or insufficient funds")):
+        path.write_text(json.dumps([row, row | change]))
+        hence(work, "verify", *args, path, reject=f"Market request at index 1: {reason}")
 
 
 if __name__ == "__main__":

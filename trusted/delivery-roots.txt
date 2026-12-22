@@ -741,6 +741,7 @@ Hence.IR.Auto.Batch.Data
 Hence.IR.Auto.Batch.FrameReplay
 Hence.IR.Auto.Batch.FundedInputs
 Hence.IR.Auto.Batch.History
+Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.Batch.LeafBudget
 Hence.IR.Auto.Batch.LeafReplay
 Hence.IR.Auto.Batch.ProjectReplay
@@ -765,6 +766,7 @@ Hence.IR.Auto.ServiceJournalPolicy
 Hence.IR.Auto.ServicePeers
 Hence.IR.Auto.ServiceProjection
 Hence.IR.Auto.ServiceRootAudits
+Hence.IR.Auto.ServicePrefixes
 Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceRoots
 Hence.IR.Auto.ServiceStateHistory

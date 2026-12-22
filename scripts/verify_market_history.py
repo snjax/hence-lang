@@ -14,7 +14,7 @@ from service_receipts import ROLES
 from verify_market import MODEL, MODEL_PROOF, literals, load
 
 MODULES = ("Hence.Market.Delivery", "Hence.DSL.Service.Json", *receipts.MODULES,
-           "Hence.Market.Book", *service_network.MODULES)
+           "Hence.Market.Book", "Hence.IR.Auto.ServicePrefixes", *service_network.MODULES)
 FRESH = ("Hence.Market.Selected", "Hence.IR.Auto.Batch.TransactionReport")
 OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
@@ -26,16 +26,30 @@ set_option maxHeartbeats 80000000
 def fresh_input(terms):
     return """
 open IR.Auto
-def selected : Option (List ServiceReplay.Request) :=
-  ([""" + ",\n    ".join(terms) + """] : List (Option ServiceReplay.Request)).mapM id
+def envelopes : List (Option ServiceReplay.Request) :=
+  [""" + ",\n    ".join(terms) + """]
+def selected := envelopes.mapM id
 """
 
 
 REPORT = """
+open IR.Auto IR.Auto.ServiceReplay
+private def obstruction (xs : List ServiceReplay.Request) : IO.Error :=
+  let (qs,k) := ServiceRoots.inspect plan launched xs
+  match xs[qs.length]? with
+  | none => IO.userError "Market journal replay failed"
+  | some i =>
+    let cause :=
+      if !ServiceRoots.inPlan plan i then "target outside deployment"
+      else if ¬ i.payable k then "invalid sender or insufficient funds for value and gas"
+      else "unsupported execution"
+    IO.userError s!"Market request at index {qs.length}: {cause}"
+
 #eval show IO Unit from do
-  let some xs := selected | throw (IO.userError "Invalid Market request")
-  let some (samples,_) := JournalReplay.play launched xs
-    | throw (IO.userError "Unfunded or unsupported Market request sequence")
+  let some xs := selected
+    | throw (IO.userError s!"Invalid Market request at index {envelopes.findIdx Option.isNone}")
+  unless xs.all (ServiceRoots.inPlan plan) do throw (obstruction xs)
+  let some (samples,_) := JournalReplay.play launched xs | throw (obstruction xs)
   let rows := samples.map fun q =>
     Lean.Json.mkObj [("summary", ProjectReplay.summaryTx q.tx q.keep),
       ("receipt", ProjectReplay.receiptTx q.tx)]
@@ -48,6 +62,11 @@ def network(replay, fresh=None):
     # The fixed five images and post-CREATE balances must discharge funding.
     # A hint from the producer cannot weaken the expected theorem.
     claim, term = receipts.histories(origins, True)
+    result = "Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched"
+    term = f"""(fun prior : {claim} => And.intro prior
+      (ServiceRoots.prefixes (claim := {result})
+        (cert.deployed settled free).installed linked prior.2.1)) ({term})"""
+    claim = f"({claim} ∧ ServiceRoots.Prefixes plan launched ({result}))"
     extra = f"""{book} ∧ ServiceRoots.Decides plan launched ∧
   workload.any (ServiceRoots.admission plan launched) = true"""
     proof = f"""Market.Replay.Book.Certified.withAdmission ({checked})
@@ -104,6 +123,7 @@ def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJs
 end Hence.Request
 """
     binding = "import Expected\n" + OPTIONS + f"""
+{REPORT if fresh is not None else ""}
 {link}
 theorem delivered : Required := by
   have h₁ : init1 = Token.init := by native_decide
@@ -121,7 +141,7 @@ theorem delivered : Required := by
     native_decide
   · {proof}
 #print axioms delivered
-{REPORT if fresh is not None else ""}end Hence.Request
+end Hence.Request
 """
     return expected, binding
 
@@ -168,9 +188,12 @@ def certify(files, directory, out, *, compare=False, model=False, requests=None)
     print("CREATE plan and interleaved execution verified for both Market instances. "
           "Each stable projection has its own DSL audit.")
     summary["serviceNetwork"] = service_network.report(replay, ROLES)
-    summary["serviceNetwork"]["interleaved"]["universal"] = receipts.history_report(
+    universal = receipts.history_report(
         replay, True, ["Request.payable", "directEntry", "Coverage.Ordinary"],
         ["Funds.total < EVM.modulus", "Funds.noDelegate"])
+    universal["prefixes"] = dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
+                                 checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")
+    summary["serviceNetwork"]["interleaved"]["universal"] = universal
     summary["serviceNetwork"]["interleaved"]["book"] = receipts.book_report()
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
