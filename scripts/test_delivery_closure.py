@@ -12,7 +12,8 @@ import verify
 # These prove indexed table transport through the proxy. They do not
 # instantiate the scalar Auto deployment or peer-call profiles.
 INDEXED_UPGRADES = {"upgrade-indexed", "upgrade-indexed-runtime", "upgrade-indexed-launch",
-                    "upgrade-indexed-batch", "upgrade-indexed-batch-launch"}
+                    "upgrade-indexed-batch", "upgrade-indexed-batch-launch",
+                    "upgrade-indexed-series", "upgrade-indexed-batch-series"}
 
 
 class Inventories(unittest.TestCase):
@@ -103,7 +104,7 @@ class Inventories(unittest.TestCase):
         initial = {"Hence.EVM.CreateAddress", "Hence.IR.Auto.CreationGas", "Hence.IR.Auto.MigrationDeploy",
                    "Hence.IR.Auto.Relation.MigrationDeploy", "Hence.Proof.Account.Proxy.Certified",
                    "Hence.Proof.Activate"}
-        self.assertEqual(groups["upgrade-indexed-launch"], groups["upgrade-indexed-runtime"] | initial)
+        self.assertEqual(groups["upgrade-indexed-launch"], groups["upgrade-indexed-series"] | initial)
         log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
         with self.assertRaisesRegex(ValueError, "inventory mismatch"):
             closure.validate(log, "upgrade-indexed-launch")
@@ -111,6 +112,27 @@ class Inventories(unittest.TestCase):
         log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
         with self.assertRaisesRegex(ValueError, "inventory mismatch"):
             closure.validate(log, "upgrade-indexed-runtime")
+
+    def test_indexed_series(self):
+        groups, _ = closure.policies()
+        history = {"Hence.IR.Auto.MigrationHistory", "Hence.IR.Auto.MigrationReaderGas",
+                   "Hence.IR.Auto.Relation.MigrationSeries", "Hence.World.Series"}
+        for base, single in (("upgrade-indexed", "upgrade-indexed-runtime"),
+                             ("upgrade-indexed-batch", "upgrade-indexed-batch")):
+            pair = base + "-series"
+            self.assertEqual(groups[pair], groups[single] | history)
+            self.assertFalse(history & groups[single])
+            self.assertLess(groups[pair], groups[base + "-launch"])
+            for profile in (pair, base + "-launch"):
+                roots = closure.policy(profile)
+                for missing in history:
+                    with self.subTest(profile=profile, missing=missing):
+                        # Preserve the launch and per-call certificates when
+                        # testing omission of an individual history dependency.
+                        log = "".join(closure.PREFIX + json.dumps([k, sorted(v - {missing})]) + "\n"
+                                      for k, v in roots.items())
+                        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                            closure.validate(log, profile)
 
     def test_indexed_constructor(self):
         groups, _ = closure.policies()

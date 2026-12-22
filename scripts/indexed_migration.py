@@ -1,7 +1,8 @@
 """Certify the administrative proxy arm and two indexed source models.
 
 The two literal .hence sources are mandatory. Optional indexed Auto packages
-add implementation histories and delegated calls. The optional launch claim
+add implementation histories and delegated calls. A pair of packages proves
+all finite proxy histories across the version switch. The optional launch claim
 pins all three creation images, including the initial indexed proxy state.
 """
 from dataclasses import dataclass, replace
@@ -289,20 +290,30 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=
     else:
         module = MODULE + ("Deploy" if launch else "Calls" if linked else "")
         profile = "upgrade-indexed-launch" if launch else "upgrade-indexed-runtime" if linked else "upgrade-indexed"
+    bind = ""
+    if len(linked) == 2:
+        module += f"\nimport {MODULE}Series"
+        if not launch:
+            profile = "upgrade-indexed-batch-series" if batch else "upgrade-indexed-series"
     extra = "".join(" ∧\n  " + impl.claim for impl in linked)
     witness = "IndexedUpgrade.verified"
     scopes = ("Earlier", "Later", "IndexedUpgrade")
     if linked:
         scopes += tuple(impl.scope for impl in linked)
         terms = [impl.witness for impl in linked]
+        delegates = []
         for impl in linked:
             later = impl.scope == "LaterPackage"
             item, src, bound = (b, "secondSource", new_cap) if later else (a, "firstSource", cap)
             claim, term = impl.delegation(src, render_layout(item.contract, item), name, bound,
                                           proxy, code, later=later)
             extra += " ∧\n  " + claim
-            terms.append(term)
+            delegates.append(term)
         if len(linked) == 2:
+            # Reuse both terms in the history proof without elaborating the
+            # bytecode-level arguments twice. The verifier chooses their order.
+            bind = f"\n  let prior := {delegates[0]}\n  let replacement := {delegates[1]}\n  "
+            terms.extend(("prior", "replacement"))
             gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True)
             old, new = linked
             extra += (f" ∧\n  IR.Auto.Relation.Transition firstSource {list(old.init)} {list(old.runtime)} "
@@ -311,12 +322,20 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=
             if batch:
                 extra += " " + " ".join(str(impl.batch).lower() for impl in linked)
             terms.append(f"IR.Auto.Relation.Upgrade.transition {witness} {old.witness} {new.witness}")
+            flags = " ".join(str(impl.batch).lower() for impl in linked)
+            addresses = " ".join(str(n) for n in proxy)
+            extra += (f" ∧\n  IR.Auto.Relation.Series.Sequences firstSource secondSource {flags} "
+                      f"{render_layout(a.contract, a)} {render_layout(b.contract, b)} {quote(name)} {cap} "
+                      f"{list(old.runtime)} {list(new.runtime)} {list(code)} {addresses}")
+            terms.append(f"IR.Auto.Relation.Series.sequences {witness} prior replacement True.intro True.intro")
+        else:
+            terms.extend(delegates)
         if launch:
             extra += " ∧\n  " + launch.claim
             owner = "Installed" if batch else "Verified"
             terms.append(f"IR.Auto.Relation.{owner}.begins EarlierPackage.verified LaterPackage.verified "
                          "True.intro IndexedUpgrade.initializes IndexedUpgrade.sequence")
-        witness = "⟨" + ", ".join([witness, *terms]) + "⟩"
+        witness = bind + "⟨" + ", ".join([witness, *terms]) + "⟩"
     expected = f"""import {module}
 import Hence.DSL.Source.Json
 namespace Hence.Request
@@ -378,7 +397,10 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
     if any(p == path or p in path.parents for p in packages for path in paths):
         raise ValueError("keep indexed migration files outside the input packages")
     module = MODULE + ("Deploy" if migration_init else "Calls" if packages else "")
-    checker.dependencies(module, "Hence.DSL.Source.Json")
+    imports = [module, "Hence.DSL.Source.Json"]
+    if len(packages) == 2:
+        imports.append(MODULE + "Series")
+    checker.dependencies(*imports)
     old_raw, new_raw = old.read_bytes(), new.read_bytes()
     prior = checker.parse(old_raw, direct=True)
     later = checker.parse(new_raw, direct=True)
@@ -429,6 +451,7 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         print(f"{label} implementation: {status}.")
     if len(linked) == 2:
         print("Verified both runtime histories connected by the authorized upgrade.")
+        print("Verified all finite direct proxy call histories across the version switch.")
     if linked:
         print("Verified proxy forwarding for each attached implementation.")
     else:

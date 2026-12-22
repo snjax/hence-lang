@@ -50,11 +50,11 @@ theorem appendOne {calls : List Invocation} {j endJ : State} {receipts i o}
         simp [series,h,ih r,← start.1]
 
 /-- Only a successful relay can publish the delegate's journal and return bytes. -/
-private theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
+theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (path : ProxyJournal.route d j f = some r) :
     let a := r.result d j f
     (a.exit.success = false ∧ a.pending = j) ∨
-    ∃ child, run (Proxy.ticket d j f).entry (Proxy.child d j f) = some child ∧
+    ∃ child, r = .delegated child ∧ run (Proxy.ticket d j f).entry (Proxy.child d j f) = some child ∧
       child.exit.success = true ∧ a.pending = {child.pending with depth := j.depth} ∧
       a.exit = .returned (Calls.data child.exit) ∧ remaining f ≤ a.gasLeft := by
   cases r with
@@ -81,7 +81,7 @@ private theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
       unfold Proxy.accepted
       split
       · exact .inl ⟨rfl,rfl⟩
-      refine .inr ⟨a,ran,ok,?_,rfl,fuel d j f a⟩
+      refine .inr ⟨a,rfl,ran,ok,?_,rfl,fuel d j f a⟩
       change {a.finish (Proxy.paused d j f).journal with depth := j.depth} = _
       rw [World.Attempt.finish,ite_eq_left ok]
     next =>
@@ -171,7 +171,7 @@ private theorem childStep {o : Outcome} {start : DSL.State}
 
 -- Project the frame before reducing it. Comparing the dependent gas and
 -- address expressions by normalization is needlessly expensive here.
-private theorem ownChild (cfg : Proxy.Config) (journal : State) (frame : Frame) :
+theorem ownChild (cfg : Proxy.Config) (journal : State) (frame : Frame) :
     (Proxy.child cfg journal frame).owner = frame.owner := by cases frame; rfl
 
 private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
@@ -184,7 +184,7 @@ private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     · exact h.second
     · exact h.first
   obtain ⟨r,path,ran,typed,child,_,reads,_⟩ := serves j f (h.ready (f := f) own) h.typed image miss
-  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,exec,success,post,ok,bound⟩
+  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,_,exec,success,post,ok,bound⟩
   · refine ⟨_,z,ran,.failed bad rollback,?_⟩; rw [rollback]; exact h
   obtain ⟨history,code,origin⟩ := childStep (start := z.2) (target := f.owner)
     (j := (Proxy.ticket d j f).entry) (f := Proxy.child d j f) (o := o)
@@ -287,8 +287,8 @@ theorem histories {sender} (protocol : Protocol d cap a l rt b l' rt')
 
 /-- Lift a common reflexive, transitive property of the two source models
     across all successful methods, failures, transaction resets and activation. -/
-theorem tracked {calls receipts final last}
-    (path : World.Execution.Explains (Linked target d a b l l' rt rt') (Step d a b)
+theorem tracked {calls receipts final last} {L : State → Snap → Prop}
+    (path : World.Execution.Explains L (Step d a b)
       calls j z receipts final last)
     {P : DSL.State → DSL.State → Prop}
     (refl : ∀ s, P s s) (trans : ∀ s t u, P s t → P t u → P s u)
@@ -309,8 +309,8 @@ theorem tracked {calls receipts final last}
 
 /-- A measure proved monotone in both source models remains monotone across
     the entire series, including an optional change of implementation. -/
-theorem ordered {calls receipts final last}
-    (path : World.Execution.Explains (Linked target d a b l l' rt rt') (Step d a b)
+theorem ordered {calls receipts final last} {L : State → Snap → Prop}
+    (path : World.Execution.Explains L (Step d a b)
       calls j z receipts final last)
     {e : DSL.Expr} {ord : DSL.Property.Order}
     (total : ∀ s, DSL.Property.Ordered e s s ord)

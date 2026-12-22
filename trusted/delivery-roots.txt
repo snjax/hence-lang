@@ -2055,8 +2055,18 @@ Hence.World.Pure
 +batch
 Hence.IR.Auto.Relation.Mixed
 
-[upgrade-indexed-launch Delivery abi-auto]
+[indexed-series]
+Hence.IR.Auto.MigrationHistory
+Hence.IR.Auto.MigrationReaderGas
+Hence.IR.Auto.Relation.MigrationSeries
+Hence.World.Series
+
+[upgrade-indexed-series Delivery abi-auto]
 +upgrade-indexed-runtime
++indexed-series
+
+[upgrade-indexed-launch Delivery abi-auto]
++upgrade-indexed-series
 Hence.EVM.CreateAddress
 Hence.IR.Auto.CreationGas
 Hence.IR.Auto.MigrationDeploy
@@ -2105,8 +2115,12 @@ Hence.World.Execution
 Hence.World.GatedStorage
 Hence.World.Pure
 
-[upgrade-indexed-batch-launch Delivery abi-factory]
+[upgrade-indexed-batch-series Delivery abi-factory]
 +upgrade-indexed-batch
++indexed-series
+
+[upgrade-indexed-batch-launch Delivery abi-factory]
++upgrade-indexed-batch-series
 Hence.EVM.CreateAddress
 Hence.IR.Auto.Relation.MigrationBatchDeploy
 Hence.IR.Auto.Relation.MigrationDeploy

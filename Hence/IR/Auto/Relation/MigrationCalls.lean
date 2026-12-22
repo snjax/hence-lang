@@ -48,16 +48,11 @@ private theorem replies {F a l name cap j f v} (frame : ProtectsFrame F a l name
         exact tariff b (Migration.boundedPayload isolated mem arity) valid valid
   · exact tariff b (by decide) valid valid
 
-/-- Every non-administrative input has a proxy result and preserves the active
-    epoch. For a delegated call the exact child receipt satisfies the indexed
-    World specification, including table exhaustion and trailing calldata. -/
-def DelegatesWith (factory : Bool) (F : EVM.Storage.State → EVM.Storage.State → DSL.State → Prop)
-    (raw : List Nat) (l : Layout) (name : String) (cap : Nat) (v : Bool)
-    (rt proxy : EVM.Bytes) (admin first second : Address) :=
-  ∃ (d : Proxy.Recode.Image) (a : DSL.Contract), d.runtime = proxy ∧
-    d.toConfig = ⟨admin,first,second,true⟩ ∧ Version.decoded factory raw = some ⟨a,[]⟩ ∧
+/-- A fixed configuration and deployed image, reusable across all transaction boundaries. -/
+def Routes (d : Proxy.Config) (a : DSL.Contract) (l : Layout) (name : String) (cap : Nat)
+    (v : Bool) (rt proxy : EVM.Bytes) (F : EVM.Storage.State → EVM.Storage.State → DSL.State → Prop) :=
     ∀ j f, WorldReady a l proxy j f → Epoch a l name cap v (project j f.owner) →
-      j.ledger.code (if v then second else first) = rt → EVM.read 4 f.data ≠ Proxy.selector →
+      j.ledger.code (if v then d.second else d.first) = rt → EVM.read 4 f.data ≠ Proxy.selector →
       ∃ r, ProxyJournal.route d j f = some r ∧ run j f = some (r.result d j f) ∧
         Epoch a l name cap v (project (r.result d j f).pending f.owner) ∧
         WorldReady a l rt (Proxy.ticket d j f).entry (Proxy.child d j f) ∧
@@ -67,6 +62,16 @@ def DelegatesWith (factory : Bool) (F : EVM.Storage.State → EVM.Storage.State 
           let i := (Proxy.ticket d j f).entry
           let g := Proxy.child d j f
           run i g = some o ∧ WorldSpecWith F a l name cap i g ∧ Extension.SameReceipt a i g
+
+/-- Every non-administrative input has a proxy result and preserves the active
+    epoch. For a delegated call the exact child receipt satisfies the indexed
+    World specification, including table exhaustion and trailing calldata. -/
+def DelegatesWith (factory : Bool) (F : EVM.Storage.State → EVM.Storage.State → DSL.State → Prop)
+    (raw : List Nat) (l : Layout) (name : String) (cap : Nat) (v : Bool)
+    (rt proxy : EVM.Bytes) (admin first second : Address) :=
+  ∃ (d : Proxy.Recode.Image) (a : DSL.Contract), d.runtime = proxy ∧
+    d.toConfig = ⟨admin,first,second,true⟩ ∧ Version.decoded factory raw = some ⟨a,[]⟩ ∧
+    Routes d a l name cap v rt proxy F
 
 theorem delegatesWith {factory F a l name cap raw rt v}
     (d : Proxy.Recode.Image)

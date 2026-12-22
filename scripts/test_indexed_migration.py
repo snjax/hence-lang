@@ -27,7 +27,8 @@ def combined_imports():
     from auto_batch import creation as batch_creation
     from inventory_boot import creation
 
-    imports = ("Hence.IR.Auto.Relation.MigrationBatchDeploy", "Hence.IR.Auto.Relation.Mixed")
+    imports = ("Hence.IR.Auto.Relation.MigrationBatchDeploy", "Hence.IR.Auto.Relation.Mixed",
+               "Hence.IR.Auto.Relation.MigrationSeries")
     verify_auto.dependencies(*imports)
     source = "".join(f"import {module}\n" for module in imports)
     proxy, (sender, nonce, address) = auto_proxy.derive(303, 301, 128)
@@ -193,6 +194,9 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
             write(spender, "transferFrom", creator, other, 30)
             assert state() == (100, 70, 30, 20)
             write(spender, "upgrade", ok=False)
+            # A valid caller with too little gas also leaves the prior decoder active.
+            assert rpc.send(dict(tx(admin, "upgrade"), gas=hex(26000)))["status"] == "0x0"
+            assert state() == (100, 70, 30, 20)
             assert read(other, "count") is None
             write(admin, "upgrade")
             assert read(other, "count") == 0 and state() == (100, 70, 30, 20)
@@ -200,6 +204,8 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
             assert state() == (100, 70, 30, 20)
             write(spender, "transferFrom", creator, other, 20)
             assert state() == (100, 50, 50, 0)
+            write(admin, "upgrade", ok=False)
+            assert read(other, "count") == 0 and state() == (100, 50, 50, 0)
             print("Checked distinct constructor tuples, relocated supply, balances and approvals.", flush=True)
             return
 
@@ -236,6 +242,92 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
         assert read(other, "remaining", user, other) == 0
         assert rpc.send(tx(admin, "upgrade"))["status"] == "0x0"
         print("Checked three CREATE transactions and Cancun proxy forwarding before and after upgrade, including debits and revocation.", flush=True)
+
+
+def proxy_series(folder, first, second, code, proxy, target, *, batch):
+    """Check mixed same-transaction and fresh-transaction receipts on the delivered images."""
+    import lake_build
+
+    def image(path):
+        return list(bytes.fromhex(path.read_text().strip().removeprefix("0x")))
+
+    def data(signature, *words):
+        return " ++ ".join([f'EVM.write 4 (EVM.methodID "{signature}")'] + [f"EVM.write 32 {x}" for x in words])
+
+    if batch:
+        seed = "if _key = 0 ∨ _key = 2^160 + 42 then 100 else 0"
+        final = f"final.ledger.state.current {target} 1 == 100 && final.ledger.state.current {target} (2^160 + 51) == 50"
+        grant = data("approve(address,uint256)", 99, 50)
+        debit = ("transferFrom(address,address,uint256)", 42, 51)
+        getter = data("allowance(address,address)", 42, 99)
+    else:
+        seed = "0"
+        final = "permission final == 0"
+        grant = data("authorize(uint256,address)", 50, 99)
+        debit = ("redeem(address,uint256)", 42)
+        getter = data("remaining(address,address)", 42, 99)
+    # Cold calls exercise the index edits. A warmed read isolates the
+    # relay return path from the more expensive storage and call costs.
+    script = folder / "Series.lean"
+    script.write_text(f"""import Hence.IR.Auto.Relation.MigrationSeries
+open Hence Hence.World Hence.World.Execution
+def initial : State :=
+  let code (a : Address) : Bytes :=
+    if a.val = {target} then {image(code)}
+    else if a.val = {proxy[1]} then {image(first / "runtime.hex")}
+    else if a.val = {proxy[2]} then {image(second / "runtime.hex")}
+    else []
+  let cells (a : Address) (_key : Nat) :=
+    if a.val != {target} then 0 else {seed}
+  {{ledger := {{state := {{current := cells, original := cells}}, code}}}}
+
+def frame (sender : Address) (data : Bytes) : Frame :=
+  ⟨{target},{target},sender,0,data,300000,false⟩
+
+def permission (j : State) : Nat :=
+  IR.Auto.Relation.read (j.ledger.state.current {target}) 42 99
+
+def relay (j : State) : Bool :=
+  let j := {{j with warm := fun _ => true, warmSlot := fun _ _ => true}}
+  let f := frame 42 ({getter})
+  match run j f with
+  | none => false
+  | some baseline =>
+    let cost := f.gas - baseline.gasLeft
+    let expected := Exit.returned (EVM.write 32 (permission j))
+    match run j {{f with gas := cost}},run j {{f with gas := cost - 1}} with
+    | some ok, some short =>
+      ok.exit == expected && short.exit == Exit.exception &&
+      short.observed.map (·.exit) == [expected] && permission short.pending == permission j
+    | _,_ => false
+
+def check : Bool :=
+  let up := frame {proxy[0]} (EVM.write 4 (EVM.methodID "upgrade()"))
+  let calls : List Invocation := [
+    ⟨frame 42 ({grant}), none⟩,
+    ⟨frame 99 ({data(*debit, 30)}), none⟩,
+    ⟨{{up with sender := 42}},none⟩,
+    ⟨{{up with gas := 100}},some {{}}⟩,
+    ⟨{{up with readOnly := true}},none⟩,
+    ⟨up,none⟩,
+    ⟨frame 99 ({data(*debit, 21)}), some {{}}⟩,
+    ⟨frame 99 ({data(*debit, 20)}), none⟩,
+    ⟨up,none⟩,
+    ⟨frame 42 [],none⟩]
+  match series calls initial with
+  | none => false
+  | some (outs,final) =>
+    outs.map (·.exit.success) == [true,true,false,false,false,true,false,true,false,false] &&
+    outs.map (fun o => o.pending.ledger.state.current {target} (EVM.modulus-1)) ==
+      [0,0,0,0,0,1,1,1,1,1] &&
+    outs.map (fun o => permission o.pending) == [50,20,20,20,20,20,20,0,0,0] &&
+    ([1,5].all fun n => (outs[n]?).any fun o => relay o.pending) &&
+    {final}
+#eval do
+  unless check do throw (IO.userError "unexpected indexed proxy series")
+""")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", str(script), check=True)
+    print("Checked ten proxy receipts and both one-gas relay boundaries on the delivered images.", flush=True)
 
 
 def histories(folder, anvil, *, batch=False):
@@ -290,6 +382,10 @@ def histories(folder, anvil, *, batch=False):
     args[i:i+4] = ["--migration-create", hex(admin), hex(sender), str(nonce)]
     run(folder, *args, "--migration-init", first / "init.hex", success=False, contains="outside the input packages")
     args.extend(("--migration-init", init))
+    reversed_args = args.copy()
+    reversed_args[args.index("--package") + 1] = second
+    reversed_args[args.index("--new-package") + 1] = first
+    run(folder, *reversed_args, success=False, contains="source mismatch")
     result = run(folder, *args, contains="Verified proxy upgrade()")
     assert "Verified all three constructors" in result
     line = "Verified consecutive CREATE addresses " + " ".join(f"0x{x:040x}" for x in (*proxy[1:], placement[2]))
@@ -297,6 +393,7 @@ def histories(folder, anvil, *, batch=False):
     assert result.count("direct deployment, runtime and storage history") == 2
     assert "both runtime histories connected" in result
     assert "Verified proxy forwarding" in result
+    assert "Verified all finite direct proxy call histories" in result
     report = json.loads((folder / f"{name}.lean.trust.json").read_bytes())
     for prefix in ("EarlierPackage", "LaterPackage", "IndexedUpgrade"):
         assert any(row["name"].startswith("Hence." + prefix + ".") for row in report["additional"])
@@ -310,6 +407,8 @@ def histories(folder, anvil, *, batch=False):
         assert expected and expected <= joint, expected - joint
     checked = run(folder, *args, "--check", contains="Verified existing indexed migration")
     assert "Verified proxy forwarding" in checked and line in checked
+    assert "Verified all finite direct proxy call histories" in checked
+    proxy_series(folder, first, second, code, proxy, placement[2], batch=batch)
     if anvil:
         forwarding(new, first, second, code, init, proxy, placement, batch=batch)
     before = first / "AutoProof.lean"
