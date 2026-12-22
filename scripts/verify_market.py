@@ -167,12 +167,13 @@ def participant_report():
             guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"], **extra)
 
     def priced(name, count, post, fields, selector, requires, children, guarantees, receive=False,
-               prediction="Fill", **extra):
+               prediction="Fill", forecast_name=None, **extra):
         stem = "Market.Replay.Next."
+        title = name[0].upper() + name[1:]
         return dict(
             theorem=stem + "AfterPrefixes", prefix="ServiceRoots.inspect",
-            prefixRequires=["Book.ready", "Book.covers"], rule=stem + name.capitalize() + "s",
-            check=stem + "check" + name.capitalize(), forecast=stem + name + prediction, fields=fields,
+            prefixRequires=["Book.ready", "Book.covers"], rule=stem + title + "s",
+            check=stem + "check" + title, forecast=stem + (forecast_name or name) + prediction, fields=fields,
             postcondition=stem + post,
             requires=["directPoolEntry", "Request.payable", "Request.keep", "Replay.inBook",
                       selector, "tokenInCertifiedList", "Token.code", "unlocked", "sufficientFrameGas", *requires],
@@ -232,6 +233,15 @@ def participant_report():
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         coveredRoute=covered("route", "Routed", ROUTE_METHODS, "routeSelector", "boundedProbe",
                              ["enteredDynamicTargets"], probe=True),
+        pricedRoute=priced(
+            "routeOrder", ROUTE_METHODS, "RoutedOrder", ["sold", "bought", "result", "ether"], "routeSelector",
+            ["registryRuntimeOnTokenLookup", "linkedUnlockedPeerOrRejectedAddress", "distinctAssetsAtLinkedPeer",
+             "meteredCallsAndSettlementMatchPlan"],
+            ["optionalRegistry", "peerQuoteOnExactOutput", "balanceOf", "transferFrom", "peerPurchase", "transfer"],
+            ["bothTokenBalanceDeltas", "finiteOrUnlimitedAllowance", "intermediateETHSeparateFromGasSettlement",
+             "orderedLogsOnSuccess", "childFramesExceptGasAndExactExits", "unchangedStorageOnRevert"],
+            prediction="Prediction", forecast_name="route", effect="Market.Route.Trade.Delivered",
+            registry="Registry.Config", checkFailure="unconfirmed", checkedMissingFill="emptyRevert"),
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
         coveredLiquidity=covered("liquidity", "Positions", LIQUIDITY_METHODS, "liquiditySelector",

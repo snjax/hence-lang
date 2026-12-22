@@ -99,6 +99,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Changes accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.RouteOrders accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Definite accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
@@ -160,6 +161,13 @@ example {k i} (h : Market.Replay.Next.Changes accountBook tokenSites site2.targe
       driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
       (Market.Replay.Next.changePlan registry k i add).holds (Market.Replay.Next.Shares.effect k i add) k i o :=
   h registry i pass
+
+example {k i} (h : Market.Replay.Next.RouteOrders accountBook tokenSites site2.target k)
+    (pass : Market.Replay.Next.checkRouteOrder registry accountBook tokenSites site2.target k i = true) :
+    ∃ kind o, Market.Replay.Next.routeRow i.frame = some (.routed kind) ∧
+      Market.Replay.Next.route accountBook site2.target k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      Market.Replay.Next.RoutedOrder registry k i kind o := h registry i pass
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -856,6 +864,14 @@ def main():
         assert routed["replay"] == "concretePrefixIncludingCompletedChildren"
         assert routed["prefixFuelPerPath"] == 1024 and routed["suffixInstructionsPerPath"] == 96
         assert routed["suffixConditionalsPerPath"] == 5 and routed["guarantees"] == covered["guarantees"]
+        orders = inputs["participants"]["pricedRoute"]
+        assert orders["rule"] == "Market.Replay.Next.RouteOrders" and orders["theorem"] == route["theorem"]
+        assert orders["check"] == "Market.Replay.Next.checkRouteOrder" and orders["methods"] == 8
+        assert orders["forecast"] == "Market.Replay.Next.routePrediction"
+        assert orders["postcondition"] == "Market.Replay.Next.RoutedOrder"
+        assert orders["fields"] == ["sold", "bought", "result", "ether"]
+        assert orders["sufficientOnly"] and orders["replayChild"] and not orders["replayParent"]
+        assert orders["effect"] == "Market.Route.Trade.Delivered"
         positions = inputs["participants"]["coveredLiquidity"]
         liquidity = inputs["participants"]["nextLiquidity"]
         assert positions["rule"] == "Market.Replay.Next.Positions" and positions["theorem"] == swap["theorem"]

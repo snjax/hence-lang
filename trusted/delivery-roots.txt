@@ -722,6 +722,7 @@ Hence.Market.NextRoute
 Hence.Market.NextSeries
 Hence.Market.NextSwap
 Hence.Market.Operation
+Hence.Market.OrderForecast
 Hence.Market.OrderProgress
 Hence.Market.Participants
 Hence.Market.Peer
@@ -759,6 +760,7 @@ Hence.Market.Route.Guard
 Hence.Market.Route.Order
 Hence.Market.Route.Payment
 Hence.Market.Route.Run
+Hence.Market.RouteOrderProgress
 Hence.Market.RouteProgress
 Hence.Market.SaleProgress
 Hence.Market.Segments

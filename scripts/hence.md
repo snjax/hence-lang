@@ -269,16 +269,28 @@ The [five-contract regression](test_service_network.py) checks one journal of 16
 
 ### Check what a Market trade delivers
 
-Use the `participants.pricedPurchase` and `participants.pricedSale` entries in the replay report to find the order checks and their Lean conclusions. Both start after a covered prefix. The price comes from the order and pool reserves. The checker executes the reached child calls with their gas budgets and compares their effects with the prediction. A declined check establishes no outcome.
+The replay report lists `participants.pricedPurchase`, `participants.pricedSale` and `participants.pricedRoute`. Each order check starts after a covered prefix. The price comes from the order and pool reserves. The checker executes the reached child calls with their gas budgets and compares their effects with the prediction. A declined check establishes no outcome.
 
 | Check | Returned on success | Settlement guarantee |
 |---|---|---|
 | [ETH to token](../Hence/Market/PurchaseProgress.lean) | Tokens bought for exact input, ETH spent for exact output, empty bytes for the receiver | Token balance changes and the ETH refund, with gas accounted for separately |
 | [Token to ETH](../Hence/Market/SaleProgress.lean) | ETH bought for exact input, tokens spent for exact output | Token balances, allowance and ETH payment to the chosen recipient, including when the recipient is the sender |
+| [Token through ETH to another token](../Hence/Market/RouteOrderProgress.lean) | Tokens bought for exact input or tokens spent for exact output | Sender allowance, both token transfers, ETH moved between pools and four ordered logs |
 
 A finite allowance falls by the number of tokens spent. The maximum uint256 allowance stays unchanged. A sale may pay the recipient before collecting the tokens. If collection then reverts and enough gas remains to roll back, the checked outcome restores all persistent storage and reverses that ETH payment. The sender still pays for gas.
 
 Success requires a sender distinct from the pool. A successful sale also needs a recipient distinct from the pool. Successful ETH payouts and positive purchase refunds require a destination without code outside the precompile range. A rejecting contract needs a covered receiver and a child `REVERT`. Exhausting the child's gas does not establish that result.
+
+### Check a trade through two pools
+
+Run `Next.checkRouteOrder registry accountBook tokenSites pool k i` after a covered prefix. The eight routed methods name either a target token or its exchange. A token lookup requires a matching registry. A direct exchange address skips the lookup. A valid trading pair needs two unlocked pools with installed code and distinct tokens from the certified list.
+
+For exact input, `Next.routePrediction registry k i kind` prices the source tokens in ETH, then prices that ETH in the target token. For exact output it works backwards from the requested token amount. Once the check passes, read `fill` to distinguish two outcomes.
+
+* A fill fixes `sold`, `bought`, the returned ABI word `result` and the intermediate amount `ether` in wei. Gas charges are separate.
+* An absent fill means the pool reverts with empty data. This restores balances and allowance even if the first token transfer succeeded.
+
+The check compares the prediction with the metered parent rule and the actual child outcomes. It declines exceptional halts and disagreements. A declined check leaves the outcome open.
 
 ### Check a Market deposit or withdrawal
 

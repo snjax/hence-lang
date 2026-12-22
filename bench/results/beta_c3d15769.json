@@ -1,0 +1,20 @@
+{
+  "archive": {
+    "name": "hence-lang-cli-0.1.0-beta.0-dev.1.tgz",
+    "sha256": "e7030ddd779c9cf9581740f290b5f603262ae6146b37ba8d6e18473a1c0a0b0c"
+  },
+  "report_sha256": {
+    "archive": "563e2004edbbb7d62b03d094af78bd389800dfcd4f2ebc4ee71d987bce21ef74",
+    "cancun": "8a7a1231d7e4394c2ae1a37af64d1a9c069d81e4ab9130155ee9e49da2789e58",
+    "compiler": "dffe0f1e66698a16a8f110c4fd34b42a304046b81e71647670d99b3e10d9eacc",
+    "engine": "5d3bd85532c3fa4ffdaa644d3d390cde3c4a57c7a98f7b4ac1a3deb1d2e9fb5c",
+    "gas": "4765e010f2389a29aadec9c2b9423e6def243185541b50a34576daa57c1202a1",
+    "holdouts": "d8496398276d3e590012a4dea722eef4f35c2bee4e13579ba8823cbcf25b9f25",
+    "protocols": "5786eea1119eaf5157887f85d014683381dd2939e977873b3a19d3f3b27cd0a1",
+    "stable": "34f7693b4973d3f48808e9e4383f2aefafca400e0f0f465da35a61e33ec33244"
+  },
+  "source": {
+    "commit": "c3d1576967a0bfe9f698540ec2e18b38ca98626a",
+    "dirty": false
+  }
+}
