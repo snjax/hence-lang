@@ -29,7 +29,7 @@ def parse(raw, query):
     if not 0 < len(raw) <= 16384 or not 0 < len(query) <= 4096:
         raise ValueError("expected 1..16384 source and 1..4096 query bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "Hence.DSL.FactoryProperty")
+    run(ROOT, "build", "Hence.DSL.FactoryProperty", "Hence.DSL.Conservation")
     with TemporaryDirectory(dir=WORK) as tmp:
         src = Path(tmp) / "source.hence"
         prop = Path(tmp) / "query.txt"
@@ -68,7 +68,54 @@ def project(tree, quotients):
     return f"({a}{symbol}{b})", f"(Projects.{op} {pa} {pb})"
 
 
-def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolve=None):
+def field_sums(d):
+    return [i["sum"] for i in d["invariants"] if "sum" in i]
+
+
+def project_sums(sums, cells, holes, fields, changes):
+    """Read a total from the two invariants and derive its delta from the frame.
+
+    Only project one symbolic owner per field. Other owners may alias, so never
+    add their independently computed deltas. For ratios a projected credit or
+    debit is only a hint. The generated arithmetic still has to prove its size.
+    """
+    def dependencies(t):
+        if t[0] == "lit":
+            return set()
+        if t[0] == "scalar":
+            return {t[1]}
+        if t[0] in ("add", "mul"):
+            left, right = map(dependencies, t[1:])
+            if left is not None and right is not None:
+                return left | right
+        # A partial total would require separate definedness obligations.
+
+    targets = set(holes).intersection(fields)
+    for i, item in enumerate(sums):
+        field, total = item["field"], expr(item["total"])
+        if targets.isdisjoint(dependencies(total) or ()):
+            continue
+        rows = cells.get(field, [])
+        if len({owner for _, owner, _ in rows}) > 1 or any(op == "unknown" for op, _, _ in rows):
+            continue
+        addr = project(rows[0][1], {})[0] if rows else "0"
+        if total[0] == "scalar" and len(rows) == 1:
+            op, _, tree = rows[0]
+            changes.append((op, total[1], tree))
+        claim = f"(.sum {quote(field)} {term(total)}) (by simp [spec])"
+        yield f"""    have prior{i} := inv.2 {claim}
+    have later{i} := post.2 {claim}
+    simp [Invariant.holdsAt,Expr.eval,bind,Option.bind,pure] at prior{i} later{i}
+    obtain ⟨_,changed{i},diff{i}⟩ := prior{i}.update (b := b) (owner := {addr}) (by
+      intro j off
+      apply h.frame
+      simp [Update.target, off])
+    rw [changed{i}.unique later{i}] at diff{i}
+    have account{i} := h (.field {quote(field)} {addr})
+    simp [equation,Update.target,Equation.holds] at account{i}"""
+
+
+def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolve=None, sums=()):
     statement = (f"StepCheck spec ({relation}) m{j}" if relation else f"Check spec measure m{j} ordering")
     method_ref = f"m{j}" if j is not None else "initEntry"
     if resolve:
@@ -119,20 +166,20 @@ def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolv
             op = "=" if active else "≠"
             yield f"{indent}  have {label} : {goal} {op} some true := {proof}"
             branches[gs] = label, active
-        for block in branch(method_ref, method, fields, tactics, known, branches, finish, resolve):
+        for block in branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums):
             for line in block.splitlines():
                 yield indent + line
 
     yield from visit({}, "")
 
 
-def branch(method_ref, method, fields, tactics, known, branches, finish, resolve):
+def branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums):
     quotients = {}
     constrained = False
     updates, steps, facts, changes = [], [], [], []
     expressions = {name: [f"ctx.read {key(name)}", [], []] for name in fields}
 
-    holes, constraints = [], []
+    holes, constraints, cells = [], [], {}
 
     def assume(tree, fact):
         if resolve:
@@ -164,11 +211,14 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
                              f"(d := {quote(tree[2][1])}) ({fact})")
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
-        if finish and op in ("unknown", "constrain"):
+        if sums and isinstance(name, tuple):
+            _, field, owner = name
+            cells.setdefault(field, []).append((op, owner, tree))
+        if finish and op == "constrain" and name in fields:
             raise ValueError("ratio proof requires resolved scalar writes")
         if op == "unknown":
             holes.append(name)
-            if resolve and isinstance(name, tuple):
+            if isinstance(name, tuple):
                 _, field, owner = name
                 address, arg = project(owner, {})
                 updates.append(f".unknown (.field {quote(field)} {address})")
@@ -176,7 +226,7 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
                 continue
             updates.append(f".unknown {key(name)}")
             steps.append("apply Writes.write Projects.unknown")
-            if not resolve:
+            if not resolve and not finish:
                 expressions[name][0] = None
             continue
         if op == "constrain":
@@ -227,6 +277,8 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
     if eqs:
         pure = ", Expr.eval, bind, Option.bind, pure, -Prod.forall, List.forall_mem_cons" if constrained else ""
         yield f"    simp [equation, Update.target, Equation.holds{pure}] at {eqs}"
+    if holes:
+        yield from project_sums(sums, cells, holes, fields, changes)
     if finish:
         yield from finish(fields, changes)
         return
@@ -276,6 +328,9 @@ def generate(raw, query, parsed, *, trust=None, order="nondecreasing"):
     d = parsed["ast"]["contract"]
     if not d["methods"] or not d["scalars"]:
         raise ValueError("expected at least one scalar and one method")
+    sums = field_sums(d)
+    if sums:
+        yield "import Hence.DSL.Conservation"
     ctor = parsed.get("constructor")
     module, claim, target = (("FactoryProperty", "Factory.Claim", "⟨⟨spec,[]⟩,ctor⟩")
                              if ctor else ("Property", "Claim", "⟨spec,[]⟩"))
@@ -292,7 +347,7 @@ def ordering : DSL.Property.Order := {direction(order)}
 def measure : Expr := {term(expr(parsed["measure"]))}"""
     yield from model(d, ctor, closed=tactics.closed)
     for j, m in enumerate(d["methods"]):
-        yield from obligation(j, m, d["scalars"] + d["addresses"], tactics)
+        yield from obligation(j, m, d["scalars"] + d["addresses"], tactics, sums=sums)
     cases = " | ".join("rfl" for _ in d["methods"])
     yield f"""theorem certified : {claim} source query ordering := by
   have total : ∀ s, Ordered measure s s ordering := by

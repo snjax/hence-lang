@@ -1,7 +1,7 @@
 """Untrusted proof search for non-dilution of a pair of DSL scalars."""
 from auto_spec import model, quote, seq
 import auto_trust
-from property_proof import ROOT, bind_claim, check_claim, obligation, parse, project, run
+from property_proof import ROOT, bind_claim, check_claim, field_sums, obligation, parse, project, run
 from auto_trust import Tactics
 
 
@@ -10,7 +10,10 @@ def finish(fields, changes):
     updates = [(op, k, expr) for op, k, expr in changes if k in fields]
     yield "    unfold Ratio.Holds"
     if not updates:
-        yield "    rw [eq0,eq1]; exact Ratio.refl _ _"
+        for i, name in enumerate(fields):
+            k = f"(.scalar {quote(name)})"
+            yield f"    have fixed{i} : b {k} = ctx.read {k} := by omega"
+        yield "    rw [fixed0,fixed1]; exact Ratio.refl _ _"
         return
     if (len(updates) != 2 or {k for _, k, _ in updates} != set(fields)
             or len({op for op, _, _ in updates}) != 1):
@@ -38,6 +41,9 @@ def finish(fields, changes):
 
 
 def generate(raw, d, asset, shares):
+    sums = field_sums(d)
+    if sums:
+        yield "import Hence.DSL.Conservation"
     relation = f"Ratio.Holds {quote(asset)} {quote(shares)}"
     yield f"""import Hence.DSL.Property.Ratio
 namespace Hence.ModelCertificate
@@ -49,7 +55,8 @@ set_option linter.unusedVariables false
 def source : List Nat := {seq(raw)}"""
     yield from model(d)
     for j, method in enumerate(d["methods"]):
-        yield from obligation(j, method, (asset, shares), Tactics(None), relation=relation, finish=finish)
+        yield from obligation(j, method, (asset, shares), Tactics(None),
+                              relation=relation, finish=finish, sums=sums)
     cases = " | ".join("rfl" for _ in d["methods"])
     yield f"""theorem certified : Ratio.Claim source {quote(asset)} {quote(shares)} := by
   apply Ratio.prove parsed (by decide +kernel)

@@ -43,6 +43,8 @@ Compare the exact backing per unit across any finite history, including failed c
 hence prove examples/auto/ShareLedger.hence --nondecreasing-ratio assets issued
 ```
 
+You can leave the issuance total implicit. In `mint`, `withdraw` and `redeem`, replace each update to `issued` with `issued = ?`. Keep the changes to `member.units`. The same command proves the price bound by deriving the change in `issued` from `sum(Member.units) = issued`. This uses the balance equation for the member and a proof that every other balance stays fixed. No bytecode is required.
+
 Charging 3 assets for one new unit would move the price from 17/5 to 20/6. Integer division reports 3 both times. The proof rejects this change because `17 * 6 > 20 * 5`. The actual rule charges 4. After the last redemption the contract can never start issuing units again.
 
 The example models accounting only. It makes no external token transfers. Its cap of `10^18` on assets and issuance is an explicit policy. Run `python3 scripts/test_auto_share_ledger.py --linked --gas` to check the example, an uncapped exit model with 512-bit intermediate products and a stored result computed with `burned = min ?`. The test also checks that Lean rejects a candidate that rounds the burn down.
@@ -55,7 +57,15 @@ invariant each p: Position, p.owed * collateralUnits <= p.locked * debtUnits
 
 The proof covers all addresses at deployment and after every successful call, including untouched positions. The compiler adds no runtime check for this invariant. The `require` clauses define when a draw or release succeeds. With 5 collateral units and a 3:2 ratio, `draw(3)` is allowed if the pool has cash. A subsequent `release(1)` reverts even if another borrower has plenty of unused collateral.
 
-You can also leave both debt updates to the invariants. Keep the collateral check in `draw` and replace its last three lines with
+To check liquidity conservation as a separate theorem, remove `invariant cash + outstanding == liquidity`. Replace `outstanding += n` and `outstanding -= n` with `outstanding = ?`. Keep the explicit changes to `p.owed` and `cash`. Run the following command on the edited source.
+
+```sh
+hence prove examples/auto/LoanBook.hence --constant 'cash + outstanding'
+```
+
+The proof covers every admitted transition, including reverts. Changing `cash -= n` to `cash -= n + 1` breaks conservation even though the sum of debts still matches `outstanding`. The prover can infer an aggregate change for one symbolic owner per field on each branch. If several addresses might alias, it skips this inference. Run `python3 scripts/test_auto_sum_property.py` to try both edited ledgers and the failed claims.
+
+Starting from the original source, you can also leave both debt updates to the invariants. Keep the collateral check in `draw` and replace its last three lines with
 
 ```hence
 cash -= n
