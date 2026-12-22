@@ -1,10 +1,11 @@
-"""Check proxy widths and the emitted EVM length block on two parsed Auto sources."""
+"""Check emitted bounded relays and their length block on two parsed Auto sources."""
 from pathlib import Path
 import json
 import sys
 from tempfile import TemporaryDirectory
 
 import lake_build
+from proxy_runtime import Layout
 
 ROOT = lake_build.ROOT
 sys.path.insert(0, str(ROOT))
@@ -37,7 +38,19 @@ def check(base):
 
     def trial(a, b, mode, cells, accept=True):
         block = length_block(mode, cells) if accept else b""
-        trials.append(dict(first=str(paths[a]), second=str(paths[b]), mode=mode,
+        relays = []
+        if accept:
+            for gated in (False, True):
+                layout = Layout(mode, cells, 5 if gated else 0)
+                for wide in (False, True):
+                    code = layout.relay(100, 301, 302, wide)
+                    relays.append(dict(gated=gated, wide=wide, migration=False, code=list(code)))
+                    if not gated:
+                        # Arbitrary migration body. Only the forwarding path is certified.
+                        prefix = layout.prefix(100, 301, 302, wide)
+                        relays.append(dict(gated=False, wide=wide, migration=True,
+                                           code=list(prefix + bytes.fromhex("605b00"))))
+        trials.append(dict(first=str(paths[a]), second=str(paths[b]), mode=mode, relays=relays,
                            cells=list(cells), block=list(block), accept=accept))
 
     for name in versions:
@@ -86,7 +99,7 @@ def check(base):
 
 
 if __name__ == "__main__":
-    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.ProxyPrepare", "Hence.IR.Auto.ProxyGate")
+    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.BoundedRelay", "Hence.IR.Auto.ProxyGate")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:

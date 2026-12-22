@@ -1,10 +1,18 @@
 import Hence.DSL.Source.Factory
-import Hence.IR.Auto.ProxyPrepare
+import Hence.IR.Auto.BoundedRelay
 import Hence.IR.Auto.ProxyGate
 
 open Lean Hence IR.Auto.ProxyWidths
 
+structure Relay where
+  gated : Bool
+  wide : Bool
+  migration : Bool
+  code : List Nat
+  deriving FromJson
+
 structure Trial where
+  relays : List Relay
   first : String
   second : String
   mode : String
@@ -47,24 +55,27 @@ def runBlock (t : Table) (code data : EVM.Bytes) (n : Nat) : IO Unit := do
 section
 open Proof.Account.Proxy World World.Execution
 
--- Test only the prefix through DELEGATECALL, with a reachable administrative
--- JUMPDEST. The five-byte case starts after the gate has already run.
-def checkedPrefix (t : Table) (bytes : Bytes) (base : Nat) : IO (Config × Bytes × Bytes) := do
-  let d : Config := ⟨100,301,302,base != 0⟩
-  let old := if base == 0 then d.runtime else d.gatedRuntime
+open IR.Auto
+
+def checkedRelay (t : Table) (spec : Relay) : IO (Config × Bytes × Bytes) := do
+  unless spec.code.all (· < 256) do throw (IO.userError "expected relay bytes")
+  let d : Config := ⟨100,301,302,spec.wide⟩
+  let base := if spec.gated then 5 else 0
+  let old := if spec.gated then d.gatedRuntime else d.runtime
   let pc := Prepare.adminPC base (some t)
-  let header := (old.take (base+14)).set (base+12) pc.toUInt8
-  let body := [0x60,d.width.toUInt8,0x5f] ++ bytes ++ [0x80,0x5f,0x5f,0x37]
-  let c := header ++ body ++ ((old.drop (base+22)).take 50) ++ List.replicate 11 0 ++ [0x5b]
-  let check := fun code => Prepare.check d (some t) code base
+  let c := spec.code.map Nat.toUInt8
+  let check := BoundedRelay.check d t spec.gated
   unless Prepare.check d none old base && check c do
-    throw (IO.userError "prefix rejected")
+    throw (IO.userError "relay rejected")
   if Prepare.check d none c base || check old || check (c.take pc) ||
       Prepare.check d (some t) c (base+1) then
     throw (IO.userError "accepted wrong copy strategy, missing destination or displaced prefix")
-  for k in [base:Prepare.delegatePC base (some t)+1] do
+  let stop := BoundedRelay.rejectPC t base
+  let fail := BoundedRelay.failurePC d t base
+  let gate := if spec.gated && spec.wide then List.range' stop 4 else []
+  for k in List.range stop ++ List.range' fail 4 ++ gate do
     if check (c.set k (c[k]! ^^^ 1)) then
-      throw (IO.userError s!"accepted changed proxy prefix byte {k}")
+      throw (IO.userError s!"accepted changed proxy relay byte {k}")
   -- upgrade() with trailing data still jumps before any copy or slot access.
   let raw := EVM.write 4 selector ++ List.replicate 128 0xff
   let j : State := {ledger := {state := {current := fun _ _ => 0}, code := fun _ => c}}
@@ -106,9 +117,47 @@ def runPrefix (d : Config) (c : Bytes) (base : Nat) (mode : Prepare.Mode)
         !(p.journal.warmSlot 300 tag) then
       throw (IO.userError "incorrect pre-DELEGATECALL state")
 
-def prefixes (t : Table) (bytes : Bytes) (calls : List Bytes) : IO Unit := do
-  for base in [0,5] do
-    let (d,old,c) ← checkedPrefix t bytes base
+-- Compare a prediction from the unpadded input with both EVM executions.
+def compareRelay (t : Table) (d : Config) (gated : Bool) (c full : Bytes) : IO Unit := do
+  let state := fun (impl : Bytes) (depth lock version : Nat) =>
+    ({ ledger := {state := {current := fun _ k => if k == tag then version else 0,
+                             transient := fun _ _ => lock},
+                  code := fun a => if a == 300 then c else impl}
+       depth } : State)
+  let frame : Frame := ⟨300,300,201,0,full,30000,false⟩
+  let compare := fun (j : State) (f : Frame) => do
+    let some a := BoundedRelay.play d t gated j f | throw (IO.userError "missing prediction")
+    for data in [f.data, f.data ++ List.replicate 256 0xff] do
+      let some b := run j {f with data} | throw (IO.userError "unsupported relay")
+      unless a.exit == b.exit && a.gasLeft == b.gasLeft && a.observed == b.observed &&
+          a.pending.ledger.state.current 300 0 == b.pending.ledger.state.current 300 0 &&
+          a.pending.warmSlot 300 tag == b.pending.warmSlot 300 tag do
+        throw (IO.userError s!"wrong relay prediction with {f.gas} gas")
+  let size : Bytes := [0x36,0x5f,0x52,0x60,32,0x5f]
+  for impl in [size ++ [0xf3],size ++ [0xfd],[0xfe],[0x60,31,0x5f,0x55,0]] do
+    compare (state impl 0 0 1) frame
+  -- Child STOP returns all gas. Depth refusal takes one extra gas to revert.
+  for depth in [0,1024] do
+    let j := state [0] depth 0 0
+    let cost := Prepare.price j frame (some t) + fee d j (BoundedRelay.model t frame)
+      + (if gated then 115 else 0) + (if depth == 0 then 20 else 21)
+    for gas in [cost-1,cost] do compare j {frame with gas}
+  let admin := {frame with data := EVM.write 4 selector}
+  if (BoundedRelay.play d t gated (state [0] 0 0 0) admin).isSome ||
+      (BoundedRelay.play d t gated (state [0x60,101,0x5f,0xf3] 0 0 0) frame).isSome then
+    throw (IO.userError "predicted an open upgrade or oversized return data")
+  if gated then
+    compare (state [0] 0 0 0) {frame with gas := 114}
+    for gas in [119,120] do compare (state [0] 0 1 0) {admin with gas}
+
+def prefixes (t : Table) (specs : List Relay) (calls : List Bytes) : IO Unit := do
+  let some first := calls.head? | throw (IO.userError "no relay calls")
+  unless specs.length == 6 do throw (IO.userError "missing relay layout")
+  for spec in specs do
+    let (d,old,c) ← checkedRelay t spec
+    compareRelay t d spec.gated c first
+    if spec.migration || spec.gated != spec.wide then continue
+    let base := if spec.gated then 5 else 0
     for full in calls do
       for (warm,v) in [(true,0),(false,1)] do
         for raw in [full.take 3,full.take (full.length-1),full,full ++ List.replicate 4096 0xff] do
@@ -151,8 +200,9 @@ def main : IO Unit := do
         runBlock t code padded full.length
         unless t.forward padded == full do
           throw (IO.userError s!"wrong width for {m.name}")
-      prefixes t (x.block.map Nat.toUInt8) calls
+      prefixes t x.relays calls
       methods := methods + calls.length
   let accepted := trials.filter (·.accept)
   IO.println s!"Checked {trials.length} width proposals, {accepted.length} blocks and {inputs} inputs at both gas limits"
   IO.println s!"Checked full/bounded proxy prefixes for {methods} methods at three gas limits"
+  IO.println s!"Checked byte mutations, routing, delegate results and gas on {accepted.length * 6} relay layouts"
