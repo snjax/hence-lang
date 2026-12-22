@@ -267,6 +267,19 @@ For each request the driver chooses the pool by address, checks direct entry and
 
 The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The next-receipt check accepts all 160 pool requests, with 74 successes and 86 failures. These comprise 49 local calls, 37 direct trades, two empty requests, 33 routed trades, 18 liquidity calls and 21 price queries. The narrower local and price checks accept 48 and 20 respectively. Eight other requests call deployed peers directly. The test also verifies `checkSchedule` on all 168 inputs together and derives execution from the deployment guarantee. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
 
+### Check what a Market trade delivers
+
+Use the `participants.pricedPurchase` and `participants.pricedSale` entries in the replay report to find the order checks and their Lean conclusions. Both start after a covered prefix. The price comes from the order and pool reserves. The checker executes the reached child calls with their gas budgets and compares their effects with the prediction. A declined check establishes no outcome.
+
+| Check | Returned on success | Settlement guarantee |
+|---|---|---|
+| [ETH to token](../Hence/Market/PurchaseProgress.lean) | Tokens bought for exact input, ETH spent for exact output, empty bytes for the receiver | Token balance changes and the ETH refund, with gas accounted for separately |
+| [Token to ETH](../Hence/Market/SaleProgress.lean) | ETH bought for exact input, tokens spent for exact output | Token balances, allowance and ETH payment to the chosen recipient, including when the recipient is the sender |
+
+A finite allowance falls by the number of tokens spent. The maximum uint256 allowance stays unchanged. A sale may pay the recipient before collecting the tokens. If collection then reverts and enough gas remains to roll back, the checked outcome restores all persistent storage and reverses that ETH payment. The sender still pays for gas.
+
+Success requires a sender distinct from the pool. A successful sale also needs a recipient distinct from the pool. Successful ETH payouts and positive purchase refunds require a destination without code outside the precompile range. A rejecting contract needs a covered receiver and a child `REVERT`. Exhausting the child's gas does not establish that result.
+
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 
 For `market-slices`, `replay.serviceNetwork.interleaved.projection` describes [general verification of pools and tokens](../Hence/Market/AutoNetwork.lean). The check starts with a post-CREATE state and reproduces all subsequent gas prepayment and refund requests. It finds pairs of owners and recipients of LP permissions, checks the distinguishability of their keys and compares the final balances of ETH with the receipt. The `inputs` field also takes into account direct requests to tokens and the ledger.
