@@ -1,14 +1,19 @@
 """Exercise the closed input boundary for the two historical workloads."""
 import json
+import sys
 import unittest
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from fixed_project_replay import gas_column
 from value_replay import descendants
 from verify_market import IMAGES
 from service_receipts import ROOT, ROLES, Replay, original, read_images
 from verify_three_pool import receipts, trace_binding
+
+sys.path.insert(0, str(ROOT / "bench"))
+import anvil_history
 
 
 RESULTS = ROOT / "bench/results"
@@ -36,6 +41,57 @@ class Workloads(unittest.TestCase):
         replay.rows[-1]["timestamp"] += 1
         with self.assertRaisesRegex(ValueError, "unaligned"):
             original(MARKET, self.images, replay)
+
+    def test_failed_receipts(self):
+        for folder, name, failures, with_success in (
+                (MARKET, "Market", 86, 44), (MARKET / "v1", "V1", 85, 44),
+                (POOL, "ThreePool", 4, 1), (POOL / "access", "ThreePool", 4, 1)):
+            with self.subTest(folder=folder):
+                rows = list(map(json.loads, (folder / "history.jsonl").read_text().splitlines()))
+                table = (folder / "gas.tsv").read_bytes()
+                used = gas_column(table, name, len(rows))
+                self.assertEqual(anvil_history.serialize(rows, used, name)["gas.tsv"].encode(), table)
+                failed = [i for i, row in enumerate(rows) if not row["ok"]]
+                self.assertEqual(len(failed), failures)
+                self.assertEqual(sum(any(c["error"] is None for c in anvil_history.descendants(rows[i]))
+                                     for i in failed), with_success)
+                for i in failed:
+                    row = rows[i]
+                    self.assertIsNotNone(row["error"])
+                    self.assertEqual(row["logs"], [])
+                    # ThreePool records neither balances nor prices. Its exporter
+                    # checks them against the node before comparing both archives.
+                    if name != "ThreePool":
+                        self.assertGreater(i, 0)
+                        anvil_history.check_rollback(row, used[i], row["effectiveGasPrice"],
+                                                     rows[i-1]["balances"], row["balances"])
+
+    def test_rollback_mutations(self):
+        replay = Replay(MARKET, ROLES, "Market", self.images)
+        # Preserve total ETH while letting a successful child's payment escape.
+        (i, child), = [(i, c) for i, r in enumerate(replay.rows) if not r["ok"]
+                       for c in anvil_history.descendants(r) if c["value"] and c["error"] is None]
+        row = replay.rows[i]
+        used, price = replay.used[i], row["effectiveGasPrice"]
+        before, after = replay.rows[i-1]["balances"], row["balances"]
+        leaked = after.copy()
+        leaked[child["from"]] -= child["value"]
+        leaked[child["to"]] += child["value"]
+        token = next(c["to"] for c in anvil_history.descendants(row)
+                     if c["to"] not in (row["from"], row["to"]))
+        stray = after.copy()
+        stray[token] += 1
+        for gas, rate, balances in ((used + 1, price, after), (used, price + 1, after),
+                                    (used, price, leaked), (used, price, stray)):
+            with self.assertRaisesRegex(ValueError, "rollback balance mismatch"):
+                anvil_history.check_rollback(row, gas, rate, before, balances)
+        with self.assertRaisesRegex(ValueError, "without logs"):
+            anvil_history.check_rollback(dict(row, logs=replay.rows[0]["logs"]), used, price, before, after)
+        partial = [dict(book) for book in (before, after)]
+        for book in partial:
+            del book[token]
+        with self.assertRaisesRegex(ValueError, "incomplete balance coverage"):
+            anvil_history.check_rollback(row, used, price, *partial)
 
     def test_access_lists(self):
         # Exercise both parsers on the real V1 histories with fresh digests.

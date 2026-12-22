@@ -77,7 +77,8 @@ def replay(historical, *, package=None, minimum_initial=10**9, fee=(997, 1000)):
         accounts = info["users"] + list(addresses.values())
         initial = balances(rpc.call, accounts, "0x0")
         methods = {selector: label for label, selector in trial.s.items() if len(selector) <= 10}
-        rows, gas = record(rpc.call, roles, codes, methods, accounts=accounts, clients=CLIENTS)
+        rows, gas = record(rpc.call, roles, codes, methods, accounts=accounts, clients=CLIENTS,
+                           check_failures=True)
         # Three malformed buy probes use throwaway snapshots.
         assert len(rows) == len(INDICES) + len(trial.rows) - 3 == 173
         assert all(r["timestamp"] == START + 10*i for i, r in enumerate(rows))

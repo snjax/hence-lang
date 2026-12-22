@@ -19,7 +19,29 @@ def balances(rpc, accounts, block):
     return {addr: int(rpc("eth_getBalance", addr, block), 16) for addr in accounts}
 
 
-def record(rpc, roles, codes, methods, *, accounts=(), clients=None, access_lists=None):
+def participants(row):
+    return {call[key] for call in (row, *descendants(row)) for key in ("from", "to")}
+
+
+def check_rollback(row, used, price, before, after):
+    """On an isolated Anvil block the failed sender pays only the mined gas fee."""
+    index = row["index"]
+    if row["ok"] is not False or row["error"] is None or row["logs"] != []:
+        raise ValueError(f"expected failed receipt without logs at transaction {index}")
+    if not 0 < used <= row["gasLimit"] or price < 0:
+        raise ValueError(f"invalid fee inputs at transaction {index}")
+    if not participants(row) <= before.keys() or before.keys() != after.keys():
+        raise ValueError(f"incomplete balance coverage at transaction {index}")
+    expected = before.copy()
+    expected[row["from"]] -= used * price
+    for addr, value in expected.items():
+        if after[addr] != value:
+            raise ValueError(f"rollback balance mismatch at transaction {index} for {addr}: "
+                             f"expected {value}, observed {after[addr]}")
+
+
+def record(rpc, roles, codes, methods, *, accounts=(), clients=None, access_lists=None,
+           check_failures=False):
     """Read a fresh chain. The last deployment is the default client.
 
     codes maps roles to (initcode, runtime). Constructors must succeed. All
@@ -28,6 +50,8 @@ def record(rpc, roles, codes, methods, *, accounts=(), clients=None, access_list
     ETH settlement after every transaction and gas on all nested frames.
     This requires one transaction per block. Optional access_lists pins the
     expected RPC lists by 1-based transaction index (unspecified means empty).
+    check_failures checks fees and rollback on single-transaction blocks,
+    including for histories that omit ETH observations from the export.
     """
     if clients is None:
         clients = (roles[-1],)
@@ -73,8 +97,17 @@ def record(rpc, roles, codes, methods, *, accounts=(), clients=None, access_list
             row.setdefault("children", [])
             row.update(index=len(rows)+1, group=group, role=role, method=method, ok=ok, logs=logs,
                        timestamp=int(block["timestamp"], 16), gasLimit=int(tx["gas"], 16))
+            used = int(receipt["gasUsed"], 16)
+            if check_failures and not ok:
+                watched = participants(row) | deployed.keys() | set(accounts)
+                assert len(block["transactions"]) == 1 and block["miner"] not in watched
+                assert receipt["status"] == "0x0" and int(trace["gasUsed"], 16) == used
+                before = balances(rpc, watched, hex(number - 1))
+                after = row.get("balances", {})
+                after = after | balances(rpc, watched - after.keys(), hex(number))
+                check_rollback(row, used, int(receipt["effectiveGasPrice"], 16), before, after)
             rows.append(row)
-            gas.append(int(receipt["gasUsed"], 16))
+            gas.append(used)
     if access_lists is not None and any(type(i) is not int or not 1 <= i <= len(rows)
                                         for i in access_lists):
         raise ValueError("invalid transaction index in access lists")

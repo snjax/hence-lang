@@ -95,7 +95,7 @@ def collect(node, report, folder, codes, methods, plan):
 
     with patch.object(node, "rpc", send):
         steps = limits.run(node, report, folder, True)
-    rows, gas = record(rpc, ROLES, codes, methods, access_lists=plan)
+    rows, gas = record(rpc, ROLES, codes, methods, access_lists=plan, check_failures=True)
     assert len(rows) == index == len(steps) + 9 and len(steps) == 55
     # limits.run records all five roots and checks frame budgets for pool calls.
     # Check the same budget and each touched root for deployments and direct calls.
