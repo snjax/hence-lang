@@ -168,6 +168,17 @@ example : !CallTargets.closed [(400,loop),(30,[0])] &&
     !targets ((loop.set 7 0x5f).set 8 0x35) &&
     !targets ((loop.set 7 0x5f).set 8 0x54) &&
     !targets (loop.set 20 0x90) := by native_decide
+-- A packed jump or address table has an arbitrary input index. Reject
+-- one unsupported entry anywhere in a 32-byte word and an unbounded index.
+def lookup (m n : UInt8) : Bytes :=
+  invoke 0xf4 [0x61,30,n,0x33,0x60,m,0x16,0x60,30,1,0x1a]
+def full (m : UInt8) (data : Bytes) : Bytes :=
+  invoke 0xf4 ([0x7f] ++ data ++ [0x5f,0x35,0x60,m,0x16,0x1a])
+example : targets (lookup 1 40) && !targets (lookup 1 41) && !targets (lookup 3 40) &&
+    targets (lookup 0 41) := by native_decide
+example : let data := List.replicate 32 (30 : UInt8)
+          targets (full 31 data) && !targets (full 32 data) &&
+          (List.range 32).all fun i => !targets (full 31 (data.set i 41)) := by native_decide
 end TargetControls
 """
 
@@ -275,7 +286,7 @@ def pool_controls(toolchain):
     lines = ["namespace PoolControls", "open World World.Execution"]
     for i, token in enumerate(tokens):
         lines.append(literal(f"token{i}", "EVM.Bytes", token))
-    excluded = {"solar/gas/10000", "solar/gas/1000000", "lithe/prague"}
+    excluded = {"lithe/prague"}
     for name, peers in (("V1", 2), ("Stable", 3)):
         variants = {label: bytes.fromhex(rt.removeprefix("0x"))
                     for label, (_, rt, _) in toolchain.builds(name)}
@@ -363,7 +374,7 @@ def main():
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
           (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else "") +
-          (", 30 accepted and 6 rejected V1/Stable networks" if args.pools else ""))
+          (", 34 accepted and 2 rejected V1/Stable networks" if args.pools else ""))
 
 
 if __name__ == "__main__":

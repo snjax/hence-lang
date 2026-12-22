@@ -20,7 +20,7 @@ private def permits (keys : List Address) (op : Nat) (xs : Stack) :=
 -- Preserve the 256-bit result only for two known operands.
 private def fold (fn : Nat → Nat → Nat) (xs : Stack) : Option Nat :=
   match xs with
-  | some x :: some y :: _ => some (fn x y % EVM.modulus)
+  | some x :: some y :: _ => some (fn x y)
   | _ => none
 
 -- Each comparison has exactly two possible words. Visit both, even when
@@ -28,12 +28,12 @@ private def fold (fn : Nat → Nat → Nat) (xs : Stack) : Option Nat :=
 private def flagWith {α : Type} (both : α → (Unit → α) → α) (xs : Stack) (go : Stack → α) :=
   both (go (some 0 :: xs)) (fun _ => go (some 1 :: xs))
 
-private def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+private def basic {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
     (code : Bytes) (pc op : Nat) (xs : Stack) (k : Nat → Stack → α) : α :=
   let go := k (pc+1)
   match op with
-  | 0x01 => go (fold (· + ·) xs :: xs.drop 2)
-  | 0x02 => go (fold (· * ·) xs :: xs.drop 2)
+  | 0x01 => go (fold (fun x y => (x + y) % EVM.modulus) xs :: xs.drop 2)
+  | 0x02 => go (fold (fun x y => (x * y) % EVM.modulus) xs :: xs.drop 2)
   | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 => flagWith both (xs.drop 2) go
   | 0x15 => flagWith both (xs.drop 1) go
   | 0x35 => go (none :: xs.drop 1)
@@ -42,8 +42,29 @@ private def successors {α : Type} (status : Bool → α) (both : α → (Unit �
   | 0xf4 => go (none :: xs.drop 6)
   | _ => EVM.TailCheck.successors status both code 0 pc op xs k
 
-private def branch := successors id (fun x y => x && y ())
+private def branch := basic id (fun x y => x && y ())
 private def flag := flagWith (fun x y => x && y ())
+
+-- The graph has a global search budget. Explore every possible index of
+-- a word-sized lookup, including indices made infeasible by a sparse mask.
+private def splitMask {α : Type} (both : α → (Unit → α) → α) (xs : Stack) (go : Stack → α) :
+    Nat → α
+  | 0 => go (some 0 :: xs)
+  | n+1 => both (go (some (n+1) :: xs)) (fun _ => splitMask both xs go n)
+
+private def masked {α : Type} (both : α → (Unit → α) → α) (xs : Stack) (go : Stack → α) : α :=
+  match xs[0]? with
+  | some (some m) => if m < 32 then splitMask both (xs.drop 2) go m else go (none :: xs.drop 2)
+  | _ => go (none :: xs.drop 2)
+
+private def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+    (code : Bytes) (pc op : Nat) (xs : Stack) (k : Nat → Stack → α) : α :=
+  match op with
+  | 0x16 => masked both xs (k (pc+1))
+  | 0x1a => k (pc+1) (fold EVM.byteAt xs :: xs.drop 2)
+  | _ => basic status both code pc op xs k
+
+private def graphBranch := successors id (fun x y => x && y ())
 
 -- A depth bound alone could permit an exponential amount of work. Charge
 -- every branch point separately, including the two comparison results.
@@ -90,7 +111,7 @@ private def validate (keys : List Address) (code : Bytes) (keep : Keep) (states 
   states.contains (0,[]) && states.toList.all fun (pc,xs) =>
     let op := (code[pc]?.getD 0).toNat
     permits keys op xs &&
-      branch code pc op xs (fun i ys => states.contains (point code keep i ys))
+      graphBranch code pc op xs (fun i ys => states.contains (point code keep i ys))
 
 private def graph (keys : List Address) (code : Bytes) : Bool :=
   let retain := keep keys code
@@ -113,7 +134,7 @@ variable {xs : Stack} {p : Process} {k : Nat → Stack → Bool}
 
 private theorem folded (fn : Nat → Nat → Nat) {x y : Nat} {ys : List Nat}
     (fit : Fits xs (x::y::ys)) :
-    Fits (fold fn xs :: xs.drop 2) (fn x y % EVM.modulus :: ys) := by
+    Fits (fold fn xs :: xs.drop 2) (fn x y :: ys) := by
   rintro (_|i) n h
   · change some (fold fn xs) = some (some n) at h
     unfold fold at h
@@ -166,7 +187,7 @@ private theorem delegate (op : opcode p = 0xf4) (ok : k (p.cpu.pc+1) (none::xs.d
 
 private theorem progress (ok : branch (image p) p.cpu.pc (opcode p) xs k = true)
     (fit : Fits xs p.cpu.stack) : Tail.After p k (step p) := by
-  unfold branch successors at ok
+  unfold branch basic at ok
   dsimp only at ok
   split at ok
   rotate_right 2
@@ -196,12 +217,55 @@ private theorem progress (ok : branch (image p) p.cpu.pc (opcode p) xs k = true)
       rw [eq] at fit <;>
       (rw [step,EVM.Storage.step,EVM.step]; dsimp only; rw [op,eq]) <;>
       try exact True.intro
-  · exact Tail.advanced ok (folded (· + ·) fit)
-  · exact Tail.advanced ok (folded (· * ·) fit)
+  · exact Tail.advanced ok (folded (fun x y => (x + y) % EVM.modulus) fit)
+  · exact Tail.advanced ok (folded (fun x y => (x * y) % EVM.modulus) fit)
   iterate 5 exact advanceFlag ok (fit.drop 2)
   iterate 2 exact advanceFlag ok (fit.drop 1)
   iterate 2 exact Tail.advanced ok ((fit.drop 1).unknown _)
   all_goals exact Tail.advanced ok (fit.unknown _)
+
+private theorem maskRanges {xs : Stack} {go : Stack → Bool} {m v : Nat}
+    (all : splitMask (fun a b => a && b ()) xs go m = true) (bound : v ≤ m) :
+    go (some v :: xs) = true := by
+  induction m with
+  | zero =>
+    obtain rfl := Nat.eq_zero_of_le_zero bound
+    exact all
+  | succ m ih =>
+    obtain ⟨this,rest⟩ := Bool.and_eq_true_iff.mp all
+    rcases Nat.eq_or_lt_of_le bound with rfl | lt
+    · exact this
+    exact ih rest (Nat.le_of_lt_succ lt)
+
+private theorem masked_ok {xs : Stack} {x y : Nat} {ys : List Nat} {go : Stack → Bool}
+    (ok : masked (fun a b => a && b ()) xs go = true) (fit : Fits xs (x::y::ys)) :
+    ∃ zs, go zs = true ∧ Fits zs ((x &&& y)::ys) := by
+  unfold masked at ok
+  split at ok
+  · rename_i n exactMask
+    obtain rfl := Option.some.inj (fit 0 _ exactMask)
+    split at ok
+    · exact ⟨_,maskRanges ok Nat.and_le_left,
+        by rintro (_|i) _ h; exact Option.some.inj h; exact fit.drop 2 i _ h⟩
+    exact ⟨_,ok,(fit.drop 2).unknown _⟩
+  exact ⟨_,ok,(fit.drop 2).unknown _⟩
+
+private theorem graphProgress (ok : graphBranch (image p) p.cpu.pc (opcode p) xs k = true)
+    (fit : Fits xs p.cpu.stack) : Tail.After p k (step p) := by
+  unfold graphBranch successors at ok
+  split at ok
+  rotate_right 1
+  · exact progress ok fit
+  all_goals
+    rename_i op
+    unfold opcode at op
+    rcases eq : p.cpu.stack with _|⟨x,_|⟨y,ys⟩⟩ <;>
+      rw [eq] at fit <;>
+      (rw [step,EVM.Storage.step,EVM.step]; dsimp only; rw [op,eq]) <;>
+      try exact True.intro
+  · obtain ⟨zs,pass,fits⟩ := masked_ok ok fit
+    exact Tail.advanced pass fits
+  exact Tail.advanced ok (folded EVM.byteAt fit)
 
 variable {keys : List Address} {j : State} {f : Frame} {ticket : Call}
 
@@ -256,7 +320,7 @@ private theorem graphSeen {keep : Keep} {states : Table}
   have row {q : Process} (before : Coverage.Reached (start j f) q) {xs : Stack}
       (mem : (q.cpu.pc,xs) ∈ states) := by
     have h := List.all_eq_true.mp all _ (Std.TreeSet.mem_toList.mpr mem)
-    change (permits keys _ _ && branch _ _ _ _ _) = true at h
+    change (permits keys _ _ && graphBranch _ _ _ _ _) = true at h
     rw [show j.ledger.code f.codeAt = image q from before.same.symm] at h
     exact Bool.and_eq_true_iff.mp h
   suffices Tracks states p by
@@ -266,7 +330,7 @@ private theorem graphSeen {keep : Keep} {states : Table}
   | start => exact ⟨[],Std.TreeSet.contains_iff_mem.mp root,by simp [Fits]⟩
   | @next prev q before move ih | @returned prev t a before move _ ih =>
     obtain ⟨xs,mem,fit⟩ := ih
-    have ready := progress (row before mem).2 fit
+    have ready := graphProgress (row before mem).2 fit
     rw [move] at ready
     first | obtain ⟨_,ys,accepted,fits⟩ := ready | obtain ⟨_,ys,accepted,fits⟩ := ready a
     exact ⟨_,Std.TreeSet.contains_iff_mem.mp accepted,weakened fits⟩
