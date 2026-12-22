@@ -42,6 +42,32 @@ theorem paidReceipt {repr : Leaf.Relation} {logs : Leaf.Events} {output : Nat �
     exact ⟨fits,rfl,by dsimp; omega⟩
   | _ => contradiction
 
+/-- The child's input excludes every successful result. This is purely
+    a property of the peer specification at the current logical state. -/
+def ReadPeer.Rejects (peer : ReadPeer Scope) (owner : World.Address)
+    (s : DSL.State) (req : Request) : Prop :=
+  ∀ ans : Leaf.Result, peer.profile.spec.admits req.method.name
+    {sender := owner.val, args := req.args, read := s, static := req.method.view} [] ans.1 ans.2 →
+    ∀ n, ans.1.result ≠ .success n
+
+theorem ReadPeer.declined (peer : ReadPeer Scope) {scope : Scope} {s : DSL.State}
+    (called : req.method ∈ peer.headers) (depth : j.depth + 1 ≤ 1024)
+    (native : World.Calls.precompile target = false) (other : target ≠ f.owner)
+    (loaded : j.ledger.code target = peer.profile.code)
+    (rep : ∀ st : Storage.State, st.current = (project j target).current → peer.profile.repr scope s st)
+    (address : req.target = target.val) (disabled : peer.Rejects f.owner s req) :
+    Declined j f req target := by
+  refine ⟨address,depth,other,?_⟩
+  intro u child frame before ro valid
+  have addr : child.codeAt = target := Fin.ext (frame.target.symm.trans address)
+  obtain ⟨a,ans,ran,admit,summary⟩ := peer.effects called frame
+    (by rw [addr];exact native) (by rw [addr];exact loaded) valid scope s
+    (rep _ (by rw [←frame.direct,addr];exact before))
+  rw [ro] at admit
+  refine ⟨a,ran,Bool.eq_false_iff.mpr fun ok => ?_⟩
+  obtain ⟨n,value,_⟩ := summary.success ok
+  exact disabled ans admit n value
+
 /-- Instantiate a tariff from the leaf's checked effects. The prediction
     below is purely about the peer's specification in a static context.
     A separate contract cannot be modified by this local read-only chain. -/
@@ -146,6 +172,14 @@ inductive ReadPeer.Predict (peer : ReadPeer Scope) (j : State) (f : World.Frame)
         ans.1.result = .success n)
       (tail : peer.Predict j f out (k (.returned [n])) rest) :
       peer.Predict j f out (.call req k) (req.method::rest)
+  | blocked {req : Request} {target : World.Address} {scope : Scope} {s : DSL.State}
+      {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
+      (addr : req.target = target.val) (called : req.method ∈ peer.headers)
+      (native : World.Calls.precompile target = false) (other : target ≠ f.owner)
+      (loaded : j.ledger.code target = peer.profile.code)
+      (rep : ∀ st : Storage.State, st.current = (project j target).current → peer.profile.repr scope s st)
+      (enough : 2048 ≤ peer.profile.cap) (disabled : peer.Rejects f.owner s req) :
+      peer.Predict j f (.denied []) (.call req k) (req.method::rest)
 
 theorem ReadPeer.Predict.funded {peer : ReadPeer Scope} {r : Disposition σ}
     {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)} {methods : List Header} {held : Bool}
@@ -155,7 +189,10 @@ theorem ReadPeer.Predict.funded {peer : ReadPeer Scope} {r : Disposition σ}
   | done => exact .done
   | fail => exact .fail
   | query addr called native other loaded rep read _ ih =>
-    exact .query addr (peer.rule called depth native other loaded rep read) ih
+    exact .query addr (.word (peer.rule called depth native other loaded rep read)) (fun _ => ih)
+  | blocked addr called native other loaded rep enough disabled =>
+    exact .query addr (.refused (peer.declined called depth native other loaded rep addr disabled) enough)
+      (fun h => False.elim h)
 
 theorem ReadPeer.runs (peer : ReadPeer Scope) {pre : σ → Storage.State → Prop}
     {encode : σ → List Nat} {c : Bytes} {p : Bucket.Plan} {d : Endpoint σ}

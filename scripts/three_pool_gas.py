@@ -79,9 +79,8 @@ PROFILES = {
         "conditions": [
             "Eventful.Ready remoteWords storage holds. The pool owner address is nonzero.",
             "Calls.Ready holds for the initial token books and the required storage keys.",
-            "Calls.PredictedMoves holds for the actual DSL path, including enabled transfers, "
-            "the return data from each read and the updated token states after each transfer. "
-            "The number and order of the calls may vary with the input state.",
+            "Calls.PredictedMoves covers the reads and updated token states in call order. "
+            "The final transfer may be disabled on the updated token book.",
         ],
     },
     "shares": {
@@ -165,8 +164,8 @@ for group, table in (("deposit", "depositChecked"), ("remove", "removeChecked"),
             "Mixed.Ready holds for the initial token books and covered keys. The CurveLP "
             "image represents the LP state at a separate non-precompile address distinct "
             "from the pool and all coin peers.",
-            "Mixed.Predict holds for the DSL path through a return or denial, with the specified child "
-            "results and state transitions for every token and LP call in sequence.",
+            "Mixed.Predict covers the coin and LP results and state transitions in call order. "
+            "The final call may be rejected if its peer model excludes success.",
         ],
     }
 
@@ -269,8 +268,8 @@ def report(runtime=None, coin=COIN, lp=LP):
                      "including dispatch. Excludes transaction intrinsic "
                      "gas, deployment and any parent frame. Actual consumption may be lower.",
             "denialFrame": "For methods with peer calls, sufficient frame gas for a client denial "
-                           "with exact revert bytes and rollback. Both bounds require every executed "
-                           "child call to succeed in the peer model.",
+                           "with exact revert bytes and rollback. A final peer refusal proved from "
+                           "the model results in an empty client revert.",
             "body": "Includes lock release for actions. Already included in frame.",
             "reads": "Ordered getter schedule for fixed peer reads. Null otherwise.",
             "peerGas": "Child budget from the certified peer profile, included in body.",

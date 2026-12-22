@@ -30,9 +30,9 @@ The theorem begins at the creation envelope and uses the entered frame model. Ad
 
 ### Linked ThreePool calls
 
-The [journal gas tables](../scripts/hence.md) partition the 38 methods. For 27 local methods the proof covers every frame gas budget. For 11 methods with external calls, [NextResolved](../Hence/IR/Auto/Batch/JournalFunding.lean) gives a sufficient budget when the pool model predicts a return or a rejection and each child it invokes succeeds in the peer model. Only the calls reached before rejection need predictions. The verifier checks the exact revert bytes and restoration of the credited state before transaction settlement.
+The [journal gas tables](../scripts/hence.md) partition the 38 methods. For 27 local methods the proof covers every frame gas budget. For 11 methods with external calls, [NextResolved](../Hence/IR/Auto/Batch/JournalFunding.lean) gives a sufficient budget when the pool model predicts a return or a rejection and the peer models cover the calls in order. If a token or LP model rules out success on the last call, the pool reverts with empty data. Only calls actually reached need predictions. The verifier checks the exact revert bytes and restoration of the credited state before transaction settlement.
 
-Use `frame` for a return. For a rejection by the pool use `denialFrame` in the gas report, or `frame + gas.denialExtra` in the journal tables. The five fixed read schedules reserve five additional gas for rejection. The six transfer schedules already include the required gas. A failing child call lies outside this numerical guarantee. The [history proof](../Hence/IR/Auto/Batch/JournalClosed.lean) still covers admitted transactions that revert or exhaust gas.
+Use `frame` for a return. For a rejection by the pool use `denialFrame` in the gas report, or `frame + gas.denialExtra` in the journal tables. The five fixed read schedules reserve five additional gas for rejection. The six transfer schedules already include the required gas. The same budgets cover a predicted peer refusal, including a failed LP burn after successful token transfers. The [history proof](../Hence/IR/Auto/Batch/JournalClosed.lean) still covers admitted transactions that revert or exhaust gas.
 
 ## Trailing calldata
 

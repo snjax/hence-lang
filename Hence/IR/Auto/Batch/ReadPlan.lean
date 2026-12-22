@@ -159,14 +159,93 @@ def ReadRule (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
       n < 2^256 ∧ a.exit = .returned (write 32 n) ∧
       reserve ≤ (Remote.resumed (Remote.fund p gas) target req ret xs a).env.gas
 
+/-- A failed child may consume the entire grant. EIP-150 leaves one
+    64th of post-access gas for the caller to check status and revert. -/
+theorem retained {entry : State} {q : Process} {rate guard tail : Nat}
+    (budget : Remote.Reserve.call 2602 rate rate guard tail ≤ p.env.gas)
+    (cost : 64 * n ≤ rate)
+    (left : p.env.gas - StaticRead.fee p target - StaticRead.grant p target ≤ q.env.gas) :
+    ∃ o, Gate.rejected entry q n = some o ∧ o.exit.success = false ∧
+      o.pending = entry ∧ o.exit = .reverted [] := by
+  have cold := Remote.Reserve.cold p target
+  have fwd : StaticRead.grant p target ≤
+      p.env.gas - StaticRead.fee p target - (p.env.gas - StaticRead.fee p target) / 64 :=
+    Nat.min_le_right _ _
+  unfold Remote.Reserve.call at budget
+  have room : n ≤ q.env.gas := by omega
+  exact ⟨_,ite_eq_right (Nat.not_lt.mpr room),rfl,rfl,rfl⟩
+
+/-- The adapter must produce a child execution for every grant. Its
+    answer can be a revert or an exception, never an unsupported run. -/
+structure Declined (j : State) (f : World.Frame) (req : Request) (target : World.Address) : Prop where
+  address : req.target = target.val
+  depth : j.depth + 1 ≤ 1024
+  other : target ≠ f.owner
+  refuses : ∀ {u child}, Remote.Child j.ledger.code f.owner req u child →
+    (project u target).current = (project j target).current →
+    child.readOnly = req.method.view → req.method.accepts req.args = true →
+    ∃ a, World.Execution.run u child = some a ∧ a.exit.success = false
+
+theorem Declined.reply (rule : Declined j f req target)
+    (pt : Point j f held pc xs ws t p) (valid : req.method.accepts req.args = true) :
+    ∃ a, World.Execution.run (StaticRead.entry p target)
+      { StaticRead.child p target (Remote.calldata req) with readOnly := req.method.view } =
+        some a ∧ a.exit.success = false := by
+  have depth : p.journal.depth + 1 ≤ 1024 := by rw [pt.depth]; exact rule.depth
+  have code : p.journal.ledger.code = j.ledger.code := by rw [pt.ledger];cases held <;> rfl
+  refine rule.refuses ⟨code,Nat.zero_lt_succ _,depth,?_,rule.address,rfl,pt.owner,rfl,rfl,id⟩ ?_ rfl valid
+  · change (target == target || p.journal.warm target) = true
+    simp
+  · change p.journal.ledger.state.current target = _
+    rw [pt.ledger]
+    cases held <;> simp [patch,Remote.base,writeTransient,rule.other,project]
+
+theorem Declined.read {entry : State} {ret : StaticRead.Resume} {stack : List Nat} {rate : Nat}
+    (rule : Declined j f req target) (minimum : 2048 ≤ rate)
+    (pt : Point j f held pc xs ws t p) (point : Remote.Checkpoint j f held p target req ret stack) :
+    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 rate rate ret.cost budget)
+      (Disposition.matchesOutcome entry Q (.denied [])) false := by
+  rw [point.bill entry]
+  intro gas paid
+  let q := Remote.fund p gas
+  have dep : q.journal.depth + 1 ≤ 1024 := by change p.journal.depth + 1 ≤ _;rw [pt.depth];exact rule.depth
+  have fee : StaticRead.fee q target ≤ gas := by
+    have cold := Remote.Reserve.cold q target
+    unfold Remote.Reserve.call at paid
+    omega
+  have declined := rule.reply (pt.fund gas) point.abi.2.1
+  rw [point.abi.1] at declined
+  obtain ⟨a,ran,failed⟩ := declined
+  change World.Execution.run (StaticRead.entry q target) (StaticRead.child q target (Remote.calldata req)) = some a at ran
+  unfold Remote.readBill
+  dsimp only
+  rw [ite_eq_right (Nat.not_lt.mpr fee),ite_eq_right (Nat.not_lt.mpr dep),ran,Option.bind_some,
+    StaticRead.Resume.strict,ite_eq_right (by simp [failed])]
+  have cost : 64 * ret.failed ≤ rate := by
+    apply Nat.le_trans _ minimum
+    cases ret with
+    | jump => simp [StaticRead.Resume.failed]
+    | direct _ short => cases short <;> simp [StaticRead.Resume.failed,StaticRead.Resume.charge,StaticRead.Resume.width]
+  exact retained (target:=target) (p:=q) paid cost (Nat.le_add_right _ a.gasLeft)
+
+/-- A failed STATICCALL leaves no word and no continuation to fund.
+    The same interface works in a read-only chain and in a mutable one. -/
+inductive ReadReply (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
+    (req : Request) (target : World.Address) : Disposition σ → Nat → Prop → Prop where
+  | word {n : Nat} {out : Disposition σ} (rule : ReadRule j f held rate req target n) :
+      ReadReply j f held rate req target out n True
+  | refused (rule : Declined j f req target) (enough : 2048 ≤ rate req.method) :
+      ReadReply j f held rate req target (.denied []) 0 False
+
 inductive FundedReads (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat) :
     Disposition σ → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
   | done {r : DSL.Fixed.Result σ} : FundedReads j f held rate (.done r) (.done r) []
   | fail {rest : List Header} : FundedReads j f held rate (.denied []) .fail rest
   | query {out : Disposition σ} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
-      (addr : req.target = target.val) (rule : ReadRule j f held rate req target n)
-      (tail : FundedReads j f held rate out (k (.returned [n])) rest) :
+      {resume : Prop} (addr : req.target = target.val)
+      (rule : ReadReply j f held rate req target out n resume)
+      (tail : resume → FundedReads j f held rate out (k (.returned [n])) rest) :
       FundedReads j f held rate out (.call req k) (req.method::rest)
 
 theorem tokenRule (effects : TokenPeer.Effects hs Token.code)
@@ -197,20 +276,20 @@ theorem PredictedReads.funded {r : Disposition σ} (prediction : PredictedReads 
   | done => exact .done
   | fail => exact .fail
   | query addr listed member seen read _ ih =>
-    exact .query addr (tokenRule effects initial depth listed member seen read) ih
+    exact .query addr (.word (tokenRule effects initial depth listed member seen read)) (fun _ => ih)
 
-theorem atReadBy {R : Outcome → Prop} {success : Bool} {rate : Header → Nat} {entry : State} {ret : StaticRead.Resume} {d : Nat}
+theorem atReadBy {out : Disposition σ} {resume : Prop} {rate : Header → Nat} {entry : State} {ret : StaticRead.Resume} {d : Nat}
     {scratch : List Nat}
     (ready : Remote.Ready j f held) (address : req.target = target.val)
-    (rule : ReadRule j f held rate req target n)
+    (reply : ReadReply j f held rate req target out n resume)
     (pt : Point j f held pc (Remote.argsFor req ret xs) (Remote.encoded req ++ scratch) t p)
     (stage : Staged j held p) (abi : Remote.readOK req)
     (ok : Remote.checkedRead (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc d ret = true)
     (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
-    (next : n < 2^256 → ∀ warm q,
+    (next : resume → n < 2^256 → ∀ warm q,
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
-      Staged j held q → Remote.Reserve.Runs (payment entry q) budget R success) :
-    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) R success := by
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome entry Q out) out.success) :
+    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) (Disposition.matchesOutcome entry Q out) out.success := by
   have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   have point : Remote.Checkpoint j f held p target req ret xs := by
@@ -222,20 +301,23 @@ theorem atReadBy {R : Outcome → Prop} {success : Bool} {rate : Header → Nat}
       exact pt.callSite instructions abi.2.2.2 room
     · rw [pt.cpu];simp only [payload_size]; exact small
     · rw [pt.code,pt.cpu]; exact guard
-  intro gas paid
-  obtain ⟨a,ans,fits,returned,remaining⟩ := rule pt point paid
-  obtain ⟨warm,newPt,newStage⟩ := (pt.fund gas).resumed stage ans.ran ans.size
-  have word : EVM.read 32 (World.Calls.data a.exit) = n := by
-    rw [returned]
-    exact (read_write 32 n).trans (Nat.mod_eq_of_lt (show n < 256^32 from fits))
-  rw [word] at newPt newStage
-  rw [point.bill entry, ans.bill]
-  let q := Remote.resumed (Remote.fund p gas) target req ret xs a
-  have tailRun : Remote.Reserve.Runs (payment entry q) budget R success := by
-    unfold q Remote.resumed
-    rw [word]
-    exact next fits warm _ newPt newStage
-  exact tailRun _ remaining
+  cases reply with
+  | refused rule enough => exact rule.read enough pt point
+  | word rule =>
+    intro gas paid
+    obtain ⟨a,ans,fits,returned,remaining⟩ := rule pt point paid
+    obtain ⟨warm,newPt,newStage⟩ := (pt.fund gas).resumed stage ans.ran ans.size
+    have word : EVM.read 32 (World.Calls.data a.exit) = n := by
+      rw [returned]
+      exact (read_write 32 n).trans (Nat.mod_eq_of_lt (show n < 256^32 from fits))
+    rw [word] at newPt newStage
+    rw [point.bill entry, ans.bill]
+    let q := Remote.resumed (Remote.fund p gas) target req ret xs a
+    have tailRun : Remote.Reserve.Runs (payment entry q) budget (Disposition.matchesOutcome entry Q out) out.success := by
+      unfold q Remote.resumed
+      rw [word]
+      exact next trivial fits warm _ newPt newStage
+    exact tailRun _ remaining
 
 theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
     {scratch : List Nat}
@@ -252,8 +334,8 @@ theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
       Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
     Remote.Reserve.Runs (payment entry p) (queryBudget req.method ret budget) (Returned Q r) := by
-  exact atReadBy (rate:=queryCost) ready address (tokenRule effects initial depth listed member seen read)
-    pt stage abi ok small room next
+  exact atReadBy (rate:=queryCost) (out:=.done r) (Q:=Q) ready address
+    (.word (tokenRule effects initial depth listed member seen read)) pt stage abi ok small room (fun _ => next)
 
 /-- The empty revert sequence (JUMPDEST, PUSH0, PUSH0, REVERT) costs five
     gas. This is enough once per read chain, even across nested EIP-150
@@ -326,7 +408,7 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
     obtain ⟨n,nval,lower⟩ := planLocal plan
     exact (tr.runs ready ok model nval pt stage (fun _ edge => lastDenied edge)).weaken
       (Nat.add_le_add_right lower 5)
-  | @query out req target n k headers addr rule tail ih =>
+  | @query out req target n k headers resumeOK addr rule tail ih =>
     simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
     obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
     refine (tr.runs (budget:=Remote.Reserve.call 2602 (rate req.method) (rate req.method) resume.cost (rest.foldr (beforeRead rate) 0 + out.padding))
@@ -348,8 +430,8 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
         exact atReadBy (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check True.intro room
-          (fun small warm _ subPt subStage =>
-            (ih last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
+          (fun resumeOK small warm _ subPt subStage =>
+            (ih resumeOK last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
     · next d short suffix eq =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
@@ -362,8 +444,8 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check small room
-          (fun small warm _ subPt subStage =>
-            (ih last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
+          (fun resumeOK small warm _ subPt subStage =>
+            (ih resumeOK last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
 
 theorem priceScheduleRuns {rate : Header → Nat}
     (ready : Remote.Ready j f held)

@@ -6,6 +6,21 @@ open ThreePool ThreePool.LiquidityGas DSL.ThreePool
 set_option maxRecDepth 64000
 set_option maxHeartbeats 8000000
 
+-- A legal LP request by the pool still fails when the account has
+-- insufficient shares. The source rule alone determines the prediction.
+example {σ : Type} {live asset peers keys owner book s}
+    (a : World.Address) (n : Nat) (valid : DSL.CurveLP.Valid s)
+    (word : n < 2^256) (short : DSL.LP.balance s a.val < n) :
+    (roles live asset peers keys).Predict (σ := σ) owner (.denied []) book s
+      (.call ⟨asset.val,Assets.redeem,[a.val,n]⟩ (fun _ => .fail)) [Assets.redeem] := by
+  refine .leafBlocked rfl (by change Assets.redeem ∈ lpMethods; decide +kernel) ?_
+  intro ans h x ok
+  have denied := (DSL.CurveLP.burnFrom_iff (static := false) valid owner.isLt a.isLt word).mp h
+  rw [DSL.CurveLP.burnResult, ite_eq_left (Or.inr (Or.inr short))] at denied
+  have result := congrArg (fun p : Leaf.Result => p.1.result) denied
+  rw [result] at ok
+  contradiction
+
 -- The certified prices are derived from the current source, including
 -- the reassembled layout and branch heights. No budget literals here.
 def rows := [depositChecked.map (·.val),removeChecked.map (·.val),

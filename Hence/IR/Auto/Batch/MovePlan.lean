@@ -17,18 +17,24 @@ variable {σ : Type} {j entry : State} {f : World.Frame}
   {budget : Nat} {methods : List Header} {book : Books} {peers : Peers} {keys : Keys}
   {req : Request} {mode : AbiCall.Ack} {m : Token.Method} {post : DSL.State}
 
-/-- The requested method is enabled on this book, with the supplied key
-    scope. All facts here are about the DSL or addresses, independent of
-    bytecode execution and available gas. -/
-structure Planned (peers : Peers) (keys : Keys) (owner : World.Address)
-    (book : Books) (req : Request) (target : World.Address)
-    (m : Token.Method) (post : DSL.State) : Prop where
+/-- Shared address, method and key obligations for both outcomes.
+    A rejection still has to come from the actual installed token. -/
+structure Addressed (peers : Peers) (keys : Keys) (owner : World.Address)
+    (req : Request) (target : World.Address)
+    (m : Token.Method) : Prop where
   address : req.target = target.val
   listed : peers target
   method : IsTransferMethod m
   tag : req.method = TokenPeer.interface m
   scope : ∀ i (e : Storage.Env), Token.arguments m i = req.args → e.caller = owner.val →
     Token.Covers (keys target) i e m
+
+/-- The requested method is enabled on this book, with the supplied key
+    scope. All facts here are about the DSL or addresses, independent of
+    bytecode execution and available gas. -/
+structure Planned (peers : Peers) (keys : Keys) (owner : World.Address)
+    (book : Books) (req : Request) (target : World.Address)
+    (m : Token.Method) (post : DSL.State) : Prop extends Addressed peers keys owner req target m where
   step : ∃ effects, DSL.Examples.Token.admits (Token.method m).name
     {args := req.args, sender := owner.val, read := book target} []
     {result := .success 1,trace := effects} post
@@ -51,6 +57,48 @@ inductive PredictedMoves (peers : Peers) (keys : Keys) (owner : World.Address) :
       (step : Planned peers keys owner book req target m post)
       (tail : PredictedMoves peers keys owner out (put book target post) (k (.returned [1])) rest) :
       PredictedMoves peers keys owner out book (.call req k) (req.method::rest)
+  | blocked {book : Books} {req : Request} {target : World.Address} {m : Token.Method}
+      {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
+      (step : Addressed peers keys owner req target m)
+      (disabled : ¬ Eligible m owner req.args (book target)) :
+      PredictedMoves peers keys owner (.denied []) book (.call req k) (req.method::rest)
+
+theorem Addressed.declined {peers : Peers} {keys : Keys} {book : Books} {m : Token.Method}
+    (step : Addressed peers keys f.owner req target m)
+    (disabled : ¬ Eligible m f.owner req.args (book target))
+    (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024) :
+    Declined j f req target := by
+  obtain ⟨away,native,image,reach,rep⟩ := initial target step.listed
+  refine ⟨step.address,depth,away,?_⟩
+  intro k child frame before ro valid
+  have addr : child.codeAt = target := Fin.ext (frame.target.symm.trans step.address)
+  have owner := frame.direct.symm.trans addr
+  have known : m ∈ TokenPeer.entries := by rcases step.method with rfl|rfl <;> decide
+  obtain ⟨dec,args⟩ := TokenPeer.decode known step.tag frame valid
+  have sender : (context k child).caller = f.owner.val := congrArg Fin.val frame.sender
+  have config : Token.External.Configured (keys target) (book target) k child := by
+    refine ⟨by rw [addr];exact native,?_,reach,?_,?_⟩
+    · rw [frame.imagesEq,addr,image]; exact Token.External.standard
+    · rw [owner]
+      intro cell h
+      unfold Token.Cell.Matches
+      rw [before]
+      exact rep cell h
+    · intro x other;rw [←Token.unambiguous dec other]
+      exact step.scope _ _ args sender
+  obtain ⟨a,ran,summary⟩ := config.exec
+  refine ⟨a,ran,Bool.eq_false_iff.mpr fun ok => disabled ?_⟩
+  have bool : (Token.method m).output = .bool := by rcases step.method with rfl|rfl <;> rfl
+  obtain ⟨effects,next,spec,_⟩ := (summary.success dec bool ok).transition
+  have admits := (spec _ _).mpr ⟨rfl,rfl⟩
+  have mutable : (context k child).static = false := by
+    change child.readOnly = false;rw [ro,step.tag];rcases step.method with rfl|rfl <;> rfl
+  rw [Token.Admits,args,sender,mutable] at admits
+  exact ⟨effects,next,admits⟩
+
+theorem Addressed.mutable {owner} (step : Addressed peers keys owner req target m) :
+    req.method.view = false := by
+  rw [step.tag];rcases step.method with rfl|rfl <;> rfl
 
 /-- Turn a funded, successful child into the exact predicted state, retaining
     the identity of the physical child input in the existing payment rule. -/
@@ -124,6 +172,47 @@ def WriteRule (j : State) (f : World.Frame) (limit : Nat)
       Remote.Reserve.Runs (payment entry q) budget R success) →
     Remote.Reserve.Runs (payment entry p) (writeBill limit mode budget) R success
 
+theorem Declined.send {entry : State} {mode : AbiCall.Ack} {ret d : Nat}
+    {stack scratch : List Nat} {rate : Nat}
+    (rule : Declined j f req target) (minimum : 2944 ≤ rate)
+    (ready : Remote.Ready j f true) (pt : Point j f true pc xs ws t p)
+    (site : Remote.Token.Site p req mode pc d ret stack scratch) :
+    Remote.Reserve.Runs (payment entry p) (writeBill rate mode budget)
+      (Disposition.matchesOutcome entry Q (.denied [])) false := by
+  rw [Remote.Sequence.moveBill.eq entry site,show (⟨req.target,site.bound⟩ : World.Address) = target
+    from Fin.ext rule.address]
+  intro gas paid
+  let q := Remote.fund p gas
+  have dep : q.journal.depth + 1 ≤ 1024 := by change p.journal.depth + 1 ≤ _;rw [pt.depth];exact rule.depth
+  have fee : AbiCall.fee q target ≤ gas := by
+    have cold := Remote.Reserve.cold q target
+    unfold writeBill Remote.Reserve.call at paid
+    unfold AbiCall.fee; omega
+  have valid := site.typed
+  simp only [Remote.Token.valid,Bool.and_eq_true,Bool.not_eq_true'] at valid
+  have mutable : req.method.view = p.env.readOnly := by
+    rw [pt.env];exact valid.1.1.1.1.trans (ready.writable rfl).symm
+  have declined := rule.reply (pt.fund gas) valid.1.1.2
+  rw [mutable] at declined
+  obtain ⟨a,ran,failed⟩ := declined
+  change World.Execution.run (AbiCall.entry q target) (AbiCall.child q target (Remote.calldata req)) = some a at ran
+  have rejects : mode.allowed a.exit = false := by simp [AbiCall.Ack.allowed,failed]
+  unfold Remote.Sequence.moveBill
+  dsimp only
+  rw [ite_eq_right (Nat.not_lt.mpr fee),ite_eq_right (Nat.not_lt.mpr dep),ran,Option.bind_some,
+    AbiCall.Ack.settle,ite_eq_right (by simp [rejects])]
+  have cost : 64 * (mode.price a.exit + 5) ≤ rate := by
+    apply Nat.le_trans _ minimum
+    cases mode <;> simp [AbiCall.Ack.price,AbiCall.coinCost,failed]
+  exact retained (target:=target) (p:=q) paid cost (Nat.le_add_right _ a.gasLeft)
+
+inductive WriteReply (j : State) (f : World.Frame) (limit : Nat) (req : Request) :
+    Disposition σ → (State → Prop) → Prop where
+  | accepted {out : Disposition σ} {post : State → Prop} (rule : WriteRule j f limit req post) :
+      WriteReply j f limit req out post
+  | refused {target : World.Address} (rule : Declined j f req target) (enough : 2944 ≤ limit) :
+      WriteReply j f limit req (.denied []) (fun _ => False)
+
 inductive FundedCalls (f : World.Frame) (rate : Header → Nat) (limit : Nat) :
     Disposition σ → State → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
   | done {r : DSL.Fixed.Result σ} {j : State} : FundedCalls f rate limit (.done r) j (.done r) []
@@ -132,12 +221,12 @@ inductive FundedCalls (f : World.Frame) (rate : Header → Nat) (limit : Nat) :
   | query {out : Disposition σ} {j : State} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (isView : req.method.view = true)
-      (rule : ReadRule j f true rate req target n)
-      (tail : FundedCalls f rate limit out j (k (.returned [n])) rest) :
+      {resume : Prop} (rule : ReadReply j f true rate req target out n resume)
+      (tail : resume → FundedCalls f rate limit out j (k (.returned [n])) rest) :
       FundedCalls f rate limit out j (.call req k) (req.method::rest)
   | send {out : Disposition σ} {j : State} {req : Request} {post : State → Prop}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
-      (isView : req.method.view = false) (rule : WriteRule j f limit req post)
+      (isView : req.method.view = false) (rule : WriteReply j f limit req out post)
       (tail : ∀ j', post j' → FundedCalls f rate limit out j' (k (.returned [1])) rest) :
       FundedCalls f rate limit out j (.call req k) (req.method::rest)
 
@@ -274,7 +363,7 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
     obtain ⟨n,nval,limit⟩ := plan
     exact (tr.runs ready ok model nval pt (by intro h;contradiction)
       (fun _ edge => explainRuns edge)).weaken limit
-  | @query out j req target n k headers addr isView rule tail ih =>
+  | @query out j req target n k headers addr isView resumeOK rule tail ih =>
     obtain ⟨price,b,localEq,total,shared⟩ := plan
     refine (tr.runs (budget:=b) ready ok model localEq pt (by intro h; contradiction) ?_).weaken total
     intro q edge
@@ -301,7 +390,7 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
         exact atReadBy (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check True.intro room
-          (fun small warm _ subPt _ => ih ready last (cont n small warm) subPt tailPlan)
+          (fun resumeOK small warm _ subPt _ => ih resumeOK ready last (cont n small warm) subPt tailPlan)
     · next d suffix =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
@@ -314,7 +403,7 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check (by simp [StaticRead.Resume.fits]) room
-          (fun small warm _ subPt _ => ih ready last (cont n small warm) subPt tailPlan)
+          (fun resumeOK small warm _ subPt _ => ih resumeOK ready last (cont n small warm) subPt tailPlan)
 
   | @send out j req post k headers isView rule tail ih =>
     obtain ⟨price,b,localEq,total,shared⟩ := plan
@@ -341,15 +430,21 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
       obtain ⟨_,abi,stk,mem,room,_,cont⟩ := body
       rw [stk,mem] at point
       refine Remote.Reserve.Runs.weaken ?_ limit
-      refine rule (mode:=mode) (d:=d) (ret:=ret) (xs:=stack.drop mode.consumed)
-        (scratch:=memory.drop (req.args.length+1)) ready point abi check room ?_
-      intro j' ready' tokens img ctx v u cur logs _ point'
-      refine ih j' tokens ready' (by rw [img]; exact last) ?_ point' tailPlan
-      unfold Remote.Sequence.Models
-      rw [ctx,←logs]
-      have eq : {t with warm:=u.warm,refund:=u.refund,logs:=u.logs} = u := by
-        cases u;cases t;simp only [Storage.State.mk.injEq,and_true];exact cur.symm
-      simpa only [eq] using cont j'.ledger.state.timestamp.val v u.warm u.refund u.logs
+      cases rule with
+      | refused declined enough =>
+        exact declined.send (mode:=mode) (ret:=ret) (stack:=stack.drop mode.consumed)
+          (scratch:=memory.drop (req.args.length+1)) (d:=d) enough ready point
+          ⟨by rw [point.code];exact check,abi,point.cpu,room⟩
+      | accepted rule =>
+        refine rule (mode:=mode) (d:=d) (ret:=ret) (xs:=stack.drop mode.consumed)
+          (scratch:=memory.drop (req.args.length+1)) ready point abi check room ?_
+        intro j' ready' tokens img ctx v u cur logs _ point'
+        refine ih j' tokens ready' (by rw [img]; exact last) ?_ point' tailPlan
+        unfold Remote.Sequence.Models
+        rw [ctx,←logs]
+        have eq : {t with warm:=u.warm,refund:=u.refund,logs:=u.logs} = u := by
+          cases u;cases t;simp only [Storage.State.mk.injEq,and_true];exact cur.symm
+        simpa only [eq] using cont j'.ledger.state.timestamp.val v u.warm u.refund u.logs
 
 theorem runMoves
     (ready : Remote.Ready j f true) (initial : Ready peers keys f.owner j book)
@@ -368,13 +463,13 @@ theorem runMoves
   | reason => exact .reason
   | @query out book req target n k headers addr listed isView supported seen read tail ih =>
     exact .query addr isView
-      (tokenRule (TokenPeer.effects supported) initial depth listed (by simp) seen read)
-      (ih initial depth)
+      (.word (tokenRule (TokenPeer.effects supported) initial depth listed (by simp) seen read))
+      (fun _ => ih initial depth)
+  | blocked step disabled =>
+    exact .send step.mutable (.refused (step.declined disabled initial depth) (by decide))
+      (fun _ h => False.elim h)
   | @send out book req target m post k headers step tail ih =>
-    have isView : req.method.view = false := by
-      rw [step.tag]
-      rcases step.method with rfl|rfl <;> rfl
-    refine .send isView (step.rule initial depth sender) ?_
+    refine .send step.toAddressed.mutable (.accepted (step.rule initial depth sender)) ?_
     intro j' h
     exact ih h.2 (by rw [h.1.depth];exact depth)
 

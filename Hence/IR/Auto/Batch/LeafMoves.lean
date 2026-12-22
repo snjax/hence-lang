@@ -163,6 +163,16 @@ inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) :
       (called : req.method ∈ peer.headers) (change : peer.Change owner s req post)
       (tail : Predict mix owner out book post (k (.returned [1])) rest) :
       Predict mix owner out book s (.call req k) (req.method::rest)
+  | blocked {book : Books} {s : DSL.State} {req : Request} {target : World.Address} {m : Token.Method}
+      {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
+      (step : Addressed mix.peers mix.keys owner req target m)
+      (disabled : ¬ Eligible m owner req.args (book target)) :
+      Predict mix owner (.denied []) book s (.call req k) (req.method::rest)
+  | leafBlocked {book : Books} {s : DSL.State} {req : Request}
+      {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
+      (addr : req.target = mix.asset.val) (called : req.method ∈ peer.headers)
+      (disabled : peer.Rejects owner s req) :
+      Predict mix owner (.denied []) book s (.call req k) (req.method::rest)
 
 theorem Mixed.Predict.funded {mix : Mixed peer} {book : Books}
     {r : Disposition σ} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
@@ -176,13 +186,11 @@ theorem Mixed.Predict.funded {mix : Mixed peer} {book : Books}
   | reason => exact .reason
   | @query out book s req target n k headers addr listed isView supported seen read tail ih =>
     exact .query addr isView
-      (ReadRule.raise (hi:=fun _ => peer.reader) (tokenRule (TokenPeer.effects supported) initial.coins depth listed (by simp) seen read)
-        (Nat.le_trans (MoveTree.queryCap _) (Nat.le_max_left ..))) (ih initial depth)
+      (.word (ReadRule.raise (hi:=fun _ => peer.reader) (tokenRule (TokenPeer.effects supported) initial.coins depth listed (by simp) seen read)
+        (Nat.le_trans (MoveTree.queryCap _) (Nat.le_max_left ..)))) (fun _ => ih initial depth)
   | @send out book s req target m post k headers step tail ih =>
-    have isView : req.method.view = false := by
-      rw [step.tag]
-      rcases step.method with rfl | rfl <;> rfl
-    refine .send isView (WriteRule.raise (step.rule initial.coins depth sender) (Nat.le_max_left ..)) ?_
+    refine .send step.toAddressed.mutable
+      (.accepted (WriteRule.raise (step.rule initial.coins depth sender) (Nat.le_max_left ..))) ?_
     intro j' h
     have distinct : mix.asset ≠ target := fun eq => initial.apart (eq.symm ▸ step.listed)
     exact ih ⟨h.2,initial.apart,initial.other,initial.native,h.1.code ▸ initial.loaded,
@@ -190,12 +198,12 @@ theorem Mixed.Predict.funded {mix : Mixed peer} {book : Books}
       (by rw [h.1.depth];exact depth)
   | leafQuery addr isView called read _ ih =>
     exact .query addr isView
-      (ReadRule.raise (hi:=fun _ => peer.reader) (peer.rule called depth initial.native initial.other initial.loaded
-        (mix.stable _ _ · initial.rep) read) (Nat.le_max_right ..)) (ih initial depth)
+      (.word (ReadRule.raise (hi:=fun _ => peer.reader) (peer.rule called depth initial.native initial.other initial.loaded
+        (mix.stable _ _ · initial.rep) read) (Nat.le_max_right ..))) (fun _ => ih initial depth)
   | leafMove addr mutable called change _ ih =>
     refine .send mutable
-      (WriteRule.raise (peer.moveRule mix.stable called depth initial.native initial.other initial.loaded
-        initial.rep addr mutable change) (Nat.le_max_right ..)) ?_
+      (.accepted (WriteRule.raise (peer.moveRule mix.stable called depth initial.native initial.other initial.loaded
+        initial.rep addr mutable change) (Nat.le_max_right ..))) ?_
     intro j' h
     refine ih ⟨?_, initial.apart,initial.other,initial.native,h.1.code ▸ initial.loaded,h.2⟩
       (by rw [h.1.depth];exact depth)
@@ -207,5 +215,18 @@ theorem Mixed.Predict.funded {mix : Mixed peer} {book : Books}
     unfold Token.Cell.Matches
     rw [h.1.other _ away distinct]
     exact rep cell mem
+  | blocked step disabled =>
+    exact .send step.mutable (.refused (step.declined disabled initial.coins depth)
+      (Nat.le_trans (by decide : 2944 ≤ Token.MaxGas.reserve) (Nat.le_max_left ..))) (fun _ h => False.elim h)
+  | @leafBlocked book s req k headers addr called disabled =>
+    have rule := peer.declined called depth initial.native initial.other initial.loaded
+      (mix.stable _ _ · initial.rep) addr disabled
+    cases isView : req.method.view with
+    | true =>
+      exact .query addr isView (.refused rule
+        (Nat.le_trans (by decide : 2048 ≤ MoveTree.readCap) (Nat.le_max_left ..))) (fun h => False.elim h)
+    | false =>
+      exact .send isView (.refused rule
+        (Nat.le_trans (by decide : 2944 ≤ Token.MaxGas.reserve) (Nat.le_max_left ..))) (fun _ h => False.elim h)
 
 end Hence.IR.Auto.Batch.Timed.Calls

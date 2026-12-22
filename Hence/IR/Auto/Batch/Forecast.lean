@@ -112,7 +112,7 @@ def Plan.pay (addr : req.target = t.val) (mem : listed ns t)
     intro ks inc
     have next := tail.proof ks fun u a h => inc u a (List.mem_append_right _ h)
     refine PredictedMoves.send (target := t) (m := s.method)
-      (post := s.call.after (l.val t) owner.val false) ⟨addr, mem, s.moves, s.tag, ?_, ?_⟩ next
+      (post := s.call.after (l.val t) owner.val false) ⟨⟨addr, mem, s.moves, s.tag, ?_⟩, ?_⟩ next
     · intro i e args caller
       exact coversTouched s.tag write args caller fun a ha =>
         inc t a (List.mem_append_left _ (List.mem_map.mpr ⟨a,ha,rfl⟩))

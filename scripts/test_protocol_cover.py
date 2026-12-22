@@ -192,7 +192,9 @@ def run(work, out, linked, engine, source, replay, scenarios):
             for name, extra in (("coinReads", 5), ("lpReads", 5), ("moveFrames", 0)):
                 group = actual[name]
                 assert group["gas"] == dict(externalCalls=True, denialExtra=extra)
-                assert "each executed peer call succeeds in the peer model" in group["requires"]
+                premise = ("each executed coin getter returns the specified word" if name == "coinReads" else
+                           "the peer model covers completed calls and may exclude success at the final call")
+                assert premise in group["requires"]
                 assert "revert bytes" in group["result"]
         execution = actual["execution"]
         calls = [t["summary"] for t in execution] if engine == "market" else execution["calls"]

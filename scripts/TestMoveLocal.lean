@@ -77,6 +77,28 @@ example {σ : Type} {peers keys owner book} {msg : DSL.Fixed.Reason} {other : EV
   cases h
   exact different rfl
 
+-- A second debit can be impossible only on the book updated by the
+-- first. No success claim or reply value is needed for the failed debit.
+example {σ : Type} {peers keys owner book req target s}
+    (first : Calls.Planned peers keys owner book req target .transferFrom s)
+    (disabled : ¬ Calls.Eligible .transferFrom owner req.args s) :
+    Calls.PredictedMoves (σ := σ) peers keys owner (.denied []) book
+      (.call req (fun _ => .call req (fun _ => .fail))) [req.method,req.method] :=
+  .send first (.blocked first.toAddressed (by simpa [Calls.put] using disabled))
+
+example {peers keys owner book req target s}
+    (step : Calls.Planned peers keys owner book req target .transferFrom s)
+    (disabled : ¬ Calls.Eligible .transferFrom owner req.args (book target)) : False := by
+  obtain ⟨events,ok⟩ := step.step
+  exact disabled ⟨events,s,ok⟩
+
+-- In direct mode the reject path is costlier than a normal reply.
+-- EIP-150 alone retains the difference even on complete child exhaustion.
+example : Remote.Sequence.replyGas .direct (.reverted []) = 46 ∧
+    World.Execution.AbiCall.Ack.direct.price (.returned (EVM.write 32 1)) = 41 ∧
+    2943 - World.Calls.forwarded 2943 2943 = 45 ∧
+    2944 - World.Calls.forwarded 2944 2944 = 46 := by decide +kernel
+
 example : pair.check mutation (EVM.jumpdests mutation) 4 = false := by decide +kernel
 example : Calls.moveEstimate [spend] pair = none := by decide +kernel
 example : Calls.moveEstimate [send,spend] single = none := by decide +kernel

@@ -60,6 +60,11 @@ inductive LeafReads (peer : Timed.Calls.ReadPeer Scope) (token caller : Address)
         ans.1.result = .success n)
       (tail : LeafReads peer token caller ledger out (k (.returned [n])) rest) :
       LeafReads peer token caller ledger out (.call req k) (req.method::rest)
+  | blocked {req : DSL.Fixed.Request}
+      {k : DSL.Fixed.Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List DSL.Fixed.Header}
+      (addr : req.target = token.val) (called : req.method ∈ peer.headers)
+      (enough : 2048 ≤ peer.profile.cap) (disabled : peer.Rejects caller ledger req) :
+      LeafReads peer token caller ledger (.denied []) (.call req k) (req.method::rest)
 
 variable {peer : Timed.Calls.ReadPeer Scope} {token owner : Address} {ledger : DSL.State}
     {scope : Scope} {c : Leaf.Catalog Unit} {k : State} {s : σ}
@@ -85,6 +90,8 @@ theorem LeafReads.predict {r : Timed.Calls.Disposition σ} {prog methods}
   | fail => exact .fail
   | query addr called read _ ih =>
     exact .query addr called native away ((congrFun (i.images k) token).trans code) ready read ih
+  | blocked addr called enough disabled =>
+    exact .blocked addr called native away ((congrFun (i.images k) token).trans code) ready enough disabled
 
 def NextLeaf (peer : Timed.Calls.ReadPeer Scope) (token owner : Address)
     (ledger : DSL.State) (k : State) (s : σ)

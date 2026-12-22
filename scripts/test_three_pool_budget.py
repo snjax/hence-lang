@@ -125,6 +125,31 @@ def test : IO Unit := do
       exit.receipt.observed.map (·.exit.success) == [true] &&
       exit.receipt.exit == .reverted (DSL.Fixed.Reason.text "Not enough coins removed").encode do
     throw <| IO.userError "revert mismatch"
+  -- The second actor has no approvals or LP shares. Coin refusals carry
+  -- typed errors, LP refusals are empty. The parent rejects both with empty
+  -- data, including a burn refused after three successful transfers.
+  let checkCoin := probe coin.token 0x70a08231 [0xa000] 50000
+  let blocked := [invoke 0x3df02124 [1,2,9000000000,0] 427147,
+    invoke 0xecb586a5 [10^18,0,0,0] 488022,
+    invoke 0x9fdaea0c [10^18,0,0,10^20] 1035415,
+    invoke 0x1a4d01d2 [10^18,0,0] 637934, invoke 0x4515cef3 [10^18,0,0,0] 2791432]
+  let fork := checkCoin :: blocked ++ [checkCoin]
+  unless ordinary a (xs.take 5 ++ fork) do throw <| IO.userError "peer refusals not admitted"
+  let some ([b,swap,rm,imbalance,one,add,e],_) := ServiceReplay.driveJournal k fork
+    | throw <| IO.userError "missing peer refusal"
+  let failed := [swap,rm,imbalance,one,add]
+  let label := fun (x : Exit) => match x with
+    | .returned ys => some (true,ys.length)
+    | .reverted ys => some (false,ys.length)
+    | _ => none
+  let word := some (true,32)
+  let burn := some (false,0)
+  let token := some (false,100)
+  unless b.receipt.exit == .returned (EVM.write 32 0) && e.receipt.exit == b.receipt.exit &&
+      failed.all (fun q => q.receipt.exit == .reverted [] && q.receipt.gasLeft > 0) &&
+      failed.map (fun q => q.receipt.observed.map (label ·.exit)) ==
+        [[token],[word,word,word,word,burn],[word,burn],[word,burn],[word,token]] do
+    throw <| IO.userError "wrong child refusal, parent result or rollback"
   -- Removing the handoff releases its entire reserve for the first payer.
   -- Calculate that amount from the recorded transaction limit independently.
   let available := fun x => j.ledger.balance x - if x == {first["from"]} then {reserve} else 0

@@ -591,7 +591,8 @@ def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalR
         requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
                   "writable frame for a state change", "listed frame gas plus denialExtra on client denial",
                   "DSL predicts a return or a client denial " + prediction,
-                  "each executed peer call succeeds in the peer model"],
+                  "the peer model covers completed calls and may exclude success at the final call"
+                  if rule in ("afterPrefix", "NextLeaf") else "each executed coin getter returns the specified word"],
         gas=dict(externalCalls=True, denialExtra=READ_DENIAL_EXTRA if rule in ("NextRead", "NextLeaf") else 0),
         result="journal receipt with exact return or revert bytes, restoring the credited state "
                "before settlement on client denial")

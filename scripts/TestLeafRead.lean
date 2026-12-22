@@ -29,6 +29,17 @@ example {j : World.Execution.State} {f : World.Frame} {σ : Type}
       ((DSL.CurveLP.view_iff (v := .totalSupply) (static := true) valid f.owner.isLt
         (by simp [DSL.CurveLP.View.Valid,DSL.CurveLP.View.args])).mp h).1) next
 
+-- No prediction may replace an enabled read with a refusal.
+example {s : DSL.State} {owner target : World.Address} (valid : DSL.CurveLP.Valid s) :
+    ¬ peer.Rejects owner s ⟨target.val,Assets.totalSupply,[]⟩ := by
+  intro h
+  exact h (⟨.success (DSL.LP.supply s),[]⟩,s)
+    ((DSL.CurveLP.view_iff (v := .totalSupply) (static := true) valid owner.isLt
+        (by simp [DSL.CurveLP.View.Valid,DSL.CurveLP.View.args])).mpr ⟨rfl,rfl⟩) _ rfl
+
+example : 2047 - World.Calls.forwarded 2047 2047 = 31 ∧
+    2048 - World.Calls.forwarded 2048 2048 = 32 := by decide +kernel
+
 private def budgets : List Calls.ReadEstimate :=
   [⟨"get_virtual_price()", [Assets.totalSupply], 271730, 271948⟩]
 
