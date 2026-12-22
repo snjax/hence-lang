@@ -76,7 +76,7 @@ Passing the strict history at build time reproduced the default bytes. Passing t
 
 ## Independent gas targets
 
-For each history, one Hence build must beat **both** the cheapest deployment and the cheapest complete call sequence from each compiler. A tie fails. A pair of image names or byte counts gives the deployment winner first and the call winner second. The successful and reverted gas columns split the call winner's receipts. Losses count individual calls where that build beat Hence.
+For each history, one Hence build must beat **both** the cheapest deployment and the cheapest complete call sequence from each of solc, Solar and Lithe. A tie with any of these compilers fails. The separate Alpha.2 comparison is required and allows ties. A pair of image names or byte counts gives the deployment winner first and the call winner second. The successful and reverted gas columns split the call winner's receipts. Losses count individual calls where that build beat Hence.
 
 <!-- performance -->
 | History | Build | Deploy | Runtime B | Successful | Reverted | Calls | Losses |
@@ -85,18 +85,23 @@ For each history, one Hence build must beat **both** the cheapest deployment and
 | Strict | solc · v19 / v57 | 252,054 | 705 / 1,276 | 1,145,821 | 281,523 | 1,427,344 | 1 |
 | Strict | Solar · v21 / v56 | 193,301 | 438 / 495 | 1,138,601 | 279,689 | 1,418,290 | 15 |
 | Strict | Lithe · v09 / v37 | 202,768 | 481 / 509 | 1,140,772 | 280,144 | 1,420,916 | 4 |
-| Strict | Alpha · v00 | 202,374 | 482 | 1,185,980 | 281,485 | 1,467,465 | 0 |
+| Strict | Alpha.2 · v00 | 202,374 | 482 | 1,185,980 | 281,485 | 1,467,465 | 0 |
 | Positive | Hence · Default | 191,822 | 433 | 1,156,815 | 317,532 | 1,474,347 | — |
 | Positive | solc · v19 / v27 | 252,054 | 705 / 1,140 | 1,165,463 | 319,517 | 1,484,980 | 0 |
 | Positive | Solar · v21 / v56 | 193,301 | 438 / 495 | 1,157,829 | 317,979 | 1,475,808 | 16 |
 | Positive | Lithe · v09 / v37 | 202,768 | 481 / 509 | 1,160,601 | 318,494 | 1,479,095 | 5 |
+| Positive | Alpha.2 · v00 | 202,374 | 482 | 1,164,522 | 320,415 | 1,484,937 | 0 |
 | Pool | Hence · PoolLeanOps | 768,646 | 2,188 | 2,925,541 | 235,135 | 3,160,676 | — |
 | Pool | solc · solc-deploy / solc-calls | 1,050,310 | 3,471 / 5,315 | 2,966,017 | 240,173 | 3,206,190 | 1 |
 | Pool | Solar · solar-deploy / solar-calls | 790,505 | 2,284 / 2,501 | 2,928,887 | 236,024 | 3,164,911 | 31 |
 | Pool | Lithe · lithe-deploy | 977,075 | 3,146 | 2,959,558 | 239,168 | 3,198,726 | 8 |
+| Pool | Alpha.2 · PoolLeanOps | 768,646 | 2,188 | 2,925,541 | 235,135 | 3,160,676 | 0 |
 <!-- end -->
 
-The same Default image saved 2,295 gas on the strict calls and 1,461 on the positive calls against Solar. The alpha token has a published strict history only. The pool uses the frozen [SharePool and two Token.lean deployments](../bench/results/project_pool/holdout/PoolLeanOps.json), each token with a 438-byte runtime. The pool size includes both copies. This experiment does not measure a pool linked to the 433-byte Token.hence.
+The same Default image saved 2,295 gas on the strict calls and 1,461 on the positive calls against Solar. The historical baselines come from the [builds selected in v0.1.0-alpha.2](https://github.com/snjax/hence-lang/blob/b02b721f89c32cc1ba2291694c73dd9f36c05df0/docs/gas.md#L97-L109).
+
+- Alpha.2 published Strict receipts for the **token** image `v00`. We replayed those same bytes on both archived histories. The [Positive receipts for v00](../bench/results/token_compilers/alpha/positive.tsv) are a new measurement. Default saved 10,552 gas at deployment and 51,470 on Strict calls or 10,590 on Positive calls.
+- The **pool** ties alpha.2 on all 65 transactions. [PoolLeanOps](../bench/results/project_pool/holdout/PoolLeanOps.json) reproduces the same creation and runtime bytes for SharePool and two Token.lean deployments. Runtime size includes both 438-byte tokens. A pool linked to the 433-byte Token.hence remains unmeasured.
 
 Compare individual calls in [Default](../bench/results/token_compilers/book/receipts.tsv), [strict](../bench/results/token_compilers/strict/gas.tsv), [positive](../bench/results/token_compilers/mixed/positive.tsv) and [pool](../bench/results/project_pool/holdout/gas.tsv). Each compiler has three frozen pool combinations. A suffix such as `-calls` identifies the objective on the training data. Another combination can win on the held-out history.
 
@@ -163,7 +168,9 @@ The pool comparison uses Hence's compact layout, solc via IR with one optimizer 
 
 Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence.
 
-The manifest pins archived data relative to `bench/results` under `inputsSHA256` and replay sources relative to the repository root under `sourceInputsSHA256`. The checker also compares `Token.hence` with the source hash in [default.json](../bench/results/token_compilers/book/default.json). We added the extra hashes after measurement using files identical to those in the beta snapshot at `88c16878`. They detect subsequent changes to those files. Reproducing the measurements from source still requires a fresh run.
+The manifest pins archived data relative to `bench/results` under `inputsSHA256` and replay sources relative to the repository root under `sourceInputsSHA256`. The checker also compares `Token.hence` with the source hash in [default.json](../bench/results/token_compilers/book/default.json). We added the original replay source hashes after measurement using files identical to those at `88c16878`. Reproducing the measurements from source still requires a fresh run.
+
+The [checker](../website/gas.py) separately pins the alpha.2 input files, Strict gas and pool gas. It hashes the decoded [creation](../bench/results/token_compilers/alpha/creation.hex) and [runtime](../bench/results/token_compilers/alpha/runtime.hex) bytes against the [v00 image hashes](../bench/results/token_compilers/strict/inputs.json). This identifies the benchmark bytecode independently of source renames and compiler changes. With the release tag available locally, verify the original inputs and receipts with `git diff --exit-code v0.1.0-alpha.2 -- bench/results/token_compilers/strict bench/results/token_compilers/mixed bench/results/project_pool/holdout`.
 
 To regenerate the proofs and check their digests too, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). Choose a new output directory. The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
 
@@ -172,7 +179,9 @@ python3 -B bench/toolchain.py
 python3 -B bench/beta_performance.py .work/beta-gas
 ```
 
-The [runner](../bench/beta_performance.py) builds fresh packages and checks the Anvil measurements against the archive. It generates `token/strict.lean`, `token/positive.lean` and `PoolHeld.lean` with a trust report for each. Lean re-executes all 58 token images on both histories and 12 pool combinations on the holdout. [ProjectReplay](../Hence/IR/Auto/Batch/ProjectReplay.lean) checks creation, runtime code, status, return data, logs, nested calls and refunded gas for each transaction. It uses `native_decide`, supplied deployment addresses and valid zero-value envelopes. Sender nonces and ETH settlement are outside this check. Anvil also checks logical state observations between transactions.
+The [runner](../bench/beta_performance.py) builds fresh beta packages and checks the Anvil measurements against the archive. For each of Strict and Positive it writes a Lean proof and native trust report under `alpha/` for `v00` and under `token/` for Default and 57 external images. `PoolHeld.lean` covers 12 pool combinations including the shared PoolLeanOps image. To run just the two alpha token checks after installing the tools, use `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token`.
+
+[ProjectReplay](../Hence/IR/Auto/Batch/ProjectReplay.lean) checks creation, runtime code, status, return data, logs, nested calls and refunded gas for each transaction. It uses `native_decide`, supplied deployment addresses and valid zero-value envelopes. Sender nonces and ETH settlement are outside this check. Anvil also checks logical state observations between transactions.
 
 To repeat the earlier alpha token run, use `python3 -B bench/token_compilers.py --write --output .work/token-gas` and compare `.work/token-gas/strict/gas.tsv` with the [recorded receipts](../bench/results/token_compilers/strict/gas.tsv). The generated `minima.tsv` can switch builds between transactions. Use `settings.tsv` to select a single build for comparison.
 

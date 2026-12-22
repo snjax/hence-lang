@@ -12,6 +12,18 @@ RESULTS = ROOT / "bench/results"
 GUIDE = ROOT / "docs/gas.md"
 EVIDENCE = RESULTS / "beta_performance.json"
 COMPILERS = ("fixed", "solc", "solar", "lithe")
+PROOFS = ("alpha/strict.lean", "alpha/positive.lean", "token/strict.lean", "token/positive.lean", "PoolHeld.lean")
+ALPHA = dict(tag="v0.1.0-alpha.2", commit="b02b721f89c32cc1ba2291694c73dd9f36c05df0",
+             token="v00", pool="PoolLeanOps")
+# Independent of the refreshable beta manifest. Each archive binds the image
+# hashes and/or observable histories for the selections in the tagged guide.
+TAGGED_INPUTS = {
+    "token_compilers/strict/inputs.json": "a14ce9ac54740e4d67f9882588514763a962b2ac04c3a657b89744e43b7cdf79",
+    "token_compilers/strict/gas.tsv": "d4ddd068046df21358281b3b872efd18389c7688fa4edd53763cd615d0c067c3",
+    "token_compilers/mixed/inputs.json": "f1d15c80275ce10fcf20ea89415fbea833ad39b9d14c20419fb60d36d21d69f3",
+    "project_pool/holdout/gas.tsv": "149d3ad8e643d80831054a90081a8dedb1f64a5928ed10a610b0ef5969e7e68b",
+    "project_pool/holdout/inputs.json": "21c536c8355698a055fd8d31cc8128ed3cd1902eced038dddfe4fbf3b4756e5f",
+}
 WORKLOADS = {
     "Token": "token_compilers/strict",
     "MeasuredMarket": "measured_compilers",
@@ -37,6 +49,7 @@ def digests(root, folders):
 def evidence_inputs(root=RESULTS):
     """Pin individual receipts too. Moving gas between calls can preserve all totals."""
     data = {
+        "token_compilers/alpha": ("creation.hex", "runtime.hex", "positive.tsv"),
         "token_compilers/book": ("default.json", "deploy.json", "guided.json", "receipts.tsv"),
         "token_compilers/strict": ("inputs.json", "settings.tsv", "gas.tsv", "requests.json"),
         "token_compilers/mixed": ("inputs.json", "positive.tsv", "positive.json"),
@@ -49,6 +62,32 @@ def evidence_inputs(root=RESULTS):
     return digests(root, data)
 
 
+def tagged_inputs(folder):
+    def checked(name):
+        path = f"{folder}/{name}"
+        data = (RESULTS / path).read_bytes()
+        if hashlib.sha256(data).hexdigest() != TAGGED_INPUTS[path]:
+            raise ValueError(f"Stale alpha.2 archive in {path}")
+        return data
+
+    if folder + "/gas.tsv" in TAGGED_INPUTS:
+        checked("gas.tsv")
+    return json.loads(checked("inputs.json"))
+
+
+def alpha_token():
+    strict = tagged_inputs("token_compilers/strict")
+    mixed = tagged_inputs("token_compilers/mixed")
+    expected = strict["images"][ALPHA["token"]]
+    image = []
+    for kind in ("creation", "runtime"):
+        data = bytes.fromhex((RESULTS / "token_compilers/alpha" / (kind + ".hex")).read_text())
+        if hashlib.sha256(data).hexdigest() != expected[kind + "_sha256"]:
+            raise ValueError(f"Wrong alpha.2 token {kind} bytes")
+        image.append(data)
+    return strict, mixed, tuple(image)
+
+
 def snapshot():
     # These are the files read by the current replay. The alpha metadata
     # records historical source hashes from before the Lean namespace rename.
@@ -59,7 +98,7 @@ def snapshot():
         "bench/fixed_profile": ("Token.sol", "Token.lithe", "PoolShares.sol", "PoolShares.lithe",
                                 "SharePool.sol.part", "SharePool.pair.sol.part", "SharePool.lithe.part"),
     }
-    return dict(inputsSHA256=evidence_inputs(), sourceInputsSHA256=digests(ROOT, sources))
+    return dict(inputsSHA256=evidence_inputs(), sourceInputsSHA256=digests(ROOT, sources), alpha=ALPHA)
 
 
 def check_evidence():
@@ -71,6 +110,13 @@ def check_evidence():
         if actual != expected:
             changed = [k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)]
             raise ValueError(f"Stale beta gas measurements in {sorted(changed)}")
+
+    proofs = saved.get("proofs", {})
+    if set(proofs) != set(PROOFS) or any(
+            set(proof) != {"sourceProofSHA256", "reportSHA256"}
+            or any(not re.fullmatch("[0-9a-f]{64}", digest) for digest in proof.values())
+            for proof in proofs.values()):
+        raise ValueError("Incomplete beta gas evidence")
 
 
 class Run:
@@ -182,16 +228,18 @@ def competition(history, candidate, references, failures, receipts, losses):
             if delta >= 0:
                 failures.append(f"{history} {metric} vs {title} {winner.image} ({delta:+,} gas)")
         lines.append(row(title, start, calls))
-    if "fixed" in references:
-        baseline, = references["fixed"]
-        lines.append(row("Alpha", baseline, baseline))
+    # Alpha is a mandatory historical comparison. Strict wins apply only to the rivals above.
+    if len(references.get("fixed", [])) != 1:
+        raise ValueError(f"Expected one alpha comparison on {history}")
+    baseline, = references["fixed"]
+    lines.append(row("Alpha.2", baseline, baseline))
     return lines
 
 
 def pool_prices(run):
     folder = RESULTS / run.folder
     training = folder.parent / "compilers"
-    inputs = json.loads((folder / "inputs.json").read_bytes())
+    inputs = tagged_inputs(run.folder)
     selected = json.loads((training / "inputs.json").read_bytes())
     history = (folder / "history.jsonl").read_bytes()
     if (inputs["historySHA256"] != hashlib.sha256(history).hexdigest()
@@ -216,14 +264,16 @@ def pool_prices(run):
         family = setting["client"].split("/")[0]
         if setting["token"].split("/")[0] != family:
             raise ValueError(f"Mixed compilers in {key}")
-        if family == "fixed" and key != "PoolLeanOps":
+        if family == "fixed" and key != ALPHA["pool"]:
             continue
         images = inputs["images"][key]
         size = images["client"]["runtime"]["bytes"] + 2 * images["provider1"]["runtime"]["bytes"]
         item = price(key, size, int(setting["deploy"]), [int(r[key]) for r in run.calls],
                      [r["ok"] == "True" for r in run.calls])
         refs.setdefault(family, []).append(item)
-    candidate, = refs.pop("fixed")
+    # The holdout checker requires the fresh images and receipts to match
+    # this exact tagged pair. The same measurement therefore describes both.
+    candidate, = refs["fixed"]
     return candidate, refs
 
 
@@ -235,15 +285,18 @@ def book_table(performance, failures, losses):
     digest = hashlib.sha256((ROOT / "examples/fixed/Token.hence").read_bytes()).hexdigest()
     if guided != default or any(item["source_sha256"] != digest for item in (default, deploy)):
         raise ValueError("Remeasure the source account book and check the strict forecast")
-    mixed = json.loads((base / "mixed/inputs.json").read_bytes())
-    strict = (base / "strict/inputs.json").read_bytes()
+    strict, mixed, (init, runtime) = alpha_token()
     histories = mixed["histories"]
     receipts = read(base / "book/receipts.tsv")
     settings = read(base / "strict/settings.tsv")
     images = {s["image"]: (s["setting"].split("/")[0], int(s["runtime_B"])) for s in settings}
-    if (mixed["strict_inputs_sha256"] != hashlib.sha256(strict).hexdigest()
-            or set(images) != set(json.loads(strict)["images"]) or len(images) != 58 or len(receipts) != 96):
+    if (mixed["strict_inputs_sha256"] != TAGGED_INPUTS["token_compilers/strict/inputs.json"]
+            or set(images) != set(strict["images"]) or len(images) != 58 or len(receipts) != 96):
         raise ValueError("Incomplete token measurements")
+    alpha, = [s for s in settings if s["setting"] == "fixed"]
+    if (alpha["image"] != ALPHA["token"] or int(alpha["init_B"]) != len(init)
+            or int(alpha["runtime_B"]) != len(runtime)):
+        raise ValueError("Wrong alpha.2 image settings")
     lines = ["| Gas | Default | `--expected-calls 0` | Best Solar |", "|---|---:|---:|---:|"]
     for name, path in (("strict", "strict/gas.tsv"), ("positive", "mixed/positive.tsv")):
         rows = [r for r in read(base / path) if r["case"] != "sum"]
@@ -257,11 +310,16 @@ def book_table(performance, failures, losses):
         ok = [r["status"] == "ok" for r in saved[1:]]
         candidate = price("Default", default["runtime_bytes"], int(saved[0]["gas"]),
                           [int(r["gas"]) for r in saved[1:]], ok)
+        baseline = rows if name == "strict" else read(base / "alpha/positive.tsv")
+        for r, original in zip(baseline, rows, strict=True):
+            if any(r[k] != original[k] for k in ("case", "method", "status")):
+                raise ValueError(f"Alpha receipt does not match {name}")
+        if baseline[0][ALPHA["token"]] != alpha["deploy"]:
+            raise ValueError(f"Alpha deployment changed on {name}")
         refs = {}
         for image, (family, size) in images.items():
-            if family == "fixed" and name != "strict":
-                continue
-            item = price(image, size, int(rows[0][image]), [int(row[image]) for row in rows[1:]], ok)
+            prices = baseline if family == "fixed" else rows
+            item = price(image, size, int(prices[0][image]), [int(row[image]) for row in prices[1:]], ok)
             refs.setdefault(family, []).append(item)
         records = [item["workloads"][name] for item in (default, deploy)]
         if any(records[0][k] != getattr(candidate, k) for k in ("deployment", "calls", "success")):

@@ -30,6 +30,12 @@ Each minimum is taken over the [pinned settings](../strict/settings.tsv) indepen
 
 The [default](default.json), [strict forecast](guided.json) and [deployment only](deploy.json) records include hashes and differences from each competitor. Proofs use Lean native evaluation. Exact allowance behavior assumes separation of the storage keys in the history's scope and coverage of every accessed pair by that scope. The separate stored-supply proof does not require those two assumptions.
 
+## Alpha.2 baseline
+
+The [alpha.2 gas guide](https://github.com/snjax/hence-lang/blob/b02b721f89c32cc1ba2291694c73dd9f36c05df0/docs/gas.md#L102) selected `v00` for Strict. We reconstructed the [creation](../alpha/creation.hex) and [runtime](../alpha/runtime.hex) bytes with the Fixed backend for Token.lean, 100 expected calls and constructor suffixes allowed. The SHA-256 of each decoded byte string matches [the tagged inputs](../strict/inputs.json). This procedure compares measured images without relying on the current compiler to keep generating the alpha layout.
+
+Run `python3 -B bench/beta_performance.py --alpha-token .work/alpha-token` after installing the tools to replay these bytes on both frozen histories with Anvil and Lean. The runner compares all Strict receipts with the original `v00` column and all Positive receipts with the [new measurements](../alpha/positive.tsv). Alpha.2 reported different profiles on Positive. The baseline keeps the Strict image fixed.
+
 ## Reproduce from the checkout
 
 Install the [pinned tools](../../../toolchain.py) with `python3 bench/toolchain.py`. Run the following from the repository root. The first comparison recompiles all 57 reference images and checks their hashes and gas rows on both histories. Subsequent comparisons use the archived receipts.

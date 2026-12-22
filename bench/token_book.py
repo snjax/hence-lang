@@ -32,17 +32,64 @@ def receipt_steps(actor, history, used):
     return steps
 
 
-def proof(actor, history, costs, images, table):
+def proof(actor, history, costs, images, table, *, primary="hence"):
     """One shared workload. Every whole image has its own per-transaction prices."""
     import project_market_replay as pr
     count = 1 + len(history)
     steps = receipt_steps(actor, history, costs[:count])
     rows = []
     for key in images:
-        used = costs[:count] if key == "hence" else [int(r[key]) for r in table[:count]]
+        used = costs[:count] if key == primary else [int(r[key]) for r in table[:count]]
         totals = (used[0], sum(used[1:]), sum(used))
         rows.append(pr.Case(key, totals, {}, pr.Receipts(steps, used), None, ()))
     return pr.receipt_proof(rows, lambda c: [images[c.label]])
+
+
+def reference_tables():
+    tables = {"strict": mixed.data("gas.tsv")}
+    with (mixed.OUT / "positive.tsv").open() as src:
+        tables["positive"] = list(csv.DictReader(src, delimiter="\t"))
+    return tables
+
+
+def histories(init, runtime, abi, pinned, tables, *, constructor_suffix):
+    """Run each image against the frozen inputs, outcomes, logs and state checks."""
+    for name, cases in (("strict", bench.workload), ("positive", mixed.positive)):
+        with bench.chain.anvil() as rpc:
+            bench.check_gas_schedule(rpc)
+            actor = rpc.call("eth_accounts")[0]
+            rows, costs, history = bench.replay(rpc, init, runtime, abi, True, cases=cases,
+                                                constructor_suffix=constructor_suffix)
+        steps = list(zip(rows, costs, strict=True))
+        bench.tally(rows, costs, history)
+        digest = bench.digest(json.dumps(history, sort_keys=True).encode())
+        assert digest == pinned["histories"][name] and len(history) == 47
+        requests = mixed.profiles.REQUESTS if name == "strict" else mixed.OUT / "positive.json"
+        assert bench.requests_json(history).encode() == requests.read_bytes()
+        assert rows == [[r[k] for k in ("case", "method", "status")] for r in tables[name]]
+        yield name, actor, history, costs, digest, steps
+
+
+def alpha(out, strict, pinned, image, label):
+    """Replay the frozen alpha image on both histories without retuning it."""
+    import project_market_replay as pr
+    out.mkdir(parents=True, exist_ok=False)
+    assert bench.toolchain.activate() == strict["tools"] and strict["strict_static"]
+    assert pinned["histories"]["strict"] == strict["history_sha256"]
+    assert str(bench.SUPPLY) == strict["supply"]
+    tables = reference_tables()
+    pr.lake_build.build("Hence.IR.Auto.Batch.ProjectReplay")
+    series = histories(*image, strict["abi"], pinned, tables, constructor_suffix=True)
+    for name, actor, history, costs, _, steps in series:
+        if name == "strict":
+            assert costs == [int(r[label]) for r in tables[name]]
+        else:
+            # The alpha release did not price v00 on Positive. Keep its original tables intact.
+            rows = [["case", "method", "status", label], *([*row, gas] for row, gas in steps)]
+            with (out / "positive.tsv").open("x") as dest:
+                dest.write(bench.tsv(rows))
+        pr.check(out / (name + ".lean"),
+                 proof(actor, history, costs, {label: image}, [], primary=label))
 
 
 def measure(folder, *, references=False, lean=None):
@@ -64,9 +111,7 @@ def measure(folder, *, references=False, lean=None):
                   runtime_sha256=bench.digest(runtime), creation_bytes=len(init), runtime_bytes=len(runtime),
                   trust_sha256=bench.digest(snapshot["trust.json"]),
                   assumptions=json.loads(snapshot["assumptions.json"])["requires"], workloads={})
-    tables = {"strict": mixed.data("gas.tsv")}
-    with (mixed.OUT / "positive.tsv").open() as src:
-        tables["positive"] = list(csv.DictReader(src, delimiter="\t"))
+    tables = reference_tables()
     images = {"hence": (init, runtime)}
     receipts = [["history", "case", "method", "status", "gas"]]
     if lean is not None:
@@ -80,18 +125,9 @@ def measure(folder, *, references=False, lean=None):
                 for name, item in series.items():
                     assert item["history"] == pinned["histories"][name]
                     assert item["costs"] == [int(row[key]) for row in tables[name]]
-    for name, cases in (("strict", bench.workload), ("positive", mixed.positive)):
-        with bench.chain.anvil() as rpc:
-            bench.check_gas_schedule(rpc)
-            actor = rpc.call("eth_accounts")[0]
-            rows, costs, history = bench.replay(rpc, init, runtime, abi, True, cases=cases, constructor_suffix=False)
-        receipts.extend([name, *row, gas] for row, gas in zip(rows, costs, strict=True))
-        bench.tally(rows, costs, history)
-        digest = bench.digest(json.dumps(history, sort_keys=True).encode())
-        assert digest == pinned["histories"][name] and len(history) == 47
-        requests = mixed.profiles.REQUESTS if name == "strict" else mixed.OUT / "positive.json"
-        assert bench.requests_json(history).encode() == requests.read_bytes()
-        assert rows == [[r[k] for k in ("case", "method", "status")] for r in tables[name]]
+    series = histories(init, runtime, abi, pinned, tables, constructor_suffix=False)
+    for name, actor, history, costs, digest, steps in series:
+        receipts.extend([name, *row, gas] for row, gas in steps)
         if lean is not None:
             pr.check(lean / (name + ".lean"), proof(actor, history, costs, images, tables[name]))
         best = {}

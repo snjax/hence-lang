@@ -1,4 +1,5 @@
 """Fast release controls. Test the actual Lean replay separately in test_token_compilers."""
+import json
 import shutil
 import sys
 import tempfile
@@ -21,15 +22,18 @@ class Performance(unittest.TestCase):
             for name in gas.evidence_inputs():
                 (root / name).parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(gas.RESULTS / name, root / name)
-            path = root / "token_compilers/book/receipts.tsv"
-            rows = path.read_text().splitlines()
-            for index, delta in ((2, 1), (3, -1)):
-                prefix, price = rows[index].rsplit("\t", 1)
-                rows[index] = prefix + "\t" + str(int(price) + delta)
-            path.write_text("\n".join(rows) + "\n")
-            with patch.object(gas, "evidence_inputs", return_value=gas.evidence_inputs(root)):
-                with self.assertRaisesRegex(ValueError, "book/receipts.tsv"):
-                    gas.check_evidence()
+            for receipt in ("book/receipts.tsv", "alpha/positive.tsv"):
+                path = root / "token_compilers" / receipt
+                original = path.read_text()
+                rows = original.splitlines()
+                for index, delta in ((2, 1), (3, -1)):
+                    prefix, price = rows[index].rsplit("\t", 1)
+                    rows[index] = prefix + "\t" + str(int(price) + delta)
+                path.write_text("\n".join(rows) + "\n")
+                with patch.object(gas, "evidence_inputs", return_value=gas.evidence_inputs(root)):
+                    with self.assertRaisesRegex(ValueError, receipt):
+                        gas.check_evidence()
+                path.write_text(original)
 
     def test_training_history_must_match_the_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,6 +57,7 @@ class Performance(unittest.TestCase):
         for relative in ("examples/fixed/SharePool.lean", "examples/fixed/Token.lean",
                          "examples/fixed/SharePool.rules", "examples/fixed/PoolLeanOps.json",
                          "bench/fixed_profile/Token.sol", "bench/fixed_profile/SharePool.lithe.part",
+                         "bench/results/token_compilers/alpha/positive.tsv",
                          "bench/results/project_pool/holdout/PoolLeanOps.json",
                          "bench/results/project_pool/compact/gas.tsv",
                          "bench/results/measured_compilers/inputs.json"):
@@ -69,6 +74,7 @@ class Performance(unittest.TestCase):
         # A wins total, B wins calls, C wins deployment. Only comparing with A would pass.
         rivals = [peer("A", 101, 102), peer("B", 150, 99), peer("C", 100, 150)]
         refs = {k: rivals for k in ("solc", "solar", "lithe")}
+        refs["fixed"] = [peer("alpha", 100, 100)]
         failures, losses = [], []
         gas.competition("sample", peer("candidate", 100, 100), refs, failures, ["swap"], losses)
         self.assertEqual(len(losses), 3)
@@ -80,9 +86,57 @@ class Performance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing Solar"):
             gas.competition("sample", peer("candidate", 100, 100), refs, [], ["swap"], [])
 
+    def test_alpha_is_mandatory_and_separate_from_competitors(self):
+        candidate = peer("candidate", 100, 100)
+        refs = {k: [peer(k, 101, 101)] for k in ("solc", "solar", "lithe")}
+        for baselines in ([], [candidate, candidate]):
+            with self.assertRaisesRegex(ValueError, "one alpha comparison"):
+                gas.competition("sample", candidate, dict(refs, fixed=baselines), [], ["swap"], [])
+        failures, losses = [], []
+        gas.competition("sample", candidate, dict(refs, fixed=[peer("alpha", 99, 99)]),
+                        failures, ["swap"], losses)
+        self.assertEqual(failures, [])
+        self.assertEqual(losses, ["sample swap vs Alpha.2 alpha (+1 gas)"])
+        rows = gas.tables(qualify=True)["performance"].splitlines()
+        self.assertEqual([s.split(" | ")[0] for s in rows if "Alpha.2" in s], ["| Strict", "| Positive", "| Pool"])
+        pool = [s.split(" | ")[2:-1] for s in rows if s.startswith("| Pool") and "PoolLeanOps" in s]
+        self.assertEqual(len(pool), 2)
+        self.assertEqual(pool[0], pool[1])
+
+    def test_alpha_archive_is_independent_of_the_beta_manifest(self):
+        original = Path.read_bytes
+        for relative in gas.TAGGED_INPUTS:
+            def changed(path):
+                data = original(path)
+                return data + b" " if path == gas.RESULTS / relative else data
+
+            with self.subTest(path=relative), patch.object(Path, "read_bytes", changed):
+                with self.assertRaisesRegex(ValueError, "Stale alpha.2 archive"):
+                    gas.tables(qualify=True)
+
+    def test_alpha_bytecode_and_evidence(self):
+        original = Path.read_text
+        for kind in ("creation", "runtime"):
+            target = gas.RESULTS / "token_compilers/alpha" / (kind + ".hex")
+
+            def changed(path):
+                text = original(path)
+                return text + "00" if path == target else text
+
+            with self.subTest(kind=kind), patch.object(Path, "read_text", changed):
+                with self.assertRaisesRegex(ValueError, "Wrong alpha.2 token " + kind):
+                    gas.alpha_token()
+        saved = json.loads(gas.EVIDENCE.read_bytes())
+        del saved["proofs"]["alpha/positive.lean"]
+        with patch.object(gas, "EVIDENCE") as path:
+            path.read_bytes.return_value = json.dumps(saved).encode()
+            with self.assertRaisesRegex(ValueError, "Incomplete beta gas evidence"):
+                gas.check_evidence()
+
     def test_receipt_and_profile_tampering(self):
         read = gas.read
         for case, message in (("status", "Token receipt"), ("price", "Default receipts"),
+                              ("alpha", "Alpha receipt"), ("alpha-cost", "Alpha deployment"),
                               ("trace", "Pool receipt"), ("setting", "Pool selection")):
             def changed(path):
                 rows = read(path)
@@ -91,6 +145,11 @@ class Performance(unittest.TestCase):
                         rows[1]["status"] = "revert"
                     elif case == "price":
                         rows[1]["gas"] = str(int(rows[1]["gas"]) + 1)
+                elif path.parent.name == "alpha":
+                    if case == "alpha":
+                        rows[1]["status"] = "revert"
+                    elif case == "alpha-cost":
+                        rows[0]["v00"] = str(int(rows[0]["v00"]) + 1)
                 elif path.parent.name == "holdout":
                     if case == "trace" and path.name == "gas.tsv":
                         rows[5]["children"] = "100"

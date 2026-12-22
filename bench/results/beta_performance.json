@@ -1,4 +1,10 @@
 {
+  "alpha": {
+    "commit": "b02b721f89c32cc1ba2291694c73dd9f36c05df0",
+    "pool": "PoolLeanOps",
+    "tag": "v0.1.0-alpha.2",
+    "token": "v00"
+  },
   "inputsSHA256": {
     "distinct_compilers/gas.tsv": "0bf259b5f0ad60dff7ab17f2de57b721e8af44976303f26076c133f7d1dc1c4e",
     "distinct_compilers/inputs.json": "921bda78c098d3b0fc2d22076a99630e06790e461987886cc8b4a2697236bf39",
@@ -36,6 +42,9 @@
     "share_pool_compilers/strict/gas.tsv": "4d6112596a789ee09b37c4deaede31a6cee6adc1c51a713153cdd5dbb3d83ca9",
     "share_pool_compilers/strict/inputs.json": "dcfe1e5abdaec626621cf02c51788eebc38c8db7458d6884be8794c4b9da7c41",
     "share_pool_compilers/strict/settings.tsv": "b6446ccf9d332e60f7fed562a0e0f7dd2d176e703972e8241383c17c6d8b8db6",
+    "token_compilers/alpha/creation.hex": "cd9bc742cc10140cfcffc82bfb87dc01ec8e9a349a8a87fc96cba78848d1c414",
+    "token_compilers/alpha/positive.tsv": "1834e65e21253f080d0bc69c1a153d23c5ba369ee9891728beff9f9821bee301",
+    "token_compilers/alpha/runtime.hex": "b68d3d2aff115fa69abe8526e7f972c01bcf35979a269cefa7208873918cf35a",
     "token_compilers/book/default.json": "3413c4de7a71a6ee49dd81db5eb03382a0cc988ff2860969a1a4620c193942aa",
     "token_compilers/book/deploy.json": "5908a28f21766a442a3adcced69c42fe56996b5b731e527573ef5a4e4a344be7",
     "token_compilers/book/guided.json": "3413c4de7a71a6ee49dd81db5eb03382a0cc988ff2860969a1a4620c193942aa",
@@ -52,6 +61,14 @@
     "PoolHeld.lean": {
       "reportSHA256": "c197f475dbbb9b9d68b7ba686f50f8e63c5a116b0a056a52bcfd6fb8f8a183cf",
       "sourceProofSHA256": "1a099dc93e633aa93a8e4e7bf9a66dde69ecff71c1a0a8d32d48d44c7e79bc83"
+    },
+    "alpha/positive.lean": {
+      "reportSHA256": "b99b0843b83e75965ba657500aab0796e5442c6590b8d18790145bad4d010400",
+      "sourceProofSHA256": "9c5d7ddeed28b8b692b574631df215f49cc9bf28448c51a0cc1db19d61687c02"
+    },
+    "alpha/strict.lean": {
+      "reportSHA256": "a969c244a1b329c92a2f1fe7fb44f909252d40d29b8e5a61890905bc1afe5f30",
+      "sourceProofSHA256": "496fa300155852897e74938a6e434ad17949e007255728def2972c3cd909b1c3"
     },
     "token/positive.lean": {
       "reportSHA256": "5f674393602d6ae98bf51c408cb7d8f77d42fe1b20412ec9e9df44d56bf0bc59",
