@@ -274,6 +274,8 @@ import Hence.IR.Auto.RecodeCode
 import Hence.IR.Auto.BoundedRelay
 import Hence.IR.Auto.MigrationAdmin
 import Hence.IR.Auto.MigrationCalls
+import Hence.IR.Auto.BoundedABI
+import Hence.IR.Auto.BoundedMigration
 import Hence.IR.Auto.MigrationDeploy
 import Hence.IR.Auto.MigrationReader
 import Hence.IR.Auto.MigrationReaderGas
