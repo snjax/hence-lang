@@ -68,23 +68,45 @@ variable {σ : Type} {j : State} {f : World.Frame} {held : Bool}
   {budget : Nat} {hs methods : List Header} {book : Books} {peers : Peers} {keys : Keys}
   {req : Request} {n : Nat}
 
+def Returned (Q : Remote.Postcondition σ) (r : DSL.Fixed.Result σ) (o : Outcome) :=
+  ∃ t raw, o.exit = .returned raw ∧ Q r t raw
+
+/-- A terminal of the client DSL. A denial rolls back to the original entry,
+    even when intermediate token calls have updated a different state. -/
+inductive Disposition (σ : Type) where
+  | done (out : DSL.Fixed.Result σ)
+  | denied (raw : Bytes)
+
+instance : Coe (DSL.Fixed.Result σ) (Disposition σ) := ⟨Disposition.done⟩
+
+def Disposition.success : Disposition σ → Bool
+  | .done _ => true
+  | .denied _ => false
+
+def Disposition.matchesOutcome (j : State) (Q : Remote.Postcondition σ) : Disposition σ → Outcome → Prop
+  | .done r => Returned Q r
+  | .denied raw => fun o => o.pending = j ∧ o.exit = .reverted raw
+
+/-- Extra gas on fixed read schedules only. A variable move schedule
+    already reserves 104 gas at every terminal, including a revert. -/
+def Disposition.padding : Disposition σ → Nat
+  | .done _ => 0
+  | .denied _ => 5
+
 /-- A purely specification-side path. Each word is obtained by evaluating
     the token getter in the initial book. Only the observed keys need a
     representation. There are no assumptions about EVM success or gas. -/
-inductive PredictedReads (hs : List Header) (peers : Peers) (keys : Keys) (book : Books)
-    (out : DSL.Fixed.Result σ) :
-    DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done : PredictedReads hs peers keys book out (.done out) []
-  | query {req : Request} {target : World.Address} {n : Nat}
+inductive PredictedReads (hs : List Header) (peers : Peers) (keys : Keys) (book : Books) :
+    Disposition σ → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} : PredictedReads hs peers keys book (.done r) (.done r) []
+  | fail {rest : List Header} : PredictedReads hs peers keys book (.denied []) .fail rest
+  | query {out : Disposition σ} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (listed : peers target) (member : req.method ∈ hs)
       (seen : ∀ cell ∈ readCells req, keys target cell)
       (read : readValue req (book target) = some n)
       (tail : PredictedReads hs peers keys book out (k (.returned [n])) rest) :
       PredictedReads hs peers keys book out (.call req k) (req.method::rest)
-
-def Returned (Q : Remote.Postcondition σ) (r : DSL.Fixed.Result σ) (o : Outcome) :=
-  ∃ t raw, o.exit = .returned raw ∧ Q r t raw
 
 private theorem memberOfBoundary {edge : Trace} (mem : edge ∈ tr.frontier)
     (model : Remote.Models j f held Q edge xs t ws prog) (pr : prog ≠ .fail) :
@@ -137,11 +159,11 @@ def ReadRule (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
       n < 2^256 ∧ a.exit = .returned (write 32 n) ∧
       reserve ≤ (Remote.resumed (Remote.fund p gas) target req ret xs a).env.gas
 
-inductive FundedReads (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat)
-    (out : DSL.Fixed.Result σ) :
-    DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done : FundedReads j f held rate out (.done out) []
-  | query {req : Request} {target : World.Address} {n : Nat}
+inductive FundedReads (j : State) (f : World.Frame) (held : Bool) (rate : Header → Nat) :
+    Disposition σ → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} : FundedReads j f held rate (.done r) (.done r) []
+  | fail {rest : List Header} : FundedReads j f held rate (.denied []) .fail rest
+  | query {out : Disposition σ} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (rule : ReadRule j f held rate req target n)
       (tail : FundedReads j f held rate out (k (.returned [n])) rest) :
@@ -167,16 +189,17 @@ theorem tokenRule (effects : TokenPeer.Effects hs Token.code)
   subst m
   exact ⟨a,ans.toContinued,ans.fits,ans.returned,ans.remaining⟩
 
-theorem PredictedReads.funded (prediction : PredictedReads hs peers keys book r prog methods)
+theorem PredictedReads.funded {r : Disposition σ} (prediction : PredictedReads hs peers keys book r prog methods)
     (effects : TokenPeer.Effects hs Token.code)
     (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024) :
     FundedReads j f held queryCost r prog methods := by
   induction prediction with
   | done => exact .done
+  | fail => exact .fail
   | query addr listed member seen read _ ih =>
     exact .query addr (tokenRule effects initial depth listed member seen read) ih
 
-theorem atReadBy {rate : Header → Nat} {entry : State} {ret : StaticRead.Resume} {d : Nat}
+theorem atReadBy {R : Outcome → Prop} {success : Bool} {rate : Header → Nat} {entry : State} {ret : StaticRead.Resume} {d : Nat}
     {scratch : List Nat}
     (ready : Remote.Ready j f held) (address : req.target = target.val)
     (rule : ReadRule j f held rate req target n)
@@ -186,8 +209,8 @@ theorem atReadBy {rate : Header → Nat} {entry : State} {ret : StaticRead.Resum
     (small : ret.fits (32 * (Remote.encoded req ++ scratch).length)) (room : xs.length ≤ 1017)
     (next : n < 2^256 → ∀ warm q,
       Point j f held ret.pc (ret.stack n xs) (n::(req.args++scratch)) {t with warm} q →
-      Staged j held q → Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) :
-    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) (Returned Q r) := by
+      Staged j held q → Remote.Reserve.Runs (payment entry q) budget R success) :
+    Remote.Reserve.Runs (payment entry p) (Remote.Reserve.call 2602 (rate req.method) (rate req.method) ret.cost budget) R success := by
   have eq : target = ⟨req.target,abi.2.2.2⟩ := Fin.ext address.symm
   obtain ⟨instructions,guard⟩ := Bool.and_eq_true_iff.mp ok
   have point : Remote.Checkpoint j f held p target req ret xs := by
@@ -208,7 +231,7 @@ theorem atReadBy {rate : Header → Nat} {entry : State} {ret : StaticRead.Resum
   rw [word] at newPt newStage
   rw [point.bill entry, ans.bill]
   let q := Remote.resumed (Remote.fund p gas) target req ret xs a
-  have tailRun : Remote.Reserve.Runs (payment entry q) budget (Returned Q r) := by
+  have tailRun : Remote.Reserve.Runs (payment entry q) budget R success := by
     unfold q Remote.resumed
     rw [word]
     exact next fits warm _ newPt newStage
@@ -232,6 +255,56 @@ theorem atRead {entry : State} {ret : StaticRead.Resume} {d : Nat}
   exact atReadBy (rate:=queryCost) ready address (tokenRule effects initial depth listed member seen read)
     pt stage abi ok small room next
 
+/-- The empty revert sequence (JUMPDEST, PUSH0, PUSH0, REVERT) costs five
+    gas. This is enough once per read chain, even across nested EIP-150
+    reserves. Its normal RETURN terminal may cost zero. -/
+theorem deniedRuns {entry : State}
+    (pt : Point j f held pc xs ws t p)
+    (op : Gate.Deny (j.ledger.code f.codeAt) pc) (room : xs.length ≤ 1022) :
+    Remote.Reserve.Runs (payment entry p) 5 (Disposition.matchesOutcome entry Q (.denied [])) false := by
+  rw [pt.billRevert entry op room]
+  intro gas enough
+  exact ⟨_,ite_eq_right (Nat.not_lt.mpr enough),rfl,rfl,rfl⟩
+
+private def isReadEdge : Trace → Prop
+  | .invoke .. | .direct .. | .reply | .done | .revert => True
+  | _ => False
+
+private theorem readBoundary {edge : Trace} (mem : edge ∈ tr.frontier) : isReadEdge edge := by
+  induction tr <;> simp only [Trace.frontier,List.mem_cons,List.mem_append] at mem
+  case branch left right => exact Or.elim mem left right
+  all_goals first
+    | subst edge; trivial
+    | solve | apply_assumption; exact mem
+    | rcases mem with rfl|mem <;> first | trivial | apply_assumption; exact mem
+
+private theorem lastDenied (edge : tr.AtEdge j f held Q .fail p) :
+    Remote.Reserve.Runs (payment j p) 5 (Disposition.matchesOutcome j Q (.denied [])) false := by
+  obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
+  have denied : edge = .revert := by
+    have valid := readBoundary mem
+    unfold Remote.Models at model
+    cases edge <;> try contradiction
+    all_goals first | rfl | simp [Trace.eval] at model
+  subst edge
+  simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  unfold Remote.Models at model
+  rw [Trace.eval] at model
+  exact deniedRuns pt ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ model.1
+
+/-- The read schedule pays for its first local stretch even if it
+    rejects before executing its next listed peer call. -/
+private theorem planLocal {rate : Header → Nat} {steps : List FuelStep}
+    (plan : readPlanWith (beforeRead rate) methods tr = some steps) :
+    ∃ n, tr.localLimit = some n ∧ n ≤ steps.foldr (beforeRead rate) 0 := by
+  cases methods <;> simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
+  · obtain ⟨n,fee,k,_,rfl⟩ := plan
+    exact ⟨n,fee,by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost]⟩
+  · obtain ⟨n,fee,⟨ret,tail⟩,_,rfl⟩ := plan
+    exact ⟨n,fee,by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost]⟩
+
+variable {r : Disposition σ}
+
 theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
     (ready : Remote.Ready j f held)
     (prediction : FundedReads j f held rate r prog methods)
@@ -239,19 +312,26 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (plan : readPlanWith (beforeRead rate) methods tr = some steps) :
-    Remote.Reserve.Runs (payment j p) (steps.foldr (beforeRead rate) 0) (Returned Q r) := by
+    Remote.Reserve.Runs (payment j p) (steps.foldr (beforeRead rate) 0 + r.padding)
+      (Disposition.matchesOutcome j Q r) r.success := by
   induction prediction generalizing steps tr pc xs t ws p with
   | done =>
     simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
     obtain ⟨n,nval,k,hk,rfl⟩ := plan
+    simp only [Disposition.padding,Nat.add_zero,Disposition.matchesOutcome,Disposition.success]
     exact (tr.runs ready ok model nval pt stage
       (fun _ edge => lastRuns ready edge hk)).weaken
         (by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost])
-  | @query req target n k headers addr rule tail ih =>
+  | fail =>
+    obtain ⟨n,nval,lower⟩ := planLocal plan
+    exact (tr.runs ready ok model nval pt stage (fun _ edge => lastDenied edge)).weaken
+      (Nat.add_le_add_right lower 5)
+  | @query out req target n k headers addr rule tail ih =>
     simp only [readPlanWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at plan
     obtain ⟨price,localEq,⟨resume,rest⟩,shared,rfl⟩ := plan
-    refine (tr.runs (budget:=Remote.Reserve.call 2602 (rate req.method) (rate req.method) resume.cost (rest.foldr (beforeRead rate) 0))
-      ready ok model localEq pt stage ?_).weaken (by simp [beforeRead,FuelStep.before,Remote.Reserve.localCost])
+    refine (tr.runs (budget:=Remote.Reserve.call 2602 (rate req.method) (rate req.method) resume.cost (rest.foldr (beforeRead rate) 0 + out.padding))
+      ready ok model localEq pt stage ?_).weaken (by
+      simp [beforeRead,FuelStep.before,Remote.Reserve.localCost,Remote.Reserve.call];omega)
     intro q edge
     obtain ⟨edge,mem,pc',stack,memory,u,guard,body,point,staged⟩ := edge
     have mem := memberOfBoundary mem body (fun h => nomatch h)
@@ -268,7 +348,8 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
         exact atReadBy (ret:=.jump ret) (d:=d)
           (xs:=stack.drop 6) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check True.intro room
-          (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
+          (fun small warm _ subPt subStage =>
+            (ih last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
     · next d short suffix eq =>
         obtain ⟨er,et⟩ := Prod.mk.inj (Option.some.inj call)
         subst more resume
@@ -281,7 +362,8 @@ theorem runPricedPlan {rate : Header → Nat} {steps : List FuelStep}
           (d:=d)
           (xs:=stack.drop 5) (scratch:=memory.drop (req.args.length+1))
           ready addr rule point staged abi check small room
-          (fun small warm _ subPt subStage => (ih last (cont n small warm) subPt subStage tailPlan).weaken limit)
+          (fun small warm _ subPt subStage =>
+            (ih last (cont n small warm) subPt subStage tailPlan).weaken (Nat.add_le_add_right limit _))
 
 theorem priceScheduleRuns {rate : Header → Nat}
     (ready : Remote.Ready j f held)
@@ -290,12 +372,12 @@ theorem priceScheduleRuns {rate : Header → Nat}
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (computed : priceSchedule rate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome j Q r) r.success := by
   obtain ⟨steps,plan,rfl⟩ := Option.map_eq_some_iff.mp computed
   exact runPricedPlan ready prediction ok model pt stage plan
 
 /-- A computed price covers all local work from the given lifted entry,
-    all read calls (including EIP-150), and the successful terminal.
+    all executed reads (including EIP-150), and the return or revert.
     The dispatcher and any lock acquisition before this point are separate. -/
 theorem readEstimateRuns
     (ready : Remote.Ready j f held) (effects : TokenPeer.Effects hs Token.code)
@@ -305,9 +387,11 @@ theorem readEstimateRuns
     (model : Remote.Models j f held Q tr xs t ws prog)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
     (computed : readEstimate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment j p) (budget + r.padding) (Disposition.matchesOutcome j Q r) r.success := by
   obtain ⟨steps,plan,h⟩ := Option.bind_eq_some_iff.mp computed
-  apply estimate_runs h
+  unfold estimate at h
+  split at h <;> try contradiction
+  cases Option.some.inj h
   rw [← beforeRead_token]
   exact runPricedPlan ready (prediction.funded effects initial depth) ok model pt stage (by simpa only [beforeRead_token, readPlan] using plan)
 

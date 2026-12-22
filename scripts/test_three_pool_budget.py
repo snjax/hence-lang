@@ -14,7 +14,7 @@ from fixed_project_replay import gas_column
 from verify_three_pool import ROOT, scenario
 
 ARCHIVE = ROOT / "bench/results/three_pool/access"
-IMPORTS = ("Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalInputAudit",
+IMPORTS = ("Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalInputAudit", "Hence.IR.Auto.ErrorABI",
            "Hence.ThreePool.Code", "Hence.CurveLP.Text", "Hence.CurveLP.Headers",
            "Hence.CurveLP.Code", "Hence.CurveLP.Replay", "Hence.Token.Image")
 IMAGES = "(ThreePool.init,ThreePool.code),(Token.init,Token.code),(CurveLP.init,CurveLP.code)"
@@ -105,6 +105,26 @@ def test : IO Unit := do
   unless steps.map (·.receipt.exit) == expected && steps.all (·.receipt.observed.isEmpty) &&
       steps.map (·.receipt.gasLeft) == [0,0,0,0,0,0,26790-2449,50451-237,50451-212,50451-160] do
     throw <| IO.userError "wrong boundary result, calls or gas"
+  -- The first five paid transactions hand off the LP role, approve all coins
+  -- and seed the pool. Test two client denials after a successful child call
+  -- on a fork of this prefix, preserving the original paid history.
+  let some (_,k) := ServiceReplay.driveJournal j (xs.take 5)
+    | throw <| IO.userError "no prior deposits"
+  let user : Address := {first["from"]}
+  let probe := fun (target : Address) sig (args : List Nat) gas => JournalReplay.call user target
+    (EVM.write 4 sig ++ args.flatMap (EVM.write 32)) gas 1700000801 true
+  let some coin := books[1]? | throw <| IO.userError "missing token"
+  let balance := probe coin.token 0x70a08231 [user.val] 50000
+  let trade := probe a.client.target 0x3df02124 [1,2,9000000000,2^256-1] 427147
+  let single := probe a.client.target 0x1a4d01d2 [10^18,0,2^256-1] 637934
+  let some ([before,failed,after,exit],_) := ServiceReplay.driveJournal k [balance,trade,balance,single]
+    | throw <| IO.userError "missing rejection after paid prefix"
+  unless before.receipt.exit.success && before.receipt.exit == after.receipt.exit &&
+      failed.receipt.observed.map (·.exit.success) == [true] &&
+      failed.receipt.exit == .reverted (DSL.Fixed.Reason.text "Exchange resulted in fewer coins than expected").encode &&
+      exit.receipt.observed.map (·.exit.success) == [true] &&
+      exit.receipt.exit == .reverted (DSL.Fixed.Reason.text "Not enough coins removed").encode do
+    throw <| IO.userError "revert mismatch"
   -- Removing the handoff releases its entire reserve for the first payer.
   -- Calculate that amount from the recorded transaction limit independently.
   let available := fun x => j.ledger.balance x - if x == {first["from"]} then {reserve} else 0

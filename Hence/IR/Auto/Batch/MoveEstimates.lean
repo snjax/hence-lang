@@ -3,7 +3,7 @@ import Hence.IR.Auto.Batch.Funded
 
 /-! Branch-sensitive gas certificates for sequences. A table can only be
 built from the very traces whose byte checks and DSL proofs were replayed.
-The successful prediction decides which calls occur, including the case
+The prediction decides which calls occur, including the case
 where a branch skips every transfer. -/
 namespace Hence.IR.Auto.Batch.Timed.Calls
 open EVM World.Execution DSL.Fixed FrameProof
@@ -35,7 +35,7 @@ def moveEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
 theorem MoveEstimate.runs {d : Endpoint σ} {b : MoveEstimate}
     (certificate : MoveEstimate.Checked c p pre encode d b)
     {j : State} {f : World.Frame} {a : σ} {book : Books} {peers : Peers}
-    {keys : Keys} {r : DSL.Fixed.Result σ} {methods : List Header}
+    {keys : Keys} {r : Disposition σ} {methods : List Header}
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (allow : Region.allowed d.header.size (World.Pure.input f))
@@ -44,7 +44,7 @@ theorem MoveEstimate.runs {d : Endpoint σ} {b : MoveEstimate}
     (sender : f.owner.val ≠ 0)
     (prediction : PredictedMoves peers keys f.owner r book (Remote.program d a j f) methods) :
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) b.frame
-      (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) := by
+      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success := by
   obtain ⟨tr,funded,eq⟩ := certificate
   simp only [priceMove,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at eq
   obtain ⟨n,ok,rfl⟩ := eq

@@ -282,12 +282,12 @@ theorem Trace.segment (ready : Ready j f true)
 variable {p : Process}
 /-- Backward composition. The caller provides funding for possible
     continuations only. The local price is computed from the checked trace. -/
-theorem Trace.runs {R : Outcome → Prop} (ready : Ready j f true)
+theorem Trace.runs {success : Bool} {R : Outcome → Prop} (ready : Ready j f true)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : Models j f Q tr xs t ws prog) (computed : tr.localLimit = some limit)
     (pt : Point j f true pc xs ws t p) (stage : Staged j true p)
-    (cont : ∀ r, tr.AtEdge j f Q prog r → Reserve.Runs (payment entry r) budget R) :
-    Reserve.Runs (payment entry p) (limit + budget) R := by
+    (cont : ∀ r, tr.AtEdge j f Q prog r → Reserve.Runs (payment entry r) budget R success) :
+    Reserve.Runs (payment entry p) (limit + budget) R success := by
   obtain ⟨r,path,atEdge⟩ := tr.segment (entry:=entry) ready ok proof computed p pt stage
   exact path.runs (cont r atEdge)
 

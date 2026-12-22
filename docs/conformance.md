@@ -28,6 +28,12 @@ After installation, choose any finite sequence of entered frames whose storage o
 
 The theorem begins at the creation envelope and uses the entered frame model. Address derivation, transaction inclusion, sender nonces and balance transfers by a parent frame lie outside this claim. Linked calls and proxies use their own delivery rules.
 
+### Linked ThreePool calls
+
+The [journal gas tables](../scripts/hence.md) partition the 38 methods. For 27 local methods the proof covers every frame gas budget. For 11 methods with external calls, [NextResolved](../Hence/IR/Auto/Batch/JournalFunding.lean) gives a sufficient budget when the pool model predicts a return or a rejection and each child it invokes succeeds in the peer model. Only the calls reached before rejection need predictions. The verifier checks the exact revert bytes and restoration of the credited state before transaction settlement.
+
+Use `frame` for a return. For a rejection by the pool use `denialFrame` in the gas report, or `frame + gas.denialExtra` in the journal tables. The five fixed read schedules reserve five additional gas for rejection. The six transfer schedules already include the required gas. A failing child call lies outside this numerical guarantee. The [history proof](../Hence/IR/Auto/Batch/JournalClosed.lean) still covers admitted transactions that revert or exhaust gas.
+
 ## Trailing calldata
 
 Suppose `data` already contains a selector and all argument words for a static ABI, at least `4 + 32 * n` bytes. Under the profile's preconditions, with identical state, environment and gas on entry, any byte string `suffix` satisfies

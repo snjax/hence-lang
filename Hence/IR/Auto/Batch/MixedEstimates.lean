@@ -22,7 +22,7 @@ def MixedFunded (peer : ReadPeer Scope) (c : Bytes) (p : Bucket.Plan)
     (pre : σ → Storage.State → Prop) (encode : σ → List Nat)
     (d : Endpoint σ) (tr : Remote.Sequence.Trace) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {methods : List Header}
-    {r : DSL.Fixed.Result σ} {budget : Nat},
+    {r : Disposition σ} {budget : Nat},
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
@@ -30,7 +30,7 @@ def MixedFunded (peer : ReadPeer Scope) (c : Bytes) (p : Bucket.Plan)
     FundedCalls f (fun _ => peer.reader) peer.writer r j (Remote.program d a j f) methods →
     peer.cost tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
-      (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r)
+      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success
 
 theorem mixedSchedule {rows : List FixedEntry.Row} {labels tags indices : List Nat}
     {ts : List Remote.Sequence.Trace} {ds : List (Endpoint σ)}
@@ -65,12 +65,12 @@ def mixedEstimates {ds : List (Endpoint σ)} {ts : List Remote.Sequence.Trace}
       obligations (MoveEstimate.MixedChecked peer c p pre encode) ds bs} :=
   estimateRows (ds:=ds) (ts:=ts) (meaning:=MixedFunded peer c p pre encode) (peer.price p) proof
 
-/-- This is a sufficient frame budget conditional on a successful logical
-    prediction, not a receipt prediction or a theorem about rejected calls. -/
+/-- The frame budget covers a predicted client return or rejection.
+    Every call made before the terminal must be enabled in its peer DSL. -/
 theorem MoveEstimate.mixedRuns {d : Endpoint σ} {b : MoveEstimate}
     (certificate : MoveEstimate.MixedChecked peer c p pre encode d b)
     {j : State} {f : World.Frame} {a : σ} {book : Books} {mix : Mixed peer}
-    {s : DSL.State} {r : DSL.Fixed.Result σ} {methods : List Header}
+    {s : DSL.State} {r : Disposition σ} {methods : List Header}
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (allow : Region.allowed d.header.size (World.Pure.input f))
@@ -79,7 +79,7 @@ theorem MoveEstimate.mixedRuns {d : Endpoint σ} {b : MoveEstimate}
     (sender : f.owner.val ≠ 0)
     (prediction : mix.Predict f.owner r book s (Remote.program d a j f) methods) :
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) b.frame
-      (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) := by
+      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success := by
   obtain ⟨tr,funded,eq⟩ := certificate
   simp only [ReadPeer.price,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at eq
   obtain ⟨n,ok,rfl⟩ := eq

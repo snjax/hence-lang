@@ -62,6 +62,21 @@ example {σ : Type} {peers keys owner book req target s t}
   rw [ok]
   exact .done
 
+-- A denial after a successful transfer keeps the exact error payload.
+-- The proof must still cover that transfer and the updated book.
+example {σ : Type} {peers keys owner book req target s} (msg : DSL.Fixed.Reason)
+    (step : Calls.Planned peers keys owner book req target .transferFrom s) :
+    Calls.PredictedMoves (σ := σ) peers keys owner (.denied msg.encode) book
+      (.call req (fun _ => .reason msg)) [req.method] :=
+  .send step .reason
+
+example {σ : Type} {peers keys owner book} {msg : DSL.Fixed.Reason} {other : EVM.Bytes}
+    (different : other ≠ msg.encode) :
+    ¬ Calls.PredictedMoves (σ := σ) peers keys owner (.denied other) book (.reason msg) [] := by
+  intro h
+  cases h
+  exact different rfl
+
 example : pair.check mutation (EVM.jumpdests mutation) 4 = false := by decide +kernel
 example : Calls.moveEstimate [spend] pair = none := by decide +kernel
 example : Calls.moveEstimate [send,spend] single = none := by decide +kernel

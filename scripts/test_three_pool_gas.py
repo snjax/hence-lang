@@ -66,12 +66,15 @@ def main():
         assert row["body"] > 0
         assert row["frame"] == row["entryFee"] + row["body"] + (0 if row["view"] else 105)
         if i in eligible:
+            assert "denialFrame" not in row
             assert row["reads"] is None
             assert gas.PROFILES[row["profile"]]["local"]
             assert (row["profile"] == "getters") == (i in getters)
         elif gas.PROFILES[row["profile"]].get("variablePaths"):
             assert row["reads"] is None and not method["view"]
+            assert row["denialFrame"] == row["frame"]
         else:
+            assert row["denialFrame"] == row["frame"] + 5
             assert row["reads"] and all(r["peerGas"] > 0 for r in row["reads"])
 
     # Presentation is independent of baseline prices and DSL row positions.
@@ -100,6 +103,10 @@ def main():
         group = data[profile]
         i = group["indices"][0]
         first, *rest = group["rows"]
+        if "denialFrame" in first:
+            denied = dict(first, denialFrame=first["denialFrame"] - 1)
+            wrong = dict(data, **{profile: dict(group, rows=[denied, *rest])})
+            rejected(lambda: gas.methods(wrong), "Invalid client denial budget")
         altered = dict(first, frame=first["frame"] + 1)
         shifted = dict(data, **{profile: dict(group, rows=[altered, *rest])})
         rejected(lambda: gas.methods(shifted), "Frame must equal")

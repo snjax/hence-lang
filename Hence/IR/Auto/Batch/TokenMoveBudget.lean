@@ -92,7 +92,7 @@ structure Moved (p : Process) (target : World.Address) (req : Request)
 /-- A backwards rule for all four generated boolean-reply guards. The
 premises for touched cells agree with `Calls.Covered`. The encoded calldata
 and the outcome of the actual call are derived, never assumed. -/
-theorem moveRuns {Q : Outcome → Prop}
+theorem moveRuns {success : Bool} {Q : Outcome → Prop}
     (site : Remote.Token.Site p req mode pc d ret xs scratch)
     (address : req.target = target.val) (method : IsTransferMethod m)
     (tag : req.method = TokenPeer.interface m)
@@ -105,8 +105,8 @@ theorem moveRuns {Q : Outcome → Prop}
     (eligible : Eligible m p.env.owner req.args s)
     (next : ∀ g a, Moved (fund p g) target req mode ret xs keys s m reserve a →
       Remote.Reserve.Runs (Remote.payment j (moveBack (fund p g) target req ret xs mode a))
-        reserve Q) :
-    Remote.Reserve.Runs (Remote.payment j p) (moveBudget mode reserve) Q := by
+        reserve Q success) :
+    Remote.Reserve.Runs (Remote.payment j p) (moveBudget mode reserve) Q success := by
   rw [Remote.Sequence.moveBill.eq j site,show (⟨req.target,site.bound⟩ : World.Address) = target
     from Fin.ext address]
   intro g budget

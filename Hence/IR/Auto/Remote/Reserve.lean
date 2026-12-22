@@ -69,13 +69,13 @@ theorem enough {a : Outcome} {args : EVM.Bytes} (rest : List Nat)
 
 /-- A sufficient funding certificate for an entire suffix. The desired
 receipt predicate can include the returned bytes and the final journal. -/
-def Runs (pay : Payment) (budget : Nat) (Q : Outcome → Prop) : Prop :=
-  ∀ gas, budget ≤ gas → ∃ o, pay gas = some o ∧ o.exit.success = true ∧ Q o
+def Runs (pay : Payment) (budget : Nat) (Q : Outcome → Prop) (success : Bool := true) : Prop :=
+  ∀ gas, budget ≤ gas → ∃ o, pay gas = some o ∧ o.exit.success = success ∧ Q o
 
 variable {j : State} {obs : List Observation} {pay : Payment} {Q : Outcome → Prop}
 
-theorem Runs.prepend (h : Runs pay tail Q) :
-    Runs (debit j obs cost need pay) (localCost cost need tail) Q := by
+theorem Runs.prepend {success : Bool} (h : Runs pay tail Q success) :
+    Runs (debit j obs cost need pay) (localCost cost need tail) Q success := by
   intro gas budget
   obtain ⟨eq,saved⟩ := localPaid (j := j) (obs := obs) (pay := pay) budget
   rw [eq]
@@ -87,7 +87,7 @@ theorem Runs.returned {raw : EVM.Bytes} {post : State}
       (localCost cost need 0) Q :=
   Runs.prepend (fun _ _ => ⟨_,rfl,rfl,h _⟩)
 
-theorem Runs.weaken {upper : Nat} (h : Runs pay tail Q) (bound : tail ≤ upper) :
-    Runs pay upper Q := fun g paid => h g (Nat.le_trans bound paid)
+theorem Runs.weaken {upper : Nat} {success : Bool} (h : Runs pay tail Q success) (bound : tail ≤ upper) :
+    Runs pay upper Q success := fun g paid => h g (Nat.le_trans bound paid)
 
 end Hence.IR.Auto.FrameProof.Remote.Reserve

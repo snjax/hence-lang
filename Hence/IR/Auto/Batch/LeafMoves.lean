@@ -35,7 +35,7 @@ theorem ReadPeer.moveRule (peer : ReadPeer Scope) (stable : peer.Stable scope)
     (change : peer.Change f.owner s req post) :
     WriteRule j f peer.profile.cap req (fun k =>
       Preserved j f.owner target k ∧ peer.profile.repr scope post (project k target)) := by
-  intro σ Q r entry pc d ret reserve xs scratch t p mode ready pt abi ok room next
+  intro R success entry pc d ret reserve xs scratch t p mode ready pt abi ok room next
   have site : Remote.Token.Site p req mode pc d ret xs scratch :=
     ⟨by rw [pt.code];exact ok,abi,pt.cpu,room⟩
   rw [Remote.Sequence.moveBill.eq entry site,show (⟨req.target,site.bound⟩ : World.Address) = target
@@ -101,7 +101,7 @@ theorem ReadRule.raise {lo hi : Header → Nat} (rule : ReadRule j f true lo req
 
 theorem WriteRule.raise {lo hi : Nat} {next : State → Prop} (rule : WriteRule j f lo req next)
     (le : lo ≤ hi) : WriteRule j f hi req next := by
-  intro σ Q r entry pc d ret reserve xs scratch t p mode ready pt abi ok room tail
+  intro R success entry pc d ret reserve xs scratch t p mode ready pt abi ok room tail
   refine Remote.Reserve.Runs.weaken
     (rule (mode:=mode) (ret:=ret) (xs:=xs) (scratch:=scratch) (d:=d) ready pt abi ok room tail) ?_
   simp only [writeBill,Remote.Reserve.call,Remote.Reserve.inverse]
@@ -128,12 +128,14 @@ structure Mixed.Ready (mix : Mixed peer) (owner : World.Address) (j : State)
   loaded : j.ledger.code mix.asset = peer.profile.code
   rep : peer.profile.repr mix.scope s (project j mix.asset)
 
-/-- A logical success prediction advances only the touched role. It
+/-- A logical path prediction advances only the touched role. It
     mentions no EVM outcome or physical state after a call. -/
-inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) (out : DSL.Fixed.Result σ) :
-    Books → DSL.State → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done {book : Books} {s : DSL.State} : Predict mix owner out book s (.done out) []
-  | query {book : Books} {s : DSL.State} {req : Request} {target : World.Address} {n : Nat}
+inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) :
+    Disposition σ → Books → DSL.State → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} {book : Books} {s : DSL.State} : Predict mix owner (.done r) book s (.done r) []
+  | fail {book : Books} {s : DSL.State} : Predict mix owner (.denied []) book s .fail []
+  | reason {msg : Reason} {book : Books} {s : DSL.State} : Predict mix owner (.denied msg.encode) book s (.reason msg) []
+  | query {out : Disposition σ} {book : Books} {s : DSL.State} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (listed : mix.peers target)
       (isView : req.method.view = true) (supported : TokenPeer.supports [req.method] = true)
@@ -141,12 +143,12 @@ inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) (out : DSL.Fi
       (read : readValue req (book target) = some n)
       (tail : Predict mix owner out book s (k (.returned [n])) rest) :
       Predict mix owner out book s (.call req k) (req.method::rest)
-  | send {book : Books} {s : DSL.State} {req : Request} {target : World.Address} {m : Token.Method}
+  | send {out : Disposition σ} {book : Books} {s : DSL.State} {req : Request} {target : World.Address} {m : Token.Method}
       {post : DSL.State} {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (step : Planned mix.peers mix.keys owner book req target m post)
       (tail : Predict mix owner out (put book target post) s (k (.returned [1])) rest) :
       Predict mix owner out book s (.call req k) (req.method::rest)
-  | leafQuery {book : Books} {s : DSL.State} {req : Request} {n : Nat}
+  | leafQuery {out : Disposition σ} {book : Books} {s : DSL.State} {req : Request} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = mix.asset.val) (isView : req.method.view = true)
       (called : req.method ∈ peer.headers)
@@ -155,7 +157,7 @@ inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) (out : DSL.Fi
         ans.1.result = .success n)
       (tail : Predict mix owner out book s (k (.returned [n])) rest) :
       Predict mix owner out book s (.call req k) (req.method::rest)
-  | leafMove {book : Books} {s post : DSL.State} {req : Request}
+  | leafMove {out : Disposition σ} {book : Books} {s post : DSL.State} {req : Request}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = mix.asset.val) (mutable : req.method.view = false)
       (called : req.method ∈ peer.headers) (change : peer.Change owner s req post)
@@ -163,18 +165,20 @@ inductive Mixed.Predict (mix : Mixed peer) (owner : World.Address) (out : DSL.Fi
       Predict mix owner out book s (.call req k) (req.method::rest)
 
 theorem Mixed.Predict.funded {mix : Mixed peer} {book : Books}
-    {r : DSL.Fixed.Result σ} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
+    {r : Disposition σ} {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)}
     {methods : List Header}
     (prediction : mix.Predict f.owner r book s prog methods)
     (initial : mix.Ready f.owner j book s) (depth : j.depth + 1 ≤ 1024) (sender : f.owner.val ≠ 0) :
     FundedCalls f (fun _ => peer.reader) peer.writer r j prog methods := by
   induction prediction generalizing j with
   | done => exact .done
-  | @query book s req target n k headers addr listed isView supported seen read tail ih =>
+  | fail => exact .fail
+  | reason => exact .reason
+  | @query out book s req target n k headers addr listed isView supported seen read tail ih =>
     exact .query addr isView
       (ReadRule.raise (hi:=fun _ => peer.reader) (tokenRule (TokenPeer.effects supported) initial.coins depth listed (by simp) seen read)
         (Nat.le_trans (MoveTree.queryCap _) (Nat.le_max_left ..))) (ih initial depth)
-  | @send book s req target m post k headers step tail ih =>
+  | @send out book s req target m post k headers step tail ih =>
     have isView : req.method.view = false := by
       rw [step.tag]
       rcases step.method with rfl | rfl <;> rfl

@@ -131,11 +131,11 @@ def ReadPeer.checked (peer : ReadPeer Scope) {pre : σ → Storage.State → Pro
 
 /-- A prediction over the leaf DSL and the original client frame. No
     assumption on EVM outcomes, intermediate processes, or gas is needed. -/
-inductive ReadPeer.Predict (peer : ReadPeer Scope) (j : State) (f : World.Frame)
-    (out : DSL.Fixed.Result σ) :
-    DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done : peer.Predict j f out (.done out) []
-  | query {req : Request} {target : World.Address} {n : Nat} {scope : Scope} {s : DSL.State}
+inductive ReadPeer.Predict (peer : ReadPeer Scope) (j : State) (f : World.Frame) :
+    Disposition σ → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} : peer.Predict j f (.done r) (.done r) []
+  | fail {rest : List Header} : peer.Predict j f (.denied []) .fail rest
+  | query {out : Disposition σ} {req : Request} {target : World.Address} {n : Nat} {scope : Scope} {s : DSL.State}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (called : req.method ∈ peer.headers)
       (native : World.Calls.precompile target = false) (other : target ≠ f.owner)
@@ -147,12 +147,13 @@ inductive ReadPeer.Predict (peer : ReadPeer Scope) (j : State) (f : World.Frame)
       (tail : peer.Predict j f out (k (.returned [n])) rest) :
       peer.Predict j f out (.call req k) (req.method::rest)
 
-theorem ReadPeer.Predict.funded {peer : ReadPeer Scope} {r : DSL.Fixed.Result σ}
+theorem ReadPeer.Predict.funded {peer : ReadPeer Scope} {r : Disposition σ}
     {prog : DSL.Fixed.Flow (DSL.Fixed.Result σ)} {methods : List Header} {held : Bool}
     (prediction : peer.Predict j f r prog methods) (depth : j.depth + 1 ≤ 1024) :
     FundedReads j f held peer.rate r prog methods := by
   induction prediction with
   | done => exact .done
+  | fail => exact .fail
   | query addr called native other loaded rep read _ ih =>
     exact .query addr (peer.rule called depth native other loaded rep read) ih
 
@@ -161,15 +162,15 @@ theorem ReadPeer.runs (peer : ReadPeer Scope) {pre : σ → Storage.State → Pr
     {hint : Remote.Hint} {hs : List Header} {b : ReadEstimate}
     (funded : PricedFrame c p pre encode d hint.2)
     (computed : priceReadWith (priceSchedule peer.rate) p hs d.header hint = some b)
-    {a : σ} {r : DSL.Fixed.Result σ}
+    {a : σ} {r : Disposition σ}
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (allow : Region.allowed d.header.size (World.Pure.input f))
     (ready : Remote.Ready j f (!d.header.view)) (rep : pre a (project j f.owner))
     (depth : j.depth + 1 ≤ 1024)
     (prediction : peer.Predict j f r (Remote.program d a j f) b.methods) :
-    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) b.frame
-      (Returned (Remote.Agrees encode d.header (project j f.owner)) r) := by
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (b.frame + r.padding)
+      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
   simp only [priceReadWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at computed
   obtain ⟨_,_,_,_,_,_,_,actual,rfl⟩ := computed
   exact funded img native hit allow ready rep (prediction.funded depth) actual

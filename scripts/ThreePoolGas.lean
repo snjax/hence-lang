@@ -50,6 +50,7 @@ private def method (h : DSL.Fixed.Header) (idx : Nat) : Json :=
 
 private def row (rate : DSL.Fixed.Header → Nat) (b : Calls.ReadEstimate) : Json :=
   Json.mkObj [("signature",toJson b.signature), ("body",toJson b.body),
+    ("denialFrame",toJson (b.frame + Calls.Disposition.padding (σ := Pool) (.denied []))),
     ("frame",toJson b.frame), ("reads",toJson (b.methods.map fun h =>
       Json.mkObj [("signature",toJson h.canonical), ("peerGas",toJson (rate h))]))]
 

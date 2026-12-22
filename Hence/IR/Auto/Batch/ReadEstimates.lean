@@ -3,7 +3,8 @@ import Hence.IR.Auto.Batch.Funded
 /-! Compute a budget table directly from the lifted paths of a Fixed client.
 The recognizer is a source of candidate schedules, not evidence that a call
 succeeds. The funding rule still requires replay of the same paths and a
-successful prediction in the DSL using the initial peer states. -/
+prediction in the DSL using the initial peer states. A client may return
+or revert after any successfully predicted prefix of reads. -/
 namespace Hence.IR.Auto.Batch.Timed.Calls
 open EVM DSL.Fixed FrameProof
 
@@ -127,7 +128,7 @@ theorem ReadEstimate.runs {σ : Type} {pre : σ → Storage.State → Prop}
     (funded : ReadFunded c p pre encode d hint.2)
     (computed : priceRead p hs d.header hint = some b)
     {j : State} {f : World.Frame} {a : σ} {book : Books} {peers : Peers}
-    {keys : Keys} {r : DSL.Fixed.Result σ}
+    {keys : Keys} {r : Disposition σ}
     (img : j.ledger.code f.codeAt = c) (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag d.header)
     (allow : Region.allowed d.header.size (World.Pure.input f))
@@ -135,8 +136,8 @@ theorem ReadEstimate.runs {σ : Type} {pre : σ → Storage.State → Prop}
     (initial : Ready peers keys f.owner j book) (depth : j.depth + 1 ≤ 1024)
     (effects : TokenPeer.Effects hs Token.code)
     (prediction : PredictedReads hs peers keys book r (Remote.program d a j f) b.methods) :
-    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) b.frame
-      (Returned (Remote.Agrees encode d.header (project j f.owner)) r) := by
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (b.frame + r.padding)
+      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success := by
   simp only [priceRead,priceReadWith,bind,pure,Option.bind_eq_some_iff,Option.some.injEq] at computed
   obtain ⟨_,_,_,_,_,_,_,actual,rfl⟩ := computed
   exact funded img native hit allow ready rep initial depth effects prediction actual

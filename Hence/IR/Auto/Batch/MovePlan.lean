@@ -33,11 +33,12 @@ structure Planned (peers : Peers) (keys : Keys) (owner : World.Address)
     {args := req.args, sender := owner.val, read := book target} []
     {result := .success 1,trace := effects} post
 
-inductive PredictedMoves (peers : Peers) (keys : Keys) (owner : World.Address)
-    (out : DSL.Fixed.Result σ) :
-    Books → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done {book : Books} : PredictedMoves peers keys owner out book (.done out) []
-  | query {book : Books} {req : Request} {target : World.Address} {n : Nat}
+inductive PredictedMoves (peers : Peers) (keys : Keys) (owner : World.Address) :
+    Disposition σ → Books → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} {book : Books} : PredictedMoves peers keys owner (.done r) book (.done r) []
+  | fail {book : Books} : PredictedMoves peers keys owner (.denied []) book .fail []
+  | reason {msg : Reason} {book : Books} : PredictedMoves peers keys owner (.denied msg.encode) book (.reason msg) []
+  | query {out : Disposition σ} {book : Books} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (listed : peers target)
       (isView : req.method.view = true) (supported : TokenPeer.supports [req.method] = true)
@@ -45,7 +46,7 @@ inductive PredictedMoves (peers : Peers) (keys : Keys) (owner : World.Address)
       (read : readValue req (book target) = some n)
       (tail : PredictedMoves peers keys owner out book (k (.returned [n])) rest) :
       PredictedMoves peers keys owner out book (.call req k) (req.method::rest)
-  | send {book : Books} {req : Request} {target : World.Address} {m : Token.Method}
+  | send {out : Disposition σ} {book : Books} {req : Request} {target : World.Address} {m : Token.Method}
       {post : DSL.State} {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (step : Planned peers keys owner book req target m post)
       (tail : PredictedMoves peers keys owner out (put book target post) (k (.returned [1])) rest) :
@@ -109,7 +110,7 @@ theorem preserved {a : Outcome} {stack : List Nat}
     provide its physical postcondition to the remaining calls. -/
 def WriteRule (j : State) (f : World.Frame) (limit : Nat)
     (req : Request) (post : State → Prop) : Prop :=
-  ∀ {σ : Type} {Q : Remote.Postcondition σ} {r : DSL.Fixed.Result σ} {entry : State}
+  ∀ {R : Outcome → Prop} {success : Bool} {entry : State}
     {pc d ret budget : Nat} {xs scratch : List Nat} {t : Storage.State}
     {p : Process} {mode : AbiCall.Ack}, Remote.Ready j f true →
     Point j f true pc (Remote.Token.stack req mode ret xs) (Remote.Token.words req scratch) t p →
@@ -120,20 +121,21 @@ def WriteRule (j : State) (f : World.Frame) (limit : Nat)
       k.ledger.code f.codeAt = j.ledger.code f.codeAt → context k f = context j f →
       ∀ v u, u.current = t.current → u.logs = k.ledger.state.logs →
       ∀ q, Point k f true ret xs (v::(req.args++scratch)) u q →
-      Remote.Reserve.Runs (payment entry q) budget (Returned Q r)) →
-    Remote.Reserve.Runs (payment entry p) (writeBill limit mode budget) (Returned Q r)
+      Remote.Reserve.Runs (payment entry q) budget R success) →
+    Remote.Reserve.Runs (payment entry p) (writeBill limit mode budget) R success
 
-inductive FundedCalls (f : World.Frame) (rate : Header → Nat) (limit : Nat)
-    (out : DSL.Fixed.Result σ) :
-    State → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
-  | done {j : State} : FundedCalls f rate limit out j (.done out) []
-  | query {j : State} {req : Request} {target : World.Address} {n : Nat}
+inductive FundedCalls (f : World.Frame) (rate : Header → Nat) (limit : Nat) :
+    Disposition σ → State → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List Header → Prop where
+  | done {r : DSL.Fixed.Result σ} {j : State} : FundedCalls f rate limit (.done r) j (.done r) []
+  | fail {j : State} : FundedCalls f rate limit (.denied []) j .fail []
+  | reason {msg : Reason} {j : State} : FundedCalls f rate limit (.denied msg.encode) j (.reason msg) []
+  | query {out : Disposition σ} {j : State} {req : Request} {target : World.Address} {n : Nat}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (addr : req.target = target.val) (isView : req.method.view = true)
       (rule : ReadRule j f true rate req target n)
       (tail : FundedCalls f rate limit out j (k (.returned [n])) rest) :
       FundedCalls f rate limit out j (.call req k) (req.method::rest)
-  | send {j : State} {req : Request} {post : State → Prop}
+  | send {out : Disposition σ} {j : State} {req : Request} {post : State → Prop}
       {k : Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List Header}
       (isView : req.method.view = false) (rule : WriteRule j f limit req post)
       (tail : ∀ j', post j' → FundedCalls f rate limit out j' (k (.returned [1])) rest) :
@@ -145,7 +147,7 @@ theorem Planned.rule
     (step : Planned peers keys f.owner book req target m post) :
     WriteRule j f Token.MaxGas.reserve req (fun k =>
       Preserved j f.owner target k ∧ Ready peers keys f.owner k (put book target post)) := by
-  intro σ Q r entry pc d ret budget xs scratch t p mode ready pt abi ok room next
+  intro R success entry pc d ret budget xs scratch t p mode ready pt abi ok room next
   have before : Ready peers keys f.owner (AbiCall.entry p target) book :=
     initial.reframe (base:=Remote.base j f true) rfl rfl pt.ledger
   obtain ⟨_,native,installed,reach,rep⟩ := before target step.listed
@@ -219,19 +221,60 @@ private theorem finishRuns (ready : Remote.Ready j f true)
       rw [pt.billDone entry ready ⟨ok.1,ok.2.1,ok.2.2.1⟩ (.word ok.2.2.2) (by simp; omega)]
       exact Remote.Reserve.Runs.returned (fun _ => ⟨t,_,rfl,model.2⟩)
 
+private theorem rejectRuns (edge : tr.AtEdge j f Q .fail p) :
+    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome entry Q (.denied [])) false := by
+  obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
+  have valid := atBoundary mem
+  unfold Remote.Sequence.Models at model
+  have denied : edge = .revert := by
+    cases edge <;> try contradiction
+    all_goals first | rfl | simp [Trace.eval] at model
+  subst edge
+  simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  rw [Trace.eval] at model
+  exact (deniedRuns pt ⟨ok.1,ok.2.1,ok.2.2.1,ok.2.2.2⟩ model.1).weaken (by decide)
+
+/-- The reason payload has already been built and paid for by the local
+    trace. The REVERT itself uses zero gas and restores the entry journal. -/
+private theorem explainRuns {msg : Reason} (edge : tr.AtEdge j f Q (.reason msg) p) :
+    Remote.Reserve.Runs (payment entry p) 104 (Disposition.matchesOutcome entry Q (.denied msg.encode)) false := by
+  obtain ⟨edge,mem,pc,xs,ws,t,ok,model,pt,_⟩ := edge
+  have valid := atBoundary mem
+  unfold Remote.Sequence.Models at model
+  have denied : edge = .reason := by
+    cases edge <;> try contradiction
+    all_goals first | rfl | simp [Trace.eval] at model
+  subst edge
+  rcases xs with _|⟨off,_|⟨len,xs⟩⟩ <;> try contradiction
+  simp only [Trace.check,Region.sees,Bool.and_eq_true,decide_eq_true_eq,and_true] at ok
+  rw [Trace.eval] at model
+  intro gas _
+  exact ⟨_,halt (halt_pure (Remote.Sequence.explainStep (pt.fund gas) ok model.1 model.2)
+    (Nat.zero_le _)) entry,rfl,rfl,rfl⟩
+
+variable {r : Disposition σ}
+
 theorem runCalls {rate : Header → Nat} {limit : Nat}
     (ready : Remote.Ready j f true)
     (prediction : FundedCalls f rate limit r j prog methods)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (plan : CoversBy rate limit methods tr budget) :
-    Remote.Reserve.Runs (payment entry p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome entry Q r) r.success := by
   induction prediction generalizing budget tr pc xs t ws p with
   | done =>
     obtain ⟨n,nval,limit⟩ := plan
     exact (tr.runs ready ok model nval pt (by intro h;contradiction)
       (fun _ edge => finishRuns ready edge)).weaken limit
-  | @query j req target n k headers addr isView rule tail ih =>
+  | fail =>
+    obtain ⟨n,nval,limit⟩ := plan
+    exact (tr.runs ready ok model nval pt (by intro h;contradiction)
+      (fun _ edge => rejectRuns edge)).weaken limit
+  | reason =>
+    obtain ⟨n,nval,limit⟩ := plan
+    exact (tr.runs ready ok model nval pt (by intro h;contradiction)
+      (fun _ edge => explainRuns edge)).weaken limit
+  | @query out j req target n k headers addr isView rule tail ih =>
     obtain ⟨price,b,localEq,total,shared⟩ := plan
     refine (tr.runs (budget:=b) ready ok model localEq pt (by intro h; contradiction) ?_).weaken total
     intro q edge
@@ -273,7 +316,7 @@ theorem runCalls {rate : Header → Nat} {limit : Nat}
           ready addr rule point staged abi check (by simp [StaticRead.Resume.fits]) room
           (fun small warm _ subPt _ => ih ready last (cont n small warm) subPt tailPlan)
 
-  | @send j req post k headers isView rule tail ih =>
+  | @send out j req post k headers isView rule tail ih =>
     obtain ⟨price,b,localEq,total,shared⟩ := plan
     refine (tr.runs (budget:=b) ready ok model localEq pt (by intro h; contradiction) ?_).weaken total
     intro q edge
@@ -315,17 +358,19 @@ theorem runMoves
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (plan : Covers methods tr budget) :
-    Remote.Reserve.Runs (payment entry p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment entry p) budget (Disposition.matchesOutcome entry Q r) r.success := by
   suffices funded : FundedCalls f queryCost Token.MaxGas.reserve r j prog methods from
     runCalls ready funded ok model pt plan
   clear ok model pt plan ready
   induction prediction generalizing j with
   | done => exact .done
-  | @query book req target n k headers addr listed isView supported seen read tail ih =>
+  | fail => exact .fail
+  | reason => exact .reason
+  | @query out book req target n k headers addr listed isView supported seen read tail ih =>
     exact .query addr isView
       (tokenRule (TokenPeer.effects supported) initial depth listed (by simp) seen read)
       (ih initial depth)
-  | @send book req target m post k headers step tail ih =>
+  | @send out book req target m post k headers step tail ih =>
     have isView : req.method.view = false := by
       rw [step.tag]
       rcases step.method with rfl|rfl <;> rfl
@@ -334,8 +379,8 @@ theorem runMoves
     exact ih h.2 (by rw [h.1.depth];exact depth)
 
 /-- The computed bound covers every local segment, nested token invocation
-    and response guard up to and including release and STOP. The entry point
-    is after acquisition of the lock; the enclosing dispatch is separate.
+    and response guard up to the return or client rejection. The entry
+    point is after lock acquisition. The enclosing dispatch is separate.
     The prediction follows only DSL transitions on the initial books. -/
 theorem moveEstimateRuns
     (ready : Remote.Ready j f true) (initial : Ready peers keys f.owner j book)
@@ -344,7 +389,7 @@ theorem moveEstimateRuns
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (model : Remote.Sequence.Models j f Q tr xs t ws prog)
     (pt : Point j f true pc xs ws t p) (computed : moveEstimate methods tr = some budget) :
-    Remote.Reserve.Runs (payment j p) budget (Returned Q r) := by
+    Remote.Reserve.Runs (payment j p) budget (Disposition.matchesOutcome j Q r) r.success := by
   exact runMoves ready initial depth sender prediction ok model pt (orderedMoves.sound computed)
 
 end Hence.IR.Auto.Batch.Timed.Calls

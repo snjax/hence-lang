@@ -339,6 +339,10 @@ def inputs(work, package, rows):
     assert book["completion"]["scope"] == "JournalReplay.setupScope"
     assert book["lpPairsVisited"] == 1 and f"0x{150:040x}" in book["addresses"]
     for name in ("localFrames", "coinReads", "lpReads", "moveFrames"):
+        if name != "localFrames":
+            assert extra[name]["gas"] == dict(externalCalls=True, denialExtra=0 if name == "moveFrames" else 5)
+            assert "each executed peer call succeeds in the peer model" in extra[name]["requires"]
+            assert "revert bytes" in extra[name]["result"]
         assert extra[name]["admitted"] == dict(
             rule="JournalReplay.Participants.PrefixResult.admitted", book=domain["book"],
             histories=["closedHistories", "ordinaryHistories"], cut="any request boundary")

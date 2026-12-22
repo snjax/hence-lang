@@ -380,20 +380,20 @@ theorem Trace.segment (ready : Ready j f held)
     (fun edge he pc xs ws t _ chk model pt stage => ⟨edge,he,pc,xs,ws,t,chk,model,pt,stage⟩)
 
 variable {p q : Process} {a b : Nat}
-theorem Segment.runs {Q : Outcome → Prop} (h : Segment entry p q a)
-    (tail : Reserve.Runs (payment entry q) b Q) : Reserve.Runs (payment entry p) (a+b) Q := by
+theorem Segment.runs {success : Bool} {Q : Outcome → Prop} (h : Segment entry p q a)
+    (tail : Reserve.Runs (payment entry q) b Q success) : Reserve.Runs (payment entry p) (a+b) Q success := by
   obtain ⟨cost,need,ok,cap,_,_,eq⟩ := h
   rw [eq]
   exact tail.prepend.weaken (by unfold Reserve.localCost; omega)
 
 /-- Backward composition. The caller provides funding for possible
     continuations only. The local price is computed from the checked trace. -/
-theorem Trace.runs {R : Outcome → Prop} (ready : Ready j f held)
+theorem Trace.runs {success : Bool} {R : Outcome → Prop} (ready : Ready j f held)
     (ok : tr.check (j.ledger.code f.codeAt) (jumpdests (j.ledger.code f.codeAt)) pc = true)
     (proof : Models j f held Q tr xs t ws prog) (computed : tr.localLimit = some limit)
     (pt : Point j f held pc xs ws t p) (stage : Staged j held p)
-    (cont : ∀ r, tr.AtEdge j f held Q prog r → Reserve.Runs (payment entry r) budget R) :
-    Reserve.Runs (payment entry p) (limit + budget) R := by
+    (cont : ∀ r, tr.AtEdge j f held Q prog r → Reserve.Runs (payment entry r) budget R success) :
+    Reserve.Runs (payment entry p) (limit + budget) R success := by
   obtain ⟨r,path,atEdge⟩ := tr.segment (entry:=entry) ready ok proof computed p pt stage
   exact path.runs (cont r atEdge)
 

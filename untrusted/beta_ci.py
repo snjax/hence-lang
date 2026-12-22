@@ -24,6 +24,8 @@ SUITES = {
         ANVIL,
         (*PY, "bench/v1_market_history.py", "--check"),
         (*PY, "bench/three_pool_history.py", "--access-list", "--check"),
+        (*PY, "scripts/test_three_pool_gas.py"),
+        (*PY, "scripts/test_three_pool_budget.py"),
         (*PY, "scripts/test_auto_gas_evm.py"),
         (*PY, "scripts/test_auto_constructor_evm.py"),
         (*PY, "scripts/test_proxy_runtime.py", "--anvil"),

@@ -73,9 +73,41 @@ def NextDirect (owner : Address) (k : State) (d : DSL.Fixed.Endpoint σ)
     ∃ o, driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
       o.exit.success = true ∧ o.exit = .returned (FrameProof.payload r.values)
 
+open Timed.Calls (Disposition)
+
+/-- A priced rejection restores the complete credited journal and returns
+    the DSL error bytes. Transaction fees are then settled as usual. -/
+def PredictedExit (entry : State) : Disposition σ → Outcome → Prop
+  | .done r => fun o => o.exit = .returned (FrameProof.payload r.values)
+  | .denied raw => fun o => o.pending = entry ∧ o.exit = .reverted raw
+
+theorem predictedExit_of {Q : Remote.Postcondition σ} {entry : State} {r : Disposition σ} {o : Outcome}
+    (post : Disposition.matchesOutcome entry Q r o)
+    (wire : ∀ {u st raw}, Q u st raw → raw = FrameProof.payload u.values) :
+    PredictedExit entry r o := by
+  cases r with
+  | denied => exact post
+  | done =>
+    obtain ⟨_,_,returned,h⟩ := post
+    exact returned.trans (congrArg _ (wire h))
+
+/-- Meter both successful client calls and explicit client rejections.
+    A prediction is a logical path, with obligations only for peers visited
+    before the terminal. It never refers to observed EVM execution. -/
+def NextResolved (owner : Address) (k : State) (d : DSL.Fixed.Endpoint σ)
+    (limit : Disposition σ → Nat) (predict : Request → Disposition σ → Prop) :=
+  ∀ (i : Request) (r : Disposition σ),
+    Coverage.Direct owner i.frame → i.opening.isSome = true → i.payable k →
+    ((!d.header.view) = true → i.frame.readOnly = false) →
+    Region.sig (World.Pure.input i.frame) = FixedEntry.tag d.header →
+    Region.allowed d.header.size (World.Pure.input i.frame) → limit r ≤ i.frame.gas →
+    predict i r →
+    ∃ o, driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      o.exit.success = r.success ∧ PredictedExit (i.credit k) r o
+
 def NextFrame (owner : Address) (k : State) (d : DSL.Fixed.Endpoint σ)
-    (b : Timed.Calls.ReadEstimate) (predict : Request → DSL.Fixed.Result σ → Prop) :=
-  NextDirect owner k d b.frame predict
+    (b : Timed.Calls.ReadEstimate) (predict : Request → Disposition σ → Prop) :=
+  NextResolved owner k d (fun r => b.frame + r.padding) predict
 
 def NextRead (owner : Address) (hs : List DSL.Fixed.Header) (ps : Timed.Calls.Peers)
     (keys : Timed.Calls.Keys) (book : Timed.Calls.Books) (k : State) (s : σ)
@@ -112,8 +144,8 @@ theorem directEntry {i : Request} {acts : Bool}
 
 /-- The journal opening, sender payment, frame envelope and receipt are
     common to all direct calls. Only the prediction and tariff vary. -/
-theorem nextDirect {d : DSL.Fixed.Endpoint σ} {limit : Nat}
-    {predict : Request → DSL.Fixed.Result σ → Prop}
+theorem nextResolved {d : DSL.Fixed.Endpoint σ} {limit : Disposition σ → Nat}
+    {predict : Request → Disposition σ → Prop}
     (closed : Coverage.Closed pre encode ds) (gated : Gate.Screened rt)
     (native : World.Calls.precompile owner = false) (image : k.ledger.code owner = rt)
     (start : pre s (project k owner))
@@ -124,8 +156,8 @@ theorem nextDirect {d : DSL.Fixed.Endpoint σ} {limit : Nat}
       Remote.Ready (i.credit k) i.frame (!d.header.view) →
       pre s (project (i.credit k) i.frame.owner) → (i.credit k).depth + 1 ≤ 1024 →
       predict i r → Remote.Reserve.Runs (fun gas => World.Execution.run (i.credit k) {i.frame with gas})
-        limit (fun o => o.exit = .returned (FrameProof.payload r.values))) :
-    NextDirect owner k d limit predict := by
+        (limit r) (PredictedExit (i.credit k) r) r.success) :
+    NextResolved owner k d limit predict := by
   intro i r direct opened pay write hit allow enough prediction
   obtain ⟨code,normal,ready,rep,depth⟩ := directEntry closed gated native image start direct opened write
   have funded := fund i r direct code normal hit allow ready rep depth prediction
@@ -134,7 +166,7 @@ theorem nextDirect {d : DSL.Fixed.Endpoint σ} {limit : Nat}
   exact ⟨o,by simp [driveJournal,pay,ran],ok,returned⟩
 
 theorem nextFrame {d : DSL.Fixed.Endpoint σ} {b : Timed.Calls.ReadEstimate}
-    {predict : Request → DSL.Fixed.Result σ → Prop}
+    {predict : Request → Disposition σ → Prop}
     (closed : Coverage.Closed pre encode ds) (gated : Gate.Screened rt)
     (native : World.Calls.precompile owner = false) (image : k.ledger.code owner = rt)
     (start : pre s (project k owner))
@@ -145,13 +177,14 @@ theorem nextFrame {d : DSL.Fixed.Endpoint σ} {b : Timed.Calls.ReadEstimate}
       Remote.Ready (i.credit k) i.frame (!d.header.view) →
       pre s (project (i.credit k) i.frame.owner) → (i.credit k).depth + 1 ≤ 1024 →
       predict i r → Remote.Reserve.Runs (fun gas => World.Execution.run (i.credit k) {i.frame with gas})
-        b.frame (Timed.Calls.Returned (Remote.Agrees encode d.header (project (i.credit k) i.frame.owner)) r)) :
+        (b.frame + r.padding) (Disposition.matchesOutcome (i.credit k)
+          (Remote.Agrees encode d.header (project (i.credit k) i.frame.owner)) r) r.success) :
     NextFrame owner k d b predict := by
-  apply nextDirect closed gated native image start
+  apply nextResolved closed gated native image start
   intro i r direct code normal hit allow ready rep depth prediction gas enough
-  obtain ⟨o,ran,ok,_,_,returned,_,raw,_⟩ :=
+  obtain ⟨o,ran,ok,post⟩ :=
     fund i r direct code normal hit allow ready rep depth prediction gas enough
-  exact ⟨o,ran,ok,returned.trans (congrArg _ raw)⟩
+  exact ⟨o,ran,ok,predictedExit_of post (fun h => h.2.1)⟩
 
 private theorem nextRead {hint : Remote.Hint} {d : DSL.Fixed.Endpoint σ}
     {b : Timed.Calls.ReadEstimate}

@@ -15,7 +15,7 @@ import sys
 
 import lake_build
 import verify
-from verify_three_pool import peer_image
+from verify_three_pool import READ_DENIAL_EXTRA, peer_image
 
 ROOT = verify.ROOT
 COIN = ROOT / "backend/token.runtime.hex"
@@ -65,7 +65,7 @@ PROFILES = {
             "coin addresses fit 160 bits and balances fit words.",
             "Calls.Ready: each selected peer has the coin image and reachable token "
             "state with Token.Represents for the required storage keys.",
-            "Calls.PredictedReads: the DSL succeeds with the ordered calls shown, "
+            "Calls.PredictedReads: the DSL returns or denies after an ordered prefix of the listed reads, "
             "including key coverage and the results from those token states.",
         ],
     },
@@ -92,7 +92,7 @@ PROFILES = {
         "conditions": [
             "Eventful.Ready virtualWords storage: pool slots match the DSL state, "
             "amplification parameters, times and balances fit words, LP address fits 160 bits.",
-            "ReadPeer.Predict: the DSL succeeds with the ordered calls shown and "
+            "ReadPeer.Predict: the DSL returns or denies after an ordered prefix of the listed reads with "
             "their specified results from a valid CurveLP state represented at the LP image.",
         ],
     },
@@ -165,7 +165,7 @@ for group, table in (("deposit", "depositChecked"), ("remove", "removeChecked"),
             "Mixed.Ready holds for the initial token books and covered keys. The CurveLP "
             "image represents the LP state at a separate non-precompile address distinct "
             "from the pool and all coin peers.",
-            "Mixed.Predict holds for the successful DSL path, with the specified child "
+            "Mixed.Predict holds for the DSL path through a return or denial, with the specified child "
             "results and state transitions for every token and LP call in sequence.",
         ],
     }
@@ -234,6 +234,13 @@ def methods(data):
             if row["frame"] != h["entryFee"] + row["body"] + (0 if h["view"] else 105):
                 raise ValueError("Frame must equal entry, lock acquisition and body cost")
             h.update(status="conditional", body=row["body"], frame=row["frame"], reads=row.get("reads"))
+            if not local:
+                if profile.get("variablePaths"):
+                    h["denialFrame"] = row["frame"]
+                else:
+                    if type(row.get("denialFrame")) is not int or row["denialFrame"] != row["frame"] + READ_DENIAL_EXTRA:
+                        raise ValueError("Invalid client denial budget")
+                    h["denialFrame"] = row["denialFrame"]
             del h["reason"]
     for h in result:
         if h["local"] and h["frame"] is None:
@@ -258,9 +265,12 @@ def report(runtime=None, coin=COIN, lp=LP):
                         "for a matching, unlocked, allowed call with enough gas for this prefix. "
                         "Excludes the action lock write and method body. Included in frame where "
                         "known. This is not a sufficient budget for the call.",
-            "frame": "Sufficient gas at EVM frame entry for the predicted DSL outcome, "
+            "frame": "Sufficient gas at EVM frame entry for a return or a local method denial, "
                      "including dispatch. Excludes transaction intrinsic "
                      "gas, deployment and any parent frame. Actual consumption may be lower.",
+            "denialFrame": "For methods with peer calls, sufficient frame gas for a client denial "
+                           "with exact revert bytes and rollback. Both bounds require every executed "
+                           "child call to succeed in the peer model.",
             "body": "Includes lock release for actions. Already included in frame.",
             "reads": "Ordered getter schedule for fixed peer reads. Null otherwise.",
             "peerGas": "Child budget from the certified peer profile, included in body.",

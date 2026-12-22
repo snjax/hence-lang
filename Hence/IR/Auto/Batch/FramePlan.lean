@@ -19,7 +19,7 @@ variable {σ : Type} {j : State} {f : World.Frame} {p : Bucket.Plan} {h : Header
 
 /-- The body starts with an empty stack and memory and the same projection
     as at frame entry. The mutable path sets the lock in transient storage. -/
-theorem frameRuns {Q : Outcome → Prop}
+theorem frameRuns {success : Bool} {Q : Outcome → Prop}
     (path : Prefix p h pc j f) (native : World.Calls.precompile f.codeAt = false)
     (hit : Region.sig (World.Pure.input f) = FixedEntry.tag h)
     (allow : Region.allowed h.size (World.Pure.input f))
@@ -27,8 +27,8 @@ theorem frameRuns {Q : Outcome → Prop}
     (rw : h.view = false → f.readOnly = false)
     (body : ∀ q, Point j f (!h.view) (if h.view then pc else pc+4)
         [] [] (project j f.owner) q → Staged j (!h.view) q →
-        Remote.Reserve.Runs (payment j q) budget Q) :
-    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p h budget) Q := by
+        Remote.Reserve.Runs (payment j q) budget Q success) :
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p h budget) Q success := by
   rw [Remote.invoice path native,frameEstimate_eq hit allow]
   let start := proc f ⟨pc,[],[]⟩ j 0
   cases isView : h.view <;> simp only [isView,Bool.not_false,Bool.not_true,
@@ -49,22 +49,22 @@ theorem frameRuns {Q : Outcome → Prop}
 def PricedFrame (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Trace) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {rate : Header → Nat} {methods : List Header}
-    {r : DSL.Fixed.Result σ} {budget : Nat},
+    {r : Disposition σ} {budget : Nat},
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
     Remote.Ready j f (!d.header.view) → pre a (project j f.owner) →
     FundedReads j f (!d.header.view) rate r (Remote.program d a j f) methods →
     priceSchedule rate methods tr = some budget →
-    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
-      (Returned (Remote.Agrees encode d.header (project j f.owner)) r)
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget + r.padding)
+      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
 
 /-- Full-frame liveness for view methods and for actions using only reads.
-    Requires only the book at entry and a successful specification path. -/
+    Requires only the book at entry and a predicted specification path. -/
 def ReadFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Trace) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {hs methods : List Header}
-    {book : Books} {peers : Peers} {keys : Keys} {r : DSL.Fixed.Result σ} {budget : Nat},
+    {book : Books} {peers : Peers} {keys : Keys} {r : Disposition σ} {budget : Nat},
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
@@ -73,15 +73,15 @@ def ReadFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     TokenPeer.Effects hs Token.code →
     PredictedReads hs peers keys book r (Remote.program d a j f) methods →
     readEstimate methods tr = some budget →
-    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
-      (Returned (Remote.Agrees encode d.header (project j f.owner)) r)
+    Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget + r.padding)
+      (Disposition.matchesOutcome j (Remote.Agrees encode d.header (project j f.owner)) r) r.success
 
 /-- Full-frame liveness for actions with a checked sequence of ERC-20 moves. -/
 def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (encode : σ → List Nat) (d : Endpoint σ) (tr : Remote.Sequence.Trace)
     (pricing : MovePricing := orderedMoves) :=
   ∀ {j : State} {f : World.Frame} {a : σ} {methods : List Header}
-    {book : Books} {peers : Peers} {keys : Keys} {r : DSL.Fixed.Result σ} {budget : Nat},
+    {book : Books} {peers : Peers} {keys : Keys} {r : Disposition σ} {budget : Nat},
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
@@ -90,7 +90,7 @@ def MoveFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Pro
     PredictedMoves peers keys f.owner r book (Remote.program d a j f) methods →
     pricing.quote methods tr = some budget →
     Remote.Reserve.Runs (fun gas => World.Execution.run j {f with gas}) (frameEstimate p d.header budget)
-      (Returned (Remote.Sequence.Agrees encode d.header (project j f.owner)) r)
+      (Disposition.matchesOutcome j (Remote.Sequence.Agrees encode d.header (project j f.owner)) r) r.success
 
 theorem pricedFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers rows)
     (_mem : d.header ∈ headers) (scan : jumpdests c = labels) (sig : FixedEntry.tag d.header = tag)
@@ -100,6 +100,8 @@ theorem pricedFrameRuns {tr : Remote.Trace} (ok : FixedEntry.Checked c p headers
   obtain ⟨m,member,⟨eq,gate⟩,valid⟩ := code
   intro j f a rate methods r budget img native hit allow ready rep prediction computed
   have route := dispatch ok img ready.free member gate (hit.trans (sig.trans eq.symm)) allow
+  rw [show frameEstimate p d.header budget + r.padding = frameEstimate p d.header (budget + r.padding)
+    from Nat.add_assoc _ _ _]
   refine frameRuns route native hit allow ?_ (fun isView => ready.writable (by simp [isView])) ?_
   · intro v
     simp only [v,Bool.false_eq_true,↓reduceIte,Bool.and_eq_true] at valid

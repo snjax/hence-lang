@@ -400,9 +400,9 @@ def replay_report(history, trust, requests=None):
         addressArguments=["sender", "self"], includesReverts=True, value=0)
     if hasattr(history, "read_prices"):
         inputs["coinReads"] = frame_guarantee(history.read_prices, "ReadAfter", "NextRead",
-                                              "using covered coin cells and the listed reads in order")
+                                              "using covered coin cells and the executed prefix of the listed reads")
         inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf",
-                                            "using the prefix LP ledger and the listed reads in order")
+                                            "using the prefix LP ledger and the executed prefix of the listed reads")
         inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal")
         inputs["moveFrames"] = frame_guarantee(
             history.move_prices, "After", "afterPrefix",
@@ -512,7 +512,10 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
         (fun _ => rfl) (by native_decide) ThreePool.ReadGas.Shares.allFunded quoted⟩
 """
 
-READ_REPORT = """  let some prices := ThreePool.ReadGas.Coins.table body coinImage | return ()
+READ_DENIAL_EXTRA = 5
+READ_REPORT = f"""  let _ : IR.Auto.Batch.Timed.Calls.Disposition.padding (σ := DSL.ThreePool.Pool)
+      (.denied []) = {READ_DENIAL_EXTRA} := rfl
+  let some prices := ThreePool.ReadGas.Coins.table body coinImage | return ()
   let some shares := ThreePool.ReadGas.Shares.prices body lpImage | return ()
   let rows := fun (bs : List IR.Auto.Batch.Timed.Calls.ReadEstimate) => (Lean.toJson (bs.map fun b => Lean.Json.mkObj [
     ("signature", Lean.toJson b.signature), ("reads", Lean.toJson (b.methods.map (·.canonical))),
@@ -586,9 +589,12 @@ def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalR
     return dict(
         report,
         requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
-                  "writable frame for a state change", "at least the listed frame gas",
-                  "successful DSL prediction " + prediction],
-        result="successful journal receipt returning the predicted ABI bytes")
+                  "writable frame for a state change", "listed frame gas plus denialExtra on client denial",
+                  "DSL predicts a return or a client denial " + prediction,
+                  "each executed peer call succeeds in the peer model"],
+        gas=dict(externalCalls=True, denialExtra=READ_DENIAL_EXTRA if rule in ("NextRead", "NextLeaf") else 0),
+        result="journal receipt with exact return or revert bytes, restoring the credited state "
+               "before settlement on client denial")
 
 
 def trace_binding(history, requests=None, *, image=literal):

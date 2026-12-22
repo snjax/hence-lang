@@ -48,10 +48,11 @@ variable {Scope σ : Type}
 /-- Every predicted read names the deployed ledger and a supported method.
     Only its DSL with the prefix state supplies the returned word. -/
 inductive LeafReads (peer : Timed.Calls.ReadPeer Scope) (token caller : Address)
-    (ledger : DSL.State) (out : DSL.Fixed.Result σ) :
-    DSL.Fixed.Flow (DSL.Fixed.Result σ) → List DSL.Fixed.Header → Prop where
-  | done : LeafReads peer token caller ledger out (.done out) []
-  | query {req : DSL.Fixed.Request} {n : Nat}
+    (ledger : DSL.State) :
+    Timed.Calls.Disposition σ → DSL.Fixed.Flow (DSL.Fixed.Result σ) → List DSL.Fixed.Header → Prop where
+  | done {r : DSL.Fixed.Result σ} : LeafReads peer token caller ledger (.done r) (.done r) []
+  | fail {rest : List DSL.Fixed.Header} : LeafReads peer token caller ledger (.denied []) .fail rest
+  | query {out : Timed.Calls.Disposition σ} {req : DSL.Fixed.Request} {n : Nat}
       {k : DSL.Fixed.Reply → DSL.Fixed.Flow (DSL.Fixed.Result σ)} {rest : List DSL.Fixed.Header}
       (addr : req.target = token.val) (called : req.method ∈ peer.headers)
       (read : ∀ ans : Leaf.Result, peer.profile.spec.admits req.method.name
@@ -66,7 +67,7 @@ variable {peer : Timed.Calls.ReadPeer Scope} {token owner : Address} {ledger : D
     {ds : List (DSL.Fixed.Endpoint σ)} {rt : Bytes} {router : Bucket.Plan}
     {bs : List Timed.Calls.ReadEstimate}
 
-theorem LeafReads.predict {r : DSL.Fixed.Result σ} {prog methods}
+theorem LeafReads.predict {r : Timed.Calls.Disposition σ} {prog methods}
     (same : c.profile = peer.profile.atScope scope)
     (start : (c.peer token ()).ready k ledger) (i : Request) (away : token ≠ i.frame.owner)
     (prediction : LeafReads peer token i.frame.owner ledger r prog methods) :
@@ -81,6 +82,7 @@ theorem LeafReads.predict {r : DSL.Fixed.Result σ} {prog methods}
   rw [same] at code
   induction prediction with
   | done => exact .done
+  | fail => exact .fail
   | query addr called read _ ih =>
     exact .query addr called native away ((congrFun (i.images k) token).trans code) ready read ih
 

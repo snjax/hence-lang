@@ -19,7 +19,7 @@ variable {Scope σ : Type} {peer : ReadPeer Scope}
 def Next (multi : Bool) (mix : Mixed peer) (owner : Address)
     (book : Timed.Calls.Books) (ledger : DSL.State) (k : State) (s : σ)
     (d : DSL.Fixed.Endpoint σ) (b : MoveEstimate) :=
-  NextDirect owner k d b.frame fun i r =>
+  NextResolved owner k d (fun _ => b.frame) fun i r =>
     let prog := Remote.program d s (i.credit k) i.frame
     ∃ methods, if multi then mix.Predict i.frame.owner r book ledger prog methods
                else Timed.Calls.PredictedMoves mix.peers mix.keys i.frame.owner r book prog methods
@@ -39,7 +39,7 @@ theorem next {d : DSL.Fixed.Endpoint σ} {b : MoveEstimate}
     (proof : Row multi peer rt router pre encode d b) :
     Next multi mix owner book ledger k s d b := by
   obtain ⟨guard,lift,cert⟩ := proof
-  apply nextDirect closed gated native image start
+  apply nextResolved closed gated native image start
   intro i r direct code normal hit allow ready rep depth predicted gas enough
   obtain ⟨methods,prediction⟩ := predicted
   have prepaid : mix.Ready i.frame.owner (i.credit k) book ledger := by
@@ -51,14 +51,13 @@ theorem next {d : DSL.Fixed.Endpoint σ} {b : MoveEstimate}
   rw [write] at ready
   have funded : Remote.Reserve.Runs
       (fun gas => World.Execution.run (i.credit k) {i.frame with gas}) b.frame
-      (Timed.Calls.Returned (Remote.Sequence.Agrees encode d.header
-        (project (i.credit k) i.frame.owner)) r) := by
+      (Timed.Calls.Disposition.matchesOutcome (i.credit k) (Remote.Sequence.Agrees encode d.header
+        (project (i.credit k) i.frame.owner)) r) r.success := by
     cases multi <;> simp only [Bool.false_eq_true,↓reduceIte] at cert prediction
     · exact MoveEstimate.runs cert code normal hit allow ready (lift rep) prepaid.coins depth nz prediction
     · exact MoveEstimate.mixedRuns cert code normal hit allow ready (lift rep) prepaid depth nz prediction
-  obtain ⟨o,ran,ok,_,_,returned,_,raw,_⟩ := funded gas enough
-  exact ⟨o,ran,ok,returned.trans (congrArg _ raw)⟩
-
+  obtain ⟨o,ran,ok,post⟩ := funded gas enough
+  exact ⟨o,ran,ok,predictedExit_of post (fun h => h.2.1)⟩
 
 abbrev Table (multi : Bool) (peer : ReadPeer Scope) (rt : Bytes) (router : Bucket.Plan)
     (pre : σ → EVM.Storage.State → Prop) (encode : σ → List Nat)

@@ -188,6 +188,12 @@ def run(work, out, linked, engine, source, replay, scenarios):
         data = report["replay"]
         actual = data["selected"] if engine == "market" else data["journals"]["inputs"]
         assert actual["sha256"] == sha256(path.read_bytes()).hexdigest()
+        if engine == "three-pool-linked":
+            for name, extra in (("coinReads", 5), ("lpReads", 5), ("moveFrames", 0)):
+                group = actual[name]
+                assert group["gas"] == dict(externalCalls=True, denialExtra=extra)
+                assert "each executed peer call succeeds in the peer model" in group["requires"]
+                assert "revert bytes" in group["result"]
         execution = actual["execution"]
         calls = [t["summary"] for t in execution] if engine == "market" else execution["calls"]
         for tx, call in zip(sample, calls, strict=True):
