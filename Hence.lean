@@ -99,6 +99,7 @@ import Hence.IR.Auto.InferRoles
 import Hence.IR.Auto.Stitch
 import Hence.IR.Auto.Batch.Behavior
 import Hence.ThreePool.Linked
+import Hence.ThreePool.StaticTail
 import Hence.ThreePool.AddressArguments
 import Hence.IR.Auto.Batch.Funded
 import Hence.IR.Auto.Batch.LeafRead
@@ -345,6 +346,8 @@ import Hence.DSL.Fixed.Ramp
 import Hence.Registry.Code
 import Hence.Market.Meter
 import Hence.Market.NetworkDelivery
+import Hence.Market.NextRoute
+import Hence.Market.StaticTail
 import Hence.Market.Participants
 import Hence.Market.Direct.Exact
 import Hence.Market.Liquidity.ExactQuery
