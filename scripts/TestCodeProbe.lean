@@ -84,4 +84,30 @@ private def recursive : Bytes := args 0xf1 ++ [0x30,0x5a,0xf1]
 #guard !Probe.checks 8 (world recursive) {f with gas := 128}
 #guard Probe.checks 18 (world recursive) {f with gas := 128}
 example {j f n} (h : Probe.checks n j f = true) : Children j f := Probe.children h
+
+-- A final local loop need not complete during the probe. A failure of
+-- its input condition must still reject the frame.
+#guard Suffix.checkFrames (fun _ => true) 0 (world loopCode) f
+#guard !Suffix.checkFrames (fun g => g.codeAt != host) 0 (world loopCode) f
+#guard Suffix.checkFrames (fun g => g.codeAt != 68) 17 (nested loopCode) f
+#guard !Suffix.checkFrames (fun g => g.codeAt != 67) 17 (nested loopCode) f
+#guard !Suffix.checkFrames (fun g => g.codeAt != 66) 17 (nested loopCode) f
+#guard !Suffix.checkFrames (fun _ => true) 15 (nested loopCode) f
+#guard !Suffix.checkFrames (fun _ => true) 17 (nested [0x41]) f
+#guard !Suffix.checkFrames (fun _ => true) 30 (world twice (set 1)) f
+
+-- The first child enters a grandchild and then reverts. Even though
+-- the second child is a local loop, the grandchild must be checked.
+private def branching : State :=
+  let childCode := fun (a : UInt8) => args 0xfa ++ [0x60,a,0x5a,0xfa]
+  let j := world (childCode 66 ++ childCode 68)
+  { j with ledger := { j.ledger with code := fun a =>
+      if a == 66 then (childCode 67 ++ [0x5f,0x5f,0xfd])
+      else if a == 67 then [0] else if a == 68 then loopCode else j.ledger.code a } }
+#guard Suffix.checkFrames (fun g => g.codeAt != 69) 32 branching f
+#guard !Suffix.checkFrames (fun g => g.codeAt != 67) 32 branching f
+#guard !Suffix.checkFrames (fun g => g.codeAt != 68) 32 branching f
+#guard !Suffix.checkFrames (fun g => g.codeAt != 66) 32 branching f
+#guard !Suffix.checkFrames (fun _ => true) 8 branching f
+
 end Hence.TestCodeProbe

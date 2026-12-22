@@ -42,7 +42,8 @@ private theorem advanceSize {p : Process} {k : Nat → Stack → Bool} {xs : Sta
 
 private theorem done {p : Process} {size fuel budget : Nat} {xs : Stack}
     (pass : scan (image p) size fuel budget p.cpu.pc xs = true)
-    (fit : Fits xs p.cpu.stack) (j : State) : ∃ o, eval j p = some o := by
+    (fit : Fits xs p.cpu.stack) (j : State) :
+    ∃ o, eval j p = some o ∧ o.observed = p.observations := by
   induction fuel generalizing p budget xs with
   | zero => contradiction
   | succ n ih =>
@@ -60,8 +61,9 @@ private theorem done {p : Process} {size fuel budget : Nat} {xs : Stack}
       obtain ⟨_,ys,success,fit'⟩ := after
       rw [eval_next move]
       rw [← next_image move] at success
-      exact ih success fit'
-    | halt => exact ⟨_,halt move j⟩
+      obtain ⟨o,ran,prev⟩ := ih success fit'
+      exact ⟨o,ran,prev.trans (historyNext move)⟩
+    | halt => exact ⟨_,halt move j,rfl⟩
     | enter t => exact (noEntry op move).elim
     | unsupported =>
       simp only [localOpcode,Bool.and_eq_true] at op
@@ -73,11 +75,20 @@ private theorem knownStack (xs : List Nat) : Fits (xs.map some) xs := by
   cases e : xs[i]? <;> simp [e] at h
   exact congrArg some h
 
-theorem safe : Probe.Safe last := by
+theorem quiet : Probe.Quiet last := by
   intro p t a move ok ran j
   unfold last at ok
   rw [← Probe.resume_image_eq move ran] at ok
   exact done (p:=resume t a) ok ((knownStack t.suspended.cpu.stack).unknown _) j
+
+theorem safe : Probe.Safe last := quiet.safe
+
+def checkFrames := Probe.checkFramesWith last
+
+theorem frames {test : Frame → Bool} {n : Nat} {j : State} {f : Frame}
+    (ok : checkFrames test n j f = true) :
+    ∃ a, run j f = some a ∧ test f = true ∧ a.observed.all (fun b => test b.frame) = true :=
+  Probe.framesWith quiet ok
 
 def checks := Probe.checkWith last
 

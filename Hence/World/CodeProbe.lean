@@ -1,4 +1,4 @@
-import Hence.World.CodeLocal
+import Hence.World.CodeObservations
 import Hence.World.CodeReceipts
 import Hence.World.ExecutionOps
 
@@ -22,21 +22,47 @@ def Safe (last : Call → Bool) : Prop :=
   ∀ {p t a}, step p = .enter t → last t = true → run t.entry t.child = some a →
     ∀ entry, ∃ out, eval entry (resume t a) = some out
 
-def inspectWith (last : Call → Bool) : Nat → Process → Bool
+/-- When certifying a frame predicate, skipping the caller's continuation
+    requires that it enters no further frames. -/
+def Quiet (last : Call → Bool) : Prop :=
+  ∀ {p t a}, step p = .enter t → last t = true → run t.entry t.child = some a →
+    ∀ entry, ∃ out, eval entry (resume t a) = some out ∧
+      out.observed = (resume t a).observations
+
+theorem Quiet.safe {last} (quiet : Quiet last) : Safe last := by
+  intro p t a move tail ran entry
+  obtain ⟨out,hit,_⟩ := quiet move tail ran entry
+  exact ⟨out,hit⟩
+
+-- The progress-only probe never traverses completed observations.
+private def seen (test : Option (Frame → Bool)) (obs : List Observation) : Bool :=
+  test.all (fun check => obs.all (fun b => check b.frame))
+
+private def inspectBy (last : Call → Bool) (test : Option (Frame → Bool)) : Nat → Process → Bool
   | 0, _ => false
   | n+1, p =>
     match step p with
     | .unsupported => false
     | .halt .. => true
-    | .next q => inspectWith last n q
+    | .next q => inspectBy last test n q
     | .enter t =>
       if precompile t.child.codeAt then false
-      else if last t then
-        localOnly (t.entry.ledger.code t.child.codeAt) || inspectWith last n (start t.entry t.child)
+      else test.all (· t.child) &&
+      if last t then
+        localOnly (t.entry.ledger.code t.child.codeAt) || inspectBy last test n (start t.entry t.child)
       else
         match drive t.entry n (start t.entry t.child) with
-        | some a => inspectWith last n (resume t a)
+        | some a => seen test a.observed && inspectBy last test n (resume t a)
         | none => false
+
+def inspectWith (last : Call → Bool) := inspectBy last none
+
+/-- Check every entered frame, including the input of a skipped local
+    leaf and all observations of completed siblings, even on failure. -/
+def checkFramesWith (last : Call → Bool) (test : Frame → Bool) (fuel : Nat)
+    (j : State) (f : Frame) : Bool :=
+  !precompile f.codeAt && test f &&
+    (localOnly (j.ledger.code f.codeAt) || inspectBy last (some test) fuel (start j f))
 
 def checkWith (last : Call → Bool) (fuel : Nat) (j : State) (f : Frame) : Bool :=
   !precompile f.codeAt && (localOnly (j.ledger.code f.codeAt) || inspectWith last fuel (start j f))
@@ -80,11 +106,12 @@ theorem completed (native : precompile f.codeAt = false)
     Reuse this evidence when the next request needs the resulting state. -/
 theorem inspectedWith (last : Call → Bool) (done : drive j n p = some a) :
     inspectWith last n p = true := by
+  unfold inspectWith
   induction n generalizing p j a with
   | zero => contradiction
   | succ n ih =>
     rw [drive] at done
-    rw [inspectWith]
+    rw [inspectBy]
     cases move : step p <;> rw [move] at done
     case unsupported => contradiction
     case next => exact ih done
@@ -98,6 +125,7 @@ theorem inspectedWith (last : Call → Bool) (done : drive j n p = some a) :
         | none => rw [child] at done; contradiction
         | some o =>
           rw [child] at done
+          simp only [Option.all_none, Bool.true_and, seen]
           split
           · exact Bool.or_eq_true_iff.mpr (.inr (ih child))
           · exact ih done
@@ -109,16 +137,35 @@ theorem of_drive (native : precompile f.codeAt = false)
     (done : drive j n (start j f) = some a) : checks n j f = true := by
   exact Bool.and_eq_true_iff.mpr ⟨by simp [native],Bool.or_eq_true_iff.mpr (.inr (inspected done))⟩
 
-theorem soundWith {last : Call → Bool} (safe : Safe last) (ok : inspectWith last n p = true)
-    (entry : State) : ∃ a, eval entry p = some a := by
+private def SafeBy (last : Call → Bool) (test : Option (Frame → Bool)) : Prop :=
+  ∀ {p t a}, step p = .enter t → last t = true → run t.entry t.child = some a →
+    ∀ entry, seen test (resume t a).observations = true →
+      ∃ out, eval entry (resume t a) = some out ∧ seen test out.observed = true
+
+variable {test : Option (Frame → Bool)}
+
+private theorem resumed (move : step p = .enter t) (prev : seen test p.observations = true)
+    (ok : test.all (· t.child) = true) (more : seen test a.observed = true) :
+    seen test (resume t a).observations = true := by
+  cases test with
+  | none => rfl
+  | some check =>
+    simp only [seen, Option.all_some] at prev more ok ⊢
+    simp only [resume, finishCall, historyEnter move, List.all_append, List.all_cons,
+      prev, ok, more, Bool.true_and]
+
+private theorem soundBy {last : Call → Bool} (safe : SafeBy last test)
+    (ok : inspectBy last test n p = true) (entry : State)
+    (prev : seen test p.observations = true) :
+    ∃ a, eval entry p = some a ∧ seen test a.observed = true := by
   induction n generalizing p entry with
   | zero => contradiction
   | succ n ih =>
-    rw [inspectWith] at ok
+    rw [inspectBy] at ok
     cases move : step p <;> rw [move] at ok
     case unsupported => contradiction
-    case halt => exact ⟨_,halt move entry⟩
-    case next => rw [eval_next move]; exact ih ok _
+    case halt => exact ⟨_,halt move entry,prev⟩
+    case next => rw [eval_next move]; exact ih ok _ (by rw [historyNext move]; exact prev)
     case enter t =>
       dsimp only at ok
       split at ok
@@ -126,22 +173,50 @@ theorem soundWith {last : Call → Bool} (safe : Safe last) (ok : inspectWith la
       next ordinary =>
         have native := Bool.eq_false_iff.mpr ordinary
         rw [eval_enter (entered_step move)]
+        obtain ⟨check,ok⟩ := Bool.and_eq_true_iff.mp ok
         split at ok
         next tail =>
-          have child : ∃ a, run t.entry t.child = some a := by
+          have child : ∃ a, run t.entry t.child = some a ∧ seen test a.observed = true := by
             rcases Bool.or_eq_true_iff.mp ok with leaf | nested
-            · exact local_total leaf rfl native
-            · obtain ⟨a,ran⟩ := ih nested t.entry
-              exact ⟨a,run_of_path native (Path.refl _) ran⟩
-          obtain ⟨a,ran⟩ := child
+            · obtain ⟨a,ran⟩ := local_total leaf rfl native
+              exact ⟨a,ran,by rw [local_quiet leaf rfl ran]; cases test <;> rfl⟩
+            · obtain ⟨a,ran,full⟩ := ih nested t.entry (by cases test <;> rfl)
+              exact ⟨a,run_of_path native (Path.refl _) ran,full⟩
+          obtain ⟨a,ran,full⟩ := child
           rw [ran, Option.bind_some]
-          exact safe move tail ran entry
+          exact safe move tail ran entry (resumed move prev check full)
         next =>
           split at ok
           next a done =>
             rw [completed native done, Option.bind_some]
-            exact ih ok _
+            obtain ⟨full,rest⟩ := Bool.and_eq_true_iff.mp ok
+            exact ih rest _ (resumed move prev check full)
           next => contradiction
+
+theorem soundWith {last : Call → Bool} (safe : Safe last) (ok : inspectWith last n p = true)
+    (entry : State) : ∃ a, eval entry p = some a := by
+  have progress : SafeBy last none := by
+    intro p t a move tail ran j _
+    obtain ⟨out,hit⟩ := safe move tail ran j
+    exact ⟨out,hit,rfl⟩
+  obtain ⟨a,ran,_⟩ := soundBy progress ok entry rfl
+  exact ⟨a,ran⟩
+
+theorem framesWith {last : Call → Bool} {check : Frame → Bool} (quiet : Quiet last)
+    (ok : checkFramesWith last check n j f = true) :
+    ∃ a, run j f = some a ∧ check f = true ∧ a.observed.all (fun b => check b.frame) = true := by
+  obtain ⟨input,valid⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨outside,root⟩ := Bool.and_eq_true_iff.mp input
+  have native : precompile f.codeAt = false := by simpa using outside
+  rcases Bool.or_eq_true_iff.mp valid with leaf | prefixOk
+  · obtain ⟨a,ran⟩ := local_total leaf rfl native
+    exact ⟨a,ran,root,by rw [local_quiet leaf rfl ran]; rfl⟩
+  have progress : SafeBy last (some check) := by
+    intro p t a move tail ran entry prev
+    obtain ⟨out,hit,same⟩ := quiet move tail ran entry
+    exact ⟨out,hit,by rw [same]; exact prev⟩
+  obtain ⟨a,ran,full⟩ := soundBy progress prefixOk j rfl
+  exact ⟨a,run_of_path native (Path.refl _) ran,root,full⟩
 
 theorem sound (ok : inspect n p = true) (entry : State) : ∃ a, eval entry p = some a :=
   soundWith stopped ok entry

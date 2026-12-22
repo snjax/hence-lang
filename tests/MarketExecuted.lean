@@ -1,4 +1,4 @@
-import Hence.Market.Participants
+import Hence.Market.BookFrames
 
 /-! The same exact keys can cover a valid and an out-of-range entry.
     Include a successful nested query even though its parent reverts. -/
@@ -72,5 +72,30 @@ private def localBatch := Id.run do
     covers who roots [] qs && k.ledger.balance sender < j.ledger.balance sender
 
 #guard localBatch
+
+-- Forward allowance(sender, spender) and then revert. The spender occurs
+-- only in calldata. The same selector exercises both key discovery rules.
+private def allowance (token nested : Bool) := Id.run do
+  let forward : Bytes := [0x36,0x5f,0x5f,0x37,0x5f,0x5f,0x36,0x5f,
+    0x60,30,0x5a,0xfa,0x50,0x5f,0x5f,0xfd]
+  let body := if token then Token.code else code
+  let j : State := {ledger := {
+    state := {}
+    code := fun a => if a == owner then body else if a == peer then forward else []}}
+  let roots : List Bundle.Item := if token then [] else [⟨owner,[],body,0,0,project j owner,[]⟩]
+  let tokens := if token then [owner] else []
+  let target := if nested then peer else owner
+  let data := EVM.write 4 0xdd62ed3e ++ EVM.write 32 sender.val ++ EVM.write 32 51
+  let some i := Request.funded sender target 0 data 100000 0 0 | return false
+  let some ([q],_) := driveJournal j [i] | return false
+  let agrees := fun who expected =>
+    checkFrames who roots tokens 1024 j i == expected && covers who roots tokens [q] == expected
+  return (if nested then q.receipt.exit == .reverted [] &&
+      q.receipt.observed.map (·.exit) == [.returned (EVM.write 32 0)]
+    else q.receipt.exit == .returned (EVM.write 32 0)) &&
+    agrees [sender.val,51] true && agrees [sender.val] false && agrees [51] false &&
+    (!nested || !checkFrames [sender.val,51] roots tokens 1 j i)
+
+#guard [true,false].all fun token => allowance token true && allowance token false
 
 end Hence.Market.Replay.Book.Tests
