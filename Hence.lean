@@ -270,6 +270,7 @@ import Hence.IR.Auto.Version
 import Hence.IR.Auto.Retention
 import Hence.IR.Auto.Recode
 import Hence.IR.Auto.RecodeCode
+import Hence.IR.Auto.ProxyWidths
 import Hence.IR.Auto.MigrationCalls
 import Hence.IR.Auto.MigrationDeploy
 import Hence.IR.Auto.MigrationReader
