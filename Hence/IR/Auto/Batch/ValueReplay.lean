@@ -134,6 +134,41 @@ def checkTx (images : Images) (accounts : List Address) (j : State) (t : Transac
       throw s!"balance differs for {a.val} (expected {settled.ledger.balance a})"
   return (settled,root)
 
+/-- A successful installation sets every persistent key of its target. Gas
+    prepayment, value transfer and settlement leave all other code and
+    persistent storage untouched. No assumptions on the constructor bytes. -/
+theorem createEffect {imgs : Images} {accounts : List Address} {j k : State}
+    {t : Transaction} {n : Nat} {root : Option FrameReplay.Node}
+    {boot image : Bytes} (kind : t.deploy = some n) (selected : imgs[n]? = some (boot,image))
+    (ok : checkTx imgs accounts j t = .ok (k,root)) :
+    ∃ post gas, EVM.Deployment.run (boot ++ t.input) t.sender.val t.target.val t.value t.limit t.access =
+        .created image post gas ∧
+      k.ledger.code t.target = image ∧ k.ledger.state.current t.target = post.current ∧
+      ∀ x, x ≠ t.target → k.ledger.code x = j.ledger.code x ∧
+        k.ledger.state.current x = j.ledger.state.current x := by
+  simp only [checkTx,kind,Except.bind,bind,pure,throw,throwThe,MonadExceptOf.throw,Except.pure] at ok
+  repeat' (split at ok <;> try contradiction)
+  rename_i _ step _ _ _ _
+  simp only [create,selected,Except.bind,bind,pure,throw,throwThe,MonadExceptOf.throw,Except.pure] at step
+  repeat' (split at step <;> try contradiction)
+  cases ok
+  cases step
+  rename_i code post gas ran matched _ _ _
+  simp at matched
+  rw [← matched.1]
+  refine ⟨post,gas,ran,?_⟩
+  simp only [setBalance,Creation.activate,Opening.enter,↓reduceIte,true_and]
+  intro x away
+  simp [away,Calls.Ledger.transfer]
+  split <;> exact ⟨rfl,rfl⟩
+
+/-- The checked allocation at the beginning of a fresh history. -/
+def openLedger (initial : Balances) : Option State :=
+  let accounts := initial.map Prod.fst
+  if accounts.eraseDups.length != accounts.length ||
+      initial.foldl (fun total row => total + row.2) 0 ≥ EVM.modulus then none
+  else some {ledger := {state := {}, balance := fun a => (initial.lookup a).getD 0}}
+
 /-- Run a monitor on each checked transaction. It sees journal checkpoints for
 every frame and the state after gas settlement. It cannot supply state to the EVM. -/
 def monitor {σ : Type} (images : Images) (initial : Balances) (txs : List Transaction)
@@ -141,11 +176,8 @@ def monitor {σ : Type} (images : Images) (initial : Balances) (txs : List Trans
     (summary : σ → Option String) : Option (Nat × String) := Id.run do
   let mut model := start
   let accounts := initial.map Prod.fst
-  if accounts.eraseDups.length != accounts.length ||
-      initial.foldl (fun total row => total + row.2) 0 ≥ EVM.modulus then
-    return some (0, "invalid initial balances")
-  let funds := fun a : Address => (initial.lookup a).getD 0
-  let mut j : State := {ledger := {state := {}, balance := funds}}
+  let some fresh := openLedger initial | return some (0, "invalid initial balances")
+  let mut j := fresh
   let mut index := 0
   for t in txs do
     index := index + 1
