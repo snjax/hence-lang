@@ -136,6 +136,10 @@ private def columnWrite (types : Catalog) (env : Bindings) (x field : String) (t
 private def write (types : Catalog) (env : Bindings) (ts : Tokens) : Parsing (Clause × Tokens) := do
   let (place,op :: more) ← atom types env ts | throw "expected assignment"
   unless place.writable do throw "cannot write to a value"
+  if place.kind == .bool then
+    let (v,rest) ← valueP types env more
+    unless op == "=" && v.kind == .bool do throw "expected bool assignment"
+    return (.write place.expr (.assign v.expr),rest)
   if place.kind == .bytes32 then
     let (v,rest) ← valueP types env more
     unless op == "=" && v.kind == .bytes32 do throw "expected bytes32 assignment"

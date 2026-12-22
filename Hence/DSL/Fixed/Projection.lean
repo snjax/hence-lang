@@ -5,7 +5,7 @@ import Hence.DSL.Source.Methods
 namespace Hence.DSL.Fixed
 
 /-- Scalar surface of an imported model. A getter never grants write access.
-    Only explicitly exported pending values support resets and delayed increases. -/
+    An explicit setter permits guarded writes of the declared type. -/
 structure Projection (σ : Type) where
   field : String
   output : Atom
@@ -69,16 +69,32 @@ private def endpoint (schema : List (Projection σ)) (events : List Fixed.Event)
     unless m.inputs.isEmpty && m.body.isEmpty do throw "expected a direct scalar view"
     return query m.name [] v.output fun s _ => show Flow Nat from pure (v.read s)
   if m.mutability = .nonpayable ∧ m.inputs = [] ∧ m.output = .unit then
-    let [⟨[],.require (.eq .sender (.scalar who)) none⟩,
-         ⟨[],.write (.scalar target) (.assign (.lit 0))⟩] := m.body
-      | throw s!"expected an authority check and a single reset in {m.name}"
+    let ⟨[],.require (.eq .sender (.scalar who)) none⟩ :: rest := m.body
+      | throw s!"expected an authority check in {m.name}"
     let auth ← lookupField schema who
+    unless auth.output = .address do throw "expected address authority"
+    let (deadline,rest) := match rest with
+      | ⟨[],.require (.lt (.scalar "$timestamp") (.scalar field)) none⟩ :: tail => (some field,tail)
+      | _ => (none,rest)
+    let [⟨[],.write (.scalar target) (.assign rhs)⟩] := rest
+      | throw s!"expected a single assignment in {m.name}"
     let dest ← lookupField schema target
-    let some put := dest.write | throw s!"cannot reset {target}"
-    unless auth.output = .address ∧ dest.output = .uint do throw "invalid field types"
+    let some put := dest.write | throw s!"cannot assign {target}"
+    let value ← match dest.output, rhs with
+      | .uint, .lit 0 => do
+        unless deadline.isNone do throw "unexpected deadline on reset"
+        pure 0
+      | .bool, .boolean b => pure (if b then 1 else 0)
+      | _, _ => throw "expected a reset or a boolean literal"
+    if let some field := deadline then
+      let limit ← lookupField schema field
+      unless limit.output = .uint do throw "expected UInt deadline"
+      return action m.name [] fun s msg => show Flow (Result σ) from do
+        require (msg.sender = auth.read s ∧ msg.time < limit.read s)
+        return {state := put s value}
     return action m.name [] fun s msg => show Flow (Result σ) from do
       require (msg.sender = auth.read s)
-      return {state := put s 0}
+      return {state := put s value}
   unless m.mutability = .nonpayable ∧ m.inputs = [.uint] ∧ m.output = .unit do
     throw s!"expected one UInt argument and no return value in {m.name}"
   let ⟨[],.require (.eq .sender (.scalar who)) none⟩ ::
@@ -143,16 +159,17 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
-    (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := []) :
+    (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
+    (methodLimit : Nat := 16) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
-  let mut env := bindings schema
+  let mut env : Source.Bindings := ("$timestamp",⟨.nat,.scalar "$timestamp",false⟩) :: bindings schema
   for a in arrays do
     Source.fresh {} env a.field
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
-  let ms ← Source.runParser (additional schema arrays env events 16 rest)
+  let ms ← Source.runParser (additional schema arrays env events methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

@@ -23,4 +23,15 @@ contract ThreePool {
   external view future_fee() = futureFee
   external view future_admin_fee() = futureAdminFee
   external view future_owner() = futureOwner
+
+  external kill_me() {
+    require msg.sender == owner
+    require block.timestamp < killDeadline
+    killed = true
+  }
+
+  external unkill_me() {
+    require msg.sender == owner
+    killed = false
+  }
 }

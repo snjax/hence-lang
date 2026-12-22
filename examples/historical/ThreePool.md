@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters and two cancellations. The other 22 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, two cancellations and the two pause controls. The other 20 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
 
@@ -34,6 +34,25 @@ hence verify "$src" .work/Views --engine three-pool-linked --trust native
 ```
 
 The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
+
+## Pause and resume
+
+The shared module defines the two pause controls.
+
+```text
+external kill_me() {
+  require msg.sender == owner
+  require block.timestamp < killDeadline
+  killed = true
+}
+
+external unkill_me() {
+  require msg.sender == owner
+  killed = false
+}
+```
+
+The owner can pause the pool strictly before the deadline and resume it at any time. Each call changes only the pause bit and emits no events. A custom action takes no arguments, checks the sender against an address field and assigns a boolean literal to `killed`. The optional time check compares `block.timestamp` with a `UInt` field using `<`. Choosing a different authority or deadline changes the pool's access policy.
 
 ## Cancel a pending proposal
 

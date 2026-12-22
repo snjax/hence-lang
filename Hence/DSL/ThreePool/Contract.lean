@@ -156,21 +156,14 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     require (msg.sender = s.owner)
     let balances ← each (s.funds msg)
     commit {s with balances}
-
-  external kill_me() => do
-    require (msg.sender = s.owner ∧ msg.time < s.killDeadline)
-    commit {s with killed := true}
-
-  external unkill_me() => do
-    require (msg.sender = s.owner)
-    commit {s with killed := false}
 }
 
 def collections : List (Projection.Indexed Pool) :=
   [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
 
 def projections : List (Projection Pool) :=
-  [⟨"killDeadline", .uint, Pool.killDeadline,none⟩, ⟨"killed", .bool, fun s => if s.killed then 1 else 0,none⟩,
+  [⟨"killDeadline", .uint, Pool.killDeadline,none⟩,
+   ⟨"killed", .bool, fun s => if s.killed then 1 else 0, some fun s v => {s with killed := v == 1}⟩,
    ⟨"token", .address, Pool.token,none⟩, ⟨"owner", .address, Pool.owner,none⟩, ⟨"fee", .uint, Pool.fee,none⟩,
    ⟨"adminFee", .uint, Pool.adminFee,none⟩, ⟨"initialA", .uint, Pool.initialA,none⟩,
    ⟨"futureA", .uint, Pool.futureA,none⟩, ⟨"initialTime", .uint, Pool.initialTime,none⟩,
@@ -183,7 +176,8 @@ def sourceTail (raw : List Nat) := Checked.Scale.remaining raw "ThreePool" "lpRa
 -- Preserve the published ABI order. Each slice is consumed once.
 def assemble (core localRows : List (Endpoint Pool)) :=
   core.take 15 ++ localRows.take 1 ++ (core.drop 15).take 2 ++
-  (localRows.drop 1).take 1 ++ core.drop 17 ++ localRows.drop 2
+  (localRows.drop 1).take 1 ++ core.drop 17 ++
+  (localRows.drop 16).take 2 ++ (localRows.drop 2).take 14 ++ localRows.drop 18
 
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -203,7 +197,8 @@ theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens
 def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Pool) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
-  Projection.resolve projections coreMethods Events.builtins rest collections
+  -- The shared module has its own bytes. The user extension keeps the 16-method budget.
+  Projection.resolve projections coreMethods Events.builtins rest collections (methodLimit := rest.length)
 
 def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 

@@ -68,9 +68,10 @@ def cancel := "contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8
   external release() { require msg.sender == owner feeDeadline = 0 }
 }"
 
-def invoke (ms : List (Endpoint Pool)) (name : String) (sender : Nat) : Option Pool := do
+def invoke (ms : List (Endpoint Pool)) (name : String) (sender : Nat)
+    (s : Pool := pool) (now : Nat := 100) : Option Pool := do
   let m ← ms.find? (·.header.name == name)
-  match m.body pool ⟨sender,7,100⟩ [] with
+  match m.body s ⟨sender,7,now⟩ [] with
   | .done r => guard (r.logs.isEmpty && r.values.isEmpty); return r.state
   | _ => none
 
@@ -91,6 +92,50 @@ def attempt (src : String) (sender : Nat) (name : String := "release") : Option 
 #guard (parse (cancel.replace "release" "revert_new_parameters")).toOption.isNone
 #guard (parse (cancel.replace "= 0" "= 1")).toOption.isNone
 #guard (parse (cancel.replace "= 0" "= 0 ownerDeadline = 0")).toOption.isNone
+
+-- The time limit is exclusive. Clearing the flag stays available after expiry.
+def live := {pool with killDeadline := 100, futureOwner := 88}
+def paused := {live with killed := true}
+#guard ((baseMethods.drop 22).take 4).map (·.header.name) == ["kill_me","unkill_me","coins","balances"]
+#guard invoke baseMethods "kill_me" 77 live 99 == some paused
+#guard invoke baseMethods "kill_me" 77 live 100 == none
+#guard invoke baseMethods "kill_me" 77 live 101 == none
+#guard invoke baseMethods "kill_me" 88 live 99 == none
+#guard invoke baseMethods "unkill_me" 77 paused (2^256-1) == some live
+#guard invoke baseMethods "unkill_me" 88 paused 99 == none
+
+-- Change both the authorizing field and the time bound in the source.
+def switches := "contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8
+  external halt() {
+    require msg.sender == futureOwner
+    require block.timestamp < ownerDeadline
+    killed = true
+  }
+  external restart() { require msg.sender == futureOwner killed = false }
+}"
+def toggle (name : String) (sender now : Nat) (s : Pool := live) (src : String := switches) := do
+  invoke (← (parse src).toOption).methods name sender s now
+
+#guard toggle "halt" 88 4 == some paused
+#guard toggle "halt" 77 4 == none
+#guard toggle "halt" 88 5 == none
+#guard toggle "restart" 88 6 paused == some live
+def inverted := switches.replace "killed = true" "killed = false"
+#guard exported inverted == exported switches
+#guard toggle "halt" 88 4 paused inverted == some live
+#guard toggle "halt" 88 4 paused == some paused
+#guard ["require block.timestamp <= ownerDeadline", "require block.timestamp < futureOwner",
+        "require block.timestamp < killed", "require block.timestamp < 5"].all fun bad =>
+  (parse (switches.replace "require block.timestamp < ownerDeadline" bad)).toOption.isNone
+#guard ["killed = 0", "killed = 1", "killed += true", "killed = killed", "ownerDeadline = true",
+        "killed = true feeDeadline = 0", "killDeadline = false"].all fun bad =>
+  (parse (switches.replace "killed = true" bad)).toOption.isNone
+#guard (parse (switches.replace "require msg.sender == futureOwner" "")).toOption.isNone
+
+-- Shared declarations do not consume or increase the user extension budget.
+def withViews (n : Nat) := parse ("contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8 " ++
+  String.join ((List.range n).map fun i => s!"external view read{i}() = killed ") ++ "}")
+#guard (withViews 16).toOption.isSome && (withViews 17).toOption.isNone
 
 -- Aliases must select the declared collection, element type and index bound.
 def aliases := "contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8
