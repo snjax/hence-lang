@@ -21,9 +21,24 @@ def request(folder, old, new, name, admin, *, native=False):
 def combined_imports():
     """The application and migration packages must coexist in one Lean environment."""
     import verify_auto
-    imports = ("Hence.IR.Auto.Relation.MigrationRuntime", "Hence.IR.Auto.Relation.Mixed")
+    imports = ("Hence.IR.Auto.Relation.MigrationDeploy", "Hence.IR.Auto.Relation.Mixed")
     verify_auto.dependencies(*imports)
     source = "".join(f"import {module}\n" for module in imports)
+    import auto_proxy
+    from inventory_boot import creation
+    proxy, (sender, nonce, address) = auto_proxy.derive(303, 301, 128)
+    runtime = auto_proxy.runtime(proxy, bytes([0]))
+    init = creation(dict(initial=[], slots=[]), {}, runtime, reject=79)
+    bad = bytearray(init)
+    bad[9] ^= 1
+    source += f"""
+open Hence Hence.EVM Hence.IR.Auto
+example : Migration.Boot ⟨[],[],[]⟩ [] {list(init)} {list(runtime)} :=
+  Genesis.run (by decide +kernel) (by decide +kernel)
+example : Genesis.checked ⟨[],[],[]⟩ (slot []) {list(bad)} {list(runtime)} = false := by decide +kernel
+example : EVM.Create.address {sender} {nonce+2} = {address} := by native_decide
+example : EVM.Create.address {sender} {nonce+3} ≠ {address} := by native_decide
+"""
     subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
                    input=source, text=True, check=True)
 
@@ -34,6 +49,19 @@ def controls(folder):
     later = folder / "Later.hence"
     later.write_bytes(REGISTRY.replace(b"Registry", b"Rates"))
     code, proof, args = request(folder, source, later, "rate", 303)
+    init = folder / "init.hex"
+    run(folder, *args, "--migration-init", init, success=False, contains="requires both")
+    run(folder, *args, "--migration-init", init, "--package", folder, success=False, contains="requires both")
+    create = args.copy()
+    i = create.index("--migration-proxy")
+    create[i:i+4] = ["--migration-create", "0x12f", "0x12d", str(2**64-3)]
+    run(folder, *create, success=False, contains="requires --migration-init")
+    run(folder, *create, "--migration-init", init, "--package", folder, "--new-package", folder,
+        success=False, contains="needs nonce space")
+    for path in (code, proof, folder / "rate.lean.trust.json"):
+        run(folder, *args, "--migration-init", path, "--package", folder, "--new-package", folder,
+            success=False, contains="separate paths")
+    assert not init.exists()
     run(folder, *args, "--new-capacity", "1", success=False, contains="capacity <=")
     run(folder, *args, "--new-capacity", str(2**95-1), success=False, contains="capacity <=")
     later.write_bytes(later.read_bytes().replace(b"rate(source, asset)", b"rate(asset, source)"))
@@ -80,7 +108,7 @@ def token(folder, admin):
     return inputs[code].decode().strip()
 
 
-def forwarding(new, first, second, code):
+def forwarding(new, first, second, code, init, proxy, placement):
     """Exercise both implementations in actual proxy storage on a private Anvil."""
     from verify_auto import parse
     from auto_tune import GAS, sandbox
@@ -88,15 +116,20 @@ def forwarding(new, first, second, code):
     selectors = {m["name"]: tag for m, tag in zip(parsed["ast"]["contract"]["methods"],
                                                   parsed["selectors"], strict=True)}
     selectors["upgrade"] = 0xd55ec697
-    addr = "0x" + "0011" * 10
-    admin = f"0x{303:040x}"
+    from auto_tune import send
+    sender, nonce, target = placement
     with sandbox() as (rpc, *_):
-        user, other = rpc.call("eth_accounts")[:2]
-        for i, dest in enumerate((first, second), 301):
-            rpc.call("anvil_setCode", f"0x{i:040x}", (dest / "runtime.hex").read_text().strip())
-        rpc.call("anvil_setCode", addr, "0x" + code.read_text().strip())
-        rpc.call("anvil_impersonateAccount", admin)
-        rpc.call("anvil_setBalance", admin, hex(10**18))
+        admin, other, creator = rpc.call("eth_accounts")[-3:]
+        user = admin
+        assert (int(admin, 16), int(creator, 16)) == (proxy[0], sender)
+        assert int(rpc.call("eth_getTransactionCount", creator, "latest"), 16) == nonce
+        images = [(p / "creation.hex", p / "runtime.hex") for p in (first, second)] + [(init, code)]
+        for (creation, runtime), expected in zip(images, (*proxy[1:], target), strict=True):
+            data = bytes.fromhex(creation.read_text().strip().removeprefix("0x"))
+            expected_code = bytes.fromhex(runtime.read_text().strip().removeprefix("0x"))
+            _, addr, rec = send(rpc, {"data": "0x" + data.hex(), "gas": hex(GAS), "from": creator})
+            assert rec["result"] == "success" and int(addr, 16) == expected
+            assert rec["output"] == "0x" + expected_code.hex()
 
         def tx(sender, name, *args):
             data = f'0x{selectors[name]:08x}' + ''.join(
@@ -119,6 +152,8 @@ def forwarding(new, first, second, code):
             assert rpc.send(dict(revoke, gas=hex(26000)))["status"] == "0x0"
             assert read(other, "grantedToMe", user) == maximum
 
+        assert read(other, "grantedToMe", user) == 0
+        assert rpc.send(tx(other, "upgrade"))["status"] == "0x0"
         maximum = 2**256-1
         assert rpc.send(tx(user, "authorize", maximum, other))["status"] == "0x1"
         assert rpc.send(tx(other, "authorize", 21, user))["status"] == "0x1"
@@ -137,7 +172,7 @@ def forwarding(new, first, second, code):
         assert rpc.send(tx(user, "revoke", other))["status"] == "0x1"
         assert read(other, "remaining", user, other) == 0
         assert rpc.send(tx(admin, "upgrade"))["status"] == "0x0"
-        print("Checked Cancun proxy forwarding before and after upgrade, including debits and revocation.", flush=True)
+        print("Checked three CREATE transactions and Cancun proxy forwarding before and after upgrade, including debits and revocation.", flush=True)
 
 
 def histories(folder, anvil):
@@ -157,7 +192,24 @@ def histories(folder, anvil):
         contains="outside the input packages")
     assert not code.exists() and not proof.exists()
     args.extend(("--package", first, "--new-package", second))
+    import auto_proxy
+    admin, sender, nonce = 303, 301, 128
+    if anvil:
+        from auto_tune import sandbox
+        with sandbox() as (rpc, *_):
+            who, _, creator = rpc.call("eth_accounts")[-3:]
+            admin, sender = int(who, 16), int(creator, 16)
+            nonce = int(rpc.call("eth_getTransactionCount", creator, "latest"), 16)
+    proxy, placement = auto_proxy.derive(admin, sender, nonce)
+    init = folder / "proxy.init.hex"
+    i = args.index("--migration-proxy")
+    args[i:i+4] = ["--migration-create", hex(admin), hex(sender), str(nonce)]
+    run(folder, *args, "--migration-init", first / "init.hex", success=False, contains="outside the input packages")
+    args.extend(("--migration-init", init))
     result = run(folder, *args, contains="Verified proxy upgrade()")
+    assert "Verified all three constructors" in result
+    line = "Verified consecutive CREATE addresses " + " ".join(f"0x{x:040x}" for x in (*proxy[1:], placement[2]))
+    assert line in result
     assert result.count("direct deployment, runtime and storage history") == 2
     assert "both runtime histories connected" in result
     assert "Verified proxy forwarding" in result
@@ -173,9 +225,9 @@ def histories(folder, anvil):
                     for row in facts if row["name"].startswith("Hence.Generated.tailBody")}
         assert expected and expected <= joint, expected - joint
     checked = run(folder, *args, "--check", contains="Verified existing indexed migration")
-    assert "Verified proxy forwarding" in checked
+    assert "Verified proxy forwarding" in checked and line in checked
     if anvil:
-        forwarding(new, first, second, code)
+        forwarding(new, first, second, code, init, proxy, placement)
     before = first / "AutoProof.lean"
     marker = folder / "ran"
     before.write_bytes(before.read_bytes() + f'#eval IO.FS.writeFile "{marker}" ""\n'.encode())

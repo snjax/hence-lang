@@ -489,6 +489,19 @@ def migration_addresses(raw):
     return tuple(int(a, 16) for a in raw)
 
 
+def migration_route(args):
+    addresses = creation = None
+    if args.migration_create is not None:
+        admin, creator, nonce = args.migration_create
+        if (any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in (admin, creator))
+                or not re.fullmatch(r"[0-9]{1,20}", nonce)):
+            raise ValueError("--migration-create expects two hex addresses and a decimal starting nonce")
+        creation = (int(admin, 16), int(creator, 16), int(nonce))
+    if args.migration_proxy is not None:
+        addresses = migration_addresses(args.migration_proxy)
+    return addresses, creation
+
+
 def main():
     parser = argparse.ArgumentParser(prog="hence", description=__doc__, epilog="""Examples
   hence examples
@@ -701,8 +714,13 @@ def main():
     migration.add_argument("--new-capacity", type=int, help="same or larger limit, requires empty added columns")
     migration.add_argument("--package", type=Path, help="also verify the earlier indexed Auto runtime and history")
     migration.add_argument("--new-package", type=Path, help="also verify the replacement indexed Auto runtime and history")
-    migration.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"), required=True,
-                           help="pin three distinct ordinary hex addresses in the proxy runtime")
+    route = migration.add_mutually_exclusive_group(required=True)
+    route.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"),
+                       help="pin three distinct ordinary hex addresses in the proxy runtime")
+    route.add_argument("--migration-create", nargs=3, metavar=("ADMIN", "SENDER", "NONCE"),
+                       help="verify three consecutive CREATE addresses, requires --migration-init")
+    migration.add_argument("--migration-init", type=Path, metavar="FILE.hex",
+                           help="prove deployment of both packages and this proxy constructor")
     migration.add_argument("--migration-code", type=Path, required=True, metavar="FILE.hex",
                            help="write or recheck the exact proxy runtime")
     migration.add_argument("--out", type=Path, required=True, help="write or recheck a joint Lean proof")
@@ -988,10 +1006,11 @@ def main():
                         trust=args.trust)
         if args.command == "migrate-indexed":
             from indexed_migration import upgrade
-            addresses = migration_addresses(args.migration_proxy)
+            addresses, creation = migration_route(args)
             return upgrade(args.earlier, args.later, args.indexed_relation, args.capacity, args.new_capacity,
                            addresses, args.migration_code, args.out, trust=args.trust, check=args.check,
-                           package=args.package, new_package=args.new_package)
+                           package=args.package, new_package=args.new_package,
+                           migration_init=args.migration_init, migration_create=creation)
         if args.command == "upgrade":
             if args.engine == "fixed":
                 if args.check:
@@ -1020,15 +1039,7 @@ def main():
             if args.pair_scope is not None:
                 raise ValueError("--pair-scope requires --engine fixed")
             from auto_upgrade import upgrade
-            addresses = creation = None
-            if args.migration_create is not None:
-                admin, creator, nonce = args.migration_create
-                if (any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in (admin, creator))
-                        or not re.fullmatch(r"[0-9]{1,20}", nonce)):
-                    raise ValueError("--migration-create expects two hex addresses and a decimal starting nonce")
-                creation = (int(admin, 16), int(creator, 16), int(nonce))
-            if args.migration_proxy is not None:
-                addresses = migration_addresses(args.migration_proxy)
+            addresses, creation = migration_route(args)
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
                            migrate_layout=args.migrate_layout, migration_code=args.migration_code,

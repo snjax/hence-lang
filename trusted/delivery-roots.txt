@@ -2024,3 +2024,12 @@ Hence.World.Pure
 +auto-relation-common
 +batch
 Hence.IR.Auto.Relation.Mixed
+
+[upgrade-indexed-launch Delivery abi-auto]
++upgrade-indexed-runtime
+Hence.EVM.CreateAddress
+Hence.IR.Auto.CreationGas
+Hence.IR.Auto.MigrationDeploy
+Hence.IR.Auto.Relation.MigrationDeploy
+Hence.Proof.Account.Proxy.Certified
+Hence.Proof.Activate

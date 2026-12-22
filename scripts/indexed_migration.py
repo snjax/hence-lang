@@ -1,8 +1,8 @@
 """Certify the administrative proxy arm and two indexed source models.
 
 The two literal .hence sources are mandatory. Optional indexed Auto packages
-add the corresponding runtime histories and delegated calls. The derived
-layouts are part of the requested type.
+add implementation histories and delegated calls. The optional launch claim
+pins all three creation images, including the initial indexed proxy state.
 """
 from dataclasses import dataclass
 import json
@@ -71,10 +71,13 @@ end Hence.{scope_name}
         return cls(scope_name, claim, proof, init, runtime)
 
 
-def combine(proof, linked):
+def combine(proof, linked, launch=None):
     if not linked:
         return proof
     imports = ["import " + MODULE + "Runtime"]
+    if launch:
+        imports.append("import " + MODULE + "Deploy")
+        proof += launch.proof
     bodies = []
     for impl in linked:
         prefix, body = impl.proof.split("namespace ", 1)
@@ -206,8 +209,41 @@ end Hence.IndexedUpgrade
 """
 
 
-def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked):
-    module = MODULE + "Calls" if linked else MODULE
+@dataclass(frozen=True)
+class Launch:
+    claim: str
+    proof: str
+
+    @classmethod
+    def prepare(cls, a, b, name, cap, proxy, code, linked, deploy, placement, trust):
+        old, new = linked
+        admin, first, second = proxy
+        route = "none" if placement is None else "(some (" + ",".join(map(str, placement)) + "))"
+        claim = (f"IR.Auto.Relation.Begins firstSource {render_layout(a.contract, a)} "
+                 f"{render_layout(b.contract, b)} {quote(name)} {cap} "
+                 f"{list(old.init)} {list(old.runtime)} {list(new.init)} {list(new.runtime)} "
+                 f"{list(deploy)} {list(code)} {admin} {first} {second} {route}")
+        closed = auto_trust.Tactics(trust).closed
+        sequence = ("exact True.intro" if placement is None else
+                    f"unfold Relation.Consecutive EVM.Create.Sequence; {closed}")
+        proof = f"""
+namespace Hence.IndexedUpgrade
+open EVM IR.Auto
+set_option maxRecDepth 32000
+set_option maxHeartbeats 8000000
+def proxyCreation : Bytes := {list(deploy)}
+theorem initializes : Migration.Boot ⟨[],[],[]⟩ Earlier.layout proxyCreation migrationCode :=
+  Genesis.run (by {closed}) (by {closed})
+theorem sequence : Relation.Consecutive ⟨{admin},{first},{second},true⟩ {route} := by
+  {sequence}
+end Hence.IndexedUpgrade
+"""
+        return cls(claim, proof)
+
+
+def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=None):
+    module = MODULE + ("Deploy" if launch else "Calls" if linked else "")
+    profile = "upgrade-indexed-launch" if launch else "upgrade-indexed-runtime" if linked else "upgrade-indexed"
     extra = "".join(" ∧\n  " + impl.claim for impl in linked)
     witness = "IndexedUpgrade.verified"
     scopes = ("Earlier", "Later", "IndexedUpgrade")
@@ -228,6 +264,10 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked):
                       f"secondSource {list(new.runtime)} {render_layout(a.contract, a)} "
                       f"{render_layout(b.contract, b)} {quote(name)} {cap} {new_cap} {list(code)} {proxy[0]} {gas}")
             terms.append(f"IR.Auto.Relation.Upgrade.transition {witness} {old.witness} {new.witness}")
+        if launch:
+            extra += " ∧\n  " + launch.claim
+            terms.append("IR.Auto.Relation.Verified.begins EarlierPackage.verified LaterPackage.verified "
+                         "True.intro IndexedUpgrade.initializes IndexedUpgrade.sequence")
         witness = "⟨" + ", ".join([witness, *terms]) + "⟩"
     expected = f"""import {module}
 import Hence.DSL.Source.Json
@@ -255,28 +295,42 @@ end Hence.Request
     with TemporaryDirectory(dir=checker.WORK) as tmp:
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps([a.abi, b.abi])},
                                 Path(tmp), expected, binding, trust, scopes,
-                                inventory=("upgrade-indexed-runtime" if linked else "upgrade-indexed",
+                                inventory=(profile,
                                            "abi-factory" if a.parameterized or b.parameterized else "abi-auto"))
 
 
 def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=None, check=False,
-            package=None, new_package=None):
+            package=None, new_package=None, migration_init=None, migration_create=None):
     quote(name)
     new_cap = cap if new_cap is None else new_cap
     if not 1 <= cap <= new_cap <= indexed_relation.MAX_CAPACITY:
         raise ValueError("expected 1 <= capacity <= new-capacity <= 2^95 - 2")
+    if migration_create is not None and migration_init is None:
+        raise ValueError("--migration-create requires --migration-init")
+    packages = [p.resolve() for p in (package, new_package) if p is not None]
+    if migration_init is not None and len(packages) != 2:
+        raise ValueError("--migration-init requires both --package and --new-package")
+    placement = None
+    if migration_create is not None:
+        if proxy is not None:
+            raise ValueError("choose either --migration-create or --migration-proxy")
+        proxy, placement = auto_proxy.derive(*migration_create)
     auto_proxy.validate(proxy)
     output = auto_trust.ProofOutput(out, trust, check, "indexed migration")
-    dest = migration_code.resolve()
-    for path in (out.resolve(), out.with_name(out.name + ".trust.json").resolve()):
-        if path == dest or path in dest.parents or dest in path.parents:
-            raise ValueError("use separate paths for proof, trust report and migration code")
-    if not check:
-        auto_trust.check_output(migration_code, None)
-    packages = [p for p in (package, new_package) if p is not None]
-    if any(p.resolve() in path.resolve().parents for p in packages for path in (migration_code, out)):
+    paths = [out.resolve(), out.with_name(out.name + ".trust.json").resolve()]
+    for file in (migration_code, migration_init):
+        if file is None:
+            continue
+        dest = file.resolve()
+        if any(path == dest or path in dest.parents or dest in path.parents for path in paths):
+            raise ValueError("use separate paths for proof, trust report, migration code and initcode")
+        if not check:
+            auto_trust.check_output(file, None)
+        paths.append(dest)
+    if any(p == path or p in path.parents for p in packages for path in paths):
         raise ValueError("keep indexed migration files outside the input packages")
-    checker.dependencies(MODULE + ("Calls" if packages else ""), "Hence.DSL.Source.Json")
+    module = MODULE + ("Deploy" if migration_init else "Calls" if packages else "")
+    checker.dependencies(module, "Hence.DSL.Source.Json")
     old_raw, new_raw = old.read_bytes(), new.read_bytes()
     prior = checker.parse(old_raw, direct=True)
     later = checker.parse(new_raw, direct=True)
@@ -295,14 +349,20 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
               for path, item, data, scope, count in ((package, a, prior, "Earlier", cap),
                                                      (new_package, b, later, "Later", new_cap))
               if path is not None]
-    proof = combine(assemble(a, b, *args), linked)
+    launch = deploy = None
+    if migration_init is not None:
+        deploy = read_hex(migration_init, 49152) if check else auto_proxy.creation(a, code)
+        launch = Launch.prepare(a, b, name, cap, proxy, code, linked, deploy, placement, trust)
+    proof = combine(assemble(a, b, *args), linked, launch)
     output.compare(proof)
-    report = certify(a, b, proof, *args, linked)
+    report = certify(a, b, proof, *args, linked, launch)
     output.finish(proof, report)
     if not check:
-        migration_code.parent.mkdir(parents=True, exist_ok=True)
-        with migration_code.open("x") as f:
-            f.write(code.hex() + "\n")
+        for path, image in ((migration_code, code), (migration_init, deploy)):
+            if path is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("x") as f:
+                    f.write(image.hex() + "\n")
     print(f"Verified proxy upgrade() and indexed DSL state for {name}, capacity {cap} to {new_cap}.")
     if new_cap > cap:
         print("Requires zero storage in every newly enabled column.")
@@ -315,4 +375,11 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         print("Verified proxy forwarding for each attached implementation.")
     else:
         print("No implementation supplied. Ordinary proxy calls are outside this proof.")
-    print("Proxy deployment and installation at the configured addresses are outside this proof.")
+    if launch:
+        print("Verified all three constructors and the initial proxy state.")
+        if placement:
+            print("Verified consecutive CREATE addresses", *(f"0x{x:040x}" for x in (*proxy[1:], placement[2])))
+        else:
+            print("Deployment requires three distinct, vacant, ordinary addresses at the requested placement.")
+    else:
+        print("Proxy deployment and installation at the configured addresses are outside this proof.")

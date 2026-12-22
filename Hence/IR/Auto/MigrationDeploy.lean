@@ -32,12 +32,45 @@ theorem Boot.installs (h : Boot xs l init rt) (enough : Budget xs l init rt x) :
     ite_eq_right (by omega),ite_eq_right (by omega)]
   exact ⟨_,rfl⟩
 
-theorem Boot.launch {ledger : Calls.Ledger Accounts} (h : Boot xs l init rt)
-    (free : Account.vacant ledger target) (enough : Budget xs l init rt x) :
-    Account.launch init ledger x.sender target x.gas x.access =
-      some (publish ledger target rt (genesisState xs l x target)) := by
-  obtain ⟨_,installed⟩ := h.installs (target := target) enough
+/-- The three constructors may have different cost models and argument lists.
+    Only their exact created images and storage results are used here. -/
+def Creates (init rt : Bytes) (x : Proxy.Setup) (target : Address) (s : EVM.Storage.State) :=
+  ∃ paid, EVM.Deployment.run init x.sender.val target.val 0 x.gas x.access = .created rt s paid
+
+theorem Creates.launch {ledger : Calls.Ledger Accounts} {s : EVM.Storage.State}
+    (h : Creates init rt x target s) (free : Account.vacant ledger target) :
+    Account.launch init ledger x.sender target x.gas x.access = some (publish ledger target rt s) := by
+  obtain ⟨_,installed⟩ := h
   rw [Account.launch,ite_eq_left free,installed]
+
+theorem triple {d : Proxy.Config} {ledger : Calls.Ledger Accounts} {init' rt' deploy code : Bytes}
+    {u v w : EVM.Storage.State} {y z : Proxy.Setup} (atAddr : Proxy.Placement d target ledger)
+    (a : Creates init rt x d.first u) (b : Creates init' rt' y d.second v)
+    (c : Creates deploy code z target w) :
+    ∃ s t j, Account.launch init ledger x.sender d.first x.gas x.access = some s ∧
+      Account.launch init' s.ledger y.sender d.second y.gas y.access = some t ∧
+      Account.launch deploy t.ledger z.sender target z.gas z.access = some j ∧
+      j.ledger.code d.first = rt ∧ j.ledger.code d.second = rt' ∧ j.ledger.code target = code ∧
+      (project j target).current = w.current ∧ j.ledger.state.original target = w.current := by
+  let s := publish ledger d.first rt u
+  let t := publish s.ledger d.second rt' v
+  let j := publish t.ledger target code w
+  have free2 : Account.vacant s.ledger d.second := by
+    simp [Account.vacant,s,publish,Ne.symm atAddr.distinct,atAddr.free2.1,atAddr.free2.2]
+  have free : Account.vacant t.ledger target := by
+    simp [Account.vacant,t,s,publish,Ne.symm atAddr.first,Ne.symm atAddr.second,
+      atAddr.free.1,atAddr.free.2]
+  refine ⟨s,t,j,a.launch atAddr.free1,b.launch free2,c.launch free,?_⟩
+  simp [j,t,s,project,publish,atAddr.first,atAddr.second,atAddr.distinct]
+
+theorem placed {d : Proxy.Config} {sender nonce ledger}
+    (seq : EVM.Create.Sequence sender nonce d.first d.second target)
+    (first : Account.vacant ledger d.first) (second : Account.vacant ledger d.second)
+    (free : Account.vacant ledger target) : Proxy.Placement d target ledger := by
+  obtain ⟨_,_,_,_,diff,n1,n2,_,_,_,h1,h2,h3⟩ := seq
+  have away {a : Address} (h : 10 < a.val) : Calls.precompile a = false := by
+    simp [Calls.precompile,Nat.not_le_of_lt h]
+  exact ⟨diff,n1,n2,free,first,second,away h3,away h1,away h2⟩
 
 structure Installed (d : Proxy.Recode.Image) (a : DSL.Contract) (l : Layout) (rt rt' : Bytes)
     (sender target : Address) (j : State) : Prop where
@@ -84,32 +117,23 @@ theorem ProxyDeployment.launch {deploy code admin firstAddr secondAddr cap l l' 
   | @fixed ys next =>
     refine ⟨d,a,b,xs,ys,img,cfg,old,next,boot,protocol,?_⟩
     intro target ledger atAddr x y z enough1 enough2 enough
-    let s := publish ledger d.first rt (genesisState xs l x d.first)
-    let t := publish s.ledger d.second rt' (genesisState ys l' y d.second)
-    let j := publish t.ledger target code (genesisState xs l z target)
-    have free2 : Account.vacant s.ledger d.second := by
-      simp [Account.vacant,s,publish,Ne.symm atAddr.distinct,atAddr.free2.1,atAddr.free2.2]
-    have free : Account.vacant t.ledger target := by
-      simp [Account.vacant,t,s,publish,Ne.symm atAddr.first,Ne.symm atAddr.second,
-        atAddr.free.1,atAddr.free.2]
-    have proxyCode : j.ledger.code target = d.runtime := by simp [j,publish,img]
-    have current : (genesisState xs l z target).current = (project j target).current := by
-      simp [project,j,publish]
+    obtain ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,copied,originalState⟩ :=
+      triple atAddr (Boot.installs old.creation enough1) (Boot.installs next.creation enough2)
+        (boot.installs enough)
+    have current := copied.symm
     -- Replay the verified first constructor at the proxy creator. Only
     -- the returned code and the sufficient budget change.
     let z' := {z with gas := Genesis.cap xs (slot l) init rt + EVM.Deployment.accessFee z.access}
     have original : Boot xs l init rt := old.creation
     obtain ⟨_,ran⟩ := original.installs (target := target) (x := z') (Nat.le_refl _)
     have ready := (old.fresh z'.sender.isLt ran).2.reset storage.stable current
-    refine ⟨s,t,j,original.launch atAddr.free1 enough1,Boot.launch next.creation free2 enough2,
-      boot.launch free enough,?_,?_,proxyCode,?_,(protocol.start _).mpr ready,?_⟩
-    · simp [j,t,s,publish,atAddr.first,atAddr.distinct]
-    · simp [j,t,publish,atAddr.second]
+    rw [← img] at proxyCode
+    refine ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,?_,(protocol.start _).mpr ready,?_⟩
     · rw [← storage.stable.same current]
       exact (old.initializes _ _ _ z.sender.isLt).1
     · intro f owner dest
       refine ⟨dest ▸ atAddr.native,dest ▸ proxyCode,?_,owner ▸ ready.1⟩
-      rw [owner]
+      rw [owner,originalState,current]
       exact ready.1.1
 
 /-- Three consecutive CREATE addresses, including the eventual proxy.
@@ -143,9 +167,6 @@ theorem ProxySequence.launch {sender nonce target deploy code admin firstAddr se
   have seq : EVM.Create.Sequence sender nonce d.first d.second target := by rw [cfg]; exact cert.2.1
   refine ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,?_⟩
   intro ledger first second free
-  obtain ⟨_,_,_,_,diff,n1,n2,_,_,_,h1,h2,h3⟩ := seq
-  have away {a : Address} (h : 10 < a.val) : Calls.precompile a = false := by
-    simp [Calls.precompile,Nat.not_le_of_lt h]
-  exact deploys ⟨diff,n1,n2,free,first,second,away h3,away h1,away h2⟩
+  exact deploys (placed seq first second free)
     ⟨sender,_,[]⟩ ⟨sender,_,[]⟩ ⟨sender,_,[]⟩ (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
 end Hence.IR.Auto

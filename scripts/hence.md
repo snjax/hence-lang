@@ -1074,7 +1074,8 @@ hence build "$old" .work/Before --engine auto --trust native
 hence build .work/Extended.hence .work/After --engine auto --trust native
 set -- "$old" .work/Extended.hence --indexed-relation quota \
   --capacity 39614081257132168796771975166 --package .work/Before --new-package .work/After \
-  --migration-proxy 0x12f 0x12d 0x12e --migration-code .work/LimitsProxy.hex \
+  --migration-create 0x12f 0x12d 128 --migration-init .work/Limits.init.hex \
+  --migration-code .work/LimitsProxy.hex \
   --out .work/LimitsUpgrade.lean --trust native
 hence migrate-indexed "$@"
 hence migrate-indexed "$@" --check
@@ -1082,13 +1083,19 @@ hence migrate-indexed "$@" --check
 
 Each attached package must match its own source, layout and column limit. The standalone compiler uses 2^95 − 2 columns. With an earlier package this leaves no room to increase the limit. The verifier regenerates the proof of each package independently and binds its literal creation and runtime bytes into the [joint claim](../Hence/IR/Auto/Relation/MigrationRuntime.lean).
 
+With both packages, `--migration-init` generates the proxy creation bytes. The [`Begins` theorem](../Hence/IR/Auto/Relation/MigrationDeploy.lean) runs all three constructors, establishes the initial proxy storage described by the earlier source, and proves that the code for both implementations and the proxy is installed with version zero active. This mode currently requires argument-free, zero-initialized indexed packages.
+
+The example binds the administrator to `0x12f`. The verifier checks the three CREATE addresses for sender `0x12d` and nonces 128, 129 and 130. The transactions must deploy `Before/creation.hex`, `After/creation.hex` and `Limits.init.hex` in that order. Each destination must be vacant and each transaction must supply zero value and enough gas. The sender's actual account nonce, signatures and ETH settlement belong to the transaction envelope.
+
+For a placement chosen elsewhere, replace `--migration-create` and its arguments with `--migration-proxy ADMIN FIRST SECOND`. Keeping `--migration-init` proves the constructors under the placement assumptions. Omitting it leaves proxy installation and initial storage to the deployer. Repeat the same arguments with `--check` to recheck the exact bytes and proof.
+
 For each attached package, successful direct deployment followed by any finite history of entered calls gives a valid indexed state and a clear version tag. From any valid indexed state, calls preserve the reserved region above the table, including a tag already set to one. Gas, calldata and callers may differ at every step. The proof assumes a valid call environment.
 
 With both packages, Lean also proves `Transition`. The old implementation starts from successful creation. After any call history, an authorized, non-static `upgrade()` rolls back below its required gas and commits with sufficient gas. The committed state has the same balances, approvals and IDs. Calls to the new runtime start in this state, without a new constructor. Every subsequent history preserves validity and version one.
 
 For each attached version, [`Delegates`](../Hence/IR/Auto/Relation/MigrationCalls.lean) covers every non-administrative call to the installed proxy. It proves the exact result for the given gas, including depth failure and running out of gas before, during or after `DELEGATECALL`. The index stays valid and the version tag stays fixed. A successful child can still be rolled back by the proxy.
 
-At entry, the frame must execute the proxy code. The selected implementation must be installed at its configured address. Storage must satisfy the active version’s invariant. The child's receipt is checked against the DSL, including malformed input, static writes and a full index. Extra calldata on a decoded method leaves this receipt unchanged at the same child gas budget. The proxy pays to copy the input, so extra bytes can still affect its gas budget. Proxy deployment, installation and establishing the initial proxy storage remain separate obligations.
+At entry, the frame must execute the proxy code. The selected implementation must be installed at its configured address. Storage must satisfy the active version’s invariant. The child's receipt is checked against the DSL, including malformed input, static writes and a full index. Extra calldata on a decoded method leaves this receipt unchanged at the same child gas budget. The proxy pays to copy the input, so extra bytes can still affect its gas budget. The forwarding theorem applies per call. A single theorem over a complete trace of proxy calls and upgrades remains open.
 
 If you generated a native migration report before forwarding checks were added, rerun `migrate-indexed` with fresh `--out` and `--migration-code` paths. You can reuse both application packages. The combined trust report now includes the calldata checks for each implementation. Replay rejects an older report that omits those facts.
 
