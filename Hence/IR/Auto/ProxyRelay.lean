@@ -21,71 +21,14 @@ def before (d : Config) (j : State) (f : Frame) : Process :=
   { env := {f with gas := left}, journal := patch j f.owner st
     cpu := ⟨76,[left,d.word (st.current tag),0,f.data.length,0,d.width],f.data⟩ }
 
-private theorem copyData (xs : Bytes) : EVM.put [] 0 (EVM.slice xs 0 xs.length) = xs := by
-  simp [EVM.slice,EVM.put]
-
 variable {d : Config} {j : State} {f : Frame}
-
-private theorem copied (p : Process) (env : p.env.data = f.data)
-    (cpu : p.cpu = ⟨22,[0,0,f.data.length],[]⟩) (loaded : image p = d.gatedRuntime) :
-    Straight p (copyFee f.data) (next p (copyFee f.data) ⟨23,[],f.data⟩ p.journal) := by
-  have op : step p = copy p f.data 0 0 f.data.length [] := by
-    rw [step,EVM.Storage.step,EVM.step,loaded,cpu]
-    change extra p = _
-    rw [extra,loaded,cpu,env]
-    rfl
-  apply Straight.single _ (by unfold copyFee; omega) (by simp)
-  simp only [op,copy,cpu,Bool.false_eq_true,↓reduceIte,copyData]
-  unfold copyFee
-  split
-  next low => rw [Execution.advance,ite_eq_left (.inl low)]
-  next => rfl
-
-private theorem addressPath (d : Config) (i : EVM.Input) (e : EVM.Storage.Env)
-    (st : EVM.Storage.State) :
-    EVM.Storage.Plain d.gatedRuntime i e ⟨23,[],i.data⟩ st
-      (14 + EVM.Storage.sloadCost (st.warm tag) + 14)
-      ⟨75,[d.word (st.current tag),0,i.data.length,0,d.width],i.data⟩ (st.touch tag) := by
-  have p : EVM.Storage.Plain d.gatedRuntime i e ⟨23,[],i.data⟩ st 14
-      ⟨30,[tag,0,i.data.length,0,d.width],i.data⟩ st := by
-    refine EVM.Storage.first (g := 3) (b := ⟨25,[d.width],i.data⟩) (t := st) (EVM.Storage.step_next (push1 rfl d.gatedWidth)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨26,[0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[25]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨27,[i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[26]?.getD 0).toNat = 54 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨28,[0,i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[27]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
-    refine EVM.Storage.first (g := 2) (b := ⟨29,[0,0,i.data.length,0,d.width],i.data⟩) (t := st) (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[28]?.getD 0).toNat = 95 from rfl] <;> rfl)) (by simp) ?_
-    exact EVM.Storage.one (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[29]?.getD 0).toNat = 25 from rfl] <;> rfl)) (by simp)
-  have q := EVM.Storage.join p (EVM.Storage.loadStep rfl (by simp))
-  let tail := [0,i.data.length,0,d.width]
-  let n := st.current tag
-  let x := d.delta * n % EVM.modulus
-  refine EVM.Storage.join q ?_
-  refine EVM.Storage.first (g := 3) (b := ⟨52,d.delta::n::tail,i.data⟩) (t := st.touch tag) ?_ (by simp [tail]) ?_
-  · exact EVM.Storage.step_next (push20 rfl d.gatedDelta)
-  refine EVM.Storage.first (g := 5) (b := ⟨53,x::tail,i.data⟩) (t := st.touch tag) (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[52]?.getD 0).toNat = 2 from rfl] <;> rfl)) (by simp [tail]) ?_
-  refine EVM.Storage.first (g := 3) (b := ⟨74,d.first.val::x::tail,i.data⟩) (t := st.touch tag) ?_ (by simp [tail]) ?_
-  · exact EVM.Storage.step_next (push20 rfl d.gatedFirst)
-  exact EVM.Storage.one (EVM.Storage.step_next (by simp only [EVM.step,show (d.gatedRuntime[74]?.getD 0).toNat = 1 from rfl] <;> rfl)) (by simp)
 
 theorem prepare (ordinary : EVM.read 4 f.data ≠ selector) (loaded : j.ledger.code f.codeAt = d.gatedRuntime) :
     Straight (entry j f) (prepareFee j f) (before d j f) := by
-  have args : EVM.Path (image (entry j f)) (Pure.input f) ⟨5,[],[]⟩ 36 ⟨22,[0,0,f.data.length],[]⟩ := by
-    rw [show image (entry j f) = d.gatedRuntime from loaded]
-    refine EVM.Path.trans (gatedOrdinary d (Pure.input f) ordinary) (extra := 6) ?_
-    refine EVM.Path.first (g := 2) (b := ⟨20,[f.data.length],[]⟩) rfl (by simp) ?_
-    refine EVM.Path.first (g := 2) (b := ⟨21,[0,f.data.length],[]⟩) rfl (by simp) ?_
-    exact EVM.Path.first (g := 2) rfl (by simp) (.refl _)
-  let p := next (entry j f) 36 ⟨22,[0,0,f.data.length],[]⟩ j
-  have left := (Straight.plain (p := entry j f) args).trans (copied (f := f) p rfl rfl loaded)
-  let q := next p (copyFee f.data) ⟨23,[],f.data⟩ j
-  have addr := addressPath d (Pure.input f) (Execution.context j f) (project j f.owner)
-  rw [← loaded] at addr
-  have mid := left.trans (Straight.storage (p := q) addr)
-  let r := applyStorage q (14 + EVM.Storage.sloadCost (j.warmSlot f.owner tag) + 14)
-    ⟨75,[d.word ((project j f.owner).current tag),0,f.data.length,0,d.width],f.data⟩ (localState j f)
-  have op : opcode r = 0x5a := by rw [opcode,show image r = d.gatedRuntime from loaded]; rfl
-  have finish := mid.trans (Straight.single (step_gas op) (by decide) (by exact (show 6 ≤ 1024 by decide)))
-  simp only [p,q,applyStorage,next,entry,project,Nat.sub_sub] at finish
-  exact finish
+  refine Prepare.legacy (d := d) loaded (gatedOrdinary d (Pure.input f) ordinary) ?_
+  simp only [Prepare.fullCheck,Prepare.tail,IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq,Nat.reduceAdd]
+  exact ⟨⟨rfl,rfl,rfl,rfl,⟨rfl,d.gatedWidth⟩,rfl,rfl,trivial⟩,
+    rfl,rfl,rfl,rfl,⟨rfl,d.gatedDelta⟩,rfl,⟨rfl,d.gatedFirst⟩,rfl,rfl,rfl,trivial⟩
 
 def paused (d : Config) (j : State) (f : Frame) : Process :=
   {env := {f with gas := budget d j f - grant d j f}

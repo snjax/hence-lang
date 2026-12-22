@@ -86,7 +86,7 @@ def check(base):
 
 
 if __name__ == "__main__":
-    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.ProxyLength")
+    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.ProxyPrepare", "Hence.IR.Auto.ProxyGate")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:
