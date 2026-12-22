@@ -798,7 +798,7 @@ Search prefers positive amounts and tries short setup sequences. A missing path 
 
 ## Sufficient gas for deployment and Auto calls
 
-For the `auto` profile, the `--gas` flag asks for additional proof for the constructor and each method, which can be obtained for the package already assembled.
+With `--gas`, Auto proves a sufficient budget for the constructor and each method. The [fulfillment theorem](../Hence/IR/Auto/Fulfillment.lean) ties those numbers to the result. For every decoded call with the stated budget, the EVM receipt must realize the unique DSL outcome and final state. When the model requires success, the implementation must return the specified value and logs. A typed failure must produce its specified revert data. Static violations remain exceptional even with unlimited gas.
 
 ```sh
 hence build examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
@@ -806,17 +806,13 @@ hence verify examples/auto/Reserve.hence .work/ReserveGas --engine auto --gas
 hence build examples/auto/Grant.hence .work/GrantGas --engine auto --gas
 ```
 
-When assembled from `--gas` to `AutoProof.lean`, proof of the gas boundary is preserved along with proof of the behavior of bytecode. The `verify` command checks them all in one pass, even without a flag. When checking, the flag includes the seal of the report. If the package contained only proof of behavior, `verify --gas` additionally builds and verifies proof of boundaries in the temporal directory. The package and its `trust.json` remain the same.
+A build with `--gas` stores the proof in `AutoProof.lean`. Verification always checks stored bounds. Add `--gas` to print the `Frame gas` JSON. For an existing package without bounds, the verifier generates and checks a supplementary certificate in a temporary directory. The package and its trust report stay unchanged.
 
-In string `Frame gas`, the `creation.gas` field sets a sufficient limit for creating a contract in Cancun at zero `value`. The transaction cost, bytes and words of creation code with arguments, execution and placement of runtime are taken into account. If you have an access list, add 2 400 for each address and 1 900 for each key, including duplicates. Hash `creation.initSha256` refers to the creation code before adding arguments.
+* `creation.gas` covers zero-value creation under Cancun, including intrinsic charges, argument data, initcode execution and code deposit. Add 2,400 gas per access-list address and 1,900 per key, counting duplicates. `creation.initSha256` hashes the creation bytes before appending arguments.
+* For a [parameterized constructor](../Hence/IR/Auto/ConstructorGas.lean), the sender must fit in 160 bits and the argument suffix must contain exactly `32 * creation.inputs` bytes. The bound covers both acceptance and rejection. For example, 110,284 gas suffices for [Grant](../examples/auto/Grant.hence) with any 64-byte suffix, including two equal addresses or invalid high bits.
+* `methods` gives sufficient frame budgets from entry through return or revert, before refunds. `unmatched` covers unknown selectors and malformed arguments. Allow separately for transaction costs and entering the frame.
 
-[No parameters.](../Hence/IR/Auto/CreationGas.lean) for Reserve obtained 76 587 gas. [For a constructor with parameters](../Hence/IR/Auto/ConstructorGas.lean) sender should be placed in 160 bits, and the length of the suffix should be exactly `32 * creation.inputs` bytes. The limit also covers state reverts. For example, the [Grant](../examples/auto/Grant.hence) 110 284 has enough gas for any content of the 64 bytes, including two identical addresses and non-zero senior bits. This is a sufficient boundary for all such entry points. Reducing the number may preserve sufficiency for a particular transaction. The scripts on Anvil run by `python3 -B scripts/test_auto_constructor_evm.py`.
-
-In line `Frame gas`, the `methods` field specifies a sufficient supply of gas from the first byte of executable code to the result return or revert. For [Reserve](../examples/auto/Reserve.hence) in the tested version with 108 bytes runtime obtained 2 355 for `available`, 24 491 for `book` and 24 473 for `cancel`. The `unmatched` field covers inputs for which there is no valid method, including incorrect arguments. These limits may be higher than the actual cost. In particular, a common stock is used for the path through the dispatcher.
-
-The [WorldReady](../Hence/IR/Auto/World.lean) preconditions are at work. A verified bytecode is installed on a regular address, the state is imaginable and satisfies invariants. Gas is counted from the moment of entering the call to gas returns for cleaning the storage. The cost of the transaction and the control transfer is not included in it. Attempting to change the state in a static mode can cause an exception for any gas reserve. [GasSpec](../Hence/IR/Auto/FrameGas.lean) considers this case separately.
-
-The numbers are [bytecode analyzer](auto_gas.py). Lean rechecks the execution and links them to the original DSL, ABI, and both code images. The report identifies SHA-256 of the source and executable bytes, as well as trusted verification components. The package retains the usual format. To reproduce the boundaries, specify `--gas` during inspection and the same `--trust` mode as during the build.
+The [bytecode analyzer](auto_gas.py) proposes bounds. Lean checks each proposal against the approved source, ABI and code images. [WorldReady](../Hence/IR/Auto/World.lean) requires a regular address with the verified code, valid storage words and a state satisfying the invariants. The [creation and history proof](../docs/conformance.md#from-creation-to-the-last-receipt) establishes these conditions for direct calls after installation. To compare against Anvil, run `python3 -B scripts/test_auto_constructor_evm.py`.
 
 ## Solver trust
 

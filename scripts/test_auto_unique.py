@@ -59,6 +59,8 @@ def delivery_profiles():
             assert f"import Hence.IR.Auto.Lifecycle.{profile}\n" in expected
             assert f"IR.Auto.Lifecycle.{pred} l [1] code ∧" in expected
             assert f"IR.Auto.Lifecycle.{rule} Generated.verified" in binding
+            assert ("IR.Auto.Fulfilled d l j f o" in expected) == priced
+            assert ("IR.Auto.fulfill Generated.UniqueState.determined" in binding) == priced
 
 
 def linked(folder, file, parsed):

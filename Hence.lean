@@ -202,6 +202,7 @@ import Hence.Automation.Solver
 import Hence.DSL.Fixed.Normalize
 import Hence.IR.Auto.Grouped
 import Hence.IR.Auto.FrameGas
+import Hence.IR.Auto.Fulfillment
 import Hence.IR.Auto.CreationGas
 import Hence.IR.Auto.Lifecycle.Deploy
 import Hence.IR.Auto.Lifecycle.Batch

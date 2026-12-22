@@ -154,13 +154,14 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
     lifecycle = "Plain d" if dependency == "Deploy" else "Factory d entry"
     rule = {"Deploy": "plain", "Parameter": "single", "Batch": "batch"}[dependency]
     price_import = price_claim = price_evidence = ""
+    result_claim = result_evidence = ""
     deploy_claim = deploy_evidence = ""
     if (fees is None) != (creation_limit is None):
         raise ValueError("expected both creation and frame limits")
     if fees is not None:
         if type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
             raise ValueError("invalid Auto creation limit")
-        price_import = "import Hence.IR.Auto.FrameGas\n"
+        price_import = "import Hence.IR.Auto.Fulfillment\n"
         if dependency == "Deploy":
             price_import += "import Hence.IR.Auto.CreationGas\n"
             deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation_limit} ∧\n    "
@@ -173,6 +174,9 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
         table = checked_fees(abi, fees)
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
+        result_claim = f"IR.Auto.Fulfilled d l j f o {table} ∧\n        "
+        result_evidence = (f"IR.Auto.fulfill {determined} (Generated.metered.gas h) exec "
+                           "(cert.explains h exec),\n      ")
     expected = f"""import Hence.IR.Auto.Lifecycle.{dependency}
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
@@ -190,7 +194,7 @@ def Delivery : Prop :=
     {deploy_claim}∀ j f, IR.Auto.WorldReady d l code j f →
       {price_claim}IR.Auto.WorldSpec d l j f ∧ IR.Auto.Extension.SameReceipt d j f ∧
       ∃ o, World.Execution.run j f = some o ∧ IR.Auto.WorldPost d l code j f o ∧
-        IR.Auto.Explains d l j f o ∧ IR.Auto.Footprint d l j f o
+        {result_claim}IR.Auto.Explains d l j f o ∧ IR.Auto.Footprint d l j f o
 def exportABI : IO Unit := match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
@@ -209,7 +213,7 @@ theorem delivered : Delivery :=
     intro j f h
     have cert := Generated.verified.runtime
     obtain ⟨o, exec, post⟩ := cert.receipt h
-    exact ⟨{price_evidence}cert.world h, Generated.transparent.receipt cert h, o, exec, post, cert.explains h exec,
+    exact ⟨{price_evidence}cert.world h, Generated.transparent.receipt cert h, o, exec, post, {result_evidence}cert.explains h exec,
       cert.footprint Generated.storageMap h exec post⟩⟩
 #print axioms delivered
 end Hence.Request
@@ -264,7 +268,7 @@ def _prices(parsed, image, init):
     from auto_gas import limits
     from auto_constructor_gas import limit
     module = "ConstructorGas" if "constructor" in parsed else "CreationGas"
-    dependencies("Hence.IR.Auto.FrameGas", "Hence.IR.Auto." + module)
+    dependencies("Hence.IR.Auto.Fulfillment", "Hence.IR.Auto." + module)
     creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
     fees = limits(image, methods)

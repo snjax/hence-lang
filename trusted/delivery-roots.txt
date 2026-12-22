@@ -206,6 +206,7 @@ Hence.IR.Auto.Lifecycle.Factory
 +auto-Parameter
 Hence.IR.Auto.ConstructorGas
 Hence.IR.Auto.FrameGas
+Hence.IR.Auto.Fulfillment
 
 [auto-Deploy Delivery abi-auto]
 +deployment
@@ -216,6 +217,7 @@ Hence.IR.Auto.Lifecycle.Deploy
 +auto-Deploy
 Hence.IR.Auto.CreationGas
 Hence.IR.Auto.FrameGas
+Hence.IR.Auto.Fulfillment
 
 [auto-Batch Delivery abi-factory]
 +batch
@@ -226,6 +228,7 @@ Hence.IR.Auto.Lifecycle.Factory
 +auto-Batch
 Hence.IR.Auto.ConstructorGas
 Hence.IR.Auto.FrameGas
+Hence.IR.Auto.Fulfillment
 
 [binary Delivery abi-binary]
 Hence.DSL.BinarySource
