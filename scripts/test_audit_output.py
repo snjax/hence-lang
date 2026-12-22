@@ -54,7 +54,7 @@ class LeanBatch(unittest.TestCase):
             InferRemote InferSends FixedPeer TokenPeer TokenSends RoleTokens RoleHistory
             RoleBalances RoleAssets RoleAccounts Ordered TokenCoverage TokenValues
             TokenBudget TokenMoveBudget RemoteLocal MoveLocal FramePlan
-            JournalBook JournalFunding LocalFrames ParticipantInputs JournalWriter JournalPartition JournalShortGas JournalDirect JournalProbe LeafBudget TreeBudget ServiceBudget ServiceNetwork ServiceRoots ServiceLeaves
+            JournalBook JournalFunding LocalFrames ParticipantInputs JournalBudget JournalWriter JournalPartition JournalShortGas JournalDirect JournalProbe LeafBudget TreeBudget ServiceBudget ServiceNetwork ServiceRoots ServiceLeaves
             ServiceSlotPolicy ServiceVisits ServiceRootAudits ServiceProjection ServiceFunds ServiceRootInputs
             FundedInputs TokenPeers JournalTree RoleShares RoleSeed RoleInventory PairDomain PairInterleave
             PairMixedResults PairNetwork FixedReentry ServiceUnlocked ProjectNetwork ProjectSymbolic ProjectUpgrade

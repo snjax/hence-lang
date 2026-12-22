@@ -155,7 +155,7 @@ def controls(linked):
                         "Market.Code", "Exchange.State", "DSL.Exchange.Program", "CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
                         "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalBook", "ThreePool.ShareReads", "ThreePool.LocalFrames", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])
         modules.extend(["IR.Auto.Batch.JournalClosed", "ThreePool.AddressArguments"])
-        probes.extend(["TextAudit", "ParticipantInputs"])
+        probes.extend(["TextAudit", "ParticipantInputs", "JournalBudget"])
         probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "SwapFee", "LedgerClosure", "LedgerMiss", "LedgerWire"])
         probes.extend(["JournalBook", "JournalFunding", "LocalFrames", "JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget", "TreeBudget", "ServiceBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
