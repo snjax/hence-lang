@@ -529,7 +529,7 @@ def link_runtime(plan, *, compact_tail=False):
     emit("0 " * 63 + "reject: " + "0 " * (len(stub) - 63))
     exchange.base(emit, coverage, plan["surface"], indirect=True)
     emit("priceExit: DEST SWAP1 JUMP")
-    price.emit(image, reply="priceExit", **plan["swapFee"])
+    price.emit(image, reply="priceExit", **plan["surface"]["swapFee"])
     proportion.emit(image)
     helpers(emit, plan["selectors"])
     method = arms(emit, coverage, plan["payable"])

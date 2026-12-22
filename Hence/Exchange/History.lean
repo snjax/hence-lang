@@ -69,10 +69,10 @@ theorem history (v : DSL.Exchange.Valid s) (clean : DSL.Ambient.Clean s)
     exact ⟨u,.cons ⟨step,ran,change,next⟩ proof,post⟩
 
 theorem lifetime (sender gas : Nat) (access : EVM.Deployment.AccessList)
-    (enough : 277827 + EVM.Deployment.accessFee access ≤ gas) (sep : LP.Separate scope)
+    (enough : creationGas + EVM.Deployment.accessFee access ≤ gas) (sep : LP.Separate scope)
     (trace : Recorded scope owner (EVM.Deployment.initial owner.val access) qs last) :
     EVM.Deployment.run init sender owner.val 0 gas access =
-      .created code (EVM.Deployment.initial owner.val access) (277827 + EVM.Deployment.accessFee access) ∧
+      .created code (EVM.Deployment.initial owner.val access) (creationGas + EVM.Deployment.accessFee access) ∧
     ∃ u, Audit scope DSL.empty qs u ∧ DSL.Exchange.Valid u ∧
       DSL.Ambient.Clean u ∧ Represents scope last u := by
   obtain ⟨created,rep,v⟩ := deploy sender owner.val access gas enough scope

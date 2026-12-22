@@ -8,6 +8,23 @@
 
 [Exporter Lean](../../Hence/IR/Auto/MarketSurface.lean) outputs signatures, selectors, and minimum calldata sizes from DSL. For four quotations, the direction and method of calculation are determined throughout the body of the method. The generator recognizes the initial formulas with the `997/1000` fee. For eight direct exchanges, eight exchanges through the second pool, and two fractional operations, the compiler deduces the role of method from types and operations in the body. You can change their names and order of declarations. The order of branches for 34 methods is given by roles. Verification with the historical ABI is performed at `--check`. Measurement tables are not involved in generation. In the compilation series, the shared cache stores only Keccak's full canonical signatures.
 
+## Changing the swap fee
+
+Change the common factor in the price formulas. For example, a pool that retains 0.2% of the input uses `998/1000`. Keep the same integers in every direction. The four quotes, direct swaps and both hops through another pool must agree.
+
+```sh
+mkdir -p .work/NewPrice
+cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.hence .work/NewPrice/
+sed -i 's/997/998/g' .work/NewPrice/Exchange.hence
+hence explain .work/NewPrice --engine market --trust native
+hence build .work/NewPrice .work/NewPricePackage --engine market --trust native
+hence verify .work/NewPrice .work/NewPricePackage --engine market --trust native
+```
+
+[Market.ModelDelivery](../../Hence/Market/Equivalent.lean) checks the approved sources and both byte sequences. Its assumptions about entry, storage keys and supported calls are the same as for the original market. `--trust native` allows Lean's native evaluator. The kernel-only profile and the factory still use the original price.
+
+The current implementation needs `256 ≤ net < scale ≤ 65535`. This keeps both multipliers in two bytes. Zero bytes in a multiplier affect the CREATE transaction cost. The [Cancun regression](../../scripts/test_market_fee.py) uses `--model` to test that boundary with `768/1024`, replay a two-pool history and reject substitution of the original code for the new price.
+
 ## All 34 Methods and ETH Reception
 
 [Market.delivery](../../Hence/Market/Delivery.lean) links the exact text of three files to the creation and execution code. [Market.runtime](../../Hence/Market/Runtime.lean) looks at an arbitrary frame from the first opcode, including empty data, invalid requests, static call and already installed lock. The [Market.lifetime](../../Hence/Market/Runtime.lean) starts with the successful CREATE and gives the [history](../../Hence/Market/History.lean) any finite length with an invariants stake. An external frame can roll back even a successful nested call.

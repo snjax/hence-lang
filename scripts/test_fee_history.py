@@ -24,19 +24,20 @@ import v1_market_history as history
 FEE = (998, 1000)
 
 
-def exercise(package: Path, *, verify=False):
+def exercise(package: Path, *, verify=False, fee=FEE, engine="market-slices"):
     if not __debug__:
         raise ValueError("requires assertions")
     package = package.resolve()
     source = market.read(market.ROOT / "examples/historical", market.SOURCES)
-    source["Exchange.hence"] = source["Exchange.hence"].replace(b"997", str(FEE[0]).encode())
+    source["Exchange.hence"] = (source["Exchange.hence"].replace(b"997", str(fee[0]).encode())
+                                .replace(b"1000", str(fee[1]).encode()))
     assert market.read(package, market.SOURCES) == source
     files = market.read(package, market.IMAGES)
     base, total = market_replay.pricing(*market.images(files))
 
     # The oracle recomputes limits, logs, token and LP balances after every
     # operation, including both hops of token-to-token and exchange routes.
-    records, rows, gas = history.replay(False, package=package, fee=FEE)
+    records, rows, gas = history.replay(False, package=package, fee=fee)
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         trace = work / "receipts"
@@ -49,7 +50,7 @@ def exercise(package: Path, *, verify=False):
         prior = json.loads((history.OUT / "inputs.json").read_bytes())
         pool = summary["addresses"]["poolA"]
         assert prior["closingBalances"][pool] != rows[-1]["balances"][pool]
-        print(f"998/1000 on Cancun: {len(rows)} receipts, {summary['nested']} child calls, "
+        print(f"{fee[0]}/{fee[1]} on Cancun: {len(rows)} receipts, {summary['nested']} child calls, "
               f"{sum(gas)} gas", flush=True)
 
         # A new price must not be attested by receipts for the old images.
@@ -63,13 +64,20 @@ def exercise(package: Path, *, verify=False):
 
         if verify:
             market.write(source, work / "source")
-            output = hence(work, "verify", work / "source", package, "--engine", "market-slices",
+            output = hence(work, "verify", work / "source", package, "--engine", engine,
                          "--trust", "native", "--replay", trace)
             result = json.loads(output.splitlines()[-1])
-            assert result["swapFee"] == dict(net=FEE[0], scale=FEE[1])
+            assert result["swapFee"] == dict(net=fee[0], scale=fee[1])
             assert result["trust"]["policy"] == "native"
-            assert result["replay"] == dict(summary, certificateSHA256=result["trust"]["sourceProofSHA256"])
-            print("Native market-slices receipt certificate checked.")
+            if engine == "market":
+                assert result["scope"] == "Market.ModelDelivery"
+                for name in ("transactions", "nested", "gasUsed", "addresses", "tokenModel"):
+                    assert result["replay"][name] == summary[name]
+                assert result["replay"]["serviceModel"] == "DSL.Exchange.Full.program"
+                assert result["replay"]["certificateSHA256"] == result["trust"]["sourceProofSHA256"]
+            else:
+                assert result["replay"] == dict(summary, certificateSHA256=result["trust"]["sourceProofSHA256"])
+            print(f"Native {engine} receipt certificate checked.")
 
 
 if __name__ == "__main__":

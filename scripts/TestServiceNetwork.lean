@@ -42,12 +42,12 @@ example : Bundle.Closed [{leaf with target := 1}] = false := by native_decide
 example : ([host.image, leaf.image, [0xf0]] : List Bytes).all Coverage.accepts = false := by
   native_decide
 private def market : Bundle.Item :=
-  {target := owner, init := Market.init, image := Market.code, limit := 742708, paid := 742708}
+  {target := owner, init := Market.init, image := Market.code, limit := Market.creationGas, paid := Market.creationGas}
 example : Bundle.Closed [leaf,market] = false := by native_decide
 
 private theorem deployed : Bundle.Certified sender 0 [leaf,market] := by
   have receipt : market.Receipt sender :=
-    (Market.deploy sender.val owner.val [] 742708 (by decide) (fun _ _ => False)).1
+    (Market.deploy sender.val owner.val [] Market.creationGas (by decide) (fun _ _ => False)).1
   certify_bundle
 
 -- Real dynamic code and a second linked runtime. The only descendant

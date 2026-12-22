@@ -20,11 +20,11 @@ structure Delivery (lp base actions : List Nat) (create installed : EVM.Bytes) :
   metered : ∀ {live j f s} (h : Ready live j f s), Metered live j f s h.valid
   many : ∀ {scope : LP.Scope} {owner : Address} {qs : List Exchange.Invocation}
     {last : EVM.Storage.State} (sender gas : Nat) (access : EVM.Deployment.AccessList),
-    742708 + EVM.Deployment.accessFee access ≤ gas → LP.Separate scope →
+    creationGas + EVM.Deployment.accessFee access ≤ gas → LP.Separate scope →
     Recorded scope owner (EVM.Deployment.initial owner.val access) qs last →
     EVM.Deployment.run create sender owner.val 0 gas access =
       .created installed (EVM.Deployment.initial owner.val access)
-        (742708 + EVM.Deployment.accessFee access) ∧
+        (creationGas + EVM.Deployment.accessFee access) ∧
     ∃ u, Audit scope DSL.empty qs u ∧ DSL.Exchange.Valid u ∧
       DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
 

@@ -27,10 +27,10 @@ theorem runtime : Runtime := by
 variable {scope : LP.Scope} {owner : Address} {qs : List Exchange.Invocation} {last : EVM.Storage.State}
 
 theorem lifetime (sender gas : Nat) (access : EVM.Deployment.AccessList)
-    (enough : 742708 + EVM.Deployment.accessFee access ≤ gas) (sep : LP.Separate scope)
+    (enough : creationGas + EVM.Deployment.accessFee access ≤ gas) (sep : LP.Separate scope)
     (trace : Recorded scope owner (EVM.Deployment.initial owner.val access) qs last) :
     EVM.Deployment.run init sender owner.val 0 gas access =
-      .created code (EVM.Deployment.initial owner.val access) (742708 + EVM.Deployment.accessFee access) ∧
+      .created code (EVM.Deployment.initial owner.val access) (creationGas + EVM.Deployment.accessFee access) ∧
     ∃ u, Audit scope DSL.empty qs u ∧ DSL.Exchange.Valid u ∧
       DSL.Ambient.Clean u ∧ Represents scope last u := by
   obtain ⟨created,rep,v⟩ := deploy sender owner.val access gas enough scope

@@ -1,7 +1,8 @@
 """Rebuild a changed Exchange fee, verify the package and exercise it on Cancun.
 
-    PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_market_fee.py
+    PATH="$PWD/.work/bench:$PATH" python3 -B scripts/test_market_fee.py [--model]
 """
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,46 +14,51 @@ from test_atomic_factory import child_address, raw
 from backend.atomic_factory import build as factory
 from run import chain, check_gas_schedule, hexfile, isolated, word
 
-FLAGS = ("--engine", "market-slices", "--trust", "native")
-NET, SCALE = 998, 1000
-
-
-def rebuild(work):
+def rebuild(work, fee, engine):
+    net, scale = fee
+    model = engine == "market"
+    flags = ("--engine", engine, "--trust", "native")
+    explain = flags if model else flags[:-2]
     source, folder = work / "sources", work / "package"
     files = market.read(market.ROOT / "examples/historical", market.SOURCES)
     assert b"997" in files["Exchange.hence"]
-    files["Exchange.hence"] = files["Exchange.hence"].replace(b"997", str(NET).encode())
+    files["Exchange.hence"] = (files["Exchange.hence"].replace(b"997", str(net).encode())
+                               .replace(b"1000", str(scale).encode()))
     market.write(files, source)
-    description = hence(work, "explain", source, *FLAGS[:-2])
-    standard = hence(work, "explain", market.ROOT / "examples/historical", *FLAGS[:-2])
-    assert "Swap fee  1 - 998/1000" in description and "PARTIAL" in description
+    description = hence(work, "explain", source, *explain)
+    standard = hence(work, "explain", market.ROOT / "examples/historical", *explain)
+    assert f"Swap fee  1 - {net}/{scale}" in description
+    assert ("Market.ModelDelivery" if model else "PARTIAL") in description
+    if model:
+        hence(work, "explain", source, *flags[:-2], reject=True)
     assert description.split("Methods  ")[1] == standard.split("Methods  ")[1]
     checked = None
     for action in ("build", "verify"):
-        report = json.loads(hence(work, action, source, folder, *FLAGS).splitlines()[-1])
-        assert report["scope"] == "market-linked-slices"
+        report = json.loads(hence(work, action, source, folder, *flags).splitlines()[-1])
+        assert report["scope"] == ("Market.ModelDelivery" if model else "market-linked-slices")
         assert report["trust"]["policy"] == "native"
-        assert report["swapFee"] == {"net": NET, "scale": SCALE}
+        assert report["swapFee"] == {"net": net, "scale": scale}
         assert report["sha256"] == {f.name: sha256(f.read_bytes()).hexdigest() for f in folder.iterdir()}
         assert market.read(folder, market.SOURCES) == files
         assert checked is None or report == checked
         checked = report
-        print(action, "market-slices", report["swapFee"], flush=True)
+        print(action, engine, report["swapFee"], flush=True)
 
     images = tuple(market.images(market.read(folder, market.IMAGES)))
     import test_fee_history
-    test_fee_history.exercise(folder)
+    test_fee_history.exercise(folder, fee=fee, engine=engine, verify=model)
     # Substitute a coherent old image pair, keeping the new DSL and ABI.
     for name, current in zip(market.IMAGES, images, strict=True):
         previous = hexfile(market.ROOT / "backend" / ("market." + name))
         assert previous != current, name
         (folder / name).write_text(raw(previous) + "\n")
-    out = hence(work, "verify", source, folder, *FLAGS, reject=True)
-    assert "Market images differ from recompilation" in out, out
+    out = hence(work, "verify", source, folder, *flags, reject=True)
+    assert ("type mismatch" in out.lower() if model else "Market images differ from recompilation" in out), out
     return images
 
 
-def exercise(rpc, images):
+def exercise(rpc, images, fee):
+    net, scale = fee
     check_gas_schedule(rpc)
     sender = rpc.call("eth_accounts")[0]
     base = {"from": sender, "gas": hex(6_000_000)}
@@ -83,7 +89,7 @@ def exercise(rpc, images):
     addr = int(pool, 16)
     send(call(registry, "createExchange(address)", int(token, 16)), addr)
     assert rpc.call("eth_getCode", pool, "latest") == raw(runtime)
-    eth, tokens = NET * 10**15, NET * 3 * 10**15
+    eth, tokens = net * 10**15, net * 3 * 10**15
     deadline = 1 << 40
     send(call(token, "approve(address,uint256)", addr, 3 * tokens), 1)
     send(call(pool, "addLiquidity(uint256,uint256,uint256)", 1, tokens, deadline, value=eth), eth)
@@ -98,17 +104,17 @@ def exercise(rpc, images):
             exact_in = kind == "Input"
             n = x // 7 if exact_in else y // 2
 
-            def price(net):
+            def price(net, scale):
                 if exact_in:
-                    return n * net * y // (x * SCALE + n * net)
+                    return n * net * y // (x * scale + n * net)
                 # The chosen reserves make the quotient exact at the new
                 # rate, distinguishing floor + 1 from rounding up.
-                return x * n * SCALE // ((y - n) * net) + 1
+                return x * n * scale // ((y - n) * net) + 1
 
-            expected = price(NET)
-            assert expected != price(997)
+            expected = price(net, scale)
+            assert expected != price(997, 1000)
             if not exact_in:
-                assert x * n * SCALE % ((y - n) * NET) == 0
+                assert x * n * scale % ((y - n) * net) == 0
             getter = f"get{direction}{kind}Price(uint256)"
             assert rpc.query(call(pool, getter, n)) == (True, raw(word(expected))), getter
             sold, bought = (n, expected) if exact_in else (expected, n)
@@ -129,7 +135,12 @@ def exercise(rpc, images):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("requires assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", action="store_true", help="certify Market.ModelDelivery and the receipt history")
+    model = parser.parse_args().model
+    # Both operands contain a zero byte. This also changes deployment gas.
+    fee = (768, 1024) if model else (998, 1000)
     with TemporaryDirectory() as tmp:
-        pair = rebuild(Path(tmp))
+        pair = rebuild(Path(tmp), fee, "market" if model else "market-slices")
     with chain.anvil() as node:
-        exercise(node, pair)
+        exercise(node, pair, fee)

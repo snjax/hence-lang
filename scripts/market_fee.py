@@ -54,7 +54,10 @@ def configure(root, wanted, local):
     return hashlib.sha256(original).hexdigest()
 
 
-def dispatch(source, folder=None, create=False, *, history=None, trace=None, compare=False):
+def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, trace=None, compare=False):
+    if engine not in ("market", ENGINE):
+        raise ValueError("Expected a Market fee profile")
+    model = engine == "market"
     import protocol_package as package
     files = market.read(source, market.SOURCES)
     wanted, local = operands(files)
@@ -62,19 +65,27 @@ def dispatch(source, folder=None, create=False, *, history=None, trace=None, com
     if wanted == local:
         if folder is None:
             print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
-            return package.explain(ENGINE, files)
-        report = package.replay_reference(ENGINE, source, folder, create, history=history,
+            return package.explain(engine, files)
+        report = package.replay_reference(engine, source, folder, create, model=model, history=history,
                                           trace=trace, compare=compare)
         report["swapFee"] = fee
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
         raise ValueError("Rebuilt price model disagrees with the selected fee")
 
-    with pool_workspace.isolated(ENGINE, folder, lambda root: configure(root, wanted, local)) as (root, run):
-        args = ["--engine", ENGINE]
+    with pool_workspace.isolated(engine, folder, lambda root: configure(root, wanted, local)) as (root, run):
+        args = ["--engine", engine]
         if folder is None:
             command = "explain"
+            if model:
+                args += ["--trust", "native"]
         else:
+            if model:
+                # Rebuild both reference images from the local fee template.
+                # The independently constructed goal still names the user
+                # sources and literal images. No package code enters Lake.
+                run("backend/exchange.py")
+                run("backend/market.py")
             command = "build" if create else "verify"
             args = [folder.absolute(), *args, "--trust", "native"]
             if history is not None:
@@ -92,6 +103,7 @@ def dispatch(source, folder=None, create=False, *, history=None, trace=None, com
             print(details, end="")
             return
         report = json.loads(output.splitlines()[-1])
-        if report["swapFee"] != fee or report["scope"] != "market-linked-slices":
+        scope = "Market.ModelDelivery" if model else "market-linked-slices"
+        if report["swapFee"] != fee or report["scope"] != scope or report["trust"]["policy"] != "native":
             raise ValueError("Unexpected specialized verifier result")
         return report

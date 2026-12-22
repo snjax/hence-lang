@@ -96,7 +96,7 @@ def runtime(plan=None):
     coverage = fixed.EntryCoverage(rows)
     base(emit, coverage, plan)
     coverage.finish()
-    price.emit(image)
+    price.emit(image, **plan["swapFee"])
     payload = image.link()
     labels = image.labels
     router = bucket.prefix({tag: labels[name] for name, (tag, _) in rows.items()}, None, mode)

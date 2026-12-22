@@ -36,7 +36,7 @@ def serviceSpec : ServiceRoots.Interface LP.Scope where
 """ + declarations, prove="""
 theorem rootRule (d : Bundle.Item)
     (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val d.access)
-    (budget : 742708 + EVM.Deployment.accessFee d.access ≤ d.limit) : serviceSpec.Rule d := by
+    (budget : Market.creationGas + EVM.Deployment.accessFee d.access ≤ d.limit) : serviceSpec.Rule d := by
   intro scope sep qs last record
   rw [same,fresh] at record
   have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val d.access)

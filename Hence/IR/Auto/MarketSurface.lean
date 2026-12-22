@@ -53,6 +53,7 @@ def serviceM (p : Service.Program) : Export Json := do
     | _ => throw s!"ambiguous quote {m.name}"
   unless seen.length == variants.length do throw "expected all four exchange quotes"
   return Json.mkObj [("abi", .arr (rows.map Json.mkObj)), ("quotes", .arr quotes),
+    ("swapFee", Json.mkObj [("net", toJson swapNet), ("scale", toJson swapScale)]),
     ("balanceOf", toJson (← methodID query.method.canonical))]
 
 def service (p : Service.Program) : Except String Json := (serviceM p).run' {}

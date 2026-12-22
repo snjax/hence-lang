@@ -41,8 +41,8 @@ def Flights (c : Config) (reg sender : Address) (l : Chain) (j : State) : Prop :
   ∃ u v x y,
     Flight l sender c.tokenA Token.init Token.code 231713 (issued sender c.tokenA) u ∧
     Flight u.ledger sender c.tokenB Token.init Token.code 231713 (issued sender c.tokenB) v ∧
-    Flight v.ledger sender c.poolA Market.init Market.code 742708 {} x ∧
-    Flight x.ledger sender c.poolB Market.init Market.code 742708 {} y ∧
+    Flight v.ledger sender c.poolA Market.init Market.code Market.creationGas {} x ∧
+    Flight x.ledger sender c.poolB Market.init Market.code Market.creationGas {} y ∧
     Flight y.ledger sender reg c.creation c.runtime c.total {} j
 
 variable {c : Config} {reg sender target : Address} {n : Nat} {l : Chain}
@@ -61,8 +61,8 @@ theorem launchAll (loc : Located c reg sender n) (free : ∀ a ∈ c.sites reg, 
     rw [Token.Creation.cold _ _ _ loc.2.2.2.1]
     rfl
   have pool (a : Address) :
-      EVM.Deployment.run Market.init sender.val a.val 0 742708 [] =
-        .created Market.code {} 742708 :=
+      EVM.Deployment.run Market.init sender.val a.val 0 Market.creationGas [] =
+        .created Market.code {} Market.creationGas :=
     (Market.deploy _ _ [] _ (by decide) (fun _ _ => False)).1
   have last : EVM.Deployment.run c.creation sender.val reg.val 0 c.total [] =
       .created c.runtime {} c.total := by

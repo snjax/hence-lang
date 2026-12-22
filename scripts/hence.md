@@ -92,7 +92,7 @@ Pass the source directory or the pool fee file and select a profile explicitly. 
 
 | Profile | Source | Guarantees and limitations |
 |---|---|---|
-| `market` | [Three source files](../examples/historical/Exchange.md) | [Market.Delivery](../Hence/Market/Delivery.lean) links deployment, 34 methods and ETH reception to the model. Call sequences require supported executions and storage key separation. |
+| `market` | [Three source files](../examples/historical/Exchange.md) | [Market.Delivery](../Hence/Market/Delivery.lean) links deployment, 34 methods and ETH reception to the model. With `--trust native`, [Market.ModelDelivery](../Hence/Market/Equivalent.lean) also accepts a changed swap fee. Call sequences require supported executions and storage key separation. |
 | `market-factory` | [Factory and three Exchange files](../examples/historical/Factory.md) | Lean checks the ABI and bytecode of both contracts, including registration and rollback at any gas budget. Exact gas for `setup` assumes cold keys for the new pool and [additional conditions](../examples/historical/Factory.md#what-guarantees-the-certificate). Requires `--trust native`. Add `--history` to [check a specific factory call history](../examples/historical/Factory.md#verification-of-a-specific-history). |
 | `market-slices` | [Three Exchange sources](../Hence/DSL/Exchange/Sources.lean) | **Partial verification**. The generator rebuilds the code. Lean checks [linkage](../Hence/Market/Replay.lean) and [storage history](../Hence/Market/StateHistory.lean) after deployment. Requires `--trust native` for both build and verification. |
 | `three-pool` | [Fee formula](../examples/historical/ThreePool.hence) or the [pool module](../Hence/DSL/ThreePool/Contract.lean) directory with formulas | The [verifier](verify_three_pool.py) checks 38 methods under assumptions about external interfaces. |
@@ -161,7 +161,7 @@ For example, if Alice and Bob are listed, the result covers Alice's allowance to
 
 A separate `interleaved.slotPolicy` theorem allows a call through a different contract to be excluded from history if it is proven to retain permanent slots. This applies to a quotation or exchange when the conditions of the method are met. For `setup`, transfer of shares and changes in liquidity, there is no such guarantee.
 
-The `market` profile has two modes. `explain`, `build`, and `verify` commands require by default that all three files match by byte with the references. With `--trust native`, you can rename local variables and internal transitions or move the transition to another file. In the expansion methods and in `receive`, permutations and repetitions of neighboring net checks with the same empty failure are allowed. Calling, writing, sending ETH, or checking with a named error interrupts such a block.
+The `market` profile has two modes. `explain`, `build`, and `verify` commands require by default that all three files match by byte with the references. With `--trust native`, you can change the [swap fee](../examples/historical/Exchange.md#changing-the-swap-fee), rename local variables and internal transitions or move a transition to another file. In the expansion methods and in `receive`, permutations and repetitions of neighboring net checks with the same empty failure are allowed. Calling, writing, sending ETH, or checking with a named error interrupts such a block.
 
 The `explain` command has the `--trust native` flag only available from the `--engine market`. It checks the equivalence of the model and shows the future `Market.ModelDelivery` profile. To verify bytecode and obtain a certificate, run `build` with the same flags. Lean receives three `.hence` files as byte lists and uses local project modules. Lean files from the input directory are not executed.
 
@@ -571,22 +571,22 @@ For [liquidity](../Hence/Market/LiquidityRevert.lean), verification continues af
 
 To test on local Anvil, run `python3 -B scripts/test_market_denial.py` after installing [stand-up](../bench/README.md). The test compares tracks, ETH residues and storage roots for the three DSL variants. The test checks all non-empty selector prefixes up to three bytes long. For each method, it selects a selector missing in ABI that falls into the same cell in the transition table and checks for failure before entering any method or `receive()`. Before the lock is installed, cropped arguments, senior bits of the address, excess payment and initial conditions from the source are also checked. It checks the gas cost after the response and failure of the nested `factoryAddress()` before reading the vault for the four factory calls, the eight first price reads and the four repeat reads after the quote. For all four quotations, the test compares the response to the original one after the nested reading of the factory address. The same enclosed request must successfully read the original address and the subsequent failure of the token. For 12 local methods and four quotes, the test reduces the budget to a lack of gas before the last instruction. The quotes check that both nested reads are still successful. Each of the nine direct exchanges is also interrupted after a successful payment. The test correlates the full call tree, including blocking two nested pool reads from the token side. For each DSL variant, 33 liquidity failures are also checked. If there is a shortage of gas after payment, the blocking of five enclosed reads in three scenarios is checked - the first installment, replenishment and repayment of shares. In one case, both works are placed in a word, and the addition of one to the particular leads to overflow. Exceeding depth is checked in Lean.
 
-For partial verification, select `market-slices` explicitly, and in this profile, you can change supported conditions in `ExchangeActions.hence`, rename local variables and internal transitions, and change fees to `Exchange.hence`.
+Both `market --trust native` and `market-slices` accept a new swap fee in `Exchange.hence`. Select `market-slices` for partial verification of changes to supported conditions in `ExchangeActions.hence`.
 
-The fee is `1 - net / scale`. [Analyzer.](../Hence/DSL/Exchange/Fee.lean) extracts one pair of coefficients from four quotes after substituting the internal transitions. `256 ≤ net < scale ≤ 65535` is supported so that both operands occupy `PUSH2`. The fraction is retained without reduction, since overflow checks depend on the multipliers. In the formula for a given output, an integer division is retained with the addition of a unit, including at zero remainder.
+The fee is `1 - net / scale`. [Lean](../Hence/DSL/Exchange/Fee.lean) extracts a common pair of coefficients from the four quotes after expanding internal transitions. The compiler supports `256 ≤ net < scale ≤ 65535` so that both operands fit the existing `PUSH2` instructions. It preserves the exact multipliers because they affect overflow checks. Exact-output swaps add one after division, even when the remainder is zero.
 
-To reduce the fee from 0.3% to 0.2%, replace all three `997` multipliers with `998` in the source copy. The first launch reassembles the price-dependent Lean modules in a separate catalog. The re-check uses the local cache of the modules and re-verifies the certificate. In JSON, both operands are in `swapFee`. The `market` and `market-factory` profiles retain the original price.
+To reduce the fee from 0.3% to 0.2%, replace all three `997` multipliers with `998`. Hence rebuilds the price-dependent modules in an isolated workspace. Verification can reuse the local modules and checks the certificate against the supplied bytes. The JSON report records both operands in `swapFee`. The kernel-only `market` profile and `market-factory` retain the original price.
 
 ```sh
 mkdir -p .work/NewPrice
 cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.hence .work/NewPrice/
 sed -i 's/997/998/g' .work/NewPrice/Exchange.hence
-hence explain .work/NewPrice --engine market-slices
-hence build .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
-hence verify .work/NewPrice .work/NewPricePackage --engine market-slices --trust native
+hence explain .work/NewPrice --engine market --trust native
+hence build .work/NewPrice .work/NewPricePackage --engine market --trust native
+hence verify .work/NewPrice .work/NewPricePackage --engine market --trust native
 ```
 
-[Through-test](test_market_fee.py) checks for ABI matching, failure to replace both images with original and exchange results in both directions to Cancun Anvil.
+The [end-to-end test](test_market_fee.py) checks the ABI, all four quotes, the matching swaps on Cancun and rejection of the original image pair. Run it with `--model` to check a second price with a different deployment cost and certify the two-pool history.
 
 The Lean checks both imported modules and all post-substitution activities. This is important when one formula is used for both public quotes and exchanges. [Regression test](test_hence_market.py) leaves quotes the same and changes the ratio only for exchanges. The certificate is rejected even if you miss the compiler pre-check.
 

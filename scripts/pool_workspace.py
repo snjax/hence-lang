@@ -93,7 +93,7 @@ def _locked(mode, key=None):
         if key and key.startswith(STABLE):
             yield lake / "stable-linked-local-v1"
         else:
-            market = key and key.startswith(b"market-slices:")
+            market = key and key.startswith((b"market-slices:", b"market:"))
             yield lake / ("market-slices-local-v1" if market else "three-pool-local-v1")
 
 
@@ -287,7 +287,7 @@ def isolated(engine, folder, configure):
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="specialized-", dir=work) as tmp:
         root = Path(tmp)
-        _sources(root, package, market=engine == "market-slices")
+        _sources(root, package, market=engine in ("market-slices", "market"))
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "LEAN_PATH", "LEAN_SRC_PATH")}
 
         def run(*args, extra_env=None):
@@ -306,7 +306,7 @@ def isolated(engine, folder, configure):
         yield root, run
         # A build after explain, or a replay after a regular build, may add
         # more proof modules. Repeated explains only consume existing entries.
-        if folder is not None or (engine == "market-slices" and not previous):
+        if folder is not None or (engine in ("market-slices", "market") and not previous):
             _publish(root, key, previous)
 
 
