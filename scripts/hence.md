@@ -1100,7 +1100,17 @@ The [certificate](../Hence/IR/Auto/Relation/Runtime.lean) binds both byte string
 
 The standalone profile accepts one zero-initialized binary relation, up to eight methods and up to seven individual static arguments per method. Methods can read one pair, or assign or debit a uint256 argument or literal and return `true`. A debit can optionally skip the maximum value of the same pair with `if quota(grantor, me) != 2^256 - 1`. An uncovered debit reverts. No debit allocates a new ID, even when both the grant and the debit are zero. A child `STATICCALL` can succeed when the guard skips the only write. Attempting a write causes a static exception.
 
-The profile supports strict checking and `--trust native`. It excludes events, constructors, additional invariants, links, the ordinary `upgrade` command, tuning, `--gas`, `--cover` and `--qualify`. The six-method [Token](../examples/fixed/Token.hence) still builds with the account-book engine. Its independent `prove --indexed-relation` certificate covers the alternative representation only.
+For [Token](../examples/fixed/Token.hence), the default engine uses the account book. Select Auto explicitly to build the same six methods with the indexed representation.
+
+```sh
+token=examples/fixed/Token.hence
+hence build "$token" .work/AutoToken --engine auto
+hence verify "$token" .work/AutoToken --engine auto
+```
+
+The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command, tuning, `--gas`, `--cover` and `--qualify`.
+
+For example, the compiler may debit the allowance before checking the balance. If the balance is insufficient, the entire call reverts, including that debit. If the owner and recipient coincide, the balance stays constant and a finite allowance still decreases. The [guarded debit](../Hence/IR/Auto/Relation/Join.lean) skips an unlimited allowance. Both paths continue into the same balance and event code. Exhaustion can affect only a positive approval for a previously unseen spender. It never blocks a transfer under an existing allowance.
 
 ### Exact backing per share
 

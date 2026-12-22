@@ -34,21 +34,22 @@ def blocks(package):
                    input="\n".join(lines) + "\n", text=True, check=True)
 
 
-def charges(package):
+def charges(package, *, join=False):
     """Check guard and debit segments on the linked six-method runtime."""
     code = auto.checker.literal(package, "runtime.hex", 24576)
     deny = code.index(bytes.fromhex("5b5f5fa0"))
     guard = code.index(bytes.fromhex("80191561"))
-    read, pay, stop = guard - 20, guard + 7, guard + 17
+    read, pay, stop = guard - 20, guard + 7, guard + (19 if join else 17)
+    keep = "true" if join else "false"
     lines = ["import Hence.IR.Auto.Relation.Blocks", "open Hence.IR.Auto.Relation"]
     for offset in (None, read + 3, read + 18, guard + 1, guard + 5, pay + 2, pay + 5,
-                   pay + 7, pay + 9, deny + 3):
+                   pay + 7, pay + 9, stop - 1, deny + 3):
         candidate = bytearray(code)
         if offset is not None:
             candidate[offset] ^= 1
         claim = "true" if offset is None else "false"
         lines.append(f"example : (let c : Hence.EVM.Bytes := {list(candidate)}; "
-                     f"readForUpdate c {read} && skipMaximum c {guard} {stop} && charge c {pay} {deny}) "
+                     f"readForUpdate c {read} && skipMaximum c {guard} {stop} && charge c {pay} {deny} {keep}) "
                      f"= {claim} := by decide +kernel")
     subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
                    input="\n".join(lines) + "\n", text=True, check=True)

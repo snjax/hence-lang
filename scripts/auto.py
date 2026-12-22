@@ -31,8 +31,9 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
     try:
         if indexed:
             from backend import auto_relation
-            from auto_relation import describe, MAX_CAPACITY
-            image = auto_relation.compile_ast(parsed, describe(parsed), MAX_CAPACITY)
+            from auto_relation import describe, project, MAX_CAPACITY
+            accesses, methods = project(parsed) if "constructor" in parsed else (describe(parsed), None)
+            image = auto_relation.compile_ast(parsed, accesses, MAX_CAPACITY, pinned=pinned, methods=methods)
         else:
             from backend.auto import compile_ast
             image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,

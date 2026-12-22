@@ -1952,8 +1952,7 @@ Hence.IR.Auto.RelationSource
 +indexed-model
 Hence.DSL.Source.Factory
 
-[auto-relation Delivery abi-auto]
-+deployment
+[auto-relation-common]
 +indexed-model
 Hence.DSL.Determinism
 Hence.IR.Auto.Extension
@@ -2001,3 +2000,12 @@ Hence.Proof.Inventory.BootLiteral
 Hence.Proof.Inventory.BootReturn
 Hence.Proof.Inventory.BootState
 Hence.Proof.Inventory.BootWrites
+
+[auto-relation Delivery abi-auto]
++auto-relation-common
++deployment
+
+[auto-relation-batch Delivery abi-factory]
++auto-relation-common
++batch
+Hence.IR.Auto.Relation.Mixed

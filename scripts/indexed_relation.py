@@ -26,17 +26,6 @@ class Indexed:
     Checked limitCount relationName {method_ref} := by
   intro ctx sender accepts"""
 
-    def write(self, key, op, tree):
-        _, name, x, y = key
-        if name != self.name:
-            raise ValueError("expected just one declared relation")
-        if op not in ("assign", "debit"):
-            raise ValueError("expected a bounded assignment or debit to an indexed relation")
-        (a, pa), (b, pb) = props.project(x, {}), props.project(y, {})
-        rhs, proof = props.project(tree, {})
-        return (f".{op} (.relation {quote(name)} {a} {b}) {rhs}",
-                f"apply Writes.relation {pa} {pb} (Projects.{op} {proof})")
-
     def finish(self, method_ref, method, changes):
         yield "  · intro b equations"
         cells = {k for _, k, _ in changes if isinstance(k, tuple)}

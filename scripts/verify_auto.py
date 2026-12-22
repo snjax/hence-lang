@@ -172,7 +172,8 @@ def checked_fees(abi, fees):
 
 def replay_targets(expected, certificate):
     """Read the two locally generated import prefixes, never the supplied package."""
-    allowed = {*SUPPORT, "Hence.IR.Auto.Relation.Runtime", "Hence.IR.Auto.Relation.Blocks",
+    allowed = {*SUPPORT, "Hence.IR.Auto.Relation.Mixed", "Hence.IR.Auto.Relation.Join",
+               "Hence.IR.Auto.Relation.Runtime", "Hence.IR.Auto.Relation.Blocks",
                "Hence.IR.Auto.Relation.World", "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
                "Hence.IR.Auto.FrameGas", "Hence.IR.Auto.Fulfillment", "Hence.IR.Auto.CreationGas",
                "Hence.IR.Auto.ConstructorGas",
@@ -365,8 +366,10 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
     def deliver(certificate, prices):
         if indexed:
             from auto_relation import request
-            expected, binding = request(raw, init, runtime)
-            return replay(certificate, expected, binding, trust, obj(parsed["abi"]), "auto-relation")
+            batch = auto_parameter.batch(parsed)
+            expected, binding = request(raw, init, runtime, batch=batch)
+            profile = "auto-relation-batch" if batch else "auto-relation"
+            return replay(certificate, expected, binding, trust, obj(parsed["abi"]), profile)
         return certify(raw, init, runtime, obj(parsed["abi"]), certificate,
                        batch=auto_parameter.batch(parsed), trust=trust, **(prices or {}))
 

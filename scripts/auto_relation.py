@@ -56,11 +56,54 @@ def access(m, name):
     return Access(key[2], key[3], val, debit, skip)
 
 
+def project(parsed):
+    """Factor at most one table effect out of each ordinary schedule.
+
+    The split guides bytecode search only. Each path must still realize the
+    original method, including aliases, guarded debits, events and failures.
+    """
+    from auto_parameter import batch
+    d = parsed["ast"]["contract"]
+    if (not batch(parsed) or not d["fields"] or len(d["fields"]) > 255
+            or any(d[k] for k in ("creation", "errors", "transient"))
+            or any("sum" not in inv for inv in d["invariants"])):
+        raise ValueError("indexed Auto needs a batch constructor, fields and only field-sum invariants")
+    name, = d["relations"]
+    accesses, tails = [], []
+    for m in d["methods"]:
+        ordinary, high = [], []
+        for rule, (_, key, _) in zip(m["body"], rules(unconditional(m["body"])), strict=True):
+            target = high if isinstance(key, tuple) and key[0] == "relation" else ordinary
+            target.append(rule)
+        result = expr(m["result"])
+        view = result[0] == "scalar" and isinstance(result[1], tuple) and result[1][0] == "relation"
+        a = access(dict(m, body=high), name) if high or view else None
+        if view and ordinary:
+            raise ValueError("indexed lookup must be a direct, unconditional view")
+        if a and a.value and not a.debit:
+            for clause, (op, _, value) in zip(ordinary, rules(unconditional(ordinary)), strict=True):
+                if clause["guards"] or op not in ("emit", "check") or (
+                        op == "check" and value[0] not in ("sender", "arg", "lit", "addr")):
+                    raise ValueError("indexed grant can accompany only simple events")
+        if a and a.debit and not any("write" in clause["clause"] for clause in ordinary):
+            raise ValueError("an indexed batch debit needs a field or scalar write")
+        tail = dict(m, body=ordinary)
+        if view:
+            # This method has no ordinary continuation. Keep its ABI for dispatch.
+            tail["result"] = {"lit": {"n": 0}}
+        tails.append(tail)
+        accesses.append(a)
+    return tuple(accesses), tails
+
+
 def describe(parsed):
     d = parsed["ast"]["contract"]
-    if (len(d["relations"]) != 1 or "constructor" in parsed or len(d["fields"]) > 255
-            or any(d[k] for k in ("creation", "addresses", "scalars", "invariants", "events", "errors", "transient"))
-            or not 1 <= len(d["methods"]) <= 8):
+    if len(d["relations"]) != 1 or not 1 <= len(d["methods"]) <= 8:
+        raise ValueError("indexed Auto supports one relation with up to eight methods")
+    if "constructor" in parsed:
+        return project(parsed)[0]
+    if len(d["fields"]) > 255 or any(
+            d[k] for k in ("creation", "addresses", "scalars", "invariants", "events", "errors", "transient")):
         raise ValueError("indexed Auto supports one zero-initialized relation with up to eight methods")
     tags = parsed["selectors"]
     if len(d["methods"]) != len(tags) or len(set(tags)) != len(tags):
@@ -84,9 +127,27 @@ def explanation():
             "Exhaustion reverts and preserves earlier rights.")
 
 
-def request(raw, init, runtime):
+def request(raw, init, runtime, *, batch=False):
     """Bind capacity to the independently defined Lean constant, never plan.json."""
-    expected = f"""import Hence.IR.Auto.Relation.World
+    if batch:
+        parser = "DSL.Source.Factory.parse"
+        ctor = "entry "
+        args = "Generated.ctor, "
+        entry = "entry"
+        install = "Installed raw d entry"
+        allocation = "bindings"
+        proof = "Generated.verified.proof.runtime"
+        scope = "WorldSpecWith (IR.Auto.Relation.JointWrites l name IR.Auto.Relation.capacity)"
+    else:
+        parser = "DSL.Source.parse"
+        ctor = args = ""
+        entry = "d.initializer"
+        install = "Verified raw d"
+        allocation = "assignments"
+        proof = "Generated.verified.runtime"
+        scope = "WorldSpec"
+    extra = "import Hence.IR.Auto.Relation.Mixed\n" if batch else ""
+    expected = f"""{extra}import Hence.IR.Auto.Relation.World
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
 import Hence.IR.Auto.Footprint
@@ -95,28 +156,28 @@ set_option maxRecDepth 32000
 def raw : List Nat := {list(raw)}
 def code : EVM.Bytes := {list(runtime)}
 def Delivery : Prop :=
-  ∃ d l name xs,
-    IR.Auto.Relation.Verified raw d l name IR.Auto.Relation.capacity xs {list(init)} code ∧
-    IR.Auto.StorageMap d l ∧ DSL.Contract.Determined d d.initializer ∧
+  ∃ d {ctor}l name xs,
+    IR.Auto.Relation.{install} l name IR.Auto.Relation.capacity xs {list(init)} code ∧
+    IR.Auto.StorageMap d l ∧ DSL.Contract.Determined d {entry} ∧
     ∀ j f, IR.Auto.WorldReady d l code j f →
       IR.Auto.Relation.Sound d l name IR.Auto.Relation.capacity (World.Execution.project j f.owner) →
-      IR.Auto.Relation.WorldSpec d l name IR.Auto.Relation.capacity j f ∧
+      IR.Auto.Relation.{scope} d l name IR.Auto.Relation.capacity j f ∧
       IR.Auto.Extension.SameReceipt d j f
-def exportABI : IO Unit := match DSL.Source.parse raw with
+def exportABI : IO Unit := match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
   | .ok p => IO.println ("ABI " ++ p.abiJson.compress)
 #eval exportABI
 end Hence.Request
 """
-    binding = """import Expected
+    binding = f"""import Expected
 import Certificate
 namespace Hence.Request
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 theorem delivered : Delivery :=
-  ⟨Generated.spec, Generated.layout, Generated.relationName, Generated.assignments,
+  ⟨Generated.spec, {args}Generated.layout, Generated.relationName, Generated.{allocation},
     Generated.verified, Generated.storageMap, Generated.UniqueState.determined,
-    fun _ _ h ok => IR.Auto.Relation.world Generated.verified.runtime Generated.transparent h ok⟩
+    fun _ _ h ok => IR.Auto.Relation.world {proof} Generated.transparent h ok⟩
 #print axioms delivered
 end Hence.Request
 """

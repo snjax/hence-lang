@@ -179,6 +179,16 @@ def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolv
     yield from visit({}, "")
 
 
+def relation_step(key, op, tree):
+    _, name, x, y = key
+    if op not in ("assign", "debit"):
+        raise ValueError("expected a bounded assignment or debit to an indexed relation")
+    (a, pa), (b, pb) = project(x, {}), project(y, {})
+    rhs, proof = project(tree, {})
+    return (f".{op} (.relation {quote(name)} {a} {b}) {rhs}",
+            f"apply Writes.relation {pa} {pb} (Projects.{op} {proof})")
+
+
 def branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums, indexed):
     quotients = {}
     constrained = False
@@ -218,9 +228,11 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
         if isinstance(name, tuple) and name[0] == "relation":
-            if not indexed:
+            if not (indexed or resolve):
                 raise ValueError("binary relations require an indexed relation proof")
-            target, apply = indexed.write(name, op, tree)
+            if indexed and name[1] != indexed.name:
+                raise ValueError("expected just one declared relation")
+            target, apply = relation_step(name, op, tree)
             steps.append(apply)
             updates.append(target)
             changes.append((op, name, tree))

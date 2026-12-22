@@ -229,21 +229,24 @@ theorem skipMaximum.run (p : Reached c i e s gas ⟨pc,value::xs,[]⟩ t)
   · exact .inl ⟨by simp [flag] at test; unfold modulus at fits ⊢; omega,p⟩
 
 /-- A debit never allocates, including a zero debit on a missing column in a full registry. -/
-def charge (c : Bytes) (pc deny : Nat) :=
-  Region.sees c pc [.op 129, .op 129, .op 16, .lit 2 deny, .op 87, .op 3, .op 144, .op 85] && decide (deny ∈ jumpdests c) &&
-  Region.sees c deny [.op 91,.op 95,.op 95,.op 160] && Region.reject c (deny+4)
+def charge (c : Bytes) (pc deny : Nat) (keep : Bool := false) :=
+  Region.sees c pc [.op 129, .op 129, .op 16, .lit 2 deny, .op 87] && decide (deny ∈ jumpdests c) &&
+  Region.sees c deny [.op 91,.op 95,.op 95,.op 160] && Region.reject c (deny+4) &&
+  if keep then Region.sees c (pc+7) [.op 129,.op 129,.op 3,.op 131,.op 85]
+  else Region.sees c (pc+7) [.op 3,.op 144,.op 85]
 
-theorem charge.run (p : Reached c i e s gas ⟨pc,a x y::n::slot (t.current (index y)) x::xs,[]⟩
+theorem charge.general {retain : Bool} (p : Reached c i e s gas ⟨pc,a x y::n::slot (t.current (index y)) x::xs,[]⟩
       ((t.touch (index y)).touch (slot (t.current (index y)) x)))
-    (ops : charge c pc deny = true) (room : xs.length ≤ 1015)
+    (ops : charge c pc deny retain = true) (room : xs.length ≤ 1015)
     (u : Addr x) (v : Addr y) (valid : Valid cap t.current a) :
     (e.static = true ∧ ∀ gas, Storage.run c i e gas s = (.exception,s)) ∨
     e.static = false ∧
-    ((a x y < n ∧ Finished c i e s (gas+22128) true [] s) ∨
+    ((a x y < n ∧ Finished c i e s (gas+(if retain then 22134 else 22128)) true [] s) ∨
      (n ≤ a x y ∧ ∃ b, store cap t.current x y (a x y - n) = some b.current ∧ b.logs = t.logs ∧
-        Reached c i e s (gas+22128) ⟨pc+10,xs,[]⟩ b)) := by
+        Reached c i e s (gas+(if retain then 22134 else 22128)) ⟨pc+(if retain then 12 else 10),
+         if retain then a x y::n::slot (t.current (index y)) x::xs else xs,[]⟩ b)) := by
   simp only [charge,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at ops
-  rcases ops with ⟨⟨⟨⟨o0,o1,o2,⟨o3,o3v⟩,o6,o7,o8,o9,_⟩,exit⟩,probe⟩,reject⟩
+  rcases ops with ⟨⟨⟨⟨⟨o0,o1,o2,⟨o3,o3v⟩,o6,_⟩,exit⟩,probe⟩,reject⟩,tail⟩
   obtain ⟨a0,a1,a2,a3,_⟩ := probe
   have p := p.fixed (Storage.one (Region.op81 o0) (by simp; omega))
   have p := p.fixed (Storage.one (Region.op81 o1) (by simp; omega))
@@ -261,15 +264,32 @@ theorem charge.run (p : Reached c i e s gas ⟨pc,a x y::n::slot (t.current (ind
     refine .inr ⟨writable,.inl ⟨short,?_⟩⟩
     have fail := logFailure p a3 writable reject (by simp; omega)
     obtain ⟨cost,need,small,le,run⟩ := fail
-    exact ⟨cost,need,small,by omega,run⟩
+    exact ⟨cost,need,small,by split <;> omega,run⟩
   have funded : n ≤ a x y := by simpa [flag] using test
   have fits := valid.width x y u v
   have keep : ¬(t.current (index y) = 0 ∧ a x y - n ≠ 0) := by
     rintro ⟨miss,h⟩
     rw [← valid.exact x y u v,read,miss,valid.clear 0 x (Nat.zero_le _) u (.inl rfl)] at h
     simp at h
+  cases retain
+  · simp only [Bool.false_eq_true,↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at tail ⊢
+    obtain ⟨o7,o8,o9,_⟩ := tail
+    have p := p.fixed (Storage.one (Region.op03 o7) (by simp; omega))
+    have p := p.fixed (Storage.one (Region.op90 o8) (by simp; omega))
+    by_cases ro : e.static = true
+    · exact .inl ⟨ro,p.staticWrite o9 ro⟩
+    have writable : e.static = false := by simpa using ro
+    have p := p.store o9 writable (by first | omega | simp; omega)
+    rw [subWord funded fits] at p
+    refine .inr ⟨writable,.inr ⟨funded,_,?_,?_,p⟩⟩
+    · simp [store,keep]; rfl
+    · rfl
+  simp only [↓reduceIte,Bool.and_eq_true,decide_eq_true_eq] at tail ⊢
+  obtain ⟨d0,d1,o7,o8,o9,_⟩ := tail
+  have p := p.fixed (Storage.one (Region.op81 d0) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op81 d1) (by simp; omega))
   have p := p.fixed (Storage.one (Region.op03 o7) (by simp; omega))
-  have p := p.fixed (Storage.one (Region.op90 o8) (by simp; omega))
+  have p := p.fixed (Storage.one (Region.op83 o8) (by simp; omega))
   by_cases ro : e.static = true
   · exact .inl ⟨ro,p.staticWrite o9 ro⟩
   have writable : e.static = false := by simpa using ro
@@ -278,4 +298,15 @@ theorem charge.run (p : Reached c i e s gas ⟨pc,a x y::n::slot (t.current (ind
   refine .inr ⟨writable,.inr ⟨funded,_,?_,?_,p⟩⟩
   · simp [store,keep]; rfl
   · rfl
+
+theorem charge.run (p : Reached c i e s gas ⟨pc,a x y::n::slot (t.current (index y)) x::xs,[]⟩
+      ((t.touch (index y)).touch (slot (t.current (index y)) x)))
+    (ops : charge c pc deny = true) (room : xs.length ≤ 1015)
+    (u : Addr x) (v : Addr y) (valid : Valid cap t.current a) :
+    (e.static = true ∧ ∀ gas, Storage.run c i e gas s = (.exception,s)) ∨
+    e.static = false ∧
+    ((a x y < n ∧ Finished c i e s (gas+22128) true [] s) ∨
+     (n ≤ a x y ∧ ∃ b, store cap t.current x y (a x y - n) = some b.current ∧ b.logs = t.logs ∧
+        Reached c i e s (gas+22128) ⟨pc+10,xs,[]⟩ b)) :=
+  charge.general (retain := false) (deny := deny) p ops room u v valid
 end Hence.IR.Auto.Relation

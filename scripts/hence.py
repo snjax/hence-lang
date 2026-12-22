@@ -39,7 +39,15 @@ def discover(source: Path, *, candidate=False, engine=None, explain=False):
         "Hence.DSL.Ledger.Core", "Hence.IR.Auto.Export", "Hence.DSL.LibraryForward",
         "Hence.Proof.ViewRouter.Report")
     opts = ["--candidate"] if candidate or explain else []
+    if engine == "auto":
+        opts.append("--indexed")
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
+    if "factoryIndex" in info:
+        import auto_relation
+        info = dict(info["factoryIndex"], indexed=True)
+        auto_relation.describe(info["candidate"]["parsed"])
+        if not candidate and not explain:
+            del info["candidate"]
     if "unsupportedBook" in info:
         if "indexed" not in info:
             raise ValueError("Unsupported account book. " + info["unsupportedBook"])

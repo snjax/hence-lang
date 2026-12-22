@@ -6,7 +6,8 @@ import Hence.IR.Auto.Relation.Runtime
 namespace Hence.IR.Auto.Relation
 open EVM World.Execution
 
-def WorldSpec (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat)
+def WorldSpecWith (frame : Storage.State → Storage.State → DSL.State → Prop)
+    (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat)
     (j : State) (f : World.Frame) : Prop :=
   let i := World.Pure.input f
   let e := World.Execution.context j f
@@ -16,16 +17,19 @@ def WorldSpec (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat)
     (∀ n ∈ d.methods, StaticABI.Decodes n i → m = n) ∧
     ((∃ r t entries, Admitted d l name m i e s r (decode l name t) entries ∧
       Sound d l name cap t ∧ WorldSettles j f m r t d.errors entries ∧
-      Writes cap name s t (decode l name t)) ∨
+      frame s t (decode l name t)) ∨
     (∃ n b entries bound, Admitted d l name m i e s (.success n) b entries ∧
       Required cap name s b ∧ f.readOnly = false ∧ Gate.Tariff j f bound true [] s))
 
-theorem world {d : DSL.Contract} {l : Layout} {name : String} {cap : Nat}
+def WorldSpec (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat) :=
+  WorldSpecWith (Writes cap name) d l name cap
+
+theorem world {frame} {d : DSL.Contract} {l : Layout} {name : String} {cap : Nat}
     {code : Bytes} {j : State} {f : World.Frame}
-    (cert : Routed d l code (Post d l name cap code))
+    (cert : Routed d l code (PostWith frame d l name cap code))
     (tails : Extension.Transparent d code) (h : WorldReady d l code j f)
     (ok : Sound d l name cap (project j f.owner)) :
-    WorldSpec d l name cap j f ∧ Extension.SameReceipt d j f := by
+    WorldSpecWith frame d l name cap j f ∧ Extension.SameReceipt d j f := by
   rcases cert (World.Pure.input f) (World.Execution.context j f) (project j f.owner)
       ⟨f.sender.isLt,f.owner.isLt,h.original⟩ h.good with
     ⟨miss,b⟩ | ⟨a,mem,dec,uniq,proof⟩

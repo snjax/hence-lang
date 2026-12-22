@@ -1115,7 +1115,9 @@ def field_layout(slots, fields, inputs):
 
 def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_guards=True,
                 weights=None, early_exits=False, pack=False, fixed=(), balance=True, failures=None,
-                banks=(), existing_wide=None, explain=None):
+                banks=(), existing_wide=None, explain=None, preface=None):
+    if preface is not None and router != "linear":
+        raise ValueError("an indexed preface requires a linear router")
     spec = data["ast"]["contract"]
     tags = data["selectors"]
     errors = dict(zip((e["name"] for e in spec.get("errors", [])), data.get("errorTags", []), strict=True))
@@ -1198,15 +1200,20 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
         # A cheap argument in front of it forces extra shuffles on alias arms.
         tests.append(plan(tree, m["inputs"], layout, entry, reuse=not common))
     denial = b""
-    if len(heads) == 1 and None not in heads:
+    if not preface and len(heads) == 1 and None not in heads:
         denial = b"\x5b" + push(next(iter(heads))) + b"\x55"
-    elif heads:
+    elif heads or preface:
         denial = bytes.fromhex("5b5f5fa0")
     handlers = [[] for _ in methods]
 
-    def body(k, denied, reject, *, narrow=False):
+    def body(k, denied, reject, *, narrow=False, start=0):
         screen = argument_screen(methods[k], reject)
         code, edges = screen, []
+        if preface is not None:
+            block, complete = preface(k, start + len(code), denied)
+            code.extend(block)
+            if complete:
+                return bytes(code)
 
         def assemble(tree):
             if isinstance(tree, Branch):
@@ -1303,7 +1310,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     mode = router or ("linear" if len(tags) <= 3 else
                       bucket.choose(tags, False, sized_arms=True, max_depth=6))
     code, entries, starts = routed_image(tags, methods, mode, denial,
-        lambda k, d, r, pc: body(k, d, r), handlers if fast_guards else None)
+        lambda k, d, r, pc: body(k, d, r, start=pc), handlers if fast_guards else None)
     return linked(code, mode, entries, starts)
 
 

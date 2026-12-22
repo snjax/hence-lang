@@ -22,7 +22,7 @@ private def scalar (raw : List Nat) (candidate : Bool) (p : Source.Program)
       ("parsed", Hence.IR.Auto.exportJson p entry)])] else []
   profile "auto" p.contract.name (p.contract.methods.map (·.name)) extra
 
-private def discover (raw : List Nat) (candidate : Bool) : Json :=
+private def discover (raw : List Nat) (candidate indexed : Bool) : Json :=
   match Checked.parse raw with
   | .ok s => profile "checked" s.contract [s.method]
   | .error arithmetic =>
@@ -49,11 +49,12 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
               | .error e =>
                 match Source.Factory.parse raw with
                 | .ok f =>
-                  match HenceSourceBook.lower f with
+                  if indexed && !f.program.contract.relations.isEmpty then
+                    Json.mkObj [("factoryIndex", scalar raw true f.program f.entry)]
+                  else match HenceSourceBook.lower f with
                   | .ok model => profile "book" f.program.contract.name (model.rows.map (·.name))
                       [("staticExceptions",toJson model.staticExceptions)]
                   | .error why =>
-                    -- The indexed Auto runtime requires zero initialization.
                     -- Never route an unsupported constructor into scalar Auto.
                     if f.program.contract.relations.isEmpty then scalar raw candidate f.program f.entry
                     else Json.mkObj [("unsupportedBook", toJson why)]
@@ -91,9 +92,9 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                   else Json.mkObj [("unsupportedBook", toJson why), ("indexed", scalar raw true p)]
 
 def main (args : List String) : IO Unit := do
-  let (file, candidate) ← match args with
+  let (file, candidate) ← match args.filter (· != "--indexed") with
     | [file] => pure (file, false)
     | [file, "--candidate"] => pure (file, true)
     | _ => throw (IO.userError "expected one input and optional --candidate")
   let raw ← IO.FS.readBinFile file
-  IO.println (discover (raw.data.toList.map UInt8.toNat) candidate).compress
+  IO.println (discover (raw.data.toList.map UInt8.toNat) candidate (args.contains "--indexed")).compress

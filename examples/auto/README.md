@@ -44,6 +44,15 @@ hence verify examples/auto/Limits.hence .work/Limits
 
 The [certificate](../../scripts/hence.md#indexed-auto-bytecode) covers every pair of addresses, including equal keys. Each distinct delegate with a positive grant consumes a permanent ID. An exhausted table still accepts updates for known delegates. Run `python3 scripts/test_relation_runtime.py --anvil` with the pinned benchmark tools to exercise this case on a test build with only two IDs.
 
+[Token](../fixed/Token.hence) adds a constructor, a balance invariant and two events to the same storage mechanism. Use the same source as the default account-book implementation.
+
+```sh
+hence build examples/fixed/Token.hence .work/AutoToken --engine auto
+hence verify examples/fixed/Token.hence .work/AutoToken --engine auto
+```
+
+Try approving 120 from an account that holds 100. A delegated transfer of 101 reverts and leaves the full allowance available. A delegated transfer of 10 back to the owner leaves the balance at 100 and reduces the allowance to 110. Run `python3 scripts/test_relation_mixed.py --anvil` to exercise both cases, including a full index, and a second contract where the maximum allowance also decreases.
+
 In [Shares](Shares.hence), the right side of the sum is the variable field `supply`. The autoprover checks the initial issue to the account of the creator, the preservation of the amount during each transition and the immutability of the balances of the other owners. From invariant it follows that the balance of each wallet does not exceed the issue. In `burn`, a single check of the remainder is sufficient. Comparison with disabling redundant checks is run through `python3 scripts/test_auto_totals.py --anvil`. In a training example, anyone can release shares to themselves. In [Reservations](Reservations.hence), two amounts link free and reserved funds to total balances. By changing `reserved`, the compiler outputs a new value of `u.held`. If the equations are not enough, the build ends with an error.
 
 [ShareLedger](ShareLedger.hence) prices units against the reserve at entry. With 17 assets backing 5 units, minting 2 units costs 7 assets. The constraint `let due = min ? { due * issued >= n * assets }` picks the smallest payment that preserves the backing per unit. The same calculation rounds up the units charged by `withdraw`. In the opposite direction, `redeem` maximizes the assets paid out. To close the ledger, redeem the last units for the entire reserve. A partial withdrawal that would consume the last unit reverts. Once closed, the zero denominator prevents further issuance.

@@ -36,13 +36,16 @@ def Required (cap : Nat) (name : String) (s : Storage.State) (b : DSL.State) : P
   ∃ x y, Addr x ∧ Addr y ∧ Full cap s.current y (table name b x y) ∧
     ¬Covered cap s.current (table name b)
 
-def Post (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat) (code : Bytes) :
+def PostWith (frame : Storage.State → Storage.State → DSL.State → Prop) (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat) (code : Bytes) :
     Postcondition := fun m i e s => Sound d l name cap s →
   (∃ r t entries, Admitted d l name m i e s r (decode l name t) entries ∧
     Sound d l name cap t ∧ Settles code i e s m r t d.errors entries ∧
-    Writes cap name s t (decode l name t)) ∨
+    frame s t (decode l name t)) ∨
   (∃ n b entries bound, Admitted d l name m i e s (.success n) b entries ∧
     Required cap name s b ∧ e.static = false ∧ Finished code i e s bound true [] s)
+
+def Post (d : DSL.Contract) (l : Layout) (name : String) (cap : Nat) :=
+  PostWith (Writes cap name) d l name cap
 
 def bounded (l : Layout) := l.all fun
   | (_, .bank base) => decide (base + 2^160 ≤ index 0)

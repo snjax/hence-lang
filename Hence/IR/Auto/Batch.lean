@@ -8,7 +8,8 @@ open EVM
 /-- A constructor is universally quantified over its declared ABI.
     The deployment image does not contain any concrete arguments. -/
 structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
-    (layout : Layout) (bindings : Batch.Schedule) (init rt : Bytes) : Prop where
+    (layout : Layout) (bindings : Batch.Schedule) (init rt : Bytes)
+    (runtimeClaim : Prop := Runtime d layout rt) : Prop where
   source : DSL.Source.Factory.Translation raw ⟨⟨d,[]⟩,entry⟩
   size : init.length + 32*entry.inputs.length ≤ 49152
   creation : ∀ data sender addr value gas access, sender < 2^160 →
@@ -22,7 +23,7 @@ structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
     let s := Batch.apply sender args (bindings.atSender sender args) (Deployment.initial addr access)
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender args [] {result := .success 0} (state layout s)
       ∧ Good d layout s
-  runtime : Runtime d layout rt
+  runtime : runtimeClaim
   safe : bindings.safe entry.inputs
   inBounds : ∀ k ∈ bindings.fixed.map Batch.Binding.key, k ∈ occupied layout
   fields : ∀ b ∈ bindings.fields, Genesis.Endow.base b.key ∈ (banks layout).map Prod.snd ∧

@@ -484,7 +484,6 @@ def screen(j, m, image, closed):
 
 def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None, leaves=True):
     closed = tactics.closed
-    facts = []
     pc = image.starts[j]
     stack = []
     inputs = seq(load(a) for a in range(len(m["inputs"])))
@@ -536,6 +535,11 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
             stack[stack.index(load(n))] = argument(n)
         suffix = " start" if n == cached else ""
         yield f"  generalize arg{n} : {load(n)} = param{n} at a{n} inputs{suffix}"
+    yield from continuation(j, m, image, proofs, contract, error_tags, tactics, pc, stack, source=source)
+
+
+def continuation(j, m, image, proofs, contract, error_tags, tactics, pc, stack, *, source=None, prefix=None):
+    """Replay the ordinary body, optionally after a proved storage operation."""
     tree = paths(m, lambda leaf: leaf)
 
     def scoped(leaf):
@@ -543,6 +547,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         hints.quotient_guard = quotient_guard(leaf)
         hints.tactics = tactics
         hints.image = image
+        hints.prefix = prefix
         hints.operator_branches = image.banks and (
             contract["addresses"] or any(r["guards"] for r in m["body"]))
         hints.owners = []
@@ -594,7 +599,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         if source and hints.returned is not None:
             auto_probe.check(source, contract, j, image.runtime, hints.returned)
 
-    yield from segment(tree, facts, pc, stack, "s", "start")
+    yield from segment(tree, [], pc, stack, "s", "start")
 
 
 def opcodes(code, pc=0):
@@ -1239,6 +1244,11 @@ def local_divisions(m, hints):
 
 
 def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=False, *, entries=(), before_logs=None):
+    prefix = getattr(hints, "prefix", None)
+    if prefix and prefix.grant and kind == "view":
+        kind = "write"
+        yield indent + "have writable := yes"
+        yield indent + "have hs : ¬ e.static = true := by simp [yes]"
     closed = hints.tactics.closed
     error = {"static": ".failure .staticViolation", "empty": ".failure .empty"}
     if kind == "typed":
@@ -1250,7 +1260,18 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
                "view": "⟨rfl,fun _ => rfl,_,paid⟩"}[kind]
     logs = " " + seq(entries) if entries else ""
     decls = " spec.errors" + logs if hints.errors or entries else ""
-    yield indent + f"have receipt : Settles code i e s m{j} ({result}) {st}{decls} := {receipt}"
+    success = kind in ("view", "write")
+    if prefix and prefix.grant and kind == "static":
+        yield indent + "simp [yes] at hs"
+        return
+    start = "origin" if prefix else "s"
+    final = start if prefix and not success else st
+    if success and prefix and prefix.access:
+        commit = "commitLogs,logOne" if entries else "commitLogs"
+        logs_ok = (f"by simp only [{commit},Storage.State.store,Storage.State.touch,"
+                   "List.foldl_cons,List.foldl_nil,logs]")
+        receipt = receipt.replace("⟨rfl,", "⟨" + logs_ok + ",")
+    yield indent + f"have receipt : Settles code i e {start} m{j} ({result}) {final}{decls} := {receipt}"
     if image.fees:
         path = {"typed": "priced", "empty": "failed"}.get(kind, "paid")
         # Payload costs depend on arity alone. Erase the values of the
@@ -1266,10 +1287,13 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     if static or kind == "write" or guarded:
         actuals.append("hs" if static else "writable")
         formals.append(f"(hs : e.static = {str(static).lower()})")
+    before, after = "state layout s", f"state layout {st}"
+    if prefix:
+        before, after = prefix.projections(formals, actuals, success, after)
     proofs.append("    " + " ".join(formals) + " :")
     proofs.append(f"    {before_logs or st}.Valid ∧ Meets m{j}")
-    proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := state layout s, static := e.static}}")
-    proofs.append(f"      spec (state layout s) (state layout {st}) ({result}){logs} := by")
+    proofs.append(f"      {{args := {seq(args)}, sender := e.caller, read := {before}, static := e.static}}")
+    proofs.append(f"      spec ({before}) ({after}) ({result}){logs} := by")
     hypotheses(image, facts, proofs, m)
     if image.totals and kind in ("view", "write"):
         extra = ", logOne" if hints.events else ""
@@ -1277,6 +1301,8 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         fields = {} if identity else hints.field_owners
         proofs.extend(auto_totals.preserve(image, st, hints.owners, extra,
                                             field_owners=fields, readonly=not hints.stored))
+    if prefix and prefix.access:
+        proofs.append(f"  let charged := DSL.Key.relation relationName {prefix.keys}")
     # Apply an address alias to all slot reads in both the goal and the
     # guard hypotheses, before unfolding the transition relation.
     if image.banks:
@@ -1315,7 +1341,13 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         "debit" in c.get("write", {}).get("effect", {}) for c in clauses)
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases), deferred))
     params = " ".join(argument(n) for n in range(len(args)))
-    yield indent + f"refine combine good receipt inputs ({lemma} s e {params} good {' '.join(actuals)}) ?_"
+    proof = f"({lemma} s e {params} good {' '.join(actuals)})"
+    if prefix:
+        yield from prefix.combine(j, success, proof, indent)
+        if not success:
+            return
+    else:
+        yield indent + f"refine combine good receipt inputs {proof} ?_"
     for _ in entries:
         yield indent + "apply Preserves.log"
     if image.banks and kind == "write":
@@ -1368,7 +1400,7 @@ def coefficients(node, *, additive=False):
             yield from coefficients(item, additive=additive)
 
 
-def field_equations(image, indent, pure="", *, initial=False, owners=(), field_owners=None):
+def field_equations(image, indent, pure="", *, initial=False, owners=(), field_owners=None, prefix=None):
     """Eliminate the universal key by declaration, leaving its owner arbitrary."""
     extra = (", empty, Genesis.apply, Genesis.Endow.apply, Genesis.scalars, Genesis.stamp, Proof.Inventory.Boot.applyAll, assignments, "
              "slot, Deployment.initial" if initial else "")
@@ -1403,9 +1435,12 @@ def field_equations(image, indent, pure="", *, initial=False, owners=(), field_o
                 for i, owner in enumerate(owners):
                     yield indent + f"  all_goals try by_cases owner{i} : owner = {owner}"
                     yield indent + f"  all_goals first | have revOwner{i} := Ne.symm owner{i} | subst owner | skip"
+        if variant.startswith("relation") and prefix and prefix.access:
+            yield from prefix.equations(indent + "  ")
         # Keep large bank offsets on the left. Kernel reduction of owner + 2^160
         # can otherwise unfold Nat.add recursively while comparing two stores.
-        yield indent + ("  all_goals simp [-Nat.reduceEqDiff, layout, state, List.lookup, banks, List.filterMap, Update.target, "
+        tactic = "try simp" if prefix and prefix.access else "simp"
+        yield indent + (f"  all_goals {tactic} [-Nat.reduceEqDiff, layout, state, List.lookup, banks, List.filterMap, Update.target, "
                         "equation, Equation.holds, Storage.State.store, Storage.State.touch, "
                         f"Nat.mod_add_div, bne_iff_ne, beq_iff_eq{pure}{extra}, *]")
         yield indent + "  all_goals try simp [-Nat.reduceEqDiff, *]"
@@ -1461,13 +1496,17 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         wire += "banks, List.filterMap, "
     invariants = ("invariantClear" if hints.image.replay and hints.image.replay.trivial
                   else "spec, Contract.invariant, Invariant.holdsAt")
+    prefix = getattr(hints, "prefix", None)
+    if prefix and prefix.debit:
+        wire = "modulus, relationName, " + wire
+        yield from prefix.funding(indent)
     step = f"""[-Nat.add_eq_zero_iff, {keep_div}{wire}Meets, m{j}, Method.execute, Signature.accepts, Ty.fits, DSL.Frame.step, DSL.Frame.apply,
 {indent}  DSL.Frame.fail, enabled, Change.update, Expr.key, Expr.eval, Failure.fromNotice, DSL.Frame.close,
 {indent}  underfunded, Equation.underfunded, equation, Update.target, Method.outputValue, Expr.output,
 {indent}  List.foldlM, List.zip, List.lookup, state, layout, bind, Option.bind, pure,
 {indent}  Plan.realizes, Good, {invariants}, Storage.State.store,
 {indent}  Storage.State.touch, *]"""
-    yield indent + "simp " + step
+    yield indent + ("all_goals simp " if prefix and prefix.debit else "simp ") + step
     if hints.operator_branches:
         # Substituting an address can hide an earlier disequality. Resolve
         # it from all hypotheses, then continue the interpreter. The same
@@ -1580,7 +1619,7 @@ def discharge(j, kind, indent, hints, slots, factors, biases, deferred):
         if hints.image.wide:
             pure += ", Nat.mod_add_div, word"
         if hints.image.banks:
-            yield from field_equations(hints.image, indent, pure, owners=hints.owners)
+            yield from field_equations(hints.image, indent, pure, owners=hints.owners, prefix=prefix)
         else:
             yield indent + f"all_goals first | exact absentState{layout} rfl | simp [layout, state, List.lookup, Update.target, equation, Equation.holds, Storage.State.store, Storage.State.touch{pure}]"
         if floors:

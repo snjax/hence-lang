@@ -5,7 +5,7 @@ import auto_extension
 import auto_instruction
 import auto_unique
 import auto_proof as ap
-from auto_relation import describe
+from auto_relation import describe, project
 from auto_spec import quote, seq
 from auto_trust import Tactics
 from indexed_relation import MAX_CAPACITY
@@ -41,7 +41,7 @@ def operand(image, pc, stack, key):
     return end, [f"  have p := {step}"]
 
 
-def obligations(j, m, a):
+def obligations(j, m, a, *, mixed=False, entries="[]"):
     """Keep arbitrary mathematical parameters opaque while simplifying the source."""
     args = [f"p{n}" for n in range(len(m["inputs"]))]
     bounds = " ".join(f"(a{n} : p{n} < 2^{ap.WIDTH[ty]})" for n, ty in enumerate(m["inputs"]))
@@ -49,19 +49,24 @@ def obligations(j, m, a):
     if args:
         bind += f" ({' '.join(args)} : Nat) {bounds}"
 
+    if mixed:
+        bind += " (caller : e.caller < 2^160)"
+
     def symbol(key):
         return args[key[1]] if key[0] == "arg" else terms(key)[0]
 
     key = f"relationName {symbol(a.left)} {symbol(a.right)}"
     goal = f"Meets m{j} {{args := {seq(args)}, sender := e.caller, read := s, static := e.static}} spec s"
+    simplify = "wireArgs" if mixed else "invariantClear"
     sim = f"""simp [Meets, m{j}, Method.execute, Signature.accepts, List.zip, Ty.fits, List.foldlM,
     DSL.Frame.step, DSL.Frame.apply, DSL.Frame.fail, DSL.Frame.close, Failure.fromNotice, enabled, Change.update,
     Expr.eval, Expr.key, Expr.output, Method.outputValue, underfunded, Equation.underfunded,
     equation, Update.target, Plan.realizes, Visible, bind, Option.bind, pure,
-    IR.Auto.Relation.table, relationName, invariantClear, *]"""
+    IR.Auto.Relation.table, relationName, {simplify}, *]"""
     if a.value is None:
         val = f"IR.Auto.Relation.table relationName s {symbol(a.left)} {symbol(a.right)}"
-        yield f"""theorem view{bind} (width : {val} < 2^256) :
+        inv = " (inv : spec.invariant s)" if mixed else ""
+        yield f"""theorem view{bind}{inv} (width : {val} < 2^256) :
     {goal} s (.success ({val})) := by
   simp only [IR.Auto.Relation.table,relationName] at width
   {sim}
@@ -73,7 +78,7 @@ def obligations(j, m, a):
         active = f" (active : ¬{maximum})" if a.skip_maximum else ""
         # Keep operands abstract when eliminating enabled, underfunded and the debit equations.
         prep = "simp only [IR.Auto.Relation.table, relationName, modulus] at "
-        if a.skip_maximum:
+        if a.skip_maximum and not mixed:
             yield f"""theorem skipped{bind} (full : {maximum}) :
     {goal} s (.success 1) := by
   {prep}full
@@ -87,15 +92,30 @@ def obligations(j, m, a):
 theorem short{bind}{active} (w : e.static = false) (short : {val} < {amount}) :
     {goal} s (.failure .empty) := by{simple}
   {prep}short
-  {sim}
-
-theorem changes{bind}{active} (w : e.static = false) (enough : {amount} ≤ {val}) :
+  {sim}"""
+        if mixed:
+            yield "  all_goals try simp [spec]"
+            return
+        yield f"""theorem changes{bind}{active} (w : e.static = false) (enough : {amount} ≤ {val}) :
     {goal} (IR.Auto.Relation.assigned s {key} ({val} - {amount})) (.success 1) := by{simple}
   have funded := Nat.not_lt.mpr enough
   {prep}funded
   {sim}
   apply IR.Auto.Relation.assigned.debit
   exact enough"""
+    elif mixed:
+        yield f"""theorem readonly{bind} (ro : e.static = true) :
+    {goal} s (.failure .staticViolation) := by
+  {sim}
+
+theorem changes{bind} (inv : spec.invariant s) (w : e.static = false) :
+    {goal} (IR.Auto.Relation.assigned s {key} {symbol(a.value)}) (.success 1) {entries} := by
+  {sim}
+  all_goals simp only [spec,List.mem_cons,List.not_mem_nil,forall_eq_or_imp,forall_const,or_false,true_and,and_true]
+  all_goals first
+  | exact ⟨by apply IR.Auto.Relation.assigned.equations, assignedInv _ _ _ _ inv⟩
+  | simp [spec,Contract.invariant,Invariant.holdsAt,Expr.eval,FieldTotal,IR.Auto.Relation.assigned,bind,Option.bind,pure] at inv ⊢
+    exact ⟨by apply IR.Auto.Relation.assigned.equations, inv⟩"""
     else:
         yield f"""theorem readonly{bind} (ro : e.static = true) :
     {goal} s (.failure .staticViolation) := by
@@ -107,9 +127,9 @@ theorem changes{bind} (w : e.static = false) :
   apply IR.Auto.Relation.assigned.equations"""
 
 
-def arm(j, m, a, image, closed):
+def arm(j, m, a, image, closed, *, mixed=False):
     pc = image.starts[j]
-    yield from obligations(j, m, a)
+    yield from obligations(j, m, a, mixed=mixed)
     yield from ap.screen(j, m, image, closed)
     yield f"""theorem arm{j} : Handles spec code layout post m{j} {pc} (fun _ => []) := by
   intro i e s env good accepted p ready
@@ -138,6 +158,9 @@ def arm(j, m, a, image, closed):
     call = f"{j} (IR.Auto.Relation.decode layout relationName s) e " + " ".join(
         args + [f"a{n}" for n in range(len(args))])
     if a.value is None:
+        frame = "s,Or.inl rfl,Preserves.refl" if mixed else "Or.inl rfl"
+        if mixed:
+            call += " env.1 ready.invariant"
         val = f"(IR.Auto.Relation.table relationName (IR.Auto.Relation.decode layout relationName s) {x} {y})"
         yield f"""  have p := IR.Auto.Relation.lookup.run p (by {closed}) (by simp) x y ready.registry
   have paid := answerSized p (by {closed}) (by simp)
@@ -146,7 +169,7 @@ def arm(j, m, a, image, closed):
     (IR.Auto.Relation.slot (s.current (IR.Auto.Relation.index {y})) {x})
   have unchanged : t.current = s.current := rfl
   obtain ⟨same,next⟩ := ready.same unchanged (storageMap.stable.same unchanged)
-  refine Or.inl ⟨.success {val},t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,Or.inl rfl⟩
+  refine Or.inl ⟨.success {val},t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,{frame}⟩
   simp only [same]
   exact view{call} width"""
         return
@@ -212,25 +235,41 @@ def arm(j, m, a, image, closed):
 
 
 def generate(raw, data, image, init, *, trust=None):
-    accesses = describe(data)
+    mixed = "constructor" in data
+    accesses, tails = project(data) if mixed else (describe(data), None)
     d = data["ast"]["contract"]
     tactics = Tactics(trust)
     closed = tactics.closed
     image = copy(image)
     image.replay = auto_instruction.Replay(d)
+    if mixed:
+        import auto_mixed
+        image.totals = tuple(i["sum"] for i in d["invariants"])
+        image.individual = ()
+        yield "import Hence.IR.Auto.Relation.Join"
+        if image.totals:
+            yield "import Hence.DSL.Conservation"
     yield """import Hence.IR.Auto.Relation.Runtime
 import Hence.IR.Auto.Relation.Blocks
 import Hence.DSL.Property.Unique"""
     yield from ap.header(raw, data, image, closed, indexed=True)
-    yield from auto_unique.certificate(d, None, tactics)
+    yield from auto_unique.certificate(d, data.get("constructor"), tactics)
     yield from ap.storage_map(image)
     yield from auto_extension.certificate(data, image, closed)
+    post = "Mixed" if mixed else "Post"
     yield f"""def relationName := {quote(d["relations"][0])}
 def capacity : Nat := {MAX_CAPACITY}
-def post := IR.Auto.Relation.Post spec layout relationName capacity code
+def post := IR.Auto.Relation.{post} spec layout relationName capacity code
 """
+    if mixed:
+        yield auto_mixed.HELPERS
+        if image.totals:
+            yield ap.auto_totals.PAIR
     for j, (m, row) in enumerate(zip(d["methods"], accesses, strict=True)):
-        yield from arm(j, m, row, image, closed)
+        if mixed and (row is None or row.value is not None):
+            yield from auto_mixed.arm(j, tails[j], row, d, image, tactics)
+        else:
+            yield from arm(j, m, row, image, closed, mixed=mixed)
     yield """theorem runtime : Routed spec layout code post := by
   apply dispatch.routePost
   · intro k
@@ -243,6 +282,11 @@ def post := IR.Auto.Relation.Post spec layout relationName capacity code
             yield f"    · exact screen{j}.dirty (keep := false)"
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) (keep := false) m{j} (by {closed})"
+    if mixed:
+        import auto_batch
+        yield from auto_batch.certificate(data, image, init, closed=closed, indexed=True)
+        yield "end Hence.Generated"
+        return
     yield f"""def creation : Bytes := {seq(init)}
 def assignments : Genesis := ⟨[],[],[]⟩
 

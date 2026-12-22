@@ -209,7 +209,7 @@ def rejected(pairs, arity, args, closed):
     yield "    simp [bindings, Batch.Pairwise.clean, Batch.Source.value, bne_iff_ne, *] at denied"
 
 
-def certificate(data, image, init, *, closed="decide +kernel"):
+def certificate(data, image, init, *, closed="decide +kernel", indexed=False):
     bindings, fields, updates, addresses, field_owners = [], [], [], [], {}
     arity = len(data["constructor"]["inputs"])
     args = seq(f"x{i}" for i in range(arity))
@@ -246,9 +246,11 @@ def certificate(data, image, init, *, closed="decide +kernel"):
         else:
             bindings.append(f"⟨{image.slots[name]}, {src}⟩")
             updates.append(f".assign (.scalar {quote(name)}) {value}")
+    claim = " (Routed spec layout code post)" if indexed else ""
+    name = "constructed" if indexed else "verified"
     yield f"""def creation : Bytes := {seq(init)}
 def bindings : Batch.Schedule := ⟨{seq(bindings)}, {seq(fields)}, {comparisons}⟩
-theorem verified : Constructed source spec ctor layout bindings creation code := by
+theorem {name} : Constructed source spec ctor layout bindings creation code{claim} := by
   have safe : bindings.safe ctor.inputs := by
     intro sender args valid accepts passed"""
     if fields:
@@ -288,6 +290,10 @@ theorem verified : Constructed source spec ctor layout bindings creation code :=
         yield ("  " if aliases else "") + line.replace("\n", "\n  " if aliases else "\n")
     if aliases:
         yield "  )"
+    if indexed:
+        yield f"""theorem verified :
+    IR.Auto.Relation.Installed source spec ctor layout relationName capacity bindings creation code :=
+  IR.Auto.Relation.install constructed rfl (by {closed}) confinedLayout"""
     yield "\n#print axioms verified"
 
 

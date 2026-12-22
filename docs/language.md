@@ -235,6 +235,8 @@ external draw(grantor: Member, amount: UInt) {
 
 The [complete contract](../examples/auto/Limits.hence) includes both spending policies, revocation and a caller-specific getter. The [indexed storage profile](../scripts/hence.md#indexed-auto-bytecode) proves that distinct address pairs cannot overwrite each other and specifies what happens if storage runs out of IDs.
 
+[Token](../examples/fixed/Token.hence) combines a relation with `invariant sum(Account.balance) = supply`. Its `transferFrom` debits an allowance and moves the same number of tokens in one transition. When the owner is also the recipient, the allowance still decreases unless it is unlimited. If either check fails, both balances and the allowance stay unchanged. Use `--engine auto` to check this source with indexed storage.
+
 ## Numeric boundaries
 
 Use `where` for protocol rules such as a positive exchange rate. The ABI describes how a caller supplies each value. An annotation on an external input leaves arithmetic and invariants unchanged.

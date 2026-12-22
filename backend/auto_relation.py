@@ -31,11 +31,13 @@ def reservation(pc, cap, denied):
             + emit("DEST SWAP1 POP 1 95 SHL ADD 160 SHL ADD SSTORE"))
 
 
-def charge(pc, denied, skip_maximum):
+def charge(pc, denied, skip_maximum, *, join=False):
     # Keep [current, amount, slot] together. A zero debit on a missing entry
     # safely stores zero in the always-empty sentinel bank, even at capacity.
     fetch = emit("1 240 SHL ADD SLOAD 1 95 SHL ADD 160 SHL ADD SWAP1 DUP2 SLOAD")
-    debit = emit("DUP2 DUP2 LT") + b"\x61" + denied.to_bytes(2, "big") + emit("JUMPI SUB SWAP1 SSTORE")
+    # Keep the same stack height on either path into the shared continuation.
+    write = "DUP2 DUP2 SUB DUP4 SSTORE" if join and skip_maximum else "SUB SWAP1 SSTORE"
+    debit = emit("DUP2 DUP2 LT") + b"\x61" + denied.to_bytes(2, "big") + emit("JUMPI " + write)
     if not skip_maximum:
         return fetch + debit
     dest = pc + len(fetch) + 7 + len(debit)
@@ -43,25 +45,32 @@ def charge(pc, denied, skip_maximum):
     return fetch + guard + debit + emit("DEST")
 
 
-def compile_ast(data, accesses, cap):
+def compile_ast(data, accesses, cap, *, pinned=None, methods=None):
     d = data["ast"]["contract"]
+    mixed = methods is not None
+    answer = bytes.fromhex("5f52595ff3")
+
+    def preface(k, start, denied):
+        a = accesses[k]
+        if a is None:
+            return b"", False
+        code = b"".join(operand(term) for term in (a.value, a.left, a.right) if term is not None)
+        if a.value is None:
+            return code + emit("1 240 SHL ADD SLOAD 1 95 SHL ADD 160 SHL ADD SLOAD") + answer, True
+        pc = start + len(code)
+        code += charge(pc, denied, a.skip_maximum, join=mixed) if a.debit else reservation(pc, cap, denied)
+        return (code, False) if mixed else (code + push(1) + answer, True)
+
+    if mixed:
+        from backend.auto import compile_ast as lower
+        subset = dict(data, ast=dict(data["ast"], contract=dict(d, methods=methods)))
+        return lower(subset, router="linear", preface=preface, pinned=pinned)
     methods = d["methods"]
     denial = bytes.fromhex("5b5f5fa0") if any(a.value for a in accesses) else b""
 
     def body(k, denied, reject, start):
-        a = accesses[k]
-        code = argument_screen(methods[k], reject)
-        if a.value:
-            code.extend(operand(a.value))
-        code.extend(operand(a.left))
-        code.extend(operand(a.right))
-        if a.value:
-            pc = start + len(code)
-            code.extend(charge(pc, denied, a.skip_maximum) if a.debit else reservation(pc, cap, denied))
-            code.extend(push(1))
-        else:
-            code.extend(emit("1 240 SHL ADD SLOAD 1 95 SHL ADD 160 SHL ADD SLOAD"))
-        return bytes(code) + bytes.fromhex("5f52595ff3")
+        screen = argument_screen(methods[k], reject)
+        return bytes(screen) + preface(k, start + len(screen), denied)[0]
 
     code, entries, starts = routed_image(data["selectors"], methods, "linear", denial, body)
     return Image(code, {}, "linear", entries, starts, banks=tuple(d["fields"]))
