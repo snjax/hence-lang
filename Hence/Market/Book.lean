@@ -1,3 +1,4 @@
+import Hence.IR.Auto.AddressBook
 import Hence.Market.RootInputs
 
 /-! A deployment can certify all cells of a fixed set of participants up front.
@@ -6,13 +7,11 @@ import Hence.Market.RootInputs
 namespace Hence.Market.Replay.Book
 open World World.Execution Proof IR.Auto IR.Auto.ServiceReplay
 
-open Batch.ValueReplay
+open Batch.ValueReplay AddressBook
 
 private def addresses (sender owner : Address) (value : Nat) (data : EVM.Bytes) : List Nat :=
   let frame : Frame := ⟨owner,owner,sender,value,data,0,false⟩
-  (TokenPeers.boundary frame).message.touched.flatMap fun
-    | .balance a => [a]
-    | .allowance a b => [a,b]
+  participants frame
 
 /-- Use the canonical token footprint to include address arguments that never
     occur as transaction senders or ETH recipients. LP approval, allowance and
@@ -24,11 +23,6 @@ def accounts (opening : Balances) (ts : List Transaction) : List Nat :=
       let value := match c.kind with | .call v => v | _ => 0
       addresses c.sender c.target value c.input
   (0 :: opening.map (·.1.val) ++ extra).eraseDups
-
-def pairs (who : List Nat) := who.flatMap fun a => who.map (a,·)
-
-def cells (who : List Nat) := who.map Token.Cell.balance ++
-  (pairs who).map (fun (a,b) => Token.Cell.allowance a b)
 
 def ready (who : List Nat) (creator : Address) : Bool :=
   who.contains creator.val && uniqueKeys (pairs who) && TokenPeers.separate (cells who)
@@ -49,11 +43,10 @@ def check (who : List Nat) (roots plan : List Bundle.Item) (tokens : List Addres
   | none => false
   | some (qs,_,trees) =>
     let ps := pairs who
-    let ks := cells who
     let sites := Bundle.sites roots
     let admit := fun u f => !sites.contains f.owner || inBook ps u f
     ServiceRoots.checkRoots plan admit qs && trees.all (· admit) &&
-      tokens.all fun x => (TokenPeers.calls x qs).all fun b => b.message.touched.all ks.contains
+      tokens.all fun x => AddressBook.covers who x qs
 
 def Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
@@ -94,7 +87,6 @@ theorem certify {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base t
     refine TokenPeers.fromOriginOn (origins x hx) played (fun q h =>
       beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp top q h)).1).2)
       (TokenPeers.separate.sound ok.2) (List.mem_append_left _ (List.mem_map_of_mem ok.1.1)) ?_
-    simp only [List.all_eq_true,List.contains_iff_mem] at peers
-    exact peers x hx
+    exact AddressBook.covers.iff.mp (List.all_eq_true.mp peers x hx)
 
 end Hence.Market.Replay.Book

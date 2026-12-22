@@ -28,9 +28,21 @@ def PrefixHistory (dep : Option Deployment) (token : Address) (catalog : Catalog
     complete a (xs.take qs.length) = true ∧ driveJournal a.entry (xs.take qs.length) = some (qs,k) ∧
     AuthoredHistory token catalog initial p accepts rejection qs k
 
-theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : Writer.Meter}
+/-- Reuse one peer proof for any separated domain covering every actual visit. -/
+def AuthoredOn (dep : Option Deployment) (token : Address) (catalog : Catalogs)
+    (initial : DSL.State) (p : Dynamic.TextSource scope) (accepts : ExceptionSet)
+    (rejection : Rejects catalog accepts) : Prop :=
+  ∀ a, dep = some a → ∀ xs qs k, direct a xs = true →
+    ServiceRoots.Admits a.network (fun _ _ => True) Coverage.Ordinary a.entry xs →
+    driveJournal a.entry xs = some (qs,k) →
+    (∀ q ∈ qs, q.frame.codeAt = q.frame.owner) →
+    ∀ d : Leaf.Ledger.Domain, Leaf.Ledger.collect token (visits qs) ⊆ d.keys →
+      (catalog d).profile.spec = p.program.runtime ∧
+        let l := Leaf.Ledger.peerWithMiss (catalog d) token () (rejection d)
+        ∃ t, Extended l accepts (Authored p) initial qs t ∧ l.ready k t
+
+theorem authoredOn {layout : Dynamic.TextLayout} {price fee : Nat} {meter : Writer.Meter}
     (rejection : Rejects catalog accepts)
-    (probe : Diagnosed (deploy ((init,rt)::peers) txs roots) token accepts p.key)
     (foreign : ForeignEntries (deploy ((init,rt)::peers) txs roots) token (Leaf.Ledger.headers catalog))
     (start : ∀ d, installed init rt peers txs token (catalog d) = true ∧
       Initialized init rt peers txs roots token (catalog d) [] () initial)
@@ -41,6 +53,28 @@ theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : W
     (source : ∀ d, (catalog d).profile.spec = p.program.runtime)
     (repr : ∀ d a st, (catalog d).profile.repr () a st ↔ p.valid a ∧ p.rep (live d) st a)
     (cert : ∀ d, p.Complete layout (catalog d).profile.code accepts price fee meter) :
+    AuthoredOn (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection := by
+  intro a image xs qs k inputs fit ran self d covered
+  have allowed (f : Frame) (mem : f ∈ visits qs) (own : f.owner = token)
+      (hit : allows (Leaf.Ledger.headers catalog) f) : (catalog d).admits f = true := by
+    obtain ⟨h,row,yes⟩ := hit
+    unfold Leaf.Catalog.admits
+    rw [entries d,filter d]
+    exact List.any_eq_true.mpr ⟨h,row,Bool.and_eq_true_iff.mpr ⟨yes,
+      Leaf.Ledger.Domain.permit_of_subset (d := d) covered (List.all_eq_true.mp valid h row) yes mem own⟩⟩
+  refine ⟨source d,(authored (token := token) (rejection d) (live d) (repr d) (cert d)).link
+    (fun _ _ => trivial) (readyPeer (start d) image) ran self ?_ ?_⟩
+  · intro q m own outside
+    by_cases hit : allows (Leaf.Ledger.headers catalog) q.frame
+    · exact .inl (allowed _ (List.mem_flatMap.mpr ⟨q,m,.head _⟩) own hit)
+    · exact .inr ⟨⟨outside,hit⟩,by rw [entries d]; exact hit⟩
+  · intro q m other x reached own
+    exact .inl (allowed _ (List.mem_flatMap.mpr ⟨q,m,.tail _ (List.mem_map.mpr ⟨x,reached,rfl⟩)⟩)
+      own (foreign a image _ _ _ inputs fit ran q m other x reached own))
+
+theorem prefixHistory {rejection : Rejects catalog accepts}
+    (probe : Diagnosed (deploy ((init,rt)::peers) txs roots) token accepts p.key)
+    (family : AuthoredOn (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection) :
     PrefixHistory (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection := by
   obtain ⟨a,image,all⟩ := probe
   refine ⟨a,image,?_⟩
@@ -57,22 +91,7 @@ theorem prefixHistory {layout : Dynamic.TextLayout} {price fee : Nat} {meter : W
     obtain ⟨_,_,exec,fit,self,_⟩ := automaticOfRun (providers := [token]) (books := [])
       image ran (direct.iff.mp inputs)
     cases Option.some.inj (exec.symm.trans ran)
-    have allowed (f : Frame) (mem : f ∈ visits qs) (own : f.owner = token)
-        (hit : allows (Leaf.Ledger.headers catalog) f) : (catalog d).admits f = true := by
-      obtain ⟨h,row,yes⟩ := hit
-      unfold Leaf.Catalog.admits
-      rw [entries d,filter d]
-      exact List.any_eq_true.mpr ⟨h,row,Bool.and_eq_true_iff.mpr ⟨yes,
-        Leaf.Ledger.Domain.permit_of_collect (d := d) rfl (List.all_eq_true.mp valid h row) yes mem own⟩⟩
-    refine ⟨d,rfl,source d,(authored (token := token) (rejection d) (live d) (repr d) (cert d)).link
-      (fun _ _ => trivial) (readyPeer (start d) image) ran self ?_ ?_⟩
-    · intro q m own outside
-      by_cases hit : allows (Leaf.Ledger.headers catalog) q.frame
-      · exact .inl (allowed _ (List.mem_flatMap.mpr ⟨q,m,.head _⟩) own hit)
-      · exact .inr ⟨⟨outside,hit⟩,by rw [entries d]; exact hit⟩
-    · intro q m other x reached own
-      exact .inl (allowed _ (List.mem_flatMap.mpr ⟨q,m,.tail _ (List.mem_map.mpr ⟨x,reached,rfl⟩)⟩)
-        own (foreign a image _ _ _ inputs fit ran q m other x reached own))
+    exact ⟨d,rfl,family a image _ qs k inputs fit ran self d (fun _ h => h)⟩
   next bad => exact PairScope.conflict (Bool.eq_false_iff.mpr bad)
 
 variable {σ : Type} {plan : Timed.Plan} {ctor : DSL.Fixed.Constructor σ}

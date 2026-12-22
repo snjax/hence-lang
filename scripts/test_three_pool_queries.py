@@ -117,6 +117,11 @@ def inputs(work, package, rows):
     xs[0:0] = [call(14, raw) for raw in
                ("0x12345678", "0x1234", "0x70a08231", "0x70a08231" + "ff" * 32)]
     xs.extend([call(14, invalid()[2], False), call(14, invalid()[5]), call(14)])
+    # Reach a fresh LP key. Discard the second approval and read the first.
+    owner = int(rows[14]["from"], 16)
+    xs[4:4] = [call(14, f"0x095ea7b3{150:064x}{123:064x}"),
+               call(14, f"0x095ea7b3{150:064x}{567:064x}", False),
+               call(14, f"0xdd62ed3e{owner:064x}{150:064x}")]
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -159,6 +164,14 @@ def inputs(work, package, rows):
     assert extra["selectedNetwork"]["theorem"] == "JournalReplay.SelectedNetwork"
     assert "JournalReplay.SelectedNetwork boot body" in proof.read_text()
     assert "JournalReplay.selectedNetwork joint completed admissible" in proof.read_text()
+    book = extra["addressBook"]
+    assert book["theorem"] == "JournalReplay.Participants.Certified"
+    assert book["completion"]["scope"] == "JournalReplay.setupScope"
+    assert book["lpPairsVisited"] == 1 and f"0x{150:040x}" in book["addresses"]
+    assert book["pairs"] == len(book["addresses"])**2
+    assert book["cellsPerCoin"] == book["pairs"] + len(book["addresses"])
+    assert "JournalReplay.Participants.Certified boot body" in proof.read_text()
+    assert "JournalReplay.Participants.certify journals origins family stable completed" in proof.read_text()
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
@@ -194,6 +207,7 @@ def inputs(work, package, rows):
     attempts = extra["execution"]["calls"]
     assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
                not t["children"] for t in attempts[:4])
+    assert int(attempts[6]["output"], 16) == 123
     assert attempts[-4] == attempts[-1]
     assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
                not t["children"] for t in attempts[-3:-1])

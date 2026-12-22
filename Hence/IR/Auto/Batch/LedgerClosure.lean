@@ -43,8 +43,8 @@ private theorem collectedKey {h : Header} {f : Frame} {k : PairScope.Key}
   rw [same] at hit
   exact (selectedKey hit).trans hasPair
 
-theorem Domain.permit_of_collect {h : Header} {f : Frame}
-    (keys : d.keys = collect token fs) (ok : soundHeader h = true)
+theorem Domain.permit_of_subset {h : Header} {f : Frame}
+    (keys : collect token fs ⊆ d.keys) (ok : soundHeader h = true)
     (hit : matchesHeader h f = true) (mem : f ∈ fs) (own : f.owner = token) :
     d.permit h f = true := by
   unfold Domain.permit
@@ -52,8 +52,16 @@ theorem Domain.permit_of_collect {h : Header} {f : Frame}
   | none => rfl
   | some k =>
     change d.keys.contains k = true
-    rw [keys,List.contains_iff_mem,collect,List.mem_eraseDups,List.mem_filterMap]
+    rw [List.contains_iff_mem]
+    apply keys
+    rw [collect,List.mem_eraseDups,List.mem_filterMap]
     exact ⟨f,List.mem_filter.mpr ⟨mem,beq_iff_eq.mpr own⟩,collectedKey ok hit used⟩
+
+theorem Domain.permit_of_collect {h : Header} {f : Frame}
+    (keys : d.keys = collect token fs) (ok : soundHeader h = true)
+    (hit : matchesHeader h f = true) (mem : f ∈ fs) (own : f.owner = token) :
+    d.permit h f = true := by
+  exact Domain.permit_of_subset (by rw [keys]; exact fun _ h => h) ok hit mem own
 
 theorem covers (shape : compatible hs c = true) (filter : c.permit = d.permit)
     (keys : d.keys = collect token fs)

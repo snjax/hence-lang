@@ -78,7 +78,8 @@ private def charged : Request := {request 101 with frame.value := 5}
 
 -- The address in calldata can be outside the ETH ledger. A reverted call
 -- still needs the pair, even when the sender is already in the book.
-open Market.Replay.Book (ready cells pairs accounts)
+open Market.Replay.Book (ready accounts)
+open IR.Auto.AddressBook (cells pairs)
 private def approve (spender : Nat) :=
   EVM.write 4 0x095ea7b3 ++ EVM.write 32 spender ++ EVM.write 32 21
 private def authorization : Request := {request 0 with frame.data := approve 150}

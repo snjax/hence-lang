@@ -104,7 +104,7 @@ def receipts(folder):
 
 def build_replay():
     lake_build.build("Hence.CurveLP.Replay", "Hence.CurveLP.Bootstrap", "Hence.CurveLP.Catalog",
-                     "Hence.IR.Auto.Batch.JournalCheck", "Hence.CurveLP.Text",
+                     "Hence.IR.Auto.Batch.JournalCheck", "Hence.IR.Auto.Batch.JournalBook", "Hence.CurveLP.Text",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalReport",
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
                      "Hence.CurveLP.Wire")
@@ -330,6 +330,21 @@ def replay_report(history, trust, requests=None):
         scope="all selected requests", shared=["machine journal", "final ledger"],
         pool="Projected", coins="Accounted", lp="Extended",
         separation="verified on reached keys", requiresSetup=False)
+    inputs["addressBook"] = dict(
+        theorem="JournalReplay.Participants.Certified",
+        accounts="JournalReplay.Participants.infer",
+        check="JournalReplay.Participants.inBook",
+        scope="completed direct histories with covered LP pairs and token cells",
+        completion=dict(scope="JournalReplay.setupScope", issuer="pool",
+                        condition="LP pairs and coin cells of the inspected prefix are covered",
+                        result="complete journal and unchanged issuer"),
+        shared=["machine journal", "final ledger"], requiresSetup=False,
+        separation="all ordered LP pairs and all token balances and allowances in the book")
+    if hasattr(history, "participants"):
+        n = len(history.participants)
+        inputs["addressBook"].update(
+            addresses=[f"0x{a:040x}" for a in history.participants],
+            pairs=n*n, cellsPerCoin=n*n+n, lpPairsVisited=history.lp_pairs)
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -524,6 +539,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) journalInputs ∧
+  JournalReplay.Participants.Certified boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) journalInputs ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
   JournalReplay.Partitioned deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     DSL.CurveLP.program (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
@@ -587,10 +606,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         [(init1,image1),(init2,image2)] trace0 setup{i}) = true := by native_decide
 """
     proof += """  have selectedJournal : IR.Auto.Batch.JournalReplay.CheckedJournal journalClient journalModels
-      deployment journalInputs journalKeys lpAddress CurveLP.External.withKeys DSL.CurveLP.program
+      deployment journalInputs (IR.Auto.Batch.JournalReplay.Participants.tested lpAddress books)
+      lpAddress CurveLP.External.withKeys DSL.CurveLP.program
       (CurveLP.Accepts .set_name) (EVM.methodID "set_name(string,string)") (EVM.methodID "owner()") """ + str(journal_queries(history, requests)) + """ :=
     IR.Auto.Batch.JournalReplay.checkJournal.sound (by native_decide)
-  have admissible := selectedJournal.eligible
+  have admissible := IR.Auto.Batch.JournalReplay.Participants.ledger selectedJournal.eligible
   have startLP : ∀ d, IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
       [(init1,image1),(init2,image2)] trace0 lpAddress (CurveLP.External.withKeys d) = true ∧
       IR.Auto.Batch.ProjectReplay.Initialized ThreePool.init ThreePool.code
@@ -657,16 +677,17 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
         (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have cert := CurveLP.installedText
   unfold CurveLP.InstalledText at cert
-  have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory (fun _ => CurveLP.External.rejection)
-    probe.2 foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
+  have family := IR.Auto.Batch.JournalReplay.authoredOn (fun _ => CurveLP.External.rejection)
+    foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
     IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
+  have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory probe.2 family
   have joint := IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2
   have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
     inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
-    """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, catalog,
+    """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
     selectedJournal.queries, origins, ?_, ?_, role, """ + "?_, " * len(bases) + """?_, ?_⟩
@@ -688,6 +709,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     unfold deployment init0 image0 at completed admissible
     rw [bootBytes,bodyBytes] at completed admissible
     exact IR.Auto.Batch.JournalReplay.selectedNetwork joint completed admissible
+  · have completed := selectedJournal.probed
+    have accepted := selectedJournal.eligible
+    unfold deployment init0 image0 at completed accepted
+    rw [bootBytes,bodyBytes] at completed accepted
+    exact IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
   · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
@@ -716,6 +742,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.IR.Auto.Batch.JournalWhole\n"
             "import Hence.CurveLP.Wire\n"
             "import Hence.IR.Auto.Batch.JournalCheck\n"
+            "import Hence.IR.Auto.Batch.JournalBook\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -857,6 +884,10 @@ end Hence.Request
   let finalBalances := accounts.map fun b => last.ledger.balance b.1
   IO.println ("HENCE_BALANCES " ++ (Lean.toJson finalBalances).compress)
   let writer := EVM.methodID "set_name(string,string)"
+  let visits := samples.map IR.Auto.Batch.JournalReplay.Sample.record
+  let who := IR.Auto.Batch.JournalReplay.Participants.infer lpAddress books visits
+  let pairs := IR.Auto.Batch.Leaf.Ledger.collect lpAddress (IR.Auto.Batch.JournalReplay.visits visits)
+  IO.println ("HENCE_ACCOUNTS " ++ toString (pairs.length :: who))
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
   IO.println ("HENCE_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
@@ -930,6 +961,13 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         if scoped not in {"HENCE_SETUP_SCOPE true", "HENCE_SETUP_SCOPE false"}:
             raise ValueError("invalid setup scope result")
         history.setup_scope = scoped == "HENCE_SETUP_SCOPE true"
+        line, = (x for x in report.splitlines() if x.startswith("HENCE_ACCOUNTS "))
+        entries = json.loads(line.removeprefix("HENCE_ACCOUNTS "))
+        if (not isinstance(entries, list) or len(entries) < 2
+                or any(type(x) is not int or x < 0 or x >= 2**160 for x in entries)
+                or entries[0] > (len(entries) - 1)**2 or len(set(entries[1:])) != len(entries)-1):
+            raise ValueError("invalid journal address book")
+        history.lp_pairs, history.participants = entries[0], entries[1:]
         part, = (x for x in report.splitlines() if x.startswith("HENCE_PARTITION "))
         counts = json.loads(part.removeprefix("HENCE_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or

@@ -1074,6 +1074,7 @@ Hence.DSL.Fixed.Core
 Hence.DSL.Fixed.Protocol
 Hence.DSL.Pure
 Hence.DSL.Registry
+Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.Data
 Hence.IR.Auto.Batch.FrameReplay
 Hence.IR.Auto.Batch.FundedInputs
@@ -1446,12 +1447,14 @@ Hence.DSL.Ambient
 Hence.DSL.CurveLP.Ledger
 Hence.DSL.CurveLP.Views
 Hence.DSL.Source
+Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.Activation
 Hence.IR.Auto.Batch.ExtendCatalog
 Hence.IR.Auto.Batch.FixedActivation
 Hence.IR.Auto.Batch.FixedBooks
 Hence.IR.Auto.Batch.FrameReplay
 Hence.IR.Auto.Batch.JournalABI
+Hence.IR.Auto.Batch.JournalBook
 Hence.IR.Auto.Batch.JournalCheck
 Hence.IR.Auto.Batch.JournalDialogue
 Hence.IR.Auto.Batch.JournalDirect
