@@ -28,11 +28,11 @@ def checked_proof(path):
 
 
 def evidence(out, inputs):
-    if gas.evidence_inputs() != inputs:
+    if gas.snapshot() != inputs:
         raise ValueError("Benchmark inputs changed during replay")
     proofs = {name: checked_proof(out / name) for name in
               ("token/strict.lean", "token/positive.lean", "PoolHeld.lean")}
-    manifest = dict(inputsSHA256=inputs, proofs=proofs)
+    manifest = dict(inputs, proofs=proofs)
     path = out / gas.EVIDENCE.name
     with path.open("x") as dest:
         dest.write(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
@@ -43,7 +43,7 @@ def evidence(out, inputs):
 def qualify(out):
     out.mkdir(parents=True, exist_ok=False)
     src = ROOT / "examples/fixed"
-    inputs = gas.evidence_inputs()
+    inputs = gas.snapshot()
     run("scripts/hence.py", "build", src / "Token.hence", out / "default", "--trust", "native")
     with (out / "default.json").open("xb") as report:
         run("bench/token_book.py", out / "default", "--lean", out / "token", stdout=report)

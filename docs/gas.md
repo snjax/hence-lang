@@ -104,6 +104,8 @@ Compare individual calls in [Default](../bench/results/token_compilers/book/rece
 
 In the alpha comparison, Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
 
+The seven standalone workloads record source hashes that match the [alpha contracts at ae9fb558](https://github.com/snjax/hence-lang/tree/ae9fb55879bcf7b03813a0e9868c35c68635e42b/examples/fixed). The example links below open the current sources, which reflect the namespace change from `FormalEVM` to `Hence` and the move from `Nat` to `UInt` for arithmetic.
+
 - [MeasuredMarket](../examples/fixed/MeasuredMarket.lean) prices a swap from the tokens actually received. [DistinctMarket](../examples/fixed/DistinctMarket.lean) also rejects identical token addresses at deployment. [QuotedMarket](../examples/fixed/QuotedMarket.lean) exposes quotes in both directions.
 - [LiquidityMarket](../examples/fixed/LiquidityMarket.lean) uses a separate share token. [PoolShares](../examples/fixed/PoolShares.lean) tracks LP balances internally. [SharePool](../examples/fixed/SharePool.lean) adds transferable shares and allowances.
 
@@ -159,7 +161,11 @@ The pool comparison uses Hence's compact layout, solc via IR with one optimizer 
 
 ## How to reproduce
 
-Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence. To regenerate the proofs and check their digests too, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). Choose a new output directory. The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
+Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence.
+
+The manifest pins archived data relative to `bench/results` under `inputsSHA256` and replay sources relative to the repository root under `sourceInputsSHA256`. The checker also compares `Token.hence` with the source hash in [default.json](../bench/results/token_compilers/book/default.json). We added the extra hashes after measurement using files identical to those in the beta snapshot at `88c16878`. They detect subsequent changes to those files. Reproducing the measurements from source still requires a fresh run.
+
+To regenerate the proofs and check their digests too, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). Choose a new output directory. The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
 
 ```sh
 python3 -B bench/toolchain.py

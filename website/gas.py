@@ -29,25 +29,48 @@ def read(path):
         return list(csv.DictReader(src, delimiter="\t"))
 
 
+def digests(root, folders):
+    return {f"{folder}/{file}": hashlib.sha256((root / folder / file).read_bytes()).hexdigest()
+            for folder, names in folders.items() for file in names}
+
+
 def evidence_inputs(root=RESULTS):
     """Pin individual receipts too. Moving gas between calls can preserve all totals."""
     data = {
-        "token_compilers/book": ("default.json", "receipts.tsv"),
+        "token_compilers/book": ("default.json", "deploy.json", "guided.json", "receipts.tsv"),
         "token_compilers/strict": ("inputs.json", "settings.tsv", "gas.tsv", "requests.json"),
         "token_compilers/mixed": ("inputs.json", "positive.tsv", "positive.json"),
+        "project_pool": ("inputs.json", "history.jsonl"),
         "project_pool/compilers": ("inputs.json", "settings.tsv"),
-        "project_pool/holdout": ("inputs.json", "settings.tsv", "gas.tsv", "history.jsonl"),
+        "project_pool/holdout": ("inputs.json", "settings.tsv", "gas.tsv", "history.jsonl", "PoolLeanOps.json"),
     }
-    return {f"{folder}/{file}": hashlib.sha256((root / folder / file).read_bytes()).hexdigest()
-            for folder, names in data.items() for file in names}
+    for folder in (*WORKLOADS.values(), "project_pool/auto", "project_pool/compact", "project_pool/minimax"):
+        data.setdefault(folder, ("inputs.json", "settings.tsv", "gas.tsv"))
+    return digests(root, data)
+
+
+def snapshot():
+    # These are the files read by the current replay. The alpha metadata
+    # records historical source hashes from before the Lean namespace rename.
+    # Token.hence is bound independently by book_table and default.json.
+    sources = {
+        "examples/fixed": ("PoolAuto.json", "PoolLeanOps.json", "PoolMinimax.json",
+                           "SharePool.lean", "SharePool.rules", "Token.lean"),
+        "bench/fixed_profile": ("Token.sol", "Token.lithe", "PoolShares.sol", "PoolShares.lithe",
+                                "SharePool.sol.part", "SharePool.pair.sol.part", "SharePool.lithe.part"),
+    }
+    return dict(inputsSHA256=evidence_inputs(), sourceInputsSHA256=digests(ROOT, sources))
 
 
 def check_evidence():
-    expected = json.loads(EVIDENCE.read_bytes())["inputsSHA256"]
-    actual = evidence_inputs()
-    if actual != expected:
-        changed = [k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)]
-        raise ValueError(f"Stale beta gas measurements in {sorted(changed)}")
+    saved = json.loads(EVIDENCE.read_bytes())
+    for group, actual in snapshot().items():
+        expected = saved.get(group)
+        if not isinstance(expected, dict):
+            raise ValueError(f"Missing beta gas input group {group}")
+        if actual != expected:
+            changed = [k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)]
+            raise ValueError(f"Stale beta gas measurements in {sorted(changed)}")
 
 
 class Run:

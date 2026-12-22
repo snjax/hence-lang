@@ -47,6 +47,24 @@ class Performance(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Pool history"):
                     gas.pool_prices(run)
 
+    def test_frozen_benchmark_inputs(self):
+        original = Path.read_bytes
+        # Change exactly one file, keeping the published manifest untouched.
+        for relative in ("examples/fixed/SharePool.lean", "examples/fixed/Token.lean",
+                         "examples/fixed/SharePool.rules", "examples/fixed/PoolLeanOps.json",
+                         "bench/fixed_profile/Token.sol", "bench/fixed_profile/SharePool.lithe.part",
+                         "bench/results/project_pool/holdout/PoolLeanOps.json",
+                         "bench/results/project_pool/compact/gas.tsv",
+                         "bench/results/measured_compilers/inputs.json"):
+            def changed(path):
+                data = original(path)
+                return data + b" " if path == gas.ROOT / relative else data
+
+            with self.subTest(path=relative), patch.object(Path, "read_bytes", changed):
+                with self.assertRaisesRegex(ValueError, "Stale beta gas") as error:
+                    gas.check_evidence()
+                self.assertIn(relative.removeprefix("bench/results/"), str(error.exception))
+
     def test_independent_minima_and_ties(self):
         # A wins total, B wins calls, C wins deployment. Only comparing with A would pass.
         rivals = [peer("A", 101, 102), peer("B", 150, 99), peer("C", 100, 150)]
