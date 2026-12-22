@@ -36,15 +36,18 @@ The npm examples include the exact Cancun inputs for the two-pool exchange and t
 
 ```bash
 hist=examples/historical
-market=(--engine market --trust native --replay "$hist/market" --compare --requests "$hist/Exchange.requests.json")
-pool=(--engine three-pool-linked --trust native --replay "$hist/three-pool")
-hence build "$hist" Exchange "${market[@]}"
-hence verify "$hist" Exchange "${market[@]}"
+market=(--engine market --trust native --replay "$hist/market" --compare)
+pool=(--engine three-pool-linked --trust native --replay "$hist/three-pool" --cover)
+hence build "$hist" Exchange "${market[@]}" --cover
+hence verify "$hist" Exchange "${market[@]}" --cover
+hence verify "$hist" Exchange "${market[@]}" --requests "$hist/Exchange.requests.json"
 hence build "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
 hence verify "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
 ```
 
-Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. The five extra exchange calls start from the state immediately after deployment. The recorded histories cover specific inputs. Read the separate history theorems and their assumptions in the [CLI guide](../scripts/hence.md#which-histories-does-the-certificate-cover).
+Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. With `--cover`, the `coverage` report should show all 35 entries across both Market pools (including `receive`) and all 38 on ThreePool.
+
+The five calls in `Exchange.requests.json` target token A starting immediately after deployment. Verify them separately without `--cover`. The recorded histories cover specific inputs. Read the separate history theorems and their assumptions in the [CLI guide](../scripts/hence.md#which-histories-does-the-certificate-cover).
 
 ## Cache and removal
 

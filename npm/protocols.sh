@@ -6,15 +6,20 @@ mkdir incoming
 for model in market three-pool; do
     if [[ $model == market ]]; then
         src=$hist
-        options=(--engine market --compare --requests "$hist/Exchange.requests.json")
+        options=(--engine market --compare)
     else
         src=$hist/three-pool/ThreePool.hence
         options=(--engine three-pool-linked)
     fi
     options+=(--trust native --replay "$hist/$model")
-    hence build "$src" "$model" "${options[@]}" | tee "$model-build.log"
+    hence build "$src" "$model" "${options[@]}" --cover | tee "$model-build.log"
     mv "$model" "incoming/$model"
-    hence verify "$src" "incoming/$model" "${options[@]}" | tee "$model-verify.log"
+    hence verify "$src" "incoming/$model" "${options[@]}" --cover | tee "$model-verify.log"
+    if [[ $model == market ]]; then
+        # --requests selects a different journal. All five calls target token A.
+        hence verify "$src" "incoming/$model" "${options[@]}" --requests "$hist/Exchange.requests.json" \
+            | tee "$model-requests.log"
+    fi
     node - "$model" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -22,30 +27,70 @@ const {createHash} = require('node:crypto');
 const model = process.argv[2];
 const result = op => JSON.parse(fs.readFileSync(model+'-'+op+'.log','utf8').trim().split('\n').pop());
 const a = result('build'), b = result('verify');
-assert.deepEqual(a.sha256, b.sha256);
 assert.deepEqual(a.replay, b.replay);
+assert.deepEqual(a.coverage, b.coverage);
 const digest = path => createHash('sha256').update(fs.readFileSync(path)).digest('hex');
 const dir = 'incoming/' + model;
 const hashes = Object.fromEntries(fs.readdirSync(dir).map(key => [key,digest(dir+'/'+key)]));
-assert.deepEqual(b.sha256, hashes);
 const r = b.replay;
-for (const x of [a,b]) {
+function checkPackage(x, cover) {
+  assert.equal(x.scope, b.scope);
+  assert.deepEqual(x.sha256, hashes);
   assert.equal(x.trust.policy, 'native');
   assert.match(x.trust.sourceProofSHA256,/^[0-9a-f]{64}$/);
-  assert.equal(x.trust.sourceProofSHA256, r.certificateSHA256);
+  assert.equal(x.trust.sourceProofSHA256, x.replay.certificateSHA256);
   assert.ok(x.trust.additional.length > 0 && x.trust.additional.every(k=>k.provider === 'native_decide'));
+  assert.equal(x.trust.additional.some(k=>k.claim.includes('entryCoverage')), cover);
 }
+checkPackage(a, true);
+checkPackage(b, true);
+
+// Reconstruct successful paths independently from the installed Cancun receipts.
+const rows = fs.readFileSync('examples/historical/'+model+'/history.jsonl','utf8').trim().split('\n').map(JSON.parse);
+const pools = model === 'market' ? ['poolA', 'poolB'] : ['pool'];
+const expected = new Map();
+for (const row of rows) {
+  if (row.type !== 'CREATE' || !pools.includes(row.role)) continue;
+  assert.equal(r.addresses[row.role], row.to);
+  expected.set(row.to, {direct:new Set(), nested:new Set()});
+}
+assert.equal(expected.size, pools.length);
+function visit(call, kind) {
+  if (call.error !== null || call.keep === false) return;
+  const target = expected.get(call.to);
+  if (target && call.input === '0x' && call.value > 0) target[kind].add('receive');
+  if (target && call.input.length >= 10) target[kind].add(call.input.slice(0,10));
+  for (const child of call.children || []) visit(child, 'nested');
+}
+for (const row of rows) if (row.type === 'CALL') visit(row, 'direct');
+const c = b.coverage, total = model === 'market' ? 35 : 38;
+assert.ok(c, 'Missing --cover report');
+assert.deepEqual([c.required,c.covered,c.missing], [total,total,[]]);
+assert.deepEqual(c.targets.map(t=>t.address).sort(), [...expected.keys()].sort());
+for (const t of c.targets) {
+  for (const kind of ['direct','nested']) {
+    assert.deepEqual([...t[kind]].sort(), [...expected.get(t.address)[kind]].sort());
+  }
+}
+assert.equal(new Set(c.targets.flatMap(t=>t.direct.concat(t.nested))).size, total);
 const counts = [r.transactions,r.nested,r.gasUsed];
 if (model === 'market') {
   assert.equal(b.scope, 'Market.ModelDelivery');
   assert.deepEqual(counts, [173,190,8162608]);
   assert.equal(r.serviceNetwork.interleaved.universal.prefixes.theorem,'ServiceRoots.Prefixes');
   assert.equal(r.comparison.calls.count, 167);
-  assert.equal(r.selected.sha256, digest('examples/historical/Exchange.requests.json'));
-  assert.equal(r.selected.conflictFallback, false);
-  assert.deepEqual(r.selected.execution.map(x=>x.summary.keep),[true,true,false,true,true]);
-  assert.deepEqual(r.selected.execution.map(x=>x.summary.status),Array(4).fill('returned').concat('reverted'));
-  assert.deepEqual(r.selected.execution.slice(0,4).map(x=>BigInt(x.summary.output)),[1n,81n,1n,81n]);
+  assert.ok(!('selected' in r));
+  const partial = result('requests');
+  checkPackage(partial, false);
+  assert.ok(!('coverage' in partial));
+  assert.notEqual(partial.replay.certificateSHA256, r.certificateSHA256);
+  assert.deepEqual(partial.replay.comparison, r.comparison);
+  const selected = partial.replay.selected;
+  assert.equal(selected.sha256, digest('examples/historical/Exchange.requests.json'));
+  assert.equal(selected.conflictFallback, false);
+  assert.deepEqual(selected.execution.map(x=>x.summary.keep),[true,true,false,true,true]);
+  assert.deepEqual(selected.execution.map(x=>x.summary.status),Array(4).fill('returned').concat('reverted'));
+  assert.deepEqual(selected.execution.slice(0,4).map(x=>BigInt(x.summary.output)),[1n,81n,1n,81n]);
 } else {
   assert.equal(b.scope, 'ThreePool.Linked+Lifetime+TotalWithChecks');
   assert.deepEqual(counts, [64,47,6117185]);
@@ -53,6 +98,6 @@ if (model === 'market') {
   assert.equal(b.sha256['ThreePool.hence'], digest('examples/historical/three-pool/ThreePool.hence'));
   assert.equal(r.journals.inputs.jointHistory.theorem,'JournalReplay.JointHistory');
 }
-console.log('Verified installed package',model,...counts,r.certificateSHA256);
+console.log('Verified installed package',model,...counts,'entries',c.covered+'/'+c.required,r.certificateSHA256);
 JS
 done
