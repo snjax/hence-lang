@@ -989,11 +989,25 @@ hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check 
 
 The first two commands prove and replay a property of the DSL model alone. The expression can reference scalar fields and definitions. When a constructor takes arguments, the theorem covers transitions after any admissible initialization. Constructor arguments are out of scope in the expression. For example, use `hence prove examples/auto/Initial.hence --nonincreasing held`.
 
-Auto supports `prove --check` for `--constant`, `--nondecreasing`, `--nonincreasing` and `--nondecreasing-ratio`. Give the original source, property and existing proof path. The checker regenerates the proof locally, compares it byte for byte, then sends only its own reconstruction to Lean. It leaves the files unchanged. Changes to the source, query or generator may require a new proof. For a trusted scalar proof, repeat the original `--trust` policy and supply the adjacent `.lean.trust.json` report. Replay checks the full list of trusted facts. Ratio proofs use the strict policy.
+Auto supports `prove --check` for `--constant`, `--nondecreasing`, `--nonincreasing`, `--nondecreasing-ratio` and `--indexed-relation`. Give the original source, property and existing proof path. The checker regenerates the proof locally, compares it byte for byte, then sends only its own reconstruction to Lean. It leaves the files unchanged. Changes to the source, query or generator may require a new proof. For a trusted scalar proof, repeat the original `--trust` policy and supply the adjacent `.lean.trust.json` report. Replay checks the full list of trusted facts. Ratio proofs use the strict policy.
 
 The last command lifts that same model proof to a specific implementation. The checker independently reconstructs the package's deployment and runtime obligations, including constructor inputs and ABI, and checks the combined theorem. Repeat `--package` to check that implementation again. A proof saved with `--out` contains only the model part. With `--trust` the report covers the combined theorem, so repeat the original package choice as well.
 
 For a [history](../Hence/IR/Auto/WorldProperty.lean), the theorem compares each pair of consecutive states and also the initial and final states. Calls start in an entered frame from an admissible state. Inputs, senders and gas budgets may vary. Storage and code addresses remain fixed and can differ from each other. The checker also proves that the decoded state at transaction boundaries depends only on persistent storage. See [examples and limits](../examples/auto/README.md).
+
+### Collision-free storage for a binary relation
+
+```sh
+token=examples/fixed/Token.hence
+hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean
+hence prove "$token" --indexed-relation limit --capacity 2 --out .work/Rights.lean --check
+```
+
+The [model proof](../Hence/IR/Auto/RelationSource.lean) covers initialization and every admitted method transition of the parsed source. The contract must declare one binary relation. A branch may assign or debit one pair, with a result provably below 2^256. Both keys range over all addresses. An owner and spender may coincide.
+
+In this example the first positive allowance for each new spender allocates a permanent ID. After the first two spenders, recording a positive allowance for a third requires more space. All owners can still use either known spender. Revocation leaves the ID allocated. Writing zero for an unknown spender works even at capacity. This is a resource condition of the storage implementation. The DSL still specifies unbounded logical allowances.
+
+The [layout](../Hence/IR/Auto/Relation.lean) combines a 95-bit ID with a 160-bit address. Lean proves separation, exact lookup, the condition for exhausted capacity, and preservation of other pairs and unrelated storage. The default capacity is 2^95 − 2. Smaller positive values let you exercise the same rule with a short history. Replay must use the original capacity and trust policy (strict by default, or `--trust native`). This profile certifies the storage representation only. It accepts no `--package` and makes no claim about emitted bytecode.
 
 ### Exact backing per share
 

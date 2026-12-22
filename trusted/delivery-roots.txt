@@ -1839,3 +1839,12 @@ Hence.IR.StaticABI
 [paths-factory Delivery abi-factory]
 +paths
 Hence.DSL.Source.Factory
+
+[indexed-model Delivery abi-auto]
++model
+Hence.IR.Auto.Relation
+Hence.IR.Auto.RelationSource
+
+[indexed-factory Delivery abi-factory]
++indexed-model
+Hence.DSL.Source.Factory

@@ -48,7 +48,15 @@ def parse(raw, *, direct=False):
         return json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
 
 
+def require_supported(parsed):
+    if parsed["ast"]["contract"].get("relations"):
+        raise ValueError("binary relation bytecode requires an account book. "
+                         "Use prove --indexed-relation for a storage proof")
+    return parsed
+
+
 def checked_image(package, parsed):
+    require_supported(parsed)
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
     if (not isinstance(plan, dict) or set(plan) - {"packing", "banks", "wide"} != {"slots", "mode", "entries", "derived"}

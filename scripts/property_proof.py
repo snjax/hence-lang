@@ -53,6 +53,10 @@ def project(tree, quotients):
     if op == "sender":
         return "ctx.sender", "Projects.sender"
     if op == "scalar" and isinstance(args[0], tuple):
+        if args[0][0] == "relation":
+            _, name, x, y = args[0]
+            (a, pa), (b, pb) = project(x, quotients), project(y, quotients)
+            return f"(ctx.read (.relation {quote(name)} {a} {b}))", f"(Projects.relation {pa} {pb})"
         _, field, owner = args[0]
         address, proof = project(owner, quotients)
         return f"(ctx.read (.field {quote(field)} {address}))", f"(Projects.field {proof})"
@@ -115,10 +119,12 @@ def project_sums(sums, cells, holes, fields, changes):
     simp [equation,Update.target,Equation.holds] at account{i}"""
 
 
-def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolve=None, sums=()):
+def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolve=None, sums=(), indexed=None):
     statement = (f"StepCheck spec ({relation}) m{j}" if relation else f"Check spec measure m{j} ordering")
     method_ref = f"m{j}" if j is not None else "initEntry"
-    if resolve:
+    if indexed:
+        yield from indexed.intro(j, method_ref)
+    elif resolve:
         yield f"""theorem solved{j if j is not None else 'Init'} : DSL.Method.Determined spec {method_ref} := by
   apply Resolves.sound
   intro ctx"""
@@ -166,14 +172,14 @@ def obligation(j, method, fields, tactics, *, relation=None, finish=None, resolv
             op = "=" if active else "≠"
             yield f"{indent}  have {label} : {goal} {op} some true := {proof}"
             branches[gs] = label, active
-        for block in branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums):
+        for block in branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums, indexed):
             for line in block.splitlines():
                 yield indent + line
 
     yield from visit({}, "")
 
 
-def branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums):
+def branch(method_ref, method, fields, tactics, known, branches, finish, resolve, sums, indexed):
     quotients = {}
     constrained = False
     updates, steps, facts, changes = [], [], [], []
@@ -182,7 +188,7 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
     holes, constraints, cells = [], [], {}
 
     def assume(tree, fact):
-        if resolve:
+        if resolve or indexed:
             return
         if tree[0] in ("lt", "le", "ne", "eq"):
             _, a = project(tree[1], {})
@@ -211,6 +217,14 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
                              f"(d := {quote(tree[2][1])}) ({fact})")
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
+        if isinstance(name, tuple) and name[0] == "relation":
+            if not indexed:
+                raise ValueError("binary relations require an indexed relation proof")
+            target, apply = indexed.write(name, op, tree)
+            steps.append(apply)
+            updates.append(target)
+            changes.append((op, name, tree))
+            continue
         if sums and isinstance(name, tuple):
             _, field, owner = name
             cells.setdefault(field, []).append((op, owner, tree))
@@ -226,7 +240,7 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
                 continue
             updates.append(f".unknown {key(name)}")
             steps.append("apply Writes.write Projects.unknown")
-            if not resolve and not finish:
+            if not resolve and not finish and not indexed:
                 expressions[name][0] = None
             continue
         if op == "constrain":
@@ -250,7 +264,7 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
         changes.append((op, name, tree))
         updates.append(f".{op} {key(name)} {rhs}")
         steps.append(f"apply Writes.write (Projects.{op} {proof})")
-        if finish or resolve:
+        if finish or resolve or indexed:
             continue
         if op == "assign":
             expressions[name][0] = rhs
@@ -263,6 +277,9 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
     for step in steps:
         yield "    " + step
     yield "    exact Writes.nil"
+    if indexed:
+        yield from indexed.finish(method_ref, method, changes)
+        return
     if resolve:
         yield from resolve(holes, constraints)
         return

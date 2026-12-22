@@ -602,6 +602,10 @@ def main():
     orders = prop.add_mutually_exclusive_group(required=True)
     orders.add_argument("--nondecreasing-ratio", nargs=2, metavar=("ASSETS", "SHARES"),
                         help="compare two UInt fields exactly across histories, with zero shares terminal")
+    orders.add_argument("--indexed-relation", metavar="NAME",
+                        help="prove bounded indexed storage for a binary relation on all Auto model steps")
+    prop.add_argument("--capacity", metavar="N", type=int,
+                      help="permanent right-key IDs for --indexed-relation, default 2^95 - 2")
     orders.add_argument("--conserves-supply", action="store_true",
                         help="prove initial issuance and conservation for every account book history")
     orders.add_argument("--no-round-trip", action="store_true",
@@ -634,7 +638,7 @@ def main():
     prop.add_argument("--out", type=Path, help="save the Lean proof or select an existing proof for --check")
     prop.add_argument("--check", action="store_true",
                       help="recheck the proof at --out without executing supplied Lean. Auto only, with "
-                           "--constant, --nondecreasing, --nonincreasing or --nondecreasing-ratio")
+                           "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -956,9 +960,18 @@ def main():
         if args.command == "prove":
             from property_proof import ORDERS, prove
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
+            if args.indexed_relation is not None:
+                if args.assume or args.package or args.engine != "auto" or args.trust not in (None, "native"):
+                    raise ValueError("--indexed-relation requires an Auto model without assumptions or package"
+                                     " and supports strict or native replay")
+                import indexed_relation
+                return indexed_relation.prove(args.source.read_bytes(), args.indexed_relation, args.capacity,
+                                              args.out, check=args.check, trust=args.trust)
+            if args.capacity is not None:
+                raise ValueError("--capacity requires --indexed-relation")
             if args.check and (args.engine != "auto" or not (order or args.nondecreasing_ratio)):
                 raise ValueError("prove --check supports Auto --constant, --nondecreasing, "
-                                 "--nonincreasing and --nondecreasing-ratio only")
+                                 "--nonincreasing, --nondecreasing-ratio and --indexed-relation only")
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--nondecreasing-ratio requires the Auto kernel checker without assumptions")

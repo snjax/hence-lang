@@ -12,6 +12,11 @@ def expr(item):
     if item == "sender":
         return "sender", None
     kind, d = node(item)
+    if kind == "relation":
+        x, y = expr(d["left"]), expr(d["right"])
+        if any(arg[0] not in ("arg", "sender", "addr") for arg in (x, y)):
+            raise ValueError("expected msg.sender, an address input or a literal for each relation key")
+        return "scalar", ("relation", d["name"], x, y)
     if kind == "field":
         owner = expr(d["owner"])
         if owner[0] not in ("sender", "arg"):

@@ -20,6 +20,9 @@ def seq(xs):
 def term(x):
     k, *args = x
     if k == "scalar" and isinstance(args[0], tuple):
+        if args[0][0] == "relation":
+            _, name, x, y = args[0]
+            return f"(.relation {quote(name)} {term(x)} {term(y)})"
         _, name, owner = args[0]
         return f"(.field {quote(name)} {term(owner)})"
     if k == "scalar":
@@ -70,7 +73,9 @@ def clauses(rs):
     return seq(rule(row["guards"], *r) for row, r in zip(rs, rules(unconditional(rs)), strict=True))
 
 
-def model(d, constructor=None, *, closed="decide +kernel"):
+def model(d, constructor=None, *, closed="decide +kernel", indexed=False):
+    if d.get("relations") and not indexed:
+        raise ValueError("binary relations require an indexed relation proof")
     ms = d["methods"]
     for j, m in enumerate(ms):
         if m["output"] not in ("unit", "uint", "bool", "address") or m["mutability"] not in ("view", "nonpayable", "pure"):
@@ -96,6 +101,8 @@ def model(d, constructor=None, *, closed="decide +kernel"):
         extra += f", addresses := {seq(map(quote, d['addresses']))}"
     if d["fields"]:
         extra += f", fields := {seq(map(quote, d['fields']))}"
+    if d.get("relations"):
+        extra += f", relations := {seq(map(quote, d['relations']))}"
     if d["events"]:
         extra += f", events := {seq(map(event, d['events']))}"
     yield f"""def spec : Contract :=

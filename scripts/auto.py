@@ -15,6 +15,7 @@ import verify_auto as checker
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
             weights=None, early_exits=False, pack=False, balance=True, failures=None, tails=False):
+    checker.require_supported(parsed)
     fixed = banks = ()
     wide = {}
     if isinstance(pinned, auto_pack.Locked):
@@ -68,11 +69,11 @@ def previous(package):
 def frontend(raw, candidate=None):
     """Only builds can reuse the ephemeral result of CLI discovery."""
     if candidate is None:
-        return checker.parse(raw)
+        return checker.require_supported(checker.parse(raw))
     checker.require_source(raw)
     if bytes(candidate["raw"]) != raw:
         raise ValueError("source changed after profile selection")
-    return candidate["parsed"]
+    return checker.require_supported(candidate["parsed"])
 
 
 def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True,
