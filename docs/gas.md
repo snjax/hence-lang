@@ -1,6 +1,6 @@
 # Gas benchmarks
 
-Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta token](#tokenhence-on-cancun) saved 10,863 gas against Solar on the same workload.
+Deploying a pool and two tokens, then sending 62 transactions, cost 3,929,322 gas with Hence. The closest build was Solar at 3,962,461. For the [alpha token](#token-transfers), Solar cost 50,572 gas less than Hence. The [beta token](#tokenhence-on-cancun) saved 11,450 gas against Solar on the same workload.
 
 ## Pool and two tokens
 
@@ -63,14 +63,14 @@ The beta [source book](../examples/fixed/Token.hence) has the same six methods. 
 <!-- book -->
 | Gas | Default | `--expected-calls 0` | Best Solar |
 |---|---:|---:|---:|
-| Deploy | 192,038 | **190,310** | 193,301 |
-| Strict, 47 calls | **1,416,111** | 1,458,203 | 1,418,290 |
-| Strict, deploy and call | **1,608,149** | 1,648,513 | 1,619,267 |
-| Positive, 47 calls | **1,474,529** | 1,475,669 | 1,475,808 |
-| Positive, deploy and call | 1,666,567 | **1,665,979** | 1,670,892 |
+| Deploy | 191,822 | **190,310** | 193,301 |
+| Strict, 47 calls | **1,415,995** | 1,458,203 | 1,418,290 |
+| Strict, deploy and call | **1,607,817** | 1,648,513 | 1,619,267 |
+| Positive, 47 calls | **1,474,347** | 1,475,669 | 1,475,808 |
+| Positive, deploy and call | 1,666,169 | **1,665,979** | 1,670,892 |
 <!-- end -->
 
-The default runtime is 434 bytes. It saves 11,118 gas against Solar on the strict total and 4,325 on the positive total. Pricing deployment alone produces a 426-byte runtime. On the positive history this saves 1,728 gas at deployment and costs 1,140 more across the calls.
+The default runtime is 433 bytes. It saves 11,450 gas against Solar on the strict total and 4,723 on the positive total. Pricing deployment alone produces a 426-byte runtime. On the positive history this saves 1,512 gas at deployment and costs 1,322 more across the calls.
 
 Passing the strict history at build time reproduced the default bytes. Passing the positive history reproduced the smaller image. Verification uses the source and package alone. Each Solar row reports its own minimum over the pinned settings, with one image per total. See the [receipts, assumptions and reproduction commands](../bench/results/token_compilers/book/README.md) for the comparison with solc, Solar and Lithe.
 
