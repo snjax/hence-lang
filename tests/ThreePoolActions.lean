@@ -61,4 +61,34 @@ def exported (src : String) := (interfaceFor (src.toUTF8.data.toList.map UInt8.t
 #guard simulated 0 77 43201 pool capped == none
 #guard simulated 0 77 43201 == some (43204,5,[[43204,43201]])
 #guard simulated 0 77 43201 pool silent == some (43204,5,[])
+
+-- Authorizations and assignments come from the selected source. Compare the
+-- whole post-state so a reset that also clears the other deadline is detected.
+def cancel := "contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8
+  external release() { require msg.sender == owner feeDeadline = 0 }
+}"
+
+def invoke (ms : List (Endpoint Pool)) (name : String) (sender : Nat) : Option Pool := do
+  let m ← ms.find? (·.header.name == name)
+  match m.body pool ⟨sender,7,100⟩ [] with
+  | .done r => guard (r.logs.isEmpty && r.values.isEmpty); return r.state
+  | _ => none
+
+def attempt (src : String) (sender : Nat) (name : String := "release") : Option Pool := do
+  invoke (← (parse src).toOption).methods name sender
+
+#guard attempt cancel 77 == some {pool with feeDeadline := 0}
+#guard attempt cancel 78 == none
+#guard attempt (cancel.replace "release" "reset") 77 "reset" == attempt cancel 77
+#guard attempt (cancel.replace "feeDeadline" "ownerDeadline") 77 == some {pool with ownerDeadline := 0}
+#guard invoke baseMethods "revert_new_parameters" 77 == attempt cancel 77
+#guard invoke baseMethods "revert_transfer_ownership" 77 == some {pool with ownerDeadline := 0}
+#guard invoke baseMethods "revert_transfer_ownership" 78 == none
+#guard invoke baseMethods "revert_new_parameters" 78 == none
+#guard ["fee", "killDeadline", "owner"].all fun field =>
+  (parse (cancel.replace "feeDeadline" field)).toOption.isNone
+#guard (parse (cancel.replace "require msg.sender == owner" "")).toOption.isNone
+#guard (parse (cancel.replace "release" "revert_new_parameters")).toOption.isNone
+#guard (parse (cancel.replace "= 0" "= 1")).toOption.isNone
+#guard (parse (cancel.replace "= 0" "= 0 ownerDeadline = 0")).toOption.isNone
 end ThreePoolActions

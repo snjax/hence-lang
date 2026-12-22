@@ -59,17 +59,21 @@ def builtins := [""")
         replace("Contract.lean", "  view coins(", """  view kill_deadline() : uint256 => pure s.killDeadline
   view coins(""")
     if reorder or extend:
-        contract = root / SOURCE / "Contract.lean"
-        source = contract.read_text()
-        rows = list(re.finditer(r"(?m)^  (?:external|view) (\w+)\(", source))
-        assert len(rows) == (40 if extend else 38)
-        if not reorder:
-            return [r[1] for r in rows]
-        start, end = rows[0].start(), source.index("\n}", rows[-1].start())
-        bounds = [r.start() for r in rows] + [end]
-        blocks = [source[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
-        contract.write_text(source[:start] + "\n\n".join(reversed(blocks)) + source[end:])
-        return [r[1] for r in reversed(rows)]
+        def ordered(name):
+            contract = root / SOURCE / name
+            source = contract.read_text()
+            rows = list(re.finditer(r"(?m)^  (?:external (?:view )?|view )(\w+)\(", source))
+            if not reorder:
+                return [r[1] for r in rows]
+            start, end = rows[0].start(), source.index("\n}", rows[-1].start())
+            bounds = [r.start() for r in rows] + [end]
+            blocks = [source[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
+            contract.write_text(source[:start] + "\n\n".join(reversed(blocks)) + source[end:])
+            return [r[1] for r in reversed(rows)]
+
+        core, public = ordered("Contract.lean"), ordered("Public.hence")
+        assert len(core) == (26 if extend else 24) and len(public) == 14
+        return core[:15] + public[:1] + core[15:17] + public[1:2] + core[17:] + public[2:]
     return None
 
 
@@ -135,7 +139,7 @@ def check_linked_trust(proof, native_images):
 def check_export(root, package, proof, after, rename, order=None, *, native_images=False):
     for name, data in after.items():
         assert (package / name).read_bytes() == b"0x" + data.hex().encode() + b"\n", name
-    for name in ("ThreePool.hence", "State.lean", "Contract.lean"):
+    for name in ("ThreePool.hence", "Public.hence", "State.lean", "Contract.lean"):
         assert (package / name).read_bytes() == (root / SOURCE / name).read_bytes(), name
     abi = json.loads((package / "abi.json").read_text())
     events = [row["name"] for row in abi if row["type"] == "event"]

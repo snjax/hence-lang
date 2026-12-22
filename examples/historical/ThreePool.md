@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The [pool model](../../Hence/DSL/ThreePool/Contract.lean) defines 38 entry points. A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 12 getters and two cancellations. The other 24 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
 
@@ -25,6 +25,23 @@ hence verify "$src" .work/Views --engine three-pool-linked --trust native
 ```
 
 The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
+
+## Cancel a pending proposal
+
+The imported pool already provides both cancellations. Here is the fee cancellation from [Public.hence](../../Hence/DSL/ThreePool/Public.hence).
+
+```text
+external revert_new_parameters() {
+  require msg.sender == owner
+  feeDeadline = 0
+}
+```
+
+Only the owner can cancel. A successful call clears the deadline, even if it was already zero. It leaves the proposed fee and the ownership deadline unchanged. The ABI exposes no arguments. The sender comes from the current call.
+
+A new action in your pool file can use this form with a fresh method name. Compare the sender with an address field and assign zero to either `feeDeadline` or `ownerDeadline`. Exposing a getter never grants permission to write its field. For a postponement use the guarded increment below.
+
+Every package contains the shared `Public.hence` and the selected `ThreePool.hence`. The verifier checks the declarations and their bodies against the exact source bytes. Changing the shared module requires a local rebuild. Custom actions can be added directly to `ThreePool.hence`.
 
 ## Postpone a pending proposal
 

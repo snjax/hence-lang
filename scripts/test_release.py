@@ -502,7 +502,7 @@ class Bundle(unittest.TestCase):
                 export(dict(report, methods=bad))
 
     def three_pool_fixture(self):
-        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "ThreePool.hence")
+        texts = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean", "Public.hence", "ThreePool.hence")
         loops = ("Invariant.hence", "Reserve.hence")
         files = {"abi.json": "[]", "creation.hex": "0x6001\n", "runtime.hex": "0x01\n",
                  **{k: "model " + k for k in (*texts, *loops)}}

@@ -13,7 +13,7 @@ def governance : Governance := by_elab
   | .ok g => return Lean.toExpr g
   | .error reason => Lean.throwError reason
 
-def baseMethods : List (Endpoint Pool) := api (s, msg) {
+def coreMethods : List (Endpoint Pool) := api (s, msg) {
   view A() : uint256 => do return ← s.amp msg.time
 
   view get_virtual_price() : uint256 => do
@@ -133,10 +133,6 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
     emit {s with feeDeadline := 0, fee := s.futureFee, adminFee := s.futureAdminFee}
       Events.fee [s.futureFee,s.futureAdminFee]
 
-  external revert_new_parameters() => do
-    require (msg.sender = s.owner)
-    commit {s with feeDeadline := 0}
-
   external commit_transfer_ownership(candidate: address) => do
     require (msg.sender = s.owner ∧ s.ownerDeadline = 0)
     let deadline ← add msg.time governance.adminDelay
@@ -146,10 +142,6 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
   external apply_transfer_ownership() => do
     require (msg.sender = s.owner ∧ 0 < s.ownerDeadline ∧ s.ownerDeadline ≤ msg.time)
     emit {s with ownerDeadline := 0, owner := s.futureOwner} Events.owner [s.futureOwner]
-
-  external revert_transfer_ownership() => do
-    require (msg.sender = s.owner)
-    commit {s with ownerDeadline := 0}
 
   view admin_balances(i: uint256) : uint256 => s.surplus msg i
 
@@ -179,18 +171,6 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
   view balances(i: uint256) : uint256 => do
     require (i < 3)
     return s.balances.get i
-  view fee() : uint256 => pure s.fee
-  view admin_fee() : uint256 => pure s.adminFee
-  view owner() : address => pure s.owner
-  view initial_A() : uint256 => pure s.initialA
-  view future_A() : uint256 => pure s.futureA
-  view initial_A_time() : uint256 => pure s.initialTime
-  view future_A_time() : uint256 => pure s.futureTime
-  view admin_actions_deadline() : uint256 => pure s.feeDeadline
-  view transfer_ownership_deadline() : uint256 => pure s.ownerDeadline
-  view future_fee() : uint256 => pure s.futureFee
-  view future_admin_fee() : uint256 => pure s.futureAdminFee
-  view future_owner() : address => pure s.futureOwner
 }
 
 def projections : List (Projection Pool) :=
@@ -204,18 +184,32 @@ def projections : List (Projection Pool) :=
 
 def sourceTail (raw : List Nat) := Checked.Scale.remaining raw "ThreePool" "lpRate"
 
-def extensionFor (raw : List Nat) :=
-  (sourceTail raw).bind (Projection.resolve projections baseMethods Events.builtins)
-
-def interfaceFor (raw : List Nat) : Except String Fixed.Interface := do
-  let ext ← extensionFor raw
-  return Fixed.Interface.mk init.inputs ((baseMethods ++ ext.methods).map Endpoint.header)
-    (Events.builtins ++ ext.events)
+-- Preserve the published ABI order. Each slice is consumed once.
+def assemble (core localRows : List (Endpoint Pool)) :=
+  core.take 15 ++ localRows.take 1 ++ (core.drop 15).take 2 ++
+  (localRows.drop 1).take 1 ++ core.drop 17 ++ localRows.drop 2
 
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
 
-def extension := (extensionFor ruleBytes).toOption.get (by decide +kernel)
+-- Freeze tokenization once. Lean checks both the bytes and the resulting endpoints.
+def publicBytes : List Nat := by_elab
+  return Lean.toExpr ((include_str "Public.hence").toUTF8.data.toList.map UInt8.toNat)
+
+def publicTokens : Source.Tokens := by_elab
+  match Source.tokenize publicBytes with
+  | .ok tokens => return Lean.toExpr tokens
+  | .error reason => throwError "{reason}"
+
+theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens :=
+  by decide +kernel
+
+def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Pool) := do
+  let "contract" :: "ThreePool" :: "{" :: rest := tokens
+    | throw "expected contract ThreePool"
+  Projection.resolve projections coreMethods Events.builtins rest
+
+def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 
 -- Expose just the head constructors to structural inference. The delivery
 -- proof checks the complete bodies against extensionFor by reduction.
@@ -230,6 +224,26 @@ elab "local_endpoints% " table:term : term => do
         if [``DSL.Fixed.action, ``DSL.Fixed.query].contains info.name then pure false else canUnfoldDefault cfg info)
       (whnf e)
   mkListLit ty.appArg! rows.toList
+
+def baseMethods := static_list% (assemble coreMethods (local_endpoints% publicAPI.methods))
+
+def PublicRealized (raw : List Nat) : Prop :=
+  ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
+    (publicFor tokens).toOption = some ext ∧ ext.events = [] ∧
+    baseMethods = assemble coreMethods ext.methods
+
+theorem publicRealized : PublicRealized publicBytes :=
+  ⟨publicTokens, publicAPI, publicLexed, (Option.some_get _).symm, rfl, rfl⟩
+
+def extensionFor (raw : List Nat) :=
+  (sourceTail raw).bind (Projection.resolve projections baseMethods Events.builtins)
+
+def interfaceFor (raw : List Nat) : Except String Fixed.Interface := do
+  let ext ← extensionFor raw
+  return Fixed.Interface.mk init.inputs ((baseMethods ++ ext.methods).map Endpoint.header)
+    (Events.builtins ++ ext.events)
+
+def extension := (extensionFor ruleBytes).toOption.get (by decide +kernel)
 
 def methods := static_list% (baseMethods ++ (local_endpoints% extension.methods))
 

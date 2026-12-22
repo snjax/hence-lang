@@ -1,0 +1,24 @@
+contract ThreePool {
+  external revert_new_parameters() {
+    require msg.sender == owner
+    feeDeadline = 0
+  }
+
+  external revert_transfer_ownership() {
+    require msg.sender == owner
+    ownerDeadline = 0
+  }
+
+  external view fee() = fee
+  external view admin_fee() = adminFee
+  external view owner() = owner
+  external view initial_A() = initialA
+  external view future_A() = futureA
+  external view initial_A_time() = initialTime
+  external view future_A_time() = futureTime
+  external view admin_actions_deadline() = feeDeadline
+  external view transfer_ownership_deadline() = ownerDeadline
+  external view future_fee() = futureFee
+  external view future_admin_fee() = futureAdminFee
+  external view future_owner() = futureOwner
+}

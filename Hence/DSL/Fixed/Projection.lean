@@ -5,12 +5,12 @@ import Hence.DSL.Source.Methods
 namespace Hence.DSL.Fixed
 
 /-- Scalar surface of an imported model. A getter never grants write access.
-    Only explicitly exported pending values support delayed increases. -/
+    Only explicitly exported pending values support resets and delayed increases. -/
 structure Projection (σ : Type) where
   field : String
   output : Atom
   read : σ → Nat
-  postpone : Option (σ → Nat → σ) := none
+  write : Option (σ → Nat → σ) := none
 
 namespace Projection
 variable {σ : Type}
@@ -21,7 +21,7 @@ def bindings (schema : List (Projection σ)) : Source.Bindings :=
       | .address => Source.Kind.address
       | .bool => .bool
       | _ => .nat
-    (v.field,⟨k, .scalar v.field, v.postpone.isSome⟩)
+    (v.field,⟨k, .scalar v.field, v.write.isSome⟩)
 
 private def lookupField (schema : List (Projection σ)) (name : String) :
     Except String (Projection σ) := do
@@ -68,6 +68,17 @@ private def endpoint (schema : List (Projection σ)) (events : List Fixed.Event)
     let v ← lookupField schema field
     unless m.inputs.isEmpty && m.body.isEmpty do throw "expected a direct scalar view"
     return query m.name [] v.output fun s _ => show Flow Nat from pure (v.read s)
+  if m.mutability = .nonpayable ∧ m.inputs = [] ∧ m.output = .unit then
+    let [⟨[],.require (.eq .sender (.scalar who)) none⟩,
+         ⟨[],.write (.scalar target) (.assign (.lit 0))⟩] := m.body
+      | throw s!"expected an authority check and a single reset in {m.name}"
+    let auth ← lookupField schema who
+    let dest ← lookupField schema target
+    let some put := dest.write | throw s!"cannot reset {target}"
+    unless auth.output = .address ∧ dest.output = .uint do throw "invalid field types"
+    return action m.name [] fun s msg => show Flow (Result σ) from do
+      require (msg.sender = auth.read s)
+      return {state := put s 0}
   unless m.mutability = .nonpayable ∧ m.inputs = [.uint] ∧ m.output = .unit do
     throw s!"expected one UInt argument and no return value in {m.name}"
   let ⟨[],.require (.eq .sender (.scalar who)) none⟩ ::
@@ -82,7 +93,7 @@ private def endpoint (schema : List (Projection σ)) (events : List Fixed.Event)
   unless field = target do throw "guard and credit must use the same field"
   let auth ← lookupField schema who
   let dest ← lookupField schema target
-  let some put := dest.postpone | throw s!"cannot increase {target}"
+  let some put := dest.write | throw s!"cannot increase {target}"
   unless auth.output = .address ∧ dest.output = .uint do throw "invalid field types"
   return credit m.name auth.read dest.read put limit (← emission events target tail)
 

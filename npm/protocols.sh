@@ -95,6 +95,7 @@ if (model === 'market') {
   assert.equal(b.scope, 'ThreePool.Linked+Lifetime+TotalWithChecks');
   assert.deepEqual(counts, [64,47,6117185]);
   assert.deepEqual(b.lpRate, {numerator:3,denominator:8});
+  assert.match(b.sha256['Public.hence'],/^[0-9a-f]{64}$/);
   assert.equal(b.sha256['ThreePool.hence'], digest('examples/historical/three-pool/ThreePool.hence'));
   assert.equal(r.journals.inputs.jointHistory.theorem,'JournalReplay.JointHistory');
 }

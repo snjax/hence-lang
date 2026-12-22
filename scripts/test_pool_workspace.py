@@ -99,7 +99,7 @@ def inputs(root):
     assert not (root / "examples/historical").exists()
     initial = ws._digest(root)
     for rel in ("lean-toolchain", "backend/three_pool.py", ws.SOURCE / "ThreePool.hence",
-                ws.SOURCE / "Math.lean", "examples/checked/solvers/Reserve.hence"):
+                ws.SOURCE / "Public.hence", ws.SOURCE / "Math.lean", "examples/checked/solvers/Reserve.hence"):
         path = root / rel
         saved = path.read_bytes()
         stat = path.stat()

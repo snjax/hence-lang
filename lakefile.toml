@@ -85,3 +85,13 @@ text = false
 name = "ThreePoolLiquidity"
 roots = ["Hence.DSL.ThreePool.Math", "Hence.DSL.ThreePool.Liquidity"]
 needs = ["threePoolRule"]
+
+[[input_file]]
+name = "threePoolPublic"
+path = "Hence/DSL/ThreePool/Public.hence"
+text = false
+
+[[lean_lib]]
+name = "ThreePoolMethods"
+roots = ["Hence.DSL.ThreePool.Contract"]
+needs = ["threePoolPublic"]

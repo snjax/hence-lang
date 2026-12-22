@@ -21,7 +21,8 @@ from verify_market import IMAGES, bounded, images, read
 ROOT = verify.ROOT
 LABEL = "ThreePool"
 APPROVED = ROOT / "Hence/DSL" / LABEL
-SOURCES = ("Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
+PUBLIC = "Public.hence"
+SOURCES = (PUBLIC, "Contract.lean", "Assets.lean", "Liquidity.lean", "State.lean", "Math.lean")
 RECURRENCES = ("Invariant.hence", "Reserve.hence")
 FORMULAS = ROOT / "examples/checked/solvers"
 MODULE = "Hence.ThreePool.External"
@@ -80,10 +81,12 @@ def parse_rate(raw):
     return parse_config(raw)[:2]
 
 
-def rate_binding(raw):
+def rate_binding(raw, public):
     n, d = parse_rate(raw)
     return (f"import {RATE_MODULE}\n",
+            f"def publicSource : List Nat := {list(public)}\n"
             f"def rateSource : List Nat := {list(raw)}\n",
+            '  DSL.ThreePool.PublicRealized publicSource ∧\n'
             '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n'
             '  DSL.Checked.ProductRate.Realizes (DSL.ThreePool.Math.chargeSource rateSource)\n'
             '    DSL.ThreePool.Math.feeDenominator DSL.ThreePool.Math.charge ∧\n'
@@ -96,6 +99,9 @@ def rate_binding(raw):
             '    DSL.ThreePool.baseMethods DSL.ThreePool.methods\n'
             '    DSL.ThreePool.Events.builtins DSL.ThreePool.Events.all ∧\n'
             '  (DSL.ThreePool.interfaceFor rateSource).toOption = some DSL.ThreePool.abi ∧\n',
+            "  have shared : publicSource = DSL.ThreePool.publicBytes := (by decide +kernel)\n"
+            "  rw [shared]\n"
+            "  refine ⟨DSL.ThreePool.publicRealized, ?_⟩\n"
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
             "  refine ⟨DSL.Checked.ProductRate.realizes (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
             "  refine ⟨DSL.Checked.Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel), ?_⟩\n"
@@ -951,7 +957,7 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
         defs += extra
         claim += prop
         proof += step
-    mod, source, constraint, binding = rate_binding(files[RATE])
+    mod, source, constraint, binding = rate_binding(files[RATE], files[PUBLIC])
     imports += mod
     defs += source
     claim += constraint

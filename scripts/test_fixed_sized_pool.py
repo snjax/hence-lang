@@ -66,7 +66,7 @@ def main():
     with TemporaryDirectory(prefix="three-pool-sized-", dir=ROOT.parent) as tmp:
         root = Path(tmp)
         stage(root)
-        contract = root / SOURCE / "Contract.lean"
+        contract = root / SOURCE / "Public.hence"
         text = contract.read_text()
         assert text.count("view fee()") == 1
         contract.write_text(text.replace("view fee()", "view fee40()"))

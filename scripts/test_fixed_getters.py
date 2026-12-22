@@ -124,7 +124,7 @@ def clean_runtime():
             "lakefile.toml", "lean-toolchain", "backend/*.py", "scripts/lake_build.py",
             "experiment/dispatch/erc20.selectors.json", "scripts/Fixed*.lean",
             "scripts/CheckedSource.lean", "examples/checked/solvers/*.hence",
-            "Hence/DSL/ThreePool/ThreePool.hence", "Hence/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
+            "Hence/DSL/ThreePool/*.hence", "Hence/ThreePool/Storage.lean") for p in ROOT.glob(pattern)}
         pending = [path for path in files if path.suffix == ".lean"]
         while pending:
             imports = re.findall(r"^import (Hence[.\w]*)", pending.pop().read_text(), re.M)

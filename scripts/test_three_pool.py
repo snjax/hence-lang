@@ -10,6 +10,14 @@ from test_three_pool_rebuild import check_linked_trust
 
 
 def checked_rate(files, source, package):
+    changed = files[pool.PUBLIC].replace(b"feeDeadline = 0", b"ownerDeadline = 0")
+    assert changed != files[pool.PUBLIC]
+    rejected(lambda: pool.certify({**files, pool.PUBLIC: changed}), "Packaged DSL differs")
+    # Keep the ABI and the packaged source intact. A faulty generator that
+    # substitutes a different reset target must also fail inside Lean.
+    binding = pool.rate_binding
+    with patch.object(pool, "rate_binding", side_effect=lambda raw, _: binding(raw, changed)):
+        rejected(lambda: pool.certify(files), "publicSource = DSL.ThreePool.publicBytes")
     # Same rational number, different overflow boundary. A valid parsed
     # replacement must not certify the reference image, even without load().
     rate = b"contract ThreePool { checked lpRate(x: Nat) = (1 + 2) * x / (2 * 4) }"
@@ -151,7 +159,8 @@ def peer_controls(package, proof, *, native_images=False):
     assert base.count("native_decide") == 1
     # Only the four byte comparisons may change. All source equations remain
     # checked by the kernel, even with native image checks.
-    assert fast.count("(by decide +kernel)") == 6
+    assert fast.count("(by decide +kernel)") == 7
+    assert "publicSource = DSL.ThreePool.publicBytes := (by decide +kernel)" in fast
     assert "Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel)" in fast
     assert fast == base.replace(":= by decide +kernel", ":= by native_decide")
     assert fast.count("native_decide") == 5
