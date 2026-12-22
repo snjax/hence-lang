@@ -80,6 +80,7 @@ import Hence.IR.Auto.ServiceFind
 import Hence.IR.Auto.ServicePeerQuote
 import Hence.IR.Auto.ServiceStaticGas
 import Hence.IR.Auto.ServiceInstall
+import Hence.IR.Auto.ServiceLocalInputs
 import Hence.IR.Auto.ServicePrefixes
 import Hence.IR.Auto.QuoteReplay
 import Hence.IR.Auto.MarketSurface
@@ -340,6 +341,7 @@ import Hence.DSL.Fixed.Ramp
 import Hence.Registry.Code
 import Hence.Market.Meter
 import Hence.Market.NetworkDelivery
+import Hence.Market.Participants
 import Hence.Market.Direct.Exact
 import Hence.Market.Liquidity.ExactQuery
 import Hence.Market.Liquidity.ExactFactory

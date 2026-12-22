@@ -54,7 +54,9 @@ private theorem deployed : Bundle.Certified sender 0 [leaf,market] := by
 -- Any finite input list is allowed, including one with an inadmissible suffix.
 example : ServiceRoots.Prefixes [leaf,market] (Bundle.result initial [leaf,market])
     (Market.Replay.Results Market.serviceSpec.result [market] [leaf,market] sender []
-      (Bundle.result initial [leaf,market])) := by
+      (Bundle.result initial [leaf,market])) ∧
+    Market.Replay.Book.Participants Market.serviceSpec.result [market] [leaf,market] sender []
+      (Bundle.result initial [leaf,market]) := by
   have free : Bundle.Free initial [leaf,market] := fun _ _ => ⟨rfl,rfl⟩
   have dep := deployed.deployed initial free
   have linked (d : Bundle.Item) (m : d ∈ [leaf,market]) :
@@ -67,6 +69,41 @@ example : ServiceRoots.Prefixes [leaf,market] (Bundle.result initial [leaf,marke
     rw [dep.balances]
     exact Nat.lt_of_le_of_lt (Funds.total_lookup_le []) (by decide)
   exact (h.2.2 small (Funds.of_plan dep (fun _ => rfl) (by native_decide))).2.2
+
+-- Input-only tests. Accept all twelve local endpoints, support token calls
+-- and discard, reject every other market selector and the receive path.
+private def addresses := [sender.val,owner.val,leaf.target.val]
+private def coin : Bundle.Item := {leaf with image := Token.code, init := Token.init}
+private def sample (m : Exchange.Method) (x : Nat := owner.val) (target : Address := owner) : Request :=
+  {frame := ⟨target,target,sender,0,EVM.write 4 (Exchange.entry m).tag ++
+    [x,sender.val,1].flatMap (EVM.write 32),100000,false⟩}
+private def accepts (xs : List Request) :=
+  Market.Replay.Book.preflight addresses [market] [coin,market] [coin.target] xs
+
+example : Market.Replay.Book.ready addresses sender = true := by native_decide
+example : accepts ((Exchange.rows.take 12).map (fun m => sample m) ++
+    [{sample .approve with keep := false},sample .transferFrom owner.val coin.target]) = true := by
+  native_decide
+example : (Market.Operation.all.countP fun m =>
+    let data := EVM.write 4 m.row.tag ++ [owner.val,sender.val,1,1,1,1].flatMap (EVM.write 32)
+    Market.Replay.localInput {(sample .name).frame with data := data}) = 12 := by native_decide
+example :
+    let i := sample .approve
+    [sample .approve 567,sample .approve 567 coin.target,sample .approve (2^160),
+     {i with frame.sender := 567},{i with frame.value := 1},{i with fee := some 0},
+     {i with frame.codeAt := coin.target},{i with frame.data := []},{i with frame.data := [0]},
+     sample .getEthToTokenInputPrice].all (fun r => !accepts [r]) = true := by native_decide
+
+-- Synthetic observations test footprint extraction, including a discarded
+-- parent and reverted child. An actual audit also requires driveJournal.
+private def nested (i : Request) :=
+  let j := Bundle.result initial []
+  let q : RecordedCall := ⟨j,(sample .name).frame,⟨j,.reverted [],0,
+    [⟨.call 0,i.frame,.reverted [],0⟩]⟩,false⟩
+  Market.Replay.Book.covers addresses [market] [coin.target] [q]
+
+example : [owner,coin.target].all (fun x =>
+    nested (sample .approve owner.val x) && !nested (sample .approve 567 x)) = true := by native_decide
 
 -- Real dynamic code and a second linked runtime. The only descendant
 -- premise concerns native precompiles. No images or outcomes are supplied.

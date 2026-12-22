@@ -598,10 +598,12 @@ Hence.Exchange.State
 Hence.Exchange.Table
 Hence.Exchange.WireTable
 Hence.IR.Auto.Access
+Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceFunds
 Hence.IR.Auto.ServiceJournal
+Hence.IR.Auto.ServiceLocalInputs
 Hence.IR.Auto.ServicePeers
 Hence.IR.Auto.ServicePrefixes
 Hence.IR.Auto.ServiceProjection
@@ -640,6 +642,7 @@ Hence.Market.Admission
 Hence.Market.Advance
 Hence.Market.Baseline
 Hence.Market.Behavior
+Hence.Market.Book
 Hence.Market.Boot
 Hence.Market.Code
 Hence.Market.Decode
@@ -694,6 +697,7 @@ Hence.Market.LocalSpec
 Hence.Market.Meter
 Hence.Market.NetworkDelivery
 Hence.Market.Operation
+Hence.Market.Participants
 Hence.Market.Peer
 Hence.Market.PeerAssembly
 Hence.Market.PeerCall
@@ -801,7 +805,6 @@ Hence.DSL.Fixed.Protocol
 Hence.DSL.Pure
 Hence.DSL.Registry
 Hence.EVM.CreateAddress
-Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.Data
 Hence.IR.Auto.Batch.FrameReplay
 Hence.IR.Auto.Batch.FundedInputs
@@ -826,7 +829,6 @@ Hence.IR.Auto.Remote.Memory
 Hence.IR.Auto.Remote.Support
 Hence.IR.Auto.ServiceJournalPolicy
 Hence.IR.Auto.Spec
-Hence.Market.Book
 Hence.Proof.Activate
 Hence.Proof.Deployment
 Hence.Registry.Certified

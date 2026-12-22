@@ -15,6 +15,21 @@ private def decoded (m : Exchange.Method) (i : EVM.Input) : Bool :=
 private theorem decoded_iff (m i) : decoded m i = true ↔ Exchange.Decodes m i := by
   simp only [decoded,decide_eq_true_eq,Exchange.Decodes,StaticABI.Decodes,Exchange.selectors]
 
+local instance (m : Exchange.Method) : Decidable (Exchange.localCall m) := by
+  unfold Exchange.localCall
+  infer_instance
+
+/-- Use exactly the inherited local methods and the ABI rules of the dispatcher. -/
+def localInput (f : Frame) : Bool :=
+  Exchange.rows.any fun m =>
+    decide (Exchange.localCall m) && decoded m (Pure.input f)
+
+theorem localInput.sound {f} (h : localInput f = true) :
+    ∃ m, Exchange.localCall m ∧ Exchange.Decodes m (Pure.input f) := by
+  obtain ⟨m,_,ok⟩ := List.any_eq_true.mp h
+  exact ⟨m,of_decide_eq_true (Bool.and_eq_true_iff.mp ok).1,
+    (decoded_iff _ _).mp (Bool.and_eq_true_iff.mp ok).2⟩
+
 private def pairs (f : Frame) : List (Nat × Nat) :=
   let i := Pure.input f
   let a := Token.arg i 4
@@ -74,14 +89,22 @@ theorem ambientOK.sound {j f} (h : ambientOK j f = true) : (Exchange.ambient j f
   obtain ⟨small,paid⟩ := of_decide_eq_true h
   exact ⟨f.owner.isLt,small,j.ledger.state.timestamp.isLt,paid⟩
 
+/-- Storage membership is a property of the frame alone. -/
+def pairsIn (ps : List (Nat × Nat)) (f : Frame) := (pairs f).all ps.contains
+
+theorem pairsIn.sound {ps f} (h : pairsIn ps f = true) (j : State) :
+    ∀ m, Exchange.Decodes m (Pure.input f) →
+      Exchange.Uses (fun a b => (a,b) ∈ ps) (context j f) (Pure.input f) m :=
+  covered (fun _ mem => List.contains_iff_mem.mp (List.all_eq_true.mp h _ mem)) j
+
 /-- The policy applies to decoded calls, including rejected and reverted visits. -/
 def inBook (ps : List (Nat × Nat)) (j : State) (f : Frame) : Bool :=
-  ambientOK j f && (pairs f).all ps.contains
+  ambientOK j f && pairsIn ps f
 
 theorem inBook.sound {ps j f} (h : inBook ps j f = true) :
     Inputs (fun a b => (a,b) ∈ ps) j f := by
-  simp only [inBook,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem] at h
-  exact ⟨ambientOK.sound h.1,covered (fun _ mem => h.2 _ mem) j⟩
+  obtain ⟨env,fit⟩ := Bool.and_eq_true_iff.mp h
+  exact ⟨ambientOK.sound env,pairsIn.sound fit j⟩
 
 /-- For an externally supplied scope, independently check its coverage. -/
 def admitsFrame (frames : List Frame) (j : State) (f : Frame) : Bool :=

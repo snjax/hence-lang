@@ -34,6 +34,12 @@ def main():
         histories = report["networkHistories"]
         assert histories["theorem"] == "Market.NetworkHistories"
         assert histories["funded"]["prefixes"] == "ServiceRoots.Prefixes"
+        participants = histories["funded"]["participants"]
+        assert participants["theorem"] == "Market.Replay.Book.Participants"
+        assert participants["preflight"]["check"] == "Market.Replay.Book.preflight"
+        assert participants["preflight"]["inputs"] == "requestsOnly"
+        assert participants["observed"]["check"] == "Market.Replay.Book.covers"
+        assert participants["observed"]["requires"] == ["driveJournal", "ServiceRoots.inPlan"]
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])
