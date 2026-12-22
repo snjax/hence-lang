@@ -38,6 +38,9 @@ def main():
         assert participants["theorem"] == "Market.Replay.Book.Participants"
         assert participants["preflight"]["check"] == "Market.Replay.Book.preflight"
         assert participants["preflight"]["inputs"] == "requestsOnly"
+        assert participants["budgeted"]["check"] == "Market.Replay.Book.budgeted"
+        assert participants["budgeted"]["requires"] == [
+            "Budget.check", *participants["preflight"]["requires"][1:]]
         assert participants["observed"]["check"] == "Market.Replay.Book.covers"
         assert participants["observed"]["requires"] == ["driveJournal", "ServiceRoots.inPlan"]
         trust = report["trust"]

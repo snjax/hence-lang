@@ -4,8 +4,9 @@ import Hence.IR.Auto.ServiceLocalInputs
 import Hence.IR.Auto.ServicePrefixes
 
 /-! One finite set of balance and allowance keys can cover arbitrarily many
-    histories. Local calls need only a test on requests. For interactions
-    use the actual entered frames, including failed and discarded subtrees. -/
+    histories. For paid local inputs, check each sender's budget once.
+    For interactions use the actual entered frames, including failed and
+    discarded subtrees. -/
 namespace Hence.Market.Replay.Book
 open World World.Execution Proof IR.Auto IR.Auto.ServiceReplay AddressBook
 open ServiceRoots.LocalInputs (Silent)
@@ -29,20 +30,27 @@ def preflight (who : List Nat) (roots plan : List Bundle.Item) (tokens : List Ad
     (xs : List Request) :=
   ServiceRoots.LocalInputs.preflight roots plan (permits who roots tokens) xs
 
+/-- Same local endpoints, now with a conservative per-sender budget for fees
+    and attached ETH. The post-CREATE ledger is independent of the requests. -/
+def budgeted (who : List Nat) (roots plan : List Bundle.Item) (tokens : List Address)
+    (j : State) (xs : List Request) :=
+  ServiceRoots.LocalInputs.budgeted roots plan (permits who roots tokens) j xs
+
 def Audited (result : HistoryResult)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) (who : List Nat) (xs : List Request) (qs : List RecordedCall) (k : State) :=
   (rules result who).Projected roots plan j xs qs k ∧
     ∀ x ∈ tokens, TokenPeers.AccountedOn (cells who) x creator j qs k
 
-/-- Separation of the whole book is independent of the history. Direct
-    inputs are sufficient only in the first branch. -/
+/-- Separation of the whole book is independent of the history. The first
+    two checks use the requests, the last also needs the observed journal. -/
 def Participants (result : HistoryResult)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) :=
   ∀ who, ready who creator = true →
-    (∀ xs, preflight who roots plan tokens xs = true →
-      ∃ qs k, driveJournal j xs = some (qs,k) ∧
-        Audited result roots plan creator tokens j who xs qs k) ∧
+    let executes := fun xs => ∃ qs k, driveJournal j xs = some (qs,k) ∧
+      Audited result roots plan creator tokens j who xs qs k
+    (∀ xs, preflight who roots plan tokens xs = true → executes xs) ∧
+    (∀ xs, budgeted who roots plan tokens j xs = true → executes xs) ∧
     (∀ xs qs k, driveJournal j xs = some (qs,k) → xs.all (ServiceRoots.inPlan plan) = true →
       covers who roots tokens qs = true → Audited result roots plan creator tokens j who xs qs k)
 
@@ -148,15 +156,17 @@ theorem participants (installed : Bundle.Installed plan j)
     (safe : ∀ a, Funds.noDelegate (j.ledger.code a) = true) :
     Participants result roots plan creator tokens j := by
   intro who ok
-  constructor
-  · intro xs pass
+  have funded : ∀ xs, budgeted who roots plan tokens j xs = true →
+      ∃ qs k, driveJournal j xs = some (qs,k) ∧
+        Audited result roots plan creator tokens j who xs qs k := by
+    intro xs pass
     suffices executed : ∃ qs k, driveJournal j xs = some (qs,k) ∧
         ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs ∧
         Silent (permits who roots tokens) qs by
       obtain ⟨qs,k,ran,fit,quiet⟩ := executed
       exact ⟨_,_,ran,audit installed linked subset models origins small safe ok ran fit
         (quietCovers quiet)⟩
-    refine ServiceRoots.LocalInputs.execute installed linked subset ?_ pass
+    refine ServiceRoots.LocalInputs.executeBudgeted installed linked subset ?_ pass
     intro past qs k ran fit quiet d mem i own direct entry
     have certified := audit installed linked subset models origins small safe ok ran fit
       (quietCovers quiet)
@@ -171,9 +181,10 @@ theorem participants (installed : Bundle.Installed plan j)
     · rw [i.images,direct,own,current,images d mem]
     · rw [direct,own]; exact (linked d (subset mem)).native
     · simpa only [project,i.slots,own] using slots
-  · intro xs qs k ran sites pass
-    refine audit installed linked subset models origins small safe ok ran (ServiceRoots.Admits.of_run ran ?_) pass
-    simpa only [ServiceRoots.inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
-      List.contains_iff_mem] using sites
+  refine ⟨fun xs h => funded xs (ServiceRoots.LocalInputs.of_free h),funded,?_⟩
+  intro xs qs k ran sites pass
+  refine audit installed linked subset models origins small safe ok ran (ServiceRoots.Admits.of_run ran ?_) pass
+  simpa only [ServiceRoots.inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
+    List.contains_iff_mem] using sites
 
 end Hence.Market.Replay.Book

@@ -69,20 +69,29 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
         launched accountBook xs qs k :=
   (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).1 xs pass
 
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
+    (pass : Market.Replay.Book.budgeted accountBook serviceRoots plan tokenSites launched xs = true) :
+    ∃ qs k, driveJournal launched xs = some (qs,k) ∧
+      Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
+        launched accountBook xs qs k :=
+  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2.1 xs pass
+
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request) {qs k}
     (ran : driveJournal launched xs = some (qs,k))
     (direct : xs.all (ServiceRoots.inPlan plan) = true)
     (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites qs = true) :
     Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
       launched accountBook xs qs k :=
-  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2 xs qs k ran direct pass
+  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2.2 xs qs k ran direct pass
 
 -- Run the actual CREATE images. Keep separate allowances on the pool and
 -- token, discard a successful overwrite and read both original amounts.
+private def payload (m : Exchange.Method) (args : List Nat) :=
+  EVM.write 4 (Exchange.entry m).tag ++ args.flatMap (EVM.write 32)
+
 private def call (site : Bundle.Item) (m : Exchange.Method) (args : List Nat) :
     IR.Auto.ServiceReplay.Request :=
-  let data := EVM.write 4 (Exchange.entry m).tag ++ args.flatMap (EVM.write 32)
-  {frame := ⟨site.target,site.target,creator,0,data,100000,false⟩,opening := some {}}
+  {frame := ⟨site.target,site.target,creator,0,payload m args,100000,false⟩,opening := some {}}
 
 private def mixed := [
   call site2 .approve [site3.target.val,17],call site0 .approve [site3.target.val,23],
@@ -109,6 +118,54 @@ example : Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites 
 
 example : Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites interacting = false ∧
     inspect interacting = some ([(.returned [],0),(.reverted [],1)],true,false) := by native_decide
+
+-- Two real funded accounts, with a nonpayable token approval that reverts.
+-- The payment returns to its sender and both parties still pay for gas.
+private def second : World.Address :=
+  ((initial.find? fun p => p.1 != creator && p.2 > 0).map Prod.fst).getD creator
+
+private def fundedCall (src : World.Address) (site : Bundle.Item) (m : Exchange.Method)
+    (args : List Nat) (gas price : Nat) (value : Nat := 0) :=
+  Request.funded src site.target value (payload m args) gas price 0
+
+private def paid := [
+  fundedCall creator site0 .approve [second.val,17] 100000 2,
+  fundedCall second site2 .approve [creator.val,23] 110000 1,
+  fundedCall creator site0 .approve [second.val,99] 50000 2 7,
+  fundedCall second site2 .allowance [second.val,creator.val] 50000 1,
+  fundedCall creator site0 .allowance [creator.val,second.val] 50000 2].filterMap id
+
+private def paymentResult :=
+  match driveJournal launched paid with
+  | none => none
+  | some (qs,k) => some (
+      qs.map (fun (q : RecordedCall) => q.receipt.exit),
+      launched.ledger.balance creator - k.ledger.balance creator,
+      launched.ledger.balance second - k.ledger.balance second,
+      k.ledger.balance site0.target,
+      Market.Replay.Book.covers accountBook serviceRoots tokenSites qs)
+
+private def budgeted := Market.Replay.Book.budgeted accountBook serviceRoots plan tokenSites
+private def reserves (a b : Nat) :=
+  budgeted {launched with ledger.balance := fun x =>
+    if x == creator then a else if x == second then b else 0} paid
+
+#guard budgeted launched paid && !Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites paid
+#guard budgeted launched mixed && !budgeted launched interacting
+#guard !budgeted launched (paid.modify 0 fun i => {i with keep := false})
+#guard !Market.Replay.Book.budgeted [creator.val] serviceRoots plan tokenSites launched paid
+-- Local pool ABI decoding still requires zero call value, even when funded.
+private def valuedPool := (fundedCall creator site2 .approve [second.val,99] 50000 2 7).toList
+#guard Budget.check launched valuedPool && !budgeted launched valuedPool
+#guard reserves 400007 160000 && !reserves 400006 160001 && !reserves 400008 159999
+#guard paymentResult == some ([.returned (EVM.write 32 1),.returned (EVM.write 32 1),
+  .reverted [],.returned (EVM.write 32 23),.returned (EVM.write 32 17)],183046,70034,0,true)
+
+private def allLocal := (Exchange.rows.take 12).filterMap fun m =>
+  fundedCall creator site2 m [creator.val,second.val,1] 100000 2
+
+#guard allLocal.length == 12 && budgeted launched allLocal &&
+  (driveJournal launched allLocal).any (fun pair => pair.1.length == 12)
 
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide

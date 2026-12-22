@@ -600,6 +600,7 @@ Hence.Exchange.WireTable
 Hence.IR.Auto.Access
 Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.JournalProbe
+Hence.IR.Auto.JournalBudget
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceFunds
 Hence.IR.Auto.ServiceJournal

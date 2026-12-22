@@ -95,10 +95,13 @@ end Hence.Request
 
 
 def participant_report():
+    local = ["directEntry", "decodedLocalPoolOrLocalImage", "coveredCells"]
     return dict(
         theorem="Market.Replay.Book.Participants", ready="Market.Replay.Book.ready",
         preflight=dict(check="Market.Replay.Book.preflight", inputs="requestsOnly",
-                       requires=["Request.free", "directEntry", "decodedLocalPoolOrLocalImage", "coveredCells"]),
+                       requires=["Request.free", *local]),
+        budgeted=dict(check="Market.Replay.Book.budgeted", inputs="initialCodeBalancesAndRequests",
+                      requires=["Budget.check", *local], reserve="senderValueAndFullGasLimit"),
         observed=dict(check="Market.Replay.Book.covers", requires=["driveJournal", "ServiceRoots.inPlan"]))
 
 
