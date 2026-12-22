@@ -27,12 +27,17 @@ theorem registry (separate : destination p ≠ p.env.owner) :
   change (if p.env.owner = p.env.owner then register (book t p.env) asset addr else _) = _
   rw [ite_eq_left rfl,same]
 
+/-- A published address comes with the full initial pool state, including
+    supply, balances and allowances. The scope can be chosen after creation. -/
 def initialized (j : State) (a creator asset : Address) (rt : Bytes) : Prop :=
   j.ledger.code a = rt ∧ j.ledger.nonce a = 1 ∧
-  j.ledger.state.current a 0 = asset.val ∧ j.ledger.state.current a Exchange.factorySlot = creator.val
+  j.ledger.state.current a 0 = asset.val ∧ j.ledger.state.current a Exchange.factorySlot = creator.val ∧
+  ∀ scope, Exchange.Represents scope (project j a)
+    (DSL.Exchange.installed DSL.empty creator.val asset.val)
 
 private theorem stored (p : Process) (a : Address) (s : State) (different : a ≠ p.env.owner)
-    (code : s.ledger.code a = rt) (nonce : s.ledger.nonce a = 1) :
+    (code : s.ledger.code a = rt) (nonce : s.ledger.nonce a = 1)
+    (zero : s.ledger.state.current a = fun _ => 0) :
     let q := {p with journal := s}
     let post := Registry.Setup.configured (AbiCall.entry q a)
       (AbiCall.child q a (Registry.Setup.payload asset)) asset
@@ -40,15 +45,27 @@ private theorem stored (p : Process) (a : Address) (s : State) (different : a �
       a p.env.owner asset rt := by
   intro q post
   refine ⟨code,nonce,?_⟩
-  simp only [publish,patch,ite_eq_right different,post,Registry.Setup.configured,
-    AbiCall.child,ite_true,Exchange.configured,EVM.Storage.State.store_at,
-    EVM.Storage.State.store_other _ _ (show 0 ≠ Exchange.factorySlot by decide)]
-  constructor <;> trivial
+  refine ⟨?_,?_,?_⟩
+  case refine_1 | refine_2 =>
+    simp only [publish,patch,context, q,ite_eq_right different,post,Registry.Setup.configured,
+      AbiCall.child,ite_true,Exchange.configured,EVM.Storage.State.store_at,
+      EVM.Storage.State.store_other _ _ (show 0 ≠ Exchange.factorySlot by decide)]
+  intro scope
+  let j := AbiCall.entry q a
+  let f := AbiCall.child q a (Registry.Setup.payload asset)
+  have blank : Exchange.Represents scope (project j a) DSL.empty :=
+    (Exchange.Represents.empty scope).same zero
+  refine (blank.install (context j f) asset.val).same ?_
+  change (if a = p.env.owner then _ else post.ledger.state.current a) = _
+  rw [ite_eq_right different]
+  change (if a = a then _ else _) = _
+  rw [ite_eq_left rfl]
+  rfl
 
 theorem configured (separate : destination p ≠ p.env.owner) :
     initialized (successFor rt p asset) (destination p) p.env.owner asset rt :=
   stored p (destination p) (installed p rt) separate
-    (installed_image p rt).1 (installed_image p rt).2.1
+    (installed_image p rt).1 (installed_image p rt).2.1 (installed_image p rt).2.2
 
 theorem before {code boot : Bytes} {make : Site} {j : State} {f : Frame} {key : Nat} :
     book (childSite code boot make j f key).journal f = book j f := by
