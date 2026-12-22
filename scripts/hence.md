@@ -1227,9 +1227,11 @@ For each attached package, successful direct deployment followed by any finite h
 
 With both packages, Lean also proves `Transition`. The old implementation starts from successful creation. After any call history, an authorized, non-static `upgrade()` rolls back below its required gas and commits with sufficient gas. The committed state has the same balances, approvals and IDs. Calls to the new runtime start in this state, without a new constructor. Every subsequent history preserves validity and version one.
 
-For each attached version, [`Delegates`](../Hence/IR/Auto/Relation/MigrationCalls.lean) covers every non-administrative call to the installed proxy. It proves the exact result for the given gas, including depth failure and running out of gas before, during or after `DELEGATECALL`. The index stays valid and the version tag stays fixed. A successful child can still be rolled back by the proxy.
+For each attached version, [`DelegatesWith`](../Hence/IR/Auto/Relation/MigrationCalls.lean) covers every non-administrative call to the installed proxy. It proves the exact result for the given gas, including depth failure and running out of gas before, during or after `DELEGATECALL`. The index stays valid and the version tag stays fixed. A successful child can still be rolled back by the proxy.
 
-At entry, the frame must execute the proxy code. The selected implementation must be installed at its configured address. Storage must satisfy the active version’s invariant. The child's receipt is checked against the DSL, including malformed input, static writes and a full index. Extra calldata on a decoded method leaves this receipt unchanged at the same child gas budget. The proxy pays to copy the input, so extra bytes can still affect its gas budget.
+At entry, the frame must execute the proxy code. The selected implementation must be installed at its configured address. Storage must satisfy the active version’s invariant. The child's receipt is checked against the DSL, including malformed input, static writes and a full index.
+
+The [request length table](#authorizing-a-single-migration-through-a-proxy) covers both ABIs, including methods added in the second version. With the corresponding package attached, appending bytes to a complete method request leaves the entire proxy outcome unchanged at the same gas on entry. This includes out-of-gas failures. For example, after the token upgrade the proxy copies just four bytes for `count()` even with a 4096-byte suffix. Callers still pay intrinsic gas for the extra transaction bytes.
 
 With **both** packages, the checker also requires [`Sequences`](../Hence/IR/Auto/Relation/MigrationSeries.lean). From the installed code and valid first epoch, every finite series of direct proxy frames has a receipt at every step. Each invocation can continue the transaction or [start a fresh one](../Hence/World/Series.lean). The same rule covers both constructor profiles. With `--migration-init`, the three successful launches establish the starting conditions. Without it, the installation and initial state are premises.
 
@@ -1239,7 +1241,7 @@ With **both** packages, the checker also requires [`Sequences`](../Hence/IR/Auto
 
 The history proof retains the original invariant in both epochs. Use [`Migration.Series.tracked` or `Migration.Series.ordered`](../Hence/IR/Auto/MigrationHistory.lean) for properties proved in both source models. The history starts at frame entry and covers no intervening calls to other targets, transaction fees or ETH transfer by the caller. It does not guarantee a successful call for every gas budget.
 
-If you generated a native migration report before forwarding checks were added, rerun `migrate-indexed` with fresh `--out` and `--migration-code` paths. You can reuse both application packages. The combined trust report now includes the calldata checks for each implementation. Replay rejects an older report that omits those facts.
+If you generated the proxy before the length table was introduced, rerun `migrate-indexed` with fresh `--out` and `--migration-code` paths and a fresh `--migration-init` path if applicable. You can reuse both application packages. Replay rejects the older proxy and proof. A deployed proxy with the old runtime retains its original behavior.
 
 ### Indexed Auto bytecode
 

@@ -25,6 +25,13 @@ def inputs (d : Proxy.Config) (t : ProxyWidths.Table) (code : Bytes) (a b : DSL.
 def check (d : Proxy.Config) (t : ProxyWidths.Table) (gated : Bool) (code : Bytes) (a b : DSL.Contract) :=
   BoundedRelay.check d t gated code && inputs d t code a b
 
+/-- Reuse the joint ABI check for either implementation in isolation. -/
+theorem widths {d t code a b} (checked : check d t false code a b = true) :
+    t.check a a = true ∧ t.check b b = true := by
+  simp only [check,inputs,ProxyWidths.Table.check,List.all_append,Bool.and_eq_true] at checked ⊢
+  obtain ⟨_,⟨⟨⟨⟨base,h,g⟩,_⟩,_⟩,_⟩⟩ := checked
+  exact ⟨⟨base,h,h⟩,⟨base,g,g⟩⟩
+
 variable {d : Proxy.Config} {t : ProxyWidths.Table} {gated : Bool} {code rt rt' : Bytes}
   {a b x : DSL.Contract} {l l' : Layout} {v : Bool}
 

@@ -47,16 +47,7 @@ private theorem preserves (ok : supports a b g = true) (mem : s ∈ g.rows)
   simp only [same,post] at admitted ⊢
   exact admitted
 
-/-- Bind the exact implementation addresses, proxy image and the checked
-    width table once for readers, funded continuations and histories. -/
-structure Relay extends Proxy.Config where
-  table : ProxyWidths.Table
-  runtime : Bytes
-
-instance : Coe Relay Proxy.Config := ⟨Relay.toConfig⟩
-
 namespace Relay
-abbrev model (d : Relay) := BoundedRelay.model d.table
 abbrev Serves (d : Relay) := BoundedABI.Serves d d.table false d.runtime
 abbrev Protocol (d : Relay) := BoundedMigration.Protocol d d.table d.runtime
 abbrev Installed (d : Relay) := InstalledAt d d.runtime

@@ -106,7 +106,7 @@ def controls(folder):
     assert "Ordinary proxy calls are outside this proof" in result
     saved = proof.read_bytes()
     assert not (folder / "rate.lean.trust.json").exists()
-    assert len(bytes.fromhex(code.read_text())) == 133
+    assert len(bytes.fromhex(code.read_text())) == 133 + 46
     run(folder, *args, "--check", "--new-capacity", "3", success=False, contains="proof differs")
     marker = folder / "executed"
     proof.write_bytes(saved + f'#eval IO.FS.writeFile "{marker}" "unsafe"\n'.encode())
@@ -120,7 +120,7 @@ def controls(folder):
     assert altered != raw
     code.write_text(altered.hex() + "\n")
     proof.write_bytes(saved.replace(str(list(raw)).encode(), str(list(altered)).encode()))
-    run(folder, *args, "--check", success=False, contains="type mismatch")
+    run(folder, *args, "--check", success=False, contains="Migration.Admin.check")
     print("Strict proxy commit checked. Rejected reversed key order, shrink, edited proof and admin.", flush=True)
 
 
@@ -178,6 +178,20 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
             ok, reply = rpc.query(tx(sender, name, *args))
             return int(reply, 16) if ok else None
 
+        def suffix(sender, name, *args):
+            # Match proxy entry gas after the Cancun intrinsic charge.
+            call = tx(sender, name, *args)
+            payload = bytes.fromhex(call["data"][2:])
+            tail = bytes([0x5b]) * 4096
+            entry = 11500
+
+            def probe(data):
+                intrinsic = 21000 + len(data) * 16 - data.count(0) * 12
+                return rpc.query(dict(call, gas=hex(entry + intrinsic), data="0x" + data.hex()))
+
+            expected = probe(payload)
+            assert expected[0] and probe(payload + tail) == expected, name
+
         if batch:
             spender = next(a for a in accounts if a not in (admin, other, creator))
 
@@ -197,8 +211,11 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
             # A valid caller with too little gas also leaves the prior decoder active.
             assert rpc.send(dict(tx(admin, "upgrade"), gas=hex(26000)))["status"] == "0x0"
             assert state() == (100, 70, 30, 20)
+            suffix(other, "allowance", creator, spender)
             assert read(other, "count") is None
             write(admin, "upgrade")
+            suffix(other, "allowance", creator, spender)
+            suffix(other, "count")
             assert read(other, "count") == 0 and state() == (100, 70, 30, 20)
             write(spender, "transferFrom", creator, other, 21, ok=False)
             assert state() == (100, 70, 30, 20)
@@ -213,7 +230,7 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
             query = tx(other, "grantedToMe", user)
             ok, data = rpc.query(query)
             assert ok and int(data, 16) == maximum
-            assert rpc.query(dict(query, data=query["data"] + "aabb" * 64)) == (ok, data)
+            suffix(other, "grantedToMe", user)
             for bad in ("0x", "0x010203", "0xdeadbeef", query["data"][:-2],
                         query["data"][:10] + "01" + query["data"][12:]):
                 assert not rpc.query(dict(query, data=bad))[0]
@@ -231,6 +248,7 @@ def forwarding(new, first, second, code, init, proxy, placement, *, batch=False)
         assert read(other, "mirrored", other, user) is None
         assert rpc.send(tx(admin, "upgrade"))["status"] == "0x1"
         check_calls()
+        suffix(other, "mirrored", other, user)
         assert read(other, "mirrored", other, user) == maximum
         assert read(other, "mirrored", user, other) == 17
         assert rpc.send(tx(user, "redeem", other, 18))["status"] == "0x0"
@@ -254,23 +272,51 @@ def proxy_series(folder, first, second, code, proxy, target, *, batch):
     def data(signature, *words):
         return " ++ ".join([f'EVM.write 4 (EVM.methodID "{signature}")'] + [f"EVM.write 32 {x}" for x in words])
 
+    width_test = ""
     if batch:
+        # count() is new and is the only selector using cell zero. Change
+        # both the table and its PUSH32, so the relay code still matches.
+        bad = image(code)
+        assert bad[17:19] == [0x7F, 4]
+        bad[18] = 36
+        old = list((ROOT / "examples/fixed/Token.hence").read_bytes())
+        new = list((folder / "Extended.hence").read_bytes())
+        width_test = f"""
+namespace Altered
+def cfg : Proof.Account.Proxy.Config := ⟨{proxy[0]}, {proxy[1]}, {proxy[2]}, true⟩
+def wrong : IR.Auto.ProxyWidths.Table := ⟨.high, {bad[18:50]}⟩
+def rejectedBySecond : Bool :=
+  match IR.Auto.Version.decoded true {old}, IR.Auto.Version.decoded true {new} with
+  | some a, some b =>
+    let check := IR.Auto.BoundedABI.check cfg wrong false {bad} a.contract
+    check a.contract && !(check b.contract)
+  | _, _ => false
+#eval do
+  unless rejectedBySecond do
+    throw (IO.userError "expected only the second ABI to reject the altered relay")
+end Altered
+"""
         seed = "if _key = 0 ∨ _key = 2^160 + 42 then 100 else 0"
         final = f"final.ledger.state.current {target} 1 == 100 && final.ledger.state.current {target} (2^160 + 51) == 50"
         grant = data("approve(address,uint256)", 99, 50)
         debit = ("transferFrom(address,address,uint256)", 42, 51)
         getter = data("allowance(address,address)", 42, 99)
+        added = data("count()")
     else:
         seed = "0"
         final = "permission final == 0"
         grant = data("authorize(uint256,address)", 50, 99)
         debit = ("redeem(address,uint256)", 42)
         getter = data("remaining(address,address)", 42, 99)
+        added = data("mirrored(address,address)", 99, 42)
     # Cold calls exercise the index edits. A warmed read isolates the
     # relay return path from the more expensive storage and call costs.
     script = folder / "Series.lean"
     script.write_text(f"""import Hence.IR.Auto.Relation.MigrationSeries
 open Hence Hence.World Hence.World.Execution
+set_option maxRecDepth 10000
+set_option maxHeartbeats 5000000
+{width_test}
 def initial : State :=
   let code (a : Address) : Bytes :=
     if a.val = {target} then {image(code)}
@@ -287,19 +333,21 @@ def frame (sender : Address) (data : Bytes) : Frame :=
 def permission (j : State) : Nat :=
   IR.Auto.Relation.read (j.ledger.state.current {target}) 42 99
 
-def relay (j : State) : Bool :=
+def relay (j : State) (input : Bytes) (value : Nat) : Bool :=
   let j := {{j with warm := fun _ => true, warmSlot := fun _ _ => true}}
-  let f := frame 42 ({getter})
+  let f := frame 42 input
   match run j f with
   | none => false
   | some baseline =>
     let cost := f.gas - baseline.gasLeft
-    let expected := Exit.returned (EVM.write 32 (permission j))
-    match run j {{f with gas := cost}},run j {{f with gas := cost - 1}} with
-    | some ok, some short =>
-      ok.exit == expected && short.exit == Exit.exception &&
-      short.observed.map (·.exit) == [expected] && permission short.pending == permission j
-    | _,_ => false
+    let expected := Exit.returned (EVM.write 32 value)
+    [input, input ++ List.replicate 4096 91].all fun data =>
+      match run j {{f with data, gas := cost}},run j {{f with data, gas := cost - 1}} with
+      | some ok, some short =>
+        ok.exit == expected && ok.gasLeft == 0 && short.exit == Exit.exception &&
+        ok.observed.map (·.frame.data) == [input] &&
+        short.observed.map (·.exit) == [expected] && permission short.pending == permission j
+      | _,_ => false
 
 def check : Bool :=
   let up := frame {proxy[0]} (EVM.write 4 (EVM.methodID "upgrade()"))
@@ -321,13 +369,14 @@ def check : Bool :=
     outs.map (fun o => o.pending.ledger.state.current {target} (EVM.modulus-1)) ==
       [0,0,0,0,0,1,1,1,1,1] &&
     outs.map (fun o => permission o.pending) == [50,20,20,20,20,20,20,0,0,0] &&
-    ([1,5].all fun n => (outs[n]?).any fun o => relay o.pending) &&
+    ([1,5].all fun n => (outs[n]?).any fun o => relay o.pending ({getter}) 20) &&
+    ((outs[5]?).any fun o => relay o.pending ({added}) {0 if batch else 20}) &&
     {final}
 #eval do
   unless check do throw (IO.userError "unexpected indexed proxy series")
 """)
     lake_build.run(ROOT, "env", "lean", "--trust=0", str(script), check=True)
-    print("Checked ten proxy receipts and both one-gas relay boundaries on the delivered images.", flush=True)
+    print("Checked ten receipts, both versions and a new method at the gas boundary with a 4096-byte suffix.", flush=True)
 
 
 def histories(folder, anvil, *, batch=False):
@@ -388,6 +437,8 @@ def histories(folder, anvil, *, batch=False):
     run(folder, *reversed_args, success=False, contains="source mismatch")
     result = run(folder, *args, contains="Verified proxy upgrade()")
     assert "Verified all three constructors" in result
+    extra = 40 if batch else 46
+    assert f"Length lookup adds {extra} gas" in result
     line = "Verified consecutive CREATE addresses " + " ".join(f"0x{x:040x}" for x in (*proxy[1:], placement[2]))
     assert line in result
     assert result.count("direct deployment, runtime and storage history") == 2

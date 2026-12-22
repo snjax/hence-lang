@@ -47,11 +47,12 @@ def DelegatesBatch (raw : List Nat) (l : Layout) (name : String) (cap : Nat) :=
   DelegatesWith true (JointWrites l name cap) raw l name cap
 
 theorem Installed.delegates {version : Bool}
-    (d : Proof.Account.Proxy.Recode.Image)
+    (d : Proof.Account.Proxy.Config) (t : ProxyWidths.Table) (proxy : EVM.Bytes)
+    (checked : BoundedRelay.check d t false proxy = true) (widths : t.check a a = true)
     (tails : Extension.Transparent a code) (iso : Migration.Isolated a l)
     (stable : Durable l) (wide : d.wide = true)
     (normal : World.Calls.precompile (if version then d.second else d.first) = false) :
-    DelegatesBatch raw l name cap version code d.runtime d.admin d.first d.second :=
-  delegatesWith d v.decoded (protectsJoint v.separated) v.proof.runtime tails iso stable wide normal
+    DelegatesBatch raw l name cap version code proxy d.admin d.first d.second t :=
+  delegatesWith d t proxy checked widths v.decoded (protectsJoint v.separated) v.proof.runtime tails iso stable wide normal
 
 end Hence.IR.Auto.Relation

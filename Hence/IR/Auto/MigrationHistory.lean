@@ -134,7 +134,7 @@ inductive StepFor (d : Proxy.Config) (input : State → Frame → Frame) (floor 
       (bound : floor f ≤ o.gasLeft) (code : o.pending.ledger.code = j.ledger.code) :
       StepFor d input floor a b j (v,s) f o (v,t)
 
-/-- Indexed relays still forward all bytes. Bounded relays pay the lookup
+/-- The legacy model charged for all bytes. Bounded relays pay the lookup
     and then charge only for the part copied into the delegate request. -/
 abbrev Step (d : Proxy.Recode.Image) := StepFor d (Proxy.child d) remaining
 abbrev BoundedStep (d : Relay) := StepFor d (fun _ f => f) (fun f => remaining (d.model f))
@@ -179,7 +179,7 @@ private theorem childStep {o : Outcome} {start : DSL.State}
 theorem ownChild (cfg : Proxy.Config) (journal : State) (frame : Frame) :
     (Proxy.child cfg journal frame).owner = frame.owner := by cases frame; rfl
 
-private theorem admitted {g : Frame} {s t : DSL.State} {exit : Exit}
+theorem admitted {g : Frame} {s t : DSL.State} {exit : Exit}
     (matched : BoundedABI.Matches a f g)
     (sender : g.sender = f.sender) (static : g.readOnly = f.readOnly)
     (ok : Admits a s g.sender g.readOnly (Pure.input g) exit t) :

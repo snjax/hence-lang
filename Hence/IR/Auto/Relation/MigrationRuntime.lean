@@ -108,8 +108,8 @@ def Transition (raw : List Nat) (boot code : Bytes) (next : List Nat) (replaceme
       ∀ z, Auto.History replacement u z → Sound b r name limit z ∧ z.current tag = 1
 
 theorem Upgrade.transition {proxy admin first second budget l r p name old limit raw next
-    boot code init replacement factoryA factoryB witnessA witnessB mapA mapB}
-    (v : Upgrade proxy admin first second budget l r p name old limit factoryA factoryB raw next mapA mapB)
+    boot code init replacement factoryA factoryB witnessA witnessB bounds mapA mapB}
+    (v : Upgrade proxy admin first second budget l r p name old limit factoryA factoryB raw next bounds mapA mapB)
     (earlier : PackageWith factoryA witnessA raw l name old limit boot code)
     (later : PackageWith factoryB witnessB next r name limit limit init replacement) :
     Transition raw boot code next replacement l r name old limit proxy admin budget factoryA factoryB := by

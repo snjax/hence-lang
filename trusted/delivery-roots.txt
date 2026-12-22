@@ -2135,8 +2135,14 @@ Hence.EVM.Bytes
 Hence.EVM.Keccak
 Hence.EVM.Machine
 Hence.EVM.Storage
+Hence.IR.Auto.BoundedABI
+Hence.IR.Auto.BoundedMigration
+Hence.IR.Auto.BoundedRelay
+Hence.IR.Auto.MigrationAdmin
 Hence.IR.Auto.MigrationProxy
-Hence.IR.Auto.MigrationRelay
+Hence.IR.Auto.ProxyLength
+Hence.IR.Auto.ProxyPrepare
+Hence.IR.Auto.ProxyWidths
 Hence.IR.Auto.Recode
 Hence.IR.Auto.RecodeCode
 Hence.IR.Auto.Relation.Migration
@@ -2145,7 +2151,11 @@ Hence.IR.Auto.Retention
 Hence.IR.Auto.Spec
 Hence.IR.Auto.Upgrade
 Hence.IR.Bounded
+Hence.IR.Region
+Hence.IR.StaticABI
 Hence.Proof.Account.Proxy.Code
+Hence.Proof.Account.Proxy.Finish
+Hence.Proof.Account.Proxy.Prepare
 Hence.World.Frame
 
 [upgrade-indexed-runtime Delivery abi-auto]
@@ -2165,13 +2175,9 @@ Hence.IR.Auto.Routing
 Hence.IR.Auto.World
 Hence.IR.Dispatch
 Hence.IR.Guard
-Hence.IR.Region
-Hence.IR.StaticABI
 Hence.Proof.Account.Proxy.Activate
 Hence.Proof.Account.Proxy.Admin
-Hence.Proof.Account.Proxy.Finish
 Hence.Proof.Account.Proxy.Invoke
-Hence.Proof.Account.Proxy.Prepare
 Hence.Proof.Blocks
 Hence.Proof.Inventory.BootFlexible
 Hence.Proof.Inventory.BootLiteral
@@ -2237,13 +2243,9 @@ Hence.IR.Auto.Routing
 Hence.IR.Auto.World
 Hence.IR.Dispatch
 Hence.IR.Guard
-Hence.IR.Region
-Hence.IR.StaticABI
 Hence.Proof.Account.Proxy.Activate
 Hence.Proof.Account.Proxy.Admin
-Hence.Proof.Account.Proxy.Finish
 Hence.Proof.Account.Proxy.Invoke
-Hence.Proof.Account.Proxy.Prepare
 Hence.Proof.Blocks
 Hence.Proof.Inventory.BootLiteral
 Hence.Proof.Inventory.BootReturn

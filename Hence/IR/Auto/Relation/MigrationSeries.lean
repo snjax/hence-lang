@@ -11,7 +11,7 @@ attribute [local irreducible] run eval drive DSL.Contract.admits
 set_option maxHeartbeats 350000
 set_option maxRecDepth 3000
 
-variable {d : Proxy.Recode.Image} {j : State} {target : Address} {f : World.Frame} {o : Outcome}
+variable {d : Migration.Relay} {j : State} {target : Address} {f : World.Frame} {o : Outcome}
   {a b : DSL.Contract} {l l' : Layout} {name : String} {cap : Nat} {F : EVM.Storage.State → EVM.Storage.State → DSL.State → Prop}
 
 private theorem revertReceipt {fee data t}
@@ -53,19 +53,19 @@ theorem admitted (spec : WorldSpecWith F a l name cap j f) (exec : run j f = som
 
 variable {rt rt' : Bytes} {z : Snap}
 private theorem serves {factory raw admin first second v}
-    (h : DelegatesWith factory F raw l name cap v rt d.runtime admin first second)
+    (h : DelegatesWith factory F raw l name cap v rt d.runtime admin first second d.table)
     (cfg : d.toConfig = ⟨admin,first,second,true⟩)
     (src : Version.decoded factory raw = some ⟨a,[]⟩) :
-    Routes d a l name cap v rt d.runtime F := by
-  obtain ⟨d',a',_,config,reads,go⟩ := h
+    Routes d d.table a l name cap v rt d.runtime F := by
+  obtain ⟨a',reads,_,_,go⟩ := h
   rw [src] at reads
   cases reads
-  rw [config.trans cfg.symm] at go
+  rw [← cfg] at go
   exact go
 
 /-- Track both implementations, the current epoch and the source state
     (including unused registry capacity) at every invocation boundary. -/
-structure Linked (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
+structure Linked (target : Address) (d : Migration.Relay) (a b : DSL.Contract)
     (l l' : Layout) (name : String) (cap : Nat) (rt rt' : Bytes) (j : State) (z : Snap) : Prop where
   ordinary : Calls.precompile target = false
   proxy : j.ledger.code target = d.runtime
@@ -88,26 +88,27 @@ theorem Linked.reset (h : Linked target d a b l l' name cap rt rt' j z)
     (stable.same (s := project (op.enter j) target) (t := project j target) rfl)
   exact ⟨h.ordinary,h.proxy,h.first,h.second,h.typed.1.ordinary.1,⟨ok,h.typed.2⟩,read.trans h.reads,h.invariant⟩
 
-def Progress (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout)
+def Progress (d : Migration.Relay) (a b : DSL.Contract) (l l' : Layout)
     (name : String) (cap : Nat) (rt rt' : Bytes) (j : State) (z : Snap) (f : World.Frame) :=
-  ∃ o t, run j f = some o ∧ Step d a b j z f o t ∧ Linked f.owner d a b l l' name cap rt rt' o.pending t
+  ∃ o t, run j f = some o ∧ BoundedStep d a b j z f o t ∧ Linked f.owner d a b l l' name cap rt rt' o.pending t
 
 private theorem call (h : Linked f.owner d a b l l' name cap rt rt' j z)
-    (forwards : Routes d (if z.1 then b else a) (if z.1 then l' else l) name cap z.1 (if z.1 then rt' else rt) d.runtime F)
+    (forwards : Routes d d.table (if z.1 then b else a) (if z.1 then l' else l) name cap z.1 (if z.1 then rt' else rt) d.runtime F)
     (keep : Retention.KeepsBehavior a b) (own : f.codeAt = f.owner)
     (miss : EVM.read 4 f.data ≠ Proxy.selector) : Progress d a b l l' name cap rt rt' j z f := by
   have image : j.ledger.code (if z.1 then d.second else d.first) = (if z.1 then rt' else rt) := by
     split
     · exact h.second
     · exact h.first
-  obtain ⟨r,path,ran,typed,child,current,reads,step⟩ := forwards j f (h.ready (f := f) own) h.typed image miss
-  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,del,exec,success,post,ok,bound⟩
+  obtain ⟨r,path,ran,typed,child,current,reads,matched,hit,_,step⟩ := forwards j f (h.ready (f := f) own) h.typed image miss
+  rcases committed (d := d) hit path with ⟨bad,rollback⟩ | ⟨o,del,exec,success,post,ok,bound⟩
   · refine ⟨_,z,ran,.failed bad rollback,?_⟩; rw [rollback]; exact h
 
   obtain ⟨history,code,origin⟩ := admitted (step _ del).2.1 exec success
-  rw [ownChild d j f,(h.typed.1.same current reads).1,h.reads] at history
+  rw [ownChild d j (d.model f),show (d.model f).owner = f.owner from rfl,
+    (h.typed.1.same current reads).1,h.reads] at history
   let u := decode (if z.1 then l' else l) name (project o.pending f.owner)
-  have finish : decode (if z.1 then l' else l) name (project (r.result d j f).pending f.owner) = u :=
+  have finish : decode (if z.1 then l' else l) name (project (r.result d j (d.model f)).pending f.owner) = u :=
     congrArg (decode (if z.1 then l' else l) name) (by rw [post]; rfl)
   have inv : (if z.1 then b else a).invariant u :=
     Eq.mp (congrArg (if z.1 then b else a).invariant finish) typed.1.invariant
@@ -115,10 +116,13 @@ private theorem call (h : Linked f.owner d a b l l' name cap rt rt' j z)
     split at inv
     · exact keep.invariant _ inv
     · exact inv
-  have applied : Step d a b j z f (r.result d j f) (z.1,u) :=
+  have applied : BoundedStep d a b j z f (r.result d j (d.model f)) (z.1,u) :=
     .applied (v := z.1) (s := z.2) (t := u) (by rw [ok]; rfl) miss
-      (by rw [ok]; exact history) bound (by rw [post]; exact code)
-  refine ⟨r.result d j f,(z.1,u),ran,
+      (by
+        rw [ok]
+        refine Migration.Series.admitted matched ?_ ?_ history
+        all_goals unfold Proxy.child; rfl) bound (by rw [post]; exact code)
+  refine ⟨r.result d j (d.model f),(z.1,u),ran,
     applied,h.ordinary,?_,?_,?_,?_,typed,finish,saved⟩
   · rw [post]; dsimp only; rw [code]; exact h.proxy
   · rw [post]; dsimp only; rw [code]; exact h.first
@@ -134,7 +138,8 @@ private theorem reject (h : Linked f.owner d a b l l' name cap rt rt' j z)
 
 private theorem admin {s : DSL.State} {p gas}
     (h : Linked f.owner d a b l l' name cap rt rt' j (false,s))
-    (exec : Migration.Activates p l d gas)
+    (guard : Migration.Admin.check d (some d.table) d.runtime = true)
+    (exec : Migration.ActivatesAt p l d d.runtime gas)
     (retain : Retains a b l l' name cap cap p)
     (own : f.codeAt = f.owner) (hit : EVM.read 4 f.data = Proxy.selector) :
     Progress d a b l l' name cap rt rt' j (false,s) f := by
@@ -158,37 +163,37 @@ private theorem admin {s : DSL.State} {p gas}
       refine ⟨_,(true,s),ran,.activated rfl hit auth ro rfl,h.ordinary,h.proxy,h.first,h.second,h.original,?_,?_,h.invariant⟩
       · dsimp only; rw [project_patch]; exact ⟨ok,tag⟩
       · dsimp only; rw [project_patch]; exact kept.trans h.reads
-  · exact reject h (Migration.denied ready hit fun bad => auth ⟨bad.1,bad.2.1⟩)
+  · exact reject h (Migration.Admin.denied guard ready hit fun bad => auth ⟨bad.1,bad.2.1⟩)
 
 /-- The initial premises are the postconditions of Begins and BeginsBatch.
     Every finite list of direct invocations has one receipt per invocation,
-    and an explanation from the previous state using Migration.Series.Step. -/
+    and an explanation from the previous state using Migration.Series.BoundedStep. -/
 def Sequences (raw next : List Nat) (factoryA factoryB : Bool) (l r : Layout)
-    (name : String) (cap : Nat) (rt rt' proxy : Bytes) (admin first second : Address) :=
-  ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract),
-    d.runtime = proxy ∧ d.toConfig = ⟨admin,first,second,true⟩ ∧
+    (name : String) (cap : Nat) (rt rt' proxy : Bytes) (admin first second : Address) (t : ProxyWidths.Table) :=
+  ∃ (d : Migration.Relay) (a b : DSL.Contract),
+    d.runtime = proxy ∧ d.table = t ∧ d.toConfig = ⟨admin,first,second,true⟩ ∧
     Version.decoded factoryA raw = some ⟨a,[]⟩ ∧ Version.decoded factoryB next = some ⟨b,[]⟩ ∧
     ∀ (j : State) target, j.ledger.code first = rt → j.ledger.code second = rt' →
       Epoch a l name cap false (project j target) →
       (∀ f : World.Frame, f.owner = target → f.codeAt = target → WorldReady a l proxy j f) →
       ∀ (calls : List Invocation), (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
       ∃ receipts final last, series calls j = some (receipts,final) ∧
-        World.Execution.Explains (Linked target d a b l r name cap rt rt') (Step d a b)
+        World.Execution.Explains (Linked target d a b l r name cap rt rt') (BoundedStep d a b)
           calls j (false,decode l name (project j target)) receipts final last ∧
         Linked target d a b l r name cap rt rt' final last
 
 /-- Both Auto packages use the same full-capacity table. The premises do
     not select a particular constructor, application or write policy. -/
-theorem sequences {raw next factoryA factoryB p fee slotA slotB G r proxy admin first second}
-    (v : Upgrade proxy admin first second fee l r p name cap cap factoryA factoryB raw next slotA slotB)
-    (earlier : DelegatesWith factoryA F raw l name cap false rt proxy admin first second)
-    (later : DelegatesWith factoryB G next r name cap true rt' proxy admin first second)
+theorem sequences {raw next factoryA factoryB p fee t slotA slotB G r proxy admin first second}
+    (v : Upgrade proxy admin first second fee l r p name cap cap factoryA factoryB raw next t slotA slotB)
+    (earlier : DelegatesWith factoryA F raw l name cap false rt proxy admin first second t)
+    (later : DelegatesWith factoryB G next r name cap true rt' proxy admin first second t)
     (stable : Durable l) (stable' : Durable r) :
-    Sequences raw next factoryA factoryB l r name cap rt rt' proxy admin first second := by
-  obtain ⟨d,a,b,rfl,cfg,_,left,right,_,keep,_,_,_,_,_,_,_,_,_,_,_,exec,_,retain⟩ := v
+    Sequences raw next factoryA factoryB l r name cap rt rt' proxy admin first second t := by
+  obtain ⟨d,a,b,rfl,cfg,⟨rfl,_,guard⟩,left,right,_,keep,_,_,_,_,_,_,_,_,_,_,_,exec,_,retain⟩ := v
   have old := serves (d := d) earlier cfg left.1
   have next := serves (d := d) later cfg right.1
-  refine ⟨d,a,b,rfl,cfg,left.1,right.1,?_⟩
+  refine ⟨d,a,b,rfl,rfl,cfg,left.1,right.1,?_⟩
   intro j target fst snd init ready calls ok
   have start := ready ⟨target,target,target,0,[],0,false⟩ rfl rfl
   refine explainSeries (allowed := fun f => f.owner = target ∧ f.codeAt = target)
@@ -198,10 +203,10 @@ theorem sequences {raw next factoryA factoryB p fee slotA slotB G r proxy admin 
     obtain ⟨rfl,own⟩ := allowed
     rcases z with ⟨(_|_),s⟩
     · by_cases hit : EVM.read 4 f.data = Proxy.selector
-      · exact Series.admin h exec retain own hit
+      · exact Series.admin h guard exec retain own hit
       · exact call h old keep own hit
     · by_cases hit : EVM.read 4 f.data = Proxy.selector
-      · exact reject h (Migration.denied (h.ready (f := f) own) hit fun bad =>
+      · exact reject h (Migration.Admin.denied guard (h.ready (f := f) own) hit fun bad =>
           Nat.one_ne_zero (h.typed.2.symm.trans bad.2.2))
       · exact call h next keep own hit
   · rw [show d.first = first from congrArg Proxy.Config.first cfg]; exact fst

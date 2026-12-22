@@ -58,4 +58,18 @@ theorem protocol {code admin firstAddr secondAddr cap l l' p abi behavior first 
     exact exec.world migration slots'.stable new h ((initial old).mp s).2 hit ⟨sender,amount,s.2.1⟩
 
 end BoundedMigration
+
+namespace Migration
+/-- Bind the exact implementation addresses, proxy image and the checked
+    width table once for indexed and scalar histories, readers and funded calls. -/
+structure Relay extends Proxy.Config where
+  table : ProxyWidths.Table
+  runtime : Bytes
+
+instance : Coe Relay Proxy.Config := ⟨Relay.toConfig⟩
+
+namespace Relay
+abbrev model (d : Relay) := BoundedRelay.model d.table
+end Relay
+end Migration
 end Hence.IR.Auto

@@ -107,7 +107,9 @@ class Inventories(unittest.TestCase):
         for name, modules in groups.items():
             if name in INDEXED_UPGRADES:
                 self.assertIn("Hence.IR.Auto.MigrationProxy", modules, name)
-                self.assertIn("Hence.IR.Auto.MigrationRelay", modules, name)
+                self.assertNotIn("Hence.IR.Auto.MigrationRelay", modules, name)
+                for required in ("BoundedABI", "BoundedRelay", "ProxyWidths", "MigrationAdmin"):
+                    self.assertIn("Hence.IR.Auto." + required, modules, name)
             elif name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 

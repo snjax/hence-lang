@@ -1,4 +1,4 @@
-import Hence.IR.Auto.MigrationProxy
+import Hence.IR.Auto.BoundedMigration
 import Hence.IR.Auto.Relation.Runtime
 
 /-! A two-source upgrade claim for a permanent column index. Only the proxy's
@@ -7,7 +7,6 @@ import Hence.IR.Auto.Relation.Runtime
 namespace Hence.IR.Auto.Relation
 open EVM
 open Proof.Account.Proxy (tag)
-open Proof.Account.Proxy.Recode (Image)
 
 /-- Increasing the limit makes rows above the old cap newly observable. -/
 def Spare (before after : Nat) (m : Memory) :=
@@ -79,13 +78,13 @@ def Source (factory : Bool) (raw : List Nat) (d : DSL.Contract)
 
 def Upgrade (code : Bytes) (admin first second : World.Address) (gas : Nat)
     (l r : Layout) (p : Migration.Plan) (name : String) (before after : Nat)
-    (factoryA factoryB : Bool) (rawA rawB : List Nat)
+    (factoryA factoryB : Bool) (rawA rawB : List Nat) (t : ProxyWidths.Table)
     (slotsA : Option (List (String × Nat)) := none)
     (slotsB : Option (List (String × Nat)) := none) : Prop :=
-  ∃ (d : Image) (a b : DSL.Contract),
+  ∃ (d : Migration.Relay) (a b : DSL.Contract),
     d.runtime = code ∧ d.toConfig = ⟨admin,first,second,true⟩ ∧
-    (10 < admin.val ∧ 10 < first.val ∧ 10 < second.val ∧
-      admin ≠ first ∧ admin ≠ second ∧ first ≠ second ∧ code.length ≤ 24576) ∧
+    (d.table = t ∧ BoundedABI.check d t false code a b = true ∧
+      Migration.Admin.check d (some t) code = true) ∧
     Source factoryA rawA a name before ∧ Source factoryB rawB b name after ∧
     Retention.KeepsABI ⟨a,[]⟩ ⟨b,[]⟩ ∧ Retention.KeepsBehavior a b ∧
     Placed a l slotsA ∧ Placed b r slotsB ∧ a.fields = b.fields ∧
@@ -94,7 +93,7 @@ def Upgrade (code : Bytes) (admin first second : World.Address) (gas : Nat)
     (0 < before ∧ before ≤ after ∧ after ≤ capacity) ∧
     (BankLayout a l ∧ BankLayout b r) ∧ Migration.Checked p l r ∧
     Migration.Isolated a l ∧ Migration.Isolated b r ∧
-    Migration.Activates p l d gas ∧
+    Migration.ActivatesAt p l d d.runtime gas ∧
     (∀ (i : Input) (e : Storage.Env) (s : Storage.State), EVM.read 4 i.data = Proof.Account.Proxy.selector →
       ¬ (d.admin.val = e.caller ∧ i.value = 0 ∧ s.current tag = 0) →
       Finished d.runtime i e s 2195 true [] s) ∧

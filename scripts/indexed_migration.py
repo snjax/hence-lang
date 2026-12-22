@@ -18,6 +18,7 @@ from auto_proof import render_layout
 from auto_spec import quote
 from auto_upgrade import Artifact, read_hex
 import indexed_relation
+from proxy_runtime import Layout
 import verify_auto as checker
 
 MODULE = "Hence.IR.Auto.Relation.Migration"
@@ -41,11 +42,13 @@ class Implementation:
         args = " ".join(str(n) for n in proxy)
         kind = "DelegatesBatch" if self.batch else "Delegates"
         claim = (f"IR.Auto.Relation.{kind} {raw} {layout} {quote(name)} {cap} {version} "
-                 f"{list(self.runtime)} {list(code)} {args}")
-        isolation = "isolatedLater" if later else "isolatedEarlier"
-        call = (f"Installed.delegates {self.scope}.verified (version := {version}) IndexedUpgrade.relay"
-                if self.batch else f"Verified.delegates (v := {version}) IndexedUpgrade.relay {self.scope}.verified")
-        proof = (f"IR.Auto.Relation.{call} {self.scope}.transparent IndexedUpgrade.{isolation} "
+                 f"{list(self.runtime)} {list(code)} {args} bounds")
+        role, arm = ("Later", 2) if later else ("Earlier", 1)
+        relay = ("IndexedUpgrade.relay IndexedUpgrade.bounds IndexedUpgrade.migrationCode "
+                 f"IndexedUpgrade.relayChecked (IR.Auto.BoundedABI.widths IndexedUpgrade.validated).{arm}")
+        call = (f"Installed.delegates {self.scope}.verified (version := {version}) {relay}"
+                if self.batch else f"Verified.delegates (v := {version}) {relay} {self.scope}.verified")
+        proof = (f"IR.Auto.Relation.{call} {self.scope}.transparent IndexedUpgrade.isolated{role} "
                  "(by exact True.intro) rfl (by decide)")
         return claim, proof
 
@@ -196,8 +199,8 @@ theorem retains : Relation.Retains Earlier.spec Later.spec Earlier.layout Later.
 """
 
 
-def request(a, b, name, cap, new_cap, proxy, code):
-    gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True)
+def request(a, b, name, cap, new_cap, proxy, code, bounds):
+    gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True, layout=bounds)
     admin, first, second = proxy
     return (f"IR.Auto.Relation.Upgrade {list(code)} {admin} {first} {second} {gas} "
             f"{auto_recode.request(a, b)} {quote(name)} {cap} {new_cap} "
@@ -210,7 +213,7 @@ def source(scope, item):
             f"{scope}.parsed.decoded{ctor}], rfl, {scope}.certified⟩")
 
 
-def assemble(a, b, name, cap, new_cap, proxy, code, trust):
+def assemble(a, b, name, cap, new_cap, proxy, code, bounds, trust):
     tactics = auto_trust.Tactics(trust)
     earlier, later = (item.proof.split("\n", 1)[1] for item in (a, b))
     return f"""import {MODULE}
@@ -223,21 +226,24 @@ set_option maxRecDepth 32000
 set_option linter.unusedSimpArgs false
 
 def migration : Migration.Plan := {auto_recode.plan(a, b)}
-{auto_migration.proof(a, b, code, tactics, proxy=proxy)}
+{auto_migration.proof(a, b, code, tactics, proxy=proxy, layout=bounds)}
 {auto_proxy.isolated("Earlier", tactics)}
 {auto_proxy.isolated("Later", tactics)}
 {retained(tactics)}
-theorem verified : {request(a, b, name, cap, new_cap, proxy, code)} Earlier.source Later.source{placements(a, b)} := by
+theorem validated : BoundedABI.check relay bounds false migrationCode Earlier.spec Later.spec = true :=
+  Bool.and_eq_true_iff.mpr ⟨relayChecked, by {tactics.closed}⟩
+
+theorem verified : {request(a, b, name, cap, new_cap, proxy, code, bounds)} Earlier.source Later.source bounds{placements(a, b)} := by
   have abi : Retention.KeepsABI ⟨Earlier.spec,[]⟩ ⟨Later.spec,[]⟩ :=
     Retention.KeepsABI.checked (by {tactics.closed})
-  refine ⟨relay,Earlier.spec,Later.spec,rfl,rfl,by {tactics.closed},
+  refine ⟨⟨relay,bounds,migrationCode⟩,Earlier.spec,Later.spec,rfl,rfl,⟨rfl,validated,adminChecked⟩,
     {source('Earlier', a)}, {source('Later', b)},
     abi, Retention.KeepsBehavior.checked abi (by {tactics.closed}),
     {placed(a)}, {placed(b)}, rfl, rfl, rfl, by decide,
     by decide, by unfold BankLayout; {tactics.closed}, checked, isolatedEarlier, isolatedLater,
     executes, ?_, retains⟩
   intro i e s hit denied
-  have auth := Proof.Account.Proxy.Recode.allowed relay i e s hit
+  have auth := Migration.Admin.allowed (i := i) adminChecked e s hit
   rw [ite_eq_right denied] at auth
   exact auth
 end Hence.IndexedUpgrade
@@ -282,7 +288,7 @@ end Hence.IndexedUpgrade
         return cls(claim, proof)
 
 
-def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=None):
+def certify(a, b, proof, name, cap, new_cap, proxy, code, bounds, trust, linked, launch=None):
     batch = any(impl.batch for impl in linked)
     if batch:
         module = MODULE + ("BatchDeploy" if launch else "Batch")
@@ -314,7 +320,7 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=
             # bytecode-level arguments twice. The verifier chooses their order.
             bind = f"\n  let prior := {delegates[0]}\n  let replacement := {delegates[1]}\n  "
             terms.extend(("prior", "replacement"))
-            gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True)
+            gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True, layout=bounds)
             old, new = linked
             extra += (f" ∧\n  IR.Auto.Relation.Transition firstSource {list(old.init)} {list(old.runtime)} "
                       f"secondSource {list(new.runtime)} {render_layout(a.contract, a)} "
@@ -326,7 +332,7 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=
             addresses = " ".join(str(n) for n in proxy)
             extra += (f" ∧\n  IR.Auto.Relation.Series.Sequences firstSource secondSource {flags} "
                       f"{render_layout(a.contract, a)} {render_layout(b.contract, b)} {quote(name)} {cap} "
-                      f"{list(old.runtime)} {list(new.runtime)} {list(code)} {addresses}")
+                      f"{list(old.runtime)} {list(new.runtime)} {list(code)} {addresses} bounds")
             terms.append(f"IR.Auto.Relation.Series.sequences {witness} prior replacement True.intro True.intro")
         else:
             terms.extend(delegates)
@@ -342,8 +348,9 @@ namespace Hence.Request
 set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
+def bounds : IR.Auto.ProxyWidths.Table := ⟨.{bounds.mode}, {list(bounds.cells)}⟩
 def Delivery : Prop :=
-  {request(a, b, name, cap, new_cap, proxy, code)} firstSource secondSource{placements(a, b)}{extra}
+  {request(a, b, name, cap, new_cap, proxy, code, bounds)} firstSource secondSource bounds{placements(a, b)}{extra}
 def exportABI : IO Unit := match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
@@ -414,15 +421,16 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         raise ValueError("indexed migration requires unchanged invariants")
     if len(packages) == 2 and a.parameterized != b.parameterized:
         raise ValueError("use two fixed or two parameterized indexed packages")
+    bounds = Layout.propose(prior, later)
     if (package and a.parameterized) or (new_package and b.parameterized):
         checker.dependencies(MODULE + ("BatchDeploy" if migration_init else "Batch"))
     linked = [Implementation.read(path, item, data, scope, name, count, new_cap, trust)
               for path, item, data, scope, count in ((package, a, prior, "Earlier", cap),
                                                      (new_package, b, later, "Later", new_cap))
               if path is not None]
-    code = read_hex(migration_code, 24576) if check else auto_proxy.runtime(
+    code = read_hex(migration_code, 24576) if check else bounds.runtime(
         proxy, auto_migration.runtime(a, b, proxy=proxy))
-    args = name, cap, new_cap, proxy, code, trust
+    args = name, cap, new_cap, proxy, code, bounds, trust
     launch = deploy = None
     if migration_init is not None:
         if check:
@@ -431,7 +439,7 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
             import auto_batch
             deploy = auto_batch.creation(prior, replace(a, runtime=code))
         else:
-            deploy = auto_proxy.creation(a, code)
+            deploy = auto_proxy.creation(a, code, layout=bounds)
         launch = Launch.prepare(a, b, name, cap, new_cap, proxy, code, linked, deploy, placement, trust)
     proof = combine(assemble(a, b, *args), linked, launch)
     output.compare(proof)
@@ -454,6 +462,8 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         print("Verified all finite direct proxy call histories across the version switch.")
     if linked:
         print("Verified proxy forwarding for each attached implementation.")
+        print("Complete method calls ignore calldata suffixes at fixed frame gas. "
+              f"Length lookup adds {bounds.extra_gas} gas on canonical calls.")
     else:
         print("No implementation supplied. Ordinary proxy calls are outside this proof.")
     if launch:
