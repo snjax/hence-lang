@@ -29,7 +29,7 @@ theorem addClass (rep : Exchange.Represents live s u) (value : i.value = a.value
     simp only [fundedCheck,rep.lp.total,rep.token,rep.factory,value]
     by_cases fresh : DSL.LP.supply u = 0
     · simp only [fresh,↓reduceIte]
-      by_cases ready : 0 < arg i 36 ∧ 10^9 ≤ a.value
+      by_cases ready : 0 < arg i 36 ∧ seedMinimum ≤ a.value
       · rw [ite_eq_left ready]
         have paid : 0 < a.value := by have := ready.2; omega
         constructor

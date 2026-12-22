@@ -10,7 +10,7 @@ open Service (Answer)
 def addActive (a : Ambient) (s : State) (minimum maximum deadline : Nat) : Bool :=
   decide (a.timestamp < deadline ∧ 0 < maximum ∧ 0 < a.value ∧
     (if 0 < LP.supply s then 0 < minimum
-     else factory s ≠ 0 ∧ token s ≠ 0 ∧ 10^9 ≤ a.value))
+     else factory s ≠ 0 ∧ token s ≠ 0 ∧ seedMinimum ≤ a.value))
 
 def removeActive (a : Ambient) (s : State) (amount minETH minTokens deadline : Nat) : Bool :=
   decide (a.value = 0 ∧ 0 < amount ∧ a.timestamp < deadline ∧ 0 < minETH ∧ 0 < minTokens ∧

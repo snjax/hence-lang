@@ -238,6 +238,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     controls(args.linked)
     run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
+    run(sys.executable, "-B", "scripts/test_market_floor.py")
     run(sys.executable, "-B", "scripts/test_market_requests.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_cover_flags.py")
     run(sys.executable, "-B", "scripts/test_protocol_cover.py", *(["--linked"] if args.linked else []))

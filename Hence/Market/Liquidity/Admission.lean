@@ -1,3 +1,4 @@
+import Hence.DSL.Exchange.Liquidity.Spec
 import Hence.Market.LiquidityPaths
 import Hence.Exchange.State
 import Hence.IR.Region
@@ -25,7 +26,7 @@ def fundedCheck (s : Storage.State) (i : Input) : Checkpoint :=
   let t := s.touch 1
   let shares := s.current 1
   if shares = 0 then
-    if 0 < arg i 36 ∧ 10^9 ≤ i.value then
+    if 0 < arg i 36 ∧ seedMinimum ≤ i.value then
       let f := t.touch factorySlot
       let ok := s.current 0 ≠ 0 ∧ s.current factorySlot ≠ 0
       ⟨g+35+9+loaded t factorySlot+5+loaded f 0+19,
@@ -49,8 +50,8 @@ def removeCheck (s : Storage.State) (i : Input) (now : Nat) : Checkpoint :=
 
 private theorem freshTest (i : Input) :
     flag (read 32 (i.data.drop 36) = 0) ||| flag (i.value < read 4 (code.drop 1527)) = 0 ↔
-        0 < arg i 36 ∧ 10^9 ≤ i.value := by
-  rw [show read 4 (code.drop 1527) = 10^9 by decide +kernel]
+        0 < arg i 36 ∧ seedMinimum ≤ i.value := by
+  rw [show read 4 (code.drop 1527) = seedMinimum by decide +kernel]
   simp only [Nat.or_eq_zero_iff,Proof.flag_zero,arg]; omega
 
 private theorem moreTest (i : Input) :

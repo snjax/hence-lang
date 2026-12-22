@@ -1,3 +1,5 @@
+import Hence.DSL.Exchange.Program
+import Hence.DSL.Service.Conjunction
 import Hence.DSL.Exchange.Liquidity.Ledger
 import Hence.DSL.Service.Semantics
 
@@ -7,6 +9,42 @@ import Hence.DSL.Service.Semantics
    including the attempted calls but committing no local changes. -/
 namespace Hence.DSL.Exchange.Full.Liquidity
 open Service (Answer Invocation)
+
+namespace Term
+
+/-- Preserve the comparison written in the DSL. The common entry guard also
+    requires a positive payment, so the effective minimum is at least one.
+    A strict comparison against the largest word admits no payment. -/
+structure Floor where
+  strict : Bool
+  amount : Nat
+  deriving DecidableEq, Repr, Lean.ToExpr
+
+def Floor.minimum (x : Floor) := if x.strict then x.amount + 1 else max 1 x.amount
+
+/-- Infer the candidate from the pure prefix. The complete body is checked
+    separately by the model and verified against the source program. -/
+def Floor.read? (b : Service.Body) : Option Floor := do
+  let .finish actions _ := b | none
+  (actions.takeWhile Service.Conjunction.plain).findSome? fun
+    | .rule ⟨[],.require (.le (.lit n) (.scalar "$value")) none⟩ none => some ⟨false,n⟩
+    | .rule ⟨[],.require (.lt (.lit n) (.scalar "$value")) none⟩ none => some ⟨true,n⟩
+    | _ => none
+
+def Floor.select? (p : Service.Program) : Option Floor := do
+  let entry ← p.method "addLiquidity"
+  let .branch _ _ _ no := entry.body | none
+  read? no
+
+def defaultFloor : Floor := by_elab
+  let some floor := Floor.select? program | throwError "missing seed threshold"
+  return Lean.toExpr floor
+
+end Term
+
+-- Specialize both sides to the same numeral. The admission proof still
+-- reads and checks all four bytes of the immediate in the actual runtime.
+macro "seedMinimum" : term => pure (Lean.Syntax.mkNumLit (toString Term.defaultFloor.minimum))
 
 abbrev Trace := List Service.Effect
 abbrev Verdict := Option (Service.Outcome × State)
@@ -67,7 +105,7 @@ def add (a : Ambient) (s : State) (caller minimum maximum deadline : Nat)
               collect a s caller tokens minted static rest tr
             else stop s rest tr
       else stop s rs
-    else if factory s ≠ 0 ∧ token s ≠ 0 ∧ 10^9 ≤ a.value then
+    else if factory s ≠ 0 ∧ token s ≠ 0 ∧ seedMinimum ≤ a.value then
       ask s rs [] (factory s) registry [token s] fun exchange rest tr =>
         if exchange = a.self then collect a s caller maximum a.balance static rest tr
         else stop s rest tr

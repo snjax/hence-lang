@@ -1,4 +1,4 @@
-"""Select the local Market price proof from four linked DSL views."""
+"""Specialize Market proofs from the linked quote views and first deposit guard."""
 from collections import Counter
 import hashlib
 import json
@@ -15,13 +15,27 @@ ENGINE = "market-slices"
 TEMPLATE = Path("examples/historical/Exchange.hence")
 
 
-def operands(files):
+def operands(files, *, model=False):
     """Ask Lean to expand local transitions and compare both quote directions."""
-    module = "Hence.DSL.Exchange.Fee"
-    lake_build.build(module, stdout=subprocess.DEVNULL)
-    query = f"import {module}\nopen Hence\nset_option maxRecDepth 160000\n"
-    query += market.literal("shares", "List Nat", files["LiquidityToken.hence"])
-    query += market.literal("base", "List Nat", files["Exchange.hence"])
+    modules = ["Hence.DSL.Exchange.Fee"]
+    if model:
+        modules.extend(["Hence.DSL.Exchange.Sources", "Hence.DSL.Exchange.Liquidity.Spec"])
+    lake_build.build(*modules, stdout=subprocess.DEVNULL)
+    query = "".join(f"import {module}\n" for module in modules)
+    query += "open Hence\nset_option maxRecDepth 160000\n"
+    if model:
+        query += market.source_literals(files)
+        query += """
+open DSL.Exchange.Full.Liquidity.Term in
+#eval show IO Unit from do
+  let deps := DSL.Exchange.Full.dependencies shares base
+  let .ok p := DSL.Service.parse actions deps | throw (IO.userError "Invalid Exchange actions")
+  let some x := Floor.select? p | throw (IO.userError "Different Exchange model: missing seed guard")
+  IO.println s!"FLOOR {x.strict.toNat} {x.amount} {defaultFloor.strict.toNat} {defaultFloor.amount}"
+"""
+    else:
+        query += market.literal("shares", "List Nat", files["LiquidityToken.hence"])
+        query += market.literal("base", "List Nat", files["Exchange.hence"])
     query += """
 #eval show IO Unit from do
   match DSL.SwapFee.read shares base with
@@ -37,15 +51,34 @@ def operands(files):
     for n, d in ((net, scale), (base_net, base_scale)):
         if not 256 <= n < d <= 65535:
             raise ValueError("Invalid price operands")
-    return (net, scale), (base_net, base_scale)
+    if not model:
+        return (net, scale), (base_net, base_scale)
+    line, = [s for s in result.stdout.splitlines() if s.startswith("FLOOR ")]
+    strict, amount, base_strict, base_amount = map(int, line.split()[1:])
+    for op, n in ((strict, amount), (base_strict, base_amount)):
+        if op not in (0, 1) or not 0 <= n < (1 << 32) - op:
+            raise ValueError("Different Exchange model: effective initial payment exceeds PUSH4")
+    return (net, scale, strict, amount), (base_net, base_scale, base_strict, base_amount)
+
+
+def guard(strict, amount):
+    return f"msg.value {'>' if strict else '>='} {amount}".encode()
 
 
 def configure(root, wanted, local):
     """Edit only the compiler's template, never the selected DSL or Lean code."""
     path = root / TEMPLATE
     original = path.read_bytes()
-    net, scale = (str(n).encode() for n in local)
-    replace = dict(zip((net, scale), (str(n).encode() for n in wanted), strict=True))
+    if local[2:] != wanted[2:]:
+        actions = path.with_name("ExchangeActions.hence")
+        source = actions.read_bytes()
+        pattern = re.compile(rb"\b" + re.escape(guard(*local[2:])) + rb"\b")
+        updated, count = pattern.subn(guard(*wanted[2:]), source)
+        if count != 1:
+            raise ValueError("Unexpected local Exchange deposit template")
+        actions.write_bytes(updated)
+    net, scale = (str(n).encode() for n in local[:2])
+    replace = dict(zip((net, scale), (str(n).encode() for n in wanted[:2]), strict=True))
     numbers = re.compile(rb"\b[0-9]+\b")
     counts = Counter(k for k in numbers.findall(original) if k in replace)
     if counts != {net: 3, scale: 2}:
@@ -61,18 +94,26 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
     model = engine == "market"
     import protocol_package as package
     files = market.read(source, market.SOURCES)
-    wanted, local = operands(files)
+    wanted, local = operands(files, model=model)
     fee = dict(net=wanted[0], scale=wanted[1])
+    if model:
+        strict, amount = wanted[2:]
+        payment = dict(comparison=">" if strict else ">=", amount=amount,
+                       effectiveMinimum=max(1, amount + strict))
     if wanted == local:
         if folder is None:
             print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
+            if model:
+                print(f"Initial payment  {payment['effectiveMinimum']} wei minimum")
             return package.explain(engine, files)
         report = package.replay_reference(engine, source, folder, create, model=model, history=history,
                                           trace=trace, compare=compare, requests=requests, cover=cover)
         report["swapFee"] = fee
+        if model:
+            report["initialPayment"] = payment
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
-        raise ValueError("Rebuilt price model disagrees with the selected fee")
+        raise ValueError("Rebuilt Market model disagrees with selected parameters")
 
     with pool_workspace.isolated(engine, folder, lambda root: configure(root, wanted, local)) as (root, run):
         args = ["--engine", engine]
@@ -82,10 +123,11 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
                 args += ["--trust", "native"]
         else:
             if model:
-                # Rebuild both reference images from the local fee template.
+                # Rebuild the reference images from the local templates.
                 # The independently constructed goal still names the user
                 # sources and literal images. No package code enters Lake.
-                run("backend/exchange.py")
+                if local[:2] != wanted[:2]:
+                    run("backend/exchange.py")
                 run("backend/market.py")
             command = "build" if create else "verify"
             args = [folder.absolute(), *args, "--trust", "native"]
@@ -111,6 +153,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
         scope = "Market.ModelDelivery" if model else "market-linked-slices"
         if report["swapFee"] != fee or report["scope"] != scope or report["trust"]["policy"] != "native":
             raise ValueError("Unexpected specialized verifier result")
+        if model and report["initialPayment"] != payment:
+            raise ValueError("Unexpected specialized initial payment")
         if cover:
             package.require_coverage(report.get("coverage"))
         return report

@@ -472,7 +472,8 @@ class Market:
         self.setup(0)
         self.setup(1)
         self.prices(0, "empty", UNIT)
-        self.add(0, "too-small", a, 10**9-1, 0, ETH)
+        # Keep the historical value whenever it still fails admission.
+        self.add(0, "too-small", a, min(self.minimum_initial, 10**9) - 1, 0, ETH)
         self.add(0, "expired", a, 10**9, 0, ETH, 0)
         self.add(0, "first", a, 5*ETH, 0, 500*ETH)
         self.add(1, "second-pool", a, 10*ETH, 0, 200*ETH)

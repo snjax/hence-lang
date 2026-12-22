@@ -167,8 +167,8 @@ def main():
     if args.package is not None:
         # The first two successful pool creations must stay at their original
         # positions. The last restart is free to succeed or revert.
-        if args.output is None or args.minimum_initial is None or not 10**9 <= args.minimum_initial <= 5*v1.ETH:
-            parser.error("--package requires --output and --minimum-initial in [10^9 wei, 5 ETH]")
+        if args.output is None or args.minimum_initial is None or not 1 <= args.minimum_initial <= 5*v1.ETH:
+            parser.error("--package requires --output and --minimum-initial in [1 wei, 5 ETH]")
         files, rows, gas = replay(False, package=args.package.resolve(), minimum_initial=args.minimum_initial)
         original, _, _ = replay(True)
         attach_original(files, original)

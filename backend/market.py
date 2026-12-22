@@ -11,6 +11,7 @@ import lp
 import lake_build
 import price
 import proportion
+from constructor import push
 from generate import Image, OPS, TRANSFER, lean_module
 
 ROOT = lp.ROOT
@@ -149,7 +150,8 @@ def liquidity_guards(plan):
     raise ValueError("expected an exclusive LP deadline")
 
 
-def liquidity(emit, method, logs, plan):
+def liquidity(image, method, logs, plan, *, fixed_seed):
+    emit = image.emit
     issue, burn = plan["issue"], plan["burn"]
     if any(op == "after" for op, _ in plan["common"]):
         before, body = liquidity_guards(plan)
@@ -161,7 +163,11 @@ def liquidity(emit, method, logs, plan):
     # The seed minimum subsumes VALUE > 0. The funded branch checks it below.
     common = [(op, i) for op, i in body if op != "value"]
     emit("1 SLOAD DUP1 @more JUMPI")
-    emit("POP " + predicates(common, [f"{plan['minimum']} VALUE LT"]))
+    # Full Market's fixed PCs include a four-byte immediate. Slices use
+    # the shortest PUSH and infer all subsequent offsets from the image.
+    emit("POP")
+    image.source.append(push(plan["minimum"], width=4 if fixed_seed else None))
+    emit(predicates(common, ["VALUE LT"]))
     emit(f"{FACTORY} ISZERO 0 SLOAD ISZERO OR {FAIL} acquireFirst: {ACQUIRE}")
     emit(f"@registry 0 SLOAD @find JUMP registry: DEST ADDRESS XOR {FAIL}")
     emit("SELFBALANCE DUP1 1 SSTORE DUP1 CALLER 2 ADD SSTORE 36 LOAD @mint JUMP")
@@ -514,7 +520,7 @@ def runtime(source=None, *, compact_tail=False):
     return link_runtime(trade_plans([source])[0], compact_tail=compact_tail)
 
 
-def link_runtime(plan, *, compact_tail=False):
+def link_runtime(plan, *, compact_tail=False, fixed_seed=False):
     if isinstance(plan, str):
         raise ValueError(plan)
     logs = {name: event(layout) for name, layout in plan["events"].items()}
@@ -533,7 +539,7 @@ def link_runtime(plan, *, compact_tail=False):
     proportion.emit(image)
     helpers(emit, plan["selectors"])
     method = arms(emit, coverage, plan["payable"])
-    liquidity(emit, method, logs, plan["liquidity"])
+    liquidity(image, method, logs, plan["liquidity"], fixed_seed=fixed_seed)
     direct(emit, method, plan, rows, logs)
     routes(emit, method, plan["routes"], plan["selectors"], rows)
     coverage.finish()
@@ -551,7 +557,7 @@ def link_runtime(plan, *, compact_tail=False):
         if op == 0x5b:
             destinations.add(pc)
         pc += 1 + (op - 0x5f if 0x60 <= op <= 0x7f else 0)
-    used = {op[1:] for op in image.source if op.startswith("@")} | set(rows) | {"receive"}
+    used = {op[1:] for op in image.source if isinstance(op, str) and op.startswith("@")} | set(rows) | {"receive"}
     for label in sorted(used):
         if labels[label] not in destinations:
             raise ValueError("invalid jump to " + label)
@@ -611,7 +617,7 @@ end Hence.Market
 
 def artifacts(*, check_history=False):
     plan, = trade_plans([(ROOT / "examples/historical/ExchangeActions.hence").read_text()])
-    rt, labels, mode = link_runtime(plan)
+    rt, labels, mode = link_runtime(plan, fixed_seed=True)
     if check_history:
         check_reference(plan)
     init = lp.creation({"slots": [], "initial": []}, {}, rt)

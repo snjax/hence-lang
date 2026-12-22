@@ -208,12 +208,7 @@ private def entryOf (p : Service.Program) (spec : Entry) : Except String Entry :
 -- with that candidate rejects missing or conflicting demands as well as
 -- predicates moved across a typed failure, write or external call.
 private def initialFloor (b : Body) : Except String Floor := do
-  let .finish actions _ := b | throw "missing seed settlement"
-  let candidate : Option Floor := (actions.takeWhile Service.Conjunction.plain).findSome? fun
-    | .rule ⟨[],.require (.le (.lit n) (.scalar "$value")) none⟩ none => some ⟨false,n⟩
-    | .rule ⟨[],.require (.lt (.lit n) (.scalar "$value")) none⟩ none => some ⟨true,n⟩
-    | _ => none
-  let some floor := candidate | throw "missing initial deposit minimum"
+  let some floor := Floor.read? b | throw "missing initial deposit minimum"
   unless Service.Conjunction.agrees (some b) (freshWith floor) do
     throw "unsupported seed settlement"
   unless floor.minimum < 2^256 do throw "initial deposit minimum exceeds word"

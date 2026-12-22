@@ -169,7 +169,7 @@ def compile_images(files, *, export, equivalent=False):
     plan, = replay.market.trade_plans([sources], equivalent=equivalent)
     if isinstance(plan, str):
         raise ValueError(plan)
-    code, labels, _ = replay.market.link_runtime(plan)
+    code, labels, _ = replay.market.link_runtime(plan, fixed_seed=equivalent)
     init = replay.market.lp.creation({"slots": [], "initial": []}, {}, code)
     if export:
         for name, image in zip(IMAGES, (init, code), strict=True):

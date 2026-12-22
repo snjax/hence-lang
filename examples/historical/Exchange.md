@@ -25,6 +25,31 @@ hence verify .work/NewPrice .work/NewPricePackage --engine market --trust native
 
 The current implementation needs `256 ≤ net < scale ≤ 65535`. This keeps both multipliers in two bytes. Zero bytes in a multiplier affect the CREATE transaction cost. The [Cancun regression](../../scripts/test_market_fee.py) uses `--model` to test that boundary with `768/1024`, replay a two-pool history and reject substitution of the original code for the new price.
 
+## Changing the first deposit
+
+In the empty-pool branch of `addLiquidity`, the guard `msg.value >= 1000000000` sets a minimum in wei. Try a strict lower bound.
+
+```sh
+mkdir -p .work/NewFloor
+cp examples/historical/{LiquidityToken,Exchange,ExchangeActions}.hence .work/NewFloor/
+sed -i 's/msg.value >= 1000000000/msg.value > 255/' .work/NewFloor/ExchangeActions.hence
+hence build .work/NewFloor .work/NewFloorPackage --engine market --trust native
+hence verify .work/NewFloor .work/NewFloorPackage --engine market --trust native
+```
+
+The report records `initialPayment` as `{"comparison":">","amount":255,"effectiveMinimum":256}`. The model preserves the written comparison. The proof checks that the bytecode compares against 256 wei, before either the registry lookup or token transfer. The separate requirement `msg.value > 0` applies to all deposits, so even `msg.value >= 0` gives a minimum of one wei.
+
+The complete Market profile reserves four bytes for the effective minimum, from 1 through 4,294,967,295 wei. Its branch offsets stay fixed, and CREATE gas accounts for the actual zero bytes. A fee edit and a deposit edit can be combined. For a larger threshold fitting an EVM word, `market-slices` uses a variable-width PUSH and provides partial verification. The kernel-only Market and the factory use the original threshold.
+
+For a replay, generate receipts with the same minimum in wei as the report. The recorder accepts minima from one wei through five ETH so the scenario can fund both pools.
+
+```sh
+python3 -B bench/v1_market_history.py --package .work/NewFloorPackage --minimum-initial 256 --output .work/NewFloorHistory
+hence verify .work/NewFloor .work/NewFloorPackage --engine market --trust native --replay .work/NewFloorHistory
+```
+
+The original below-minimum probe sends 999,999,999 wei. At the new minimum of 256 wei that amount would seed the pool. The recorder therefore sends 255 wei in transaction 38. All other transaction inputs are unchanged. The historical V1 replay keeps its original probe, so `--compare` rejects the mismatched inputs.
+
 ## All 34 Methods and ETH Reception
 
 [Market.delivery](../../Hence/Market/Delivery.lean) links the exact text of three files to the creation and execution code. [Market.runtime](../../Hence/Market/Runtime.lean) looks at an arbitrary frame from the first opcode, including empty data, invalid requests, static call and already installed lock. The [Market.lifetime](../../Hence/Market/Runtime.lean) starts with the successful CREATE and gives the [history](../../Hence/Market/History.lean) any finite length with an invariants stake. An external frame can roll back even a successful nested call.
