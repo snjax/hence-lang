@@ -1,4 +1,5 @@
 import Hence.DSL.Fixed.Preservation
+import Hence.DSL.Fixed.Normalize
 import Hence.DSL.Checked
 
 /-! Success-only dataflow for Fixed APIs. A bound can be used after a bind
@@ -51,6 +52,15 @@ theorem Flow.All.chain {m : Flow α} {k : α → Flow β}
   | done x => exact tail x head
   | call _ _ ih => exact fun r => ih r (head r)
   | _ => trivial
+
+/-- Keep the individual producer rules available through a nested bind.
+    Only reassociate when no summary for the entire producer matched. -/
+theorem Flow.All.reassociate {m : Flow α} {f : α → Flow β} {k : β → Flow σ} {R : σ → Prop}
+    (h : Flow.All R (m >>= fun x => f x >>= k)) : Flow.All R ((m >>= f) >>= k) :=
+  (congrArg (Flow.All R) (Normalize.bindAssoc m f k)).mpr h
+
+theorem Flow.All.resume {x : α} {k : α → Flow β} (h : Flow.All P (k x)) :
+    Flow.All P (pure x >>= k) := h
 
 theorem Flow.All.pair {m : Flow (α × β)} {P : σ → Prop} {k : α × β → Flow σ}
     (tail : ∀ x y, Flow.All P (k (x,y))) : Flow.All P (m >>= k) :=
@@ -173,6 +183,8 @@ macro "derive_with " "[" rules:term,* "]" : tactic =>
       | (with_reducible refine Optional.branch ?_ ?_ <;> intro)
       | (with_reducible refine Optional.dependentBranch ?_ ?_ <;> intro)
       | (value_rule [$[$rules],*])
+      | (with_reducible refine Flow.All.reassociate ?_)
+      | (with_reducible refine Flow.All.resume ?_)
       | (with_reducible refine Flow.All.pair ?_; intro x y)
       | (with_reducible refine Flow.All.bind ?_; intro)
       | (with_reducible refine Optional.bind ?_; intro)))
