@@ -455,6 +455,37 @@ Hence.Proof.LibraryABI
 +library
 Hence.Proof.LibraryHash
 
+[abi-placement]
++abi-binary
+Hence.Proof.LibraryPlacement
+
+[placement Delivery abi-placement]
++library
+Hence.Proof.LibraryCall
+Hence.Proof.LibraryClient
+Hence.Proof.LibraryPlacement
+Hence.World.Calls
+Hence.World.Execution
+Hence.World.Frame
+Hence.World.Pure
+Hence.World.Surface
+
+[placement-routing Delivery abi-placement]
++placement
++library-routing
+
+[placement-create Delivery abi-placement]
++placement
+Hence.EVM.CreateAddress
+Hence.Proof.Activate
+Hence.Proof.LibraryCreate
+Hence.Proof.LibraryHistory
+Hence.World.Series
+
+[placement-create-routing Delivery abi-placement]
++placement-create
++library-routing
+
 [market Required abi-market]
 +model
 Hence.DSL.Ambient

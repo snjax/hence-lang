@@ -20,6 +20,8 @@ ENGINES = {
     "ledger": "balances and allowances indexed by account",
     "accounts": "trusted Lean Fixed DSL with indexed balances and automatic supply conservation",
     "static": "views forwarded to a fixed external address",
+    "library": "binary pure formulas and inline fragments",
+    "placement": "compare inline and linked hosts for one pure library method",
     "auto": "general DSL candidate for scalar and entity state",
     "pool": "linked pool and tokens from one deployment declaration",
     "bundle": "explicit CREATE plan and linked calls",
@@ -255,6 +257,9 @@ def publication_profile(args, source):
 
 
 def perform(args, source):
+    if args.engine in ("library", "placement"):
+        import place
+        return place.execute(args, source)
     cover = getattr(args, "cover", None)
     if cover is not None and args.engine is None and re.match(rb"\s*deploy\b", source.read_bytes()):
         raise ValueError("--cover and --paths require an Auto contract")
@@ -573,7 +578,13 @@ def main():
             cmd.add_argument("--auto-pack", action="store_true",
                              help="auto only: compare storage layouts on Anvil using --workload or sample calls")
             cmd.add_argument("--layout", type=Path, help="pin all named state slots for update via JSON")
-            cmd.add_argument("--at", help="approved 20-byte target for a forwarded view")
+            cmd.add_argument("--at", help="approved 20-byte target for a forwarded view or library placement")
+            cmd.add_argument("--method", default=argparse.SUPPRESS,
+                             help="placement: project this public library method into both clients")
+            cmd.add_argument("--sender", default=argparse.SUPPRESS,
+                             help="placement: certify three CREATEs from this address instead of using --at")
+            cmd.add_argument("--nonce", type=int, default=argparse.SUPPRESS,
+                             help="placement: initial nonce for --sender (default 0)")
             cmd.add_argument("--peer", type=Path, help="approved source for via ... certified")
             cmd.add_argument("--peer-package", type=Path,
                              help="pin the exact peer package, required for scalar peers")
@@ -751,6 +762,8 @@ def main():
         return
     approved = None
     if args.command in ("explain", "build", "verify"):
+        if args.engine != "placement" and any(hasattr(args, k) for k in ("method", "sender", "nonce")):
+            parser.error("--method, --sender and --nonce require --engine placement")
         if args.engine == "cei":
             args.engine = "fixed"
         if args.engine in (None, "auto") and args.source.suffix == ".lean":

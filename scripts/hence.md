@@ -1294,6 +1294,8 @@ Both modes include [theorem](../Hence/IR/Auto/Batch/PairProxyTotal.lean) after s
 | pipeline | [Quote](../examples/checked/pipeline/Quote.hence) | Several related arithmetic cycles between and after them |
 | update | [Clock](../examples/checked/update/Clock.hence) | One method with testable arithmetic, state reading, and possible writing. To fix slots, point [layout](../examples/checked/update/Clock.layout.json) through `--layout` during the build and inspection |
 | static | [LimitsView](../examples/static/LimitsView.hence) | One or more external read requests to one address via `STATICCALL` |
+| library | [PoolMath](../examples/libraries/PoolMath.hence) | Explicit profile for pure two-input formulas, with a certified runtime and inline fragments |
+| placement | [PoolMath](../examples/libraries/README.md#two-clients-of-the-same-formula) | Explicit profile for two clients of a single pricing formula, with optional library byte pinning |
 | inventory | [Inventory](../examples/inventory/Inventory.hence) | Named balances, transfers and retention of amounts |
 | ledger | [Credits](../examples/ledgers/Credits.hence), [Restricted](../examples/ledgers/Restricted.hence) | Balances, permissions, initial distribution, [argumentation](../examples/ledgers/README.md#restrictions-on-operations) and [event-balance](../examples/ledgers/README.md#what-can-be-restored-by-events) |
 | auto | [Reserve](../examples/auto/Reserve.hence), [Claim](../examples/auto/Claim.hence) | Methods on scalar data, invariants and local constraints, conditions, typed errors and events. See [automation](../examples/auto/README.md#whats-being-tested). |
@@ -1347,6 +1349,25 @@ The client's delivery theorem requires state uniqueness for the parsed peer and 
 For an `auto` external contract assembled with `--trust`, repeat the same flag and value on both client teams. The verifier will check the dependences of the composite theorem with `trust.json`. [formulae](../examples/static/README.md#use-an-approved-peer-build) profiles `checked` and [library](../examples/static/README.md#several-views-of-the-same-certified-library) have their own rules. There is only a strict check, and the package can be restored according to the approved `--peer`.
 
 The `assumptions.json` file from the `LimitsView` client lists the conditions that **on every call** needs. In particular, the target address must have a confirmed runtime, and its state must correspond to the verified layout and invariants. The client does not verify the hash code on the network. The failure of an external contract, the depth limit and the lack of gas can prevent a successful response.
+
+## Inline and linked prices
+
+Use the same source in both steps. The library exports every formula. Each host exports only the selected method.
+
+```sh
+src=examples/libraries/PoolMath.hence
+hence build "$src" .work/Math --engine library
+hence verify "$src" .work/Math --engine library
+for action in build verify
+do
+  hence "$action" "$src" .work/Ratio --engine placement --method ratio \
+    --peer-package .work/Math --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+done
+```
+
+`--sender` and `--nonce` (default 0) certify a sequence of three CREATEs. For a library that is already deployed use `--at ADDRESS` instead. In that mode the proof assumes the target contains exactly `library-runtime.hex`. The CLI makes no network request. Omit `--peer-package` in both commands to derive the default library directly from the source.
+
+Both hosts return the same word or revert with empty data for admitted calls with sufficient gas and depth. Persistent state stays unchanged. The linked call has a child trace and can warm the library address. See [the placement example](../examples/libraries/README.md#two-clients-of-the-same-formula) for gas, assumptions and negative tests. These profiles always use strict kernel replay. Their frame and deployment costs are part of the certificate and require no optional flags.
 
 ## Selecting bytecode under load
 

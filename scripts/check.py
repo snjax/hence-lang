@@ -1337,6 +1337,7 @@ def checks(args):
                 run(sys.executable, "scripts/place.py", "examples/libraries/PoolMath.hence",
                     "--method", "ratio", "--sender", "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
                     "--controls", "--output", WORK / "Ratio")
+                run(sys.executable, "-B", "scripts/test_placement.py", "--pool", WORK / "PoolMath", "--wide")
                 bundle.result()
                 trace.result()
                 cells.result()

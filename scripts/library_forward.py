@@ -11,9 +11,10 @@ import static_forward
 import verify
 
 MODULE = "Hence.Proof.LibraryLink"
-SUPPORT = (MODULE, "Hence.Proof.LibraryBranch", "Hence.Proof.LibraryFast",
-           "Hence.Proof.LibraryHash", "Hence.Proof.Relocate", "Hence.Proof.Guarded",
-           "Hence.Proof.Average", "Hence.DSL.Json", "Hence.IR.Formula")
+LIBRARY_SUPPORT = ("Hence.Proof.LibraryBranch", "Hence.Proof.LibraryFast",
+                   "Hence.Proof.LibraryHash", "Hence.Proof.Relocate", "Hence.Proof.Guarded",
+                   "Hence.Proof.Average", "Hence.DSL.Json", "Hence.IR.Formula", "Hence.DSL.BinarySource")
+SUPPORT = (MODULE, *LIBRARY_SUPPORT)
 LAYOUTS = {"branch": {"branch": True}, "relative": {"relative": True}, "fast": {},
            "shift": {"fast": False}, "standard": {"compact": False}}
 
@@ -56,7 +57,7 @@ def reconstruct(source, folder, approved, layout):
             compact = LAYOUTS[variant].get("compact", True)
             if approved["Certificate.lean"] == library.previous_certificate(source, folder, files, compact=compact):
                 return variant, files
-    raise ValueError("no reconstructed strict proof matches --peer-package and --peer")
+    raise ValueError("no reconstructed strict proof matches the supplied library and approved source")
 
 
 def router(address, selectors):

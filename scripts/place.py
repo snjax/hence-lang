@@ -76,11 +76,13 @@ def cold(row):
     return row["successFrame"]+2708, row["revertFrame"]+2707 if row["revertFrame"] else 0
 
 
-def package(source, method, address, folder):
+def package(source, method, address, folder, *, rebuilt=None):
     intent(method, address)
     name = binary_source.name(source)
-    lib = library.package(source, folder)
+    lib = library.package(source, folder) if rebuilt is None else dict(rebuilt)
     rows = json.loads(lib["meter.json"])
+    if method not in rows["order"]:
+        raise ValueError(f"No method {method!r} in the approved library")
     index = rows["order"].index(method)
     row = rows["methods"][method]
     rt, init, proof, good, bad = local_code(source, index, method, folder)
@@ -128,13 +130,13 @@ end Hence.Certificates.{name}Remote
             "meter.json":json.dumps(report, indent=2, sort_keys=True)+"\n"}
 
 
-def obligation(source, method, address, files, plan=None):
+def obligation(source, method, address, files, plan=None, *, both_abis=False):
     """The client selection is supplied by the user, independent of compiler output."""
     intent(method, address)
     name = binary_source.name(source)
     lib = {k.removeprefix("library-"):v for k,v in files.items() if k.startswith("library-")}
     library_goal, library_term = verify.library_obligation(source, lib)
-    library_goal = library_goal.partition("#eval")[0].replace("def Delivery :", "def Installed :")
+    library_goal = library_goal.partition("def exportABI :")[0].replace("def Delivery :", "def Installed :")
     library_term = library_term.split("Delivery :=", 1)[1].partition("#print")[0].strip()
     rows = json.loads(lib["meter.json"], object_pairs_hook=verify.unique)
     index = rows["order"].index(method)
@@ -179,6 +181,8 @@ def obligation(source, method, address, files, plan=None):
     Hence.Request.claim.2.2 Hence.Certificates.{name}.certified ?_⟩
   unfold Hence.Proof.LibraryClient.Sites.derived Hence.EVM.Create.Sequence
   decide +kernel"""
+    report = ("Lean.Json.arr #[DSL.abiJson client.abi, DSL.abiJson target.abi]" if both_abis
+              else "DSL.abiJson client.abi")
     return f"""import Hence.Proof.LibraryCreate
 {library_goal}
 def Claim : Prop :=
@@ -199,7 +203,8 @@ def Claim : Prop :=
 def Delivery : Prop := Claim{extra}
 
 def client := Proof.LibraryClient.project target (target.methods[{index}]'(by decide +kernel))
-#eval IO.println ("ABI " ++ (DSL.abiJson client.abi).compress)
+def exportABI : IO Unit := IO.println ("ABI " ++ ({report}).compress)
+#eval exportABI
 end Hence.Request
 """, f"""import Expected
 import Certificate
@@ -224,6 +229,125 @@ theorem Hence.Request.delivered : Hence.Request.Delivery := {conclusion}
 
 def encode_plan(plan):
     return json.dumps(plan,indent=2,sort_keys=True)+"\n"
+
+
+def compare(files, supplied, *, pending=()):
+    if supplied is None:
+        return
+    if set(supplied) != {*files, *pending}:
+        raise ValueError("Unexpected files or incomplete placement")
+    for key, value in files.items():
+        if supplied[key] != value:
+            raise ValueError(f"Placement differs from reconstruction in {key}")
+
+
+def paired(source, folder, method, address, plan, approved, supplied):
+    """Build all three images privately. No proof text from a package reaches Lean."""
+    import library_forward
+    pinned = approved is not None
+    if supplied is not None:
+        mode = json.loads(supplied.get("placement.json", "null"), object_pairs_hook=verify.unique)
+        if not isinstance(mode, dict) or mode.get("pinned") is not pinned:
+            raise ValueError("Repeat the original --peer-package policy for this placement")
+        if pinned:
+            for key, value in approved.items():
+                if key != "Certificate.lean" and supplied.get("library-" + key) != value:
+                    raise ValueError(f"Placement and --peer-package differ in {key}")
+    variant, lib = library_forward.reconstruct(source, folder, approved, None)
+    files = package(source, method, address, folder, rebuilt=lib)
+    legacy = pinned and lib["Certificate.lean"] != approved["Certificate.lean"]
+    files["placement.json"] = encode_plan(dict(pinned=pinned, layout=variant, legacy=legacy))
+    inventory = "placement"
+    if plan is not None:
+        files["plan.json"] = encode_plan(plan)
+        inventory += "-create"
+    if "routing" in json.loads(lib["meter.json"]):
+        inventory += "-routing"
+    compare(files, supplied, pending=("abi.json", "library-abi.json"))
+    goal = obligation(source, method, address, files, plan, both_abis=True)
+    client, peer = json.loads(verify.replay(files, folder, *goal, inventory=inventory))
+    files["abi.json"] = encode_plan(client)
+    files["library-abi.json"] = encode_plan(peer)
+    if pinned and approved["abi.json"] != files["library-abi.json"]:
+        raise ValueError("Independent library ABI differs from --peer-package")
+    compare(files, supplied)
+    return files
+
+
+def execute(args, path):
+    """Strict Hence CLI. Keep the historical benchmark layout in main()."""
+    import lake_build
+    import library_forward
+    placement = args.engine == "placement"
+    allowed = {"command", "source", "package", "engine"}
+    if placement:
+        allowed.update(("method", "at", "sender", "nonce", "peer_package"))
+    for key, value in vars(args).items():
+        if key not in allowed and value is not None and value is not False:
+            raise ValueError(f"--{key.replace('_', '-')} is incompatible with --engine {args.engine}")
+    method, sender = getattr(args, "method", None), getattr(args, "sender", None)
+    nonce, address = getattr(args, "nonce", None), getattr(args, "at", None)
+    plan = supplied = approved = None
+    if args.command != "explain":
+        if placement:
+            if method is None or (sender is None) == (address is None):
+                raise ValueError("Placement requires --method and exactly one of --at or --sender")
+            if sender is None:
+                if nonce is not None:
+                    raise ValueError("--nonce requires --sender")
+                address = address.lower()
+                intent(method, address)
+            if args.peer_package is not None:
+                approved = library_forward.packet(args.peer_package)
+        output = args.package
+        if args.command == "verify":
+            supplied = library_forward.packet(output)
+        elif output.exists() or output.is_symlink():
+            raise ValueError(f"output already exists at {output}. Use verify or choose a new path.")
+    source = path.read_bytes().decode("utf-8")
+    name = binary_source.name(source)
+    formula.WORK.mkdir(exist_ok=True)
+    modules = list(library_forward.LIBRARY_SUPPORT)
+    if placement:
+        modules.append("Hence.Proof.LibraryCreate")
+    lake_build.build(*modules)
+    with TemporaryDirectory(dir=formula.WORK) as tmp:
+        folder = Path(tmp)
+        if args.command == "explain":
+            rows = library.plan(name, source, folder, compact=True)
+            print(f"{name}  {args.engine}\nMethods  " + ", ".join(row.key for row in rows))
+            if placement:
+                print("Select --method with --at or --sender. Pin an approved library with --peer-package.")
+            return
+        if placement:
+            if sender is not None:
+                plan = derive(sender, nonce or 0)
+                address = plan["library"]
+            files = paired(source, folder, method, address, plan, approved, supplied)
+        else:
+            _, files = library_forward.reconstruct(source, folder, supplied, None)
+            files["abi.json"] = verify.check(source, files, folder)
+            if supplied is not None and supplied["abi.json"] != files["abi.json"]:
+                raise ValueError("Library ABI differs from the independent specification")
+    if args.command == "build":
+        output.parent.mkdir(exist_ok=True, parents=True)
+        with TemporaryDirectory(dir=output.parent) as tmp:
+            target = Path(tmp) / "package"
+            target.mkdir()
+            for key, value in files.items():
+                (target / key).write_text(value)
+            target.rename(output)
+    print(f"Verified  {output}")
+    if placement:
+        if approved is not None:
+            print("Peer package matched.")
+        if plan:
+            print("Three CREATEs and call histories require vacant sites and funded deployments.")
+        else:
+            print(f"Linked execution requires the exact library runtime installed at {address}.")
+        print("Same result for admitted calls with sufficient gas and depth. "
+              "Only the linked client uses STATICCALL.")
+        print(files["meter.json"].strip())
 
 
 def artifacts(files, plan):

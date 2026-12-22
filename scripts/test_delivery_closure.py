@@ -58,6 +58,23 @@ class Inventories(unittest.TestCase):
             if name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 
+    def test_placement_profiles(self):
+        groups, _ = closure.policies()
+        claim, abi = "Hence.Request.Delivery", "Hence.Request.exportABI"
+        for suffix in ("", "-routing"):
+            direct = closure.policy("placement" + suffix)
+            creation = closure.policy("placement-create" + suffix)
+            self.assertEqual(direct[abi], creation[abi])
+            self.assertEqual(direct[abi] - groups["abi-binary"], {"Hence.Proof.LibraryPlacement"})
+            self.assertLess(groups["library" + suffix], direct[claim])
+            self.assertIn("Hence.Proof.LibraryPlacement", direct[claim])
+            self.assertEqual("Hence.Proof.LibraryHash" in direct[claim], bool(suffix))
+            self.assertLess(direct[claim], creation[claim])
+            self.assertIn("Hence.Proof.LibraryHistory", creation[claim] - direct[claim])
+            log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in direct.items())
+            with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                closure.validate(log, "placement-create" + suffix)
+
     def test_static_profiles(self):
         basic, linked, pinned = [closure.policy("static-" + name)
                                  for name in ("Standalone", "Linked", "Pinned")]
