@@ -1,15 +1,27 @@
 """Check exact share pricing in the DSL and on different bytecode implementations."""
 import argparse
+import hashlib
+import json
 from pathlib import Path
-import subprocess
-import sys
 from tempfile import TemporaryDirectory
 
 import ratio_property as ratio
 from property_proof import ROOT, WORK, parse
+from test_hence import run
 from test_property import rejected, reject_weak_package
 
 SOURCE = ROOT / "examples/auto/ShareLedger.hence"
+CLAIM = "--nondecreasing-ratio", "assets", "issued"
+
+
+def native_report(path, *scopes):
+    sidecar = path.with_name(path.name + ".trust.json")
+    report = json.loads(sidecar.read_bytes())
+    assert report["sourceProofSHA256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert report["policy"] == "native" and report["theorem"] == "Hence.Request.delivered"
+    assert {row["provider"] for row in report["additional"]} == {"native_decide"}
+    assert {row["name"].split(".")[1] for row in report["additional"]} == set(scopes)
+    return sidecar, report
 
 
 def deposit(folder):
@@ -27,12 +39,33 @@ def deposit(folder):
     overissue = raw.replace(b"max ?", b"min ?").replace(b"<=", b">=")
     rejected(lambda: ratio.prove(overissue, "assets", "issued"), "omega could not prove")
 
+    src = folder / "Deposit.hence"
+    src.write_bytes(raw)
+    path = folder / "Native.lean"
+    flags = "prove", src, *CLAIM, "--out", path
+    native = *flags, "--trust", "native"
+    run(folder, *native)
+    sidecar, report = native_report(path, "ModelCertificate")
+    saved = path.read_bytes(), sidecar.read_bytes()
+    assert saved[0].replace(b"native_decide", b"decide +kernel") == (folder / "Deposit.lean").read_bytes()
+    run(folder, *native, "--check", contains="native replay")
+    assert saved == (path.read_bytes(), sidecar.read_bytes())
+    run(folder, *flags, "--check", success=False, contains="unexpected trust report")
+    for policy in ("z3", "cvc5"):
+        run(folder, *flags, "--trust", policy, "--check", success=False, contains="strict or native")
+    report["additional"].pop()
+    sidecar.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n")
+    run(folder, *native, "--check", success=False, contains="trust report differs")
+    failed = folder / "Overissue.lean"
+    rejected(lambda: ratio.prove(overissue, "assets", "issued", failed, trust="native"),
+             "omega could not prove")
+    assert not failed.exists() and not (folder / "Overissue.lean.trust.json").exists()
+    print("Replayed a native deposit and rejected over-issuance and a stripped report", flush=True)
+
 
 def model(folder):
     path = folder / "Share.lean"
-    cli = [sys.executable, "-B", "scripts/hence.py", "prove", SOURCE,
-           "--nondecreasing-ratio", "assets", "issued"]
-    subprocess.run([*cli, "--out", path], cwd=ROOT, check=True)
+    run(folder, "prove", SOURCE, *CLAIM, "--out", path)
     proof = path.read_text()
     raw = SOURCE.read_bytes()
     assert f"def source : List Nat := {list(raw)}" in proof
@@ -67,13 +100,31 @@ def linked(folder, proof, abi):
     import auto
     raw = SOURCE.read_bytes()
     images = set()
+    native_proofs = set()
     for mode in (None, "linear"):
-        bundle = auto.build(SOURCE, folder / (mode or "default"), router=mode)
+        name = mode or "default"
+        bundle = auto.build(SOURCE, folder / name, router=mode)
         images.add((bundle / "runtime.hex").read_bytes())
         ratio.certify(raw, "assets", "issued", abi, proof, bundle)
-    assert len(images) == 2
+
+        native = auto.build(SOURCE, folder / (name + "-native"), router=mode, trust="native")
+        assert (native / "runtime.hex").read_bytes() == (bundle / "runtime.hex").read_bytes()
+        path = folder / (name + ".lean")
+        flags = "prove", SOURCE, *CLAIM, "--package", native
+        request = *flags, "--trust", "native", "--out", path
+        run(folder, *request, contains="each World receipt")
+        native_report(path, "ModelCertificate", "Generated")
+        native_proofs.add(path.read_bytes())
+    assert len(images) == 2 and len(native_proofs) == 1
     reject_weak_package(lambda: ratio.certify(raw, "assets", "issued", abi, proof, bundle))
-    print("Verified one source proof on two different runtime images", flush=True)
+    run(folder, *request, "--check", contains="native replay")
+    run(folder, *flags, "--out", folder / "Share.lean", "--check",
+        success=False, contains="unexpected package contents")
+    # Even a semantically identical manifest must match the fresh audit byte for byte.
+    manifest = native / "manifest.json"
+    manifest.write_bytes(manifest.read_bytes() + b"\n")
+    run(folder, *request, "--check", success=False, contains="trust report or manifest differs")
+    print("Verified strict and native proofs on two different runtime images", flush=True)
 
 
 if __name__ == "__main__":

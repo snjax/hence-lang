@@ -665,7 +665,8 @@ def main():
     prop.add_argument("--nonce", type=int, help="initial nonce for --sender (default 0)")
     prop.add_argument("--peer-package", type=Path, help="pin the same library as the requested placement")
     orders.add_argument("--nondecreasing-ratio", nargs=2, metavar=("ASSETS", "SHARES"),
-                        help="compare two UInt fields exactly across histories, with zero shares terminal")
+                        help="compare two UInt fields exactly across histories, with zero shares terminal "
+                             "(strict or --trust native)")
     orders.add_argument("--indexed-relation", metavar="NAME",
                         help="prove bounded indexed storage for a binary relation on all Auto model steps")
     prop.add_argument("--capacity", metavar="N", type=int,
@@ -1077,11 +1078,11 @@ def main():
                                  "--nonincreasing, --nondecreasing-ratio, --conserves-supply, --property "
                                  "and --indexed-relation only")
             if args.nondecreasing_ratio:
-                if args.assume or args.trust or args.engine != "auto":
-                    raise ValueError("--nondecreasing-ratio requires the Auto kernel checker without assumptions")
+                if args.assume or args.engine != "auto":
+                    raise ValueError("--nondecreasing-ratio requires Auto without assumptions")
                 import ratio_property
                 return ratio_property.prove(args.source.read_bytes(), *args.nondecreasing_ratio,
-                                            args.out, args.package, check=args.check)
+                                            args.out, args.package, trust=args.trust, check=args.check)
             if args.conserves_supply:
                 if args.assume or args.engine != "auto" or (args.trust and not args.package):
                     raise ValueError("--conserves-supply requires an account book and uses --trust only with --package")

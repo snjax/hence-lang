@@ -80,7 +80,7 @@ def exercise(base, linked):
     flags = *pair, "a", "b", "--out", path
     run(base, *flags)
     run(base, *flags, "--check", contains="strict replay")
-    run(base, *flags, "--check", "--trust", "native", success=False, contains="kernel checker")
+    run(base, *flags, "--check", "--trust", "native", success=False, contains="Price.lean.trust.json")
     run(base, *pair, "b", "a", "--out", path, "--check", success=False, contains="proof differs")
     print("Replayed the exact ratio and rejected its reciprocal", flush=True)
 

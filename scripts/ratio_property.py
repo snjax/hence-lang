@@ -49,7 +49,14 @@ def finish(fields, changes):
     yield "    all_goals first | omega | ((try simp only [Nat.mul_comm] at *); omega)"
 
 
-def generate(raw, d, asset, shares):
+def check_policy(trust):
+    if trust not in (None, "native"):
+        raise ValueError("--nondecreasing-ratio supports strict or native replay")
+
+
+def generate(raw, d, asset, shares, *, trust=None):
+    check_policy(trust)
+    tactics = Tactics(trust)
     sums = field_sums(d)
     if sums:
         yield "import Hence.DSL.Conservation"
@@ -62,13 +69,13 @@ set_option maxHeartbeats 8000000
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 def source : List Nat := {seq(raw)}"""
-    yield from model(d)
+    yield from model(d, closed=tactics.closed)
     for j, method in enumerate(d["methods"]):
-        yield from obligation(j, method, (asset, shares), Tactics(None),
+        yield from obligation(j, method, (asset, shares), tactics,
                               relation=relation, finish=finish, sums=sums)
     cases = " | ".join("rfl" for _ in d["methods"])
     yield f"""theorem certified : Ratio.Claim source {quote(asset)} {quote(shares)} := by
-  apply Ratio.prove parsed (by decide +kernel)
+  apply Ratio.prove parsed (by {tactics.closed})
   intro m hm
   simp [spec] at hm
   rcases hm with {cases}"""
@@ -77,7 +84,8 @@ def source : List Nat := {seq(raw)}"""
     yield "end Hence.ModelCertificate"
 
 
-def certify(raw, asset, shares, abi, proof, package=None):
+def certify(raw, asset, shares, abi, proof, package=None, *, trust=None):
+    check_policy(trust)
     # Construct the expected type from the caller's literal inputs independently
     # of the guessed division bounds, model witness and generated code proof.
     names = f"{quote(asset)} {quote(shares)}"
@@ -91,7 +99,7 @@ def certify(raw, asset, shares, abi, proof, package=None):
         data = verify_auto.parse(raw)
         if data["abi"] != abi or "constructor" in data:
             raise ValueError("property and bytecode parsers disagree on ABI")
-        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, None)
+        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
         run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
         scopes.append("Generated")
         unique, determined = verify_auto.uniqueness(False)
@@ -116,12 +124,13 @@ def certify(raw, asset, shares, abi, proof, package=None):
         preamble, body = proof.split("namespace Hence.ModelCertificate", 1)
         proof = (imports + "\n" + preamble + contract.decode() + "\n" +
                  "namespace Hence.ModelCertificate" + body)
-    return check_claim(raw, abi, proof, imports, "DSL.Source.parse", statement, witness, None, scopes,
+    return check_claim(raw, abi, proof, imports, "DSL.Source.parse", statement, witness, trust, scopes,
                        "property-ratio" + ("-linked" if package is not None else ""))
 
 
-def prove(raw, asset, shares, out=None, package=None, *, check=False):
-    output = auto_trust.ProofOutput(out, None, check, "property")
+def prove(raw, asset, shares, out=None, package=None, *, trust=None, check=False):
+    check_policy(trust)
+    output = auto_trust.ProofOutput(out, trust, check, "property")
     quote(asset)
     quote(shares)
     if asset == shares:
@@ -133,9 +142,9 @@ def prove(raw, asset, shares, out=None, package=None, *, check=False):
     if not d["methods"] or not {asset, shares}.issubset(d["scalars"]):
         raise ValueError("expected two declared UInt fields and at least one method")
     run(ROOT, "build", "Hence.DSL.Property.Ratio")
-    proof = "\n".join(generate(raw, d, asset, shares)) + "\n"
+    proof = "\n".join(generate(raw, d, asset, shares, trust=trust)) + "\n"
     output.compare(proof)
-    report = certify(raw, asset, shares, parsed["abi"], proof, package)
+    report = certify(raw, asset, shares, parsed["abi"], proof, package, trust=trust)
     output.finish(proof, report)
     print(f"Proved {d['name']} {asset}/{shares} cannot decrease while {shares} is positive "
           f"and zero {shares} is terminal. Methods checked: {len(d['methods'])}.")
