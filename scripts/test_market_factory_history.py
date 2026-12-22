@@ -3,8 +3,8 @@
 Replay a private Cancun chain with two token deployments, a real Market
 factory, two CREATE + setup calls and ten ordinary requests. A zero gas
 price keeps the deployment phase within AtomicFactory's funded model.
-The test compares finite observations, including the LP book. Certification
-over all storage keys requires a separate deployment invariant.
+The test compares finite observations and applies the deployed system
+certificate to the requests extracted from those same transactions.
 """
 import os
 from pathlib import Path
@@ -150,7 +150,7 @@ CHECKS = r"""
 private def expect (ok : Bool) (msg : String) : Except String Unit :=
   unless ok do throw msg
 
-def net : AtomicFactory.Network :=
+def liveNet : AtomicFactory.Network :=
   ⟨DSL.AtomicFactory.market,factorySite,image1,Market.code,0,Exchange.factorySlot⟩
 def images : ValueReplay.Images := [(tokenBoot,image0),(factoryBoot,image1)]
 def accounts := initial.map Prod.fst
@@ -185,9 +185,9 @@ private def activated : Except String State := do
     let (k,_) ← ValueReplay.checkTx images accounts j t
     j := k
   let mut s : AtomicFactory.Snapshot := {state:=j}
-  expect (AtomicFactory.agrees net keys s && !Coverage.accepts image1 &&
+  expect (AtomicFactory.agrees liveNet keys s && !Coverage.accepts image1 &&
     image1.drop (image1.length - Market.init.length) == Market.init) "factory deployment"
-  let step := AtomicFactory.advance net Market.init keys
+  let step := AtomicFactory.advance liveNet Market.init keys
   expect (registrations.length == 2 && pools.length == 2 && tokenSites.length == 2) "publication count"
   for r in registrations, token in tokenSites, pool in pools do
     let some i := AtomicFactory.request factorySite r | throw "registration"
@@ -279,15 +279,65 @@ end Hence.Request
 """
 
 
+PROOF = r"""
+namespace Hence.Request
+open IR.Auto IR.Auto.Batch IR.Auto.ServiceReplay Market.FactoryHistory
+
+def profile : FactorySeries.Profile := ⟨net.cfg,codeFactory,boot,body,factoryEntry,factorySite⟩
+
+def scenario : Option Market.FactoryHistory.Input := do
+  guard (registrations.length = pools.length ∧ pools.length = tokenSites.length)
+  let issues ← (registrations.zip (tokenSites.zip pools)).mapM fun (r,a,p) => do
+    let i ← AtomicFactory.request factorySite r
+    return (⟨a,p,i⟩ : FactorySeries.Issue)
+  return ⟨initial,launches,creator,tokenSites,issues,accountBook,FundedInputs.requests activity⟩
+
+theorem deployedAndTraded :
+    ∃ i, scenario = some i ∧ Verified initFactory profile i := by
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,linked⟩ := delivered
+  have accepted : scenario.any (accepts initFactory profile) = true := by native_decide
+  cases s : scenario with
+  | none => rw [s] at accepted; exact (Bool.false_ne_true accepted).elim
+  | some i =>
+    rw [s] at accepted
+    exact ⟨i,rfl,linked factorySite i accepted⟩
+
+def controls : Bool := Id.run do
+  let some i := scenario | return false
+  let a :: b :: _ := i.issues | return false
+  let test := accepts initFactory profile
+  return !test {i with issues := [{a with pool := b.pool},b]} &&
+    !test {i with issues := [a,{b with asset := a.asset}]} &&
+    !test {i with participants := i.participants.erase i.creator.val} &&
+    !test {i with requests := none}
+
+example : controls = true := by native_decide
+#print axioms deployedAndTraded
+end Hence.Request
+"""
+
+
+def certificate(data):
+    files = factory.market.read(ROOT / "examples/historical", factory.SOURCES)
+    for name in factory.market.IMAGES:
+        files[name] = (raw(hexfile(ROOT / "backend" / ("market." + name))) + "\n").encode()
+    names, ids = factory.schema(files)
+    boot, code = build(next(factory.market.images(files)), compact=True, **names)
+    expected, generated = factory.request(files, boot, code, plan=(names, ids))
+    imports, namespace, rest = data.partition("namespace Hence.Request")
+    return (imports + expected + generated.removeprefix("import Expected\n") +
+            namespace + rest + CHECKS + PROOF)
+
+
 def main():
     toolchain.verify(toolchain.BIN / "anvil", toolchain.TOOLS["anvil"][1])
     os.environ["PATH"] = str(toolchain.BIN) + os.pathsep + os.environ["PATH"]
     with chain.anvil() as node:
         data = inputs(node)
-    lake_build.build(*MODULES)
+    lake_build.build(*MODULES, *factory.MODULES)
     with TemporaryDirectory() as folder:
         path = Path(folder) / "FactoryHistory.lean"
-        path.write_text(data + CHECKS)
+        path.write_text(certificate(data))
         lake_build.run(ROOT, "env", "lean", "--trust=0", path, check=True)
 
 

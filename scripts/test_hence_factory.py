@@ -24,10 +24,11 @@ def package(work, folder, history=None):
     assert {p.name for p in folder.iterdir()} == ARTIFACTS | ({"history.json"} if history else set())
     assert all(p.is_file() and not p.is_symlink() for p in folder.iterdir())
     files = {p.name: p.read_bytes() for p in folder.iterdir()}
-    assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates"
+    assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
     assert b"IR.Auto.FactoryRun.AllCreates" in files[PROOF]
     assert b"Registry.Setup.Adapter.Creates" in files[PROOF]
     assert b"IR.Auto.FactoryLink.Refines" in files[PROOF]
+    assert b"Market.FactoryHistory.Supports" in files[PROOF]
     assert (b"checked net " in files[PROOF]) == bool(history)
     assert built["sha256"] == {name: sha256(data).hexdigest() for name, data in files.items()}
     assert all(files[name] == (SOURCE / name).read_bytes() for name in SOURCES)

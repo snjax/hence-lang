@@ -32,16 +32,26 @@ hence verify examples/historical .work/Factory --engine market-factory --trust n
 
 You can create an [name](../../scripts/test_factory_variants.py) method, its parameter and local variable. The method selector will be recalculated. The exchanger uses `getExchange(address)` when first depositing liquidity and searching for a second pool, so this name is fixed. [Disassembly of the factory](../../Hence/DSL/AtomicFactorySource.lean) requires a specified atomic form and a compatible `setup(address)`. Changes to three exchanger files require [Market model equivalence](../../Hence/Market/Equivalent.lean).
 
-## What guarantees the certificate
+## What the certificate guarantees
 
-The `scope` field contains `Market.ModelDelivery+AtomicFactory.AllCreates`. Even without `--history` (`transactions: 0`), Lean checks [code-code](../../Hence/IR/Auto/AtomicFactory.lean) and the following properties of bytecode.
+The `scope` field contains `Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports`. Even without `--history` (`transactions: 0`), Lean checks the [factory model](../../Hence/IR/Auto/AtomicFactory.lean) against the packaged bytecode.
 
 * If a verified factory code is installed at an address outside the precompilation, [check-in](../../Hence/IR/Auto/FactoryEntry.lean) covers arbitrary data and the gas budget. Both methods require an `msg.value = 0`, a full selector, and an 32-byte word with an address that has the senior 96 bits zeroed. Extra bytes are allowed at the end. An input error results in an empty `REVERT` or exhaustion of the gas. Check the table reading and revert at re-registration.
 * For free recording, [AllCreates](../../Hence/IR/Auto/FactoryRun.lean) links the execution of a factory frame to the calculation of the result at any gas budget. Static mode, depth limit, nonce limitation and address collisions are taken into account. The general formula uses the actual execution of the child call.
 * [Rule for setup](../../Hence/Registry/SetupAdapter.lean) gives an accurate child call result at an acceptable `CREATE`. Addresses of the factory and token must be non-zero, the address of the exchanger must be outside of precompilation. Slot 0 of the transient storage of the exchanger must contain zero. A successful `setup` does not make any nested calls. With two cold keys, it consumes 44 496 units of gas inside the frame, with one heated 42 496 key, with two heated 40 496. With a smaller budget, it runs out of gas. Even after a successful `setup`, the factory may not have enough gas to record or return a response.
 * [FactoryLink.Refines](../../Hence/IR/Auto/FactoryLink.lean) associates the registration with [transition DSL](../../Hence/DSL/AtomicFactory.lean) to call the factory to its own storage (`owner = codeAt`) if the recording is free and the conditions for `setup` are met with `CREATE`. If you refuse, the initial state of the frame is maintained. If successful, the returned address points to an exchanger with a verified code, nonce 1 and stored token and factory addresses. Check the actual call `setup`, the answer ABI and the match of the final table with the model in all keys.
 
-This is a guarantee for one entry to the factory. [Terms of the Exchange Certificate](Exchange.md#all-34-methods-and-eth-reception) is used for further liquidity transactions and exchanges, including external call coverage and storage key sharing. The properties of an arbitrary token at its address are not established.
+### From deployment to trades
+
+[FactoryHistory.Supports](../../Hence/Market/FactoryHistory.lean) composes three checks. Each check receives the ledger returned by the previous one.
+
+1. [FactoryStart](../../Hence/IR/Auto/FactoryStart.lean) checks the deployment receipts of one or more Hence tokens and the factory, in that order. One creator starts at nonce zero. Constructors take no arguments or ETH. The opening balances are inputs. The token implementation establishes balances and allowances over all keys.
+2. [FactorySeries](../../Hence/IR/Auto/FactorySeries.lean) checks a sequence of successful registrations. The token and pool addresses must be distinct within their respective lists. The factory installs the selected pool image and initializes the token, factory, metadata, zero supply, zero balances and zero allowances. Later registrations preserve these initializations. The registry, factory balance and creation nonce are tracked throughout.
+3. [Book](../../Hence/Market/Book.lean) validates subsequent requests at the tokens and pools. The factory can service nested lookups. More registrations require a new deployment prefix. For every continuation accepted from this state with the same participant set, Lean relates the journal to the pool models and accounts for the tracked token cells.
+
+The last check runs the journal and checks the reached frames, including children that revert. A rejection leaves that workload uncertified. The theorem does not ensure that all possible incoming requests fit this domain. It establishes no properties of arbitrary third-party tokens. The trading result uses the [Exchange assumptions](Exchange.md#all-34-methods-and-eth-reception), including key separation. Native evaluation is trusted.
+
+Run `python3 -B scripts/test_market_factory_history.py` to instantiate the packaged theorem with two tokens, two pools and ten trading requests on a private Cancun chain. The regression also checks the raw receipts, gas and balances against Anvil. The optional `--history` input below covers factory transactions only.
 
 ## Verification of a specific history
 

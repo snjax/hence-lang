@@ -1129,9 +1129,9 @@ MARKET_TESTS = (
     "proportion", "lp_limits", "liquidity_entry", "liquidity_gas", "liquidity_frame", "refusal_gas", "liquidity_logs", "liquidity_pay", "route_settlement",
     "routed_price", "find", "seed", "first_issue", "more_issue", "redemption",
     "trade_entry", "routes", "route_guard", "route_budget", "impact", "requests", "wire_table", "route_timing", "route_gas", "route_resolution", "views", "boundaries",
-    "token_composition", "floor",
+    "token_composition", "floor", "route_orders",
 )
-MARKET_BUNDLE_TESTS = ("fee", "denial", "model", "recompile", "access")  # Includes tests using the pinned Anvil.
+MARKET_BUNDLE_TESTS = ("fee", "denial", "model", "recompile", "access", "factory_history")  # Includes tests using the pinned Anvil.
 
 
 def market_cases(bundle):

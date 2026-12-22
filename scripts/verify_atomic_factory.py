@@ -28,7 +28,7 @@ SOURCES = (*market.SOURCES, SOURCE)
 SCHEMA = ("Hence.DSL.AtomicFactorySource", "Hence.DSL.Exchange.Source",
           "Hence.IR.FactoryABI", "Hence.Exchange.Factory", "Hence.DSL.Json")
 MODULES = (*SCHEMA, "Hence.IR.Auto.AtomicFactory", market.MODEL,
-           "Hence.IR.Auto.FactoryLink", "Hence.DSL.Service.Json")
+           "Hence.Market.FactoryHistory", "Hence.DSL.Service.Json")
 
 
 def quantity(n, bits=64):
@@ -175,7 +175,8 @@ def Required : Prop :=
   IR.Auto.FactoryEntry.ToCreate net.cfg codeFactory boot body {make} ∧
   IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make} ∧
   Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make} ∧
-  IR.Auto.FactoryLink.Refines net.cfg codeFactory boot body {make}{history}
+  IR.Auto.FactoryLink.Refines net.cfg codeFactory boot body {make} ∧
+  Market.FactoryHistory.Supports initFactory net.cfg codeFactory boot body {make}{history}
 
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
@@ -202,11 +203,13 @@ theorem delivered : Required :=
     have notEmpty : codeFactory ≠ [] := by native_decide
     have creates := IR.Auto.FactoryRun.creates toCreate tailOK notEmpty
     have allCreates := IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates
-    exact ⟨by native_decide,rfl,MODEL_PROOF,IR.Auto.CreateBoot.deploy parent,install child,
+    have pools : Market.ModelDelivery shares base actions boot body := MODEL_PROOF
+    have link := IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmpty
+    exact ⟨by native_decide,rfl,pools,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
       allCreates,Registry.Setup.Adapter.creates creates Registry.setupSelector,
-      IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmptyCONCRETE⟩
+      link,Market.FactoryHistory.supports pools.certified linkCONCRETE⟩
 #print axioms delivered
 end Hence.Request
 """
@@ -285,7 +288,7 @@ def package(source, folder, create, *, history=None):
         for name, data in artifacts.items():
             if data != snapshot[name]:
                 raise ValueError(f"Different factory artifact {name}")
-    return dict(scope="Market.ModelDelivery+AtomicFactory.AllCreates", trust=audit,
+    return dict(scope="Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports", trust=audit,
                 transactions=len(report["calls"]) if report is not None else 0,
                 sha256={k: hashlib.sha256(v).hexdigest() for k, v in artifacts.items()},
                 runtimeSHA256=dict(factory=hashlib.sha256(code).hexdigest(),

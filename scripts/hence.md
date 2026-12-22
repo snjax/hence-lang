@@ -281,6 +281,12 @@ A finite allowance falls by the number of tokens spent. The maximum uint256 allo
 
 Success requires a sender distinct from the pool. A successful sale also needs a recipient distinct from the pool. Successful ETH payouts and positive purchase refunds require a destination without code outside the precompile range. A rejecting contract needs a covered receiver and a child `REVERT`. Exhausting the child's gas does not establish that result.
 
+### Start trading after factory deployment
+
+The `market-factory` certificate includes [FactoryHistory.Supports](../Hence/Market/FactoryHistory.lean). Supply the creator, opening balances, deployment receipts, token addresses, successful registrations, participant addresses and requests in `FactoryHistory.Input`. The checker takes the factory address separately. It recovers the initial token and LP states directly from execution. [The factory guide](../examples/historical/Factory.md#from-deployment-to-trades) gives the exact scope and an executable example.
+
+An accepted workload also establishes the audit rule for all continuations that pass `Book.check` from the same post-registration ledger with the same participants. These checks can execute entire frames. A live factory contains CREATE, so the separate whole-image coverage test for read-only registries does not apply.
+
 ### Check a trade through two pools
 
 Run `Next.checkRouteOrder registry accountBook tokenSites pool k i` after a covered prefix. The eight routed methods name either a target token or its exchange. A token lookup requires a matching registry. A direct exchange address skips the lookup. A valid trading pair needs two unlocked pools with installed code and distinct tokens from the certified list.

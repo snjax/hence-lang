@@ -18,7 +18,7 @@ def profile : Profile := ⟨net.cfg, codeFactory, boot, body, MAKE_SITE, 0x1972�
 
 -- Use the Refines clause of the compiler's actual Required certificate.
 theorem valid : Valid profile := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h⟩ := delivered
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,h,_⟩ := delivered
   exact h
 
 def payer : Address := 0x200

@@ -65,7 +65,7 @@ def package(work, source, names):
     folder = work / "linked exchange"
     args = (source, folder, *ENGINE)
     built = json.loads(hence(work, "build", *args).splitlines()[-1])
-    assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates"
+    assert built["scope"] == "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
     files = {p.name: p.read_bytes() for p in folder.iterdir()}
     assert files.keys() == ARTIFACTS
     assert built["trust"] == json.loads(files[AUDIT]) and built["trust"]["policy"] == "native"

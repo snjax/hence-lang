@@ -85,7 +85,7 @@ class LeanBatch(unittest.TestCase):
         paths = {p.stem.removeprefix("test_market_")
                  for p in Path(__file__).parent.glob("test_market_*.py")}
         self.assertCountEqual(check.market_cases(True), paths)
-        self.assertCountEqual(check.market_cases(False), paths - {"access", "denial", "fee", "model", "recompile"})
+        self.assertCountEqual(check.market_cases(False), paths - {"access", "denial", "fee", "model", "recompile", "factory_history"})
 
     def test_auto_inventory(self):
         linked = "affine_ranges auto_local auto_quotes auto_word auto_packing auto_select auto_grouped auto_workload " \
