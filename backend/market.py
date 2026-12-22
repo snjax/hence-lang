@@ -13,6 +13,7 @@ import price
 import proportion
 from constructor import push
 from generate import Image, OPS, TRANSFER, lean_module
+from segments import forecast_table
 
 ROOT = lp.ROOT
 FACTORY = "3 159 SHL SLOAD"
@@ -631,6 +632,9 @@ def artifacts(*, check_history=False):
     yield "Hence/Market/Prices.lean", price.binding("Hence.Market", labels, reply="priceExit")
     yield "Hence/Market/Proportion.lean", proportion.binding("Hence.Market", labels)
     yield "Hence/Market/Binding.lean", lp.binding("Hence.Market", labels)
+    yield "Hence/Market/LocalSegments.lean", forecast_table(
+        "Hence.Market", exchange.sections(labels), code=rt, labels=labels,
+        stops=[labels["creatorWrite"] + 1])
     yield "Hence/Market/Segments.lean", lp.render(
         "Hence.Market.Paths", exchange.sections(labels), code=rt,
         imports=["Hence.Market.Code", "Hence.Proof.Blocks"])

@@ -79,10 +79,9 @@ theorem halt {rev : Bool} {data : Bytes} (p : ReachedFrom origin c i e s cap f t
   refine ⟨a,b,path.cost_le_need,Nat.le_trans small room,fun gas => ?_⟩
   rw [path.terminal h (Nat.lt_succ_self _), Nat.add_zero, Nat.max_eq_left path.cost_le_need]
 
-/-- REVERT is valid after writes, with a nonempty stack and scratch memory. -/
-theorem abort (p : ReachedFrom origin c i e s cap ⟨pc,xs,m⟩ t)
-    (arm : Region.reject c pc = true) (lim : xs.length ≤ 1022) (room : cap+5 ≤ bound) :
-    FinishedFrom origin c i e s bound true [] s := by
+theorem abortPath (arm : Region.reject c pc = true) (lim : xs.length ≤ 1022) :
+    Storage.Plain c i e ⟨pc,xs,m⟩ t 5 ⟨pc+3,0::0::xs,m⟩ t ∧
+    Storage.step c i e ⟨pc+3,0::0::xs,m⟩ t = .halt 0 true [] := by
   simp only [Region.reject,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at arm
   obtain ⟨⟨a,b,d,h,_⟩,_⟩ := arm
   have q : Path c i ⟨pc,xs,m⟩ 5 ⟨pc+3,0::0::xs,m⟩ := by
@@ -95,7 +94,14 @@ theorem abort (p : ReachedFrom origin c i e s cap ⟨pc,xs,m⟩ t)
   have stop : step c i ⟨pc+3,0::0::xs,m⟩ = .halt 0 true [] := by
     simp only [step,h]
     simp [expand,slice]
-  exact (p.fixed (Storage.Path.ofPure q)).halt (Storage.step_halt stop) room
+  exact ⟨Storage.Path.ofPure q,Storage.step_halt stop⟩
+
+/-- REVERT is valid after writes, with a nonempty stack and scratch memory. -/
+theorem abort (p : ReachedFrom origin c i e s cap ⟨pc,xs,m⟩ t)
+    (arm : Region.reject c pc = true) (lim : xs.length ≤ 1022) (room : cap+5 ≤ bound) :
+    FinishedFrom origin c i e s bound true [] s := by
+  have q := abortPath (i := i) (e := e) (t := t) (m := m) arm lim
+  exact (p.fixed q.1).halt q.2 room
 
 end ReachedFrom
 
