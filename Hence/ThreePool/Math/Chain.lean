@@ -66,7 +66,7 @@ macro "match_amount" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : t
     have hk := otherBound $h
     simp (config := {implicitDefEqProofs := false})
       [delta,scaled,afterD,first,second,difference,pay,scale,norm,mulDiv,charge,precision,
-       feeDenominator,Option.bind_assoc,otherCoin $h,coinGet _ hi,coinGet _ hj,coinGet _ hk,
+       feeDenominator,swapOutput,outputRule,DSL.Checked.Adjustment.apply,DSL.Checked.Bin.eval,Option.bind_assoc,otherCoin $h,coinGet _ hi,coinGet _ hj,coinGet _ hk,
        ↓selectFlag,rawRate,DSL.Checked.div,↓$divisor:ident,$rateLaw:ident])
 
 macro "match_price" h:ident "using" "[" divisor:ident "," rateLaw:ident "]" : tactic => `(tactic|

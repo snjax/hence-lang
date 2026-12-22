@@ -77,6 +77,30 @@ python3 -B scripts/test_three_pool_views.py --charge .work/Charge
 
 The checkout test uses the pinned Anvil node and benchmark constructor values. It checks both quotes, the minimum payout, rollback, actual token transfers, reserves and admin accrual in all six directions.
 
+## Change the swap rounding rule
+
+In the original pool, each swap leaves one unit of normalized reserves in the pool. [ThreePoolOutput.hence](ThreePoolOutput.hence) retains one basis point of the reserve difference, rounded up.
+
+```hence
+contract ThreePool {
+  checked lpRate(fee: UInt) = fee * 3 / 8
+  checked swapOutput(delta: UInt) = delta - (delta + 9999) / 10000
+}
+```
+
+Here `delta` is the normalized output reserve before the trade minus the reserve returned by the solver. A difference of 10,000 pays 9,999 before fees. A difference of 10,001 still pays 9,999. Both quotes and settlement apply the same rule before conversion or fees. They retain the historical order of those last two operations. Single-coin withdrawals use a separate formula.
+
+Write `swapOutput` after `lpRate` and the optional `charge`. It can return its argument or subtract a checked expression from it. Divisors must fold to positive constants. This profile uses checked arithmetic. If the addition overflows or the subtraction underflows, evaluation fails. The verifier binds the rule to the supplied source bytes and checks that the resulting function agrees on both defined and undefined inputs and never pays more than the difference. This bound alone does not establish fair pricing.
+
+```sh
+src=examples/historical/ThreePoolOutput.hence
+hence build "$src" .work/Adjusted --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py --output .work/Adjusted --history .work/OutputHistory
+hence verify "$src" .work/Adjusted --engine three-pool-linked --trust native --replay .work/OutputHistory
+```
+
+On a checkout with the pinned Anvil, the test computes the deduction independently by ceiling division. It checks that both quotes and the payment differ from the original rule in all six directions, that raising the minimum by one causes rollback, and that balances and admin fees match the model.
+
 ## Change reserve units
 
 [ThreePoolUnits.hence](ThreePoolUnits.hence) sets both secondary assets to eight decimal places. Coin 0 always has 18. The pool holds and pays native units. For the invariant it multiplies coins 1 and 2 by `10^(18 - pairedDecimals)`. An eight-decimal token amount of 100,000,000 therefore contributes the same normalized reserve as 10¹⁸ units of coin 0.

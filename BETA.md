@@ -67,6 +67,7 @@ The historical generators implement a narrower set of changes than Auto. These r
 | ThreePool | [Reference linked model](examples/historical/ThreePool.md) with LP and three coins | 64 transactions, 47 child calls, 6,117,185 gas |
 | ThreePool | [Two deadline changes, event and getter](examples/historical/ThreePoolActions.hence) | 41/41 successful entries, 78 transactions, 47 child calls, 6,528,103 gas. Runtime 8,776 bytes |
 | ThreePool | [Eight-decimal pair](examples/historical/ThreePoolUnits.hence) on a different workload | 41 transactions, 45 child calls, 5,683,079 gas. Runtime shrank from 8,553 to 8,532 bytes |
+| ThreePool | [Retain one basis point of the normalized reserve difference](examples/historical/ThreePoolOutput.hence) before fees | 41 transactions including 7 reverts, 45 child calls, 5,691,608 gas. Runtime 8,567 bytes, up 14 bytes from the reference |
 
 An admitted Market history has an execution in request order. [ServiceRoots.Prefixes](Hence/IR/Auto/ServicePrefixes.lean) also describes the ledger and first obstruction for arbitrary lists. [JointHistory](Hence/IR/Auto/Batch/JournalPrefix.lean) ties pool, LP and token results to a common execution in ThreePool. The universal results allow an explicit collision witness for distinct storage keys. A concrete `--requests` check verifies the required separation for that sequence. Keep these scopes separate in release claims.
 

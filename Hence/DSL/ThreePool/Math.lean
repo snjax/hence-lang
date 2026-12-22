@@ -1,4 +1,4 @@
-import Hence.DSL.Checked.Scale
+import Hence.DSL.Checked.Adjustment
 import Hence.DSL.UInt
 
 /-!
@@ -142,13 +142,24 @@ def getY (xp : Triple) (amp i j x : Nat) : Option Nat := do
   guard (i < 3 ∧ j < 3 ∧ i ≠ j)
   getYD (xp.set i x) amp j (← getD xp amp)
 
-/-- Gross output in scaled units, with the historical one-unit deduction. -/
+def outputSource (raw : List Nat) : Except String Checked.Expr := do
+  let rules ← Checked.Scale.declarations raw "ThreePool" "lpRate"
+  return rules.output.getD (.bin .sub (.arg 0) (.lit 1))
+
+def outputRule : Checked.Expr := by_elab
+  match Checked.Adjustment.select (outputSource ruleBytes) with
+  | .ok e => return Lean.toExpr e
+  | .error reason => Lean.throwError reason
+
+def swapOutput (delta : Nat) := Checked.Adjustment.apply delta outputRule
+
+/-- Gross output in scaled units, before fees and conversion to coin units. -/
 def gross (xp : Triple) (amp i j dx : Nat) (underlying : Bool) : Option Nat := do
   guard (i < 3 ∧ j < 3 ∧ i ≠ j)
   let delta ← if underlying then mul dx (unit i) else mulDiv dx (rate i) precision
   let x ← add (xp.get i) delta
   let y ← getY xp amp i j x
-  sub (← sub (xp.get j) y) 1
+  swapOutput (← sub (xp.get j) y)
 
 def charge (amount fee : Nat) := mulDiv amount fee feeDenominator
 

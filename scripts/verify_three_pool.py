@@ -39,6 +39,16 @@ def parse_config(raw):
     query = f'''import Hence.DSL.ThreePool.Contract
 open Hence
 set_option maxRecDepth 64000
+private def symbol : DSL.Checked.Bin → String
+  | .add => "+"
+  | .sub => "-"
+  | .mul => "*"
+  | .div => "/"
+private def display : DSL.Checked.Expr → String
+  | .arg _ => "delta"
+  | .lit n => toString n
+  | .bin op a b => "(" ++ display a ++ " " ++ symbol op ++ " " ++ display b ++ ")"
+  | .test .. => "<unsupported>"
 #eval show IO Unit from do
   let raw := {list(raw)}
   match DSL.Checked.Scale.parse raw "ThreePool" "lpRate" with
@@ -50,7 +60,9 @@ set_option maxRecDepth 64000
         | throw (IO.userError "Invalid fee rule")
       let .ok scale := DSL.ThreePool.Math.pairedScaleFor raw
         | throw (IO.userError "Invalid coin precision")
-      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, tokens,
+      let .ok output := DSL.Checked.Adjustment.select (DSL.ThreePool.Math.outputSource raw)
+        | throw (IO.userError "Invalid swapOutput deduction or divisor")
+      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, (display output :: tokens),
         [g.maxFee, g.maxAdminFee, g.adminDelay, divisor, scale])).compress)
     | .error e, _, _ | _, .error e, _ | _, _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
@@ -75,6 +87,8 @@ def rate_binding(raw):
             '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n'
             '  DSL.Checked.ProductRate.Realizes (DSL.ThreePool.Math.chargeSource rateSource)\n'
             '    DSL.ThreePool.Math.feeDenominator DSL.ThreePool.Math.charge ∧\n'
+            '  DSL.Checked.Adjustment.Realizes (DSL.ThreePool.Math.outputSource rateSource)\n'
+            '    DSL.ThreePool.Math.swapOutput ∧\n'
             '  (DSL.ThreePool.Math.governanceFor rateSource).toOption = some DSL.ThreePool.governance ∧\n'
             '  (DSL.ThreePool.Math.pairedScaleFor rateSource).toOption = some DSL.ThreePool.Math.pairedScale ∧\n'
             '  (∀ i, DSL.ThreePool.Math.unit i = if i = 0 then 1 else DSL.ThreePool.Math.pairedScale) ∧\n'
@@ -84,6 +98,7 @@ def rate_binding(raw):
             '  (DSL.ThreePool.interfaceFor rateSource).toOption = some DSL.ThreePool.abi ∧\n',
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
             "  refine ⟨DSL.Checked.ProductRate.realizes (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
+            "  refine ⟨DSL.Checked.Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel), ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨fun _ => rfl, ?_⟩\n"

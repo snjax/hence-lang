@@ -147,7 +147,7 @@ def fixture(node, pool):
             'timestamp': timestamp, 'calldata': calldata, 'returndata': node.call(pool, calldata)}
 
 
-def quote(balances, amp, fee, admin_fee, i, j, dx):
+def quote(balances, amp, fee, admin_fee, i, j, dx, *, deduction=lambda delta: 1):
     """Independent unbounded integer model, evaluated only on successful test vectors."""
     scale = [10**18 // u for u in UNIT]
     xp = [x * a for x, a in zip(balances, scale)]
@@ -174,7 +174,8 @@ def quote(balances, amp, fee, admin_fee, i, j, dx):
         y = (y * y + c) // (2 * y + b - d)
         if abs(y - prev) <= 1:
             break
-    raw = xp[j] - y - 1
+    delta = xp[j] - y
+    raw = delta - deduction(delta)
     gross = raw // scale[j]
     normalized_fee = raw * fee // 10**10
     return {'quote': gross - gross * fee // 10**10,

@@ -5,9 +5,9 @@ from functools import lru_cache
 import json
 
 if __package__:
-    from . import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    from . import bucket, checked, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 else:
-    import bucket, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
+    import bucket, checked, constructor, fixed, fixed_calls, fixed_choice_queries, fixed_deposit, fixed_exchange, fixed_imbalance, fixed_indexed_pair, fixed_indexed_payout, fixed_kernel, fixed_liquidity, fixed_payout, fixed_product, fixed_mixed_queries, fixed_queries, fixed_series, fixed_updates, generate, regions, three_math, lift, lift_kernel, lift_remote, lift_chain, lift_graph
 
 
 _plans = fixed.Batch()
@@ -306,6 +306,14 @@ def _schedule(raw, plan, invariant):
 
 
 @_plans.plan
+def output_block():
+    expr = fixed.query("Hence.DSL.ThreePool.Math",
+                       "IO.println (ast Hence.DSL.ThreePool.Math.outputRule).compress",
+                       drivers=(fixed.ROOT / "scripts/CheckedSource.lean",))
+    return checked.compile_ast(1, expr)
+
+
+@_plans.plan
 def _invariant():
     return _solver("Invariant.hence", True)
 
@@ -334,7 +342,7 @@ def runtime(*, updates=None, compact_tail=True):
     generate_body(image, methods, events, entries=entries)
     three_math.emit_ramp(image)
     trade = exchange()
-    three_math.emit_quote(image, fee_denominator=trade.denominator,
+    three_math.emit_quote(image, output=output_block(), fee_denominator=trade.denominator,
                           precision=trade.precision, unit=trade.scale)
     inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)

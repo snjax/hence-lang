@@ -211,7 +211,13 @@ def units(folder, history=None):
         trades(folder, "ThreePoolUnits.hence", 1, history)
 
 
-def trades(folder, example, divisor, history):
+def output(folder, history=None):
+    # Subtract one basis point rounded upwards. Independent of the chosen
+    # checked intermediates in the DSL, including its addition boundary.
+    trades(folder, "ThreePoolOutput.hence", 1, history, deduction=lambda n: -(-n // 10000))
+
+
+def trades(folder, example, divisor, history, *, deduction=None):
     assert len(methods_for(folder, example)) == 38
     with deployed(folder) as (node, pool, lp):
         coins = [f"0x{node.read(pool, 'coins(uint256)', i):040x}" for i in range(3)]
@@ -230,8 +236,14 @@ def trades(folder, example, divisor, history):
         assert curve.FEE % divisor == curve.ADMIN_FEE % divisor == 0
         for i, j in permutations(range(3), 2):
             dx = 1000 * curve.UNIT[i] + 11
-            expected = curve.quote(state["reserves"], curve.A, curve.FEE // divisor,
-                                   curve.ADMIN_FEE // divisor, i, j, dx)
+            args = (state["reserves"], curve.A, curve.FEE // divisor,
+                    curve.ADMIN_FEE // divisor, i, j, dx)
+            expected = curve.quote(*args)
+            if deduction is not None:
+                baseline = expected
+                expected = curve.quote(*args, deduction=deduction)
+                for key in ("exchange", "quote"):
+                    assert 0 < expected[key] < baseline[key]
             for name in ("get_dy", "get_dy_underlying"):
                 sig = name + "(int128,int128,uint256)"
                 assert node.read(pool, sig, i, j, dx) == expected["quote"]
@@ -278,14 +290,15 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--policy", dest="run", action="store_const", const=proposals)
     modes.add_argument("--charge", dest="run", action="store_const", const=charges)
+    modes.add_argument("--output", dest="run", action="store_const", const=output)
     modes.add_argument("--units", dest="run", action="store_const", const=units)
     modes.add_argument("--actions", dest="run", action="store_const", const=actions)
     parser.set_defaults(run=check)
-    parser.add_argument("--history", type=Path, help="save a fresh --actions, --charge or --units workload for --replay")
+    parser.add_argument("--history", type=Path, help="save a fresh --actions, --charge, --output or --units workload for --replay")
     options = parser.parse_args()
     if options.history:
-        if options.run not in (charges, units, actions):
-            parser.error("--history requires --actions, --charge or --units")
+        if options.run not in (charges, output, units, actions):
+            parser.error("--history requires --actions, --charge, --output or --units")
         options.run(options.package, options.history)
     else:
         options.run(options.package)

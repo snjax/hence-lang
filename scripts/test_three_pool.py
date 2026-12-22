@@ -38,7 +38,9 @@ def checked_rate(files, source, package):
         rejected(lambda: pool.certify({**priced, pool.RATE: charge}), "decide")
         units = rate.replace(b"{", b"{ const pairedDecimals = 8 ")
         rejected(lambda: pool.certify({**priced, pool.RATE: units}), "decide")
-    print("Checked commuted lpRate and rejected forged rate, charge, views, units and proposal policy", flush=True)
+        adjusted = rate.replace(b"}", b"checked swapOutput(delta: UInt) = delta - 2 }")
+        rejected(lambda: pool.certify({**priced, pool.RATE: adjusted}), "decide")
+    print("Checked commuted lpRate and rejected forged rate, charge, swapOutput, views, units and proposal policy", flush=True)
 
 
 def selected_formulas(files, folder):
@@ -147,9 +149,10 @@ def peer_controls(package, proof, *, native_images=False):
     compact = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
     assert full in expected and statement == expected.replace(full, compact)
     assert base.count("native_decide") == 1
-    # Only the four byte comparisons may change. Both formulas remain
+    # Only the four byte comparisons may change. All source equations remain
     # checked by the kernel, even with native image checks.
-    assert fast.count("(by decide +kernel)") == 3
+    assert fast.count("(by decide +kernel)") == 6
+    assert "Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel)" in fast
     assert fast == base.replace(":= by decide +kernel", ":= by native_decide")
     assert fast.count("native_decide") == 5
     assert "native_decide" not in pool.request(files)[1]

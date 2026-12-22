@@ -53,6 +53,7 @@ Hence.DSL.Source
 Hence.DSL.BinarySource.Header
 Hence.DSL.Check
 Hence.DSL.Checked
+Hence.DSL.Checked.Adjustment
 Hence.DSL.Checked.Scale
 Hence.DSL.Checked.Source
 Hence.DSL.Core
@@ -1302,6 +1303,7 @@ Hence.DSL.Property.Order
 Hence.DSL.BinarySource.Header
 Hence.DSL.Check
 Hence.DSL.Checked
+Hence.DSL.Checked.Adjustment
 Hence.DSL.Checked.Fold
 Hence.DSL.Checked.Scale
 Hence.DSL.Checked.Solver

@@ -24,7 +24,7 @@ def first (xp : Triple) (i j x : Nat) :=
 def second (xp : Triple) (i j x : Nat) :=
   if 3-i-j < i then x else xp.get (3-i-j)
 
-def difference (reserve y : Nat) := do sub (← sub reserve y) 1
+def difference (reserve y : Nat) := do swapOutput (← sub reserve y)
 
 def afterD (xp : Triple) (a i j dx d : Nat) : Option Nat := do
   let x ← add (xp.get i) dx
@@ -70,7 +70,7 @@ theorem factored (h : valid i j) (u : Bool) (b : Triple) (a dx : Nat) :
           | apply congrArg (fun f : Nat → Option Nat => mul dx (unit i) >>= f)
     funext n
     rw [commute (add (xp.get i) n) (getD xp a) (fun x d =>
-      do let y ← getYD (xp.set i x) a j d; sub (← sub (xp.get j) y) 1)]
+      do let y ← getYD (xp.set i x) a j d; swapOutput (← sub (xp.get j) y))]
     simp only [afterD,difference,retained h]
 
 theorem price (u : Bool) (b : Triple) (a fee i j dx : Nat) :

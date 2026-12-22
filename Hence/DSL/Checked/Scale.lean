@@ -34,34 +34,44 @@ def Scale.parameters (raw : List Nat) (model : String) :
   unless name = model do throw s!"expected contract {model}"
   constants 16 ts
 
-/-- One unary scale, an optional binary fee rule and the remaining source tokens.
-    The importing model checks the second rule's name and semantics. -/
-def Scale.declarations (raw : List Nat) (model rule : String) :
-    Except String (Expr × Option (String × Expr) × List String) := do
+/-- An optional checked fee and an optional adjustment of the amount
+    available for payment. Parse all rules before exposing any of them. -/
+structure Scale.Rules where
+  scale : Expr
+  rate : Option (String × Expr) := none
+  output : Option Expr := none
+  remaining : List String
+
+def Scale.declarations (raw : List Nat) (model rule : String) : Except String Rules := do
   let (_,ts) ← parameters raw model
   let (fn,[_],e,rest) ← internalRule ts
     | throw s!"expected checked {rule}(fee: UInt) = expression"
   unless fn = rule do throw s!"expected the internal rule {rule}"
-  if rest.head? == some "checked" then
+  let (rate,rest) ← if rest.head? == some "checked" && rest[1]? != some "swapOutput" then do
     let (name,[_,_],f,tail) ← internalRule rest
       | throw "expected two parameters in the second rule"
     unless name != rule do throw s!"duplicate rule {name}"
+    pure (some (name,f), tail)
+  else pure (none, rest)
+  if rest.head? == some "checked" then
+    let ("swapOutput",[_],f,tail) ← internalRule rest
+      | throw "expected checked swapOutput(delta: UInt)"
     if tail.head? == some "checked" then throw "unexpected additional checked rule"
-    return (e,some (name,f), tail)
-  return (e,none, rest)
+    return ⟨e,rate,some f,tail⟩
+  return ⟨e,rate,none,rest⟩
 
 def Scale.source (raw : List Nat) (model rule : String) : Except String Expr :=
-  Prod.fst <$> declarations raw model rule
+  Rules.scale <$> declarations raw model rule
 
 def Scale.remaining (raw : List Nat) (model rule : String) : Except String (List String) :=
-  (fun row => row.2.2) <$> declarations raw model rule
+  Rules.remaining <$> declarations raw model rule
 
 namespace ProductRate
 
 def term (d : Nat) : Expr := .bin .div (.bin .mul (.arg 0) (.arg 1)) (.lit d)
 
 def source (raw : List Nat) (model scale rule : String) (fallback : Nat) : Except String Expr := do
-  let (_,extra,_) ← Scale.declarations raw model scale
+  let extra := (← Scale.declarations raw model scale).rate
   let some (name,e) := extra | return term fallback
   unless name = rule do throw s!"unknown rule {name}, expected {rule}"
   return e

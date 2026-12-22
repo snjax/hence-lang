@@ -88,12 +88,15 @@ def emit_ramp(image, *, reject="reject", label="ramp", live_only=False):
     image.emit(f"{label}.up: DEST DUP4 SWAP1 SUB {checked('MUL!', reject)} DIV SWAP1 ADD SWAP1 JUMP")
 
 
-def emit_quote(image, *, fee_denominator=10**10, precision=10**18, unit=10**12, reject="reject", d="getD", y="solveY"):
+def emit_quote(image, *, output=None, fee_denominator=10**10, precision=10**18, unit=10**12, reject="reject", d="getD", y="solveY"):
     """[x,y,z,amp,fee,i,j,dx,ret,...] -> [dy,...]. Raw reserves, distinct i,j < 3.
     gross omits fee and returns scaled output before fees. All preserve memory.
     Emit both solvers separately to share them with the other operations.
     """
     p, rate = precision, unit * precision
+    # Both quotes and exchange use this single checked block on the
+    # normalized reserve difference. Keep the legacy stand-alone helper.
+    adjustment = "1 SWAP1 SUB!" if output is None else output.body(reject)
     for suffix in ("", "Underlying"):
         quote, gross = "getDy"+suffix, "gross"+suffix
         price = f"{unit} 1" if suffix else f"{rate} {p}"
@@ -119,7 +122,7 @@ def emit_quote(image, *, fee_denominator=10**10, precision=10**18, unit=10**12, 
         DUP4 DUP2 DUP12 DUP5 LT PICK DUP2 DUP6 DUP13 DUP6 LT PICK
         @difference SWAP13 POP SWAP8 POP SWAP8 POP POP POP SWAP9 POP POP SWAP5 POP POP
         @{y} JUMP
-        difference: DEST SWAP1 SUB! 1 SWAP1 SUB! SWAP1 JUMP
+        difference: DEST SWAP1 SUB! {adjustment} SWAP1 JUMP
     """, reject))
 
 
