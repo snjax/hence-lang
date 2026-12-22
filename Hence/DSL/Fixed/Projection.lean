@@ -21,7 +21,7 @@ structure Projection (σ : Type) where
 namespace Projection
 variable {σ : Type}
 
-def read (v : Projection σ) (s : σ) : Nat :=
+@[simp] def read (v : Projection σ) (s : σ) : Nat :=
   match v with
   | ⟨_,.bool,f,_⟩ => if (show Bool from f s) then 1 else 0
   | ⟨_,.uint,f,_⟩ => f s
