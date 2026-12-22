@@ -72,6 +72,45 @@ theorem placed {d : Proxy.Config} {sender nonce ledger}
     simp [Calls.precompile,Nat.not_le_of_lt h]
   exact ⟨diff,n1,n2,free,first,second,away h3,away h1,away h2⟩
 
+/-- The deployment proof only needs the relay's addresses and exact bytes. -/
+structure InstalledAt (d : Proxy.Config) (code : Bytes) (a : DSL.Contract) (l : Layout) (rt rt' : Bytes)
+    (sender target : Address) (j : State) : Prop where
+  first : j.ledger.code d.first = rt
+  second : j.ledger.code d.second = rt'
+  proxy : j.ledger.code target = code
+  initializes : a.initializes sender.val [] {result := .success 0} (state l (project j target))
+  active : Typed a l false (project j target)
+  ready : ∀ f : Frame, f.owner = target → f.codeAt = target → WorldReady a l code j f
+
+theorem Boot.launch {d : Proxy.Config} {raw raw' a b l' ys init' rt' deploy code}
+    (boot : Boot xs l deploy code)
+    (old : Verified raw a l xs init rt) (next : Verified raw' b l' ys init' rt')
+    (stable : Durable l) (start : ∀ s, Typed a l false s ↔ Ready a l s)
+    {ledger} (atAddr : Proxy.Placement d target ledger) (x y z : Proxy.Setup)
+    (enough1 : Budget xs l init rt x) (enough2 : Budget ys l' init' rt' y)
+    (enough : Budget xs l deploy code z) :
+    ∃ s t j, Account.launch init ledger x.sender d.first x.gas x.access = some s ∧
+      Account.launch init' s.ledger y.sender d.second y.gas y.access = some t ∧
+      Account.launch deploy t.ledger z.sender target z.gas z.access = some j ∧
+      InstalledAt d code a l rt rt' z.sender target j := by
+  obtain ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,copied,originalState⟩ :=
+    triple atAddr (Boot.installs old.creation enough1) (Boot.installs next.creation enough2)
+      (boot.installs enough)
+  have current := copied.symm
+  -- Replay the verified first constructor at the proxy creator. Only
+  -- the returned code and the sufficient budget change.
+  let z' := {z with gas := Genesis.cap xs (slot l) init rt + EVM.Deployment.accessFee z.access}
+  have original : Boot xs l init rt := old.creation
+  obtain ⟨_,ran⟩ := original.installs (target := target) (x := z') (Nat.le_refl _)
+  have ready := (old.fresh z'.sender.isLt ran).2.reset stable current
+  refine ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,?_,(start _).mpr ready,?_⟩
+  · rw [← stable.same current]
+    exact (old.initializes _ _ _ z.sender.isLt).1
+  · intro f owner dest
+    refine ⟨dest ▸ atAddr.native,dest ▸ proxyCode,?_,owner ▸ ready.1⟩
+    rw [owner,originalState,current]
+    exact ready.1.1
+
 structure Installed (d : Proxy.Recode.Image) (a : DSL.Contract) (l : Layout) (rt rt' : Bytes)
     (sender target : Address) (j : State) : Prop where
   first : j.ledger.code d.first = rt
@@ -117,24 +156,10 @@ theorem ProxyDeployment.launch {deploy code admin firstAddr secondAddr cap l l' 
   | @fixed ys next =>
     refine ⟨d,a,b,xs,ys,img,cfg,old,next,boot,protocol,?_⟩
     intro target ledger atAddr x y z enough1 enough2 enough
-    obtain ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,copied,originalState⟩ :=
-      triple atAddr (Boot.installs old.creation enough1) (Boot.installs next.creation enough2)
-        (boot.installs enough)
-    have current := copied.symm
-    -- Replay the verified first constructor at the proxy creator. Only
-    -- the returned code and the sufficient budget change.
-    let z' := {z with gas := Genesis.cap xs (slot l) init rt + EVM.Deployment.accessFee z.access}
-    have original : Boot xs l init rt := old.creation
-    obtain ⟨_,ran⟩ := original.installs (target := target) (x := z') (Nat.le_refl _)
-    have ready := (old.fresh z'.sender.isLt ran).2.reset storage.stable current
-    rw [← img] at proxyCode
-    refine ⟨s,t,j,f1,f2,f3,firstCode,secondCode,proxyCode,?_,(protocol.start _).mpr ready,?_⟩
-    · rw [← storage.stable.same current]
-      exact (old.initializes _ _ _ z.sender.isLt).1
-    · intro f owner dest
-      refine ⟨dest ▸ atAddr.native,dest ▸ proxyCode,?_,owner ▸ ready.1⟩
-      rw [owner,originalState,current]
-      exact ready.1.1
+    obtain ⟨s,t,j,f1,f2,f3,post⟩ :=
+      boot.launch old next storage.stable protocol.start atAddr x y z enough1 enough2 enough
+    subst code
+    exact ⟨s,t,j,f1,f2,f3,post.first,post.second,post.proxy,post.initializes,post.active,post.ready⟩
 
 /-- Three consecutive CREATE addresses, including the eventual proxy.
     Submit these zero-value transactions from the same sender and nonce
