@@ -43,7 +43,19 @@ example (h : NetworkDelivery) (scope : World.Address → LP.Scope)
 -- frames. Removing all but the creator cannot certify this workload.
 example (h : NetworkDelivery) :
     Market.Replay.Book.Certified serviceSpec.result serviceRoots plan creator tokenSites
-      launched accountBook workload := h.2.2.2.2.2.2.2
+      launched accountBook workload := h.2.2.2.2.2.2.2.2.1
+
+-- No supplied journal, successful run, address list or slot premise.
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
+    (fit : ServiceRoots.Admits plan (fun _ _ => True) World.Execution.Coverage.Ordinary launched xs) :
+    Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched xs :=
+  h.2.2.2.2.2.2.2.1.2.1 xs fit
+
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
+    (ok : ServiceRoots.admission plan launched xs = true) :
+    Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched xs :=
+  h.2.2.2.2.2.2.2.1.2.2 xs ok
+
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide
 
@@ -86,6 +98,13 @@ def main():
         assert "LP.Separate" in network["interleaved"]["auditRequires"]
         assert network["interleaved"]["projectionRequires"] == ["ServiceRoots.Stable"]
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
+        inputs = network["interleaved"]["universal"]
+        assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
+        assert inputs["admission"] == dict(theorem="ServiceRoots.Decides",
+            check="ServiceRoots.admission", workloadAccepted=True, inputs=168,
+            checkedInputs="Market.Replay.CheckedInputs")
+        assert any(".networkDelivery." in f["name"] and "fundingCheck" in f["claim"]
+                   for f in trust["additional"])
         book = network["interleaved"]["book"]
         assert book["workloadAccepted"] and not book["conflictFallback"]
         assert any(".networkDelivery." in f["name"] and "Book.check" in f["claim"]

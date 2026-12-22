@@ -1,21 +1,11 @@
 import Hence.Market.RootPolicy
-import Hence.Market.LiveInputs
-import Hence.IR.Auto.ServiceAuto
-import Hence.IR.Auto.TokenPeers
+import Hence.Market.Histories
 import Hence.IR.Auto.Batch.FundedInputs
 
 /-! Discharge the input obligations of interleaved, installed pool histories.
     A compiler witness supplies the ABI policy, never the scope or the results. -/
 namespace Hence.Market.Replay
 open World World.Execution Proof IR.Auto IR.Auto.ServiceReplay DSL.Exchange.Full
-
-def checks (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) :
-    ServiceRoots.Checks (networkSpec lp exchange actions boot body base total) where
-  scope := scopeOf
-  separate := keysOk
-  admit := ambientOK
-  valid := keysOk.sound
-  allowed mem h := inputsOfMember mem (ambientOK.sound h)
 
 variable {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : Nat}
   {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}
@@ -59,7 +49,7 @@ theorem joint (c : ServiceRoots.Checks (networkSpec lp exchange actions boot bod
 def Automatic (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) (workload : Option (List Request)) (balances : Batch.ValueReplay.Balances) : Prop :=
-  let c := checks lp exchange actions boot body base total
+  let c := historyChecks (networkSpec lp exchange actions boot body base total).result
   Joint c roots plan creator tokens j workload balances ∧
     ∀ xs book, test c roots plan creator tokens j (some xs) book = true →
       Joint c roots plan creator tokens j (some xs) book
@@ -67,7 +57,7 @@ def Automatic (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base tot
 theorem automatic (installed : Bundle.Installed plan j)
     (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
     (subset : roots ⊆ plan) (rules : ∀ d ∈ roots, (networkSpec lp exchange actions boot body base total).Rule d)
-    (pass : test (checks lp exchange actions boot body base total)
+    (pass : test (historyChecks (networkSpec lp exchange actions boot body base total).result)
       roots plan creator tokens j workload balances = true) :
     Automatic lp exchange actions boot body base total roots plan creator tokens j workload balances :=
   ⟨joint _ installed linked subset rules pass, fun _ _ => joint _ installed linked subset rules⟩

@@ -21,11 +21,19 @@ set_option maxHeartbeats 80000000
 
 
 def network(replay):
-    _, _, declarations, book, checked = receipts.participants()
+    _, origins, declarations, book, checked = receipts.participants()
+    # The fixed five images and post-CREATE balances must discharge funding.
+    # A hint from the producer cannot weaken the expected theorem.
+    claim, term = receipts.histories(origins, True)
     return service_network.market(replay, ROLES,
         "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
         extra=" (tokenImage : image1 = Token.code)",
-        extension=(book, checked),
+        extension=(f"""{claim} ∧
+  {book} ∧ ServiceRoots.Decides plan launched ∧
+  workload.any (ServiceRoots.admission plan launched) = true""",
+                   f"""{term},
+    Market.Replay.Book.Certified.withAdmission ({checked})
+      (cert.deployed settled free).installed linked"""),
         properties="""
 def serviceSpec : ServiceRoots.Interface LP.Scope where
   valid := LP.Separate
@@ -119,6 +127,9 @@ def certify(files, directory, out, *, compare=False, model=False):
     print("CREATE plan and interleaved execution verified for both Market instances. "
           "Each stable projection has its own DSL audit.")
     summary["serviceNetwork"] = service_network.report(replay, ROLES)
+    summary["serviceNetwork"]["interleaved"]["universal"] = receipts.history_report(
+        replay, True, ["Request.payable", "directEntry", "Coverage.Ordinary"],
+        ["Funds.total < EVM.modulus", "Funds.noDelegate"])
     summary["serviceNetwork"]["interleaved"]["book"] = receipts.book_report()
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])

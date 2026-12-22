@@ -757,9 +757,11 @@ Hence.IR.Auto.ServiceJournalPolicy
 Hence.IR.Auto.ServicePeers
 Hence.IR.Auto.ServiceProjection
 Hence.IR.Auto.ServiceRootAudits
+Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceRoots
 Hence.IR.Auto.ServiceStateHistory
 Hence.IR.Auto.ServiceTopology
+Hence.IR.Auto.ServiceUniversal
 Hence.IR.Auto.ServiceVisits
 Hence.IR.Auto.SlotIndex
 Hence.IR.Auto.Spec
@@ -768,11 +770,13 @@ Hence.IR.Auto.TokenPeers
 Hence.IR.Auto.TokenReceipts
 Hence.IR.Auto.UniqueCells
 Hence.Market.Book
+Hence.Market.Histories
 Hence.Market.LiveInputs
 Hence.Market.StateHistory
 Hence.Proof.Activate
 Hence.Proof.Bundle.Calls
 Hence.Proof.Bundle.Launch
+Hence.Proof.Bundle.Network
 Hence.Proof.Deployment
 Hence.Registry.Certified
 Hence.Registry.Code
@@ -798,8 +802,10 @@ Hence.Token.Receipt
 Hence.Token.Scope
 Hence.Token.Table
 Hence.World.CodeCoverage
+Hence.World.CodeDirect
 Hence.World.CodeImages
 Hence.World.CodeNetwork
+Hence.World.CodeProbe
 Hence.World.CodeProgress
 Hence.World.ExecutionStorage
 Hence.World.InstructionSet
@@ -820,7 +826,6 @@ Hence.IR.Auto.Batch.CompareReplay
 Hence.IR.Auto.Batch.CompareReplay
 
 [market-entry Required abi-service]
-Hence.IR.Auto.CallAbort
 +model
 Hence.DSL.Ambient
 Hence.DSL.Conservation
@@ -882,6 +887,7 @@ Hence.Exchange.Table
 Hence.Exchange.WireTable
 Hence.IR.Auto.Access
 Hence.IR.Auto.Batch.FrameCost
+Hence.IR.Auto.CallAbort
 Hence.IR.Auto.CallWord
 Hence.IR.Auto.DirectScan
 Hence.IR.Auto.Events
@@ -1055,13 +1061,13 @@ Hence.IR.ServiceWords
 Hence.IR.StaticABI
 Hence.LP.Layout
 Hence.LP.Meaning
-Hence.Market.AutoNetwork
 Hence.Market.BaseResult
 Hence.Market.Exact.Meter
 Hence.Market.Exact.Read
 Hence.Market.Find
 Hence.Market.FrameGas
 Hence.Market.GetterReplay
+Hence.Market.Histories
 Hence.Market.InputCoverage
 Hence.Market.InteractionFailure
 Hence.Market.Layout
@@ -1186,9 +1192,8 @@ Hence.IR.Auto.Remote.Support
 Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceSlotPolicy
 Hence.IR.Auto.Spec
+Hence.Market.AutoNetwork
 Hence.Market.Book
-Hence.Market.Funded
-Hence.Market.RootInputs
 Hence.Market.RootPolicy
 Hence.Market.SlotPolicy
 Hence.Proof.Bundle.Network

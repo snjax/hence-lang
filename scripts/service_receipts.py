@@ -145,26 +145,43 @@ def book_report():
         workloadAccepted=True, conflictFallback=False)
 
 
+def histories(origins, funded_inputs):
+    """Instantiate one input-only theorem with the result chosen by the verifier."""
+    # Keep the more general result for networks with delegation or large allocations.
+    target = "serviceSpec.result serviceRoots plan creator tokenSites launched"
+    claim = f"Market.Replay.Universal {target}"
+    term = f"Market.Replay.universal (result := serviceSpec.result) (cert.deployed settled free).installed linked subset rules {origins}"
+    if funded_inputs:
+        claim = f"({claim} ∧ Market.Replay.Funded {target} ∧ Market.Replay.CheckedInputs {target})"
+        term = f"""Market.Replay.withCheckedInputs
+      (Market.Replay.Universal.withFunds ({term}) (cert.deployed settled free)
+      linked (fun _ => rfl) (((trace.take Request.plan.length).getLast?.map (·.balances)).getD [])
+      rfl (by native_decide)) (cert.deployed settled free).installed linked"""
+    return claim, term
+
+
+def history_report(replay, funded_inputs, conditions, funding):
+    funded = None
+    if funded_inputs:
+        funded = dict(theorem="Market.Replay.Funded", conditions=funding,
+                      checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
+    return dict(
+        theorem="Market.Replay.Universal", requests="arbitrary", transactionFees=True,
+        tokens=[list(ROLES)[i] for i, idx in enumerate(ROLES.values()) if idx == 1], conditions=conditions, funded=funded,
+        admission=dict(theorem="ServiceRoots.Decides", check="ServiceRoots.admission",
+                       workloadAccepted=True, inputs=len(replay.rows) - len(ROLES),
+                       checkedInputs="Market.Replay.CheckedInputs" if funded else None))
+
+
 def batch(files, directory, *, base, total, compare=False):
     """Bind the replay to the three user-supplied DSL sources, not Candidate.raw."""
     model = "DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base)"
     pairs, replay, baseline, summary = prepare(files, directory, compare, model)
     values, extra, proof = inputs(pairs, replay, baseline)
     args = f"shares base actions boot body {base} {total}"
-    peers, origins, declarations, book, checked = participants()
-    # Keep the more general result for networks with delegation or large allocations.
-    target = f"{args} serviceRoots plan creator tokenSites launched"
-    claim = f"Market.Replay.Universal {target}"
-    term = f"Market.Replay.universal (cert.deployed settled free).installed linked subset rules {origins}"
-    funded = None
-    if funding_candidate(pairs, replay.rows[len(ROLES) - 1]["balances"]):
-        claim = f"({claim} ∧ Market.Replay.Funded {target} ∧ Market.Replay.CheckedInputs {target})"
-        term = f"""Market.Replay.withCheckedInputs
-      (Market.Replay.Universal.withFunds ({term}) (cert.deployed settled free)
-      linked (fun _ => rfl) (((trace.take Request.plan.length).getLast?.map (·.balances)).getD [])
-      rfl (by native_decide)) (cert.deployed settled free).installed linked"""
-        funded = dict(theorem="Market.Replay.Funded", conditions="coverage.networks.funded",
-                      checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
+    _, origins, declarations, book, checked = participants()
+    funded = funding_candidate(pairs, replay.rows[len(ROLES) - 1]["balances"])
+    claim, term = histories(origins, funded)
     plan, link = service_network.market(replay, ROLES,
         "service.installation.receipt creator {site}.target {site}.limit {site}.access (by decide)",
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
@@ -191,12 +208,8 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
-    summary["serviceNetwork"]["interleaved"]["universal"] = dict(
-        theorem="Market.Replay.Universal", requests="arbitrary", transactionFees=True,
-        tokens=[list(ROLES)[i] for i in peers], conditions="coverage.networks", funded=funded,
-        admission=dict(theorem="ServiceRoots.Decides", check="ServiceRoots.admission",
-                       workloadAccepted=True, inputs=len(replay.rows) - len(ROLES),
-                       checkedInputs="Market.Replay.CheckedInputs" if funded else None))
+    summary["serviceNetwork"]["interleaved"]["universal"] = history_report(
+        replay, funded, "coverage.networks", "coverage.networks.funded")
     summary["serviceNetwork"]["interleaved"]["book"] = book_report()
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],

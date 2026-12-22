@@ -66,6 +66,12 @@ Pass `--engine market` to both commands to check the full Market model with the 
 
 For every history admitted by `Book.check`, both pool projections and both token histories use this same set. The checker considers entered calls under reverted parents as well. It validates the original workload as a witness and never accepts a storage conflict as an alternative conclusion. It does not establish separation for addresses outside the set or prove progress for all inputs. To extend the set, include the new addresses in the opening balances, even with zero ETH, and regenerate the replay.
 
+### Checking a new transaction sequence
+
+What if Carol approves Dave after both pools have traded, but neither address appears in the original trace? Both profiles also prove [a result for arbitrary admitted requests](../../Hence/Market/Histories.lean). For a funded deployment, the inputs are just the requests. No one supplies Carol's expected result or the final state.
+
+The theorem guarantees execution, including the possibility of a revert. It checks the actual LP and token keys used in this sequence. Separate keys give a model audit on the shared journal. Any failure of separation requires two different keys with the same storage slot. See the [input and funding conditions](../../scripts/hence.md#which-histories-does-the-certificate-cover).
+
 ### Re-examination of expansion changes
 
 [Generator](../../scripts/market_replay.py) reads `ExchangeActions.hence` with imported base. [Deployment verification](../../Hence/IR/Auto/ServiceInstall.lean) connects bytes of creation with the installed code and empty storage. It covers any gas budget, value and access list. For a reference with a zero value and an empty list, you need 742 708 gas. When a non-empty list is added its cost. A non-zero value leads to a failure.
