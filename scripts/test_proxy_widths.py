@@ -3,9 +3,11 @@ from pathlib import Path
 import json
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import auto_migration
 import auto_proxy
+import auto_reader
 import auto_recode
 import lake_build
 from auto_trust import Tactics
@@ -147,6 +149,14 @@ def check(base):
     mode, cells = synthesize(wide, wide)
     assert 132 in cells
     trial("WideBid", "WideBid", mode, cells)
+    # At these fees counting two arguments instead of four wire words
+    # would also overstate the floor at the correct joint budget by one.
+    def metered(fee):
+        return SimpleNamespace(abi=wide["abi"], contract=wide["ast"]["contract"], fees=(fee, 0))
+
+    first, second = metered(3000), metered(3023)
+    assert auto_reader.rights(first, second)[0] == ("quote", 7892, 7915)
+    assert next(auto_reader.joint(first, second)) == ("quote", 7892, 7915, 7915, 27)
 
     # These pairs stress the index only. No migration compatibility is assumed.
     alloc = docs["Allocation"]

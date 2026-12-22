@@ -104,24 +104,21 @@ def minimum_left(size, gas):
 
 
 def joint(a, b):
-    sizes = {m["name"]: 4 + 32 * len(m["inputs"]) for m in a.abi if m["type"] == "function"}
-    for name, left, right in rights(a, b):
-        budget = max(left, right)
-        yield name, left, right, budget, minimum_left(sizes[name], budget)
-
-
-def rights(a, b):
-    """Quote the canonical width of every original ABI entry in both epochs."""
+    """Quote each original method in both epochs using its static wire width."""
     first, second = by_name(a), by_name(b)
-    rows = []
-    for m in a.abi:
-        if m["type"] != "function":
-            continue
+    # StaticABI.size counts the parser's flattened words. A tuple in abi.json
+    # is one argument but contributes two words to the proxy copy.
+    for m in a.contract["methods"]:
         name, size = m["name"], 4 + 32 * len(m["inputs"])
         if name not in second:
             raise ValueError(f"missing metered replacement method: {name}")
-        rows.append((name, proxy_budget(size, first[name]), proxy_budget(size, second[name])))
-    return rows
+        left, right = proxy_budget(size, first[name]), proxy_budget(size, second[name])
+        budget = max(left, right)
+        yield name, left, right, budget, minimum_left(size, budget)
+
+
+def rights(a, b):
+    return [(name, left, right) for name, left, right, _, _ in joint(a, b)]
 
 
 def schedule(readers, a, b):
