@@ -300,6 +300,13 @@ def hypotheses(image, facts, proofs, method):
         if name is None:
             proofs.append("  " + pred)
         else:
+            if pred.endswith(("/modulus) = 0", "/modulus) ≠ 0")):
+                # The high word controls this branch. On the zero exit
+                # the low word equals the complete mathematical result.
+                proofs.append(f"  simp only [ne_eq, Nat.div_eq_zero_iff_lt (show 0 < modulus by decide)] at {name}")
+                if pred.endswith(" = 0"):
+                    proofs.append(f"  have {name}Low := Nat.mod_eq_of_lt {name}")
+                continue
             if "|||" in pred:
                 algebra = ", ← Nat.add_eq_zero_iff" if pred.startswith("(flag ((") and quotient_guard(method, sum_only=True) else ""
                 proofs.append(f"  simp only [ne_eq, Proof.flag_zero, Nat.or_eq_zero_iff, Decidable.not_not{algebra}] at {name}")

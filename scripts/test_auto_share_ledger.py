@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import auto_fullmath
 from auto_tune import GAS, sandbox, send
 from test_affine import compile_ast
 from backend.auto import local_divisions, simplify_bias
@@ -142,6 +143,44 @@ def ceiling(rpc, folder, data, image):
         call("amount", expected=last)
 
 
+CREDIT = b"""contract Credit {
+  state total: uint256
+  external credit(x: UInt, y: UInt, d: UInt) {
+    total += x * y / d
+  }
+}"""
+CEIL_CREDIT = CREDIT.replace(b"total += x * y / d", b"""let n = min ? { n * d >= x * y }
+    total = n + total""")
+RAW_CREDIT = CREDIT.replace(b": uint256", b": UInt")
+GUARDED_CREDIT = RAW_CREDIT.replace(b"total += x * y / d", b"""let n = max ? { n * d <= x * y }
+    require n <= 2^256 - 1 - total
+    total += n""")
+REVERSED_CREDIT = GUARDED_CREDIT.replace(b"n <= 2^256 - 1 - total", b"total <= 2^256 - 1 - n")
+
+
+def credit(rpc, folder, data, image, *, up=False):
+    address, _, _, call = deploy_ledger(rpc, folder, data)
+    total, half = 0, 1 << 128
+    first = half if up else half - 1
+    slot = f"0x{image.slots['total']:064x}"
+    # The first nonzero quotient is 2^256 with a zero low word. The
+    # inexact division fits, then the sum alone overflows. The final
+    # fraction is MAX + 1/(MAX-2), so rounding up carries into bit 256.
+    for x, y, d in [(half, half, 0), (half, half, 1), (half, half, half + 1),
+                    (MAX, MAX, MAX), (MAX - first, MAX, MAX),
+                    (1, 1, 1), (0, MAX, 1), (MAX-1, MAX-1, MAX-2)]:
+        value = total + (x*y + (d-1 if up else 0)) // d if d else MAX + 1
+        call("credit", x, y, d, expected=() if value <= MAX else None)
+        if value <= MAX:
+            total = value
+        assert int(rpc.call("eth_getStorageAt", address, slot, "latest"), 16) == total
+    assert total == MAX
+
+
+def ceil_credit(rpc, folder, data, image):
+    credit(rpc, folder, data, image, up=True)
+
+
 def guard_order():
     # A later condition cannot justify a one-word result inside an earlier guard.
     x, y, d = ("arg", 0), ("arg", 1), ("arg", 2)
@@ -176,6 +215,8 @@ def main(linked, gas):
     with TemporaryDirectory(dir=WORK) as tmp:
         base = Path(tmp)
         for name, source, test in (("ceiling", CEILING, ceiling), ("quote", QUOTE, quote),
+                                   ("credit", CREDIT, credit), ("ceil-credit", CEIL_CREDIT, ceil_credit),
+                                   ("guarded", GUARDED_CREDIT, credit), ("reversed", REVERSED_CREDIT, credit),
                                    ("ledger", raw, ledger),
                                    ("wide", full_width(raw), wide)):
             folder = base / name
@@ -188,6 +229,8 @@ def main(linked, gas):
             if test is quote:
                 assert image.runtime == compile_ast(parse(interval)).runtime
                 assert image.runtime != compile_ast(parse(wrong)).runtime
+            if test in (credit, ceil_credit):
+                assert auto_fullmath.block(True, round_up=test is ceil_credit) in image.runtime
             if gas:
                 with sandbox() as (rpc, _, _):
                     test(rpc, folder, data, image)
@@ -195,6 +238,8 @@ def main(linked, gas):
                 audit(folder, source, data, create=True)
         if linked:
             trial(base / "wrong", "Undercharged burn", QUOTE, candidate=wrong, reject=True)
+            trial(base / "unbounded", "Spurious guard on UInt state", RAW_CREDIT,
+                  candidate=CREDIT, reject=True, reason="unsolved goals")
 
 
 if __name__ == "__main__":

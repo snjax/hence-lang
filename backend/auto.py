@@ -580,12 +580,12 @@ def scaled_down(parts, premises):
     return any(v == d or ("le", v, d) in premises for v in (x, y))
 
 
-def local_divisions(prior, tests, outputs):
+def local_divisions(prior, tests, outputs, *, narrow=None):
     """Select word-sized quotients with a wider numerator or divisor.
 
-    A local solution can feed both a debit check and several writes. Only
-    facts established before its first use can justify the narrower result.
-    The replay proves positivity and the word bound at the division itself.
+    A local solution can feed both a debit check and several writes.
+    Narrow it using earlier facts or a checked high word at first use.
+    No later guard can justify truncating an earlier operand.
     """
     known, seen, selected = list(prior), set(), {}
     for i, root in enumerate((*tests, *outputs)):
@@ -597,6 +597,10 @@ def local_divisions(prior, tests, outputs):
             if parts and scaled_down(parts, known):
                 operands, up = parts
                 selected[term] = operands, auto_fullmath.block(False, round_up=up)
+                continue
+            if parts and narrow and i < len(tests) and (tail := narrow(root, term)):
+                operands, up = parts
+                selected[term] = operands, auto_fullmath.block(True, round_up=up) + tail
                 continue
             _, numerator, d = term
             if d[0] != "add":
@@ -772,8 +776,27 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
     fields = [auto_word.quotient(fold_nat(t, guarded=True), premises) for t in fields]
     outputs = answers + fields[::-1] + list(reversed(writes.values()))
 
+    high_only = set()
+
+    def narrow(test, q):
+        # A checked sum a + b <= MAX lowers to a <= MAX - b. Either
+        # summand must itself fit. Test the quotient's high word before
+        # NOT or comparison can discard it, preserving the low word.
+        if test[0] != "le" or reasons.get(test) is not None:
+            return
+        _, x, y = test
+        limit = "lit", auto_word.MAX
+        if q == x and y == limit:
+            high_only.add(test)
+        elif y[:2] != ("sub", limit) or q not in (x, y[2]):
+            return
+        sensitive = test in implicit
+        if sensitive and debit_heads is not None:
+            debit_heads.add(None)  # low word on top, no warm storage key
+        return b"\x90" + push(denied if sensitive else reject) + b"\x57"
+
     products = {t: parts for t in writes.values() if (parts := full_product(t, premises))}
-    quotients = local_divisions(prior, checks + implicit, outputs)
+    quotients = local_divisions(prior, checks + implicit, outputs, narrow=narrow)
     bounds = auto_word.ranges(prior)
     wide_checks = {d for test in checks + implicit if (d := nonzero_sum(test))
                    and auto_word.upper(d, bounds) > auto_word.MAX}
@@ -917,6 +940,10 @@ def schedule(m, slots, denied, invariants, reject, derived, needed, *, debit_hea
         code.extend(planned)
     else:
         for test in checks + implicit:
+            if test in high_only:
+                # The high-word jump already tests the entire q <= MAX.
+                compute(test[1])
+                continue
             # Materialize only the guard operands. A product guard tests
             # y <= MAX/x, so x*y may only be cached on its success path.
             condition = auto_stack.condition(test)
