@@ -310,7 +310,7 @@ def isolated(engine, folder, configure):
             _publish(root, key, previous)
 
 
-def specialize(engine, source, folder, create, *, gas=False, trace=None, requests=None):
+def specialize(engine, source, folder, create, *, gas=False, trace=None, requests=None, cover=False):
     """The selected bytes are read by the same Lean code as the stock rule.
 
     Regenerate local proof hints from the independent model even on verify.
@@ -341,6 +341,12 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
             flags.extend(["--replay", trace.absolute()])
         if requests is not None:
             flags.extend(["--requests", requests.absolute()])
+        if cover:
+            flags.append("--cover")
         output = run("scripts/hence.py", "build" if create else "verify", SOURCE,
                      folder.absolute(), "--engine", engine, *flags)
-        return json.loads(output.splitlines()[-1])
+        report = json.loads(output.splitlines()[-1])
+        if cover:
+            from protocol_package import require_coverage
+            require_coverage(report.get("coverage"))
+        return report

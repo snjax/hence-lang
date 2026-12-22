@@ -597,7 +597,9 @@ def main():
                                   "Use --paths to supply the calls.")
             coverage = cmd.add_mutually_exclusive_group()
             coverage.add_argument("--cover", action="store_true", default=argparse.SUPPRESS,
-                                  help="Auto: require a certified success path to every entry")
+                                  help="Auto: require a certified success path to every entry. "
+                                       "market and three-pool-linked: require every pool entry to succeed "
+                                       "in the retained --requests journal or, if omitted, --replay")
             coverage.add_argument("--paths", type=Path, dest="cover", metavar="JSON", default=argparse.SUPPRESS,
                                   help="Auto: certify supplied entry paths instead of searching")
             cmd.add_argument("--gas", action="store_true", default=argparse.SUPPRESS,
@@ -852,7 +854,10 @@ def main():
             args.engine, args.gas = "auto", True
             args.cover = getattr(args, "cover", True)
         if getattr(args, "cover", None) is not None and args.engine not in (None, "auto"):
-            parser.error("--cover and --paths require an Auto contract")
+            if args.cover is not True:
+                parser.error("--paths requires an Auto contract")
+            if args.engine not in ("market", "three-pool-linked"):
+                parser.error("--cover requires an Auto contract, market or three-pool-linked")
         if args.closed_peers and args.engine != "fixed":
             parser.error("--closed-peers requires Fixed")
         if args.guarded and args.engine not in (None, "auto", "fixed"):

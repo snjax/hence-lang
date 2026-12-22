@@ -55,7 +55,7 @@ def configure(root, wanted, local):
 
 
 def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, trace=None, compare=False,
-             requests=None):
+             requests=None, cover=False):
     if engine not in ("market", ENGINE):
         raise ValueError("Expected a Market fee profile")
     model = engine == "market"
@@ -68,7 +68,7 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
             return package.explain(engine, files)
         report = package.replay_reference(engine, source, folder, create, model=model, history=history,
-                                          trace=trace, compare=compare, requests=requests)
+                                          trace=trace, compare=compare, requests=requests, cover=cover)
         report["swapFee"] = fee
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
@@ -99,6 +99,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
                 args.extend(["--requests", requests.absolute()])
             if compare:
                 args.append("--compare")
+            if cover:
+                args.append("--cover")
         output = run("scripts/hence.py", command, source.absolute(), *args,
                      extra_env={"HENCE_MARKET_SPECIALIZED": "1"})
         if folder is None:
@@ -109,4 +111,6 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
         scope = "Market.ModelDelivery" if model else "market-linked-slices"
         if report["swapFee"] != fee or report["scope"] != scope or report["trust"]["policy"] != "native":
             raise ValueError("Unexpected specialized verifier result")
+        if cover:
+            package.require_coverage(report.get("coverage"))
         return report

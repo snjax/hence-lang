@@ -1625,6 +1625,36 @@ Hence.World.LeafHistory
 +three-history-requests
 Hence.IR.Auto.Batch.ProjectInputs
 
+[market-replay-model-cover Required abi-market]
++market-replay-model
+Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalReplay
+
+[market-replay-model-compare-cover Required abi-market]
++market-replay-model-compare
+Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalReplay
+
+[market-replay-model-requests-cover Required abi-market]
++market-replay-model-requests
+Hence.IR.Auto.Batch.JournalCoverage
+
+[market-replay-model-compare-requests-cover Required abi-market]
++market-replay-model-compare-requests
+Hence.IR.Auto.Batch.JournalCoverage
+
+[three-history-cover Required abi-three]
++three-history
+Hence.IR.Auto.Batch.JournalCoverage
+
+[three-history-requests-cover Required abi-three]
++three-history-requests
+Hence.IR.Auto.Batch.JournalCoverage
+
+[three-create-cover Required abi-three]
++three-create
+Hence.IR.Auto.Batch.JournalCoverage
+
 [upgrade-ReplacementFor Delivery abi-auto]
 +model
 Hence.DSL.Determinism

@@ -100,8 +100,10 @@ Extend the [independent target construction](scripts/verify_auto.py) and [confor
 
 For local Auto contracts use [`--qualify`](scripts/hence.md#a-successful-path-to-each-auto-method) in both build and independent verification. Save the [conformance record](docs/conformance.md#reading-an-auto-conformance-record), including the gas premises. Record the entry witnesses or supply them with `--paths`. Each path starts with the same deployment and ends in a successful invocation of its target. This checks reachability for one input per method. The universal obligations above still apply.
 
+For the historical pools, [`--cover`](scripts/hence.md#check-that-a-journal-reaches-every-pool-entry) adds a Lean obligation for each ABI entry on the selected journal. Count kept successful calls only, including nested ones with successful ancestors. Run `python3 -B scripts/test_protocol_cover.py --linked` to compare the recorded and fresh sequences and reject missing or rolled-back witnesses. Require 35 entries over the two Market deployments and 38 on ThreePool. Universal progress and the storage assumptions remain separate release checks.
+
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 79 delivery and property profiles plus source-only issuance. Three
+checks 86 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.

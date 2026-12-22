@@ -129,6 +129,23 @@ hence build Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust 
 hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
+### Check that a journal reaches every pool entry
+
+Pass `--cover` on both build and verify to require a successful invocation of each pool entry in the checked journal. For example, from a checkout with the recorded Cancun inputs, run
+
+```sh
+hence verify examples/historical .work/V1 --engine market --trust native \
+  --replay bench/results/v1-market/replay --cover
+hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native \
+  --replay bench/results/three_pool --cover
+```
+
+[JournalCoverage](../Hence/IR/Auto/Batch/JournalCoverage.lean) derives the selectors from the model ABI and executes the requests starting from the certified deployment. It counts an invocation only if the address and runtime match, the transaction is kept, and the frame and every caller above it return successfully. For example, a quote from a second pool inside a reverted swap cannot establish coverage. Calls under `DELEGATECALL` count only when a separate ordinary child enters the pool.
+
+The Market check requires 34 named methods and one empty-calldata ETH payment with positive value. Both pools share an ABI. A success at either instance counts, including the factory calling `setup` on that instance. ThreePool requires all 38 pool methods. The token, LP and factory interfaces have their own delivery checks. The JSON field `coverage.targets` lists direct and nested entries by deployment. Missing entries fail verification with their selectors or `receive`.
+
+With `--requests`, only your sequence can supply witnesses. Market still needs the deployment from `--replay`. ThreePool also accepts a standalone request file containing its deployment. A successful witness rules out a method that always reverts on every path. It says nothing about how often other calls succeed. The delivery theorem checks the behavior of those calls within its specified domain.
+
 ### Cancun receipts and gas comparison
 
 In the history of Market, ThreePool, or Fixed, each CREATE and CALL transaction may contain an RPC field of `accessList`. Without him, the list is empty. Specify for each element `address` (20 bytes) and `storageKeys` (an array of 32 byte keys). Each address costs 2 400 gas, each 1 900 key. Repeats are paid every time. Warm-up is valid until the end of the transaction, including embedded calls. The enclosed call does not accept its own list. In [ThreePool history with access lists](../bench/results/three_pool/access/README.md), you can compare the gas cost on the same calls. For Fixed inputs with `gasLimit`, the rules are the same. For ThreePool requests with `frameGas`, the access list is allowed together with `gasPrice`.

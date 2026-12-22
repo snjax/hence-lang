@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 import lake_build
+import protocol_cover as coverage
 import verify
 from service_requests import frame_inputs, read_requests
 from verify_market import IMAGES, bounded, images, read
@@ -749,7 +750,7 @@ def profile(peers, history, requests):
     return "three-history" + ("-requests" if requests is not None else "")
 
 
-def request(files, *, peers=None, native_images=False, history=None, requests=None):
+def request(files, *, peers=None, native_images=False, history=None, requests=None, cover=False):
     if requests is not None and history is None:
         raise ValueError("--requests requires --replay")
     if history is not None and peers is None:
@@ -793,6 +794,13 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     claim += constraint
     proof += binding
 
+    if cover:
+        if history is None:
+            raise ValueError("coverage requires an execution journal")
+        imports += coverage.IMPORT
+        defs += coverage.THREE
+        claim = coverage.CLAIM + claim
+
     expected = f"""import {MODULE}
 import Hence.ThreePool.Solvers
 import Hence.IR.Auto.Batch.FixedNetwork
@@ -827,11 +835,11 @@ end Hence.Request
 namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
-theorem delivered : Required := by
+{coverage.REPORT if cover else ""}theorem delivered : Required := by
   have bootBytes : boot = ThreePool.init := by {compare}
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
-  rw [bootBytes,bodyBytes]
+{coverage.PROVE if cover else ""}  rw [bootBytes,bodyBytes]
 {proof}  have invEq := ThreePool.Math.Auto.reuse ThreePool.invUpdate (raw := invSource) (by decide +kernel)
   have outEq := ThreePool.Math.Auto.reuse ThreePool.outUpdate (raw := reserveSource) (by decide +kernel)
   have d := ThreePool.checkInv
@@ -938,11 +946,14 @@ def certify(files, *, peers=None, out=None, native_images=False, history=None, r
     return abi
 
 
-def replay(files, *, peers=None, out=None, native_images=False, publish=False, history=None, requests=None):
+def replay(files, *, peers=None, out=None, native_images=False, publish=False, history=None, requests=None, cover=False):
     if {k: files[k] for k in SOURCES} != read(APPROVED, SOURCES):
         raise ValueError("Packaged DSL differs from the local certified modules")
     package = {"Certificate.lean": "import Expected\n"}
-    expected, binding = request(files, peers=peers, native_images=native_images, history=history, requests=requests)
+    expected, binding = request(files, peers=peers, native_images=native_images, history=history,
+                                requests=requests, cover=cover)
+    if cover:
+        lake_build.build(coverage.MODULE)
     audit = None
     if peers is not None:
         import auto_trust
@@ -951,6 +962,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     else:
         checked = binding
     def computed(report):
+        if cover:
+            history.coverage = coverage.report(report)
         scoped, = (x for x in report.splitlines() if x.startswith("HENCE_SETUP_SCOPE "))
         if scoped not in {"HENCE_SETUP_SCOPE true", "HENCE_SETUP_SCOPE false"}:
             raise ValueError("invalid setup scope result")
@@ -1000,10 +1013,10 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                                    else "priced requests after activation only")
         history.execution = data
 
-    with TemporaryDirectory(dir=verify.WORK) as tmp:
+    with TemporaryDirectory(dir=verify.WORK) as tmp, coverage.diagnostics(cover):
         try:
             abi = verify.replay(package, Path(tmp), expected, checked, trust_audit=audit,
-                                independent_request=True, inventory=profile(peers, history, requests),
+                                independent_request=True, inventory=profile(peers, history, requests) + ("-cover" if cover else ""),
                                 diagnostics=computed if history is not None else None).encode()
         except SystemExit as failure:
             # Only improve rejection diagnostics. The certificate must still elaborate in full.

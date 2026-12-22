@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
+import protocol_cover as coverage
 import lake_build
 import service_network
 from service_requests import read_requests
@@ -100,17 +101,20 @@ theorem rootRule (d : Bundle.Item)
 """, root_proof="rootRule {site} rfl rfl (by decide)")
 
 
-def request(files, pairs, replay, baseline=None, *, model=False, fresh=None):
+def request(files, pairs, replay, baseline=None, *, model=False, fresh=None, cover=False):
     plan, link = network(replay, fresh)
     imports = "".join(f"import {module}\n" for module in MODULES + (FRESH if fresh is not None else ()))
     if model:
         imports += f"import {MODEL}\n"
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
     values, extra, proof = receipts.inputs(pairs, replay, baseline)
+    if cover:
+        imports += coverage.IMPORT
+        plan += coverage.MARKET.format(inputs="selected" if fresh is not None else "workload")
     expected = imports + OPTIONS + literals(files) + values + plan + f"""
 
 def Required : Prop :=
-  {claim} shares base actions boot body ∧
+{coverage.CLAIM if cover else ""}  {claim} shares base actions boot body ∧
   TokenPeer.Installed init1 image1 ∧
   TokenPeer.Effects (TokenPeer.entries.map TokenPeer.interface) image1 ∧
   Registry.Certified registry init2 image2 ∧
@@ -124,9 +128,9 @@ end Hence.Request
 """
     binding = "import Expected\n" + OPTIONS + f"""
 {REPORT if fresh is not None else ""}
-{link}
+{coverage.REPORT if cover else ""}{link}
 theorem delivered : Required := by
-  have h₁ : init1 = Token.init := by native_decide
+{coverage.PROVE if cover else ""}  have h₁ : init1 = Token.init := by native_decide
   have h₂ : image1 = Token.code := by native_decide
   have token : TokenPeer.Installed init1 image1 := by
     rw [h₁, h₂]
@@ -150,18 +154,23 @@ def run(source, package, directory, out, *, compare=False):
     return certify(load(source, package), directory, out, compare=compare)
 
 
-def certify(files, directory, out, *, compare=False, model=False, requests=None):
+def certify(files, directory, out, *, compare=False, model=False, requests=None, cover=False):
     """Check the same in-memory source, ABI and images as the package verifier."""
     if requests is not None and not model:
         raise ValueError("Market requests require model delivery")
     fresh = read_requests(requests) if requests is not None else None
     auto_trust.check_output(out, "native")
     pairs, replay, baseline, summary = receipts.prepare(files, directory, compare, "DSL.Exchange.Full.program")
-    expected, binding = request(files, pairs, replay, baseline, model=model, fresh=fresh)
+    expected, binding = request(files, pairs, replay, baseline, model=model, fresh=fresh, cover=cover)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(*MODULES, *((MODEL,) if model else ()), *(FRESH if fresh is not None else ()))
+    lake_build.build(*MODULES, *((MODEL,) if model else ()), *(FRESH if fresh is not None else ()),
+                     *((coverage.MODULE,) if cover else ()))
 
     def collect(output):
+        if cover:
+            summary["coverage"] = coverage.report(output)
+        if fresh is None:
+            return
         line, = (s for s in output.splitlines() if s.startswith("HENCE_MARKET_CALLS "))
         rows = json.loads(line.removeprefix("HENCE_MARKET_CALLS "), object_pairs_hook=verify.unique)
         if not isinstance(rows, list) or len(rows) != len(fresh[0]):
@@ -173,11 +182,12 @@ def certify(files, directory, out, *, compare=False, model=False, requests=None)
     inputs = {"Certificate.lean": "import Expected\n"}
     if "abi.json" in files:
         inputs["abi.json"] = files["abi.json"].decode()
-    with TemporaryDirectory(dir=verify.WORK) as tmp:
+    with TemporaryDirectory(dir=verify.WORK) as tmp, coverage.diagnostics(cover):
         abi = verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit,
                             inventory="market-replay" + ("-model" if model else "") +
-                            ("-compare" if compare else "") + ("-requests" if fresh is not None else ""),
-                            diagnostics=collect if fresh is not None else None)
+                            ("-compare" if compare else "") + ("-requests" if fresh is not None else "") +
+                            ("-cover" if cover else ""),
+                            diagnostics=collect if fresh is not None or cover else None)
     proof = expected + binding.removeprefix("import Expected\n")
     if out is None:
         auto_trust.bind_proof(proof, audit.report)

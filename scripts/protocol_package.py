@@ -120,7 +120,27 @@ def snapshot_trace(engine, directory, target, compare):
     return target
 
 
-def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None):
+def require_coverage(value):
+    """A specialized verifier must also return the requested complete report."""
+    if (not isinstance(value, dict) or type(value.get("required")) is not int or value["required"] <= 0
+            or type(value.get("covered")) is not int or value["covered"] != value["required"]
+            or value.get("missing") != [] or not isinstance(value.get("targets"), list) or not value["targets"]):
+        raise ValueError("Missing or incomplete protocol coverage report")
+    return value
+
+
+def cover_inputs(engine, model, trace, requests):
+    if engine == "market":
+        if trace is None or not model:
+            raise ValueError("--cover requires --trust native --replay DIR for --engine market")
+    elif engine == "three-pool-linked":
+        if trace is None and requests is None:
+            raise ValueError("--cover requires --replay DIR or --requests JSON for --engine three-pool-linked")
+    else:
+        raise ValueError("Protocol --cover requires market or three-pool-linked")
+
+
+def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None, cover=False):
     import verify_three_pool as pool
     history, requests = pool.scenario(trace, requests)
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
@@ -132,13 +152,16 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
     pool.check_manifest(trace, history, files, peers)
     if history is not None:
         pool.build_replay()
-    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history, requests=requests)
+    files["abi.json"], trust = pool.replay(files, peers=peers, native_images=True, history=history,
+                                           requests=requests, cover=cover)
     lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
     report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
     if history is not None:
         report["scenario" if trace is None else "replay"] = pool.replay_report(history, trust, requests)
+    if cover:
+        report["coverage"] = require_coverage(getattr(history, "coverage", None))
     if gas:
         import three_pool_gas
         # Bind all three images to the exact replay snapshot. Never reopen
@@ -157,7 +180,9 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
 
 
 def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False,
-           requests=None):
+           requests=None, cover=False):
+    if cover:
+        cover_inputs(engine, model, trace, requests)
     if requests is not None and engine != "three-pool-linked":
         if engine != "market" or not model or trace is None:
             raise ValueError("--requests requires three-pool-linked or market with --trust native --replay DIR")
@@ -171,12 +196,12 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         # The delivery still proves equality to the unmodified input AST.
         if config != pool.parse_config(pool.bounded(pool.APPROVED / pool.RATE, 4096)):
             from pool_workspace import specialize
-            return specialize(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
+            return specialize(engine, source, folder, create, gas=gas, trace=trace, requests=requests, cover=cover)
         if not (source / "Contract.lean").exists():
             for name, data in pool.approved(pool.APPROVED).items():
                 if name != pool.RATE:
                     (source / name).write_bytes(data)
-        report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
+        report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests, cover=cover)
         report["lpRate"] = {"numerator": n, "denominator": d}
         report["charge"] = dict(denominator=divisor)
         report["reserveMultipliers"] = [1, scale, scale]
@@ -185,15 +210,15 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
     if engine == "market-slices" or model:
         from market_fee import dispatch
         return dispatch(source, folder, create, engine=engine, history=history, trace=trace, compare=compare,
-                        requests=requests)
+                        requests=requests, cover=cover)
     return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
                             model=model, requests=requests)
 
 
 def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False,
-                     model=False, requests=None):
+                     model=False, requests=None, cover=False):
     if engine == "three-pool-linked":
-        return linked_pool(source, folder, create, gas=gas, trace=trace, requests=requests)
+        return linked_pool(source, folder, create, gas=gas, trace=trace, requests=requests, cover=cover)
     if engine == "market-factory":
         import verify_atomic_factory as factory
         return factory.package(source, folder, create, history=history)
@@ -208,11 +233,14 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
             # The joint statement covers the model, images and network.
             files = market.emit(source) if create else market.load(source, folder)
             abi, summary, trust = certify(files, trace, None, compare=compare, model=model,
-                                          requests=requests)
+                                          requests=requests, cover=cover)
+            report = dict(scope=scope, trust=trust)
+            if cover:
+                report["coverage"] = require_coverage(summary.pop("coverage", None))
             if create:
                 files["abi.json"] = abi
                 market.write(files, folder)
-            return dict(scope=scope, trust=trust,
+            return dict(**report,
                         sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()},
                         replay=dict(**summary, certificateSHA256=trust["sourceProofSHA256"]))
         if model:
@@ -234,6 +262,7 @@ def perform(args):
     history = getattr(args, "history", None)
     trace = getattr(args, "replay", None)
     requests = getattr(args, "requests", None)
+    cover = getattr(args, "cover", False)
     compare = getattr(args, "compare", False)
     if trace is not None and engine not in ("market", "market-slices", "three-pool-linked"):
         raise ValueError("--replay requires --engine market, market-slices or three-pool-linked")
@@ -244,11 +273,16 @@ def perform(args):
             raise ValueError("--history requires --engine market-slices or market-factory")
         from verify_market import bounded
         history = bounded(history, 1000000)
-    supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay", "compare", "requests"}
+    supported = {"source", "command", "engine", "package", "trust", "gas", "history", "replay",
+                 "compare", "requests", "cover"}
     for name, value in vars(args).items():
         if name not in supported and value is not None and value is not False:
             raise ValueError(f"--{name.replace('_', '-')} is unsupported for {engine}")
     model = engine == "market" and getattr(args, "trust", None) == "native"
+    if cover:
+        if cover is not True:
+            raise ValueError("--paths requires an Auto contract")
+        cover_inputs(engine, model, trace, requests)
     policy = "native" if trace is not None or model or engine in ("market-slices", "market-factory", "three-pool-linked") else None
     if args.command != "explain" and args.trust != policy:
         if policy:
@@ -283,7 +317,8 @@ def perform(args):
             raw = bounded(requests, 4 * 1024 * 1024)
             requests = source / "requests.json"
             requests.write_bytes(raw)
-        options = dict(gas=gas, history=history, trace=trace, compare=compare, model=model, requests=requests)
+        options = dict(gas=gas, history=history, trace=trace, compare=compare, model=model,
+                       requests=requests, cover=cover)
         if create:
             target.parent.mkdir(parents=True, exist_ok=True)
             with TemporaryDirectory(dir=target.parent) as staging:
