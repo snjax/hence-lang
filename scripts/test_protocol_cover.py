@@ -101,8 +101,14 @@ def three_pool(rows, addresses):
     yield "reverted", [t for t in rows if t["input"][:10] != DY or not t["ok"]], {DY}
 
 
-def check(report, expected):
+def check(report, expected, engine, source):
     cover = report["coverage"]
+    if engine == "market":
+        assert cover["inputAudit"] == dict(
+            theorem="Market.Replay.Book.InputAudit", source=source,
+            participants="Market.Replay.Book.fromInputs", check="Market.Replay.Next.checkCovered")
+    else:
+        assert "inputAudit" not in cover
     assert cover["required"] == cover["covered"] == len(entries(expected))
     assert cover["missing"] == [] and len(cover["targets"]) == len(expected)
     got = {t["address"]: t for t in cover["targets"]}
@@ -149,7 +155,7 @@ def run(work, out, linked, engine, source, replay, scenarios):
     cases = list(scenarios(rows, addresses))
     if linked:
         built = hence(work, "build", *args, "--cover")
-        check(built, expected)
+        check(built, expected, engine, "workload")
     for label, sample, missing in [("recorded", rows, set()), *cases]:
         wanted = observed(sample, targets)
         assert entries(wanted) == entries(expected) - missing, label
@@ -166,7 +172,7 @@ def run(work, out, linked, engine, source, replay, scenarios):
             reject(work, selected, missing)
             continue
         report = hence(work, "verify", *selected, "--cover")
-        check(report, wanted)
+        check(report, wanted, engine, "selected")
         data = report["replay"]
         actual = data["selected"] if engine == "market" else data["journals"]["inputs"]
         assert actual["sha256"] == sha256(path.read_bytes()).hexdigest()

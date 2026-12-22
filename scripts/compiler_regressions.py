@@ -296,7 +296,7 @@ def main():
     if not args.linked:
         run(sys.executable, "-B", "scripts/test_pool_project.py", "Projects.test_region_bytes")
     if args.linked:
-        lake_build.build("Hence.Market.NetworkDelivery", "Hence.Market.StateHistory", "Hence.DSL.Fixed.Bounds")
+        lake_build.build("Hence.Market.InputBook", "Hence.Market.StateHistory", "Hence.DSL.Fixed.Bounds")
         for test in ("tests/FixedNestedBounds.lean", "tests/MarketSegments.lean", "tests/MarketExecuted.lean",
                      "scripts/TestServiceNetwork.lean"):
             lake_build.run(ROOT, "env", "lean", "--trust=0", test, check=True)

@@ -146,6 +146,10 @@ hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust
 
 The Market check requires 34 named methods and one empty-calldata ETH payment with positive value. Both pools share an ABI. A success at either instance counts, including the factory calling `setup` on that instance. ThreePool requires all 38 pool methods. The token, LP and factory interfaces have their own delivery checks. The JSON field `coverage.targets` lists direct and nested entries by deployment. Missing entries fail verification with their selectors or `receive`.
 
+For Market, `--cover` also requires [an input audit](../Hence/Market/InputBook.lean) of the same request sequence. The JSON field `coverage.inputAudit.source` is `selected` with `--requests` and `workload` otherwise. Lean constructs a candidate participant list from zero, the creator, the deployment addresses, the senders and the address arguments of complete static ABI calls. It ignores trailing data. It checks that the LP and token keys are separate before forecasting the requests.
+
+A nested call may use an address absent from those inputs. [The schedule check](../Hence/Market/NextSeries.lean) inspects actual frames, including reverted and discarded calls, and rejects an uncovered cell. It can execute entire frames. A passing proof ties the forecasts, the journal and the pool and token audits to the same execution. This sufficient check can reject an executable journal. Omit `--cover` to check a partial workload using observed participants.
+
 With `--requests`, only your sequence can supply witnesses. Market still needs the deployment from `--replay`. ThreePool also accepts a standalone request file containing its deployment. A successful witness rules out a method that always reverts on every path. It says nothing about how often other calls succeed. The delivery theorem checks the behavior of those calls within its specified domain.
 
 ### Cancun receipts and gas comparison

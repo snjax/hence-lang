@@ -1,6 +1,6 @@
 import Hence.IR.Auto.ServiceNetwork
 import Hence.Proof.Bundle
-import Hence.Market.NetworkDelivery
+import Hence.Market.InputBook
 import Hence.Market.StateHistory
 
 namespace Hence.TestServiceNetwork
@@ -110,6 +110,21 @@ private def sample (m : Exchange.Method) (x : Nat := owner.val) (target : Addres
 private def accepts (xs : List Request) :=
   Market.Replay.Book.preflight addresses [market] [coin,market] [coin.target] xs
 
+-- Only well-typed ABI addresses enter the candidate book. A discarded
+-- approval still requires its spender. Padding does not add addresses.
+open Market.Replay.Book in
+example :
+    let data := fun words : List Nat =>
+      EVM.write 4 (EVM.methodID "ethToTokenTransferInput(uint256,uint256,address)") ++
+        words.flatMap (EVM.write 32)
+    let discarded := {sample .approve 567 coin.target with keep := false}
+    let who := fromInputs sender [coin,market] [discarded]
+    addressArgs (data [5,11,33,44]) = [33] ∧ addressArgs (data [5,11]) = [] ∧
+    addressArgs (data [5,11,2^160]) = [] ∧ addressArgs [0,0,0] = [] ∧
+    who = [0,sender.val,coin.target.val,owner.val,567] ∧
+    admitsInputs [market] [coin,market] sender [coin.target] (Bundle.result initial [coin,market])
+      [discarded] = true := by native_decide
+
 example : Market.Replay.Book.ready addresses sender = true := by native_decide
 example : accepts ((Exchange.rows.take 12).map (fun m => sample m) ++
     [{sample .approve with keep := false},sample .transferFrom owner.val coin.target]) = true := by
@@ -149,6 +164,31 @@ private def schedules : Bool := Id.run do
     !admit addresses {j with ledger.code := fun _ => [0xf0]} [token]
 
 example : schedules = true := by native_decide
+
+open Market.Replay in
+-- A peer approves a hard-coded spender on the token and then reverts.
+-- Checking execution alone passes. Both audits see the rolled-back approval.
+private def hiddenSpender : Bool := Id.run do
+  let key := EVM.write 4 (EVM.methodID "approve(address,uint256)")
+  let code := [0x63] ++ key ++ [0x60,224,0x1b,0x5f,0x52,0x61,2,55,0x60,4,0x52,
+    0x60,1,0x60,36,0x52,0x5f,0x5f,0x60,68,0x5f,0x5f,0x73] ++
+    EVM.write 20 coin.target.val ++ [0x5a,0xf1,0x50,0x5f,0x5f,0xfd]
+  let peer := {coin with target := owner, image := code}
+  let plan := [coin,peer]
+  let j := Bundle.result initial plan
+  let request : Request := {frame := ⟨owner,owner,sender,0,[],150000,false⟩}
+  let shown := {request with frame.data := key ++ EVM.write 32 567 ++ EVM.write 32 1}
+  let who := Book.fromInputs sender plan [request]
+  let some ([q],_) := driveJournal j [request] | return false
+  let [child] := q.receipt.observed | return false
+  return q.receipt.exit == .reverted [] && child.frame.owner == coin.target &&
+    child.exit == .returned (EVM.write 32 1) && !who.contains 567 &&
+    Next.checkSchedule who [] plan sender [coin.target] j [request] &&
+    !Book.covers who [] [coin.target] [q] &&
+    !Book.admitsInputs [] plan sender [coin.target] j [request] &&
+    Book.admitsInputs [] plan sender [coin.target] j [shown]
+
+example : hiddenSpender = true := by native_decide
 
 -- Synthetic observations test footprint extraction, including a discarded
 -- parent and reverted child. An actual audit also requires driveJournal.

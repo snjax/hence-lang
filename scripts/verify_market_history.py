@@ -17,6 +17,7 @@ from verify_market import network_literals as literals
 
 MODULES = (STATIC, NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
            "Hence.Market.Book", *service_network.MODULES)
+INPUT_BOOK = "Hence.Market.InputBook"
 FRESH = ("Hence.Market.Selected", "Hence.IR.Auto.Batch.TransactionReport")
 OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
@@ -59,7 +60,7 @@ private def obstruction (xs : List ServiceReplay.Request) : IO.Error :=
 """
 
 
-def network(replay, fresh=None):
+def network(replay, fresh=None, *, audit=None):
     _, origins, declarations, book, checked = receipts.participants()
     # The fixed five images and post-CREATE balances must discharge funding.
     # A hint from the producer cannot weaken the expected theorem.
@@ -80,6 +81,12 @@ def network(replay, fresh=None):
   Market.Replay.Book.Selected serviceSpec.result serviceRoots plan creator tokenSites launched selected"""
         proof += f""",
     Market.Replay.Book.Certified.selected ({checked})"""
+    if audit is not None:
+        # Bind the same request list used for entry coverage. The input audit
+        # cannot depend on accounts discovered from the observed call tree.
+        claim = f"({claim} ∧ Market.Replay.Book.InputAudit serviceRoots plan creator tokenSites launched {audit})"
+        term = f"""(let deployed := {term}
+     ⟨deployed,Market.Replay.Book.inputAudit deployed (by native_decide)⟩)"""
     return service_network.market(replay, ROLES,
         "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
         extra=" (tokenImage : image1 = Token.code)",
@@ -89,15 +96,16 @@ def network(replay, fresh=None):
 
 
 def request(files, pairs, replay, baseline=None, *, model=False, fresh=None, cover=False):
-    plan, link = network(replay, fresh)
+    inputs = "selected" if fresh is not None else "workload"
+    plan, link = network(replay, fresh, audit=inputs if cover else None)
     imports = "".join(f"import {module}\n" for module in MODULES + (FRESH if fresh is not None else ()))
     if model:
         imports += f"import {MODEL}\n"
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
     values, extra, proof = receipts.inputs(pairs, replay, baseline)
     if cover:
-        imports += coverage.IMPORT
-        plan += coverage.MARKET.format(inputs="selected" if fresh is not None else "workload")
+        imports += coverage.IMPORT + f"import {INPUT_BOOK}\n"
+        plan += coverage.MARKET.format(inputs=inputs)
     expected = imports + OPTIONS + literals(files) + values + plan + f"""
 
 def Required : Prop :=
@@ -154,11 +162,15 @@ def certify(files, directory, out, *, compare=False, model=False, requests=None,
     expected, binding = request(files, pairs, replay, baseline, model=model, fresh=fresh, cover=cover)
     verify.WORK.mkdir(exist_ok=True)
     lake_build.build(*MODULES, *((MODEL,) if model else ()), *(FRESH if fresh is not None else ()),
-                     *((coverage.MODULE,) if cover else ()))
+                     *((coverage.MODULE, INPUT_BOOK) if cover else ()))
 
     def collect(output):
         if cover:
             summary["coverage"] = coverage.report(output)
+            summary["coverage"]["inputAudit"] = dict(
+                theorem="Market.Replay.Book.InputAudit",
+                source="selected" if fresh is not None else "workload",
+                participants="Market.Replay.Book.fromInputs", check="Market.Replay.Next.checkCovered")
         if fresh is None:
             return
         line, = (s for s in output.splitlines() if s.startswith("HENCE_MARKET_CALLS "))

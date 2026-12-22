@@ -67,6 +67,24 @@ class Inventories(unittest.TestCase):
         self.assertEqual(groups["book-local"], groups["book-local-stored"])
         self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
 
+    def test_market_input_audit(self):
+        groups, _ = closure.policies()
+        claim = "Hence.Request.Required"
+        for suffix in ("", "-compare", "-requests", "-compare-requests"):
+            base = "market-replay-model" + suffix
+            profile = base + "-cover"
+            roots = closure.policy(profile)
+            self.assertIn("Hence.IR.Auto.ServiceAdmits", groups[base])
+            for name in ("Hence.Market.InputBook", "Hence.Market.BookFrames", "Hence.IR.Auto.ServiceSchedule"):
+                with self.subTest(profile=profile, missing=name):
+                    self.assertNotIn(name, groups[base])
+                    self.assertIn(name, roots[claim])
+                    changed = {**roots, claim: roots[claim] - {name}}
+                    log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                                  for k, v in changed.items())
+                    with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                        closure.validate(log, profile)
+
     def test_book_history(self):
         groups, _ = closure.policies()
         for base in ("book", "book-local"):

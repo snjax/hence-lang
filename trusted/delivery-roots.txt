@@ -1754,22 +1754,31 @@ Hence.World.LeafHistory
 +three-history-requests
 Hence.IR.Auto.Batch.ProjectInputs
 
+[market-input-audit]
+Hence.IR.Auto.ServiceSchedule
+Hence.Market.BookFrames
+Hence.Market.InputBook
+
 [market-replay-model-cover Required abi-market]
 +market-replay-model
++market-input-audit
 Hence.IR.Auto.Batch.JournalCoverage
 Hence.IR.Auto.Batch.JournalReplay
 
 [market-replay-model-compare-cover Required abi-market]
 +market-replay-model-compare
++market-input-audit
 Hence.IR.Auto.Batch.JournalCoverage
 Hence.IR.Auto.Batch.JournalReplay
 
 [market-replay-model-requests-cover Required abi-market]
 +market-replay-model-requests
++market-input-audit
 Hence.IR.Auto.Batch.JournalCoverage
 
 [market-replay-model-compare-requests-cover Required abi-market]
 +market-replay-model-compare-requests
++market-input-audit
 Hence.IR.Auto.Batch.JournalCoverage
 
 [three-history-cover Required abi-three]

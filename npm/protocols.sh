@@ -80,6 +80,8 @@ assert.equal(new Set(c.targets.flatMap(t=>t.direct.concat(t.nested))).size, tota
 const counts = [r.transactions,r.nested,r.gasUsed];
 if (model === 'market') {
   assert.equal(b.scope, 'Market.ModelDelivery');
+  assert.deepEqual(c.inputAudit, {theorem:'Market.Replay.Book.InputAudit', source:'workload',
+    participants:'Market.Replay.Book.fromInputs', check:'Market.Replay.Next.checkCovered'});
   assert.deepEqual(counts, [173,190,8162608]);
   assert.equal(r.serviceNetwork.interleaved.universal.prefixes.theorem,'ServiceRoots.Prefixes');
   assert.equal(r.comparison.calls.count, 167);
