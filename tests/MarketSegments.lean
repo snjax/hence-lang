@@ -85,10 +85,30 @@ private def admission : Bool := Id.run do
   let unknown := {credit with frame.data := [255,255,255,255]}
   let some (some ([a,b,c],_)) := full start [credit,external,spend] | return false
   return [a,b,c].all (·.receipt.exit.success) && (strict start [external]).isNone &&
-    (full start [foreign]).isNone && (full start [unknown]).isNone &&
+    (full start [foreign]).isNone && (full start [unknown]).isSome &&
     (full start [{external with frame.codeAt := owner}]).isNone &&
     (full start [{external with frame.value := 1000001}]).isNone
 
+-- A dispatch miss must leave a receipt and permit the next request.
+-- Sweep all buckets with and without a suffix at the gas boundary.
+private def misses : Bool := Id.run do
+  let withData := fun bs => {credit with frame.data := bs}
+  let unknown := withData [1,2,3]
+  if !(same [credit,unknown,spend]) then return false
+  if (Series.denied plan owner start (withData [])).isSome then return false
+  if !plan.methods.all (fun m =>
+    (Series.denied plan owner start (withData (EVM.write 4 m.tag))).isNone) then return false
+  for bs in [[1],[1,2],[1,2,3]] ++ (List.range 31).flatMap (fun n =>
+      [EVM.write 4 n, EVM.write 4 n ++ List.replicate 96 255]) do
+    let i := withData bs
+    let cost := IR.GatedBucket.fee plan i.frame + 5
+    let xs := [cost-1,cost,cost+1].map fun gas => {i with frame.gas := gas}
+    let some (some ([low,exactFee,high],_)) := strict start xs | return false
+    if !(same xs && low.receipt.exit == .exception && exactFee.receipt.exit == .reverted [] &&
+        exactFee.receipt.gasLeft == 0 && high.receipt.gasLeft == 1) then return false
+  return true
+
+example : misses = true := by native_decide
 example : twelve = true := by native_decide
 example : rollback = true := by native_decide
 example : stipend = true := by native_decide

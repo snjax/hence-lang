@@ -52,14 +52,15 @@ theorem locals_sound {owner : Address} {k : State}
   next => contradiction
 
 def interaction (who : List Nat) (owner : Address) (k : State) (i : Request) :=
-  locals owner k i <|> swap who owner k i <|> route who owner k i <|>
+  Series.denied plan owner k i <|> locals owner k i <|> swap who owner k i <|> route who owner k i <|>
     liquidity who owner k i <|> quote who owner k i
 
 theorem combined {who : List Nat} {owner : Address} {k : State}
     (img : k.ledger.code owner = code) (native : World.Calls.precompile owner = false)
     (a : Swaps who owner k) (b : Routes who owner k) (c : LiquidityCalls who owner k)
     (d : Quotes who owner k) : Series.Sound k (interaction who owner k) :=
-  Series.Sound.orElse (locals_sound img native)
-    (Series.Sound.orElse a (Series.Sound.orElse b (Series.Sound.orElse c d)))
+  Series.Sound.orElse (Series.denied_sound checked img native)
+    (Series.Sound.orElse (locals_sound img native)
+      (Series.Sound.orElse a (Series.Sound.orElse b (Series.Sound.orElse c d))))
 
 end Hence.Market.Replay.Next

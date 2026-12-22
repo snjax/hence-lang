@@ -224,7 +224,7 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
 
 [Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix all 34 methods and ETH reception across pools. The 12 local methods, including setup, use [generated summaries of storage paths](../Hence/Market/LocalSegments.lean) for exact gas, logs and rollback. The separate `nextLocal` rule still supplies a sufficient gas bound.
 
-`Next.mixed` also takes the deployment plan. It can run direct calls to other contracts in that plan through the interpreter. A call to a pool always requires the pool forecast. A request outside the plan or a declined pool forecast stops the prediction.
+`Next.mixed` also takes the deployment plan. It can run direct calls to other contracts in that plan through the interpreter. A call to a pool always requires the pool forecast. An unknown selector produces a revert or an exceptional halt with the exact remaining gas. The next request can still run. An empty request goes to the receiver. A request outside the plan or a declined pool forecast stops the prediction.
 
 Start from a prefix executed by `driveJournal` with `ServiceRoots.inPlan` on every request, `Book.ready` for the participant list and `Book.covers` for the prefix. With `--replay`, [NetworkHistories.Deployed](../Hence/Market/NetworkDelivery.lean) supplies the network premises at the verified post-CREATE state and the verifier checks `Book.ready` for `accountBook`.
 

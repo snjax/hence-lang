@@ -1,10 +1,11 @@
 import Hence.IR.Auto.ServiceJournal
+import Hence.IR.GatedBucket
 
 /-! Lift one-step forecasts to a checked sequence of service requests.
     Only the predictor sees the evolving journal. Admission checks the
     request and coverage checks each generated record once. -/
 namespace Hence.IR.Auto.ServiceReplay
-open World.Execution
+open World World.Execution
 attribute [local irreducible] run
 variable {j k : State} {xs ys : List Request}
 
@@ -48,6 +49,44 @@ theorem Sound.orElse {k : State} {p q : Predictor} (left : Sound k p) (right : S
   | none => rw [h] at hit; exact right i r hit
 
 abbrev Result := Option (List RecordedCall × State)
+
+/-- Decide a transient-gate refusal or a dispatch miss before running a
+    body. Leave an empty request to any declared receiver. -/
+def denied (p : Bucket.Plan) (owner : Address) (k : State) (i : Request) : Option (Option Outcome) :=
+  if i.frame.codeAt == owner && i.frame.owner == owner && decide (i.payable k) then
+    let j := i.credit k
+    let f := i.frame
+    if j.ledger.state.transient f.owner 0 ≠ 0 then some (some (Gate.refusal j f.gas))
+    else if (f.data.length ≠ 0 ∨ p.fallback = none) ∧ Bucket.select p (Pure.input f) = none then
+      let cost := GatedBucket.fee p f + 5
+      some (if f.gas < cost then some ⟨j,.exception,0,[]⟩ else some ⟨j,.reverted [],f.gas-cost,[]⟩)
+    else none
+  else none
+
+theorem denied_sound {owner : Address} {k : State} {p : Bucket.Plan} {c : EVM.Bytes} {sized : Bool}
+    (checked : GatedBucket.check c p sized = true)
+    (img : k.ledger.code owner = c) (native : Calls.precompile owner = false) :
+    Sound k (denied p owner k) := by
+  intro i r hit
+  unfold denied at hit
+  split at hit
+  next ok =>
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+    have image : (i.credit k).ledger.code i.frame.codeAt = c := by rw [i.images,ok.1.1,img]
+    have ordinary : Calls.precompile i.frame.codeAt = false := by rw [ok.1.1,native]
+    have ran : run (i.credit k) i.frame = r := by
+      dsimp only at hit
+      split at hit
+      next busy =>
+        rw [← image] at checked
+        exact ((GatedBucket.installed checked).run_locked ordinary busy).trans (Option.some.inj hit)
+      next free =>
+        split at hit
+        next miss => exact (GatedBucket.denied checked image ordinary (Decidable.not_not.mp free)
+          miss.2 miss.1).trans (Option.some.inj hit)
+        next => contradiction
+    cases r <;> simp [driveJournal,ok.2,ran]
+  next => contradiction
 
 def guard (accept : Request → Bool) (predict : Predictor) : Predictor :=
   fun i => if accept i then predict i else none

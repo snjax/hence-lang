@@ -311,10 +311,14 @@ private def swapControls : Bool := Id.run do
   let some (some malformed) := predict short | return false
   let some ([bad],_) := driveJournal k [short] | return false
   let unknown := {setup with frame.data := [1,2,3]}
+  let some (some ([_,miss],_)) := interactions k [low,unknown] | return false
+  let some (some ([_,mixed],_)) := mixedInputs k [low,unknown] | return false
+  let some ([_,real],_) := driveJournal k [low,unknown] | return false
   return qs.length == 1 && qs.all (·.receipt.exit.success) &&
     Book.covers accountBook serviceRoots tokenSites qs && decide (high.payable k) &&
-    cheap.receipt.exit == q.receipt.exit && (interactions k [low,unknown]).isNone &&
-    (mixedInputs k [low,unknown]).isNone && (driveJournal k [low,unknown]).isSome &&
+    cheap.receipt.exit == q.receipt.exit && miss.receipt.exit == .reverted [] &&
+    [miss,mixed].all (fun z => z.receipt.exit == real.receipt.exit &&
+      z.receipt.gasLeft == real.receipt.gasLeft && z.receipt.observed.isEmpty) &&
     (driveJournal k [low,high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
     o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
     malformed.exit == .reverted [] && malformed.exit == bad.receipt.exit &&
