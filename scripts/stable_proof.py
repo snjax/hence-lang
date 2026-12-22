@@ -202,7 +202,7 @@ def route_costs(link, runtime):
     return costs
 
 
-def price_paths(part, link, runtime):
+def price_paths(part, link, runtime, *, scan=True):
     """Inspect PUSH operands in the delivered code after final relocation."""
     from segments import boundaries, read_code, render
     spec = ROOT / "scripts" / ("stable_" + part.removesuffix("Paths").lower() + ".json")
@@ -217,7 +217,10 @@ def price_paths(part, link, runtime):
             if pc in instructions and (link.pc(pc) >= len(runtime) or runtime[link.pc(pc)] != reference[pc]):
                 raise ValueError(f"unsupported {part} opcode at {link.pc(pc)}")
         fragment[1:3] = link.pc(start), link.pc(end)
-    return render(code=runtime, **data)
+    if scan and part == "PayPaths":
+        data["imports"].append("Hence.Stable.ScratchStore")
+        data["scratch_store"] = True
+    return render(code=runtime, scan_region=scan, **data)
 
 
 def specialize_model(module, text, link):
@@ -242,7 +245,7 @@ def specialize_model(module, text, link):
                   lambda m: str(sites[int(m[1])]) if m[1] else m[0], text)
 
 
-def specialize(module, text, link, init, runtime):
+def specialize(module, text, link, init, runtime, *, scan=True):
     part = module.split(".")[-1]
     if part == "Code":
         return code_source(link, init, runtime)
@@ -255,7 +258,7 @@ def specialize(module, text, link, init, runtime):
             if not relocate:
                 return text
     if part in ("CalcPaths", "PayPaths", "PredicatePaths", "HintPaths"):
-        return price_paths(part, link, runtime)
+        return price_paths(part, link, runtime, scan=scan)
     if part == "Table":
         return text
     if part == "SeedPaths":
@@ -332,7 +335,7 @@ def delivery(link, init, runtime, images, origin):
     return re.sub(r"@([A-Z_]+)@", lambda m: str(params[m[1]]), source)
 
 
-def project(folder, link, init, runtime, origin=None, images=None):
+def project(folder, link, init, runtime, origin=None, images=None, *, scan=True):
     files = set()
 
     def emit(module):
@@ -343,7 +346,7 @@ def project(folder, link, init, runtime, origin=None, images=None):
             return out
         files.add(out)
         src = (ROOT / (module.replace(".", "/") + ".lean")).read_text()
-        src = specialize(module, src, link, init, runtime)
+        src = specialize(module, src, link, init, runtime, scan=scan)
         src = re.sub(r"^import (Hence[\w.]+)", lambda m: "import " + emit(m[1]), src, flags=re.M)
         dst = folder / (out.replace(".", "/") + ".lean")
         dst.parent.mkdir(exist_ok=True, parents=True)

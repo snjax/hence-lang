@@ -3,10 +3,12 @@ from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import lake_build
 import pool_project as project
 from pool_project import lp
 
@@ -344,6 +346,30 @@ class Projects(unittest.TestCase):
             test = Path(tmp) / "CheckPlan.lean"
             test.write_text(parser + "\n".join(commands) + "\n")
             lp.run(lp.ROOT, "env", "lean", "--trust=0", str(test))
+
+    def test_region_bytes(self):
+        """A relocated fee and the following opcode must both match the proof."""
+        import segments
+        body = bytes([0x5b]) * 240 + bytes([0x61, 0x09, 0xc4, 0x80])
+        proof = segments.segment("copy", 240, len(body), "", code=body, scan_region=True)
+        text = "import Hence.IR.Scan\nimport Hence.IR.Region.Steps\nnamespace Hence\nopen EVM\n"
+        failures = []
+        for name, raw in (("Good", body), ("Fee", body[:-2] + b"\xc5\x80"),
+                          ("Opcode", body[:-1] + b"\x50")):
+            text += f"namespace {name}\ndef code : Bytes := {list(raw)}\n{proof}end {name}\n"
+            if raw != body:
+                failures.append(text[:text.rindex("have facts : IR.Region.sees")].count("\n") + 1)
+        lp.run(lp.ROOT, "build", "Hence.IR.Scan", "Hence.IR.Region.Steps")
+        with TemporaryDirectory() as tmp:
+            test = Path(tmp) / "Bindings.lean"
+            test.write_text(text + "end Hence\n")
+            result = lake_build.run(lp.ROOT, "env", "lean", "--trust=0", str(test),
+                                    text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        output = result.stdout + result.stderr
+        errors = re.findall(r"Bindings\.lean:(\d+):\d+: error: ([^\n]+)", output)
+        self.assertEqual(len(errors), 2, output)
+        self.assertCountEqual([int(n) for n, msg in errors if "Tactic `decide`" in msg], failures, output)
 
     def test_portable_projects(self):
         for name in PRICES:

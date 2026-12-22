@@ -290,6 +290,8 @@ def main():
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
+    if not args.linked:
+        run(sys.executable, "-B", "scripts/test_pool_project.py", "Projects.test_region_bytes")
     if args.linked:
         lake_build.build("Hence.Market.NetworkDelivery", "Hence.Market.StateHistory")
         for test in ("tests/MarketSegments.lean", "scripts/TestServiceNetwork.lean"):

@@ -1,6 +1,7 @@
 """Offline tests for the CREATE linker. Full proofs run via check_linked.py --linked."""
 from dataclasses import replace
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -69,6 +70,43 @@ class StableTests(unittest.TestCase):
         altered[LINK.pc(1088)] = 0x80
         with self.assertRaisesRegex(ValueError, "PayPaths opcode"):
             price_paths("PayPaths", LINK, altered)
+
+    def test_price_regions(self):
+        from stable_proof import price_paths
+        for link in (LINK, replace(LINK, pricing=Pricing(2000, 3, 3000), getters=(OWNER,))):
+            raw = assemble(link)["stable.runtime"]
+            count = 0
+            for part in ("CalcPaths", "PredicatePaths", "HintPaths", "PayPaths"):
+                original = price_paths(part, link, raw, scan=False)
+                scanned = price_paths(part, link, raw)
+                statements = r"^theorem .*? := by"
+                before = re.findall(statements, original, re.M | re.S)
+                self.assertEqual(before, re.findall(statements, scanned, re.M | re.S))
+                self.assertEqual(len(before), scanned.count("IR.Region.scan_drop"))
+                self.assertNotIn("native_decide", scanned)
+                count += len(before)
+            self.assertEqual(count, 31)
+
+    def test_price_package_versions(self):
+        with TemporaryDirectory() as tmp, patch("link_stable.locate", return_value=LINK), \
+                patch("link_stable.audit", side_effect=RuntimeError("reached audit")):
+            root = Path(tmp)
+            fresh, old = root / "fresh", root / "old"
+            for path, supplied in ((fresh, None), (old, {})):
+                path.mkdir()
+                write(path, LINK, self.images, ORIGIN, supplied=supplied)
+                with self.assertRaisesRegex(RuntimeError, "reached audit"):
+                    process(ORIGIN, path, True)
+            left, right = files(fresh), files(old)
+            changed = {name for name in left.keys() | right.keys() if left.get(name) != right.get(name)}
+            self.assertEqual(changed, {Path("StableLink/Stable") / f"{name}Paths.lean"
+                                       for name in ("Calc", "Predicate", "Hint", "Pay")})
+            # Neither a mixed version nor a changed fact can select an alternative proof.
+            calc = Path("StableLink/Stable/CalcPaths.lean")
+            for data in (right[calc], left[calc].replace(b".lit ", b".lit 1", 1)):
+                (fresh / calc).write_bytes(data)
+                with self.assertRaises(ValueError):
+                    process(ORIGIN, fresh, True)
 
     def test_scalar_views(self):
         import stable

@@ -282,11 +282,11 @@ def local_engine(folder):
         _replace_path(folder, local, PORTABLE)
 
 
-def write(folder, plan, images):
+def write(folder, plan, images, *, supplied=None):
     extra = theorem(plan, images)
     origin = plan.request.origin
     if plan.stable:
-        modules = stable.write(folder, plan.link, images, origin)
+        modules = stable.write(folder, plan.link, images, origin, supplied=supplied)
     else:
         _, modules = lp.proof(folder, plan.declaration, images, origin, net_permille=plan.net_permille)
     (folder / "project.hence").write_bytes(plan.source)
@@ -338,7 +338,7 @@ def prove(plan, target, *, check, after_replay=None, weights=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as tmp:
         folder = Path(tmp)
-        modules = write(folder, plan, images)
+        modules = write(folder, plan, images, supplied=supplied)
         config = Path("lakefile.toml")
         canonical = (folder / config).read_bytes()
         legacy = False

@@ -45,13 +45,18 @@ def assemble(link, *, weights=None):
     return images
 
 
-def write(folder, link, images, origin):
+def write(folder, link, images, origin, *, supplied=None):
     if set(images) != set(IMAGES):
         raise ValueError("missing or unexpected image")
     for prefix in ("token", "six"):
         if tuple(len(images[f"{prefix}.{k}"]) for k in ("creation", "runtime")) != (806, 709):
             raise ValueError("unexpected token size")
-    modules = project(folder, link, images["stable.creation"], images["stable.runtime"], origin, images)
+    # Reconstruct pre-scan packages with the former generator. Both formats
+    # require an exact match of every local file before any Lean invocation.
+    calc = Path("StableLink/Stable/CalcPaths.lean")
+    scan = supplied is None or b"import Hence.IR.Scan\n" in supplied.get(calc, b"")
+    modules = project(folder, link, images["stable.creation"], images["stable.runtime"],
+                      origin, images, scan=scan)
     for kind in ("creation", "runtime"):
         provided = folder / (kind + ".hex")
         if read_image(provided) != images["six." + kind]:
@@ -132,7 +137,7 @@ def process(origin, target, check):
     target.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=target.parent) as scratch:
         folder = Path(scratch)
-        modules = write(folder, link, images, origin)
+        modules = write(folder, link, images, origin, supplied=supplied)
         if supplied is not None:
             compare({k:v for k,v in supplied.items() if k not in GENERATED}, files(folder))
         with ws.stable_build(folder, target, modules):
