@@ -1,19 +1,33 @@
-import Hence.World.Tail
+import Hence.World.TailGraph
 import Hence.World.CodeDirect
 
-/-! A certified graph edge across CALLDATASIZE, PUSH1–32 and JUMPI.
-The EVM model pushes the natural length. For nonempty data the jump takes
-the same edge after appending arbitrary bytes. No length reaches the successor. -/
+/-! Certified graph edges for nonempty calldata. The EVM model pushes the
+natural length. Appending arbitrary bytes changes neither the destination of
+a presence test nor the zero produced by a consecutive ISZERO. -/
 namespace Hence.World.Execution.Tail.Nonempty
 open Calls
 
 /-- Jump destination of a nonempty-calldata test. Check the entire image for
     valid jump destinations, including PUSH data before the pattern. -/
-def target (code : EVM.Bytes) (pc : Nat) : Option Nat :=
+private def jumpTarget (code : EVM.Bytes) (pc : Nat) : Option Nat :=
   let n := EVM.width (code[pc+1]?.getD 0).toNat
   let dest := EVM.read n (code.drop (pc+2))
-  if (code[pc]?.getD 0).toNat = 0x36 ∧ 0 < n ∧ (code[pc+2+n]?.getD 0).toNat = 0x57 ∧
+  if 0 < n ∧ (code[pc+2+n]?.getD 0).toNat = 0x57 ∧
       dest ∈ EVM.jumpdests code then some dest else none
+
+def target : Graph.Shortcut := fun code pc =>
+  if (code[pc]?.getD 0).toNat = 0x36 then
+    if (code[pc+1]?.getD 0).toNat = 0x15 then some (pc+2,[0])
+    else (jumpTarget code pc).map fun d => (d,[])
+  else none
+
+private theorem sizeStep {p : Process} (size : opcode p = 0x36) :
+    step p = advance p 2 0
+      ⟨p.cpu.pc+1,p.env.data.length :: p.cpu.stack,p.cpu.memory⟩ p.journal := by
+  apply step_pure
+  unfold opcode at size
+  simp only [EVM.step,size]
+  rfl
 
 private theorem tick (j : State) {p : Process} {cost : Nat} {cpu : EVM.Frame}
     (move : step p = advance p cost 0 cpu p.journal) :
@@ -39,14 +53,15 @@ private def arrive (p : Process) (dest : Nat) :=
   next p 15 {p.cpu with pc := dest} p.journal
 
 private theorem jump (j : State) {p : Process} {dest : Nat}
-    (found : target (image p) p.cpu.pc = some dest) (full : 0 < p.env.data.length) :
+    (size : opcode p = 0x36)
+    (found : jumpTarget (image p) p.cpu.pc = some dest) (full : 0 < p.env.data.length) :
     eval j p = if p.env.gas < 15 ∨ p.cpu.stack.length + 2 > 1024 then
         some ⟨j,.exception,0,p.observations⟩ else eval j (arrive p dest) := by
-  unfold target at found
+  unfold jumpTarget at found
   dsimp only at found
   split at found
   · rename_i h
-    obtain ⟨size,wide,test,valid⟩ := h
+    obtain ⟨wide,test,valid⟩ := h
     cases found
     let a : EVM.Frame := ⟨p.cpu.pc+1,p.env.data.length :: p.cpu.stack,p.cpu.memory⟩
     let q := next p 2 a p.journal
@@ -54,10 +69,7 @@ private theorem jump (j : State) {p : Process} {dest : Nat}
     let d := EVM.read n ((image p).drop (p.cpu.pc+2))
     let b : EVM.Frame := ⟨p.cpu.pc+2+n,d::a.stack,p.cpu.memory⟩
     let r := next q 3 b q.journal
-    have first : step p = advance p 2 0 a p.journal := by
-      apply step_pure
-      simp only [EVM.step,size]
-      rfl
+    have first : step p = advance p 2 0 a p.journal := sizeStep size
     have second : step q = advance q 3 0 b q.journal :=
       Coverage.Direct.push (p := q) wide
     have third : step r = advance r 10 0 {p.cpu with pc := d} r.journal := by
@@ -72,19 +84,46 @@ private theorem jump (j : State) {p : Process} {dest : Nat}
     rfl
   · contradiction
 
-/-- Apply suffix independence at the successor to both executions. Low gas or
-    stack overflow at any of the three instructions closes both frames alike. -/
-theorem transport (j : State) (bs : EVM.Bytes) {p : Process} {dest : Nat}
-    (found : target (image p) p.cpu.pc = some dest) (full : 0 < p.env.data.length)
-    (cont : ∀ q : Process, image q = image p → q.env.gas < p.env.gas → q.env.data = p.env.data →
-      q.cpu.pc = dest → q.cpu.stack = p.cpu.stack → eval j q = eval j (append q bs)) :
-    eval j p = eval j (append p bs) := by
+private def zeroed (p : Process) :=
+  next p 5 ⟨p.cpu.pc+2,0 :: p.cpu.stack,p.cpu.memory⟩ p.journal
+
+private theorem isZero (j : State) {p : Process} (size : opcode p = 0x36)
+    (test : ((image p)[p.cpu.pc+1]?.getD 0).toNat = 0x15) (full : 0 < p.env.data.length) :
+    eval j p = if p.env.gas < 5 ∨ p.cpu.stack.length + 1 > 1024 then
+        some ⟨j,.exception,0,p.observations⟩ else eval j (zeroed p) := by
+  let a : EVM.Frame := ⟨p.cpu.pc+1,p.env.data.length :: p.cpu.stack,p.cpu.memory⟩
+  let q := next p 2 a p.journal
+  have second : step q = advance q 3 0 ⟨p.cpu.pc+2,0 :: p.cpu.stack,p.cpu.memory⟩ q.journal := by
+    apply step_pure
+    change EVM.step (image p) _ ⟨p.cpu.pc+1,p.env.data.length::p.cpu.stack,p.cpu.memory⟩ = _
+    simp only [EVM.step,test,EVM.flag,ite_eq_right (Nat.ne_of_gt full)]
+  rw [tick j (sizeStep size),tick j second]
+  simp only [zeroed,q,a,next,List.length_cons,Nat.sub_sub]
+  repeat' first | rfl | split | omega
+
+/-- Low gas or stack overflow on any instruction closes both frames alike. -/
+theorem transport : Graph.Sound target := by
+  intro j bs p dest found full cont
   have more : 0 < (append p bs).env.data.length := by simp only [append,List.length_append]; omega
-  rw [jump j found full,jump j (p := append p bs) found more]
-  split <;> split
-  · rfl
+  unfold target at found
+  split at found
+  · rename_i size
+    split at found
+    · rename_i test
+      cases found
+      rw [isZero j size test full,isZero j (p := append p bs) size test more]
+      split <;> split
+      · rfl
+      · contradiction
+      · contradiction
+      · exact cont (zeroed p) rfl (by change p.env.gas-5 < p.env.gas; omega) rfl rfl rfl
+    · obtain ⟨d,hit,rfl⟩ := Option.map_eq_some_iff.mp found
+      rw [jump j size hit full,jump j (p := append p bs) size hit more]
+      split <;> split
+      · rfl
+      · contradiction
+      · contradiction
+      · exact cont (arrive p d) rfl (by change p.env.gas-15 < p.env.gas; omega) rfl rfl rfl
   · contradiction
-  · contradiction
-  · exact cont (arrive p dest) rfl (by change p.env.gas-15 < p.env.gas; omega) rfl rfl rfl
 
 end Hence.World.Execution.Tail.Nonempty

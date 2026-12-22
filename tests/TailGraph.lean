@@ -40,4 +40,22 @@ private def guarded : Bytes := [0x36,0x60,5,0x57,0x36,0x5b,0]
 example : Body guarded 4 0 :=
   Graph.checked (jump := Nonempty.target) Nonempty.transport (by native_decide)
 
+-- Predicates shared by the named entries and an empty-input fallback.
+-- Nonempty input makes SIZE ISZERO a known zero, including at a data load.
+private def predicate (ops : Bytes) : Bytes := [0x33,0x36,0x15] ++ ops ++ [0]
+#guard Graph.check Nonempty.target (predicate [0x17]) 4 0
+#guard Graph.check Nonempty.target (predicate [0x15,0x16]) 4 0
+#guard Graph.check Nonempty.target (predicate [0x16]) 4 0
+#guard !Graph.check Nonempty.target (predicate [0x17]) 0 0
+#guard !Graph.check Nonempty.target (predicate [0x36]) 4 0
+#guard !Graph.check Nonempty.target ((predicate [0x17]).set 2 0x19) 4 0
+#guard Graph.check Nonempty.target (predicate [0x35]) 32 0
+#guard !Graph.check Nonempty.target (predicate [0x35]) 31 0
+
+-- Keep a return address below both forms of presence test.
+private def combined : Bytes :=
+  [0x60,11,0x36,0x60,6,0x57,0x5b,0x36,0x15,0x50,0x56,0x5b,0]
+#guard Graph.check Nonempty.target combined 1 0
+#guard !Graph.check Nonempty.target (combined.set 12 0x36) 1 0
+
 end Hence.Tests.TailGraph

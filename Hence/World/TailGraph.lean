@@ -12,15 +12,27 @@ attribute [local instance] lexOrd
 abbrev Point := Nat × Stack
 abbrev Table := Std.TreeSet Point
 
-/-- A recognized instruction sequence may branch on the presence of input
-if every complete request is nonempty. It must preserve the stack and rank. -/
-abbrev Shortcut := EVM.Bytes → Nat → Option Nat
+/-- A recognized sequence on nonempty input returns a PC and the literal
+    words it pushes above the existing stack, in top-first order. -/
+abbrev Shortcut := EVM.Bytes → Nat → Option (Nat × List Nat)
+
+private def successor (dest : Nat × List Nat) (xs : Stack) : Point :=
+  (dest.1,dest.2.map some ++ xs)
+
+private theorem pushed {xs : Stack} {ys : List Nat} (fit : Fits xs ys) (words : List Nat) :
+    Fits (words.map some ++ xs) (words ++ ys) := by
+  induction words with
+  | nil => exact fit
+  | cons _ _ ih =>
+    rintro (_|i) n eq
+    · simpa using eq
+    exact ih i n eq
 
 def Sound (jump : Shortcut) : Prop :=
-  ∀ (j : State) (bs : EVM.Bytes) {p : Process} {dest : Nat},
+  ∀ (j : State) (bs : EVM.Bytes) {p : Process} {dest : Nat × List Nat},
     jump (image p) p.cpu.pc = some dest → 0 < p.env.data.length →
     (∀ q : Process, image q = image p → q.env.gas < p.env.gas → q.env.data = p.env.data →
-      q.cpu.pc = dest → q.cpu.stack = p.cpu.stack → eval j q = eval j (append q bs)) →
+      q.cpu.pc = dest.1 → q.cpu.stack = dest.2 ++ p.cpu.stack → eval j q = eval j (append q bs)) →
     eval j p = eval j (append p bs)
 
 def plain : Shortcut := fun _ _ => none
@@ -38,7 +50,7 @@ private def collect (jump : Shortcut) (code : EVM.Bytes) (size : Nat) :
     else if pt.2.length > 96 then {}
     else
       let more := match jump code pt.1 with
-        | some dest => [(dest,pt.2)]
+        | some dest => [successor dest pt.2]
         | none => successors (fun _ => []) (fun xs ys => xs ++ ys ()) code size pt.1
             (code[pt.1]?.getD 0).toNat pt.2 (fun pc xs => [(pc,xs)])
       collect jump code size fuel (seen.insert pt) (more ++ todo)
@@ -46,7 +58,7 @@ private def collect (jump : Shortcut) (code : EVM.Bytes) (size : Nat) :
 private def closedAt (jump : Shortcut) (code : EVM.Bytes) (size : Nat) (states : Table)
     (pc : Nat) (xs : Stack) : Bool :=
   match jump code pc with
-  | some dest => decide (0 < size) && states.contains (dest,xs)
+  | some dest => decide (0 < size) && states.contains (successor dest xs)
   | none => accepts code size pc xs (fun n ys => states.contains (n,ys))
 
 def validate (jump : Shortcut) (code : EVM.Bytes) (size pc : Nat) (states : Table) : Bool :=
@@ -76,9 +88,10 @@ theorem validated {states : Table} (sound : Sound jump)
         apply sound j bs found (Nat.lt_of_lt_of_le (of_decide_eq_true positive) full)
         intro q same less input target stack
         rw [gas] at less
+        unfold successor at pass
         rw [← target] at pass
-        exact ih _ less q (same.trans img) (input.symm ▸ full) xs
-          (Std.TreeSet.contains_iff_mem.mp pass) (stack.symm ▸ fit) rfl
+        exact ih _ less q (same.trans img) (input.symm ▸ full) _
+          (Std.TreeSet.contains_iff_mem.mp pass) (stack.symm ▸ pushed fit dest.2) rfl
       · obtain ⟨len,copy,bound⟩ := safeBranch (f := p.cpu) row fit
         have result := progress row fit
         have cont (q : Process) (same : image q = image p) (less : q.env.gas < p.env.gas)
