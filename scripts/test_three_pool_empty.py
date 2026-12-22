@@ -126,7 +126,7 @@ def check_inputs(work, package, deployments, calls, gas, keeps):
     requests = [{k: t[k] for k in ("from", "to", "input", "timestamp")} | dict(
         frameGas=t["gasLimit"] - intrinsic(bytes.fromhex(t["input"][2:])), keep=keep)
         for t, keep in zip(calls, keeps, strict=True)]
-    path = work / "inputs.json"
+    path = work / "requests.json"
 
     def check(xs, reject=None):
         path.write_text(json.dumps(dict(deployments=creates, requests=xs)))
