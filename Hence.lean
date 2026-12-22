@@ -17,9 +17,11 @@ import Hence.IR.Auto.Batch.JournalLedger
 import Hence.IR.Auto.Batch.JournalPrefix
 import Hence.IR.Auto.Batch.JournalBook
 import Hence.IR.Auto.Batch.JournalClosed
+import Hence.IR.Auto.Batch.JournalInputAudit
 import Hence.IR.Auto.Batch.JournalFunding
 import Hence.Market.Book
 import Hence.Market.Selected
+import Hence.Market.FactoryJournal
 import Hence.IR.Auto.Batch.AddressInvariant
 import Hence.IR.Auto.Batch.AddressMigration
 import Hence.IR.Auto.Batch.AddressMoves
