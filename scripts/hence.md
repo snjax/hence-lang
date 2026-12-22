@@ -420,6 +420,14 @@ To predict a call in Lean, use [quoteCoins or quoteShares](../Hence/ThreePool/Re
 
 The theorems `ReadForecast.afterCoins`, `ReadForecast.afterShares` and `MoveForecast.after` derive these guarantees from the prefix certificates above. They establish that matching logical states exist. For an executable example, [ThreePoolForecast](../tests/ThreePoolForecast.lean) constructs them from deployment, approvals and LP handoff. It also compares successful storage updates and the actual child dialogue with the model. Those comparisons are regression tests beyond the exit guarantee.
 
+For a read below the sufficient budget, use [targetCoins or targetShares](../Hence/ThreePool/ReadBudgets.lean) with the same logical state. The DSL supplies the schedule. For each accepted target, `everyBudget` establishes that the transaction settles and at least one of three cases holds.
+
+1. The predicted return or rejection occurs.
+2. The parent exhausts its gas, with a shortfall witness and rollback.
+3. The parent reverts with empty data after an underfunded child. The [child witness](../Hence/IR/Auto/Batch/ReadShortfall.lean) identifies the actual call and proves that increasing its gas to the sufficient budget would return the expected word.
+
+The cases need not be ordered by gas. A child may run out of gas while the parent retains enough to revert. With a slightly higher budget the child can finish, leaving the parent too little gas to finish its own return. See [ThreePoolReadOOG](../tests/ThreePoolReadOOG.lean).
+
 The [gas rule](../Hence/IR/Auto/Batch/ReadPlan.lean) uses the gas retained by EIP-150 even if the child exhausts its grant. A child budget of at least 2,048 gas leaves 32 gas for the read rejection path. For [writes](../Hence/IR/Auto/Batch/MovePlan.lean) a budget of at least 2,944 leaves 46. The current profiles cover these thresholds within the listed budgets. For example, 488,022 gas suffices for `remove_liquidity` when the last `burnFrom` fails for lack of LP shares, after three successful transfers.
 
 For example, discarding the first deposit leaves LP supply at zero. The listed budget of 271,948 gas plus 5 suffices for `get_virtual_price()` to revert with empty data. After a retained balanced deposit, the method returns `10^18` at the listed budget. For `exchange`, 427,147 gas covers both a successful swap and a slippage rejection after a successful `transferFrom`. In the latter case the user keeps the transferred tokens. Use receipts to measure actual gas consumption.
@@ -1517,7 +1525,7 @@ The [reader and funded profiles](../Hence/IR/Auto/MigrationReader.lean) use the 
 
 Add `--migration-init` to check all three constructors. For static constructor parameters the CLI prints the ABI argument types for each deployment. Append the canonical encoding to each corresponding creation image before submitting it. The two implementations take their own arguments. The proxy runs the first constructor over its own storage and can receive different values.
 
-For example, when both versions have a single `UInt@uint256` parameter, deploying them with 11 and 12 and the proxy with 30 initializes the proxy with 30. The [deployment theorem](../Hence/IR/Auto/StaticDeployment.lean) covers all three argument lists independently, subject to the constructor conditions, gas budgets and fresh addresses. Use a bounded relay with `--migration-proxy` or `--migration-create`. Parameterized deployments currently exclude `--funded` and `--migration-reader`.
+For example, when both versions have a single `UInt@uint256` parameter, deploying them with 11 and 12 and the proxy with 30 initializes the proxy with 30. The [deployment theorem](../Hence/IR/Auto/StaticDeployment.lean) covers all three argument lists independently, subject to the constructor conditions, gas budgets and fresh addresses. Use a bounded relay with `--migration-proxy` or `--migration-create`. With `--migration-create`, [StaticReaders](../Hence/IR/Auto/StaticReaders.lean) also supports `--migration-reader` when either version has constructor arguments. The reader names the first contract. A replacement may have a different name, provided the selected DSL views agree and the original invariants and address declarations are retained. The guarantee assumes an installed reader and valid proxy state. `--funded` still requires both versions to have argument-free constructors.
 
 This example starts from the plain layout. Its constructor must store `units = 1` in slot 1. Deploying empty storage would violate the invariant before the first call.
 
