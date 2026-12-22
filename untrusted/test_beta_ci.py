@@ -103,6 +103,17 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different npm archives"):
                 beta_ci.reconcile(paths, current)
 
+    def test_incomplete_holdout_run(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            path = Path(tmp) / "checks/holdouts.json"
+            data = json.loads(path.read_text())
+            self.assertEqual(data["stages"].pop()["command"], ["bash", "npm/holdouts.sh", "--third"])
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
+                beta_ci.reconcile(paths, current)
+
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "cli.tgz"

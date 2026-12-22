@@ -31,7 +31,7 @@ SUITES = {
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
-    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
+    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh"), ("bash", "npm/holdouts.sh", "--third")],
     "stable": [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", ".work/beta-full")],
     "gas": [(*PY, "website/gas.py", "--qualify")],
 }

@@ -56,6 +56,15 @@ An offline installation of the dev archive at `b7719caa` (SHA-256 `9b1a4bbc94462
 
 The [first pair](tests/auto/holdout-1/README.md) exposed an automation failure on StagedVault. Both property checks passed after the fix, including transfer to the original packages. Across all four projects [Anvil](scripts/test_auto_holdouts.py) checked six deployments, 50 successes, 41 expected reverts, 1,478 getter results and 30 invalid addresses. Rerun the [installed CLI regression](npm/holdouts.sh) on future builds. These are now known cases. The release gate still needs unseen projects after the last compiler change.
 
+The [third pair](tests/auto/holdout-3/README.md) was frozen after packaging `3de372ba` (archive SHA-256 `796e56bc3b9618722f85435564f6a6c51659ec31a21e0319fec23bdbf42ba7c2`). Both projects passed the installed CLI sequence above, including strict replay of the properties on the relocated packages, without changes to the compiler. Each used supplied paths to witness successful entry. The universal results apply to finite admitted executions with fixed code and storage addresses. The third pair adds seven deployments, 29 successes, 28 expected reverts and 165 getter checks on Cancun Anvil.
+
+| Project | Methods reached | Creation / runtime bytes | Anvil deploy gas | Property carried to bytecode |
+|---|---:|---:|---:|---|
+| GrainReserve | 4/4 | 526 / 499 | 227,609 | Sacks per slip cannot decrease while supply is positive. Zero supply is terminal. |
+| BondDesk | 6/6 | 661 / 638 | 235,435 | Liquid credits plus outstanding principal stay constant, including on reverts. |
+
+The `holdouts` job reruns all three pairs. Use `bash npm/holdouts.sh --third` to repeat only the last pair. Once used for regression testing, a pair can no longer test generalization to unseen projects.
+
 ### Historical protocol checks
 
 The historical generators implement a narrower set of changes than Auto. These results cover the supplied models and their deployed dependencies. They do not establish equivalence to every historical deployment.
