@@ -381,6 +381,8 @@ private def compareAll : Bool := Id.run do
   let mut narrowLocal := 0
   let mut narrowPrice := 0
   let mut purchases := 0
+  let mut exactOutputs := 0
+  let mut refunds : List Nat := []
   let mut receipts : List Nat := []
   let mut covered := 0
   let mut routedCount := 0
@@ -407,13 +409,37 @@ private def compareAll : Bool := Id.run do
         let full := {k with ledger.state.current := fun t slot =>
           if t == x && slot == Token.balanceSlot dst.val then EVM.modulus - 1 else before t slot}
         let after := i.settle k q.receipt
-        match Next.purchaseAmount k i arm with
-        | some n =>
-          let data := if f.data.isEmpty then [] else EVM.write 32 n
-          receipts := n :: receipts
+        match Next.purchaseFill k i arm with
+        | some a =>
+          let data := if f.data.isEmpty then [] else EVM.write 32 a.result
+          receipts := a.result :: receipts
+          let fee := i.used q.receipt q.receipt.pending * i.fee.getD 0
           if q.receipt.exit != .returned data || buy full i ||
               buy k {i with frame.gas := 12000} || buy k {i with frame.readOnly := true} ||
-              !decide (Market.Direct.Buy.moved k after f.owner x dst n) then return false
+              !decide (Market.Direct.Buy.moved k after f.owner x dst a.bought) ||
+              after.ledger.balance f.sender + a.sold + fee != k.ledger.balance f.sender ||
+              after.ledger.balance f.owner != k.ledger.balance f.owner + a.sold then return false
+          if Market.Direct.Buy.exactOutput arm then
+            exactOutputs := exactOutputs + 1
+            if a.sold != a.result || a.bought != 1000000000000000 then return false
+            let diff := f.value - a.sold
+            if diff > 0 then refunds := diff :: refunds
+            let expected := if diff == 0 then [0,0] else [0,diff,0]
+            if q.receipt.observed.map (·.frame.value) != expected then return false
+            -- Test the positive refund guard independently from Request.payable.
+            let j := i.credit k
+            let bad := {j with ledger.code := fun t => if t == f.sender then [0xfe] else j.ledger.code t}
+            if Market.Direct.Buy.check bad f arm != (diff == 0) ||
+                (diff > 0 && Market.Direct.Buy.check j {f with sender := ⟨1, by decide⟩} arm) then return false
+            -- One wei below the price, equality, then one wei of excess.
+            for v in [a.sold - 1,a.sold,a.sold + 1] do
+              let m := {i with frame.value := v}
+              let some ([y],_) := driveJournal k [m] | return false
+              let ans := if v < a.sold then World.Exit.reverted [] else World.Exit.returned data
+              let calls := if v < a.sold then [0] else if v == a.sold then [0,0] else [0,1,0]
+              if !buy k m || (Next.purchaseFill k m arm).isSome != (v >= a.sold) ||
+                  y.receipt.exit != ans || y.receipt.observed.map (·.frame.value) != calls then return false
+          else if a.result != a.bought || a.sold != f.value then return false
         | none =>
           -- A failed price or order must not require a successful transfer.
           if q.receipt.exit != .reverted [] || !buy full i ||
@@ -498,8 +524,9 @@ private def compareAll : Bool := Id.run do
       classified.count .route != 33 || classified.count .liquidity != 18 ||
       narrowLocal != 48 || narrowPrice != 20 || pools.countP (·.receipt.exit.success) != 74 then
     return false
-  if purchases != 11 ||
-      receipts.reverse != [99681930384619369,99645749918694345,99609589157097050] then return false
+  if purchases != 21 || exactOutputs != 4 || refunds != [12345,12345] ||
+      receipts.reverse != [99681930384619369,99645749918694345,99609589157097050,
+        10041037013187,10041073601002,10041110189017,10041146777232] then return false
   if routedCount != 33 || positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
@@ -647,11 +674,15 @@ def main():
                                     "swapSelectorOrEmptyData"]
         purchase = inputs["participants"]["pricedPurchase"]
         assert purchase["rule"] == "Market.Replay.Next.Purchases" and purchase["theorem"] == swap["theorem"]
-        assert purchase["methods"] == 2 and purchase["receive"] and purchase["sufficientOnly"]
+        assert purchase["methods"] == 4 and purchase["receive"] and purchase["sufficientOnly"]
         assert purchase["checkRunsFrames"] and purchase["replayChild"] and not purchase["replayParent"]
         assert not purchase["minimumClaimed"] and purchase["frameGas"] == "meteredPerRequest"
-        assert purchase["children"] == ["balanceOf", "transfer"]
-        assert purchase["guarantees"] == ["tokenBalanceDeltasAfterSettlement", "unchangedStorageOnRevert"]
+        assert purchase["forecast"] == "Market.Replay.Next.purchaseFill"
+        assert purchase["fields"] == ["soldETH", "boughtTokens", "resultWord"]
+        assert purchase["children"] == ["balanceOf", "possibleEthRefund", "transfer"]
+        assert "codeFreeNonPrecompileSenderOnPositiveRefund" in purchase["requires"]
+        assert purchase["guarantees"] == ["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement",
+                                          "unchangedStorageOnRevert"]
         covered = inputs["participants"]["coveredSwap"]
         assert covered["rule"] == "Market.Replay.Next.Transfers" and covered["theorem"] == swap["theorem"]
         assert covered["forecast"] == swap["forecast"] and covered["methods"] == 8 and covered["receive"]

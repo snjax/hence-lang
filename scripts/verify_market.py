@@ -20,7 +20,7 @@ KERNEL_TAIL = "Hence.Market.KernelTail"
 TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
 SWAP_METHODS = 8
-PURCHASE_METHODS = 2
+PURCHASE_METHODS = 4
 ROUTE_METHODS = 8
 LIQUIDITY_METHODS = 2
 QUOTE_METHODS = 4
@@ -195,15 +195,19 @@ def participant_report():
         pricedPurchase=dict(
             theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
             prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Purchases",
-            check="Market.Replay.Next.checkPurchase", forecast="Market.Replay.Next.purchaseAmount",
+            check="Market.Replay.Next.checkPurchase", forecast="Market.Replay.Next.purchaseFill",
+            amount="Market.Replay.Next.purchaseAmount", fields=["soldETH", "boughtTokens", "resultWord"],
             recipient="Market.Replay.Next.purchaseRecipient", postcondition="Market.Replay.Next.Purchased",
             requires=["directPoolEntry", "Request.payable", "Request.keep", "Replay.inBook",
-                      "ethToTokenExactInputSelectorOrEmptyData", "tokenInCertifiedList", "Token.code",
-                      "unlocked", "sufficientFrameGas", "enteredTokenCallsPass"],
+                      "ethToTokenSelectorOrEmptyData", "tokenInCertifiedList", "Token.code",
+                      "unlocked", "sufficientFrameGas", "enteredTokenCallsPass",
+                      "distinctPoolAndSenderOnSuccess", "codeFreeNonPrecompileSenderOnPositiveRefund"],
             methods=PURCHASE_METHODS, receive=True, sufficientOnly=True, minimumClaimed=False,
             frameGas="meteredPerRequest", checkRunsFrames=True, replayParent=False, replayChild=True,
-            children=["balanceOf", "transfer"], outcomes=["exactReturnBytes", "emptyRevert"],
-            guarantees=["tokenBalanceDeltasAfterSettlement", "unchangedStorageOnRevert"]),
+            children=["balanceOf", "possibleEthRefund", "transfer"],
+            outcomes=["exactReturnBytes", "emptyRevert"],
+            guarantees=["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement",
+                        "unchangedStorageOnRevert"]),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         coveredRoute=covered("route", "Routed", ROUTE_METHODS, "routeSelector", "boundedProbe",
                              ["enteredDynamicTargets"], probe=True),
