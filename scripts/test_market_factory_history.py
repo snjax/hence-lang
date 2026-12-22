@@ -231,6 +231,27 @@ private def history : Except String Unit := do
   expect (xs.length == 10 && qs.length == 10 && rs.length == 10 && samples k z &&
     Book.ready accountBook creator && check accountBook && TokenPeers.deployed creator tokenSites j qs &&
     !check (accountBook.erase creator.val)) "book or forecast coverage"
+  let [p0,p1] := pools | throw "two pools"
+  let mk := fun target => ServiceReplay.Request.funded creator target 0 (EVM.write 4 0x18160ddd) 100000 1 0
+  let some batch := (pools ++ tokenSites).mapM mk | throw "local envelopes"
+  let some approve := ServiceReplay.Request.funded creator p0 0
+    (EVM.write 4 0x095ea7b3 ++ EVM.write 32 p1.val ++ EVM.write 32 23) 100000 1 0 | throw "local approve"
+  let some allowance := ServiceReplay.Request.funded creator p0 0
+    (EVM.write 4 0xdd62ed3e ++ EVM.write 32 creator.val ++ EVM.write 32 p1.val) 100000 1 0 | throw "local allowance"
+  let paid := approve :: batch ++ [allowance]
+  let free := paid.map fun i => {i with fee := none}
+  let admit := Book.budgeted accountBook roots plan tokenSites j
+  let accepts := Book.preflight accountBook roots plan tokenSites
+  expect (paid.length == 6 && !accepts paid && accepts free && admit paid && admit free &&
+    !admit [approve,{allowance with fee := some (j.ledger.balance creator)}] &&
+    !Book.budgeted (accountBook.erase p1.val) roots plan tokenSites j paid &&
+    !admit [{approve with frame := {approve.frame with codeAt := p1}}] &&
+    !admit xs) "local admission"
+  for batch in [free,paid,paid ++ free] do
+    let some (qs,_) := driveJournal j batch | throw "local execution"
+    expect (qs.all (fun q => q.receipt.observed.isEmpty && q.receipt.exit.success) &&
+      Book.covers accountBook roots tokenSites qs && batch.all (ServiceRoots.inPlan plan) &&
+      qs.getLast?.map (·.receipt.exit) == some (.returned (EVM.write 32 23))) "local results"
   let mut before := j
   let [a,b] := tokenSites | throw "token count"
   let [x,y] := pools | throw "pool count"

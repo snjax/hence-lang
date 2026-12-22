@@ -67,7 +67,7 @@ def check (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
     settlement. Full cell accounting additionally checks the last footprint. -/
 structure Progress (net : Profile) (k : State) (xs : List Issue)
     (tokens : List Address) (creator : Address) : Prop where
-  executed : Book.Executed (serviceSpecAt (initial net)).result
+  participants : Book.Participants (serviceSpecAt (initial net)).result
     (roots k xs) (plan k xs tokens) creator tokens k
   prefixes : Next.AfterPrefixesAt (initial net) (roots k xs) (plan k xs tokens) creator tokens k
   sequence : Next.Sequences (serviceSpecAt (initial net)).result
@@ -112,11 +112,20 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
   have audit := Book.executedAt (result := (serviceSpecAt (initial net)).result)
     (installed k xs tokens) start subset atRoot atToken (published.small small)
     (fun d hd => (image d hd).symm ▸ safe)
+  have native : ∀ d ∈ plan k xs tokens, Calls.precompile d.target = false := by
+    intro d mem
+    rcases List.mem_append.mp mem with root | tok
+    · exact ordinary d root
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp tok
+    exact (atToken x hx).2.1
+  have participants := Book.participantsAt (result := (serviceSpecAt (initial net)).result) (installed k xs tokens) native subset
+    (fun d hd => (image d hd).trans h.image.2)
+    (by rintro _ _ _ _ ⟨s,_,valid,_,rep⟩; exact ⟨s,valid,rep⟩) audit
   have after := Next.afterPrefixesAt (initial := initial net) ordinary subset
     (fun d hd => (image d hd).trans h.image.2) atToken audit
   have series := Next.installSeriesAt subset after audit
   exact ⟨fun x hx => (assets x hx).2,k,ran,published,
-    ⟨audit,after,series.1,series.2,after.schedule⟩,
+    ⟨participants,after,series.1,series.2,after.schedule⟩,
     Book.certifyAt (installed k xs tokens) start subset atRoot atToken ready used⟩
 
 open Batch.ValueReplay
