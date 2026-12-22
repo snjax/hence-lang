@@ -18,6 +18,8 @@ A `UInt` is a nonnegative integer with no upper bound. Its arithmetic never wrap
 
 Uninitialized balances start at zero. The constructor runs once. The invariant must hold after deployment and after every successful change. The compiler must prove that the chosen storage representation can hold every required result.
 
+If a build fails, Auto can sometimes show a call whose result exceeds the proposed storage width. For example, adding the largest `uint256` input to a balance of one requires 257 bits. A path starting with `constructor()` shows how to reach the example under the DSL rules. If the message says reachability is unconfirmed, Lean checked the call from a state satisfying the invariants, but the bounded search found no path to that state from deployment.
+
 `a - b` requires `b ≤ a`. Integer division `a / b` requires `b > 0` and rounds down. Both `3 - 3` and `3 / 4` yield zero. Neither `3 - 5` nor `3 / 0` has a value. Even `0 * (3 - 5)` is undefined.
 
 An undefined calculation in a view or an update reverts the call. An undefined invariant fails the specification. The compiler must prove the invariant holds on deployment and after every successful transition. You can still use `require` to choose a specific error.

@@ -1,4 +1,4 @@
-"""Classify ambiguous and impossible specifications only after checking the actual source bytes."""
+"""Check diagnostics for ambiguous, impossible and oversized transitions against the source bytes."""
 import argparse
 import json
 from pathlib import Path
@@ -21,6 +21,30 @@ BRANCH = b"""contract Milestone {
 }
 """
 
+FUND = b"""contract Fund {
+  state assets, issued: UInt
+  invariant issued <= assets
+  constructor() { assets = 1 issued = 1 }
+  external reduce(n: UInt) { assets -= n issued -= n }
+  external bounded(n: UInt) {
+    require n <= 2^256 - 1 - assets
+    assets += n
+  }
+  external bad(n: UInt) { issued += n }
+  external deposit(n: UInt) {
+    let k = max ? { k * assets <= n * issued }
+    assets += n
+    issued += k
+  }
+}
+"""
+
+COUNTER = b"""contract Counter {
+  state total: UInt
+  external bump(n: UInt) { total += n }
+}
+"""
+
 
 def run_cli(path, method, expected, *out, issue='Ambiguous specification'):
     res = subprocess.run([sys.executable, "-B", "scripts/hence.py", method, path, *out],
@@ -28,6 +52,46 @@ def run_cli(path, method, expected, *out, issue='Ambiguous specification'):
     assert res.returncode != 0 and issue in res.stdout, res.stdout
     assert expected in res.stdout and (method != "build" or "Compiler reported" in res.stdout), res.stdout
     assert all(not package.exists() for package in out)
+
+
+def storage_width(folder, linked):
+    last = 2**256 - 1
+    # Underfunded debits, a headroom guard and a broken invariant all
+    # exclude the earlier methods. Only the proportional deposit qualifies.
+    case = probe.search(FUND, wide=[])
+    assert case == dict(reached=True, prior=None, before=[["assets", 1], ["issued", 1]],
+                        request=["deposit", [last]], field="assets", value=last + 1)
+    message = probe.width_message(FUND, [], case)
+    assert f"constructor() → deposit({last})" in message and "needs 257 bits" in message
+    assert probe.width_message(FUND, ["assets", "issued"], case) is None
+
+    # With only the deposit and no initial liquidity, every first call fails.
+    unseeded = FUND[:FUND.index(b"  constructor")] + FUND[FUND.index(b"  external deposit"):]
+    candidate = probe.search(unseeded, wide=[])
+    assert candidate == dict(case, reached=False)
+    assert "Reachability from the constructor is unconfirmed" in probe.width_message(unseeded, [], candidate)
+    assert probe.width_message(unseeded, [], case) is None
+
+    # The first sum fits. Only a second call requires an extra bit.
+    for source, wide, bits, increment in [
+            (COUNTER, [], 256, last),
+            (COUNTER.replace(b"+= n", b"+= n * n"), ["total"], 512, last * last)]:
+        row = probe.search(source, wide=wide)
+        assert row["value"] == 2 * increment and row["prior"] == ["bump", [last]]
+        msg = probe.width_message(source, wide, row)
+        assert f"constructor() → bump({last}) → bump({last})" in msg
+        assert f"needs {bits + 1} bits" in msg and f"provides {bits} bits" in msg
+    assert probe.search(COUNTER.replace(b"total: UInt", b"total: uint256"), wide=[]) is None
+    assert probe.search(COUNTER.replace(b"total +=", b"require n <= 2^256 - 1 - total total +="), wide=[]) is None
+    with patch.object(probe, "search", side_effect=AssertionError("probed a successful build")):
+        with probe.diagnosing(FUND, {}, folder):
+            pass
+    if linked:
+        path = folder / "Counter.hence"
+        path.write_bytes(COUNTER)
+        run_cli(path, "build", f"constructor() → bump({last}) → bump({last})", folder / "oversized",
+                issue="Storage width exceeded")
+    print("Confirmed 256/512-bit overflow paths and distinguished an unconfirmed starting state")
 
 
 def infeasible(folder, linked):
@@ -118,6 +182,7 @@ def main(linked):
             run_cli(files[0], "explain", "allocate(0, 1)")
             run_cli(files[1], "build", rows[1][3], folder / "package")
         infeasible(folder, linked)
+        storage_width(folder, linked)
     print("Confirmed four source ambiguities and rejected a stale source and a disabled branch")
 
 

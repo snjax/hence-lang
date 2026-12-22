@@ -99,11 +99,12 @@ def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_g
     raw = Path(source).read_bytes()
     parsed = frontend(raw, candidate)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with auto_ambiguity.diagnosing(raw, parsed), TemporaryDirectory(dir=out.parent) as tmp:
+    with TemporaryDirectory(dir=out.parent) as tmp:
         package = Path(tmp) / "auto"
         package.mkdir()
-        prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards, pack=pack)
-        checker.audit(package, raw, parsed, create=True, trust=trust, gas=gas, cover=cover)
+        with auto_ambiguity.diagnosing(raw, parsed, package):
+            prepare(package, raw, parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards, pack=pack)
+            checker.audit(package, raw, parsed, create=True, trust=trust, gas=gas, cover=cover)
         package.rename(out)
     return out
 
