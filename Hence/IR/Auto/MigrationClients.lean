@@ -91,7 +91,7 @@ theorem receipts {readers : List Reader} {target a b} (sender : Address)
   exact Nat.le_refl _
 
 variable {readers : List Reader} {sites : List Address} {target sender : Address}
-    {j k : State} {d : Proxy.Recode.Image} {a b : DSL.Contract} {l l' : Layout}
+    {j k : State} {d : Relay} {a b : DSL.Contract} {l l' : Layout}
     {rt rt' : Bytes} {fees fees' : Fees}
 
 /-- Check length explicitly because zip alone would silently drop unmatched
@@ -116,11 +116,11 @@ private theorem preserveFree {ledger : Bundle.Ledger} {site : Address} {init gas
     simpa only [Account.vacant,publish,ne,↓reduceIte] using free x mem
   · contradiction
 
-theorem Installed.extend (h : Installed d a l rt rt' sender target j) (stable : Durable l)
+theorem Relay.Installed.extend (h : Relay.Installed d a l rt rt' sender target j) (stable : Durable l)
     (commit : Bundle.Deployed sender j.ledger ds k)
     (any : ds ≠ []) (free : target ∉ Bundle.sites ds)
     (first : d.first ∉ Bundle.sites ds) (second : d.second ∉ Bundle.sites ds) :
-    Installed d a l rt rt' sender target k ∧ k.depth = 0 := by
+    Relay.Installed d a l rt rt' sender target k ∧ k.depth = 0 := by
   have curr : (project k target).current = (project j target).current := (commit.outside _ free).2.2
   have same := stable.same curr
   have pc := (commit.outside _ free).1.trans h.proxy
@@ -198,15 +198,15 @@ def Endpoint (target : Address) (readers : List Reader) (sites : List Address) (
   f.codeAt = f.owner ∧ (f.owner = target ∨ ∃ r, (r,f.owner) ∈ readers.zip sites)
 
 def Mixed (target : Address) (readers : List Reader) (sites : List Address)
-    (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout)
+    (d : Relay) (a b : DSL.Contract) (l l' : Layout)
     (j : State) (z : Snap) (f : Frame) (o : Outcome) (t : Snap) :=
-  if f.owner = target then Step d a b j z f o t else
+  if f.owner = target then BoundedStep d a b j z f o t else
     z = t ∧ o.pending.ledger = j.ledger ∧ o.pending.depth = j.depth ∧
       (∀ ev ∈ o.observed, ev.frame.readOnly = true) ∧
       ∃ r, (r,f.owner) ∈ readers.zip sites ∧
         r.Answer target a (if z.1 then b else a) (if z.1 then l' else l) j f o
 
-def Network (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
+def Network (target : Address) (d : Relay) (a b : DSL.Contract)
     (l l' : Layout) (rt rt' : Bytes) (code : Address → Bytes) (j : State) (z : Snap) :=
   Linked target d a b l l' rt rt' j z ∧ j.ledger.code = code
 
@@ -226,11 +226,11 @@ theorem Linked.observed {z} (h : Linked target d a b l l' rt rt' j z)
   exact h.typed
 
 theorem mixed {cap nonce ledger}
-    (protocol : Protocol d cap a l rt b l' rt')
+    (protocol : Relay.Protocol d cap a l rt b l' rt')
     (keep : Retention.KeepsBehavior a b) (before : Runtime a l rt) (after : Runtime b l' rt')
     (stable : Durable l) (stable' : Durable l')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s)
-    (installed : Installed d a l rt rt' sender target j) (top : j.depth = 0)
+    (installed : Relay.Installed d a l rt rt' sender target j) (top : j.depth = 0)
     (checked : ∀ r ∈ readers, Reader.Checked r target a b)
     (valid : Bundle.Valid sender nonce (Jobs readers sites))
     (created : Bundle.Deployed sender ledger (Jobs readers sites) j)
@@ -283,11 +283,11 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
     l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
     (cert : ProxyClients sites costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
         cap l l' p true true raw init rt raw' init' rt') :
-    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+    ∃ (d : Relay) (a b : DSL.Contract) (xs ys : Genesis),
       d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
       EVM.Create.Sequence sender nonce d.first d.second target ∧
       Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
-      Protocol d cap a l rt b l' rt' ∧
+      Relay.Protocol d cap a l rt b l' rt' ∧
       costs = proxyQuotes a fees fees' ∧
       Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
       Bundle.Valid sender (nonce+3) (Jobs readers sites) ∧
@@ -297,9 +297,9 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
         ∃ s t j start, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
           Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
           Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
-          Installed d a l rt rt' sender target j ∧
+          Relay.Installed d a l rt rt' sender target j ∧
           Bundle.Deployed sender j.ledger (Jobs readers sites) start ∧
-          Installed d a l rt rt' sender target start ∧
+          Relay.Installed d a l rt rt' sender target start ∧
           ∀ calls : List Invocation, (∀ i ∈ calls, Series.Endpoint target readers sites i.frame) →
             ∃ receipts final last, series calls start = some (receipts,final) ∧
               World.Execution.Explains (Series.Network target d a b l l' rt rt' start.ledger.code)
@@ -339,7 +339,7 @@ theorem ProxyClients.histories {sites sender nonce target deploy code admin firs
   obtain ⟨s,t,j,r,r',rProxy,start⟩ := deploys first second proxy
   have free := preserveFree (preserveFree (preserveFree vacant dis1 r) dis2 r') dis3 rProxy
   have created := valid.deploy free
-  obtain ⟨installed,top⟩ := start.extend stable created any dis3 dis1 dis2
+  obtain ⟨installed,top⟩ := Relay.Installed.extend start stable created any dis3 dis1 dis2
   refine ⟨s,t,j,_,r,r',rProxy,start,created,installed,?_⟩
   intro calls ok
   obtain ⟨out,final,last,runSeries,steps,linked,preserved⟩ :=

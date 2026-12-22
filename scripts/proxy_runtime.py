@@ -1,7 +1,7 @@
 """Propose a bounded relay for a pair of closed, static Auto interfaces.
 
 The Auto upgrade verifier checks this proposal against the two sources and
-the emitted runtime. Reader and funded certificates use full forwarding.
+the emitted runtime, including for reader and funded certificates.
 """
 from dataclasses import dataclass, field
 from pathlib import Path

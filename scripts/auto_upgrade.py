@@ -94,14 +94,16 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
               migration_proxy=None, relay_layout=None, deployment=None, placement=None,
               readers=(), reader_sites=(), funded=False, expected=False):
-    if relay_layout is not None and (migration_proxy is None or readers or funded):
-        raise ValueError("bounded relay requires a proxy without reader or funding extensions")
+    if relay_layout is not None and migration_proxy is None:
+        raise ValueError("bounded relay requires a migration proxy")
     if funded and not readers and not keep_behavior:
         raise ValueError("--funded requires --migration-reader or --keep-behavior")
     if funded and placement is None:
         raise ValueError("--funded requires --migration-create")
     if readers and placement is None:
         raise ValueError("--migration-reader requires --migration-create")
+    if (readers or funded) and relay_layout is None:
+        raise ValueError("reader and funded certificates require a bounded relay")
     if placement is not None:
         if deployment is None:
             raise ValueError("--migration-create requires --migration-init")
@@ -408,9 +410,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     b = Artifact.read(new, second, trust=trust)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     # Select the claim before looking at any supplied certificate or runtime.
-    # Reader and funded proofs currently refer to the original forwarding cost.
     layout = None
-    if migration_proxy is not None and not (migration_readers or funded):
+    if migration_proxy is not None:
         from proxy_runtime import Layout
         layout = Layout.propose(a.proxy_inputs(), b.proxy_inputs())
         policy["relay_layout"] = layout
@@ -421,8 +422,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             import auto_migration
             code = auto_migration.runtime(a, b, proxy=migration_proxy)
             if migration_proxy is not None:
-                relay = layout if layout is not None else auto_proxy
-                code = relay.runtime(migration_proxy, code)
+                code = layout.runtime(migration_proxy, code)
         if migration_proxy is not None:
             policy["migration_proxy"] = migration_proxy
             if migration_init is not None:
@@ -462,12 +462,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if migration_code is not None:
         if migration_proxy is not None:
             print("Proved the one-time upgrade() proxy runtime.", migration_code)
-            if layout is not None:
-                print(f"Bounded relay ({layout.mode}). Complete ABI requests ignore trailing calldata "
-                      "at equal frame gas in both versions.")
-            else:
-                print("Reader and funded proofs use full calldata forwarding. "
-                      "They do not certify proxy suffix independence.")
+            print(f"Bounded relay ({layout.mode}). Complete ABI requests ignore trailing calldata "
+                  "at equal frame gas in both versions.")
             if migration_init is None:
                 print("Requires an initialized proxy with version zero and both verified implementations "
                       "installed at the specified addresses. Deployment and initialization are outside this proof.")
@@ -519,10 +515,10 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if keep_behavior:
         print("Proved equal DSL plans for prior methods on the same inputs and replies.")
         if funded:
-            print("Sufficient proxy frame gas for canonical calldata when the original DSL succeeds on "
+            print("Sufficient proxy frame gas for complete ABI requests when the original DSL succeeds on "
                   "valid active storage with both proxy and implementation installed. "
                   "Depth <= 1023 commits the specified result, state and events. "
-                  "Depth >= 1024 reverts with empty data. Appended bytes can increase the copy budget.")
+                  "Depth >= 1024 reverts with empty data. Appended bytes do not increase the proxy frame budget.")
             scope = "calls to the proxy and these readers" if reader_sites else "proxy calls"
             print(f"After CREATE and any finite series of direct {scope}, the joint budget covers "
                   "either implementation. Minimum left is a lower bound on gas remaining on success at that budget.")

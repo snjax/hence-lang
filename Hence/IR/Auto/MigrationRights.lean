@@ -6,23 +6,25 @@ set_option maxRecDepth 6000
 set_option maxHeartbeats 350000
 attribute [local irreducible] run eval drive
 
-/-- Sufficient gas at the proxy frame including calldata suffixes.
-    A canonical call has width StaticABI.size m. -/
-def proxyBudget (m : DSL.Method) (fees : Fees) (width : Nat) :=
-  forwarding width + reserve ((fees.lookup m.name).getD 0) 20
+/-- One sufficient budget and one return floor at the proxy frame,
+    independent of the number of trailing calldata bytes. -/
+def proxyFloor (size gas : Nat) := (gas - lookup - forwarding size) / 64 - 20
+
+def proxyBudget (m : DSL.Method) (fees : Fees) :=
+  forwarding (StaticABI.size m) + lookup + reserve ((fees.lookup m.name).getD 0) 20
 
 def proxyQuotes (a : DSL.Contract) (fees fees' : Fees) :=
-  a.methods.map fun m => (m.name,proxyBudget m fees (StaticABI.size m),proxyBudget m fees' (StaticABI.size m))
+  a.methods.map fun m => (m.name,proxyBudget m fees,proxyBudget m fees')
 
 /-- On the active layout a successful old DSL plan must be available to
     every caller at the advertised budget. The actual journal satisfies
     both specifications with the same emitted events and result. -/
-def Rights (target : Address) (d : Proxy.Recode.Image) (v : Bool) (original active : DSL.Contract)
+def Rights (target : Address) (d : Relay) (v : Bool) (original active : DSL.Contract)
     (l : Layout) (rt : Bytes) (fees : Fees) :=
   ∀ (j : State) (f : Frame) (m : DSL.Method) (n : Nat),
     f.owner = target → f.codeAt = f.owner → Live d active l rt v j f.owner →
     m ∈ original.methods → StaticABI.Decodes m (Pure.input f) →
-    proxyBudget m fees f.data.length ≤ f.gas →
+    proxyBudget m fees ≤ f.gas →
     (j.depth < 1024 → Predict original m.name
       (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) n) →
     ∃ o, run j f = some o ∧ Typed active l v (project o.pending f.owner) ∧
@@ -48,17 +50,30 @@ private theorem transport {a b m ctx n} (keep : Retention.KeepsBehavior a b) (me
       simp [DSL.Contract.attempt,ha,hb] at tryA plans
       exact ⟨p,by simp [DSL.Contract.attempt,hb,← plans,tryA],result⟩
 
+private theorem copied {a b l l' rt rt' cap d f m}
+    (protocol : Relay.Protocol d cap a l rt b l' rt') (mem : m ∈ a.methods)
+    (dec : StaticABI.Decodes m (Pure.input f)) :
+    (d.model f).data.length = StaticABI.size m := by
+  have table := (Bool.and_eq_true_iff.mp protocol.checked).2
+  simp only [BoundedABI.inputs,Bool.and_eq_true] at table
+  have hit : EVM.read 4 f.data = EVM.methodID m.toSignature.canonical := dec.1
+  change (d.table.forward f.data).length = _
+  rw [ProxyWidths.Table.length,hit,(ProxyWidths.Table.covers table.1.1.1 (.inl mem)).2.2,
+    Nat.min_eq_right (show StaticABI.size m ≤ f.data.length from dec.2.1.2)]
+
 theorem Rights.checked {a b l rt fees target d v}
+    (copied : ∀ (f : Frame) m, m ∈ a.methods → StaticABI.Decodes m (Pure.input f) →
+      (Relay.model d f).data.length = StaticABI.size m)
     (native : Calls.precompile target = false) (iso : Isolated b l)
-    (keep : Retention.KeepsBehavior a b) (serves : Serves d v b l rt)
+    (keep : Retention.KeepsBehavior a b) (serves : Relay.Serves d v b l rt)
     (cert : Routed b l rt (Costed b l rt fees)) : Rights target d v a b l rt fees := by
   intro j f m n atProxy owner live mem dec gas ok
   have ordinary : Calls.precompile f.codeAt = false := by rw [owner,atProxy]; exact native
   have hit := keep.methods _ mem
   have miss : EVM.read 4 f.data ≠ Proxy.selector := fun eq =>
     iso.selectors _ hit (dec.1.symm.trans eq)
-  obtain ⟨o,ran,typed,reply⟩ := Reader.proxy serves cert live ordinary owner miss hit dec
-    (overhead d j f) gas (fun shallow => transport keep mem (ok shallow))
+  obtain ⟨o,ran,typed,reply⟩ := Reader.proxy (overhead := forwarding (StaticABI.size m)) serves cert live ordinary owner miss hit dec
+    (by simpa only [copied f m mem dec] using overhead d j (d.model f)) gas (fun shallow => transport keep mem (ok shallow))
   refine ⟨o,ran,typed,?_⟩
   split
   next shallow =>
@@ -81,9 +96,9 @@ def ProxyRights (costs : List (String × Nat × Nat)) (readers : List Reader) (f
     (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
   ProxyFunded readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p abi behavior raw init rt raw' init' rt' ∧
-  ∀ (d : Proxy.Recode.Image) (a b : DSL.Contract),
+  ∀ (d : Relay) (a b : DSL.Contract),
     Version raw a l init rt false → Version raw' b l' init' rt' false →
-    Protocol d cap a l rt b l' rt' →
+    Relay.Protocol d cap a l rt b l' rt' →
     costs = proxyQuotes a fees fees' ∧
     (∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) ∧
     Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees'
@@ -103,7 +118,7 @@ theorem ProxyFunded.withRights {sender nonce target deploy code admin firstAddr 
   have same {x t initial c layout} {u w : DSL.Contract} (one : Version x u layout initial c t)
       (two : Version x w layout initial c t) : u = w :=
     congrArg DSL.Source.Program.contract (Option.some.inj (one.program.symm.trans two.program))
-  obtain ⟨_,orig,next,_,_,_,_,iso,iso',old',new',_,_,migrate,_,kept⟩ := cert.1.1.1.1
+  obtain ⟨_,orig,next,_,_,_,iso,iso',old',new',_,_,migrate,_,kept⟩ := cert.1.1.1.1
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := cert.1.1.2.1
   have native : Calls.precompile target = false := by simp [Calls.precompile,Nat.not_le_of_lt above]
   have eq := same v old
@@ -117,12 +132,12 @@ theorem ProxyFunded.withRights {sender nonce target deploy code admin firstAddr 
   have included : ∀ k ∈ a.scalars ++ a.addresses, k ∈ b.scalars ++ b.addresses :=
     fun k hk => List.mem_append.mpr ((List.mem_append.mp hk).imp (scalars k) (addresses k))
   exact ⟨quoted,fun _ _ => Migration.equal source dest included fields,
-    Rights.checked native iso refl protocol.before first,
-    Rights.checked native iso' (kept rfl) protocol.after second⟩
+    Rights.checked (fun _ _ => copied protocol) native iso refl protocol.before first,
+    Rights.checked (fun _ _ => copied protocol) native iso' (kept rfl) protocol.after second⟩
 
 /-- One budget for callers regardless of which implementation is active. -/
-def jointBudget (m : DSL.Method) (fees fees' : Fees) (width : Nat) :=
-  max (proxyBudget m fees width) (proxyBudget m fees' width)
+def jointBudget (m : DSL.Method) (fees fees' : Fees) :=
+  max (proxyBudget m fees) (proxyBudget m fees')
 
 namespace Migration.Series
 
@@ -138,9 +153,9 @@ def Next (target : Address) (a b : DSL.Contract) (l l' : Layout)
       {read := z.2, sender := f.sender.val, static := f.readOnly, args := StaticABI.args m (Pure.input f)}
     f.owner = target → f.codeAt = target →
     m ∈ a.methods → StaticABI.Decodes m (Pure.input f) →
-    jointBudget m fees fees' f.data.length ≤ f.gas → Predict a m.name ctx n →
+    jointBudget m fees fees' ≤ f.gas → Predict a m.name ctx n →
     ∃ o, series (calls ++ [i]) j = some (receipts ++ [o],o.pending) ∧
-      run (i.enter last) f = some o ∧ o.exit = .returned (response m n) ∧ remaining f ≤ o.gasLeft ∧
+      run (i.enter last) f = some o ∧ o.exit = .returned (response m n) ∧ proxyFloor (StaticABI.size m) f.gas ≤ o.gasLeft ∧
       ∃ trace entries, (∀ d ∈ [a,if z.1 then b else a],
         d.admits m.name ctx [] ⟨.success n,trace⟩
           (state (if z.1 then l' else l) (project o.pending target))) ∧
@@ -154,7 +169,7 @@ theorem usable {target a b l l' fees fees' j calls receipts last z rt rt' d cap}
     (linked : Linked target d a b l l' rt rt' last z)
     (rights : Rights target d false a a l rt fees) (new : Rights target d true a b l' rt' fees')
     (persist : Durable l) (persist' : Durable l')
-    (protocol : Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
+    (protocol : Relay.Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
     (before : Runtime a l rt) (after : Runtime b l' rt') (iso : Isolated a l)
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) :
     Next target a b l l' fees fees' j calls receipts last z := by
@@ -173,7 +188,7 @@ theorem usable {target a b l l' fees fees' j calls receipts last z rt rt' d cap}
     cases z.1
     · exact rights
     · exact new
-  have paid : proxyBudget m prices f.data.length ≤ f.gas := by
+  have paid : proxyBudget m prices ≤ f.gas := by
     unfold prices
     split
     · exact Nat.le_trans (Nat.le_max_right _ _) enough
@@ -194,16 +209,22 @@ theorem usable {target a b l l' fees fees' j calls receipts last z rt rt' d cap}
   cases step with
   | failed bad _ => rw [success] at bad; contradiction
   | activated _ hit _ _ _ => exact (iso.selectors _ mem (dec.1.symm.trans hit)).elim
-  | applied _ _ _ bound _ => exact bound
+  | applied _ _ _ bound _ =>
+    refine Nat.le_trans ?_ bound
+    unfold remaining proxyFloor
+    rw [copied protocol mem dec]
+    change _ ≤ (f.gas - BoundedRelay.extra d.table - forwarding (StaticABI.size m)) / 64 - 20
+    have := lookupBound d.table
+    omega
 
-theorem Step.code {d a b j z f o t} (step : Step d a b j z f o t) :
+theorem StepFor.code {d input floor a b j z f o t} (step : StepFor d input floor a b j z f o t) :
     o.pending.ledger.code = j.ledger.code := by
   cases step with
   | failed _ rollback => rw [rollback]
   | applied _ _ _ _ same | activated _ _ _ _ same => exact same
 
 theorem keepsCode {target d a b l l' rt rt' j z calls receipts final last}
-    (path : World.Execution.Explains (Linked target d a b l l' rt rt') (Step d a b)
+    (path : World.Execution.Explains (Linked target d a b l l' rt rt') (BoundedStep d a b)
       calls j z receipts final last) : final.ledger.code = j.ledger.code := by
   induction path with
   | nil => rfl
@@ -220,11 +241,11 @@ theorem ProxyRights.system {sender nonce target deploy code admin firstAddr seco
     l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
     (cert : ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
         cap l l' p true true raw init rt raw' init' rt') :
-    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+    ∃ (d : Relay) (a b : DSL.Contract) (xs ys : Genesis),
       d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
       EVM.Create.Sequence sender nonce d.first d.second target ∧
       Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
-      Protocol d cap a l rt b l' rt' ∧
+      Relay.Protocol d cap a l rt b l' rt' ∧
       costs = proxyQuotes a fees fees' ∧
       Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
       Durable l ∧ Durable l' ∧ Retention.KeepsBehavior a b ∧ Isolated a l ∧
@@ -234,16 +255,17 @@ theorem ProxyRights.system {sender nonce target deploy code admin firstAddr seco
         ∃ s t j, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
           Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
           Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
-          Installed d a l rt rt' sender target j := by
-  obtain ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
+          Relay.Installed d a l rt rt' sender target j := by
+  obtain ⟨w,a,b,xs,ys,seq,v,v',boot,protocol,deploys⟩ := cert.1.1.1.launch
+  let d : Relay := ⟨⟨admin,firstAddr,secondAddr,true⟩,w,code⟩
   obtain ⟨quotes,retain,old,new⟩ := cert.2 d a b (.fixed v) (.fixed v') protocol
-  obtain ⟨_,x,y,_,_,_,_,iso,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
+  obtain ⟨_,x,y,_,_,_,iso,_,w,w',map,map',_,_,keep⟩ := cert.1.1.1.1.1
   have same : x = a :=
     congrArg DSL.Source.Program.contract (Option.some.inj (w.program.symm.trans (Version.program (.fixed v))))
   have same' : y = b :=
     congrArg DSL.Source.Program.contract (Option.some.inj (w'.program.symm.trans (Version.program (.fixed v'))))
   subst x y
-  exact ⟨d,a,b,xs,ys,img,cfg,seq,v,v',boot,protocol,quotes,old,new,map.stable,map'.stable,
+  exact ⟨d,a,b,xs,ys,rfl,rfl,seq,v,v',boot,protocol,quotes,old,new,map.stable,map'.stable,
     keep rfl,iso,retain,deploys⟩
 
 /-- Given the three vacant deployment addresses, the checked CREATE sequence
@@ -254,11 +276,11 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
     l l' p raw init rt raw' init' rt' readers fees fees' schedule costs}
     (cert : ProxyRights costs readers fees fees' schedule sender nonce target deploy code admin firstAddr secondAddr
         cap l l' p true true raw init rt raw' init' rt') :
-    ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract) (xs ys : Genesis),
+    ∃ (d : Relay) (a b : DSL.Contract) (xs ys : Genesis),
       d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
       EVM.Create.Sequence sender nonce d.first d.second target ∧
       Verified raw a l xs init rt ∧ Verified raw' b l' ys init' rt' ∧ Boot xs l deploy code ∧
-      Protocol d cap a l rt b l' rt' ∧
+      Relay.Protocol d cap a l rt b l' rt' ∧
       costs = proxyQuotes a fees fees' ∧
       Rights target d false a a l rt fees ∧ Rights target d true a b l' rt' fees' ∧
       ∀ {ledger}, Account.vacant ledger d.first → Account.vacant ledger d.second →
@@ -266,10 +288,10 @@ theorem ProxyRights.histories {sender nonce target deploy code admin firstAddr s
         ∃ s t j, Account.launch init ledger sender d.first (Genesis.cap xs (slot l) init rt) [] = some s ∧
           Account.launch init' s.ledger sender d.second (Genesis.cap ys (slot l') init' rt') [] = some t ∧
           Account.launch deploy t.ledger sender target (Genesis.cap xs (slot l) deploy code) [] = some j ∧
-          Installed d a l rt rt' sender target j ∧
+          Relay.Installed d a l rt rt' sender target j ∧
           ∀ calls : List Invocation, (∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) →
             ∃ receipts final last, series calls j = some (receipts,final) ∧
-              World.Execution.Explains (Series.Linked target d a b l l' rt rt') (Series.Step d a b)
+              World.Execution.Explains (Series.Linked target d a b l l' rt rt') (Series.BoundedStep d a b)
                 calls j (false,state l (project j target)) receipts final last ∧
               Series.Linked target d a b l l' rt rt' final last ∧
               Series.Next target a b l l' fees fees' j calls receipts final last := by

@@ -10,7 +10,7 @@ open World World.Execution Proof Proof.Account
 set_option maxRecDepth 2000
 set_option maxHeartbeats 350000
 attribute [local irreducible] run eval drive
-variable {d : Proxy.Recode.Image} {j : State} {target : Address} {r : ProxyJournal.Route} {f : Frame}
+variable {j : State} {target : Address} {r : ProxyJournal.Route} {f : Frame}
 
 /-- The proxy withholds at least 1/64 of the available budget, then
     spends 20 on its success path. The delegate may consume its whole grant. -/
@@ -50,7 +50,7 @@ theorem appendOne {calls : List Invocation} {j endJ : State} {receipts i o}
         simp [series,h,ih r,← start.1]
 
 /-- Only a successful relay can publish the delegate's journal and return bytes. -/
-theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
+theorem committed {d : Proxy.Config} (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (path : ProxyJournal.route d j f = some r) :
     let a := r.result d j f
     (a.exit.success = false ∧ a.pending = j) ∨
@@ -91,11 +91,11 @@ theorem committed (miss : EVM.read 4 f.data ≠ Proxy.selector)
 /-- Version bit and decoded DSL state, independent of the active layout. -/
 abbrev Snap := Bool × DSL.State
 
-variable {a b : DSL.Contract} {l l' : Layout} {rt rt' : Bytes} {z : Snap} {cap : Nat}
+variable {d : Relay} {a b : DSL.Contract} {l l' : Layout} {rt rt' : Bytes} {z : Snap} {cap : Nat}
 
 /-- Pin every runtime across transaction resets and preserve the old
     invariant even when the active version provides more methods. -/
-structure Linked (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
+structure Linked (target : Address) (d : Relay) (a b : DSL.Contract)
     (l l' : Layout) (rt rt' : Bytes) (j : State) (z : Snap) : Prop where
   /-- CREATE opens a fresh transaction. The proxy restores depth after delegation. -/
   top : j.depth = 0
@@ -118,21 +118,26 @@ def Admits (a : DSL.Contract) (s : DSL.State) (sender : Address) (static : Bool)
 
 /-- The only change of version preserves the entire logical state and can
     occur at most once. All failures restore the journal at frame entry. -/
-inductive Step (d : Proxy.Recode.Image) (a b : DSL.Contract) (j : State) :
+inductive StepFor (d : Proxy.Config) (input : State → Frame → Frame) (floor : Frame → Nat) (a b : DSL.Contract) (j : State) :
     Snap → Frame → Outcome → Snap → Prop where
   | failed {z : Snap} {f : Frame} {o : Outcome} (err : o.exit.success = false) (rollback : o.pending = j) :
-      Step d a b j z f o z
+      StepFor d input floor a b j z f o z
   | activated {s : DSL.State} {f : Frame} {o : Outcome} (ok : o.exit.success = true)
       (hit : EVM.read 4 f.data = Proxy.selector)
       (auth : d.admin = f.sender ∧ f.value = 0) (writes : f.readOnly = false)
       (code : o.pending.ledger.code = j.ledger.code) :
-      Step d a b j (false,s) f o (true,s)
+      StepFor d input floor a b j (false,s) f o (true,s)
   | applied {v : Bool} {s : DSL.State} {f : Frame} {o : Outcome} {t : DSL.State}
       (ok : o.exit.success = true) (miss : EVM.read 4 f.data ≠ Proxy.selector)
-      (plan : Admits (if v then b else a) s (Proxy.child d j f).sender (Proxy.child d j f).readOnly
-        (Pure.input (Proxy.child d j f)) o.exit t)
-      (bound : remaining f ≤ o.gasLeft) (code : o.pending.ledger.code = j.ledger.code) :
-      Step d a b j (v,s) f o (v,t)
+      (plan : Admits (if v then b else a) s (input j f).sender (input j f).readOnly
+        (Pure.input (input j f)) o.exit t)
+      (bound : floor f ≤ o.gasLeft) (code : o.pending.ledger.code = j.ledger.code) :
+      StepFor d input floor a b j (v,s) f o (v,t)
+
+/-- Indexed relays still forward all bytes. Bounded relays pay the lookup
+    and then charge only for the part copied into the delegate request. -/
+abbrev Step (d : Proxy.Recode.Image) := StepFor d (Proxy.child d) remaining
+abbrev BoundedStep (d : Relay) := StepFor d (fun _ f => f) (fun f => remaining (d.model f))
 
 theorem Linked.ready (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner) :
     WorldReady (if z.1 then b else a) (if z.1 then l' else l) d.runtime j f :=
@@ -148,9 +153,9 @@ theorem Linked.reset (h : Linked target d a b l l' rt rt' j z)
   rw [reads,← h.reads]
   exact h.typed.1.2
 
-def Progress (d : Proxy.Recode.Image) (a b : DSL.Contract) (l l' : Layout) (rt rt' : Bytes)
+def Progress (d : Relay) (a b : DSL.Contract) (l l' : Layout) (rt rt' : Bytes)
     (j : State) (z : Snap) (f : Frame) :=
-  ∃ o t, run j f = some o ∧ Step d a b j z f o t ∧ Linked f.owner d a b l l' rt rt' o.pending t
+  ∃ o t, run j f = some o ∧ BoundedStep d a b j z f o t ∧ Linked f.owner d a b l l' rt rt' o.pending t
 
 attribute [local irreducible] ProxyJournal.Route.result ProxyJournal.route Runtime DSL.Contract.admits DSL.Contract.invariant
 private theorem childStep {o : Outcome} {start : DSL.State}
@@ -174,23 +179,35 @@ private theorem childStep {o : Outcome} {start : DSL.State}
 theorem ownChild (cfg : Proxy.Config) (journal : State) (frame : Frame) :
     (Proxy.child cfg journal frame).owner = frame.owner := by cases frame; rfl
 
+private theorem admitted {g : Frame} {s t : DSL.State} {exit : Exit}
+    (matched : BoundedABI.Matches a f g)
+    (sender : g.sender = f.sender) (static : g.readOnly = f.readOnly)
+    (ok : Admits a s g.sender g.readOnly (Pure.input g) exit t) :
+    Admits a s f.sender f.readOnly (Pure.input f) exit t := by
+  rw [sender,static] at ok
+  obtain ⟨m,mem,dec,n,trace,adm,ret⟩ := ok
+  have input := (matched m mem).1.mp dec
+  rw [(matched m mem).2 input] at adm
+  exact ⟨m,mem,input,n,trace,adm,ret⟩
+
 private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     (impl : Runtime (if z.1 then b else a) (if z.1 then l' else l) (if z.1 then rt' else rt))
-    (serves : Serves d z.1 (if z.1 then b else a) (if z.1 then l' else l) (if z.1 then rt' else rt))
+    (serves : Relay.Serves d z.1 (if z.1 then b else a) (if z.1 then l' else l) (if z.1 then rt' else rt))
     (keep : Retention.KeepsBehavior a b) (own : f.codeAt = f.owner)
     (miss : EVM.read 4 f.data ≠ Proxy.selector) : Progress d a b l l' rt rt' j z f := by
   have image : j.ledger.code (if z.1 then d.second else d.first) = (if z.1 then rt' else rt) := by
     split
     · exact h.second
     · exact h.first
-  obtain ⟨r,path,ran,typed,child,_,reads,_⟩ := serves j f (h.ready (f := f) own) h.typed image miss
-  rcases committed (d := d) miss path with ⟨bad,rollback⟩ | ⟨o,_,exec,success,post,ok,bound⟩
+  obtain ⟨r,path,ran,typed,child,_,reads,matched,hit⟩ :=
+    Relay.route (d := d) (j := j) (f := f) serves (h.ready (f := f) own) h.typed image miss
+  rcases committed (d := d) hit path with ⟨bad,rollback⟩ | ⟨o,_,exec,success,post,ok,bound⟩
   · refine ⟨_,z,ran,.failed bad rollback,?_⟩; rw [rollback]; exact h
   obtain ⟨history,code,origin⟩ := childStep (start := z.2) (target := f.owner)
-    (j := (Proxy.ticket d j f).entry) (f := Proxy.child d j f) (o := o)
-    impl child exec success (ownChild d j f) (reads.trans h.reads)
+    (j := (Proxy.ticket d j (d.model f)).entry) (f := Proxy.child d j (d.model f)) (o := o)
+    impl child exec success (ownChild d j (d.model f)) (reads.trans h.reads)
   let u := state (if z.1 then l' else l) (project o.pending f.owner)
-  have finish : state (if z.1 then l' else l) (project (r.result d j f).pending f.owner) = u :=
+  have finish : state (if z.1 then l' else l) (project (r.result d j (d.model f)).pending f.owner) = u :=
     congrArg (state (if z.1 then l' else l)) (by rw [post]; rfl)
   have inv : (if z.1 then b else a).invariant u :=
     Eq.mp (congrArg (if z.1 then b else a).invariant finish) typed.1.2
@@ -198,10 +215,13 @@ private theorem call (h : Linked f.owner d a b l l' rt rt' j z)
     split at inv
     · exact keep.invariant _ inv
     · exact inv
-  have applied : Step d a b j z f (r.result d j f) (z.1,u) :=
+  have applied : BoundedStep d a b j z f (r.result d j (d.model f)) (z.1,u) :=
     .applied (v := z.1) (s := z.2) (t := u) (by rw [ok]; rfl) miss
-      (by rw [ok]; exact history) bound (by rw [post]; exact code)
-  refine ⟨r.result d j f,(z.1,u),ran,
+      (by
+        rw [ok]
+        refine admitted matched ?_ ?_ history
+        all_goals unfold Proxy.child; rfl) bound (by rw [post]; exact code)
+  refine ⟨r.result d j (d.model f),(z.1,u),ran,
     applied,?_,h.ordinary,?_,?_,?_,?_,typed,finish,saved⟩
   · rw [post]; exact h.top
   · rw [post]; dsimp only; rw [code]; exact h.proxy
@@ -217,7 +237,7 @@ private theorem reject (h : Linked f.owner d a b l l' rt rt' j z)
   split at ran <;> exact ⟨_,z,ran,.failed rfl rfl,h⟩
 
 private theorem admin {s : DSL.State} (h : Linked f.owner d a b l l' rt rt' j (false,s))
-    (protocol : Protocol d cap a l rt b l' rt')
+    (protocol : Relay.Protocol d cap a l rt b l' rt')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s)
     (own : f.codeAt = f.owner) (hit : EVM.read 4 f.data = Proxy.selector) :
     Progress d a b l l' rt rt' j (false,s) f := by
@@ -240,7 +260,7 @@ private theorem admin {s : DSL.State} (h : Linked f.owner d a b l l' rt rt' j (f
   · exact reject h (protocol.reject j f ready hit auth)
 
 theorem one (h : Linked f.owner d a b l l' rt rt' j z) (own : f.codeAt = f.owner)
-    (protocol : Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
+    (protocol : Relay.Protocol d cap a l rt b l' rt') (keep : Retention.KeepsBehavior a b)
     (before : Runtime a l rt) (after : Runtime b l' rt')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s) :
     Progress d a b l l' rt rt' j z f := by
@@ -263,18 +283,18 @@ theorem Linked.live (h : Linked target d a b l l' rt rt' j z) :
   · exact h.first
 
 /-- No unsupported execution, every receipt explained from its predecessor. -/
-def History (target : Address) (d : Proxy.Recode.Image) (a b : DSL.Contract)
+def History (target : Address) (d : Relay) (a b : DSL.Contract)
     (l l' : Layout) (rt rt' : Bytes) (j : State) (calls : List Invocation) :=
   ∃ receipts final last, series calls j = some (receipts,final) ∧
-    World.Execution.Explains (Linked target d a b l l' rt rt') (Step d a b)
+    World.Execution.Explains (Linked target d a b l l' rt rt') (BoundedStep d a b)
       calls j (false,state l (project j target)) receipts final last ∧
     Linked target d a b l l' rt rt' final last
 
-theorem histories {sender} (protocol : Protocol d cap a l rt b l' rt')
+theorem histories {sender} (protocol : Relay.Protocol d cap a l rt b l' rt')
     (keep : Retention.KeepsBehavior a b) (before : Runtime a l rt) (after : Runtime b l' rt')
     (persist : Durable l) (persist' : Durable l')
     (retain : ∀ s t, RetainedAcross a l b l' s t → state l' t = state l s)
-    (start : Installed d a l rt rt' sender target j) (top : j.depth = 0)
+    (start : Relay.Installed d a l rt rt' sender target j) (top : j.depth = 0)
     (calls : List Invocation) (ok : ∀ i ∈ calls, i.frame.owner = target ∧ i.frame.codeAt = target) :
     History target d a b l l' rt rt' j calls := by
   have first := start.ready ⟨target,target,sender,0,[],0,false⟩ rfl rfl
@@ -287,8 +307,8 @@ theorem histories {sender} (protocol : Protocol d cap a l rt b l' rt')
 
 /-- Lift a common reflexive, transitive property of the two source models
     across all successful methods, failures, transaction resets and activation. -/
-theorem tracked {calls receipts final last} {L : State → Snap → Prop}
-    (path : World.Execution.Explains L (Step d a b)
+theorem tracked {cfg input floor} {calls receipts final last} {L : State → Snap → Prop}
+    (path : World.Execution.Explains L (StepFor cfg input floor a b)
       calls j z receipts final last)
     {P : DSL.State → DSL.State → Prop}
     (refl : ∀ s, P s s) (trans : ∀ s t u, P s t → P t u → P s u)
@@ -309,8 +329,8 @@ theorem tracked {calls receipts final last} {L : State → Snap → Prop}
 
 /-- A measure proved monotone in both source models remains monotone across
     the entire series, including an optional change of implementation. -/
-theorem ordered {calls receipts final last} {L : State → Snap → Prop}
-    (path : World.Execution.Explains L (Step d a b)
+theorem ordered {cfg input floor} {calls receipts final last} {L : State → Snap → Prop}
+    (path : World.Execution.Explains L (StepFor cfg input floor a b)
       calls j z receipts final last)
     {e : DSL.Expr} {ord : DSL.Property.Order}
     (total : ∀ s, DSL.Property.Ordered e s s ord)

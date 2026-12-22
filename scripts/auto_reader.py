@@ -84,6 +84,9 @@ def reserve(fee, retained):
     return max(retained * 64, fee + fee // 63)
 
 
+LOOKUP = 46  # Worst case across the checked ProxyWidths index modes.
+
+
 def forwarding(size):
     words = (size + 31) // 32
     memory = max(words, 4)  # 100-byte return window
@@ -91,13 +94,13 @@ def forwarding(size):
 
 
 def proxy_budget(size, fee):
-    """Enter the proxy with room to copy all calldata and return the child result."""
-    return forwarding(size) + reserve(fee, 20)
+    """Enter the proxy with room to copy the canonical request and return the child result."""
+    return forwarding(size) + LOOKUP + reserve(fee, 20)
 
 
 def minimum_left(size, gas):
-    """Series.remaining, after paying the 20-gas success path of the proxy."""
-    return max(0, (gas - forwarding(size)) // 64 - 20)
+    """Auto.proxyFloor, after paying the 20-gas success path of the proxy."""
+    return max(0, (gas - LOOKUP - forwarding(size)) // 64 - 20)
 
 
 def joint(a, b):
@@ -124,7 +127,7 @@ def rights(a, b):
 def schedule(readers, a, b):
     """Untrusted per-method estimates. Lean recalculates the complete table."""
     def budget(count, fee):
-        return 22 * count + 117 + 2602 + reserve(4841 + reserve(fee, 20), 30)
+        return 22 * count + 117 + 2602 + reserve(4841 + LOOKUP + reserve(fee, 20), 30)
 
     first, second = by_name(a), by_name(b)
     result = []
@@ -190,7 +193,7 @@ def proof(readers, tactics, funded=False, keep_behavior=False):
   rcases member with {branches}
 {obligations}""" if readers else "  simp"
     return f"""by
-{outer}  refine ProxySequence.{lemma} sequence {versions} ?_
+{outer}  refine BoundedSequence.{lemma} sequence {versions} ?_
 {coverage}"""
 
 

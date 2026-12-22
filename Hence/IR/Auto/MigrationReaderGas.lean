@@ -20,9 +20,17 @@ private theorem cut {fee tail gas : Nat} (h : reserve fee tail ≤ gas) :
   unfold reserve at h
   omega
 
+/-- All width plans fit the slower masked selector lookup. The quote
+    therefore works across both implementations and every supported mode. -/
+def lookup := 46
+
+theorem lookupBound (t : ProxyWidths.Table) : BoundedRelay.extra t ≤ lookup := by
+  cases t with
+  | mk mode data => cases mode <;> first | exact (show 40 ≤ 46 by decide) | exact Nat.le_refl 46
+
 /-- Upper bounds for reader dispatch, input setup and cold access, then
     proxy preparation and DELEGATECALL. Retain 20 and 30 for both returns. -/
-def requirement (count fee : Nat) := 22*count + 117 + 2602 + reserve (4841 + reserve fee 20) 30
+def requirement (count fee : Nat) := 22*count + 117 + 2602 + reserve (4841 + lookup + reserve fee 20) 30
 
 variable {a : DSL.Contract} {l : Layout} {j : State} {f : Frame} {o : Outcome}
   {rt : EVM.Bytes} {m : DSL.Method} {fees : Fees} {n : Nat}
@@ -90,7 +98,7 @@ set_option maxRecDepth 6000
 set_option maxHeartbeats 350000
 attribute [local irreducible] run eval drive
 
-variable {d : Proxy.Recode.Image} {v : Bool} {limit : Nat} {s : Spec}
+variable {d : Relay} {v : Bool} {limit : Nat} {s : Spec}
     {g : Group} {target : Address}
 
 private theorem memory {size : Nat} (h : size ≤ 256) : EVM.memCost size ≤ 24 := by
@@ -99,7 +107,7 @@ private theorem memory {size : Nat} (h : size ≤ 256) : EVM.memCost size ≤ 24
   unfold EVM.memCost
   omega
 
-/-- Charge an arbitrary calldata length including any appended suffix.
+/-- Charge the bytes actually forwarded to the implementation.
     Memory is paid first for the copy, then up to the proxy return window. -/
 def forwarding (size : Nat) :=
   4769 + 3*EVM.words size + EVM.memCost (max size 100)
@@ -148,7 +156,7 @@ private theorem ingress (hit : Eligible g f s) (small : s.arity ≤ 7)
     Proof.LibraryClient.allowed (widths s.arity) (selector s) (Pure.input q) ∧
     setup (widths s.arity) ≤ q.gas ∧ StaticRead.fee p target ≤ p.env.gas ∧
     30 ≤ p.env.gas - StaticRead.fee p target - t.child.gas ∧
-    4841 + reserve limit 20 ≤ t.child.gas := by
+    4841 + lookup + reserve limit 20 ≤ t.child.gas := by
   let q := charged g f
   let p := probe (widths s.arity) j q target
   have fee : 2 ≤ StaticRead.fee p target ∧ StaticRead.fee p target ≤ 2602 := by
@@ -164,7 +172,7 @@ private theorem ingress (hit : Eligible g f s) (small : s.arity ≤ 7)
   have route := toll g.rows (IR.Region.sig (Pure.input f))
   unfold requirement at gas
   have left := cut (gas := p.env.gas - StaticRead.fee p target)
-    (fee := 4841 + reserve limit 20) (tail := 30) (by omega)
+    (fee := 4841 + lookup + reserve limit 20) (tail := 30) (by omega)
   have lookup := List.find?_some hit.1
   refine ⟨⟨hit.2,of_decide_eq_true lookup⟩,?_,?_,?_,?_⟩
   · change setup (widths s.arity) ≤ q.gas; omega
@@ -208,27 +216,34 @@ private theorem relayed {o : Outcome} {data : EVM.Bytes} (d : Proxy.Config) (j :
   change project (o.finish (Proxy.ticket d j f).suspended.journal) f.owner = _
   rw [World.Attempt.finish,ite_eq_left (by simp [success,Exit.success])]
 
-theorem proxy {overhead : Nat} (serves : Serves d v a l rt) (cert : Routed a l rt (Costed a l rt fees))
+theorem proxy {overhead : Nat} (serves : Relay.Serves d v a l rt) (cert : Routed a l rt (Costed a l rt fees))
     (live : Live d a l rt v j f.owner) (native : Calls.precompile f.codeAt = false)
     (owner : f.codeAt = f.owner) (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (mem : m ∈ a.methods)
-    (dec : StaticABI.Decodes m (Pure.input f)) (bound : Proxy.prepareFee j f + Proxy.fee d j f ≤ overhead)
-    (gas : overhead + reserve ((fees.lookup m.name).getD 0) 20 ≤ f.gas)
+    (dec : StaticABI.Decodes m (Pure.input f)) (bound : let g := d.model f
+      Proxy.prepareFee j g + Proxy.fee d j g ≤ overhead)
+    (gas : overhead + lookup + reserve ((fees.lookup m.name).getD 0) 20 ≤ f.gas)
     (ok : j.depth < 1024 → Predict a m.name
       (context l (project j f.owner) (World.Execution.context j f) m (Pure.input f)) n) :
     ∃ o, run j f = some o ∧ Typed a l v (project o.pending f.owner) ∧
       if j.depth < 1024 then Settled a l j f m n o else o.exit = .reverted [] ∧ o.pending = j := by
-  obtain ⟨r,route,ran,typed,ready,_,reads,_⟩ :=
-    serves j f ⟨native,(congrArg j.ledger.code owner).trans live.proxy,live.original,live.typed.1⟩ live.typed live.impl miss
-  have pre : ¬ f.gas < Proxy.prepareFee j f + Proxy.fee d j f := by omega
-  have enough : reserve ((fees.lookup m.name).getD 0) 20 ≤ Proxy.budget d j f := by
+  obtain ⟨r,route,ran,typed,ready,_,reads,matched,hit⟩ :=
+    Relay.route (d := d) (j := j) (f := f) serves
+      ⟨native,(congrArg j.ledger.code owner).trans live.proxy,live.original,live.typed.1⟩ live.typed live.impl miss
+  have fuel : overhead + reserve ((fees.lookup m.name).getD 0) 20 ≤ (d.model f).gas := by
+    have := lookupBound d.table
+    change _ ≤ f.gas - BoundedRelay.extra d.table
+    omega
+  dsimp only at bound
+  have pre : ¬ (d.model f).gas < Proxy.prepareFee j (d.model f) + Proxy.fee d j (d.model f) := by omega
+  have enough : reserve ((fees.lookup m.name).getD 0) 20 ≤ Proxy.budget d j (d.model f) := by
     unfold Proxy.budget; omega
   have paid := cut enough
-  change _ ≤ Proxy.grant d j f ∧ 20 ≤ Proxy.budget d j f - Proxy.grant d j f at paid
+  change _ ≤ Proxy.grant d j (d.model f) ∧ 20 ≤ Proxy.budget d j (d.model f) - Proxy.grant d j (d.model f) at paid
   refine ⟨_,ran,typed,?_⟩
-  rw [ProxyJournal.route,ite_eq_right miss,ite_eq_right pre] at route
+  rw [ProxyJournal.route,ite_eq_right hit,ite_eq_right pre] at route
   by_cases deep : 1024 ≤ j.depth
-  · have fuel : 21 ≤ Proxy.budget d j f := by unfold reserve at enough; omega
+  · have fuel : 21 ≤ Proxy.budget d j (d.model f) := by unfold reserve at enough; omega
     rw [ite_eq_left deep] at route
     cases route
     rw [ite_eq_right (Nat.not_lt_of_ge deep),ProxyJournal.Route.result,
@@ -236,24 +251,29 @@ theorem proxy {overhead : Nat} (serves : Serves d v a l rt) (cert : Routed a l r
     exact ⟨rfl,rfl⟩
   rw [ite_eq_right deep] at route
   have sem := ok (Nat.lt_of_not_ge deep)
-  let k := (Proxy.ticket d j f).entry
-  let ff := Proxy.child d j f
-  obtain ⟨self,caller,static,input,grant⟩ := compact d j f
+  let k := (Proxy.ticket d j (d.model f)).entry
+  let ff := Proxy.child d j (d.model f)
+  obtain ⟨self,caller,static,_,grant⟩ := compact d j (d.model f)
+  change _ = f.owner at self
+  change _ = f.sender at caller
+  change _ = f.readOnly at static
+  have args : StaticABI.args m (Pure.input (Proxy.child d j (d.model f))) = StaticABI.args m (Pure.input f) := (matched m mem).2 dec
   have nativePlan : Predict a m.name (context l (project k ff.owner)
       (World.Execution.context k ff) m (Pure.input ff)) n := by
-    simp only [k,ff,context,World.Execution.context,self,caller,static,input,reads]
+    simp only [k,ff,context,World.Execution.context,self,caller,static,args,reads]
     exact sem
-  have decoded : StaticABI.Decodes m (Pure.input (Proxy.child d j f)) := by rw [input]; exact dec
-  have funded : (fees.lookup m.name).getD 0 ≤ (Proxy.child d j f).gas := by rw [grant]; exact paid.1
+  have decoded : StaticABI.Decodes m (Pure.input (Proxy.child d j (d.model f))) := (matched m mem).1.mpr dec
+  have funded : (fees.lookup m.name).getD 0 ≤ (Proxy.child d j (d.model f)).gas := by rw [grant]; exact paid.1
   obtain ⟨out,exec,success,trace,entries,adm,visible,logs⟩ := entry cert ready mem decoded funded nativePlan
   rw [exec] at route
   change (if (Calls.data out.exit).length ≤ d.width then some (ProxyJournal.Route.delegated out) else none) = _ at route
   split at route
   · cases route
     rw [ProxyJournal.Route.result,ite_eq_left (Nat.lt_of_not_ge deep)]
-    obtain ⟨reply,post⟩ := relayed d j f paid.2 success
+    obtain ⟨reply,post⟩ := relayed d j (d.model f) paid.2 success
+    change project (ProxyJournal.relay d j (d.model f) out).pending f.owner = project out.pending f.owner at post
     refine ⟨reply,trace,entries,?_,visible,?_⟩
-    · simp only [context, World.Execution.context,self,caller,static,input,reads] at adm
+    · simp only [context, World.Execution.context,self,caller,static,args,reads] at adm
       rw [post]; exact adm
     · simp only [self,logsKept] at logs
       exact (congrArg EVM.Storage.State.logs post).trans logs
@@ -284,7 +304,7 @@ private theorem responseOf {j : State} {f : Frame} {target : Address} {q : Frame
 /-- Eligible direct calls use the reader contract as the peer sender.
     The selected method is evaluated in the original DSL over the active
     layout. Its prediction is irrelevant when either call is depth-blocked. -/
-def Available (r : Reader) (target : Address) (d : Proxy.Recode.Image) (v : Bool)
+def Available (r : Reader) (target : Address) (d : Relay) (v : Bool)
     (active original : DSL.Contract) (l : Layout) (rt : Bytes) (fees : Fees) :=
   ∀ (j : State) (f : Frame) (s : Spec) (n : Nat), Calls.precompile f.codeAt = false →
     j.ledger.code f.codeAt = r.code → Eligible (description r.source) f s →
@@ -298,7 +318,7 @@ variable {r : Reader} {b : DSL.Contract}
 
 private theorem available (client : Delivery r.source target r.init r.code r.base r.total true)
     (ordinary : Calls.precompile target = false)
-    (serves : Serves d v b l rt) (cert : Routed b l rt (Costed b l rt fees))
+    (serves : Relay.Serves d v b l rt) (cert : Routed b l rt (Costed b l rt fees))
     (ok : ∀ s ∈ (description r.source).rows, matchesPeer b s = true ∧ selector s ≠ Proxy.selector ∧
       a.method s.method = b.method s.method) :
     Available r target d v b a l rt fees := by
@@ -344,7 +364,8 @@ private theorem available (client : Delivery r.source target r.init r.code r.bas
       exact prediction
     obtain ⟨o,ran,_,reply⟩ := proxy (j := t.entry) (f := t.child) serves cert
       ⟨live.proxy,live.impl,live.typed,live.original⟩ ordinary rfl
-      (sel.symm ▸ miss) (List.mem_of_find?_eq_some found) dec (expenses d t.entry t.child width)
+      (sel.symm ▸ miss) (List.mem_of_find?_eq_some found) dec (expenses d t.entry (d.model t.child)
+        (by rw [Relay.model,BoundedRelay.model,ProxyWidths.Table.length]; exact Nat.le_trans (Nat.min_le_left _ _) width))
       (by rw [name]; exact budget) prediction
     refine ⟨o,ran,?_⟩
     change o.exit = expected t.entry.depth n
@@ -360,7 +381,7 @@ private theorem available (client : Delivery r.source target r.init r.code r.bas
 variable {rt' : Bytes} {l' : Layout} {cap : Nat} {fees' : Fees}
 
 theorem Checked.funded (client : Reader.Checked r target a b) (ordinary : Calls.precompile target = false)
-    (service : Protocol d cap a l rt b l' rt')
+    (service : Relay.Protocol d cap a l rt b l' rt')
     (first : Routed a l rt (Costed a l rt fees)) (second : Routed b l' rt' (Costed b l' rt' fees')) :
     Available r target d false a a l rt fees ∧ Available r target d true b a l' rt' fees' := by
   have ok := client.stable
@@ -393,14 +414,14 @@ def ProxyFunded (readers : List Reader) (fees fees' : Fees) (schedule : List (Li
   ProxyReaders readers sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
     raw init rt raw' init' rt' ∧
   schedule = readers.map (quoteReader fees fees') ∧
-  ∀ (d : Proxy.Recode.Image) (a b : DSL.Contract),
+  ∀ (d : Relay) (a b : DSL.Contract),
     Version raw a l init rt false → Version raw' b l' init' rt' false →
-    Protocol d cap a l rt b l' rt' →
+    Relay.Protocol d cap a l rt b l' rt' →
     ∀ r ∈ readers, Available r target d false a a l rt fees ∧ Available r target d true b a l' rt' fees'
 
-theorem ProxySequence.withFunding {sender nonce target deploy code admin firstAddr secondAddr cap
+theorem BoundedSequence.withFunding {sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p abi behavior raw init rt raw' init' rt' a b readers fees fees' schedule}
-    (cert : ProxySequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
+    (cert : BoundedSequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
       raw init rt raw' init' rt')
     (old : Version raw a l init rt false) (new : Version raw' b l' init' rt' false)
     (first : Routed a l rt (Costed a l rt fees)) (second : Routed b l' rt' (Costed b l' rt' fees'))

@@ -1,5 +1,5 @@
 import Hence.Proof.ViewRouter.Linked
-import Hence.IR.Auto.MigrationDeploy
+import Hence.IR.Auto.BoundedDeploy
 /-! Link an existing read-only router to both epochs of the CREATE proxy.
     The client sees the proxy as the storage owner. A successful result
     must satisfy the original method on the active physical layout. -/
@@ -47,7 +47,44 @@ private theorem preserves (ok : supports a b g = true) (mem : s ∈ g.rows)
   simp only [same,post] at admitted ⊢
   exact admitted
 
-variable {d : Proxy.Recode.Image}
+/-- Bind the exact implementation addresses, proxy image and the checked
+    width table once for readers, funded continuations and histories. -/
+structure Relay extends Proxy.Config where
+  table : ProxyWidths.Table
+  runtime : Bytes
+
+instance : Coe Relay Proxy.Config := ⟨Relay.toConfig⟩
+
+namespace Relay
+abbrev model (d : Relay) := BoundedRelay.model d.table
+abbrev Serves (d : Relay) := BoundedABI.Serves d d.table false d.runtime
+abbrev Protocol (d : Relay) := BoundedMigration.Protocol d d.table d.runtime
+abbrev Installed (d : Relay) := InstalledAt d d.runtime
+
+/-- Use the model frame for routing, preserving the original EVM run
+    and the argument correspondence established by the ABI certificate. -/
+theorem route {d : Relay} {v : Bool} {rt : Bytes} (serves : d.Serves v a l rt)
+    (ready : WorldReady a l d.runtime j f) (typed : Typed a l v (project j f.owner))
+    (impl : j.ledger.code (if v then d.second else d.first) = rt)
+    (miss : EVM.read 4 f.data ≠ Proxy.selector) :
+    let g := d.model f
+    let k := (Proxy.ticket d j g).entry
+    let child := Proxy.child d j g
+    ∃ r, ProxyJournal.route d j g = some r ∧ run j f = some (r.result d j g) ∧
+      Typed a l v (project (r.result d j g).pending f.owner) ∧
+      WorldReady a l rt k child ∧ (project k f.owner).current = (project j f.owner).current ∧
+      state l (project k f.owner) = state l (project j f.owner) ∧
+      BoundedABI.Matches a f child ∧ EVM.read 4 g.data ≠ Proxy.selector := by
+  obtain ⟨o,play,ran,post,settled,_⟩ := serves j f ready typed impl miss
+  change BoundedABI.Relayed d d.table a l rt j f o at settled
+  obtain ⟨r,path,rfl,ok,current,reads,args,_⟩ := settled
+  refine ⟨r,path,ran,post,ok,current,reads,args,?_⟩
+  intro hit
+  change EVM.read 4 (BoundedRelay.model d.table f).data = _ at hit
+  simp [BoundedRelay.play,BoundedRelay.relay,hit] at play
+end Relay
+
+variable {d : Relay}
 set_option maxHeartbeats 180000
 set_option maxRecDepth 5000
 attribute [local irreducible] run eval drive
@@ -58,7 +95,7 @@ private theorem noReply (entry : State) (left : Nat) (seen : List Observation)
   unfold Proxy.denied
   split <;> intro bad <;> contradiction
 
-private theorem delegated {r : ProxyJournal.Route} {n : Nat}
+private theorem delegated {d : Proxy.Config} {r : ProxyJournal.Route} {n : Nat}
     (hit : EVM.read 4 f.data ≠ Proxy.selector)
     (route : ProxyJournal.route d j f = some r)
     (ok : decode (r.result d j f).exit = .returned n) :
@@ -89,7 +126,7 @@ private theorem delegated {r : ProxyJournal.Route} {n : Nat}
 
 variable {rt : Bytes} {v : Bool} {r : Reader} {m : DSL.Method}
 
-structure Live (d : Proxy.Recode.Image) (a : DSL.Contract) (l : Layout) (rt : Bytes)
+structure Live (d : Relay) (a : DSL.Contract) (l : Layout) (rt : Bytes)
     (v : Bool) (j : State) (target : Address) : Prop where
   proxy : j.ledger.code target = d.runtime
   impl : j.ledger.code (if v then d.second else d.first) = rt
@@ -100,45 +137,47 @@ private theorem pass {j' : State} {f' : Frame} {o : Outcome}
     (runtime : Runtime a l rt) (ready : WorldReady a l rt j' f')
     (entered : run j' f' = some o)
     (owner : f'.owner = f.owner) (caller : f'.sender = f.sender)
-    (static : f'.readOnly = f.readOnly) (input : Pure.input f' = Pure.input f)
+    (static : f'.readOnly = f.readOnly) (matched : BoundedABI.Matches a f f')
     (current : (project j' f.owner).current = (project j f.owner).current)
     (reads : state l (project j' f.owner) = state l (project j f.owner))
     (found : a.method m.name = some m) (word : m.output = .uint)
     (dec : StaticABI.Decodes m (Pure.input f))
     (reply : decode o.exit = .returned n) :
     Peer.Reply a l m.name j f (StaticABI.args m (Pure.input f)) n := by
+  have args := matched m (List.mem_of_find?_eq_some found)
   have child := Peer.resolve (j := j') (f := f') runtime ready.ordinary ready.installed
-    ⟨f'.sender.isLt,f'.owner.isLt,ready.original⟩ ready.good found word (input.symm ▸ dec)
+    ⟨f'.sender.isLt,f'.owner.isLt,ready.original⟩ ready.good found word (args.1.mpr dec)
   obtain ⟨x,ran,_,returns⟩ := child.child
   have eq := Option.some.inj (ran.symm.trans entered)
   subst x
   have h := returns _ reply
   unfold Peer.Reply at h
-  rw [input,owner,caller,static,reads,current] at h
+  rw [args.2 dec,owner,caller,static,reads,current] at h
   exact h
 
 section
 -- Keep the gas calculation and journal interpreter opaque while
 -- composing the independently certified frame and ABI rules.
 attribute [local irreducible] Proxy.child Proxy.ticket ProxyJournal.route ProxyJournal.Route.result project state
-private theorem relay (serves : Serves d v a l rt) (runtime : Runtime a l rt)
+private theorem relay (serves : Relay.Serves d v a l rt) (runtime : Runtime a l rt)
     (live : Live d a l rt v j f.owner) (native : Calls.precompile f.codeAt = false)
     (owner : f.codeAt = f.owner) (miss : EVM.read 4 f.data ≠ Proxy.selector)
     (found : a.method m.name = some m) (word : m.output = .uint)
     (dec : StaticABI.Decodes m (Pure.input f)) :
     ∃ o, run j f = some o ∧ ∀ n, decode o.exit = .returned n →
       Peer.Reply a l m.name j f (StaticABI.args m (Pure.input f)) n := by
-  obtain ⟨r,route,ran,_,ready,current,reads,_⟩ :=
-    serves j f ⟨native,(congrArg j.ledger.code owner).trans live.proxy,live.original,live.typed.1⟩ live.typed live.impl miss
+  let g := d.model f
+  obtain ⟨r,route,ran,_,ready,current,reads,args,hit⟩ :=
+    Relay.route (d := d) (j := j) (f := f) serves ⟨native,(congrArg j.ledger.code owner).trans live.proxy,live.original,live.typed.1⟩ live.typed live.impl miss
   refine ⟨_,ran,?_⟩
   intro n ok
-  obtain ⟨x,rfl,resp⟩ := delegated (d := d) (j := j) (f := f) miss route ok
-  have entered : run (Proxy.ticket d j f).entry (Proxy.child d j f) = some x :=
+  obtain ⟨x,rfl,resp⟩ := delegated (d := d) (j := j) (f := g) hit route ok
+  have entered : run (Proxy.ticket d j g).entry (Proxy.child d j g) = some x :=
     (ProxyJournal.entered route).2.1
   refine pass (a := a) (l := l) (m := m) (n := n) (o := x) (rt := rt)
-    (j := j) (f := f) (j' := (Proxy.ticket d j f).entry) (f' := Proxy.child d j f)
-    runtime ready entered ?_ ?_ ?_ ?_ current reads found word dec resp
-  all_goals simp only [Proxy.child,Pure.input] <;> rfl
+    (j := j) (f := f) (j' := (Proxy.ticket d j g).entry) (f' := Proxy.child d j g)
+    runtime ready entered ?_ ?_ ?_ args current reads found word dec resp
+  all_goals unfold Proxy.child; rfl
 
 end
 
@@ -146,7 +185,7 @@ end
     including gas and depth refusal, exact ABI forwarding is unconditional.
     The installed proxy and the active storage type suffice to prove
     totality and to interpret every success against both specifications. -/
-def Reads (r : Reader) (target : Address) (d : Proxy.Recode.Image) (v : Bool)
+def Reads (r : Reader) (target : Address) (d : Relay) (v : Bool)
     (active original : DSL.Contract) (l : Layout) (rt : Bytes) :=
   ∀ (j : State) (f : Frame) (s : Spec), Calls.precompile f.codeAt = false →
     j.ledger.code f.codeAt = r.code → Eligible (description r.source) f s →
@@ -163,7 +202,7 @@ set_option maxHeartbeats 450000
 
 private theorem reads (client : Delivery r.source target r.init r.code r.base r.total true)
     (ordinary : Calls.precompile target = false)
-    (serves : Serves d v b l rt) (runtime : Runtime b l rt)
+    (serves : Relay.Serves d v b l rt) (runtime : Runtime b l rt)
     (ok : ∀ s ∈ (description r.source).rows, matchesPeer b s = true ∧ selector s ≠ Proxy.selector)
     (old : ∀ s ∈ (description r.source).rows, ∀ {j f args n},
       Peer.Reply b l s.method j f args n → Peer.Reply a l s.method j f args n) :
@@ -223,7 +262,7 @@ structure Reader.Checked (r : Reader) (target : Address) (a b : DSL.Contract) : 
 variable {rt' : Bytes} {l' : Layout} {cap : Nat}
 
 theorem Reader.Checked.execute (client : Reader.Checked r target a b) (ordinary : Calls.precompile target = false)
-    (service : Protocol d cap a l rt b l' rt') (first : Runtime a l rt) (second : Runtime b l' rt') :
+    (service : Relay.Protocol d cap a l rt b l' rt') (first : Runtime a l rt) (second : Runtime b l' rt') :
     Reads r target d false a a l rt ∧ Reads r target d true b a l' rt' := by
   have ok := client.stable
   simp only [supports,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
@@ -241,30 +280,31 @@ def ProxyReaders (readers : List Reader) (sender : Address) (nonce : Nat) (targe
     (deploy code : Bytes) (admin firstAddr secondAddr : Address) (cap : Nat)
     (l l' : Layout) (p : Plan) (abi behavior : Bool)
     (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
-  ProxySequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
+  BoundedSequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
     raw init rt raw' init' rt' ∧
-  ∃ (d : Proxy.Recode.Image) (a b : DSL.Contract),
+  ∃ (d : Relay) (a b : DSL.Contract),
     d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
     Version raw a l init rt false ∧ Version raw' b l' init' rt' false ∧
-    Protocol d cap a l rt b l' rt' ∧
+    Relay.Protocol d cap a l rt b l' rt' ∧
     ∀ r ∈ readers, Reader.Checked r target a b ∧
       Reads r target d false a a l rt ∧ Reads r target d true b a l' rt'
 
-theorem ProxySequence.withReaders {sender nonce target deploy code admin firstAddr secondAddr cap
+theorem BoundedSequence.withReaders {sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p abi behavior raw init rt raw' init' rt' a b readers}
-    (cert : ProxySequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
+    (cert : BoundedSequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
       raw init rt raw' init' rt')
     (old : Version raw a l init rt false) (new : Version raw' b l' init' rt' false)
     (clients : ∀ r ∈ readers, Reader.Checked r target a b) :
     ProxyReaders readers sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
       raw init rt raw' init' rt' := by
-  obtain ⟨d,left,right,img,cfg,v,v',protocol⟩ := cert.1.1.protocol
+  obtain ⟨t,left,right,v,v',protocol⟩ := cert.1.1.protocol
+  let d : Relay := ⟨⟨admin,firstAddr,secondAddr,true⟩,t,code⟩
   have same : left = a :=
     congrArg DSL.Source.Program.contract (Option.some.inj (v.program.symm.trans old.program))
   have same' : right = b :=
     congrArg DSL.Source.Program.contract (Option.some.inj (v'.program.symm.trans new.program))
   subst left right
-  refine ⟨cert,d,a,b,img,cfg,old,new,protocol,?_⟩
+  refine ⟨cert,d,a,b,rfl,rfl,old,new,protocol,?_⟩
   intro r member
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := cert.2.1
   exact ⟨clients _ member,(clients _ member).execute

@@ -13,6 +13,7 @@ import auto_reader
 import auto_upgrade
 import auto_tune
 import lake_build
+from proxy_runtime import Layout
 import verify_auto
 from test_auto_packing import decline, stage
 from test_hence import ROOT, run
@@ -75,11 +76,12 @@ def check : Bool :=
   let proxy : Address := {target}
   let sig (s : String) := EVM.write 4 (EVM.methodID s)
   let call (a : Address) (data : Bytes) (gas : Nat) : Frame := ⟨a,a,42,0,data,gas,false⟩
-  let book := call proxy (sig "book(uint256)" ++ EVM.write 32 41) {book}
+  let tail := List.replicate 4096 123
+  let book := call proxy (sig "book(uint256)" ++ EVM.write 32 41 ++ tail) {book}
   let upgrade := {{call proxy (sig "upgrade()") 100000 with sender := {route[0]}}}
   let rem (n : Nat) := sig "remaining(uint256)" ++ EVM.write 32 n
-  let a := call {left} (rem 13) {max(limits[1, "remaining"])}
-  let b := call {right} (rem 13) {max(limits[2, "remaining"])}
+  let a := call {left} (rem 13 ++ tail) {max(limits[1, "remaining"])}
+  let b := call {right} (rem 13 ++ tail) {max(limits[2, "remaining"])}
   let calls : List Invocation := [
     ⟨a,none⟩, ⟨book,none⟩, ⟨b,some {{}}⟩,
     ⟨{{a with data := []}},none⟩, ⟨{{b with gas := 1}},none⟩, ⟨upgrade,none⟩,
@@ -185,7 +187,8 @@ def deploy(rpc, sender, admin, first, second, route, target, proxy, readers, lim
     def check(n, state):
         assert read(a, "available()", state[-1]) == 10000 - n
         for client in (a, b):
-            assert read(client, "remaining(uint256)", state[-1], f"{13:064x}") == 10000 - n - 13
+            for suffix in ("", "cd" * 4096):
+                assert read(client, "remaining(uint256)", state[-1], f"{13:064x}" + suffix) == 10000 - n - 13
             assert not rpc.query({"to": client, "from": sender, "gas": hex(300000),
                                   "data": selector("remaining(uint256)") + f"{10001:064x}"})[0]
         assert tuple(int(rpc.call("eth_getStorageAt", at, hex(i), "latest"), 16)
@@ -210,6 +213,7 @@ def incomplete(base, first, second, route, placement, applicants, *, funded=Fals
     init = bytes.fromhex((base / "valid-proxy.init.hex").read_text())
     try:
         auto_upgrade.certify(a, b, proof, migrate_layout=True, migration_proxy=route, execution=code,
+                             relay_layout=Layout.propose(a.proxy_inputs(), b.proxy_inputs()),
                              deployment=init, placement=placement, readers=requested, funded=funded)
     except SystemExit as exc:
         assert all(s in str(exc) for s in ("Request.lean:", "AutoUpgrade.verified", "mismatch")), exc
@@ -235,7 +239,7 @@ def replay(base, first, second, applicants, creator, *, trust=None):
 
     with ExitStack() as stack:
         for fn in ("auto.prepare", "auto_migration.runtime", "auto_proxy.runtime", "auto_proxy.creation",
-                   "auto_proxy.prefix", "view_router.router", "checked.initcode"):
+                   "auto_proxy.prefix", "proxy_runtime.Layout.runtime", "view_router.router", "checked.initcode"):
             stack.enter_context(patch(fn, side_effect=AssertionError("replay invoked " + fn)))
         before = snapshot()
         verify()
@@ -320,6 +324,7 @@ def exercise(base, rpc, controls, history=False):
     meter(second)
     extras = ("--keep-behavior",) if history else ()
     result = run(base, *upgrade(second), *creator, *readers, "--funded", *extras, contains="2 supplied reader")
+    assert "Bounded relay" in result and "ignore trailing calldata" in result
     limits = {(int(i), name): (int(a), int(b)) for i, name, a, b in
               re.findall(r"reader (\d+)  (\w+)  before (\d+)  after (\d+)", result)}
     assert set(limits) == {(1, "available"), (1, "remaining"), (2, "remaining")}, result

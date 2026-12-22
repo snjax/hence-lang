@@ -1859,7 +1859,7 @@ Hence.IR.Auto.MigrationDeploy
 Hence.EVM.CreateAddress
 
 [upgrade-ProxyReaders Delivery abi-readers]
-+upgrade-ProxySequence
++upgrade-BoundedSequence
 +parameter
 Hence.DSL.Pure
 Hence.DSL.StaticForward
@@ -1869,9 +1869,7 @@ Hence.IR.Auto.MigrationReader
 Hence.IR.Auto.ProxyJournal
 Hence.Proof.Account.Proxy.Activate
 Hence.Proof.Account.Proxy.Admin
-Hence.Proof.Account.Proxy.Finish
 Hence.Proof.Account.Proxy.Invoke
-Hence.Proof.Account.Proxy.Prepare
 Hence.Proof.Blocks
 Hence.Proof.Deployment
 Hence.Proof.LibraryClient
@@ -1888,6 +1886,7 @@ Hence.Proof.ViewRouter.Run
 Hence.Proof.ViewRouter.Tail
 Hence.World.Balance
 Hence.World.Boundary
+Hence.World.Gate
 Hence.World.GatedStorage
 Hence.World.StaticRead
 Hence.World.Surface

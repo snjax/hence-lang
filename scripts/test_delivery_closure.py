@@ -95,6 +95,13 @@ class Inventories(unittest.TestCase):
         for base, module in (("market", "GatedServiceTail"), ("three", "FixedTail")):
             self.assertNotIn("Hence.IR." + module, groups[base])
 
+    def test_bounded_reader_extensions(self):
+        groups, _ = closure.policies()
+        for profile in ("ProxyReaders", "ProxyFunded", "ProxyRights", "ProxyClients"):
+            modules = groups["upgrade-" + profile]
+            self.assertLess(groups["upgrade-BoundedSequence"], modules, profile)
+            self.assertNotIn("Hence.IR.Auto.MigrationRelay", modules, profile)
+
     def test_peer_suffixes(self):
         groups, _ = closure.policies()
         for name, modules in groups.items():
