@@ -39,6 +39,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.Migration.independent", "IR.Auto.Migration.Applied.active", "IR.Auto.Migration.denied",
     "IR.Auto.Migration.Activates.world", "IR.Auto.Migration.initial", "IR.Auto.Migration.repeated",
     "IR.Auto.Migration.bounded", "IR.Auto.Migration.ordinary", "IR.Auto.ProxyMigration.protocol",
+    "IR.Auto.BoundedMigration.protocol", "IR.Auto.BoundedDeployment.launch", "IR.Auto.BoundedSequence.launch",
     "IR.Auto.Migration.Boot.installs", "IR.Auto.Migration.Boot.launch", "IR.Auto.ProxyDeployment.launch",
     "IR.Auto.ProxySequence.launch", "IR.Auto.ProxySequence.withReaders",
     "IR.Auto.Migration.Reader.Checked.execute",

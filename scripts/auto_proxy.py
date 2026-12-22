@@ -60,14 +60,14 @@ def local(addresses, code, *, bound_image=False, layout=None):
     return code[entry:-len(COMMIT)] + b"\x00"
 
 
-def creation(first, code):
+def creation(first, code, *, layout=None):
     """Load the relay after exactly the original closed constructor assignments."""
     from auto_ast import initial_plan
     from inventory_boot import creation as compile_init
     if first.parameterized or first.contract is None:
         raise ValueError("proxy initialization needs the earlier contract and an argument-free constructor")
     plan = initial_plan(first.contract, first.slots, first.packing, first.banks)
-    return compile_init(plan, first.slots, code, reject=79)
+    return compile_init(plan, first.slots, code, reject=layout.reject if layout is not None else 79)
 
 
 def initialization(deploy, tactics):

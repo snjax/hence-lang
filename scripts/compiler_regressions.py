@@ -258,6 +258,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_auto_sum_property.py")
     run(sys.executable, "-B", "scripts/test_indexed_relation.py")
     if args.linked:
+        run(sys.executable, "-B", "scripts/test_bounded_upgrade.py")
         run(sys.executable, "-B", "scripts/test_indexed_migration.py", "--packages",
             *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
     run(sys.executable, "-B", "scripts/test_relation_runtime.py")

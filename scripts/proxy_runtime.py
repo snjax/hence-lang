@@ -1,7 +1,7 @@
 """Propose a bounded relay for a pair of closed, static Auto interfaces.
 
-Opt-in byte generation only. A certificate still needs the table checked
-against both sources and the complete proxy checked against these bytes.
+The Auto upgrade verifier checks this proposal against the two sources and
+the emitted runtime. Reader and funded certificates use full forwarding.
 """
 from dataclasses import dataclass, field
 from pathlib import Path

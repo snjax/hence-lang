@@ -27,6 +27,11 @@ class Artifact:
     derived: dict = field(default_factory=dict)
     banks: tuple = ()
     fees: tuple = ()
+    selectors: tuple = ()
+
+    def proxy_inputs(self):
+        """Reuse the selectors and wire words from the approved source parser."""
+        return {"abi": self.abi, "selectors": self.selectors, "ast": {"contract": self.contract}}
 
     @property
     def parameterized(self):
@@ -52,7 +57,7 @@ class Artifact:
             fees = tuple(limits(image, parsed["ast"]["contract"]["methods"]))
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
                    auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
-                   image.derived, image.banks, fees)
+                   image.derived, image.banks, fees, tuple(parsed["selectors"]))
 
 
 def read_hex(path, limit):
@@ -87,7 +92,10 @@ def differences(a, b, *, keep_abi=False, keep_behavior=False):
 
 
 def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-              migration_proxy=None, deployment=None, placement=None, readers=(), reader_sites=(), funded=False, expected=False):
+              migration_proxy=None, relay_layout=None, deployment=None, placement=None,
+              readers=(), reader_sites=(), funded=False, expected=False):
+    if relay_layout is not None and (migration_proxy is None or readers or funded):
+        raise ValueError("bounded relay requires a proxy without reader or funding extensions")
     if funded and not readers and not keep_behavior:
         raise ValueError("--funded requires --migration-reader or --keep-behavior")
     if funded and placement is None:
@@ -120,15 +128,16 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
             params += " " + flags
         if execution is not None:
             import auto_migration
-            cap, _ = auto_migration.trace(execution, proxy=migration_proxy, bound_image=True)
+            cap, _ = auto_migration.trace(execution, proxy=migration_proxy, layout=relay_layout, bound_image=True)
             code = list(execution) if expected else "migrationCode"
             if migration_proxy is not None:
                 addresses = " ".join(map(str, migration_proxy))
+                family = "Bounded" if relay_layout is not None else "Proxy"
                 if deployment is not None:
                     init = list(deployment) if expected else "proxyCreation"
-                    subject = ("ProxyDeployment" if placement is None else
-                               f"ProxySequence {sender} {nonce} {target}")
-                    module = "Hence.IR.Auto.MigrationDeploy"
+                    subject = (f"{family}Deployment" if placement is None else
+                               f"{family}Sequence {sender} {nonce} {target}")
+                    module = "Hence.IR.Auto." + ("BoundedDeploy" if relay_layout is not None else "MigrationDeploy")
                     if readers or funded:
                         import auto_reader
                         module = "Hence.IR.Auto.MigrationReader"
@@ -146,7 +155,8 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                             subject = f"ProxyReaders {auto_reader.request(readers, expected)}"
                         subject += f" {sender} {nonce} {target}"
                     return module, f"{subject} {init} {code} {addresses} {cap} {params}"
-                return "Hence.IR.Auto.MigrationCalls", f"ProxyMigration {code} {addresses} {cap} {params}"
+                module = "BoundedMigration" if relay_layout is not None else "MigrationCalls"
+                return "Hence.IR.Auto." + module, f"{family}Migration {code} {addresses} {cap} {params}"
             return "Hence.IR.Auto.RecodeCode", f"ExecutableMigration {code} {cap} {params}"
         return "Hence.IR.Auto.Recode", f"MigratedVersion {params}"
     if keep_abi or keep_behavior:
@@ -155,7 +165,8 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
 
 
 def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None, readers=(), reader_sites=(), funded=False):
+             migration_proxy=None, relay_layout=None, deployment=None, placement=None,
+             readers=(), reader_sites=(), funded=False):
     if not migrate_layout and (set(a.packing) != set(b.packing)
             or any(a.slots[p.low] != b.slots.get(p.low) for p in a.packing)):
         raise ValueError("incompatible packed layout, a migration is required")
@@ -163,7 +174,8 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
     # Both programs have their own declarations and layout. No equality is
     # assumed from matching field names or matching slot numbers.
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout,
-                  execution=execution, migration_proxy=migration_proxy, deployment=deployment, placement=placement)
+                  execution=execution, migration_proxy=migration_proxy, relay_layout=relay_layout,
+                  deployment=deployment, placement=placement)
     module, claim = interface(a, b, **policy, readers=readers, reader_sites=reader_sites, funded=funded)
     imports = {"import " + module, "import Hence.DSL.Conservation"}
     if tactics.solver:
@@ -190,14 +202,17 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
         args = "Earlier.spec, Earlier.layout, Later.spec, Later.layout"
         evidence = "stableEarlier, stableLater"
         compatibility = in_place(a, b, tactics)
-    if migration_proxy is not None:
+    if relay_layout is not None:
+        args = (f"bounds, {args}, Bool.and_eq_true_iff.mpr ⟨relayChecked, by {tactics.closed}⟩, "
+                "adminChecked, executes, isolatedEarlier, isolatedLater")
+    elif migration_proxy is not None:
         args = f"relay, {args}, rfl, rfl, by {tactics.closed}, executes, isolatedEarlier, isolatedLater"
     witness = f"""{header}⟨{args},
     {a.introduction} Earlier.verified, {b.introduction} Later.verified,
     {evidence}, compatible{extra}⟩"""
     if execution is not None:
         import auto_migration
-        compatibility += auto_migration.proof(a, b, execution, tactics, proxy=migration_proxy)
+        compatibility += auto_migration.proof(a, b, execution, tactics, proxy=migration_proxy, layout=relay_layout)
         if migration_proxy is not None:
             import auto_proxy
             compatibility += auto_proxy.isolated("Earlier", tactics) + auto_proxy.isolated("Later", tactics)
@@ -291,10 +306,12 @@ theorem stableLater : Durable Later.layout := by
 
 
 def certify(a, b, proof, *, trust=None, keep_abi=False, keep_behavior=False, migrate_layout=False, execution=None,
-            migration_proxy=None, deployment=None, placement=None, readers=(), reader_sites=(), funded=False):
+             migration_proxy=None, relay_layout=None, deployment=None, placement=None,
+             readers=(), reader_sites=(), funded=False):
     module, claim = interface(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior,
                               migrate_layout=migrate_layout, execution=execution,
-                              migration_proxy=migration_proxy, deployment=deployment, placement=placement,
+                              migration_proxy=migration_proxy, relay_layout=relay_layout,
+                              deployment=deployment, placement=placement,
                               readers=readers, reader_sites=reader_sites, funded=funded, expected=True)
     abi = "".join(f' ++ "," ++ (DSL.abiJson ((DSL.ViewRouter.description {list(r.source)}).contract '
                   f'{placement[2]}).abi).compress' for r in readers)
@@ -390,6 +407,13 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     a = Artifact.read(old, first, trust=trust)
     b = Artifact.read(new, second, trust=trust)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
+    # Select the claim before looking at any supplied certificate or runtime.
+    # Reader and funded proofs currently refer to the original forwarding cost.
+    layout = None
+    if migration_proxy is not None and not (migration_readers or funded):
+        from proxy_runtime import Layout
+        layout = Layout.propose(a.proxy_inputs(), b.proxy_inputs())
+        policy["relay_layout"] = layout
     if migration_code is not None:
         if check:
             code = read_hex(migration_code, 24576)
@@ -397,11 +421,12 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             import auto_migration
             code = auto_migration.runtime(a, b, proxy=migration_proxy)
             if migration_proxy is not None:
-                code = auto_proxy.runtime(migration_proxy, code)
+                relay = layout if layout is not None else auto_proxy
+                code = relay.runtime(migration_proxy, code)
         if migration_proxy is not None:
             policy["migration_proxy"] = migration_proxy
             if migration_init is not None:
-                policy["deployment"] = read_hex(migration_init, 49152) if check else auto_proxy.creation(a, code)
+                policy["deployment"] = read_hex(migration_init, 49152) if check else auto_proxy.creation(a, code, layout=layout)
                 policy["placement"] = placement
         policy["execution"] = code
     if funded or migration_readers:
@@ -437,6 +462,12 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
     if migration_code is not None:
         if migration_proxy is not None:
             print("Proved the one-time upgrade() proxy runtime.", migration_code)
+            if layout is not None:
+                print(f"Bounded relay ({layout.mode}). Complete ABI requests ignore trailing calldata "
+                      "at equal frame gas in both versions.")
+            else:
+                print("Reader and funded proofs use full calldata forwarding. "
+                      "They do not certify proxy suffix independence.")
             if migration_init is None:
                 print("Requires an initialized proxy with version zero and both verified implementations "
                       "installed at the specified addresses. Deployment and initialization are outside this proof.")

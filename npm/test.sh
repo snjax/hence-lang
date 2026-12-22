@@ -115,6 +115,13 @@ hence build "$limits" Limits --qualify | tee limits.log
 grep -q '^Conformance  .*"reachableEntries": {"status": "proved"' limits.log
 hence verify "$limits" Limits --qualify | tee limits-verify.log
 cmp <(grep '^Conformance  ' limits.log) <(grep '^Conformance  ' limits-verify.log)
+bounded=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --migrate-layout
+         --migration-code bounded.hex --migration-init bounded-init.hex
+         --migration-create 0x12345 0xabcde 128 --out Bounded.lean)
+hence "${bounded[@]}" | tee bounded.log
+grep -q 'Bounded relay' bounded.log
+hence "${bounded[@]}" --check | tee bounded-check.log
+grep -q 'Verified existing upgrade proof with strict replay' bounded-check.log
 hence build "$view" Reader --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
     --peer "$limits" --peer-package Limits
 rollout=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --funded --migrate-layout

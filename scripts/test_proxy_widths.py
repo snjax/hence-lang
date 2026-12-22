@@ -27,8 +27,7 @@ def reject(emit, *args, **kwargs):
 
 
 def migrations(high, low, shifted):
-    # Exercise the storage plan and the opcode replay independently of
-    # production delivery, which still requires the legacy proxy image.
+    # Exercise the storage plan and opcode replay separately from package binding.
     addresses = (100, 301, 302)
     tactics = Tactics(None)
     imports = """import Hence.IR.Auto.MigrationAdmin

@@ -1359,11 +1359,17 @@ hence upgrade "$rate" .work/RatePacked "$rate" .work/RatePlain \
 
 **Runtime only by default.** Without `--migration-init`, the proof starts with valid earlier storage in the proxy, version zero and unused slots zero. Both implementation runtimes must be present at the specified addresses. An implementation constructor initializes its own storage. Other contracts depending on this address need separate validation.
 
-The [protocol theorem](../Hence/IR/Auto/MigrationCalls.lean) applies to entered calls in the EVM world model. The proxy stores its version at slot `2^256 − 1`. The compiler proves both layouts reserve the slot and that changing it cannot change a decoded field, even a computed one.
+**Calldata and gas.** For an Auto upgrade without `--funded` or `--migration-reader`, the compiler chooses one table of static request lengths for both versions. Each entry counts the selector and the wire words. For example, `totalAssets()` needs 4 bytes and `gain(uint256)` needs 36. The proxy copies at most that many bytes and never pads a short request. Both implementations still check the full selector and decode arguments. For a complete method request in the active version, appending arbitrary bytes preserves the entire outcome at equal gas on entry to the proxy. Longer transactions can still cost more intrinsic gas.
+
+The table uses five consecutive bits of the selector. The compiler tries the high and low bits first, then all 26 remaining windows. Two methods can share an entry if they need the same number of bytes. Lean checks the lengths against both source files, including newly added methods. If no supported table fits, compilation stops. The table handles up to seven static input words per method. The scalar relay accepts empty or single-word results and typed errors up to 100 bytes. The length calculation adds 40 gas for the high bits or 46 for a masked index when the copied length stays the same. Rebuild older plain proxy packages before using `--check` with this compiler.
+
+The [protocol theorem](../Hence/IR/Auto/BoundedMigration.lean) applies to entered calls in the EVM world model. The proxy stores its version at slot `2^256 − 1`. The compiler proves both layouts reserve the slot and that changing it cannot change a decoded field, even a computed one.
 
 * Ordinary calls delegate to `FIRST` at version zero and `SECOND` at version one. The implementation executes with the proxy's storage, the original sender and the supplied value. The child result is checked against its DSL. Each outcome preserves the active layout, version and unused slots, including when the parent runs out of gas after the child returns.
 * Only `ADMIN` may call `upgrade()` with zero value at version zero. The [migration](../Hence/IR/Auto/MigrationProxy.lean) writes the checked application state and commits version one last, in one frame without external calls. Extra calldata after this selector is ignored. A static call cannot commit. Insufficient gas rolls the frame back, even if all application writes finished before the final version write.
 * Every further `upgrade()` fails, including after successful application writes through `SECOND`. The proof uses the new invariants at this point. Neither implementation may use the upgrade selector. The proxy supports typed errors of up to three words plus the selector and rejects incompatible packages.
+
+The [reader and funded profiles](../Hence/IR/Auto/MigrationCalls.lean) forward the full request. They retain the implementation's ABI guarantee. Their proxy can spend extra gas on trailing data, so they do not certify equal outcomes at fixed proxy frame gas.
 
 ### Initializing the proxy from the first contract
 

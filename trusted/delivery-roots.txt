@@ -1821,6 +1821,30 @@ Hence.IR.Auto.MigrationRelay
 Hence.Proof.Account.Proxy.Code
 Hence.World.Frame
 
+[upgrade-BoundedMigration Delivery abi-auto]
++upgrade-ExecutableMigration
+Hence.IR.Auto.BoundedABI
+Hence.IR.Auto.BoundedMigration
+Hence.IR.Auto.BoundedRelay
+Hence.IR.Auto.MigrationAdmin
+Hence.IR.Auto.MigrationProxy
+Hence.IR.Auto.ProxyLength
+Hence.IR.Auto.ProxyPrepare
+Hence.IR.Auto.ProxyWidths
+Hence.Proof.Account.Proxy.Code
+Hence.Proof.Account.Proxy.Finish
+Hence.Proof.Account.Proxy.Prepare
+Hence.World.Frame
+
+[upgrade-BoundedDeployment Delivery abi-auto]
++upgrade-BoundedMigration
+Hence.IR.Auto.BoundedDeploy
+Hence.IR.Auto.MigrationDeploy
+
+[upgrade-BoundedSequence Delivery abi-auto]
++upgrade-BoundedDeployment
+Hence.EVM.CreateAddress
+
 [upgrade-ProxyDeployment Delivery abi-auto]
 +upgrade-ProxyMigration
 Hence.IR.Auto.MigrationDeploy

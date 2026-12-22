@@ -49,6 +49,8 @@ For the historical pools a [graph check](../Hence/World/TailGraph.lean) records 
 
 For [Market slices](../Hence/IR/Auto/ServiceTail.lean), the verifier derives the argument length from the parsed endpoint and checks the actual jump target in the certified dispatcher. Renaming a function changes its selector. Reordering the table or changing the price formula for `receive()` can also change the paths checked in the runtime. Verification repeats on the resulting image.
 
+An [Auto migration proxy](../Hence/IR/Auto/BoundedABI.lean) without readers or funding extensions checks a single request-length table against both approved sources. For a complete method request it preserves the proxy frame outcome for every suffix at the same entry gas, before and after migration. This includes the methods added to the second version once it is active. A short request stays short. The [upgrade guide](../scripts/hence.md#initializing-the-proxy-from-the-first-contract) describes the supported ABI and gas overhead. Reader and funded profiles still forward the entire request.
+
 For a [Fixed upgrade](../scripts/fixed_upgrade.py), each implementation must satisfy the suffix rule for its own ABI. This includes methods introduced by the upgrade. The guarantee starts at entry to the implementation. A [proxy that copies the entire input](../Hence/Upgrade/Proxy/Prepare.lean) may spend more gas on a longer request and leave less for the implementation. With a fixed transaction budget that can change success to failure.
 
 ## Unique results
