@@ -1,11 +1,13 @@
 import Hence.Market.Exact
 import Hence.Market.Exact.Read
 import Hence.Market.Exact.Send
+import Hence.Market.Exact.Registry
+import Hence.World.CodeFixed
 import Hence.World.GateFinish
 import Hence.World.CodeEmpty
 
 /-! Definite outcomes for exact call blocks with local children. The
-    check reads bytecode only. A continuation may inspect the actual
+    check reads bytecode and known calldata. A continuation may inspect the actual
     reply and journal without another check of the child code. -/
 namespace Hence.Market.Exact
 open World World.Execution World.Calls
@@ -18,6 +20,11 @@ def leaf (code : Address → Bytes) (addr : Address) : Bool :=
 /-- Only the ETH payment block guarantees empty calldata. -/
 def receiver (code : Address → Bytes) (addr : Address) : Bool :=
   !Calls.precompile addr && Coverage.emptyInput (code addr)
+
+/-- The lookup argument is fixed before the STATICCALL. The branch taken
+    by a successful read may differ between tokens. -/
+def factoryRead (code : Address → Bytes) (target asset : Address) : Bool :=
+  !Calls.precompile target && Coverage.staticInput (code target) (Exchange.Factory.query asset)
 
 private theorem runLeaf {j : State} {f : Frame} {code : Address → Bytes}
     (ok : leaf code f.codeAt = true) (installed : j.ledger.code = code) :
@@ -95,6 +102,28 @@ theorem query {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
     obtain ⟨n,val⟩ := Option.isSome_iff_exists.mp result
     exact low (done _ (congrArg Ledger.code (Query.preserved ran val x ret tail).ledger) rfl)
   · exact rejected
+
+theorem registry {target : Address} {cont : Process → Nat → Option Outcome}
+    (ok : factoryRead p.journal.ledger.code target asset = true)
+    (done : ∀ q x, q.journal.ledger.code = p.journal.ledger.code → Closed j (cont q x)) :
+    Closed j (Exact.registry j p target asset ret tail cont) := by
+  let q := Find.ready p asset ret tail
+  obtain ⟨native,path⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨a,ran⟩ := Coverage.staticInput_total (j:=StaticRead.entry q target)
+    (f:=StaticRead.child q target (Exchange.Factory.query asset)) path rfl rfl
+      (by simpa [StaticRead.child] using native)
+  unfold Exact.registry
+  dsimp only
+  apply low
+  split
+  · exact exception
+  split
+  · exact rejected
+  rw [ran,Option.bind_some]
+  split
+  · have eq := congrArg Ledger.code (StaticRead.ledger ran (ret::tail))
+    exact low (done _ _ eq)
+  all_goals exact rejected
 
 theorem send {n : Nat} (ok : receiver p.journal.ledger.code asset = true)
     (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → Closed j (k q)) :

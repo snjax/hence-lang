@@ -243,6 +243,8 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.ServiceReplay.ServiceRoots.LocalInputs.executeBudgeted", "Market.Replay.Book.participants",
     "IR.Auto.TokenPeers.Backed.query", "Market.Replay.Next.priced",
     "Market.Exact.Closed.query", "Market.Exact.Closed.transfer", "Market.Exact.Closed.send",
+    "EVM.fixedBill_sound", "World.Execution.Coverage.fixedReceipt", "World.Execution.Coverage.staticInput_total",
+    "Market.Exact.Closed.registry", "Market.Liquidity.closed", "Market.Replay.Next.positions",
     "Market.Direct.closed", "Market.Replay.Next.transfers",
     "Market.Replay.Next.predict", "Market.Replay.Next.direct", "Market.Replay.Next.afterPrefixes",
     "Market.Replay.fundingCheck.sound", "Market.NetworkHistories.deployed",

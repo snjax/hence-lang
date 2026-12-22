@@ -135,6 +135,17 @@ def participant_report():
             parent=parent, children="World.Execution.run",
             outcomes=["declined", "unsupported", "exactReceiptAndSettlement"])
 
+    def covered(name, rule, count, selector, check, children, *, receive=False, **extra):
+        return dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule=f"Market.Replay.Next.{rule}",
+            check=f"Market.Replay.Next.check{name.capitalize()}", forecast=f"Market.Replay.Next.{name}",
+            requires=["directPoolEntry", "Request.payable", "Replay.inBook", selector, check],
+            children=children, coverage="Market.Exact.leaf", ethCoverage="Market.Exact.receiver",
+            methods=count, receive=receive, sufficientOnly=True, checkRunsFrames=False,
+            outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
+            guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"], **extra)
+
     def series(mixed):
         return dict(
             theorem="Market.Replay.Next." + ("Mixed" if mixed else "Sequences"),
@@ -165,20 +176,14 @@ def participant_report():
             children=False),
         nextSwap=forecast("swap", "Swaps", SWAP_METHODS, "swapSelectorOrEmptyData", "Market.Direct.execute",
                           receive=True),
-        coveredSwap=dict(
-            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
-            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Transfers",
-            check="Market.Replay.Next.checkSwap", forecast="Market.Replay.Next.swap",
-            requires=["directPoolEntry", "Request.payable", "Replay.inBook", "swapSelectorOrEmptyData",
-                      "earlyExitOrCoveredChildren"],
-            children=["token", "possibleEthPayoutOrRefund"], coverage="Market.Exact.leaf",
-            ethCoverage="Market.Exact.receiver",
-            methods=SWAP_METHODS, receive=True, sufficientOnly=True, checkRunsFrames=False,
-            outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
-            guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"]),
+        coveredSwap=covered("swap", "Transfers", SWAP_METHODS, "swapSelectorOrEmptyData",
+                            "earlyExitOrCoveredChildren", ["token", "possibleEthPayoutOrRefund"], receive=True),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
+        coveredLiquidity=covered("liquidity", "Positions", LIQUIDITY_METHODS, "liquiditySelector",
+                                 "coveredChildren", ["token", "registryIfInitialDeposit", "senderIfWithdrawal"],
+                                 registryCoverage="Market.Exact.factoryRead", purePathReplay=True),
         nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"),
         pricedQuote=dict(
             theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",

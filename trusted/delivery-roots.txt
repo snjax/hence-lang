@@ -702,6 +702,7 @@ Hence.Market.Liquidity.Read
 Hence.Market.Liquidity.Run
 Hence.Market.Liquidity.Seed
 Hence.Market.Liquidity.Write
+Hence.Market.LiquidityProgress
 Hence.Market.LiveInputs
 Hence.Market.LocalSegments
 Hence.Market.LocalSpec
@@ -785,6 +786,7 @@ Hence.World.Calls
 Hence.World.CodeCoverage
 Hence.World.CodeDirect
 Hence.World.CodeEmpty
+Hence.World.CodeFixed
 Hence.World.CodeImages
 Hence.World.CodeNetwork
 Hence.World.CodeProbe

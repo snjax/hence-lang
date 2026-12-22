@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 import lake_build
 from verify_market import literal
 
-MODULES = ("Hence.IR.Auto.CallTargets", "Hence.ThreePool.Code", "Hence.World.CodeEmpty")
+MODULES = ("Hence.IR.Auto.CallTargets", "Hence.ThreePool.Code", "Hence.World.CodeEmpty",
+           "Hence.World.CodeFixed")
 LEAVES = {"backend/lp", "backend/token", "Hence/Upgrade/quota",
           "Hence/Upgrade/quota2", "Hence/Upgrade/quota3"}
 
@@ -37,6 +38,17 @@ example : Coverage.emptyInput [0x60,1,0x60,6,0x57,0x00,0x5b,0xf1] = false := by 
 -- The search limit may reject a longer proof. It cannot certify a prefix.
 example : EVM.EmptyInput.walk (guardedCall 1) 8 0 [] = false := by decide
 example : EVM.EmptyInput.walk (guardedCall 1) 9 0 [] = true := by decide
+
+-- A STATICCALL with known calldata skips a dynamic call. The same
+-- bytecode cannot be certified for empty calldata or a mutated branch.
+def guardedRead : EVM.Bytes := [0x36,0x60,6,0x57,0xf1,0x00,0x5b,0x5f,0x5f,0xfd]
+example : Coverage.staticInput guardedRead [0] = true := by decide
+example : Coverage.staticInput guardedRead [] = false := by decide
+example : Coverage.staticInput (guardedRead.set 9 0xf1) [0] = false := by decide
+example : EVM.fixedBill guardedRead ⟨[0],0⟩ = some ⟨20,true,[]⟩ := by decide
+-- The fallback never certifies a prefix or expands unbounded memory.
+example : EVM.fixedBill [0x5b,0x5f,0x56] ⟨[],0⟩ = none := by native_decide
+example : EVM.fixedBill [0x61,0x10,0x00,0x51,0x00] ⟨[],0⟩ = none := by decide
 
 -- A strict scan still rejects payloads after a terminator. The block
 -- policy must decode every instruction to find the next real JUMPDEST.

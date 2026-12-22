@@ -95,6 +95,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
@@ -114,6 +115,12 @@ example {k i} (h : Market.Replay.Next.Transfers accountBook site2.target k)
   · rw [ret] at failed
     contradiction
   · exact rollback
+
+example {k i} (h : Market.Replay.Next.Positions accountBook site2.target k)
+    (pass : Market.Replay.Next.checkLiquidity accountBook site2.target k i = true) :
+    ∃ o, Market.Replay.Next.liquidity accountBook site2.target k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧ Market.Exact.Terminal (i.credit k) o :=
+  h i pass
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -335,6 +342,8 @@ private def compareAll : Bool := Id.run do
     return false
   let mut k := launched
   let mut covered := 0
+  let mut positions := 0
+  let mut initial := 0
   let mut registryRejected := false
   let mut rolledBack := false
   for ((p,q),i) in (rows.zip actual).zip xs do
@@ -358,6 +367,25 @@ private def compareAll : Bool := Id.run do
             a.frame.value != 0 && a.exit == .reverted []) then
           registryRejected := o.exit == .reverted []
       else return false
+    if (Bundle.sites serviceRoots).contains f.owner then
+      if let some (.liquidity add) := Next.liquidityRow f then
+        let check := fun w => Next.checkLiquidity accountBook f.owner w i
+        if !check k then return false
+        positions := positions + 1
+        let s := Next.projected (i.credit k) f
+        let fresh := add && DSL.LP.supply s == 0
+        if fresh then initial := initial + 1
+        -- The lookup returns via MSTORE at PC 158. Mutating it to CALL
+        -- should matter exactly when the registry is a dependency.
+        let patch := fun target (bytes : World.Bytes) =>
+          {k with ledger.code := fun a => if a = target then bytes else k.ledger.code a}
+        let asset := Market.Route.Costed.address (DSL.Exchange.token s)
+        -- A funded request always requires an EOA. Drop its fee to
+        -- isolate the receiver check from that independent restriction.
+        let noFee := fun w => Next.checkLiquidity accountBook f.owner w {i with fee := none}
+        if check (patch site4.target (site4.image.set 158 0xf1)) == fresh ||
+            check (patch asset [0xf1]) || !noFee k || noFee (patch f.sender [0xf1]) != add then
+          return false
     k := i.settle k q.receipt
     if !(p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
       p.receipt.observed == q.receipt.observed && p.keep == q.keep) then return false
@@ -368,6 +396,7 @@ private def compareAll : Bool := Id.run do
   let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
     next.ledger.balance a == last.ledger.balance a
+  if positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
     (IR.Region.sig (World.Pure.input p.frame),p.receipt.exit.success,p.receipt.observed.length)
@@ -520,6 +549,15 @@ def main():
         assert covered["coverage"] == "Market.Exact.leaf"
         assert covered["ethCoverage"] == "Market.Exact.receiver"
         assert covered["guarantees"] == ["exactReceiptAndSettlement", "rollbackOnFailure"]
+        positions = inputs["participants"]["coveredLiquidity"]
+        liquidity = inputs["participants"]["nextLiquidity"]
+        assert positions["rule"] == "Market.Replay.Next.Positions" and positions["theorem"] == swap["theorem"]
+        assert positions["requires"] == [*liquidity["requires"], "coveredChildren"]
+        assert positions["check"] == "Market.Replay.Next.checkLiquidity" and positions["methods"] == 2
+        assert positions["forecast"] == liquidity["forecast"] and not positions["receive"]
+        assert positions["sufficientOnly"] and positions["purePathReplay"] and not positions["checkRunsFrames"]
+        assert positions["registryCoverage"] == "Market.Exact.factoryRead"
+        assert positions["guarantees"] == covered["guarantees"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]

@@ -2,6 +2,7 @@ import Hence.Market.Delivery
 import Hence.Market.NextSeries
 import Hence.Market.QuoteProgress
 import Hence.Market.TransferProgress
+import Hence.Market.LiquidityProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -41,7 +42,7 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
         Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
         LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
-        Priced who tokens d.target k ∧ Transfers who d.target k ∧
+        Priced who tokens d.target k ∧ Transfers who d.target k ∧ Positions who d.target k ∧
         Series.Sound k (interaction who d.target k)
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
@@ -73,7 +74,7 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
     exact (audit.2 x present).backed (origins x present).2.1
       (List.mem_append_left _ (List.mem_map.mpr ⟨_,owner,rfl⟩))
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    trades,routed,liquidity,prices,sufficient,transfers trades,
+    trades,routed,liquidity,prices,sufficient,transfers trades,positions liquidity,
     combined img native trades routed liquidity prices⟩
 
 theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
@@ -90,7 +91,7 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
   cases pair with
   | mk qs k =>
     intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
 end Replay.Next

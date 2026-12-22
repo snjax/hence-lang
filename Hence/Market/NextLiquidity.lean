@@ -62,13 +62,18 @@ def liquidityRows := Operation.all.filter fun
   | .liquidity .. => true
   | _ => false
 
-private def evaluateLiquidity (j : State) (f : Frame) : Option (Option Outcome) :=
-  let s := projected j f
+def liquidityRow (f : Frame) :=
+  liquidityRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag)
+
+def position (j : State) (f : Frame) (s : DSL.State) (add : Bool) :=
   let asset := address (DSL.Exchange.token s)
-  (liquidityRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag)).bind fun
-    | .liquidity true => some (routeResult j f 1501 (fun p =>
-        addResult j s p (address (DSL.Exchange.factory s)) asset))
-    | .liquidity false => some (routeResult j f 1774 (fun p => removeResult j s p asset))
+  if add then routeResult j f 1501 (fun p =>
+    addResult j s p (address (DSL.Exchange.factory s)) asset)
+  else routeResult j f 1774 (fun p => removeResult j s p asset)
+
+def evaluateLiquidity (j : State) (f : Frame) : Option (Option Outcome) :=
+  (liquidityRow f).bind fun
+    | .liquidity add => some (position j f (projected j f) add)
     | _ => none
 
 attribute [local irreducible] routeResult addResult removeResult
@@ -86,7 +91,7 @@ private theorem exactLiquidity {live : LP.Scope} {j : State} {f : Frame} {r : Op
       (⟨DSL.Exchange.factory s,h.valid.metadata.factory⟩ : Address) := by
     rw [same.factory]
     exact Fin.ext (address_eq h.valid.metadata.factory)
-  unfold evaluateLiquidity at pass
+  unfold evaluateLiquidity liquidityRow at pass
   obtain ⟨op,found,done⟩ := Option.bind_eq_some_iff.mp pass
   cases op with
   | liquidity deposit =>
@@ -95,10 +100,10 @@ private theorem exactLiquidity {live : LP.Scope} {j : State} {f : Frame} {r : Op
       (eq_of_beq selected)
     cases deposit
     · have out := Option.some.inj done
-      simp only [asset, same.remove] at out
+      simp only [position, Bool.false_eq_true, ↓reduceIte, asset, same.remove] at out
       exact (h.metered.remove hit).trans out
     · have out := Option.some.inj done
-      simp only [asset, target, same.add] at out
+      simp only [position, ↓reduceIte, asset, target, same.add] at out
       exact (h.metered.add hit).trans out
   | _ => contradiction
 
