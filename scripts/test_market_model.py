@@ -48,6 +48,12 @@ def main():
         assert next_local["check"] == "Market.Replay.Next.check"
         assert next_local["sufficientFrameGas"] == 76115 and not next_local["minimumClaimed"]
         assert next_local["excludes"] == ["intrinsicGas", "accessListGas"]
+        swap = participants["nextSwap"]
+        assert swap["prefixRequires"] == next_local["prefixRequires"]
+        assert swap["methods"] == 8 and swap["receive"]
+        assert swap["forecast"] == "Market.Replay.Next.swap"
+        assert swap["parent"] == "Market.Direct.execute" and swap["children"] == "World.Execution.run"
+        assert swap["outcomes"] == ["declined", "unsupported", "exactReceiptAndSettlement"]
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])

@@ -1,5 +1,6 @@
 import Hence.Market.Delivery
 import Hence.Market.NextLocal
+import Hence.Market.NextSwap
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -26,7 +27,7 @@ theorem Delivery.rootRule (h : Delivery lp base actions boot body)
 namespace Replay.Next
 
 /-- For the longest executable prefix, every covered pool has one audited
-    state from which all admitted next local calls can be forecast. -/
+    state for local forecasts and an exact direct swap evaluator. -/
 def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
     (tokens : List Address) (j : State) : Prop :=
   ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
@@ -37,7 +38,7 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
           (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
         DSL.Exchange.Valid s ∧
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
-        Direct who d.target k s
+        Direct who d.target k s ∧ Swaps who d.target k
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
@@ -52,11 +53,13 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   rw [List.all_append,Bool.and_eq_true] at ok
   intro who ready covers d mem
   have audit := (participants who ready).2.2 past qs k ran ok.1 covers
-  obtain ⟨calls,last,extract,_,⟨s,proof,valid,_,rep⟩,slots⟩ := audit.1.2.2 d mem
+  obtain ⟨calls,last,extract,_,⟨s,proof,valid,clean,rep⟩,slots⟩ := audit.1.2.2 d mem
   have atSite := rep.same (u := project k d.target) slots
-  refine ⟨calls,s,extract,proof,valid,atSite,
-    direct ?_ (linked d (subset mem)).native valid atSite (audit.1.1.valid d mem)⟩
-  exact (audit.1.2.1.1 d (subset mem)).trans (images d mem)
+  have img := (audit.1.2.1.1 d (subset mem)).trans (images d mem)
+  have native := (linked d (subset mem)).native
+  have sep := audit.1.1.valid d mem
+  exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
+    swaps img native valid clean atSite sep⟩
 
 end Replay.Next
 

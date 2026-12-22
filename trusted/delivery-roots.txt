@@ -698,6 +698,7 @@ Hence.Market.LocalSpec
 Hence.Market.Meter
 Hence.Market.NetworkDelivery
 Hence.Market.NextLocal
+Hence.Market.NextSwap
 Hence.Market.Operation
 Hence.Market.Participants
 Hence.Market.Peer

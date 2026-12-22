@@ -18,6 +18,7 @@ NETWORKS = "Hence.Market.NetworkDelivery"
 STATIC = "Hence.Market.StaticTail"
 TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
+SWAP_METHODS = 8
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
 # Otherwise Lean can lose their inferred values before evaluating the checks.
@@ -69,8 +70,10 @@ def literals(files):
 
 
 def network_literals(files):
-    # Tie the published sufficient frame budget to the checked Lean definition.
-    return literals(files) + f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
+    # Keep the published frame budget and selector count tied to the Lean definitions.
+    return literals(files) + (
+        f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
+        f"example : Market.Replay.Next.swapRows.length = {SWAP_METHODS} := rfl\n")
 
 
 def static_proof(model):
@@ -126,7 +129,14 @@ def participant_report():
             methods=12, sufficientFrameGas=LOCAL_FRAME_GAS, minimumClaimed=False,
             excludes=["intrinsicGas", "accessListGas"], forecast="Market.Replay.Next.forecast",
             outcomes=["exactReturnBytes", "emptyRevert", "staticViolationBurnsFrameGas"],
-            children=False))
+            children=False),
+        nextSwap=dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Swaps",
+            forecast="Market.Replay.Next.swap", methods=SWAP_METHODS, receive=True,
+            requires=["directPoolEntry", "Request.payable", "Replay.inBook", "swapSelectorOrEmptyData"],
+            parent="Market.Direct.execute", children="World.Execution.run",
+            outcomes=["declined", "unsupported", "exactReceiptAndSettlement"]))
 
 
 def history_report():

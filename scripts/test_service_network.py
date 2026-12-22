@@ -88,7 +88,8 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request) {qs k}
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites
       (ServiceRoots.inspect plan launched xs).1 = true) (d) (mem : d ∈ serviceRoots) :
-    ∃ s, Market.Replay.Next.Direct accountBook d.target (ServiceRoots.inspect plan launched xs).2 s := by
+    ∃ s, Market.Replay.Next.Direct accountBook d.target (ServiceRoots.inspect plan launched xs).2 s ∧
+      Market.Replay.Next.Swaps accountBook d.target (ServiceRoots.inspect plan launched xs).2 := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
@@ -237,6 +238,66 @@ private def staticWrite : Bool := Id.run do
 
 #guard invalidNext && staticWrite
 
+-- Insert the swap evaluator into the actual five-CREATE workload. For covered
+-- requests compare exits, gas and child observations, then apply the predicted settlement.
+private def compareSwaps (k : World.Execution.State) :
+    List IR.Auto.ServiceReplay.Request → Option (List (Nat × Bool × Nat))
+  | [] => some []
+  | i::rest => do
+    let f := i.frame
+    let prediction := if serviceRoots.any (fun d => d.target == f.owner)
+      then Next.swap accountBook f.owner k i else none
+    let ([q],actual) ← driveJournal k [i] | none
+    match prediction with
+    | none => compareSwaps actual rest
+    | some none => none
+    | some (some o) =>
+      guard (o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
+        o.observed == q.receipt.observed)
+      let next := i.settle k o
+      guard (next.ledger.balance f.sender == actual.ledger.balance f.sender &&
+        next.ledger.balance f.owner == actual.ledger.balance f.owner)
+      let tail ← compareSwaps next rest
+      return (IR.Region.sig (World.Pure.input f),o.exit.success,o.observed.length)::tail
+
+private def allSwaps : Bool :=
+  match workload.bind (compareSwaps launched) with
+  | none => false
+  | some rows =>
+    let passed := (rows.filter (·.2.1)).map Prod.fst
+    rows.length == 39 && passed.length == 11 && (rows.map (·.2.2)).sum == 41 &&
+      passed.contains 0 && Next.swapRows.all (fun x => passed.contains x.row.tag)
+
+example : allSwaps = true := by native_decide
+
+-- A valid setup may point at a precompile. A cheap failure is still an
+-- execution. Enough frame gas to enter that child exposes the obstruction.
+private def swapControls : Bool := Id.run do
+  let setup := call site2 .setup [1]
+  let (qs,k) := ServiceRoots.inspect plan launched [setup]
+  let pay := fun gas => Request.funded creator site2.target 1 [] gas 1 0
+  let some low := pay 21003 | return false
+  let some high := pay 1000000 | return false
+  let predict := Next.swap accountBook site2.target k
+  let some (some o) := predict low | return false
+  let some ([q],_) := driveJournal k [low] | return false
+  let some none := predict high | return false
+  let some method := Next.swapRows.head? | return false
+  let short := {setup with frame.data := EVM.write 4 method.row.tag}
+  let some (some malformed) := predict short | return false
+  let some ([bad],_) := driveJournal k [short] | return false
+  return qs.length == 1 && qs.all (·.receipt.exit.success) &&
+    Book.covers accountBook serviceRoots tokenSites qs && decide (high.payable k) &&
+    (driveJournal k [high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
+    o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
+    malformed.exit == .reverted [] && malformed.exit == bad.receipt.exit &&
+    malformed.gasLeft == bad.receipt.gasLeft && (predict setup).isNone &&
+    (predict {low with frame.codeAt := site3.target}).isNone &&
+    (Next.swap accountBook site3.target k low).isNone &&
+    (Next.swap accountBook site2.target {k with ledger.balance := fun _ => 0} low).isNone
+
+#guard swapControls
+
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide
 
@@ -285,6 +346,10 @@ def main():
         assert next_local["theorem"] == "Market.Replay.Next.AfterPrefixes"
         assert next_local["methods"] == 12 and next_local["sufficientFrameGas"] == 76115
         assert not next_local["minimumClaimed"] and not next_local["children"]
+        swap = inputs["participants"]["nextSwap"]
+        assert swap["rule"] == "Market.Replay.Next.Swaps" and swap["theorem"] == next_local["theorem"]
+        assert swap["requires"] == ["directPoolEntry", "Request.payable", "Replay.inBook",
+                                    "swapSelectorOrEmptyData"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")
