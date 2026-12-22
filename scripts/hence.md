@@ -280,6 +280,14 @@ A finite allowance falls by the number of tokens spent. The maximum uint256 allo
 
 Success requires a sender distinct from the pool. A successful sale also needs a recipient distinct from the pool. Successful ETH payouts and positive purchase refunds require a destination without code outside the precompile range. A rejecting contract needs a covered receiver and a child `REVERT`. Exhausting the child's gas does not establish that result.
 
+### Check a Market deposit or withdrawal
+
+In `participants.pricedChange`, [Next.changePlan](../Hence/Market/ShareProgress.lean) predicts the LP units, ETH, tokens and ordered child calls from the request and credited state. Use `Next.checkChange registry accountBook tokenSites pool k i` to confirm that prediction after a covered history. It requires a retained request, an unlocked pool, the installed token, a distinct sender and a successful check of potential child calls. Withdrawals require a sender with no code outside the precompile range.
+
+* The first deposit checks the registry code and token-to-pool lookup. It takes the maximum token amount and issues LP units for the pool's entire credited ETH balance, including earlier donations. The LP minimum applies only to later deposits.
+* A successful deposit returns the minted units. A withdrawal returns the two payouts. The check covers the sender's LP balance, total supply, both token balances, allowance and ETH settlement with gas charged separately.
+* If the check passes and `fill` is absent, the pool reverts with empty data and rolls back its changes. A child revert may carry arbitrary data. A child exception fails the comparison. If the check declines, no conclusion follows.
+
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 
 For `market-slices`, `replay.serviceNetwork.interleaved.projection` describes [general verification of pools and tokens](../Hence/Market/AutoNetwork.lean). The check starts with a post-CREATE state and reproduces all subsequent gas prepayment and refund requests. It finds pairs of owners and recipients of LP permissions, checks the distinguishability of their keys and compares the final balances of ETH with the receipt. The `inputs` field also takes into account direct requests to tokens and the ledger.
