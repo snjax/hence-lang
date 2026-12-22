@@ -1898,3 +1898,14 @@ Hence.IR.Auto.RelationSource
 [indexed-factory Delivery abi-factory]
 +indexed-model
 Hence.DSL.Source.Factory
+
+[auto-relation Delivery abi-auto]
++deployment
++indexed-model
+Hence.DSL.Determinism
+Hence.IR.Auto.Extension
+Hence.IR.Auto.Footprint
+Hence.IR.Auto.Relation.Runtime
+Hence.IR.Auto.Relation.World
+Hence.IR.Auto.Routing
+Hence.World.GatedStorage

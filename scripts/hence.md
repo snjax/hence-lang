@@ -1011,6 +1011,21 @@ In this example the first positive allowance for each new spender allocates a pe
 
 The [layout](../Hence/IR/Auto/Relation.lean) combines a 95-bit ID with a 160-bit address. Lean proves separation, exact lookup, the condition for exhausted capacity, and preservation of other pairs and unrelated storage. The default capacity is 2^95 − 2. Smaller positive values let you exercise the same rule with a short history. Replay must use the original capacity and trust policy (strict by default, or `--trust native`). This profile certifies the storage representation only. It accepts no `--package` and makes no claim about emitted bytecode.
 
+### Indexed Auto bytecode
+
+```sh
+source=examples/auto/Limits.hence
+hence explain "$source"
+hence build "$source" .work/Limits
+hence verify "$source" .work/Limits
+```
+
+For [Limits](../examples/auto/Limits.hence), Auto emits creation and runtime bytecode with the collision-free layout. A positive write to a new second key reserves one of 2^95 − 2 permanent IDs. If the table is full, that write reverts without changing state. Reads, zero writes and writes to known second keys need no new ID. The capacity belongs to the implementation. The checker pins it independently of the package.
+
+The [certificate](../Hence/IR/Auto/Relation/Runtime.lean) binds both byte strings to the parsed source, including zero initialization, selector dispatch, malformed calldata, static calls, the ABI result, the exact surviving entries and the physical writes. It checks that every successful transition restores the storage invariant. The [World guarantee](../Hence/IR/Auto/Relation/World.lean) starts in an entered frame with the certified code and valid storage. It includes out-of-gas behavior and equality of receipts after appending arbitrary bytes to valid calldata.
+
+The standalone profile accepts one zero-initialized binary relation, up to eight methods and up to seven individual static arguments per method. Methods can read one pair or assign a uint256 argument or literal to one pair and return `true`. It supports strict checking and `--trust native`. This initial profile excludes events, constructors, debits, additional invariants, links, upgrades, tuning, `--gas`, `--cover` and `--qualify`. The six-method [Token](../examples/fixed/Token.hence) still builds with the account-book engine. Its independent `prove --indexed-relation` certificate covers the alternative representation only.
+
 ### Exact backing per share
 
 ```sh

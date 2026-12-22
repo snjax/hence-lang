@@ -15,7 +15,11 @@ import verify_auto as checker
 
 def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_guards=True,
             weights=None, early_exits=False, pack=False, balance=True, failures=None, tails=False):
-    checker.require_supported(parsed)
+    checker.require_supported(parsed, direct=True)
+    indexed = bool(parsed["ast"]["contract"].get("relations"))
+    if indexed and (smt or pinned is not None or router is not None or not fast_guards or
+                    weights is not None or early_exits or pack or not balance or failures or tails):
+        raise ValueError("indexed Auto requires the standard unpinned linear router")
     fixed = banks = ()
     wide = {}
     if isinstance(pinned, auto_pack.Locked):
@@ -25,16 +29,24 @@ def prepare(folder, raw, parsed, *, smt=None, pinned=None, router=None, fast_gua
         pinned = auto_parameter.reserve(parsed, pinned, wide.values())
     sys.path.insert(0, str(checker.ROOT))
     try:
-        from backend.auto import compile_ast
-        image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
-                            weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
-                            balance=balance, failures=failures, banks=banks, existing_wide=wide)
-        if tails:
-            from backend import auto_tails
-            image = auto_tails.merge(image, parsed["ast"]["contract"]["methods"])
+        if indexed:
+            from backend import auto_relation
+            from auto_relation import describe, MAX_CAPACITY
+            image = auto_relation.compile_ast(parsed, describe(parsed), MAX_CAPACITY)
+        else:
+            from backend.auto import compile_ast
+            image = compile_ast(parsed, smt=smt, pinned=pinned, router=router, fast_guards=fast_guards,
+                                weights=weights, early_exits=early_exits, pack=pack, fixed=fixed,
+                                balance=balance, failures=failures, banks=banks, existing_wide=wide)
+            if tails:
+                from backend import auto_tails
+                image = auto_tails.merge(image, parsed["ast"]["contract"]["methods"])
     finally:
         sys.path.pop(0)
     plan = dict(slots=image.slots, entries=image.entries, mode=image.mode, derived=image.derived)
+    if indexed:
+        plan["relation"] = parsed["ast"]["contract"]["relations"][0]
+        plan["capacity"] = MAX_CAPACITY
     if image.wide:
         plan["wide"] = image.wide
     if image.banks:
@@ -59,6 +71,8 @@ def previous(package):
     plan = json.loads((package / "plan.json").read_bytes(), object_pairs_hook=checker.unique)
     if not isinstance(plan, dict) or not isinstance(plan.get("slots"), dict):
         raise ValueError("expected a scalar layout in plan.json")
+    if "relation" in plan:
+        raise ValueError("indexed Auto does not support layout upgrades")
     pairs = auto_pack.read(plan)
     wide = auto_pack.read_wide(plan, pairs)
     declared = checker.parse((package / "source.hence").read_bytes())["ast"]["contract"]["fields"]
@@ -69,11 +83,11 @@ def previous(package):
 def frontend(raw, candidate=None):
     """Only builds can reuse the ephemeral result of CLI discovery."""
     if candidate is None:
-        return checker.require_supported(checker.parse(raw))
+        return checker.require_supported(checker.parse(raw), direct=True)
     checker.require_source(raw)
     if bytes(candidate["raw"]) != raw:
         raise ValueError("source changed after profile selection")
-    return checker.require_supported(candidate["parsed"])
+    return checker.require_supported(candidate["parsed"], direct=True)
 
 
 def build(source: Path, out: Path, *, smt=None, pinned=None, router=None, fast_guards=True,

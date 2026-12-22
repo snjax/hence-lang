@@ -41,7 +41,17 @@ def discover(source: Path, *, candidate=False, engine=None, explain=False):
     opts = ["--candidate"] if candidate or explain else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
     if "unsupportedBook" in info:
-        raise ValueError("Unsupported account book. " + info["unsupportedBook"])
+        if "indexed" not in info:
+            raise ValueError("Unsupported account book. " + info["unsupportedBook"])
+        import auto_relation
+        fallback = info["indexed"]
+        try:
+            auto_relation.describe(fallback["candidate"]["parsed"])
+        except ValueError as exc:
+            raise ValueError(f"Unsupported account book. {info['unsupportedBook']}. {exc}") from exc
+        info = dict(fallback, indexed=True)
+        if not candidate and not explain:
+            del info["candidate"]
     if "error" in info:
         raise ValueError("The contract did not parse.\n"
                          f"  DSL      {info['error']}\n"
@@ -383,6 +393,12 @@ def perform(args, source):
         print(f"Profile  {engine} ({ENGINES[engine]})\n"
               f"Contract  {info['name']}\n"
               f"Methods  {', '.join(info['methods'])}", flush=True)
+        if info.get("indexed"):
+            import auto_relation
+            auto_relation.options(args)
+            print(auto_relation.explanation(), flush=True)
+            if args.command == "explain":
+                return
         if engine == "static" and info.get("evidence"):
             import view_router
             view_router.show(info["evidence"])

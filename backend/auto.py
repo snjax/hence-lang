@@ -1205,13 +1205,7 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     handlers = [[] for _ in methods]
 
     def body(k, denied, reject, *, narrow=False):
-        # A dirty input has priority over every user guard, even if the
-        # parameter is never read. No masking or normalization is permitted.
-        screen = bytearray()
-        for j, ty in enumerate(methods[k]["inputs"]):
-            if ty in ("address", "bool"):
-                width = 160 if ty == "address" else 1
-                screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
+        screen = argument_screen(methods[k], reject)
         code, edges = screen, []
 
         def assemble(tree):
@@ -1308,6 +1302,24 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
     # Both paths check calldata length at a zero-ending selector's target.
     mode = router or ("linear" if len(tags) <= 3 else
                       bucket.choose(tags, False, sized_arms=True, max_depth=6))
+    code, entries, starts = routed_image(tags, methods, mode, denial,
+        lambda k, d, r, pc: body(k, d, r), handlers if fast_guards else None)
+    return linked(code, mode, entries, starts)
+
+
+def argument_screen(method, reject):
+    # A dirty input has priority over every user guard, even if the
+    # parameter is never read. No masking or normalization is permitted.
+    screen = bytearray()
+    for j, ty in enumerate(method["inputs"]):
+        if ty in ("address", "bool"):
+            width = 160 if ty == "address" else 1
+            screen.extend((0x60, 4+32*j, 0x35, 0x60, width, 0x1c, 0x60, reject, 0x57))
+    return screen
+
+
+def routed_image(tags, methods, mode, denial, body, handlers=None):
+    """Common absolute-PC dispatcher. Each body may use its own entry address."""
     if mode == "linear" and len(tags) > 8:
         raise ValueError("short dispatcher supports up to eight selectors")
     code = bytearray(prefix(tags, [0]*len(tags), mode))
@@ -1328,8 +1340,8 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
                 code.extend(bytes((0x60, 4+32*len(m["inputs"]), 0x36, 0x10, 0x17)))
             code.extend(bytes((0x60, reject, 0x57)))
         starts.append(len(code))
-        code.extend(body(k, denied, reject))
-        if fast_guards:
+        code.extend(body(k, denied, reject, len(code)))
+        if handlers is not None:
             edge = entries[k]
             key = (bytes(code[edge:]), tuple(handlers[k]))
             if key in seen:
@@ -1338,4 +1350,4 @@ def compile_ast(data, *, router=None, compact=True, smt=None, pinned=None, fast_
             else:
                 seen[key] = edge, starts[k]
     code[:length] = prefix(tags, entries, mode)
-    return linked(bytes(code), mode, entries, starts)
+    return bytes(code), entries, starts

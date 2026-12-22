@@ -1,0 +1,22 @@
+contract Limits {
+  entity Member(owner: address) { available: UInt }
+  relation quota(Member, Member): UInt
+
+  external view remaining(grantor: Member, delegate: Member) = quota(grantor, delegate)
+  external view grantedToMe(grantor: Member) {
+    let me = Member(msg.sender)
+    return quota(grantor, me)
+  }
+
+  external authorize(limit: UInt, delegate: Member) {
+    let me = Member(msg.sender)
+    quota(me, delegate) = limit
+    return true
+  }
+
+  external revoke(delegate: Member) {
+    let me = Member(msg.sender)
+    quota(me, delegate) = 0
+    return true
+  }
+}

@@ -53,8 +53,8 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                   | .ok model => profile "book" f.program.contract.name (model.rows.map (·.name))
                       [("staticExceptions",toJson model.staticExceptions)]
                   | .error why =>
-                    -- Auto has no pair layout. A rejected table must never
-                    -- reach the scalar interpreter's zero-valued projection.
+                    -- The indexed Auto runtime requires zero initialization.
+                    -- Never route an unsupported constructor into scalar Auto.
                     if f.program.contract.relations.isEmpty then scalar raw candidate f.program f.entry
                     else Json.mkObj [("unsupportedBook", toJson why)]
                 | .error _ =>
@@ -88,7 +88,7 @@ private def discover (raw : List Nat) (candidate : Bool) : Json :=
                 | .ok d => profile "ledger" d.name (d.rows.map (·.name))
                 | .error why =>
                   if p.contract.relations.isEmpty then scalar raw candidate p
-                  else Json.mkObj [("unsupportedBook", toJson why)]
+                  else Json.mkObj [("unsupportedBook", toJson why), ("indexed", scalar raw true p)]
 
 def main (args : List String) : IO Unit := do
   let (file, candidate) ← match args with

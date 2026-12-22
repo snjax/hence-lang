@@ -26,13 +26,17 @@ def exercise(folder):
     proof = folder / "Certificate.lean"
     source.write_bytes(REGISTRY)
     parsed = auto.checker.parse(REGISTRY)
-    for check in (lambda: auto.frontend(REGISTRY, {"raw": REGISTRY, "parsed": parsed}),
-                  lambda: auto.prepare(folder, REGISTRY, parsed),
-                  lambda: auto.checker.checked_image(folder, parsed)):
+    assert auto.frontend(REGISTRY, {"raw": REGISTRY, "parsed": parsed}) is parsed
+    for check, why in (
+            (lambda: auto.prepare(folder, REGISTRY, parsed, pack=True), "unpinned linear router"),
+            (lambda: auto.checker.checked_image(folder, parsed), "binary relation bytecode"),
+            (lambda: auto.checker.linked_evidence(folder, REGISTRY, parsed, None), "binary relation bytecode"),
+            (lambda: auto.checker.audit(folder, REGISTRY, parsed, gas=True), "standalone"),
+            (lambda: auto.checker.audit(folder, REGISTRY, parsed, cover=True), "standalone")):
         try:
             check()
         except ValueError as exc:
-            assert "binary relation bytecode" in str(exc)
+            assert why in str(exc)
         else:
             raise AssertionError("accepted an indexed relation as a scalar package")
     claim = ("prove", source, "--indexed-relation", "rate")

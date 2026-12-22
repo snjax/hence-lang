@@ -139,18 +139,9 @@ def Transparent (d : DSL.Contract) (code : Bytes) :=
 
 open World.Execution
 
-/-- A deployed method has an actual storage-machine receipt on every
-    budget. This discharges the supported-fragment premise of run_storage. -/
-private theorem supported {d : DSL.Contract} {l : Layout} {j : State} {frame : World.Frame}
-    (cert : Runtime d l code) (ready : WorldReady d l code j frame)
-    (mem : m ∈ d.methods) (dec : StaticABI.Decodes m (World.Pure.input frame)) :
-    (localRun j frame).1 ≠ .unsupported := by
-  rcases cert _ (World.Execution.context j frame) _ ⟨frame.sender.isLt,frame.owner.isLt,ready.original⟩
-      ready.good with
-    ⟨miss,_⟩ | ⟨_,_,_,_,r,_,_,_,_,_,paid,_⟩
-  · exact (miss m mem dec).elim
-  unfold localRun
-  rw [ready.installed]
+theorem settled {i : Input} {e : Storage.Env} {s t : Storage.State} {r errors entries}
+    (paid : Settles code i e s m r t errors entries) (gas : Nat) :
+    (Storage.run code i e gas s).1 ≠ .unsupported := by
   cases r with
   | success =>
     obtain ⟨_,_,_,_,_,_,_,all⟩ := paid
@@ -166,14 +157,30 @@ private theorem supported {d : DSL.Contract} {l : Layout} {j : State} {frame : W
       obtain ⟨_,_,_,_,_,_,_,_,_,all⟩ := paid
       rw [Storage.run, all]; split <;> simp
 
+/-- A deployed method has an actual storage-machine receipt on every
+    budget. This discharges the supported-fragment premise of run_storage. -/
+private theorem supported {d : DSL.Contract} {l : Layout} {j : State} {frame : World.Frame}
+    (cert : Runtime d l code) (ready : WorldReady d l code j frame)
+    (mem : m ∈ d.methods) (dec : StaticABI.Decodes m (World.Pure.input frame)) :
+    (localRun j frame).1 ≠ .unsupported := by
+  rcases cert _ (World.Execution.context j frame) _ ⟨frame.sender.isLt,frame.owner.isLt,ready.original⟩
+      ready.good with
+    ⟨miss,_⟩ | ⟨_,_,_,_,r,_,_,_,_,_,paid,_⟩
+  · exact (miss m mem dec).elim
+  unfold localRun
+  rw [ready.installed]
+  exact settled paid frame.gas
+
 def SameReceipt (d : DSL.Contract) (j : State) (frame : World.Frame) :=
   ∀ m ∈ d.methods, StaticABI.Decodes m (World.Pure.input frame) → ∀ bs : Bytes,
     StaticABI.Decodes m (append (World.Pure.input frame) bs) ∧
     StaticABI.args m (append (World.Pure.input frame) bs) = StaticABI.args m (World.Pure.input frame) ∧
     World.Execution.run j {frame with data := frame.data ++ bs} = World.Execution.run j frame
 
-theorem Transparent.receipt {d : DSL.Contract} {l : Layout} {j : State} {frame : World.Frame}
-    (proof : Transparent d code) (cert : Runtime d l code) (ready : WorldReady d l code j frame) :
+theorem Transparent.receiptOf {d : DSL.Contract} {l : Layout} {j : State} {frame : World.Frame}
+    (proof : Transparent d code) (ready : WorldReady d l code j frame)
+    (available : ∀ a ∈ d.methods, StaticABI.Decodes a (World.Pure.input frame) →
+      (localRun j frame).1 ≠ .unsupported) :
     SameReceipt d j frame := by
   intro a mem dec tail
   obtain ⟨dec',args⟩ := decode dec tail
@@ -184,7 +191,12 @@ theorem Transparent.receipt {d : DSL.Contract} {l : Layout} {j : State} {frame :
     dsimp only [next]
     rw [ready.installed]
     exact proof _ mem _ dec tail _ _ _ _ _
-  have ok := supported cert ready mem dec
+  have ok := available a mem dec
   rw [run_storage (f := next) ready.ordinary (by rw [eq]; exact ok),eq,run_storage ready.ordinary ok]
+
+theorem Transparent.receipt {d : DSL.Contract} {l : Layout} {j : State} {frame : World.Frame}
+    (proof : Transparent d code) (cert : Runtime d l code) (ready : WorldReady d l code j frame) :
+    SameReceipt d j frame := by
+  exact proof.receiptOf ready (fun _ mem dec => supported cert ready mem dec)
 
 end Hence.IR.Auto.Extension

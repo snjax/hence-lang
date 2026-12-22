@@ -48,23 +48,37 @@ def parse(raw, *, direct=False):
         return json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
 
 
-def require_supported(parsed):
+def require_supported(parsed, *, direct=False):
     if parsed["ast"]["contract"].get("relations"):
-        raise ValueError("binary relation bytecode requires an account book. "
+        if direct:
+            from auto_relation import describe
+            describe(parsed)
+            return parsed
+        raise ValueError("binary relation bytecode requires a standalone indexed package. "
                          "Use prove --indexed-relation for a storage proof")
     return parsed
 
 
-def checked_image(package, parsed):
-    require_supported(parsed)
+def checked_image(package, parsed, *, direct=False):
+    require_supported(parsed, direct=direct)
     raw = (package / "plan.json").read_bytes()
     plan = json.loads(raw, object_pairs_hook=unique)
-    if (not isinstance(plan, dict) or set(plan) - {"packing", "banks", "wide"} != {"slots", "mode", "entries", "derived"}
+    relation = parsed["ast"]["contract"].get("relations")
+    required = {"slots", "mode", "entries", "derived"}
+    if relation:
+        required |= {"relation", "capacity"}
+    if (not isinstance(plan, dict) or set(plan) - {"packing", "banks", "wide"} != required
             or raw != obj(plan)):
         raise ValueError("invalid plan")
     if (package / "abi.json").read_bytes() != obj(parsed["abi"]):
         raise ValueError("ABI differs from source")
     spec = parsed["ast"]["contract"]
+    if relation:
+        from auto_relation import MAX_CAPACITY
+        if (relation != [plan["relation"]] or type(plan["capacity"]) is not int or
+                plan["capacity"] != MAX_CAPACITY or plan["mode"] != "linear" or
+                "packing" in plan or "wide" in plan or plan.get("banks", []) != spec["fields"]):
+            raise ValueError("invalid indexed Auto layout or capacity")
     slots, entries, mode = plan["slots"], plan["entries"], plan["mode"]
     derived = plan["derived"]
     names = spec["scalars"] + spec["addresses"]
@@ -158,7 +172,8 @@ def checked_fees(abi, fees):
 
 def replay_targets(expected, certificate):
     """Read the two locally generated import prefixes, never the supplied package."""
-    allowed = {*SUPPORT, "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
+    allowed = {*SUPPORT, "Hence.IR.Auto.Relation.Runtime", "Hence.IR.Auto.Relation.Blocks",
+               "Hence.IR.Auto.Relation.World", "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
                "Hence.IR.Auto.FrameGas", "Hence.IR.Auto.Fulfillment", "Hence.IR.Auto.CreationGas",
                "Hence.IR.Auto.ConstructorGas",
                "Hence.DSL.Source.Json", "Hence.DSL.Determinism", "Hence.Automation.Solver"}
@@ -248,15 +263,20 @@ theorem delivered : Delivery :=
 #print axioms delivered
 end Hence.Request
 """
+    return replay(proof, expected, binding, trust, abi,
+                  "auto-" + dependency + ("-gas" if fees is not None else ""))
+
+
+def replay(proof, expected, binding, trust, abi, inventory):
     certificate = proof.decode()
     dependencies(*replay_targets(expected, certificate))
     with TemporaryDirectory(dir=WORK) as tmp:
         return auto_trust.check({"Certificate.lean": certificate, "abi.json": abi},
                                 Path(tmp), expected, binding, trust, ("Generated",),
-                                inventory="auto-" + dependency + ("-gas" if fees is not None else ""))
+                                inventory=inventory)
 
 
-def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
+def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, direct=False):
     """Check the envelope and reconstruct a proof. Callers must replay it."""
     extra = {"trust.json"} if trust else set()
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
@@ -265,19 +285,26 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False):
         raise ValueError("unexpected package contents")
     if (package / "source.hence").read_bytes() != raw:
         raise ValueError("source mismatch")
-    image = checked_image(package, parsed)
+    image = checked_image(package, parsed, direct=direct)
     init = literal(package, "creation.hex", 49152)
     # The marker selects a reconstruction only. Compare the entire file
     # with that reconstruction before allowing any Lean process to use it.
     main = package / "AutoProof.lean"
     supplied = None if create else main.read_bytes()
     stored = gas if create else supplied.startswith(b"import Hence.IR.Auto.FrameGas\n")
+    indexed = bool(parsed["ast"]["contract"].get("relations"))
+    if indexed and stored:
+        raise ValueError("indexed Auto has no gas profile")
     prices = _prices(parsed, image, init) if stored else None
     try:
-        leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
-        instructions = create or (auto_instruction.IMPORT + "\n").encode() in supplied
-        parts = generate(raw, parsed, image, init, trust=trust, leaves=leaves,
-                         instructions=instructions, **(prices or {}))
+        if indexed:
+            import auto_relation_proof
+            parts = auto_relation_proof.generate(raw, parsed, image, init, trust=trust)
+        else:
+            leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
+            instructions = create or (auto_instruction.IMPORT + "\n").encode() in supplied
+            parts = generate(raw, parsed, image, init, trust=trust, leaves=leaves,
+                             instructions=instructions, **(prices or {}))
         proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
@@ -324,15 +351,22 @@ def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
 
 
 def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=None):
+    indexed = bool(parsed["ast"]["contract"].get("relations"))
+    if indexed and (gas or cover is not None or trust not in (None, "native")):
+        raise ValueError("indexed Auto supports standalone strict or native verification only")
     if trust in ("z3", "cvc5"):
         dependencies("Hence.Automation.Solver")
     (init, runtime, proof, manifest), prices = _evidence(
-        package, raw, parsed, create=create, trust=trust, gas=gas)
+        package, raw, parsed, create=create, trust=trust, gas=gas, direct=True)
     name = parsed["ast"]["contract"]["name"]
     suffix = f" + {32*len(parsed['constructor']['inputs'])} argument" if "constructor" in parsed else ""
     print(f"Checking {name}, {len(init)}{suffix} creation and {len(runtime)} runtime bytes", flush=True)
 
     def deliver(certificate, prices):
+        if indexed:
+            from auto_relation import request
+            expected, binding = request(raw, init, runtime)
+            return replay(certificate, expected, binding, trust, obj(parsed["abi"]), "auto-relation")
         return certify(raw, init, runtime, obj(parsed["abi"]), certificate,
                        batch=auto_parameter.batch(parsed), trust=trust, **(prices or {}))
 
@@ -376,6 +410,7 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
 def linked_evidence(package, raw, parsed, trust):
     # A strict package can also feed a trusted proof. Before combining proofs,
     # independently re-establish each input package's own trust receipt.
+    require_supported(parsed)
     if trust and (package / "trust.json").exists():
         return audit(package, raw, parsed, trust=trust)
     return evidence(package, raw, parsed)

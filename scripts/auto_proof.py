@@ -79,7 +79,7 @@ def quotient_guard(method, *, sum_only=False):
                for op, _, t in rules(unconditional(method["body"])))
 
 
-def header(raw, data, image, closed, *, leaves=True):
+def header(raw, data, image, closed, *, leaves=True, indexed=False):
     d = data["ast"]["contract"]
     ms = d["methods"]
     if (any(quotient_guard(m) for m in ms)
@@ -124,7 +124,7 @@ set_option linter.unusedVariables false"""
     yield f"def layout : Layout := {layout}"
     if any(coefficients(d)):
         yield "attribute [local simp ↓] literalProduct"
-    yield from model(d, data.get("constructor"), closed=closed)
+    yield from model(d, data.get("constructor"), closed=closed, indexed=indexed)
     ids = range(len(ms))
     rows = seq(f".k{j}" for j in ids)
     keys = " | ".join(f"k{j}" for j in ids)
@@ -462,6 +462,23 @@ def simple_return(j, m, image, pc, closed):
     return proof
 
 
+def screen(j, m, image, closed):
+    pc = image.starts[j]
+    inputs = seq(load(a) for a in range(len(m["inputs"])))
+    tests = checks(m)
+    if tests or tuple_args(m):
+        pairs = seq(f"({4+32*k}, {bits})" for k, bits in tests)
+        yield f"""theorem screen{j} : Screen code m{j} {pc} {image.reject} {pairs} where
+  complete := by
+    intro i
+    change m{j}.toSignature.accepts {inputs} = true ↔ _
+    simp [m{j}, Signature.accepts, List.zip, Ty.fits, Fits, uintArg, -Nat.reducePow]
+  code := by {closed}
+  exit := dispatch.reject
+  budget := by {closed}
+"""
+
+
 def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None, leaves=True):
     closed = tactics.closed
     facts = []
@@ -484,17 +501,7 @@ def execution(j, m, image, proofs, contract, error_tags, tactics, *, source=None
         handler = "Auto.Preload.Handler"
         extra = f" dispatch.cache {str(j == image.terminal).lower()}"
     tests = checks(m)
-    if tests or tuple_args(m):
-        pairs = seq(f"({4+32*k}, {bits})" for k, bits in tests)
-        yield f"""theorem screen{j} : Screen code m{j} {pc} {image.reject} {pairs} where
-  complete := by
-    intro i
-    change m{j}.toSignature.accepts {inputs} = true ↔ _
-    simp [m{j}, Signature.accepts, List.zip, Ty.fits, Fits, uintArg, -Nat.reducePow]
-  code := by {closed}
-  exit := dispatch.reject
-  budget := by {closed}
-"""
+    yield from screen(j, m, image, closed)
     spec = f"{handler} spec code layout m{j} {pc}{extra}"
     result = f"∃ t r, Refines spec layout code m{j} i e s t r"
     if image.fees:

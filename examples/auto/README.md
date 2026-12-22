@@ -33,6 +33,15 @@ The transaction test checks both limits for six borrowers after every call. The 
 
 Run `python3 scripts/test_auto_columns.py --limit` to prove the eight-lender version. The parser rejects a ninth distinct lender. This bound limits the size of generated branches and proofs, independent of the number of borrowers. Each dynamic write needs one branch per lender. The eight-lender test covers one indexed update per action. Combining several updates can increase verification time substantially.
 
+[Limits](Limits.hence) uses one binary relation. Every member may authorize any address, read a grant or revoke their own grant. The ABI exposes both addresses for `remaining` and only the grantor for `grantedToMe`. The two methods agree when the second key is the caller.
+
+```sh
+hence build examples/auto/Limits.hence .work/Limits
+hence verify examples/auto/Limits.hence .work/Limits
+```
+
+The [certificate](../../scripts/hence.md#indexed-auto-bytecode) covers every pair of addresses, including equal keys. Each distinct delegate with a positive grant consumes a permanent ID. An exhausted table still accepts updates for known delegates. Run `python3 scripts/test_relation_runtime.py --anvil` with the pinned benchmark tools to exercise this case on a test build with only two IDs.
+
 In [Shares](Shares.hence), the right side of the sum is the variable field `supply`. The autoprover checks the initial issue to the account of the creator, the preservation of the amount during each transition and the immutability of the balances of the other owners. From invariant it follows that the balance of each wallet does not exceed the issue. In `burn`, a single check of the remainder is sufficient. Comparison with disabling redundant checks is run through `python3 scripts/test_auto_totals.py --anvil`. In a training example, anyone can release shares to themselves. In [Reservations](Reservations.hence), two amounts link free and reserved funds to total balances. By changing `reserved`, the compiler outputs a new value of `u.held`. If the equations are not enough, the build ends with an error.
 
 [ShareLedger](ShareLedger.hence) prices units against the reserve at entry. With 17 assets backing 5 units, minting 2 units costs 7 assets. The constraint `let due = min ? { due * issued >= n * assets }` picks the smallest payment that preserves the backing per unit. The same calculation rounds up the units charged by `withdraw`. In the opposite direction, `redeem` maximizes the assets paid out. To close the ledger, redeem the last units for the entire reserve. A partial withdrawal that would consume the last unit reverts. Once closed, the zero denominator prevents further issuance.

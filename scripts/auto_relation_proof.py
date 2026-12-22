@@ -1,0 +1,196 @@
+"""Bind every indexed body to its decoded inputs, source equations and physical writes."""
+from copy import copy
+
+import auto_extension
+import auto_instruction
+import auto_unique
+import auto_proof as ap
+from auto_relation import describe
+from auto_spec import quote, seq
+from auto_trust import Tactics
+from indexed_relation import MAX_CAPACITY
+
+
+def terms(key):
+    op, n = key
+    if op == "arg":
+        return ap.load(n), f"a{n}"
+    if op == "sender":
+        return "e.caller", "env.1"
+    if op in ("addr", "lit"):
+        return str(n), "(by decide +kernel)"
+    raise ValueError("unexpected relation key")
+
+
+def operand(image, pc, stack, key):
+    op, n = key
+    value = terms(key)[0]
+    if op == "sender":
+        stack.insert(0, value)
+        return pc + 1, ["  have p := caller p rfl (by simp)"]
+    if op == "arg":
+        offset = 4 + n*32
+        stack.insert(0, offset)
+        step = auto_instruction.step(image, pc, "p", 3, pc + 2, stack)
+        stack[0] = value
+        load = auto_instruction.step(image, pc + 2, "p", 3, pc + 3, stack)
+        return pc + 3, [f"  have p := {step}", f"  have p := {load}"]
+    end = pc + 1 + (n.bit_length() + 7) // 8
+    stack.insert(0, value)
+    step = auto_instruction.step(image, pc, "p", 3 if n else 2, end, stack)
+    return end, [f"  have p := {step}"]
+
+
+def obligations(j, m, a):
+    """Keep arbitrary mathematical parameters opaque while simplifying the source."""
+    args = [f"p{n}" for n in range(len(m["inputs"]))]
+    bounds = " ".join(f"(a{n} : p{n} < 2^{ap.WIDTH[ty]})" for n, ty in enumerate(m["inputs"]))
+    bind = f"{j} (s : DSL.State) (e : Storage.Env)"
+    if args:
+        bind += f" ({' '.join(args)} : Nat) {bounds}"
+
+    def symbol(key):
+        return args[key[1]] if key[0] == "arg" else terms(key)[0]
+
+    key = f"relationName {symbol(a.left)} {symbol(a.right)}"
+    goal = f"Meets m{j} {{args := {seq(args)}, sender := e.caller, read := s, static := e.static}} spec s"
+    sim = f"""simp [Meets, m{j}, Method.execute, Signature.accepts, List.zip, Ty.fits, List.foldlM,
+    DSL.Frame.step, DSL.Frame.apply, DSL.Frame.fail, DSL.Frame.close, Failure.fromNotice, enabled, Change.update,
+    Expr.eval, Expr.key, Expr.output, Method.outputValue, underfunded, Equation.underfunded,
+    equation, Update.target, Plan.realizes, Visible, bind, Option.bind, pure,
+    IR.Auto.Relation.table, relationName, invariantClear, *]"""
+    if a.value is None:
+        val = f"IR.Auto.Relation.table relationName s {symbol(a.left)} {symbol(a.right)}"
+        yield f"""theorem view{bind} (width : {val} < 2^256) :
+    {goal} s (.success ({val})) := by
+  simp only [IR.Auto.Relation.table,relationName] at width
+  {sim}
+  all_goals simp [Equations,equation,Equation.holds]"""
+    else:
+        yield f"""theorem readonly{bind} (ro : e.static = true) :
+    {goal} s (.failure .staticViolation) := by
+  {sim}
+
+theorem changes{bind} (w : e.static = false) :
+    {goal} (IR.Auto.Relation.assigned s {key} {symbol(a.value)}) (.success 1) := by
+  {sim}
+  apply IR.Auto.Relation.assigned.equations"""
+
+
+def arm(j, m, a, image, closed):
+    pc = image.starts[j]
+    yield from obligations(j, m, a)
+    yield from ap.screen(j, m, image, closed)
+    yield f"""theorem arm{j} : Handles spec code layout post m{j} {pc} (fun _ => []) := by
+  intro i e s env good accepted p ready
+  change Reached code i e s 235 ⟨{pc},[],[]⟩ s at p"""
+    tests = ap.checks(m)
+    if tests:
+        yield f"  obtain ⟨ranges,p⟩ := screen{j}.clean accepted p (by simp)"
+        pc += 9*len(tests)
+        yield f"  change Reached code i e s {235+25*len(tests)} ⟨{pc},[],[]⟩ s at p"
+    for k, (n, bits) in enumerate(tests):
+        yield f"  have a{n} : {ap.load(n)} < 2^{bits} := ranges{'.2'*k}.1"
+    for n, ty in enumerate(m["inputs"]):
+        if ty == "uint":
+            yield f"  have a{n} := uintArg i {4+32*n}"
+    stack = []
+    for key in (a.value, a.left, a.right):
+        if key is not None:
+            pc, steps = operand(image, pc, stack, key)
+            yield from steps
+    x, u = terms(a.left)
+    y, v = terms(a.right)
+    yield f"""  have x : IR.Auto.Relation.Addr {x} := {u}
+  have y : IR.Auto.Relation.Addr {y} := {v}"""
+    admit = f"IR.Auto.Relation.admitted (m := m{j}) (i := i) dispatch.valid (dispatch.names .k{j}) env ready"
+    args = [ap.load(n) for n in range(len(m['inputs']))]
+    call = f"{j} (IR.Auto.Relation.decode layout relationName s) e " + " ".join(
+        args + [f"a{n}" for n in range(len(args))])
+    if a.value is None:
+        val = f"(IR.Auto.Relation.table relationName (IR.Auto.Relation.decode layout relationName s) {x} {y})"
+        yield f"""  have p := IR.Auto.Relation.lookup.run p (by {closed}) (by simp) x y ready.registry
+  have paid := answerSized p (by {closed}) (by simp)
+  have width : {val} < 2^256 := ready.registry.width _ _ x y
+  let t := (s.touch (IR.Auto.Relation.index {y})).touch
+    (IR.Auto.Relation.slot (s.current (IR.Auto.Relation.index {y})) {x})
+  have unchanged : t.current = s.current := rfl
+  obtain ⟨same,next⟩ := ready.same unchanged (storageMap.stable.same unchanged)
+  refine Or.inl ⟨.success {val},t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,Or.inl rfl⟩
+  simp only [same]
+  exact view{call} width"""
+        return
+    n, width = terms(a.value)
+    yield f"""  have word : {n} < modulus := {width}
+  have proceed := IR.Auto.Relation.Reservation.run (cap := capacity) (hit := {pc+55}) (deny := {image.reject + 4})
+    p (by {closed}) (by simp) x y ready.registry
+  rcases proceed with ⟨ro,halt⟩ | ⟨writable,proceed⟩
+  · refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
+    exact readonly{call} ro
+  have plan : IR.Auto.Relation.Admitted spec layout relationName m{j} i e s (.success 1)
+      (IR.Auto.Relation.assigned (IR.Auto.Relation.decode layout relationName s) relationName {x} {y} {n}) [] := by
+    apply {admit}
+    exact changes{call} writable
+  rcases proceed with ⟨blocked,rollback⟩ | ⟨t,done,logs,p⟩
+  · exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full ready x y word blocked,writable,rollback⟩
+  have low : state layout t = state layout s := by
+    apply IR.Auto.Relation.low (by {closed})
+    exact fun _ small => IR.Auto.Relation.below ready x y word done small
+  obtain ⟨matchState,next,frame⟩ := IR.Auto.Relation.stored ready x y word done low (invariantClear _)
+  simp only [←matchState] at plan
+  have p := {auto_instruction.step(image,pc+69,"p",3,pc+71,[1])}
+  have paid := answerSized p (by {closed}) (by simp)
+  exact Or.inl ⟨_,_,_,plan,next,⟨logs,by simp [writable],_,paid⟩,frame⟩"""
+
+
+def generate(raw, data, image, init, *, trust=None):
+    accesses = describe(data)
+    d = data["ast"]["contract"]
+    tactics = Tactics(trust)
+    closed = tactics.closed
+    image = copy(image)
+    image.replay = auto_instruction.Replay(d)
+    yield """import Hence.IR.Auto.Relation.Runtime
+import Hence.IR.Auto.Relation.Blocks
+import Hence.DSL.Property.Unique"""
+    yield from ap.header(raw, data, image, closed, indexed=True)
+    yield from auto_unique.certificate(d, None, tactics)
+    yield from ap.storage_map(image)
+    yield from auto_extension.certificate(data, image, closed)
+    yield f"""def relationName := {quote(d["relations"][0])}
+def capacity : Nat := {MAX_CAPACITY}
+def post := IR.Auto.Relation.Post spec layout relationName capacity code
+"""
+    for j, (m, row) in enumerate(zip(d["methods"], accesses, strict=True)):
+        yield from arm(j, m, row, image, closed)
+    yield """theorem runtime : Routed spec layout code post := by
+  apply dispatch.routePost
+  · intro k
+    cases k"""
+    for j in range(len(accesses)):
+        yield f"    · exact arm{j}"
+    yield "  · intro k\n    cases k"
+    for j, m in enumerate(d["methods"]):
+        if ap.checks(m):
+            yield f"    · exact screen{j}.dirty (keep := false)"
+        else:
+            yield f"    · exact uintClean (pc := {image.starts[j]}) (keep := false) m{j} (by {closed})"
+    yield f"""def creation : Bytes := {seq(init)}
+def assignments : Genesis := ⟨[],[],[]⟩
+
+theorem verified : IR.Auto.Relation.Verified source spec layout relationName capacity assignments creation code := by
+  refine ⟨parsed,rfl,by {closed},by {closed},Genesis.run (by {closed}) (by {closed}),?_,runtime,by {closed},by {closed}⟩
+  intro sender addr access valid
+  dsimp only
+  have zero : IR.Auto.Relation.decode layout relationName (Deployment.initial addr access) = empty := by
+    exact IR.Auto.Relation.zero (by {closed}) _ _ _
+  refine ⟨⟨dispatch.valid,decide_eq_true valid,{{result := .success 0}},rfl,rfl,?_,invariantClear _⟩,
+      ⟨⟨fun _ _ => by change 0 < modulus; decide,invariantClear _⟩,invariantClear _,?_⟩⟩
+  · change Equations [] empty (IR.Auto.Relation.decode layout relationName (Deployment.initial addr access))
+    rw [zero]; simp [Equations,equation,Equation.holds]
+  · change IR.Auto.Relation.Valid capacity (fun _ => 0)
+      (IR.Auto.Relation.table relationName (IR.Auto.Relation.decode layout relationName (Deployment.initial addr access)))
+    rw [zero]
+    exact IR.Auto.Relation.initial (by decide)
+#print axioms verified
+end Hence.Generated"""

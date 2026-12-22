@@ -202,6 +202,27 @@ The list admits one to eight distinct address constants. Write each address as `
 
 The compiler stores each column as a separate field. Its proof covers every borrower address, including a borrower that is also a lender. Use this form when the protocol fixes the counterparties. An open spender list, such as ERC-20 allowances, has different semantics.
 
+### A relation between arbitrary addresses
+
+Use a `relation` when either counterparty can be any account. Both keys have an entity type. Each method exposes the inputs in its signature. `msg.sender` comes from the current call.
+
+```hence
+entity Member(owner: address) { available: UInt }
+relation quota(Member, Member): UInt
+
+external view remaining(grantor: Member, delegate: Member) = quota(grantor, delegate)
+
+external authorize(limit: UInt, delegate: Member) {
+  let me = Member(msg.sender)
+  quota(me, delegate) = limit
+  return true
+}
+```
+
+If Alice calls `authorize(19, Bob)`, the entry for Alice and Bob becomes 19. The entry for Bob and Alice stays zero unless Bob has already changed it. Alice may also authorize herself. All untouched pairs and the `available` field retain their values.
+
+The [complete contract](../examples/auto/Limits.hence) also provides revocation and a caller-specific getter. The [indexed storage profile](../scripts/hence.md#indexed-auto-bytecode) proves that distinct address pairs cannot overwrite each other and specifies what happens if storage runs out of IDs.
+
 ## Numeric boundaries
 
 Use `where` for protocol rules such as a positive exchange rate. The ABI describes how a caller supplies each value. An annotation on an external input leaves arithmetic and invariants unchanged.

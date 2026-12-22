@@ -237,6 +237,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
     run(sys.executable, "-B", "scripts/test_auto_sum_property.py")
     run(sys.executable, "-B", "scripts/test_indexed_relation.py")
+    run(sys.executable, "-B", "scripts/test_relation_runtime.py")
     run(sys.executable, "-B", "scripts/test_property_replay.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_auto_sum_system.py",
         *(["--linked"] if args.linked else []))
