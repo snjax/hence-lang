@@ -41,8 +41,9 @@ it checks the order and nesting of the conjunctions too. Replacing a proof
 of storage conservation with a proof of local entry fails even if both
 statements use precisely the same modules.
 
-The [inventory](delivery-roots.txt) contains 93 verifier profiles. Each
-entry names its required type and ABI group. A line starting with `+`
+The [main inventory](delivery-roots.txt) and its [factory extension](factory-roots.txt)
+cover 95 verifier profiles. Each entry names its required type and ABI
+group. A line starting with `+`
 includes an earlier group. Both sets must match exactly. The
 [checker](../scripts/delivery_closure.py) selects the upgrade ABI according
 to the two constructors and the presence of external readers.
@@ -61,7 +62,17 @@ to the two constructors and the presence of external readers.
 | Static adapters | 3 | Single views with unrestricted or assumed results, a checked source or a pinned peer package |
 | View routers | 3 | ABI-only and conditional results, certified peers with and without constructor arguments |
 | Historical Market | 21 | Delivery, model, entry, token histories and receipt checks |
+| Market factory | 2 | Factory and exchange deployment, registration, support for trading histories and optional factory receipts |
 | Historical 3pool | 8 | External and linked delivery, traces, additional requests and constructor inputs |
+
+For `market-factory`, the [claim check](FactoryClaim.lean.in) also inspects
+the ordered conjuncts of `Required`. It requires `FactoryHistory.Supports`
+on the same configuration, images and entry site as `FactoryLink.Refines`.
+The exchange runtime must also satisfy `GatedService.TailIndependent`
+for the full exchange program. This covers trailing bytes on complete static
+exchange requests at equal frame gas. With `--history` the theorem must
+also cover a successful factory deployment and the check of the supplied
+transaction rows. Both profiles audit one exporter that emits both ABIs.
 
 The source-only issuance proof has a separate `issuance` group and no ABI
 export. Its statement depends only on DSL modules. Run

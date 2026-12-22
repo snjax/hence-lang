@@ -16,6 +16,14 @@ INDEXED_UPGRADES = {"upgrade-indexed", "upgrade-indexed-runtime", "upgrade-index
                     "upgrade-indexed-series", "upgrade-indexed-batch-series"}
 
 
+def elaborate(base, name, text):
+    path = base / (name + ".lean")
+    path.write_text(text)
+    return subprocess.run(["lean", "--trust=0", f"--root={base}", "-o",
+                           base / (name + ".olean"), path], cwd=verify.ROOT,
+                          capture_output=True, env=verify.environment(base), text=True)
+
+
 class Inventories(unittest.TestCase):
     def test_profile_counts(self):
         count = len(closure.policies()[1])
@@ -238,21 +246,101 @@ class Inventories(unittest.TestCase):
         self.assertEqual(clients["Hence.Request.exportABI"], closure.policy("upgrade-ProxyReaders")["Hence.Request.exportABI"])
         self.assertEqual(clients["Hence.Request.Delivery"] - closure.policy("upgrade-ProxyRights")["Hence.Request.Delivery"],
                          {"Hence.IR.Auto.MigrationClients", "Hence.Proof.Bundle.Launch"})
-        for key in ("unknown", ("auto-Deploy", "abi-factory"), (profile, "abi-market")):
+        for key in ("unknown", ("auto-Deploy", "abi-factory"), (profile, "abi-market"), ("market-factory", None)):
             with self.assertRaises(ValueError):
                 closure.instrument("", key)
+
+    def test_factory(self):
+        claim, abi = "Hence.Request.Required", "Hence.Request.exportABI"
+        base = closure.policy("market-factory")
+        history = closure.policy("market-factory-history")
+        self.assertEqual(base[abi], history[abi])
+        self.assertLess(closure.policy("market")[abi], base[abi])
+        self.assertEqual(history[claim], base[claim] | {"Hence.IR.Auto.Batch.LeafBudget"})
+        self.assertNotIn("Hence.IR.Auto.Batch.LeafBudget", base[claim])
+        for profile in closure.FACTORY:
+            roots = closure.policy(profile)
+            for key, name in ((claim, "Hence.Market.FactoryHistory"), (claim, "Hence.IR.Auto.FactoryLink"),
+                              (claim, "Hence.IR.Auto.FactoryStart"), (claim, "Hence.IR.Auto.FactorySeries"),
+                              (claim, "Hence.IR.GatedServiceTail"),
+                              (abi, "Hence.IR.Auto.AtomicFactory"), (abi, "Hence.DSL.Service.Json")):
+                with self.subTest(profile=profile, missing=name):
+                    self.assertIn(name, roots[key])
+                    changed = {**roots, key: roots[key] - {name}}
+                    log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                                  for k, v in changed.items())
+                    with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                        closure.validate(log, profile)
+
+    def test_factory_claim(self):
+        # These small definitions and every weaker variant are provable and
+        # have identical module sets. Exercise the actual probe without Lake.
+        atoms = """Market.ModelDelivery IR.Auto.AtomicFactory.Deployment IR.Auto.AtomicFactory.Installation
+          IR.Auto.FactoryEntry.Dispatch IR.Auto.FactoryEntry.Rejects IR.Auto.FactoryEntry.Lookup
+          IR.Auto.FactoryEntry.Duplicate IR.Auto.FactoryEntry.ToCreate IR.Auto.FactoryRun.AllCreates
+          Registry.Setup.Adapter.Creates""".split()
+        defs = "".join(f"def {name} : Prop := True\n" for name in atoms)
+        defs += "".join(f"def Request.{name} : Nat := 0\n"
+                        for name in ("initFactory", "codeFactory", "boot", "body", "net", "records"))
+        template = """namespace Hence
+""" + defs + """
+def DSL.Exchange.Full.program : Nat := 0
+def IR.GatedService.TailIndependent (_ _ : Nat) : Prop := True
+def IR.Auto.FactoryLink.Refines (_ _ _ _ _ : Nat) : Prop := True
+def Market.FactoryHistory.Supports (_ _ _ _ _ _ : Nat) : Prop := True
+def EVM.Deployment.run (_ _ _ _ _ _ : Nat) := 0
+def EVM.Deployment.Receipt.created (_ _ _ : Nat) := 0
+def IR.Auto.AtomicFactory.checked (_ _ _ _ : Nat) := true
+end Hence
+namespace Hence.Request
+def Required : Prop := 0 = 0 ∧ 0 = 0 ∧ """ + " ∧ ".join(atoms) + """ ∧
+  IR.Auto.FactoryLink.Refines net codeFactory boot body 0 ∧ @TAIL@
+#eval IO.println ("ABI " ++ (
+  "[]"))
+end Hence.Request
+"""
+        support = "Market.FactoryHistory.Supports initFactory net codeFactory boot body 0"
+        complete = support + " ∧ IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
+        history = complete + """ ∧
+  EVM.Deployment.run initFactory 0 0 0 0 0 = EVM.Deployment.Receipt.created codeFactory 0 0 ∧
+  IR.Auto.AtomicFactory.checked net 0 boot records = true"""
+        binding = """import Expected
+namespace Hence.Request
+theorem delivered : Required := by repeat constructor
+end Hence.Request
+"""
+        plain, extended = closure.FACTORY
+        cases = [(plain, complete, None), (extended, history, None),
+                 (plain, complete.replace(support, "True"), "wrong factory support claim"),
+                 (plain, complete.replace("boot body", "body boot"), "wrong factory support claim"),
+                 (plain, complete.replace("Independent body", "Independent codeFactory"), "wrong exchange tail claim"),
+                 (extended, history.replace(complete, support), "wrong factory history claim"),
+                 (extended, complete, "wrong factory history claim"),
+                 (extended, history.replace("records", "0"), "wrong factory history inputs"),
+                 (extended, history.replace("created codeFactory", "created initFactory"),
+                  "wrong factory deployment receipt")]
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for profile, tail, error in cases:
+                with self.subTest(profile=profile, tail=tail):
+                    spec = closure.prepare(template.replace("@TAIL@", tail), profile)
+                    result = elaborate(base, "Expected", spec)
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("ABI []", result.stdout)
+                    result = elaborate(base, "Request", closure.instrument(binding, profile))
+                    log = result.stdout + result.stderr
+                    if error:
+                        self.assertNotEqual(result.returncode, 0, log)
+                        self.assertIn(error, log)
+                    else:
+                        self.assertEqual(result.returncode, 0, log)
+                        self.assertEqual(log.count(closure.PREFIX), 2, log)
 
     def test_checked_type(self):
         # The extra premise does not add any module to the statement closure.
         # Check the type directly, even when a kernel-checked theorem exists.
         with TemporaryDirectory() as tmp:
             base = Path(tmp)
-            def elaborate(name, text):
-                path = base / (name + ".lean")
-                path.write_text(text)
-                return subprocess.run(["lean", "--trust=0", f"--root={base}", "-o",
-                                       base / (name + ".olean"), path], cwd=verify.ROOT,
-                                      capture_output=True, env=verify.environment(base), text=True)
             module = """namespace Hence.Request
 def Delivery : Prop := True
 def LocalDelivery : Prop := True
@@ -262,14 +350,14 @@ def RequestedHistory : Prop := True
 def exportABI : IO Unit := IO.println "ABI []"
 end Hence.Request
 """
-            result = elaborate("Expected", module)
+            result = elaborate(base, "Expected", module)
             self.assertEqual(result.returncode, 0, result.stdout)
             for statement, ok in (("theorem delivered : Delivery := True.intro", True),
                                   ("theorem delivered (h : Delivery) : Delivery := h", False),
                                   ("theorem delivered : True := True.intro", False),
                                   ("def delivered : Delivery := True.intro", False)):
                 binding = f"import Expected\nnamespace Hence.Request\n{statement}\nend Hence.Request\n"
-                result = elaborate("Request", closure.instrument(binding, "auto-Deploy"))
+                result = elaborate(base, "Request", closure.instrument(binding, "auto-Deploy"))
                 log = result.stdout + result.stderr
                 if ok:
                     self.assertEqual(result.returncode, 0, log)
@@ -295,7 +383,7 @@ theorem delivered : {goal} := by
   simp [Delivery, LocalDelivery, SupplyDelivery, StoredSupply, RequestedHistory]
 end Hence.Request
 """
-                result = elaborate("Request", closure.instrument(binding, "book-local-" + suffix))
+                result = elaborate(base, "Request", closure.instrument(binding, "book-local-" + suffix))
                 log = result.stdout + result.stderr
                 self.assertEqual(result.returncode == 0, ok, log)
                 if not ok:

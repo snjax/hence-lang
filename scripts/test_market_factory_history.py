@@ -297,7 +297,7 @@ def scenario : Option Market.FactoryHistory.Input := do
 
 theorem deployedAndTraded :
     ∃ i, scenario = some i ∧ Verified initFactory profile i := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,linked⟩ := delivered
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,linked,_⟩ := delivered
   have accepted : scenario.any (accepts initFactory profile) = true := by native_decide
   cases s : scenario with
   | none => rw [s] at accepted; exact (Bool.false_ne_true accepted).elim

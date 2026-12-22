@@ -4,6 +4,7 @@ from pathlib import Path
 
 TRUSTED = Path(__file__).resolve().parents[1] / "trusted"
 PREFIX = "HENCE_ROOT "
+FACTORY = ("market-factory", "market-factory-history")
 # Each pair is one Lean And, preserving order and nesting in the actual type.
 CLAIMS = {
     "Delivery": "Delivery",
@@ -21,7 +22,8 @@ def policies():
     """An include names a previously declared set. Each profile is closed."""
     groups, roots = {}, {}
     current = None
-    for raw in (TRUSTED / "delivery-roots.txt").read_text().splitlines():
+    inventories = ("delivery-roots.txt", "factory-roots.txt")
+    for raw in "\n".join((TRUSTED / name).read_text() for name in inventories).splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -52,7 +54,7 @@ def policy(profile):
     if key not in roots:
         raise ValueError(f"Missing statement inventory {key}")
     target, abi = roots[key]
-    if override is not None:
+    if isinstance(profile, tuple):
         if not key.startswith("upgrade-") or override not in ("abi-auto", "abi-factory", "abi-readers"):
             raise ValueError("Invalid upgrade ABI inventory")
         abi = override
@@ -67,18 +69,20 @@ def claim_expr(claim):
 
 
 def prepare(expected, profile):
-    # Preserve the package and standalone proof text for existing source books.
+    # Preserve the published proof text for source books and factory packages.
     # Only the regenerated verifier input is transformed. Name the very action
     # executed by #eval so the inventory cannot point at a different exporter.
-    if not isinstance(profile, str) or not profile.startswith("book"):
+    if not isinstance(profile, str) or not (profile.startswith("book") or profile in FACTORY):
         return expected
     prefix = '#eval IO.println ("ABI " ++ '
     if expected.count(prefix) != 1:
-        raise ValueError("Expected exactly one book ABI exporter")
+        raise ValueError("Expected exactly one ABI exporter")
     before, after = expected.split(prefix)
-    expr, rest = after.split("\n", 1)
+    # The factory exports both ABIs in one multiline expression.
+    end = "\nend Hence.Request" if profile in FACTORY else "\n"
+    expr, rest = after.split(end, 1)
     return (before + 'def exportABI : IO Unit := IO.println ("ABI " ++ ' + expr +
-            "\n#eval exportABI\n" + rest)
+            "\n#eval exportABI" + end + rest)
 
 
 def instrument(binding, profile):
@@ -95,6 +99,9 @@ def instrument(binding, profile):
   let claim := {claim_expr(CLAIMS[target])}
   let source := `Expected
   let exports := [`Hence.Request.exportABI]"""
+        if profile in FACTORY:
+            shape = (TRUSTED / "FactoryClaim.lean.in").read_text()
+            subject += "\n" + shape.replace("@HISTORY@", "true" if profile == "market-factory-history" else "false")
     probe = (TRUSTED / "DeliveryClosure.lean.in").read_text()
     return ("import Lean.Meta.Basic\nimport Lean.Util.FoldConsts\n" + binding + "\n" +
             probe.replace("@SUBJECT@", subject))

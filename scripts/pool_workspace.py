@@ -25,7 +25,8 @@ def _sources(root, package=None, *, market=False):
                  "experiment/uniswap/upstream/exchange.txt", "experiment/uniswap/original.hex"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, root / name)
-    for name in ("trusted/DeliveryClosure.lean.in", "trusted/delivery-roots.txt"):
+    for name in ("trusted/DeliveryClosure.lean.in", "trusted/delivery-roots.txt",
+                 "trusted/FactoryClaim.lean.in", "trusted/factory-roots.txt"):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, root / name)
     ignored = shutil.ignore_patterns(".git", ".work", ".lake", "__pycache__")

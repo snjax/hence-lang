@@ -13,6 +13,7 @@ import re
 import sys
 import subprocess
 from tempfile import TemporaryDirectory
+from textwrap import indent
 
 import auto_trust
 import auto_entry
@@ -27,7 +28,7 @@ SOURCE = "Factory.hence"
 SOURCES = (*market.SOURCES, SOURCE)
 SCHEMA = ("Hence.DSL.AtomicFactorySource", "Hence.DSL.Exchange.Source",
           "Hence.IR.FactoryABI", "Hence.Exchange.Factory", "Hence.DSL.Json")
-MODULES = (*SCHEMA, "Hence.IR.Auto.AtomicFactory", market.MODEL,
+MODULES = (*SCHEMA, "Hence.IR.Auto.AtomicFactory", market.MODEL, market.STATIC,
            "Hence.Market.FactoryHistory", "Hence.DSL.Service.Json")
 
 
@@ -176,7 +177,8 @@ def Required : Prop :=
   IR.Auto.FactoryRun.AllCreates net.cfg codeFactory boot body {make} ∧
   Registry.Setup.Adapter.Creates net.cfg codeFactory boot {make} ∧
   IR.Auto.FactoryLink.Refines net.cfg codeFactory boot body {make} ∧
-  Market.FactoryHistory.Supports initFactory net.cfg codeFactory boot body {make}{history}
+  Market.FactoryHistory.Supports initFactory net.cfg codeFactory boot body {make} ∧
+  {market.TAIL}{history}
 
 #eval IO.println ("ABI " ++ (Lean.Json.mkObj [
   ("factory", DSL.abiJson {{functions := [net.cfg.lookupABI,net.cfg.createABI]}}),
@@ -203,17 +205,19 @@ theorem delivered : Required :=
     have notEmpty : codeFactory ≠ [] := by native_decide
     have creates := IR.Auto.FactoryRun.creates toCreate tailOK notEmpty
     have allCreates := IR.Auto.FactoryRun.allCreates toCreate copied tailOK creates
-    have pools : Market.ModelDelivery shares base actions boot body := MODEL_PROOF
+    have service : Market.ModelDelivery shares base actions boot body := MODEL_PROOF
+STATIC_PROOF
     have link := IR.Auto.FactoryLink.refines allCreates Registry.setupSelector notEmpty
-    exact ⟨by native_decide,rfl,pools,IR.Auto.CreateBoot.deploy parent,install child,
+    exact ⟨by native_decide,rfl,service,IR.Auto.CreateBoot.deploy parent,install child,
       dispatch,dispatch.rejects,dispatch.lookup (by native_decide) (by native_decide),
       dispatch.duplicate guardOK,toCreate,
       allCreates,Registry.Setup.Adapter.creates creates Registry.setupSelector,
-      link,Market.FactoryHistory.supports pools.certified linkCONCRETE⟩
+      link,Market.FactoryHistory.supports service.certified link,tailsCONCRETE⟩
 #print axioms delivered
 end Hence.Request
 """
     binding = binding.replace("CREATE_PC", str(sites["create"][0])).replace("MAKE_SITE", make)
+    binding = binding.replace("STATIC_PROOF", indent(market.static_proof(True), "  ").rstrip())
     return expected, binding.replace("MODEL_PROOF", market.MODEL_PROOF).replace("CONCRETE", concrete)
 
 
@@ -223,7 +227,8 @@ def replay(files, boot, code, report=None, *, plan=None):
     instrumented, audit = auto_trust.instrument(binding, "native", ("Request",))
     with TemporaryDirectory(dir=ROOT / ".work") as tmp:
         abi = verify.replay({"Certificate.lean": "import Expected\n"}, Path(tmp),
-                            expected, instrumented, trust_audit=audit)
+                            expected, instrumented, trust_audit=audit,
+                            inventory="market-factory-history" if report is not None else "market-factory")
     auto_trust.bind_proof(proof, audit.report)
     return proof, audit.report, json.loads(abi)
 
