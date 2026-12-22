@@ -1,10 +1,18 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, three pricing views, two cancellations and the two pause controls. The other 17 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines all 21 views, two cancellations and the two pause controls. Fourteen views read fields and seven call typed library functions. The other 13 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
 
-A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
+A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
+
+For a deposit estimate, the caller supplies the three asset amounts and a flag that selects a deposit or withdrawal.
+
+```text
+external view calc_token_amount(amounts: UInt[3], deposit: bool) = liquidityQuote(amounts, deposit)
+```
+
+The ABI signature is `calc_token_amount(uint256[3],bool)`. The array is one argument, so the call to `liquidityQuote` takes two arguments. The three amounts occupy the first three words after the selector. The flag occupies the fourth. Changing the array length or swapping the arguments fails the library signature check. The same syntax supports one fixed dimension on `UInt@uint256`, `Int@int128`, `address` and `bool`.
 
 The public module specializes one library function for two ABI entries.
 

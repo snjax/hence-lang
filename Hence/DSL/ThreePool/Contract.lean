@@ -16,14 +16,6 @@ def governance : Governance := by_elab
 -- Public.hence chooses where each block appears in the ABI.
 def coreBlocks : Projection.Blocks Pool := [
 ("deposits", api (s, msg) {
-  view get_virtual_price() : uint256 => do
-    let d ← getD_mem s.balances (← s.amp msg.time)
-    return ← mulDiv d precision (← s.supply)
-
-  view calc_token_amount(amounts: uint256[3], deposit: bool) : uint256 => do
-    let (d0,d1) ← estimate s.balances (triple amounts) (← s.amp msg.time) deposit
-    return ← lpQuote d0 d1 (← s.supply) deposit
-
   external add_liquidity(amounts: uint256[3], minimum: uint256) => do
     require (!s.killed)
     let rate ← lpRate s.fee
@@ -88,10 +80,9 @@ def coreBlocks : Projection.Blocks Pool := [
     let total ← sub supply net.shares
     emit {s with balances := net.reserves} Events.imbalance
       ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
+}),
 
-  view calc_withdraw_one_coin(shares: uint256, i: int128) : uint256 => do
-    return (← s.one msg shares (← index i 3)).1
-
+("singleWithdrawal", api (s, msg) {
   external remove_liquidity_one_coin(shares: uint256, i: int128, minimum: uint256) => do
     require (!s.killed)
     let i ← index i 3
@@ -151,8 +142,6 @@ def coreBlocks : Projection.Blocks Pool := [
 }),
 
 ("surplus", api (s, msg) {
-  view admin_balances(i: uint256) : uint256 => s.surplus msg i
-
   external withdraw_admin_fees() => do
     require (msg.sender = s.owner)
     allCoins fun i => do
@@ -167,7 +156,18 @@ def coreBlocks : Projection.Blocks Pool := [
 })]
 
 def pricing : List (Projection.LibraryView Pool) :=
-  [⟨"quote", [.scalar .int128,.scalar .int128,.scalar .uint], [.scalar .bool], .uint,
+  [⟨"virtualPrice", [], [], .uint, fun s msg => show Flow Nat from do
+      let d ← getD_mem s.balances (← s.amp msg.time)
+      return ← mulDiv d precision (← s.supply)⟩,
+   ⟨"liquidityQuote", [.vector .uint 3,.scalar .bool], [], .uint,
+    fun s msg amounts deposit => show Flow Nat from do
+      let (d0,d1) ← estimate s.balances (triple amounts) (← s.amp msg.time) deposit
+      return ← lpQuote d0 d1 (← s.supply) deposit⟩,
+   ⟨"withdrawalQuote", [.scalar .uint,.scalar .int128], [], .uint,
+    fun s msg shares i => show Flow Nat from do
+      return (← s.one msg shares (← index i 3)).1⟩,
+   ⟨"adminBalance", [.scalar .uint], [], .uint, fun s msg i => s.surplus msg i⟩,
+   ⟨"quote", [.scalar .int128,.scalar .int128,.scalar .uint], [.scalar .bool], .uint,
     fun underlying s msg i j dx => s.quote msg i j dx underlying⟩,
    ⟨"currentAmp", [], [], .uint, fun s msg => show Flow Nat from do return ← s.amp msg.time⟩]
 

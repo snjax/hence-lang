@@ -207,6 +207,33 @@ def reads (m : Endpoint Pool) (i : Nat) (expected : Option Nat) : Bool :=
 #guard (parse ((cancel.replace "release()" "release(i: UInt)").replace
   "feeDeadline" "balances[i]")).toOption.isNone
 
+-- The vector in this signature is one ABI argument and consumes three words.
+namespace StaticArrays
+def unitCost (s : Nat) (_ : DSL.Fixed.Context) (xs : Vector Nat 3) (up : Bool) : Flow Nat :=
+  pure (xs[0] + xs[1]*2 + xs[2]*4 + if up then s else 0)
+def parse (src : String) : Option (Endpoint Nat) := do
+  let ts ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let some (m,[]) ← (Projection.LibraryView.parse?
+    [⟨"cost",[.vector .uint 3,.scalar .bool],[],.uint,unitCost⟩] [] ts).toOption | none
+  return m
+def src := "view q(xs: UInt[3], up: bool) = cost(xs, up)"
+def q := (parse src).get (by decide +kernel)
+example : q = query "q" [.vector .uint 3,.scalar .bool] .uint unitCost := rfl
+def run (data : List Nat) : Option (List Nat) := do
+  let .done receipt := q.admit 9 ⟨1,2,3⟩ data | none
+  return receipt.values
+#guard run [1,2,3,1] == some [26] && run [1,2,3,0] == some [17]
+#guard (run [1,2,1]).isNone && (run [1,2,3,2]).isNone
+#guard (parse (src.replace "UInt" "UInt@uint256")).isSome
+#guard ["UInt","UInt[2]","UInt[4]","UInt[0]","UInt[3][1]","bool[3]","Int@int128[3]",
+  "UInt[99999999999999999999999999999]","UInt[n]","UInt[-3]"].all fun bad =>
+  (parse (src.replace "UInt[3]" bad)).isNone
+#guard q.header.canonical == "q(uint256[3],bool)"
+#guard (parse (src.replace "xs, up" "up, xs")).isNone
+-- The decoded tuple has exact arity. Extra calldata bytes are left out by the decoder.
+#guard (run [1,2,3,1,9]).isNone
+end StaticArrays
+
 -- A library view can only consume its declared runtime inputs and typed
 -- constant suffix. No implicit cast and no argument reordering.
 namespace Forwarding

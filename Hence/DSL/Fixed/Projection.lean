@@ -158,13 +158,22 @@ structure LibraryView (σ : Type) where
   body : Args config (σ → Context → Args inputs (Flow Nat))
 
 namespace LibraryView
-private def parameter : Source.Tokens → Except String ((String × Field) × Source.Tokens)
+private def scalar : Source.Tokens → Except String ((String × Field) × Source.Tokens)
   | x :: ":" :: "Int" :: "@" :: "int128" :: ts => pure ((x,.scalar .int128),ts)
   | x :: ":" :: "UInt" :: "@" :: "uint256" :: ts => pure ((x,.scalar .uint),ts)
   | x :: ":" :: "UInt" :: ts => pure ((x,.scalar .uint),ts)
   | x :: ":" :: "address" :: ts => pure ((x,.scalar .address),ts)
   | x :: ":" :: "bool" :: ts => pure ((x,.scalar .bool),ts)
   | _ => throw "expected a typed scalar parameter"
+
+private def parameter (tokens : Source.Tokens) : Except String ((String × Field) × Source.Tokens) := do
+  let ((name,field),rest) ← scalar tokens
+  let "[" :: size :: "]" :: tail := rest | return ((name,field),rest)
+  let .scalar kind := field | throw "expected a scalar element type"
+  let n ← Source.literal size
+  unless 0 < n do throw "an ABI array must have positive length"
+  -- Still symbolic here. Only a match with the imported signature enables decoding.
+  return ((name,.vector kind n),tail)
 
 private def argument : Source.Tokens → Except String (String × Source.Tokens)
   | x :: ts => pure (x,ts)

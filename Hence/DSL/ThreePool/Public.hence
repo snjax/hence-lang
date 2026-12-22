@@ -1,11 +1,16 @@
 contract ThreePool {
   external view A() = currentAmp()
+  external view get_virtual_price() = virtualPrice()
+  external view calc_token_amount(amounts: UInt[3], deposit: bool) = liquidityQuote(amounts, deposit)
   include deposits
 
   external view get_dy(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)
   external view get_dy_underlying(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, true)
   include trades
   include withdrawals
+  external view calc_withdraw_one_coin(shares: UInt, i: Int@int128) = withdrawalQuote(shares, i)
+  include singleWithdrawal
+
   include amplification
   include fees
   external revert_new_parameters() {
@@ -19,6 +24,7 @@ contract ThreePool {
     ownerDeadline = 0
   }
 
+  external view admin_balances(i: UInt) = adminBalance(i)
   include surplus
   external kill_me() {
     require msg.sender == owner
