@@ -132,6 +132,12 @@ def check(report, folder, market, compare):
     assert trust["policy"] == "native"
     assert {row["provider"] for row in trust["additional"]} == {"native_decide"}
     assert trust["sourceProofSHA256"] == replay["certificateSHA256"]
+    if report["scope"] != "market-linked-slices":
+        suffix = report["suffixIndependence"]
+        assert suffix["theorem"] == ("IR.GatedService.TailIndependent" if market
+                                     else "IR.FixedEntry.TailIndependent")
+        assert "equalFrameGas" in suffix["requires"] and "receive" in suffix["excludes"]
+        assert sum("Tail.Graph.all" in row["claim"] for row in trust["additional"]) == 1
     assert len(bytes.fromhex(replay["certificateSHA256"])) == 32
     assert (replay["transactions"], replay["nested"], replay["gasUsed"]) == (
         (173, 190, 8162608) if market else (64, 47, 6117185))

@@ -113,6 +113,8 @@ Pass the source directory or the pool fee file and select a profile explicitly. 
 | `three-pool` | [Fee formula](../examples/historical/ThreePool.hence) or the [pool module](../Hence/DSL/ThreePool/Contract.lean) directory with formulas | The [verifier](verify_three_pool.py) checks 38 methods under assumptions about external interfaces. |
 | `three-pool-linked` | The same sources and two external code images | [ThreePool.Linked](../Hence/ThreePool/Linked.lean) links the pool to its LP token and three instances of the same ERC-20 implementation. Verification requires `--trust native`. |
 
+Read `suffixIndependence` in the JSON from `build` or `verify` for `market --trust native`, Market journal checks and `three-pool-linked`. Every complete static request to a named pool method has [the same execution](../docs/conformance.md#trailing-calldata) after appending any bytes, at equal gas on entry. This includes failures and nested calls. It excludes the transaction's intrinsic gas and the empty input of `receive()`. This proof applies even to requests absent from a supplied journal.
+
 ```sh
 hence explain examples/historical --engine market
 hence build examples/historical .work/V1 --engine market

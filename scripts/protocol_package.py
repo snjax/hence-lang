@@ -141,6 +141,13 @@ def cover_inputs(engine, model, trace, requests):
         raise ValueError("Protocol --cover requires market or three-pool-linked")
 
 
+def suffix_independence(theorem):
+    """Scope of the static ABI conjunct in the verifier's Required statement."""
+    return dict(theorem=theorem, requires=["installedRuntime", "knownSelector",
+                                          "completeStaticArguments", "equalFrameGas"],
+                result="equalFrameExecution", excludes=["intrinsicGas", "receive", "fallback"])
+
+
 def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None, cover=False):
     import verify_three_pool as pool
     history, requests = pool.scenario(trace, requests)
@@ -157,6 +164,7 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None,
                                            requests=requests, cover=cover)
     lp, coin = [hashlib.sha256(code).hexdigest() for code in peers]
     report = dict(scope="ThreePool.Linked+Lifetime+TotalWithChecks", trust=trust,
+                  suffixIndependence=suffix_independence("IR.FixedEntry.TailIndependent"),
                   runtimeSHA256={"lp": lp, "coins": [coin] * 3},
                   sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
     if history is not None:
@@ -230,13 +238,14 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
     if engine == "market":
         import verify_market as market
         scope = "Market.ModelDelivery" if model else "Market.Delivery"
+        suffixes = suffix_independence("IR.GatedService.TailIndependent")
         if trace is not None:
             from verify_market_history import certify
             # The joint statement covers the model, images and network.
             files = market.emit(source) if create else market.load(source, folder)
             abi, summary, trust = certify(files, trace, None, compare=compare, model=model,
                                           requests=requests, cover=cover)
-            report = dict(scope=scope, trust=trust)
+            report = dict(scope=scope, trust=trust, suffixIndependence=suffixes)
             if cover:
                 report["coverage"] = require_coverage(summary.pop("coverage", None))
             if create:
@@ -247,7 +256,7 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
                         replay=dict(**summary, certificateSHA256=trust["sourceProofSHA256"]))
         if model:
             files, trust = market.model_delivery(source, folder, create)
-            return dict(scope=scope, trust=trust,
+            return dict(scope=scope, trust=trust, suffixIndependence=suffixes,
                         sha256={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
         files = market.run(source, folder, create=create)
     else:

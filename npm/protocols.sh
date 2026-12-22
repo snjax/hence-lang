@@ -41,6 +41,10 @@ function checkPackage(x, cover) {
   assert.equal(x.trust.sourceProofSHA256, x.replay.certificateSHA256);
   assert.ok(x.trust.additional.length > 0 && x.trust.additional.every(k=>k.provider === 'native_decide'));
   assert.equal(x.trust.additional.some(k=>k.claim.includes('entryCoverage')), cover);
+  assert.equal(x.trust.additional.filter(k=>k.claim.includes('Tail.Graph.all')).length, 1);
+  assert.equal(x.suffixIndependence.theorem, model === 'market'
+    ? 'IR.GatedService.TailIndependent' : 'IR.FixedEntry.TailIndependent');
+  assert.ok(x.suffixIndependence.requires.includes('equalFrameGas'));
 }
 checkPackage(a, true);
 checkPackage(b, true);

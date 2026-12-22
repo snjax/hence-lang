@@ -55,7 +55,10 @@ def main():
         assert swap["parent"] == "Market.Direct.execute" and swap["children"] == "World.Execution.run"
         assert swap["outcomes"] == ["declined", "unsupported", "exactReceiptAndSettlement"]
         trust = report["trust"]
-        assert trust["policy"] == "native" and len(trust["additional"]) == 3
+        assert trust["policy"] == "native" and len(trust["additional"]) == 4
+        assert report["suffixIndependence"]["theorem"] == "IR.GatedService.TailIndependent"
+        assert any("Tail.Graph.all" in x["claim"] and "Market.StaticTail.sites" in x["claim"]
+                   for x in trust["additional"])
         assert all(x["provider"] == "native_decide" for x in trust["additional"])
         assert any("Equivalence.accepts" in x["claim"] for x in trust["additional"])
         assert hence(work, "verify", *args) == report

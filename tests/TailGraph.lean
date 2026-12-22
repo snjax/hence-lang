@@ -22,6 +22,7 @@ private def readLoop (offset : UInt8) : Bytes := [0x5b,0x60,offset,0x35,0x50,0x5
 private def twoReturns : Bytes :=
   [0x33,0x60,11,0x57,0x60,9,0x60,19,0x56,0x5b,0,0x5b,0x60,17,0x60,19,0x56,0x5b,0x36,0x5b,0x56]
 #guard !Graph.check Graph.plain twoReturns 4 0
+#guard !Graph.check Graph.plain ((twoReturns.set 18 0).set 10 0x36) 4 0
 #guard Graph.check Graph.plain (twoReturns.set 18 0) 4 0
 
 -- Failure to discover a branch or the initial state cannot certify it.

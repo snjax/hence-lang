@@ -10,12 +10,14 @@ Each certificate makes a claim about particular runtime bytes. For Fixed, inspec
 | Fixed with selective lock | `FixedEntry.TailIndependent` | `WriteSet.PrefixConfined`, `Surface.StableReads` | `Window.Policy`, `Window.CheckedCalls` and `Gate.Screened` |
 | Closed group | `TailIndependent` for the client | `NetworkFrame.Guarantee` and `NetworkFrame.History` for the entire group | Isolation of active owners and shared rollback |
 | FullFlash, lender | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` and `WindowSpec` |
+| Market with native verification or a journal | `GatedService.TailIndependent` for the 34 named methods | Checked storage projections under the stated key conditions | [Market network histories](../Hence/Market/NetworkDelivery.lean) |
+| ThreePool linked | `FixedEntry.TailIndependent` for the pool's 38 methods | [Pool, LP and coin projections](../examples/historical/ThreePool.md) | [Linked deployment and peer requirements](../Hence/ThreePool/Linked.lean) |
 
 For [local pair tables with direct entry](reentrancy.md#local-token), the default build checks `Delivery ∧ LocalDelivery`. The bytecode never reads transient storage and can write only zero to it.
 
 Publication and guarded scalar builds with a `stableLocalReads` list check `Delivery ∧ PrefixDelivery`. The second part certifies [preservation of selected fields throughout execution](reentrancy.md#locks-and-exceptions).
 
-This table covers the listed profiles. Specialized builds such as proxy and Exchange have their own statements. An ABI entry alone establishes none of these guarantees.
+Read the certificate for the exact profile. For example, the standalone kernel-only Market and ThreePool certificates omit the suffix proof. An ABI entry alone establishes none of these guarantees.
 
 ## From creation to the last receipt
 
@@ -38,8 +40,11 @@ Equality covers return data or failure, the state journal, nested observations a
 * [Fixed](../Hence/IR/FixedTail.lean) requires installed code, a known selector and sufficient length. It covers failures from invalid argument values, nonzero `msg.value` and blocked entry.
 * [Auto](../Hence/IR/Auto/Extension.lean) assumes `WorldReady` and `StaticABI.Decodes` and also checks equality of the decoded arguments.
 * [FullFlash](../Hence/Flash/Tail.lean) requires installed code and a decoded request to the lender. Phase authorization is checked separately.
+* [Market](../Hence/Market/StaticTail.lean) and [linked ThreePool](../Hence/ThreePool/StaticTail.lean) require installed code, a matching selector and the full argument region. Dirty argument words, unexpected call value, a held lock and insufficient frame gas are included. Appending to the empty input of `receive()` can change the selected entry. The proof excludes this case.
 
-The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows both branches of each conditional jump and checks the bounds of every `CALLDATALOAD`. It rejects unknown read offsets, reads extending even one byte past the argument region and uses of `CALLDATASIZE` in the body. The entry length check has a separate proof. For [loops](../Hence/World/TailLoop.lean), it checks the back edge. Search depth does not bound runtime iterations.
+The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows conditional jumps and checks the bounds of every `CALLDATALOAD`. It rejects unknown read offsets and reads extending even one byte past the argument region. The entry length check has a separate proof.
+
+For the historical pools a [graph check](../Hence/World/TailGraph.lean) records the program counter and abstract stack together. This matters when two paths share code but return to different locations. The checker requires the initial state and every possible successor, including loop back edges. An incomplete graph fails verification. Search limits do not bound runtime iterations. A use of `CALLDATASIZE` inside a body needs a separate rule, for example a [branch on nonempty input](../Hence/World/TailNonempty.lean) whose outcome is fixed by the selector.
 
 ## Unique results
 

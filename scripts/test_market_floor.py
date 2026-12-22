@@ -140,6 +140,7 @@ def replay(work, folder, source):
     report = json.loads(hence(work, "verify", source, folder, *FLAGS, "--replay", trace).splitlines()[-1])
     assert report["scope"] == "Market.ModelDelivery" and report["trust"]["policy"] == "native"
     assert report["initialPayment"]["effectiveMinimum"] == 256
+    assert any("Tail.Graph.all" in x["claim"] for x in report["trust"]["additional"])
     assert report["replay"]["transactions"] == 173 and report["replay"]["nested"] == 190
     print("Verified 173 receipts, 190 children, changed input 38", flush=True)
 
@@ -154,6 +155,7 @@ def certify(work, *, anvil=False):
         report = json.loads(hence(work, action, source, folder, *FLAGS).splitlines()[-1])
         assert report["scope"] == "Market.ModelDelivery" and report["trust"]["policy"] == "native"
         assert report["initialPayment"] == dict(comparison=">", amount=255, effectiveMinimum=256)
+        assert any("Tail.Graph.all" in x["claim"] for x in report["trust"]["additional"])
         assert report["swapFee"] == dict(net=997, scale=1000)
         assert checked is None or checked == report
         checked = report
