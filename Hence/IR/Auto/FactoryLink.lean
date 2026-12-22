@@ -75,13 +75,16 @@ theorem before {code boot : Bytes} {make : Site} {j : State} {f : Frame} {key : 
 
 /-- A failed creation leaves the original journal intact. A returned address
     must name an installed, configured child and agree with the DSL on every
-    registry key and the ABI result, using the actual setup observation. -/
+    registry key and the ABI result, using the actual setup observation.
+    Retain the exact pending state so that later publications can preserve
+    earlier participants without enumerating their storage. -/
 def Matches (cfg : DSL.AtomicFactory.Config) (image : Bytes) (j : State) (f : Frame)
-    (addr asset : Address) (value : Option Outcome) : Prop :=
+    (addr asset : Address) (post : State) (value : Option Outcome) : Prop :=
   ∃ o, value = some o ∧
     ((o.pending = j ∧ (o.exit = .exception ∨ o.exit = .reverted [])) ∨
      (∃ call, o.observed = [call] ∧ Initializes cfg f.owner addr asset call ∧
       o.exit = .returned (FactoryABI.reply addr.val) ∧
+      o.pending = post ∧ book o.pending f = register (book j f) asset addr ∧
       initialized o.pending addr f.owner asset image ∧
       FactoryABI.transition cfg (book j f) f.data f.value (effects addr call) =
         some (book o.pending f, FactoryABI.reply addr.val)))
@@ -95,10 +98,11 @@ theorem agrees {query : Observation} {value : Option Outcome}
     (init : query.exit = .returned [] → Initializes cfg f.owner addr asset query)
     (store : book post f = register (book j f) asset addr)
     (child : initialized post addr f.owner asset rt) :
-    Matches cfg rt j f addr asset value := by
+    Matches cfg rt j f addr asset post value := by
   obtain ⟨o,r,_,bad|⟨hpost,out,nz,obs,done⟩⟩ := h
   · exact ⟨o,r,.inl bad⟩
-  refine ⟨o,r,.inr ⟨query,obs,init done,out,?_,?_⟩⟩
+  refine ⟨o,r,.inr ⟨query,obs,init done,out,hpost,?_,?_,?_⟩⟩
+  · rw [hpost]; exact store
   · rw [hpost]; exact child
   · rw [hpost]; exact published op free nz (init done) store
 
@@ -108,7 +112,7 @@ def Refines (cfg : DSL.AtomicFactory.Config) (code boot rt : Bytes) (make : Site
     route cfg (Pure.input f) = some (.create asset.val) → book j f asset.val = 0 →
     let p := childSite code boot make j f asset.val
     (Ready p → Registry.Setup.Adapter.Environment p asset) →
-    Matches cfg rt j f (destination p) asset (LocalCreate.run j f)
+    Matches cfg rt j f (destination p) asset (successFor rt p asset) (LocalCreate.run j f)
 
 
 theorem setupFrame {code boot : Bytes} {price : Nat} {s : State}
