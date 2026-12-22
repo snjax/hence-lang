@@ -15,6 +15,13 @@ def main(package):
     assert replay["journals"]["contracts"] == ["pool", "lp", "coin0", "coin1", "coin2"]
     assert replay["journals"]["selectors"] == "all"
     assert replay["journals"]["inputs"]["selectedNetwork"]["theorem"] == "JournalReplay.SelectedNetwork"
+    domain = replay["journals"]["inputs"]["closedHistories"]
+    assert domain["theorem"] == "JournalReplay.Participants.Closed"
+    assert domain["appliesToInputs"] and domain["pairs"] == len(domain["addresses"])**2
+    assert domain["cellsPerCoin"] == domain["pairs"] + len(domain["addresses"])
+    frames = replay["journals"]["inputs"]["participantFrames"]
+    assert frames["theorem"] == "JournalReplay.ParticipantFrames"
+    assert frames["addressArguments"] == ["sender", "self"] and frames["includesReverts"]
     stable = replay["journals"]["inputs"]["stableRole"]
     assert stable["theorem"] == "JournalReplay.StableRole" and stable["confirmedInTrace"]
     assert stable["excluded"] == "pool as top-level sender to LP"

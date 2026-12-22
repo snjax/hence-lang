@@ -161,7 +161,8 @@ def build_replay():
                      "Hence.IR.Auto.Batch.JournalCheck", "Hence.IR.Auto.Batch.JournalBook", "Hence.CurveLP.Text",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalReport",
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
-                     "Hence.CurveLP.Wire", "Hence.IR.Auto.Batch.JournalFunding", "Hence.ThreePool.ReadGas")
+                     "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
+                     "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -358,8 +359,32 @@ def replay_report(history, trust, requests=None):
         inputs["addressBook"].update(
             addresses=[f"0x{a:040x}" for a in history.participants],
             pairs=n*n, cellsPerCoin=n*n+n, lpPairsVisited=history.lp_pairs)
+    inputs["closedHistories"] = dict(
+        theorem="JournalReplay.Participants.Closed",
+        domain="JournalReplay.Participants.admit", book="JournalReplay.Participants.ready",
+        scope="every finite list of admitted root requests from activation",
+        setup="first retained ordinary LP request hands control to pool",
+        excludes=["pool as direct LP sender after handoff", "nonzero call value", "external fee debit"],
+        separation="one check for all LP pairs and token cells over the chosen addresses",
+        suffix="root inputs only, including discarded requests",
+        result="complete execution, projected pool, token and LP histories and unchanged issuer")
+    if hasattr(history, "input_participants"):
+        who = history.input_participants
+        inputs["closedHistories"].update(
+            appliesToInputs=history.input_admitted, addresses=[f"0x{a:040x}" for a in who],
+            pairs=len(who)**2, cellsPerCoin=len(who)**2 + len(who),
+            derivedBy="JournalReplay.Participants.derive")
+    inputs["participantFrames"] = dict(
+        theorem="JournalReplay.ParticipantFrames", domain="JournalReplay.direct",
+        scope="observed children of non-LP roots in the maximal executable prefix",
+        addressArguments=["sender", "self"], includesReverts=True, value=0)
     if hasattr(history, "read_prices"):
-        inputs["coinReads"] = read_guarantee(history.read_prices)
+        inputs["coinReads"] = frame_guarantee(history.read_prices, "ReadAfter", "NextRead",
+                                              "using covered coin cells and the listed reads in order")
+        inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf",
+                                            "using the prefix LP ledger and the listed reads in order")
+        inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal",
+                                                "using the prefix pool state with no external calls")
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -433,50 +458,76 @@ def replay_report(history, trust, requests=None):
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
-# Pair the participant certificate with the gas rule for every inferred coin
-# read row. An absent or partial table cannot satisfy the delivery statement.
-READ_CLAIM = """    ∃ prices, JournalReplay.Participants.ReadAfter boot body plan DSL.ThreePool.methods
+# Bind all local methods to a literal list, alongside the coin and LP read rows.
+# An absent or partial table cannot satisfy the delivery statement.
+READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePool.methods groups
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
-      ThreePool.coinMethods ThreePool.remoteRows ThreePool.ReadGas.Coins.traces prices"""
+      ThreePool.LocalFrames.selected ThreePool.LocalFrames.listed ∧
+    (∃ prices, JournalReplay.Participants.ReadAfter boot body plan DSL.ThreePool.methods
+      ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      ThreePool.coinMethods ThreePool.remoteRows ThreePool.ReadGas.Coins.traces prices) ∧
+    ∃ prices, JournalReplay.Participants.LeafAfter boot body plan DSL.ThreePool.methods
+      ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      CurveLP.External.withKeys journalInitial CurveLP.textSource (CurveLP.Accepts .set_name)
+      (fun _ => CurveLP.External.rejection) ThreePool.ReadGas.Shares.peer Leaf.Ledger.Domain.live
+      ThreePool.ReadGas.Shares.selected ThreePool.ReadGas.Shares.hints prices"""
 
 READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
     have priced : (ThreePool.ReadGas.Coins.table ThreePool.code Token.code).isSome = true := by native_decide
     obtain ⟨prices,measured⟩ := Option.isSome_iff_exists.mp priced
-    exact ⟨prior,prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
+    have shares : (ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code).isSome = true := by native_decide
+    obtain ⟨fees,quoted⟩ := Option.isSome_iff_exists.mp shares
+    exact ⟨prior,ThreePool.LocalFrames.afterPrefix active prior (by native_decide),
+      ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
       ThreePool.Ready.closed (by intro a t h; pool_widths h) ThreePool.installed.screened
-      ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩
+      ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩,
+      fees,IR.Auto.Batch.JournalReplay.Participants.leafAfter active prior
+        ThreePool.Ready.closed ThreePool.installed.screened IR.Auto.Batch.Leaf.Ledger.Domain.live
+        (fun _ => rfl) (by native_decide) ThreePool.ReadGas.Shares.allFunded quoted⟩
 """
 
 READ_REPORT = """  let some prices := ThreePool.ReadGas.Coins.table body coinImage | return ()
-  let rows := prices.map fun b => Lean.Json.mkObj [
+  let some shares := ThreePool.ReadGas.Shares.prices body lpImage | return ()
+  let rows := fun (bs : List IR.Auto.Batch.Timed.Calls.ReadEstimate) => (Lean.toJson (bs.map fun b => Lean.Json.mkObj [
     ("signature", Lean.toJson b.signature), ("reads", Lean.toJson (b.methods.map (·.canonical))),
-    ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)]
-  IO.println ("HENCE_READ_PRICES " ++ (Lean.toJson rows).compress)
+    ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)])).compress
+  IO.println ("HENCE_READ_PRICES " ++ rows prices)
+  IO.println ("HENCE_LP_PRICES " ++ rows shares)
+  IO.println ("HENCE_LOCAL_PRICES " ++ (Lean.toJson (ThreePool.LocalFrames.listed.map fun b => Lean.Json.mkObj [
+    ("signature", Lean.toJson b.signature), ("write", Lean.toJson b.write),
+    ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)])).compress)
 """
 
 
-def read_prices(report):
-    line, = (x for x in report.splitlines() if x.startswith("HENCE_READ_PRICES "))
-    rows = json.loads(line.removeprefix("HENCE_READ_PRICES "), object_pairs_hook=verify.unique)
+def frame_prices(report, marker, *, local=False):
+    def valid_mode(row):
+        if local:
+            return type(row["write"]) is bool
+        return (isinstance(row["reads"], list) and row["reads"] and
+                all(isinstance(x, str) and x for x in row["reads"]))
+
+    fields = {"signature", "write" if local else "reads", "body", "frame"}
+    line, = (x for x in report.splitlines() if x.startswith(marker))
+    rows = json.loads(line.removeprefix(marker), object_pairs_hook=verify.unique)
     if (not isinstance(rows, list) or not rows or any(
-            not isinstance(row, dict) or row.keys() != {"signature", "reads", "body", "frame"}
+            not isinstance(row, dict) or row.keys() != fields
             or not isinstance(row["signature"], str) or not row["signature"]
-            or not isinstance(row["reads"], list) or not row["reads"]
-            or not all(isinstance(x, str) and x for x in row["reads"])
+            or not valid_mode(row)
             or type(row["body"]) is not int or type(row["frame"]) is not int
             or not 0 < row["body"] <= row["frame"] for row in rows)
             or len({row["signature"] for row in rows}) != len(rows)):
-        raise ValueError("invalid coin read budgets")
+        raise ValueError("invalid journal frame budgets")
     return rows
 
 
-def read_guarantee(rows):
+def frame_guarantee(rows, theorem, rule, prediction):
     return dict(
-        theorem="JournalReplay.Participants.ReadAfter", rule="JournalReplay.Participants.NextRead",
+        theorem="JournalReplay.Participants." + theorem,
+        rule="JournalReplay.Participants." + rule,
         scope="next direct pool call after any executed direct prefix covered by the address book",
         requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
                   "writable frame for a state change", "at least the listed frame gas",
-                  "successful DSL prediction using covered coin cells and the listed reads in order"],
+                  "successful DSL prediction " + prediction],
         result="successful journal receipt returning the predicted ABI bytes",
         unit="gas excluding transaction intrinsic and access list charges", rows=rows)
 
@@ -590,6 +641,12 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+  JournalReplay.Participants.Closed boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+  JournalReplay.ParticipantFrames deployment lpAddress ThreePool.roles
+    [lpImage, coinImage, coinImage, coinImage] ∧
   JournalReplay.StableRole deployment lpAddress CurveLP.textSource.key ∧
   JournalReplay.AfterSetup boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
@@ -723,13 +780,13 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)
     ThreePool.authorizedByPool
   have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
+  have ordinary := (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
+      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
+        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
   have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
     (accepts := CurveLP.Accepts .set_name) ThreePool.certified
     ThreePool.fixedPeers services active journals present (by native_decide)
-    (ThreePool.certified.network routes network) access
-    (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
-      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
-        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
+    (ThreePool.certified.network routes network) access ordinary
   have safeFit : IR.Auto.Batch.JournalReplay.fits CurveLP.code ThreePool.lpMethods ThreePool.roles
       [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
   have restricted := ThreePool.certified.boundRoles routes
@@ -737,10 +794,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have inner := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
     (accepts := CurveLP.Accepts .set_name) ThreePool.certified
     ThreePool.fixedPeers restricted active journals present (by native_decide)
-    (ThreePool.certified.network routes network) access
-    (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
-      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
-        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
+    (ThreePool.certified.network routes network) access ordinary
+  have participants := IR.Auto.Batch.JournalReplay.foreignParticipants (c := lpCatalog)
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
+    ThreePool.fixedPeers routes ThreePool.localArguments peers.2 active journals present (by native_decide)
+    (ThreePool.certified.network routes network) access ordinary
   have cert := CurveLP.installedText
   unfold CurveLP.InstalledText at cert
   have family := IR.Auto.Batch.JournalReplay.authoredOn (fun _ => CurveLP.External.rejection)
@@ -751,8 +809,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
     inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
+  have closed := IR.Auto.Batch.JournalReplay.Participants.closed journals origins family stable query
+    participants access ordinary (by decide +kernel)
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, ?_, joint, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
+    localProof, probe.1, ?_, ?_, joint, closed, participants, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
     """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
@@ -807,7 +867,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.IR.Auto.Batch.JournalWhole\n"
             "import Hence.CurveLP.Wire\n"
             "import Hence.IR.Auto.Batch.JournalCheck\n"
-            "import Hence.IR.Auto.Batch.JournalFunding\nimport Hence.ThreePool.ReadGas\n"
+            "import Hence.IR.Auto.Batch.JournalClosed\n"
+            "import Hence.ThreePool.AddressArguments\n"
+            "import Hence.ThreePool.ShareReads\n"
+            "import Hence.ThreePool.LocalFrames\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -963,6 +1026,11 @@ end Hence.Request
   let who := IR.Auto.Batch.JournalReplay.Participants.infer lpAddress books visits
   let pairs := IR.Auto.Batch.Leaf.Ledger.collect lpAddress (IR.Auto.Batch.JournalReplay.visits visits)
   IO.println ("HENCE_ACCOUNTS " ++ toString (pairs.length :: who))
+  let domain := IR.Auto.Batch.JournalReplay.Participants.derive lpAddress books journalInputs
+  let accepts := IR.Auto.Batch.JournalReplay.Participants.admit a domain lpAddress books
+    CurveLP.textSource.key (CurveLP.Accepts .set_name) journalInputs
+  let covered := accepts && IR.Auto.Batch.JournalReplay.Participants.ready domain books
+  IO.println ("HENCE_ROOTS " ++ (Lean.toJson (covered, domain)).compress)
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
   IO.println ("HENCE_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
@@ -1048,7 +1116,16 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                 or entries[0] > (len(entries) - 1)**2 or len(set(entries[1:])) != len(entries)-1):
             raise ValueError("invalid journal address book")
         history.lp_pairs, history.participants = entries[0], entries[1:]
-        history.read_prices = read_prices(report)
+        roots, = (json.loads(x.removeprefix("HENCE_ROOTS ")) for x in report.splitlines()
+                  if x.startswith("HENCE_ROOTS "))
+        if (not isinstance(roots, list) or len(roots) != 2 or type(roots[0]) is not bool
+                or not isinstance(roots[1], list) or any(type(x) is not int or not 0 <= x < 2**160 for x in roots[1])
+                or len(set(roots[1])) != len(roots[1])):
+            raise ValueError("invalid input participant book")
+        history.input_admitted, history.input_participants = roots
+        history.read_prices = frame_prices(report, "HENCE_READ_PRICES ")
+        history.lp_prices = frame_prices(report, "HENCE_LP_PRICES ")
+        history.local_prices = frame_prices(report, "HENCE_LOCAL_PRICES ", local=True)
         part, = (x for x in report.splitlines() if x.startswith("HENCE_PARTITION "))
         counts = json.loads(part.removeprefix("HENCE_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or

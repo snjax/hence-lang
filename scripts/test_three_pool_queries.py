@@ -93,8 +93,7 @@ def write(work, rows, gas):
         (work / name).write_text(value)
 
 
-def coin_requests(rows):
-    """Spend a new surplus twice, discarding the first donation."""
+def pool_requests(rows):
     create = {t["role"]: t for t in rows if t["type"] == "CREATE"}
     pool = create["pool"]["to"]
     owner = create["pool"]["from"]
@@ -103,6 +102,67 @@ def coin_requests(rows):
         return {"input": data, "frameGas": budget, "keep": keep, "to": to,
                 "timestamp": rows[-1]["timestamp"], "from": owner}
 
+    return create, pool, call
+
+
+def share_requests(rows):
+    """Discard the first mint, then keep it and price the same LP supply three ways."""
+    create, pool, call = pool_requests(rows)
+    approval = f"0x095ea7b3{int(pool, 16):064x}{2**256-1:064x}"
+    approve = [call(approval, 100000, to=create[f"coin{i}"]["to"]) for i in range(3)]
+    add = call(f"0x4515cef3{10**21:064x}{10**9:064x}{10**9:064x}{0:064x}", 2000000)
+    view = call("0xbb7b8b80", 271948)
+    estimate = call(f"0x3883e119{10**18:064x}{10**6:064x}{10**6:064x}{1:064x}", 447779)
+    single = call(f"0xcc2b27d7{10**18:064x}{0:064x}", 445477)
+    return approve + [add | {"keep": False}, view, add, view, estimate, single]
+
+
+def check_share_reads(extra, calls):
+    prices = extra["lpReads"]
+    assert prices["theorem"] == "JournalReplay.Participants.LeafAfter"
+    assert prices["rule"] == "JournalReplay.Participants.NextLeaf"
+    supply = ["totalSupply()"]
+    assert prices["rows"] == [
+        dict(signature="get_virtual_price()", reads=supply, body=271730, frame=271948),
+        dict(signature="calc_token_amount(uint256[3],bool)", reads=supply, body=447550, frame=447779),
+        dict(signature="calc_withdraw_one_coin(uint256,int128)", reads=supply, body=445248, frame=445477)]
+    assert [t["children"] for t in calls] == [0, 0, 0, 7, 1, 7, 1, 1, 1]
+    assert [t["keep"] for t in calls] == [True] * 3 + [False] + [True] * 5
+    assert [t["status"] for t in calls] == ["returned"] * 4 + ["reverted"] + ["returned"] * 4
+    assert calls[3]["output"] == calls[4]["output"] == calls[5]["output"] == "0x"
+    # Confirmed independently by replay on Cancun Anvil with the same frame limits.
+    assert [int(t["output"], 16) for t in calls[-3:]] == [10**18, 3 * 10**18, 999799833399041497]
+
+
+def local_requests(rows):
+    """Read A and check that only a retained ownership proposal changes the candidate."""
+    _, _, call = pool_requests(rows)
+    propose = call(f"0x6b441a40{150:064x}", 50451)
+    candidate = call("0x1ec0cdc1", 2346)
+    return [call("0xf446c1d0", 8827), propose | {"keep": False}, candidate,
+            propose, candidate, propose, call("0x86fbf193", 24687), call("0xe0a0b586", 2324)]
+
+
+def check_local_frames(extra, calls):
+    prices = extra["localFrames"]
+    assert prices["theorem"] == "JournalReplay.Participants.LocalAfter"
+    assert prices["rule"] == "JournalReplay.Participants.NextLocal"
+    rows = {b["signature"]: (b["frame"], b["write"]) for b in prices["rows"]}
+    assert len(rows) == 27 and sum(write for _, write in rows.values()) == 10
+    assert rows["A()"] == (8827, False)
+    assert rows["future_owner()"] == (2346, False)
+    assert rows["commit_transfer_ownership(address)"] == (50451, True)
+    assert rows["revert_transfer_ownership()"] == (24687, True)
+    assert rows["transfer_ownership_deadline()"] == (2324, False)
+    assert not any(t["children"] for t in calls)
+    assert [t["keep"] for t in calls] == [True, False] + [True] * 6
+    assert [t["status"] for t in calls] == ["returned"] * 5 + ["reverted"] + ["returned"] * 2
+    assert [int(calls[i]["output"], 16) for i in (0, 2, 4, 7)] == [2000, 0, 150, 0]
+
+
+def coin_requests(rows):
+    """Spend a new surplus twice, discarding the first donation."""
+    create, pool, call = pool_requests(rows)
     pay = call(f"0xa9059cbb{int(pool, 16):064x}{37:064x}", 100000, to=create["coin0"]["to"])
     read = call(f"0xe2e7d264{0:064x}", 9505)
     donate = call("0x524c3901", 90134)
@@ -153,8 +213,12 @@ def inputs(work, package, rows):
     xs[4:4] = [call(14, f"0x095ea7b3{150:064x}{123:064x}"),
                call(14, f"0x095ea7b3{150:064x}{567:064x}", False),
                call(14, f"0xdd62ed3e{owner:064x}{150:064x}")]
+    shares = share_requests(rows)
+    xs.extend(shares)
     coins = coin_requests(rows)
     xs.extend(coins)
+    local = local_requests(rows)
+    xs.extend(local)
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -197,6 +261,12 @@ def inputs(work, package, rows):
     assert extra["selectedNetwork"]["theorem"] == "JournalReplay.SelectedNetwork"
     assert "JournalReplay.SelectedNetwork boot body" in proof.read_text()
     assert "JournalReplay.selectedNetwork joint completed admissible" in proof.read_text()
+    domain = extra["closedHistories"]
+    assert domain["theorem"] == "JournalReplay.Participants.Closed"
+    assert domain["domain"] == "JournalReplay.Participants.admit"
+    assert f"0x{150:040x}" in domain["addresses"]
+    assert "JournalReplay.Participants.Closed boot body" in proof.read_text()
+    assert "JournalReplay.Participants.closed journals origins family stable query" in proof.read_text()
     book = extra["addressBook"]
     assert book["theorem"] == "JournalReplay.Participants.Certified"
     assert book["completion"]["scope"] == "JournalReplay.setupScope"
@@ -205,8 +275,12 @@ def inputs(work, package, rows):
     assert book["cellsPerCoin"] == book["pairs"] + len(book["addresses"])
     assert "JournalReplay.Participants.Certified boot body" in proof.read_text()
     assert "JournalReplay.Participants.certify journals origins family stable completed" in proof.read_text()
+    assert "JournalReplay.Participants.LeafAfter boot body" in proof.read_text()
+    assert "JournalReplay.Participants.leafAfter active prior" in proof.read_text()
     assert "JournalReplay.Participants.ReadAfter boot body" in proof.read_text()
     assert "JournalReplay.Participants.readAfter active seedsOK prior" in proof.read_text()
+    assert "JournalReplay.Participants.LocalAfter boot body" in proof.read_text()
+    assert "ThreePool.LocalFrames.afterPrefix active prior" in proof.read_text()
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
@@ -240,8 +314,12 @@ def inputs(work, package, rows):
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2
     calls = extra["execution"]["calls"]
+    check_local_frames(extra, calls[-len(local):])
+    calls = calls[:-len(local)]
     check_coin_reads(extra, calls[-len(coins):])
-    attempts = calls[:-len(coins)]
+    prior = calls[:-len(coins)]
+    check_share_reads(extra, prior[-len(shares):])
+    attempts = prior[:-len(shares)]
     assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
                not t["children"] for t in attempts[:4])
     assert int(attempts[6]["output"], 16) == 123

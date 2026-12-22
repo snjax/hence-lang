@@ -16,7 +16,7 @@ import Hence.CurveLP.Wire
 import Hence.IR.Auto.Batch.JournalLedger
 import Hence.IR.Auto.Batch.JournalPrefix
 import Hence.IR.Auto.Batch.JournalBook
-import Hence.IR.Auto.Batch.JournalParticipants
+import Hence.IR.Auto.Batch.JournalClosed
 import Hence.IR.Auto.Batch.JournalFunding
 import Hence.Market.Book
 import Hence.Market.Selected
@@ -183,6 +183,8 @@ import Hence.ThreePool.CreationBytes
 import Hence.ThreePool.Ready
 import Hence.ThreePool.GetterGas
 import Hence.ThreePool.ReadGas
+import Hence.ThreePool.ShareReads
+import Hence.ThreePool.LocalFrames
 import Hence.ThreePool.MoveGas
 import Hence.ThreePool.LiquidityGas
 import Hence.ThreePool.QueryGas

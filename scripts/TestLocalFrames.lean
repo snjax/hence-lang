@@ -1,0 +1,65 @@
+import Hence.ThreePool.LocalFrames
+
+/-! All local methods after any executed direct prefix in the address book. -/
+namespace Hence.TestLocalFrames
+open IR.Auto IR.Auto.Batch FrameProof ProjectReplay JournalReplay
+open DSL.ThreePool ThreePool ThreePool.LocalFrames
+set_option maxRecDepth 64000
+set_option maxHeartbeats 8000000
+
+private def expected : List (String × Nat) := [
+  ("coins(uint256)", 2410),
+  ("balances(uint256)", 2372),
+  ("fee()", 2324),
+  ("admin_fee()", 2324),
+  ("owner()", 2324),
+  ("initial_A()", 2324),
+  ("future_A()", 2324),
+  ("initial_A_time()", 2324),
+  ("future_A_time()", 2324),
+  ("admin_actions_deadline()", 2324),
+  ("transfer_ownership_deadline()", 2324),
+  ("future_fee()", 2324),
+  ("future_admin_fee()", 2324),
+  ("future_owner()", 2346),
+  ("A()", 8827),
+  ("get_dy(int128,int128,uint256)", 277682),
+  ("get_dy_underlying(int128,int128,uint256)", 277653),
+  ("revert_new_parameters()", 24665),
+  ("revert_transfer_ownership()", 24687),
+  ("kill_me()", 26790),
+  ("unkill_me()", 24665),
+  ("apply_new_fee()", 76491),
+  ("apply_transfer_ownership()", 52124),
+  ("commit_new_fee(uint256,uint256)", 72743),
+  ("commit_transfer_ownership(address)", 50451),
+  ("stop_ramp_A()", 100906),
+  ("ramp_A(uint256,uint256)", 103863)]
+
+example : listed.map (fun b => (b.signature,b.frame)) = expected := by native_decide
+
+-- A permutation, a missing row, an aligned duplicate or a changed write mode
+-- must fail even though the original individual estimates pass.
+private def valid := Timed.Calls.Local.valid methods groups
+example : valid selected listed.reverse = false ∧ valid selected.tail listed.tail = false ∧
+    valid (selected ++ selected) (listed ++ listed) = false ∧
+    valid selected (listed.map fun b => {b with write := !b.write}) = false := by
+  native_decide
+
+-- Matching signatures alone cannot justify an arbitrary advertised price.
+example : priced (listed.map fun b => {b with frame := b.frame - 1}) = false := by native_decide
+
+example {scope : Type} {token : World.Address} {catalog : Catalogs} {initial : DSL.State}
+    {p : Dynamic.TextSource scope} {accepts : ExceptionSet} {rejection : Rejects catalog accepts}
+    {peers : Images} {txs : List Transaction} {roots : List Root}
+    {books : List Book} {requests : List ServiceReplay.Request}
+    {targets : Pool → List Nat} {codes : List EVM.Bytes} {accounted : Accounting}
+    (active : FromActivation ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready targets codes accounted peers txs)
+    (past : Participants.Certified ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready peers txs roots token books catalog initial p accepts rejection requests) :
+    Participants.LocalAfter ThreePool.init code methods groups storage Ready peers txs roots
+      token books requests selected listed :=
+  afterPrefix active past (by native_decide)
+
+end Hence.TestLocalFrames
