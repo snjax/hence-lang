@@ -101,9 +101,11 @@ elab "replay_address_updates " store:ident " with " events:ident " using " "[" e
         | repeat' first | apply And.intro | intro
           all_goals by_cases same : w 4 = f.sender.val
           all_goals try normalize_debit
-          all_goals try normalize_credit (grind only)
           all_goals try simp_all only [↓reduceIte, DSL.Fixed.Normalize.liftNone, DSL.Fixed.Normalize.liftSome,
             DSL.Fixed.Flow.bind, Eventful.succeeded, Update.replyResult, $[$rules:ident],*]
+          -- Resolve the alias and consume any existing Checked.add
+          -- equation before trying to reconstruct a raw carry edge.
+          all_goals try normalize_credit (grind only)
           all_goals try normalize_noop
           all_goals try normalize_events [overwrite, assign, $[$rules:ident],*]
           all_goals try split <;> omega

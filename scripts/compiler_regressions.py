@@ -247,13 +247,13 @@ def main():
                    "test_property_factory.py", "test_ratio_property.py", "test_auto_share_ledger.py", "test_auto_loan_book.py", "test_auto_columns.py",
                    "test_auto_tuple.py", "test_auto_radix.py", "test_auto_limbs.py", "test_auto_rounding.py", "test_auto_probe.py"):
         run(sys.executable, "-B", f"scripts/{script}", *(["--linked"] if args.linked else []))
-    for name in ("dispatch", "sized"):
+    for name in ("dispatch", "sized", "packed"):
         subprocess.run([sys.executable, "-B", f"scripts/test_fixed_{name}.py"], cwd=ROOT,
                        env={**os.environ, "FIXED_LEAN": "1" if args.linked else "0"}, check=True)
     run(sys.executable, "-B", "scripts/test_fixed_rules.py", *(["--lean", "--roles"] if args.linked else []))
     for name in ("test_pool_workspace", "test_pool_cli", "test_stable", "test_stable_cache", "test_pool_closure", "test_delivery_closure",
                  "test_auto_unique", "test_auto_ambiguity", "test_auto_cover",
-                 "test_pool_scenario", "test_auto_explain", "test_fixed_packed", "test_fixed_move_layout", "test_fixed_skip_unlimited",
+                 "test_pool_scenario", "test_auto_explain", "test_fixed_move_layout", "test_fixed_skip_unlimited",
                  "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
