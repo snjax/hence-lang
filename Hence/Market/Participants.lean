@@ -130,13 +130,6 @@ private theorem auditEntries (installed : Bundle.Installed plan j)
     (TokenPeers.separate.sound ok.2) (List.mem_append_left _ (List.mem_map_of_mem ok.1.1))
     (AddressBook.covers.iff.mp (List.all_eq_true.mp peers x hx))
 
-private theorem inPlan (played : driveJournal j xs = some (qs,k))
-    (sites : xs.all (ServiceRoots.inPlan plan) = true) :
-    ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs := by
-  apply ServiceRoots.Admits.of_run played
-  simpa only [ServiceRoots.inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
-    List.contains_iff_mem] using sites
-
 theorem auditAt (installed : Bundle.Installed plan j)
     (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
     (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
@@ -145,7 +138,7 @@ theorem auditAt (installed : Bundle.Installed plan j)
     (sites : xs.all (ServiceRoots.inPlan plan) = true)
     (pass : covers who roots tokens qs = true) (bound : ambient roots qs = true) :
     Audited result roots plan creator tokens j who xs qs k :=
-  auditEntries installed start subset models origins ok played (inPlan played sites) pass
+  auditEntries installed start subset models origins ok played (ServiceRoots.Admits.of_inPlan played sites) pass
     (fun _ mem _ _ node here => ambientOK.sound (ServiceRoots.Checks.visits.sound bound mem node here))
 
 private theorem audit (installed : Bundle.Installed plan j)
@@ -182,7 +175,7 @@ theorem executedAt (installed : Bundle.Installed plan j)
     (safe : ∀ d ∈ roots, Funds.noDelegate d.image = true) :
     Executed result roots plan creator tokens j :=
   fun _ ok _ _ _ played sites pass =>
-    audit installed start subset models origins small safe ok played (inPlan played sites) pass
+    audit installed start subset models origins small safe ok played (ServiceRoots.Admits.of_inPlan played sites) pass
 
 private theorem receipt {f : Frame} {cap rev data st} (h : LocalReceipt j f cap rev data st) :
     ∃ o, run j f = some o ∧ o.observed = [] := by
@@ -209,35 +202,31 @@ private theorem poolStep {f : Frame} {s : DSL.State}
   | success _ _ _ _ _ h | failure h => exact receipt h
   | staticViolation _ eq => exact ⟨_,eq,rfl⟩
 
-theorem participants (installed : Bundle.Installed plan j)
-    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
-    (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
-    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+/-- Local preflight and budgeted histories from an executed-history
+    certificate. No coverage of unrelated code or replay of the prefix
+    is required to check the request list. -/
+theorem participantsAt (installed : Bundle.Installed plan j)
+    (native : ∀ d ∈ plan, Calls.precompile d.target = false)
+    (subset : roots ⊆ plan)
     (images : ∀ d ∈ roots, d.image = code)
     (state : ∀ {scope d calls last}, result scope d calls last →
       ∃ s, DSL.Exchange.Valid s ∧ Exchange.Represents scope last s)
-    (small : Funds.total j.ledger.balance < EVM.modulus)
-    (safe : ∀ a, Funds.noDelegate (j.ledger.code a) = true) :
+    (executed : Executed result roots plan creator tokens j) :
     Participants result roots plan creator tokens j := by
-  have start := fun d (hd : d ∈ roots) => (linked d (subset hd)).start
-  have imagesSafe : ∀ d ∈ roots, Funds.noDelegate d.image = true := by
-    intro d hd
-    rw [← installed d (subset hd)]
-    exact safe _
   intro who ok
   have funded : ∀ xs, budgeted who roots plan tokens j xs = true →
       ∃ qs k, driveJournal j xs = some (qs,k) ∧
         Audited result roots plan creator tokens j who xs qs k := by
     intro xs pass
-    suffices executed : ∃ qs k, driveJournal j xs = some (qs,k) ∧
-        ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs ∧
+    suffices localRun : ∃ qs k, driveJournal j xs = some (qs,k) ∧
+        xs.all (ServiceRoots.inPlan plan) = true ∧
         Silent (permits who roots tokens) qs by
-      obtain ⟨qs,k,ran,fit,quiet⟩ := executed
-      exact ⟨_,_,ran,audit installed start subset models origins small imagesSafe ok ran fit
+      obtain ⟨qs,k,ran,fit,quiet⟩ := localRun
+      exact ⟨_,_,ran,executed who ok _ _ _ ran fit
         (quietCovers quiet)⟩
-    refine ServiceRoots.LocalInputs.executeBudgeted installed linked subset ?_ pass
+    refine ServiceRoots.LocalInputs.executeBudgetedAt installed native subset ?_ pass
     intro past qs k ran fit quiet d mem i own direct entry
-    have certified := audit installed start subset models origins small imagesSafe ok ran fit
+    have certified := executed who ok _ _ _ ran fit
       (quietCovers quiet)
     obtain ⟨_,_,_,_,model,slots⟩ := certified.1.2.2 d mem
     obtain ⟨s,v,rep⟩ := state model
@@ -248,9 +237,25 @@ theorem participants (installed : Bundle.Installed plan j)
     refine poolStep (who := who) ?_ ?_ v (rep.same ?_)
       (certified.1.1.valid d mem) entry.1.1 entry.1.2
     · rw [i.images,direct,own,current,images d mem]
-    · rw [direct,own]; exact (linked d (subset mem)).native
+    · rw [direct,own]; exact native d (subset mem)
     · simpa only [project,i.slots,own] using slots
   refine ⟨fun xs h => funded xs (ServiceRoots.LocalInputs.of_free h),funded,?_⟩
-  exact executedAt installed start subset models origins small imagesSafe who ok
+  exact executed who ok
+
+theorem participants (installed : Bundle.Installed plan j)
+    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+    (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (images : ∀ d ∈ roots, d.image = code)
+    (state : ∀ {scope d calls last}, result scope d calls last →
+      ∃ s, DSL.Exchange.Valid s ∧ Exchange.Represents scope last s)
+    (small : Funds.total j.ledger.balance < EVM.modulus)
+    (safe : ∀ a, Funds.noDelegate (j.ledger.code a) = true) :
+    Participants result roots plan creator tokens j := by
+  apply participantsAt installed (fun d m => (linked d m).native) subset images state
+  apply executedAt installed (fun d m => (linked d (subset m)).start) subset models origins small
+  intro d hd
+  rw [← installed d (subset hd)]
+  exact safe _
 
 end Hence.Market.Replay.Book

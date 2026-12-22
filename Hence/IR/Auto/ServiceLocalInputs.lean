@@ -53,27 +53,29 @@ theorem of_free (pass : preflight roots plan test xs = true) :
   obtain ⟨free,calls⟩ := Bool.and_eq_true_iff.mp pass
   exact Bool.and_eq_true_iff.mpr ⟨Budget.free free,calls⟩
 
-def Rule (roots plan : List Bundle.Item) (test : Frame → Bool) (j : State) : Prop :=
+def Rule (roots plan : List Bundle.Item) (test : Frame → Bool) (j : State)
+    (admitted : List Request → Prop := Admits plan (fun _ _ => True) Coverage.Ordinary j) : Prop :=
   ∀ {past qs k}, driveJournal j past = some (qs,k) →
-      Admits plan (fun _ _ => True) Coverage.Ordinary j past → Silent test qs →
+      admitted past → Silent test qs →
       ∀ d ∈ roots, ∀ i : Request, i.frame.owner = d.target → i.frame.codeAt = i.frame.owner →
         test i.frame = true → ∃ o, run (i.credit k) i.frame = some o ∧ o.observed = []
 
-/-- The executed prefix is used only to justify the service model and the
-    remaining funds. The budget check itself reads no receipts. -/
-theorem executeBudgeted (installed : Bundle.Installed plan j)
-    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) (subset : roots ⊆ plan)
-    (model : Rule roots plan test j)
+/-- A local input needs only the installed code and exclusion of native
+    precompiles. Code elsewhere in the world can contain CREATE. Each
+    executed prefix supplies its own journal and direct target check. -/
+theorem executeBudgetedAt (installed : Bundle.Installed plan j)
+    (native : ∀ d ∈ plan, Calls.precompile d.target = false) (subset : roots ⊆ plan)
+    (model : Rule roots plan test j (fun past => past.all (inPlan plan) = true))
     (pass : budgeted roots plan test j xs = true) :
     ∃ qs k, driveJournal j xs = some (qs,k) ∧
-      Admits plan (fun _ _ => True) Coverage.Ordinary j xs ∧ Silent test qs := by
+      xs.all (inPlan plan) = true ∧ Silent test qs := by
   obtain ⟨funded,pass⟩ := Bool.and_eq_true_iff.mp pass
   simp only [localCalls,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
     List.contains_iff_mem,List.mem_append] at pass
   rw [← List.reverse_reverse xs] at funded pass ⊢
   generalize xs.reverse = ys at funded pass ⊢
   induction ys with
-  | nil => exact ⟨[],j,rfl,trivial,by simp [Silent]⟩
+  | nil => exact ⟨[],j,rfl,rfl,by simp [Silent]⟩
   | cons i ys ih =>
     rw [List.reverse_cons] at funded pass ⊢
     obtain ⟨qs,k,played,fit,silent⟩ := ih (Budget.initial funded)
@@ -89,12 +91,13 @@ theorem executeBudgeted (installed : Bundle.Installed plan j)
       have addr := direct.trans own.symm
       have img := (ServiceNetwork.observe installed played).1.of_code (i.images k) d m
       rw [← addr] at img
-      obtain ⟨o,ran⟩ := Coverage.local_total ok img (by rw [addr]; exact (linked d m).native)
+      obtain ⟨o,ran⟩ := Coverage.local_total ok img (by rw [addr]; exact native d m)
       exact ⟨o,ran,Coverage.local_quiet ok img ran⟩
     obtain ⟨o,ran,empty⟩ := next
     have done := snoc played paid ran
-    refine ⟨_,_,done,Admits.of_run done ?_,?_⟩
-    · intro x mem
+    refine ⟨_,_,done,?_,?_⟩
+    · simp only [inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,List.contains_iff_mem]
+      intro x mem
       refine ⟨(pass x mem).1.1,?_⟩
       rcases (pass x mem).1.2 with root | leaf
       · exact List.map_subset _ subset root
@@ -105,6 +108,18 @@ theorem executeBudgeted (installed : Bundle.Installed plan j)
       · exact silent _ h
       cases List.mem_singleton.mp h
       exact ⟨empty,check⟩
+
+theorem executeBudgeted (installed : Bundle.Installed plan j)
+    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) (subset : roots ⊆ plan)
+    (model : Rule roots plan test j)
+    (pass : budgeted roots plan test j xs = true) :
+    ∃ qs k, driveJournal j xs = some (qs,k) ∧
+      Admits plan (fun _ _ => True) Coverage.Ordinary j xs ∧ Silent test qs := by
+  have step : Rule roots plan test j (fun past => past.all (inPlan plan) = true) :=
+    fun ran sites => model ran (Admits.of_inPlan ran sites)
+  obtain ⟨qs,k,ran,sites,silent⟩ :=
+    executeBudgetedAt installed (fun d m => (linked d m).native) subset step pass
+  exact ⟨qs,k,ran,Admits.of_inPlan ran sites,silent⟩
 
 theorem execute (installed : Bundle.Installed plan j)
     (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) (subset : roots ⊆ plan)

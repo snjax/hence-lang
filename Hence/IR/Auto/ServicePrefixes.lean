@@ -10,9 +10,6 @@ namespace Hence.IR.Auto.ServiceReplay.ServiceRoots
 open World World.Execution Proof Batch
 attribute [local irreducible] World.Execution.run
 
-def inPlan (ds : List Bundle.Item) (i : Request) : Bool :=
-  i.frame.codeAt == i.frame.owner && (Bundle.sites ds).contains i.frame.owner
-
 def inspect (ds : List Bundle.Item) (j : State) (xs : List Request) :=
   JournalReplay.inspect j (xs.takeWhile (inPlan ds))
 
@@ -42,9 +39,8 @@ theorem prefixes {ds : List Bundle.Item} {j : State} {claim : List Request → P
     (show xs.takeWhile (inPlan ds) ++ xs.dropWhile (inPlan ds) = xs from
       List.takeWhile_append_dropWhile).symm.trans (by rw [joined,List.append_assoc])
   have ok : (past ++ rest).all (inPlan ds) = true := joined ▸ List.all_takeWhile
-  have fit := Admits.of_run (net := ds) ran (fun i m => by
-    simpa only [inPlan,Bool.and_eq_true,beq_iff_eq,List.contains_iff_mem] using
-      List.all_eq_true.mp ok i (List.mem_append_left rest m))
+  have fit := Admits.of_inPlan (plan := ds) ran
+    (List.all_eq_true.mpr fun i m => List.all_eq_true.mp ok i (List.mem_append_left rest m))
   have take : xs.take qs.length = past := by rw [eq,count,List.take_left]
   dsimp only
   rw [take]

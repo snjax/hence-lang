@@ -45,4 +45,14 @@ theorem Admits.of_run {net : List Bundle.Item} (played : driveJournal j xs = som
   rw [← same]
   exact (sites i mem).symm
 
+def inPlan (ds : List Bundle.Item) (i : Request) : Bool :=
+  i.frame.codeAt == i.frame.owner && (Bundle.sites ds).contains i.frame.owner
+
+theorem Admits.of_inPlan {plan : List Bundle.Item} (played : driveJournal j xs = some (qs,k))
+    (sites : xs.all (inPlan plan) = true) :
+    Admits plan (fun _ _ => True) Coverage.Ordinary j xs := by
+  apply Admits.of_run played
+  simpa only [inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
+    List.contains_iff_mem] using sites
+
 end Hence.IR.Auto.ServiceReplay.ServiceRoots
