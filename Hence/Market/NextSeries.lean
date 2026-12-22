@@ -47,44 +47,66 @@ def series (who : List Nat) (roots : List Bundle.Item) (tokens : List Address)
   Series.drive (fun z i => interaction who i.frame.owner z i) (ServiceRoots.inPlan roots)
     (fun q => Book.covers who roots tokens [q]) k xs
 
+/-- Only a call to another planned contract can reach the interpreter.
+    A declined pool forecast remains a decline. -/
+private def withPeers (who : List Nat) (roots : List Bundle.Item)
+    (z : State) (i : Request) : Option (Option Outcome) :=
+  if ServiceRoots.inPlan roots i then interaction who i.frame.owner z i
+  else if i.payable z then some (run (i.credit z) i.frame) else none
+
+def mixed (who : List Nat) (roots plan : List Bundle.Item) (tokens : List Address)
+    (k : State) (xs : List Request) : Option Series.Result :=
+  Series.drive (withPeers who roots) (ServiceRoots.inPlan plan)
+    (fun q => Book.covers who roots tokens [q]) k xs
+
 def SoundPrefixes (roots plan : List Bundle.Item) (creator : Address)
     (tokens : List Address) (j : State) : Prop :=
   ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
     ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
       ∀ d ∈ roots, Series.Sound k (interaction who d.target k)
 
-private theorem step (sub : roots ⊆ plan) (h : SoundPrefixes roots plan creator tokens j)
+private def Admitted (roots sites : List Bundle.Item)
+    (predict : List Nat → State → Series.Predictor) :=
+  ∀ who k, (∀ d ∈ roots, Series.Sound k (interaction who d.target k)) →
+    Series.Sound k (Series.guard (ServiceRoots.inPlan sites) (predict who k))
+
+private theorem atRoot (inside : ServiceRoots.inPlan roots i = true)
+    (here : ∀ d ∈ roots, Series.Sound k (interaction who d.target k))
+    (hit : interaction who i.frame.owner k i = some r) :
+    driveJournal k [i] = r.map (fun o => ([i.record k o],i.settle k o)) := by
+  have own := (Bool.and_eq_true_iff.mp inside).2
+  obtain ⟨d,mem,same⟩ := List.mem_map.mp (List.contains_iff_mem.mp own)
+  rw [← same] at hit
+  exact here d mem i r hit
+
+variable {sites : List Bundle.Item} {predict : List Nat → State → Series.Predictor}
+
+private theorem step (sub : sites ⊆ plan) (admitted : Admitted roots sites predict)
+    (h : SoundPrefixes roots plan creator tokens j)
     (ready : Book.ready who creator = true)
     (ran : driveJournal j past = some (prev,k))
     (ok : past.all (ServiceRoots.inPlan plan) = true)
     (seen : Book.covers who roots tokens prev = true) :
-    Series.Step (fun z i => interaction who i.frame.owner z i) (ServiceRoots.inPlan roots)
+    Series.Step (predict who) (ServiceRoots.inPlan sites)
       (fun q => Book.covers who roots tokens [q]) k := by
-  intro xs rs z done good pass i r hit
+  intro xs rs z done good pass
   have all : driveJournal j (past ++ xs) = some (prev ++ rs,z) := by
     rw [driveJournal_append,ran]
     simp [done]
   have here := h (past ++ xs)
   rw [inspected all (joinedPlan sub ok good)] at here
-  unfold Series.guard at hit
-  split at hit
-  next inside =>
-    have own := (Bool.and_eq_true_iff.mp inside).2
-    obtain ⟨d,mem,same⟩ := List.mem_map.mp (List.contains_iff_mem.mp own)
-    dsimp only at hit here
-    rw [← same] at hit
-    exact here who ready (joinedCoverage seen pass) d mem i r hit
-  next => contradiction
+  exact admitted who z (here who ready (joinedCoverage seen pass))
 
 /-- The prefix may include setup and token operations on the wider plan.
     A completed forecast gives a joint audit that can serve as the next
     prefix. A predicted unsupported call prevents both journals completing. -/
-def Sequences (result : HistoryResult) (roots plan : List Bundle.Item)
+def SequenceSpec (evaluate : List Nat → State → List Request → Option Series.Result)
+    (result : HistoryResult) (roots plan : List Bundle.Item)
     (creator : Address) (tokens : List Address) (j : State) : Prop :=
   ∀ who, Book.ready who creator = true →
     ∀ past prev k, driveJournal j past = some (prev,k) →
       past.all (ServiceRoots.inPlan plan) = true → Book.covers who roots tokens prev = true →
-      ∀ xs r, series who roots tokens k xs = some r →
+      ∀ xs r, evaluate who k xs = some r →
         driveJournal k xs = r ∧
         driveJournal j (past ++ xs) = r.map (fun (qs,z) => (prev ++ qs,z)) ∧
         ∀ qs z, r = some (qs,z) →
@@ -92,12 +114,14 @@ def Sequences (result : HistoryResult) (roots plan : List Bundle.Item)
           Book.covers who roots tokens (prev ++ qs) = true ∧
           Book.Audited result roots plan creator tokens j who (past ++ xs) (prev ++ qs) z
 
-theorem sequences {result : HistoryResult} (sub : roots ⊆ plan)
+private theorem sequenceSpec {result : HistoryResult} (sub : sites ⊆ plan)
+    (admitted : Admitted roots sites predict)
     (h : SoundPrefixes roots plan creator tokens j)
     (participants : Book.Participants result roots plan creator tokens j) :
-    Sequences result roots plan creator tokens j := by
+    SequenceSpec (fun who => Series.drive (predict who) (ServiceRoots.inPlan sites)
+      (fun q => Book.covers who roots tokens [q])) result roots plan creator tokens j := by
   intro who ready past prev k ran ok seen xs r hit
-  have valid := Series.sound (step sub h ready ran ok seen) hit
+  have valid := Series.sound (step sub admitted h ready ran ok seen) hit
   have all : driveJournal j (past ++ xs) = r.map (fun (qs,z) => (prev ++ qs,z)) := by
     rw [driveJournal_append,ran]
     simp only [bind,Option.bind,valid.1]
@@ -109,5 +133,44 @@ theorem sequences {result : HistoryResult} (sub : roots ⊆ plan)
   have covered := joinedCoverage seen checked
   rw [eq] at all
   exact ⟨planned,covered,(participants who ready).2.2 _ _ _ all planned covered⟩
+
+def Sequences (result : HistoryResult) (roots plan : List Bundle.Item)
+    (creator : Address) (tokens : List Address) (j : State) : Prop :=
+  SequenceSpec (fun who => series who roots tokens) result roots plan creator tokens j
+
+theorem sequences {result : HistoryResult} (sub : roots ⊆ plan)
+    (h : SoundPrefixes roots plan creator tokens j)
+    (participants : Book.Participants result roots plan creator tokens j) :
+    Sequences result roots plan creator tokens j := by
+  refine sequenceSpec (predict := fun who z i => interaction who i.frame.owner z i)
+    sub ?_ h participants
+  intro who k here i r hit
+  unfold Series.guard at hit
+  split at hit
+  · exact atRoot (by assumption) here hit
+  · contradiction
+
+def Mixed (result : HistoryResult) (roots plan : List Bundle.Item)
+    (creator : Address) (tokens : List Address) (j : State) : Prop :=
+  SequenceSpec (fun who => mixed who roots plan tokens) result roots plan creator tokens j
+
+theorem mixedSequences {result : HistoryResult}
+    (h : SoundPrefixes roots plan creator tokens j)
+    (participants : Book.Participants result roots plan creator tokens j) :
+    Mixed result roots plan creator tokens j := by
+  refine sequenceSpec (predict := fun who => withPeers who roots)
+    (sites := plan) (fun _ mem => mem) ?_ h participants
+  intro who k here i r hit
+  simp only [Series.guard,withPeers] at hit
+  split at hit
+  · split at hit
+    · exact atRoot (by assumption) here hit
+    · split at hit
+      next paid =>
+        cases Option.some.inj hit
+        simp only [driveJournal,paid,not_true_eq_false,↓reduceIte]
+        cases run (i.credit k) i.frame <;> rfl
+      next => contradiction
+  · contradiction
 
 end Hence.Market.Replay.Next
