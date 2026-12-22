@@ -1,3 +1,4 @@
+import Hence.Market.Exact.Progress
 import Hence.Market.NextSwap
 
 /-! Forecast all four Market price queries using the exact costs in
@@ -120,9 +121,11 @@ def quoteRows : List (Direction × Exact) :=
 
 def quoteOp (x : Direction × Exact) := Operation.base (quoteMethod x.1 x.2)
 
+def quoteRow (f : Frame) :=
+  quoteRows.find? (fun x => Region.sig (Pure.input f) == (quoteOp x).row.tag)
+
 private def evaluateQuote (j : State) (f : Frame) :=
-  (quoteRows.find? (fun x => Region.sig (Pure.input f) == (quoteOp x).row.tag)).map
-    (fun x => dispatchQuote j f x.1 x.2)
+  (quoteRow f).map (fun x => dispatchQuote j f x.1 x.2)
 
 private theorem exactQuote {r : Option Outcome} (h : Ready live j f s)
     (pass : evaluateQuote j f = some r) : run j f = r := by
@@ -145,5 +148,36 @@ theorem quotes {who : List Nat} {owner : Address} {k : State} {s : DSL.State}
     (sep : LP.Separate (fun a b => (a,b) ∈ AddressBook.pairs who)) :
     Quotes who owner k :=
   forecasted img native valid clean rep sep exactQuote
+
+/-- Coverage of the optional STATICCALL does not assume that the balance
+    query returns a valid price or even succeeds. -/
+def quoteCovered (j : State) (f : Frame) :=
+  (quoteRow f).isSome && Market.Exact.leaf j.ledger.code (Direct.Meter.token j f.owner)
+
+private theorem dispatch_defined (ok : Market.Exact.leaf j.ledger.code (Direct.Meter.token j f.owner) = true) :
+    dispatchQuote j f d e ≠ none := by
+  let p := Quote.entry j f d e
+  let token := Direct.Meter.token j f.owner
+  obtain ⟨native,localCode⟩ := Bool.and_eq_true_iff.mp ok
+  have atCode : (Query.child p token).codeAt = token := by with_unfolding_all rfl
+  obtain ⟨o,ran⟩ := Coverage.local_total (j:=Query.entry p token) (f:=Query.child p token)
+    localCode (by with_unfolding_all rfl) (by rw [atCode]; simpa [token] using native)
+  have rejectOK (p g) : Gate.rejected j p g ≠ none := by unfold Gate.rejected; split <;> simp
+  have finishOK (p g k ex) : Gate.finalResult j p g k ex ≠ none := by
+    unfold Gate.finalResult
+    split <;> simp
+  unfold dispatchQuote through malformed resolve answer
+  dsimp only
+  rw [ran]
+  dsimp only
+  repeat' first | exact Option.some_ne_none _ | apply finishOK | apply rejectOK | split
+
+theorem quote_defined {who : List Nat} {owner : Address} {k : State} {i : Request}
+    (ok : eligible who owner k i = true) (covered : quoteCovered (i.credit k) i.frame = true) :
+    (quote who owner k i).isSome = true ∧ quote who owner k i ≠ some none := by
+  obtain ⟨row,leaf⟩ := Bool.and_eq_true_iff.mp covered
+  obtain ⟨x,found⟩ := Option.isSome_iff_exists.mp row
+  simp only [quote,runForecast,ok,↓reduceIte,evaluateQuote,found,Option.map_some]
+  exact ⟨rfl,fun bad => dispatch_defined leaf (Option.some.inj bad)⟩
 
 end Hence.Market.Replay.Next

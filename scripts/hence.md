@@ -232,6 +232,15 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
   * **Checking a price against an installed token.** Under the same network, funding and prefix conditions, [Next.Priced](../Hence/Market/QuoteProgress.lean) in `participants.pricedQuote` covers exact-input and exact-output prices in both directions. `Next.checkQuote` requires the pool in the participant book and the address in its current token slot in the certified token list. It checks fresh direct entry, `Request.payable`, a full matching ABI request with zero value and a credited ETH balance that fits one word.
   * A **7,549 gas** frame budget suffices, excluding intrinsic and access-list charges. Smaller budgets may work. On acceptance, `Next.quotePrice` uses the checked DSL arithmetic and the actual reserves. It runs neither frame. Execution returns the exact 32-byte price on success, including a rounded price of zero. Zero input or a failed arithmetic check gives an empty revert. Both outcomes consume at most 7,549 frame gas.
 
+### Check that the next Market call has a receipt
+
+[Next.checkNext](../Hence/Market/NextProgress.lean) takes the participant list, pool address, prefix ledger and request. Under the same deployment, funding and prefix conditions, `Next.AfterPrefixes` gives `Next.Definite` for every audited pool. With direct entry, `Request.payable`, `Replay.inBook` and the selected coverage check, `Next.interaction` must produce `some (some o)`. The one-request journal is exactly `([i.record k o], i.settle k o)`. This includes reverts, exceptional halts and fee settlement. A declined check makes no prediction.
+
+The verifier reports this rule in `participants.nextDefinite`. It checks a busy transient gate first, then empty calldata, then the 34 unique selectors in the verified dispatch table. A selector miss has its own refusal path. Empty calldata uses the direct swap check. The [composition rule](../Hence/IR/Auto/ServiceProgress.lean) allows the existing forecast order to stay unchanged.
+
+* Local calls use up to 32 certified segments. Price queries require supported call-free code outside the precompiles at the current token address, even when a malformed request would skip the query. Neither check needs a fresh opening or a minimum gas budget. Use `Next.Priced` above for the stronger price guarantee.
+* Swaps, routes and liquidity use the checks above. Only the route check may execute EVM frames, including a complete replay. Forecasting an accepted request can still execute children.
+
 ### Predict several Market calls
 
 [Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix all 34 methods and ETH reception across pools. The 12 local methods, including setup, use [generated summaries of storage paths](../Hence/Market/LocalSegments.lean) for exact gas, logs and rollback. The separate `nextLocal` rule still supplies a sufficient gas bound.
@@ -248,7 +257,7 @@ For each request the driver chooses the pool by address, checks direct entry and
 | `some none` | The interpreter cannot complete the journal. For example, a child reaches an unsupported precompile. |
 | `some (some (records, ledger))` | The interpreter gives exactly these records and final ledger, including reverts, rollback and fee settlement. The combined prefix and extension have a joint audit and can be reused as a covered prefix. |
 
-The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The pool forecasts cover 49 local calls, 39 direct trades or receipts of ETH, 33 routed trades, 18 liquidity calls and 21 price queries. Eight other requests call deployed peers directly. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
+The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The next-receipt check accepts all 160 pool requests, with 74 successes and 86 failures. These comprise 49 local calls, 37 direct trades, two empty requests, 33 routed trades, 18 liquidity calls and 21 price queries. The narrower local and price checks accept 48 and 20 respectively. Eight other requests call deployed peers directly. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
 
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 

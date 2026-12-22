@@ -83,6 +83,7 @@ def network_literals(files):
         f"example : Market.Replay.Next.quoteGas = {QUOTE_FRAME_GAS} := rfl\n"
         f"example : Market.Replay.Next.quoteRows.length = {QUOTE_METHODS} := rfl\n"
         "example : Market.Replay.Next.methods.length = 34 := rfl\n"
+        "example : (Market.Replay.Next.selectors.map Prod.fst).Nodup := Market.Replay.Next.partition.2\n"
         "example : (Market.Replay.Next.methods.map Market.Operation.endpoint).Perm "
         "DSL.Exchange.Full.program.endpoints := Market.Replay.Next.surface\n")
 
@@ -203,6 +204,19 @@ def participant_report():
             methods=QUOTE_METHODS, sufficientFrameGas=QUOTE_FRAME_GAS, minimumClaimed=False,
             excludes=["intrinsicGas", "accessListGas"], replayParent=False, replayChild=False,
             outcomes=["exactReturnBytes", "emptyRevert"]),
+        nextDefinite=dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Definite",
+            check="Market.Replay.Next.checkNext", forecast="Market.Replay.Next.interaction",
+            requires=["directPoolEntry", "Request.payable", "Replay.inBook", "selectedGroupCoverage"],
+            partition="Market.Replay.Next.partition", classify="Market.Replay.Next.classify",
+            methods=12 + SWAP_METHODS + ROUTE_METHODS + LIQUIDITY_METHODS + QUOTE_METHODS,
+            receive=True, dispatchOrder=["locked", "receive", "selector", "miss"],
+            coverage=dict(localCall="checkedSegments", swap="coveredSwap", receive="coveredSwap",
+                          quote="Market.Exact.leaf", liquidity="coveredLiquidity", route="coveredRoute",
+                          locked="gateRefusal", miss="dispatchRefusal"),
+            checkRunsFrames=True, replayGroups=["route"], mayRunEntireFrame=True, sufficientOnly=True,
+            guarantees=["exactReceiptAndSettlement"]),
         nextSeries=series(False), nextMixed=series(True))
 
 

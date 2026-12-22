@@ -97,11 +97,18 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Definite accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
+
+-- The consumer supplies one next request, with no method or receipt witness.
+example {k i} (h : Market.Replay.Next.Definite accountBook site2.target k)
+    (pass : Market.Replay.Next.checkNext accountBook site2.target k i = true) :
+    ∃ o, Market.Replay.Next.interaction accountBook site2.target k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) := h i pass
 
 -- No receipt or success assumption is needed to get a definite outcome.
 example {k i} (h : Market.Replay.Next.Transfers accountBook site2.target k)
@@ -348,6 +355,9 @@ private def compareAll : Bool := Id.run do
   if pools.length != 160 || localRows.length != 49 || !localTags.all localRows.contains then
     return false
   let mut k := launched
+  let mut classified : List Next.Group := []
+  let mut narrowLocal := 0
+  let mut narrowPrice := 0
   let mut covered := 0
   let mut routedCount := 0
   let mut positions := 0
@@ -376,9 +386,22 @@ private def compareAll : Bool := Id.run do
           registryRejected := o.exit == .reverted []
       else return false
     if (Bundle.sites serviceRoots).contains f.owner then
+      let check := Next.checkNext accountBook f.owner
+      if !check k i || check k {i with frame.codeAt := site4.target} ||
+          check k {i with frame.value := k.ledger.balance f.sender + 1} then return false
+      let arm := Next.classify (i.credit k) f
+      classified := arm :: classified
+      if arm == .localCall then
+        if (Exchange.rows.take 12).any (fun m => Next.check accountBook f.owner k m i) then
+          narrowLocal := narrowLocal + 1
+      if arm == .quote then
+        if Next.quoteRows.any (fun x => Next.checkQuote accountBook tokenSites f.owner k x.1 x.2 i) then
+          narrowPrice := narrowPrice + 1
+        let asset := Market.Direct.Meter.token (i.credit k) f.owner
+        let broken := {k with ledger.code := fun a => if a == asset then [0xf1] else k.ledger.code a}
+        if check broken i then return false
       if (Next.routeRow f).isSome then
-        let check := fun w => Next.checkRoute accountBook f.owner w i
-        if !check k then return false
+        if arm != .route then return false
         routedCount := routedCount + 1
         let some (some o) := Next.route accountBook f.owner k i | return false
         if o.exit != q.receipt.exit || o.gasLeft != q.receipt.gasLeft ||
@@ -388,7 +411,7 @@ private def compareAll : Bool := Id.run do
           -- there or insufficient prefix fuel must invalidate the check.
           let peer := if f.owner == site2.target then site3.target else site2.target
           let broken := {k with ledger.code := fun a => if a == peer then [0x41] else k.ledger.code a}
-          if check broken || World.Execution.Coverage.Suffix.checks 1 (i.credit k) f then
+          if check broken i || World.Execution.Coverage.Suffix.checks 1 (i.credit k) f then
             return false
       if let some (.liquidity add) := Next.liquidityRow f then
         let check := fun w => Next.checkLiquidity accountBook f.owner w i
@@ -418,6 +441,11 @@ private def compareAll : Bool := Id.run do
   let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
     next.ledger.balance a == last.ledger.balance a
+  if classified.count .receive != 2 || classified.count .swap != 37 ||
+      classified.count .localCall != 49 || classified.count .quote != 21 ||
+      classified.count .route != 33 || classified.count .liquidity != 18 ||
+      narrowLocal != 48 || narrowPrice != 20 || pools.countP (·.receipt.exit.success) != 74 then
+    return false
   if routedCount != 33 || positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
@@ -591,6 +619,18 @@ def main():
         assert positions["sufficientOnly"] and positions["purePathReplay"] and not positions["checkRunsFrames"]
         assert positions["registryCoverage"] == "Market.Exact.factoryRead"
         assert positions["guarantees"] == covered["guarantees"]
+        definite = inputs["participants"]["nextDefinite"]
+        assert definite["rule"] == "Market.Replay.Next.Definite" and definite["theorem"] == swap["theorem"]
+        assert definite["partition"] == "Market.Replay.Next.partition" and definite["methods"] == 34
+        assert definite["check"] == "Market.Replay.Next.checkNext" and definite["receive"]
+        assert definite["forecast"] == "Market.Replay.Next.interaction" and definite["sufficientOnly"]
+        assert definite["requires"] == [*swap["requires"][:-1], "selectedGroupCoverage"]
+        assert definite["dispatchOrder"] == ["locked", "receive", "selector", "miss"]
+        assert definite["coverage"]["quote"] == "Market.Exact.leaf"
+        assert definite["coverage"]["route"] == "coveredRoute"
+        assert definite["checkRunsFrames"] and definite["mayRunEntireFrame"]
+        assert definite["replayGroups"] == ["route"]
+        assert definite["guarantees"] == ["exactReceiptAndSettlement"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]

@@ -50,6 +50,30 @@ private theorem deployed : Bundle.Certified sender 0 [leaf,market] := by
     (Market.deploy sender.val owner.val [] Market.creationGas (by decide) (fun _ _ => False)).1
   certify_bundle
 
+-- The alternate deployment exercises the gate, empty data, a selector
+-- miss and every named group. With 114 gas the 115-gas gate itself fails.
+open Market.Replay in
+private def nextPartition : Bool := Id.run do
+  let j := Bundle.result initial [leaf,market]
+  let call := fun data => ({frame := ⟨owner,owner,sender,0,data,114,false⟩} : Request)
+  let observedAs := fun (k : State) (data : Bytes) (expected : Next.Group) =>
+    let i := call data
+    Next.classify (i.credit k) i.frame == expected && Next.checkNext [] owner k i &&
+      match Next.interaction [] owner k i, driveJournal k [i] with
+      | some (some o), some ([q],_) =>
+        o.exit == .exception && o.gasLeft == 0 && o.exit == q.receipt.exit && q.receipt.gasLeft == 0
+      | _, _ => false
+  if Next.selectors.length != 34 || !observedAs j [] .receive || !observedAs j [0] .miss ||
+      !observedAs {j with ledger.state.transient := fun _ _ => 1} [] .locked then return false
+  for (tag,kind) in Next.selectors do
+    let data := EVM.write 4 tag
+    if !observedAs j data kind || !observedAs j (data ++ [0xaa,0xbb]) kind ||
+        Next.classify j (call (data.take 3)).frame != .miss then return false
+  let i := call (EVM.write 4 (Exchange.entry .approve).tag ++ EVM.write 32 leaf.target.val ++ EVM.write 32 7)
+  return !Next.checkNext [] owner j i && Next.checkNext [sender.val,leaf.target.val] owner j i
+
+example : nextPartition = true := by native_decide
+
 -- Use the standalone theorem on a different deployment from the receipt fixture.
 -- Any finite input list is allowed, including one with an inadmissible suffix.
 example : ServiceRoots.Prefixes [leaf,market] (Bundle.result initial [leaf,market])

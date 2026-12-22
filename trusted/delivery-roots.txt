@@ -712,6 +712,7 @@ Hence.Market.NetworkDelivery
 Hence.Market.NextInteraction
 Hence.Market.NextLiquidity
 Hence.Market.NextLocal
+Hence.Market.NextProgress
 Hence.Market.NextQuote
 Hence.Market.NextRoute
 Hence.Market.NextSeries
