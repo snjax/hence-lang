@@ -2,6 +2,7 @@
 from pathlib import Path
 
 MODULE = "Hence.IR.Auto.SourceBook"
+MODEL_MODULE = "Hence.DSL.Fixed.BookSource"
 NAMESPACE = "HenceSourceBook"
 
 
@@ -9,8 +10,8 @@ def profile(program: str) -> bool:
     return f"import {MODULE}\n" in program
 
 
-def declarations(raw: bytes) -> str:
-    return f"""import {MODULE}
+def declarations(raw: bytes, *, model_only=False) -> str:
+    return f"""import {MODEL_MODULE if model_only else MODULE}
 
 namespace {NAMESPACE}
 open Hence DSL.Fixed

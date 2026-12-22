@@ -672,7 +672,8 @@ def main():
     prop.add_argument("--out", type=Path, help="save the Lean proof or select an existing proof for --check")
     prop.add_argument("--check", action="store_true",
                       help="recheck the proof at --out without executing supplied Lean. Auto only, with "
-                           "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, --property or --indexed-relation")
+                           "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, "
+                           "--conserves-supply, --property or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -1013,9 +1014,10 @@ def main():
                                               args.out, check=args.check, trust=args.trust)
             if args.capacity is not None:
                 raise ValueError("--capacity requires --indexed-relation")
-            if args.check and (args.engine != "auto" or not (order or args.nondecreasing_ratio)):
+            if args.check and (args.engine != "auto" or not (order or args.nondecreasing_ratio or args.conserves_supply)):
                 raise ValueError("prove --check supports Auto --constant, --nondecreasing, "
-                                 "--nonincreasing, --nondecreasing-ratio and --indexed-relation only")
+                                 "--nonincreasing, --nondecreasing-ratio, --conserves-supply, --property "
+                                 "and --indexed-relation only")
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--nondecreasing-ratio requires the Auto kernel checker without assumptions")
@@ -1026,7 +1028,8 @@ def main():
                 if args.assume or args.engine != "auto" or (args.trust and not args.package):
                     raise ValueError("--conserves-supply requires an account book and uses --trust only with --package")
                 import book_property
-                return book_property.prove(args.source.read_bytes(), args.out, args.package, args.trust)
+                return book_property.prove(args.source.read_bytes(), args.out, args.package, args.trust,
+                                           check=args.check)
             if args.no_round_trip:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--no-round-trip accepts only a pool source and optional --out and --package")

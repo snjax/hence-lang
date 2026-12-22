@@ -103,7 +103,25 @@ hence prove examples/fixed/Token.hence --conserves-supply --out Supply.lean
 
 For each valid constructor amount `n`, the proof establishes successful initialization. After any finite history of calls, both the supply and the sum of the balances still equal `n`. This excludes a method that quietly mints matching amounts of supply and balance while preserving the equality between them. The sum covers **all** addresses, including those receiving their first transfer. A call that reverts leaves the previous state in the history.
 
-Lean checks the exact source bytes and every endpoint of the parsed account book. The proof works with either allowance policy and with typed errors. It needs no EVM image or storage assumptions. It uses the specialized [account book interpretation](../Hence/DSL/Fixed/Source.lean). The separate build and verification steps above check deployment and execution under the reported storage assumptions.
+Lean checks the exact source bytes and every endpoint of the parsed account book. The proof works with either allowance policy and with typed errors. It imports only DSL modules, including the [account book interpretation](../Hence/DSL/Fixed/Source.lean). It needs no EVM image or storage assumptions.
+
+### Reusing one proof across implementations
+
+Keep `Supply.lean` as the approved model proof. Check it directly, then apply it to the direct package built above and to a second implementation with a transient guard.
+
+```sh
+token=examples/fixed/Token.hence
+hence prove "$token" --conserves-supply --out Supply.lean --check
+hence build "$token" .work/guarded-token --guarded --trust native
+for pkg in .work/token .work/guarded-token; do
+  hence prove "$token" --conserves-supply --out Supply.lean --check \
+    --package "$pkg" --trust native
+done
+```
+
+The checker compares the file with a local reconstruction byte for byte and runs only its own copy. It checks the model with the Lean kernel on every replay and leaves the file untouched. Changing the allowance policy invalidates the saved proof even if the new policy also conserves supply.
+
+For each package, `--trust native` applies only to implementation verification. The checker replays the original delivery theorem and links that implementation to the same source proof. The combined theorem must use exactly the package's extra trusted facts. The two implementations may differ in code and gas use.
 
 ### Checking the deployed token
 
@@ -113,7 +131,7 @@ hence prove examples/fixed/Token.hence --conserves-supply \
 lake env lean --trust=0 Delivered.lean
 ```
 
-This command rechecks the package, then proves conservation for its exact creation and runtime bytes. It accepts both direct and guarded local entry. To build the guarded variant, add `--guarded` to the token build command above. The theorem covers successful creation at a non-precompile address followed by any finite history of direct calls, including reverts. Changing even whitespace in the approved source requires a new package.
+With a fresh output path and no `--check`, this command exports a combined proof for the exact creation and runtime bytes. It accepts both direct and guarded local entry. The theorem covers successful creation at a non-precompile address followed by any finite history of direct calls, including reverts. Changing even whitespace in the approved source requires a new package.
 
 The exported `Hence.Request.delivered` retains the package theorem and adds two distinct results.
 

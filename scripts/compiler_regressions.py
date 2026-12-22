@@ -337,7 +337,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_three_pool_gas.py")
         run(sys.executable, "-B", "scripts/test_pool_scenario.py", "--linked")
         run(sys.executable, "-B", "scripts/test_pool_project.py")
-        run(sys.executable, "-B", "scripts/test_book_property.py")
+        run(sys.executable, "-B", "scripts/test_book_property.py", "--linked")
         run(sys.executable, "-B", "scripts/test_source_book.py")
         if os.environ.get("FIXED_ANVIL") == "1":
             run(sys.executable, "-B", "scripts/test_fixed_multi_events.py")

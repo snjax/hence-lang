@@ -57,12 +57,18 @@ still require their original directory layout.
 
 ```sh
 hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check
+hence prove examples/fixed/Token.hence --conserves-supply --out .work/Supply.lean --check \
+  --package .work/token --trust native
 ```
 
 For the [account model](../docs/fixed.md), this checks initial issuance and
 preservation of the sum of balances over every admitted history. Like
-`--no-round-trip`, this command works on the source alone. To check a
-local token deployment as well, append `--package .work/token --trust native`.
+`--no-round-trip`, this command works on the source alone. Use `--check`
+to replay the same strict model proof across [direct and guarded token
+implementations](../docs/fixed.md#reusing-one-proof-across-implementations).
+With a package, `--trust native` applies only to the implementation.
+To export the combined theorem, supply a new output path and omit `--check`.
 After successful deployment at a non-precompile address, `StoredSupply`
 proves conservation in the actual storage after every finite history of
 direct calls. It needs no assumptions about allowance keys. The separate
@@ -990,7 +996,7 @@ hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check 
 
 The first two commands prove and replay a property of the DSL model alone. The expression can reference scalar fields and definitions. When a constructor takes arguments, the theorem covers transitions after any admissible initialization. Constructor arguments are out of scope in the expression. For example, use `hence prove examples/auto/Initial.hence --nonincreasing held`.
 
-Auto supports `prove --check` for `--constant`, `--nondecreasing`, `--nonincreasing`, `--nondecreasing-ratio` and `--indexed-relation`. Give the original source, property and existing proof path. The checker regenerates the proof locally, compares it byte for byte, then sends only its own reconstruction to Lean. It leaves the files unchanged. Changes to the source, query or generator may require a new proof. For a trusted scalar proof, repeat the original `--trust` policy and supply the adjacent `.lean.trust.json` report. Replay checks the full list of trusted facts. Ratio proofs use the strict policy.
+Auto supports `prove --check` for `--constant`, `--nondecreasing`, `--nonincreasing`, `--nondecreasing-ratio`, `--conserves-supply`, `--property` and `--indexed-relation`. Give the original source, property and existing proof path. The checker regenerates the proof locally, compares it byte for byte, then sends only its own reconstruction to Lean. It leaves the files unchanged. Changes to the source, query or generator may require a new proof. For a trusted scalar proof, repeat the original `--trust` policy and supply the adjacent `.lean.trust.json` report. Replay checks the full list of trusted facts. Ratio and supply model proofs use the strict policy.
 
 The last command lifts that same model proof to a specific implementation. The checker independently reconstructs the package's deployment and runtime obligations, including constructor inputs and ABI, and checks the combined theorem. Repeat `--package` to check that implementation again. A proof saved with `--out` contains only the model part. With `--trust` the report covers the combined theorem, so repeat the original package choice as well.
 
