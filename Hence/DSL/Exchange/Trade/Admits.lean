@@ -49,7 +49,7 @@ theorem admits_iff (ok : a.Valid) (pre : Ambient.Clean s)
   · rename_i active
     obtain ⟨nf,mf,dest,quiet⟩ := Order.bounds ok sender valid
     obtain ⟨ht,hn,hm⟩ := Order.values (a := a) (s := s) (caller := caller) (static := static) order
-    exact reserve _ _ ok pre h sender nf mf dest quiet (Order.free active) ht hn hm
+    exact reserve _ _ ok pre h sender nf mf dest quiet (Order.free active) ht hn hm order.strict
   · exact Matches.done pre _ _ _ _
 
 end Hence.DSL.Exchange.Full.Trade

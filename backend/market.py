@@ -373,7 +373,7 @@ def price_guard(plan, entries, path):
     return check + ' OR'
 
 
-def direct(emit, method, plan, entries, logs):
+def direct(emit, method, plan, entries, logs, *, fixed_layout):
     rows = plan['direct']
     def limit(path):
         return price_guard(plan, entries, path)
@@ -413,7 +413,12 @@ def direct(emit, method, plan, entries, logs):
     eth_before(emit)
     emit("@priceInput JUMP")
     # [bought, min, recipient] -> [bought, sold, result, recipient]
-    emit(f"eiPrice: DEST {limit('ethInput')} {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
+    if fixed_layout and price_rule(plan, entries, "ethInput") == (True, None, True):
+        # All three buyers require a strict payout. VALUE DUP2 recovers
+        # the byte and three gas spent on ISZERO on the successful path.
+        emit(f"eiPrice: DEST SWAP1 DUP2 GT ISZERO {FAIL} VALUE DUP2 @payToken JUMP")
+    else:
+        emit(f"eiPrice: DEST {limit('ethInput')} {FAIL} DUP1 VALUE SWAP1 @payToken JUMP")
     emit(f"ethOutput: DEST {guards['ethOutput']} acquireEO: {ACQUIRE}")
     reserve(emit, "eoReserve")
     emit("@eoPrice 4 LOAD 0 MLOAD")
@@ -541,7 +546,7 @@ def link_runtime(plan, *, compact_tail=False, fixed_seed=False):
     helpers(emit, plan["selectors"])
     method = arms(emit, coverage, plan["payable"])
     liquidity(image, method, logs, plan["liquidity"], fixed_seed=fixed_seed)
-    direct(emit, method, plan, rows, logs)
+    direct(emit, method, plan, rows, logs, fixed_layout=fixed_seed)
     routes(emit, method, plan["routes"], plan["selectors"], rows)
     coverage.finish()
     data = image.link()

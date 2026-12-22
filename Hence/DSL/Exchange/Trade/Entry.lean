@@ -39,7 +39,7 @@ set_option maxHeartbeats 2000000 in
 theorem gate (order : Order) (a : Ambient) (s : State) (caller : Nat) (static : Bool)
     (rs : List Answer) (valid : order.Valid) :
     program.execute order.target a {sender := caller,args := order.args,read := s,static} rs =
-      if order.active a then start order a s caller static rs else done rs [] [] := by
+      if order.active a then start order a s caller static rs order.strict else done rs [] [] := by
   rw [mapped]
   cases order <;> (try (rename_i to; cases to)) <;> (try cases ‹Exact›)
   all_goals

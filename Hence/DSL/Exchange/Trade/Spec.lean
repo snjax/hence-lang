@@ -127,13 +127,31 @@ def priced (a : Ambient) (s : State) (caller : Nat) (trade : Trade) (static : Bo
   | .success p => settleAt a s caller trade static rs tr strict p
   | .failure _ => stop s rs tr
 
+/-- Infer a candidate comparison from the one-token minimum on empty calldata.
+    This is independent of the fee operands in the price expression. The complete
+    source check and Build.mapped also require both named buyers to agree. -/
+def payoutStrict? (p : Service.Program) : Option Bool := do
+  let some (.finish actions _) := p.receive | none
+  actions.findSome? fun
+    | .rule ⟨[],.require (.le (.lit 1) _) none⟩ none => some false
+    | .rule ⟨[],.require (.lt (.lit 1) _) none⟩ none => some true
+    | _ => none
+
+def payoutStrict : Bool := by_elab
+  let some strict := payoutStrict? program | throwError "missing ETH input payout bound"
+  return Lean.toExpr strict
+
+def Order.strict : Order → Bool
+  | .ether .input .. | .receive => payoutStrict
+  | _ => false
+
 def quote (a : Ambient) (s : State) (caller : Nat) (order : Order)
     (static : Bool) (rs : List Answer) : Verdict :=
   if order.active a then
     let trade := order.trade a caller
     ask s rs [] (token s) balanceOf [a.self] fun reserve rest tr =>
       priced a s caller trade static rest tr
-        (ordered trade.direction trade.exact (a.balance-a.value) reserve trade.amount)
+        (ordered trade.direction trade.exact (a.balance-a.value) reserve trade.amount) order.strict
   else stop s rs
 
 end Hence.DSL.Exchange.Full.Trade

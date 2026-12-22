@@ -8,6 +8,16 @@ open EVM World.Execution DSL.Exchange DSL.Exchange.Full.Trade
 set_option maxRecDepth 14000
 set_option maxHeartbeats 620000
 
+/-- The strict test adds ISZERO. On success, VALUE DUP2 also saves one
+    instruction, preserving the total gas, stack and jump destination. -/
+def payoutOK (limit result : Nat) := if payoutStrict then limit < result else limit ≤ result
+
+instance (limit result : Nat) : Decidable (payoutOK limit result) := by
+  unfold payoutOK
+  split <;> infer_instance
+
+def payoutFailure := if payoutStrict then 26 else 23
+
 namespace Arm
 
 def preCost : Arm → Nat

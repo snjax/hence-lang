@@ -30,21 +30,40 @@ theorem Checks.limit {f g : EVM.Frame} {fee fail : Nat} {ok : Prop} [Decidable o
   rw [rejected]
   exact .rejected rfl
 
+private theorem payout_ite (limit result : Nat) (ok bad : DSL.Exchange.Full.Liquidity.Verdict) :
+    (if payoutStrict && result == limit then bad else if limit ≤ result then ok else bad) =
+      if payoutOK limit result then ok else bad := by
+  unfold payoutOK
+  by_cases eq : result = limit
+  · by_cases strict : payoutStrict = true <;> simp [strict,eq]
+  · simp [eq, show limit < result ↔ limit ≤ result by omega]
+
+private theorem Checks.payoutLimit {f g : EVM.Frame} {fee fail limit result : Nat}
+    {model : Model} (h : Live o p o.source) (snap : snapshot p = d) (cpu : p.cpu = f)
+    (path : Reaches d f g (decide (payoutOK limit result)) fee fail)
+    (next : payoutOK limit result → Checks o (World.Execution.next p fee g p.journal) tr model) :
+    Checks o p tr (fun rs =>
+      if payoutStrict && result == limit then stop o.source rs tr
+      else if limit ≤ result then model rs else stop o.source rs tr) := by
+  simp only [payout_ite]
+  exact Checks.limit h snap cpu path next
+
 theorem Checks.settle (h : Live o p o.source) (snap : snapshot p = d)
     (cpu : p.cpu = ⟨k.price,n::k.stack d,m⟩)
     (mem : m.length = 64) (fit : n < 2^256) (ok : (env d).Valid)
     (valid : (k.order d).Valid) (silent : k = .receive ↔ d.input.data.length = 0) :
     Checks o p tr (fun rs =>
-      settle (env d) o.source d.caller (k.trade d) false rs tr n) := by
+      settleAt (env d) o.source d.caller (k.trade d) false rs tr (k.order d).strict n) := by
   subst d
   have sender : (snapshot p).caller < 2^160 := p.env.sender.isLt
   have bounds := Order.bounds ok sender valid
   have fits := Nat.lt_of_le_of_lt ok.payment ok.balance
   let to : Address := ⟨(k.trade (snapshot p)).recipient,bounds.2.2.1⟩
   cases k <;> (try cases ‹Exact›)
+  all_goals simp only [Arm.order,Order.strict,settleAt,Bool.false_and,Bool.false_eq_true,↓reduceIte]
   case receive =>
     have yes : p.env.data.length = 0 := silent.mp rfl
-    refine Checks.limit (model:=fun rs => sellETH o.source false p.env.sender.val
+    refine Checks.payoutLimit (model:=fun rs => sellETH o.source false p.env.sender.val
       p.env.sender.val p.env.value n [] rs tr) h rfl cpu
       (etherInput (snapshot p) m n p.env.sender.val 1) ?_
     intro _
@@ -55,7 +74,7 @@ theorem Checks.settle (h : Live o p o.source) (snap : snapshot p = d)
     exact finish
   case ether.input tx =>
     have no : p.env.data.length ≠ 0 := fun e => by cases silent.mpr e
-    refine Checks.limit (model:=fun rs => sellETH o.source false p.env.sender.val
+    refine Checks.payoutLimit (model:=fun rs => sellETH o.source false p.env.sender.val
       to.val p.env.value n [n] rs tr) h rfl cpu
       (etherInput (snapshot p) m n to.val (arg (snapshot p) 4)) ?_
     intro _

@@ -1,24 +1,31 @@
 import Hence.Market.Direct.Price
 
 namespace Hence.Market.Direct
-open EVM World.Execution
+open EVM World.Execution DSL.Exchange.Full.Trade
 set_option maxRecDepth 48000
 set_option maxHeartbeats 880000
 
 variable (d : Snapshot) (m : Bytes) (result to : Nat)
 
+private def payPC := if payoutStrict then 2268 else 2267
+
 theorem etherInput (limit : Nat) :
     Reaches d ⟨2260,[result,limit,to],m⟩
-      ⟨2358,[result,d.input.value,result,to],m⟩ (decide (limit ≤ result)) 42 23 := by
+      ⟨2358,[result,d.input.value,result,to],m⟩ (decide (payoutOK limit result)) 42 payoutFailure := by
   have check : Reaches d ⟨2260,[result,limit,to],m⟩
-      ⟨2267,[result,to],m⟩ (decide (limit ≤ result)) 23 := by
+      ⟨payPC,[result,to],m⟩ (decide (payoutOK limit result)) payoutFailure := by
     apply Reaches.guarded (by simp)
-    walk dest,swap,dup2,lt,push1 63,branch
-    simp only [Proof.flag_zero,Nat.not_lt,decide_eq_true_eq]
+    first
+    | walk dest,swap,dup2,lt,push1 63,branch
+      simp only [Proof.flag_zero,Nat.not_lt,decide_eq_true_eq]
+    | walk dest,swap,dup2,gt,iszero,push1 63,branch
+      simp only [Proof.flag_zero,gt_iff_lt,Nat.not_lt,Nat.not_le,decide_eq_true_eq]
     exact .refl _
-  have path : ReadPath code d ⟨2267,[result,to],m⟩ 19
+  have path : ReadPath code d ⟨payPC,[result,to],m⟩ (42-payoutFailure)
       ⟨2358,[result,d.input.value,result,to],m⟩ := by
-    walk dup1,value,swap,push2 2358,jump
+    first
+    | walk dup1,value,swap,push2 2358,jump
+    | walk value,dup2,push2 2358,jump
     exact .refl _
   exact check.extend path
 

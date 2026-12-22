@@ -64,12 +64,14 @@ def boundary(code, minimum):
 
 
 def specialization():
-    # Let the parser infer both parameters including a strict threshold.
+    # Infer both strict comparisons alongside the fee change.
     # These are hints only. The model checker still compares whole methods.
     files = changed("> 255")
     files["Exchange.hence"] = files["Exchange.hence"].replace(b"997", b"998")
+    files["ExchangeActions.hence"] = files["ExchangeActions.hence"].replace(
+        b"require tokens >= minTokens", b"require tokens > minTokens")
     wanted, local = market_fee.operands(files, model=True)
-    assert wanted == (998, 1000, 1, 255) and local == (997, 1000, 0, 10**9)
+    assert wanted == (998, 1000, 1, 255, 1) and local == (997, 1000, 0, 10**9, 0)
     with TemporaryDirectory() as tmp:
         stage = Path(tmp)
         package.write(package.read(SOURCE, package.SOURCES), stage / market_fee.TEMPLATE.parent)

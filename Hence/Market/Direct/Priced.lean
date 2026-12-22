@@ -20,7 +20,7 @@ theorem Checks.priced (h : Live o p o.source) (snap : snapshot p = d)
     (active : (k.order d).active (env d) = true)
     (silent : k = .receive ↔ d.input.data.length = 0) :
     Checks o p tr (fun rs =>
-      priced (env d) o.source d.caller (k.trade d) false rs tr (k.result d r)) := by
+      priced (env d) o.source d.caller (k.trade d) false rs tr (k.result d r) (k.order d).strict) := by
   have sender : d.caller < 2^160 := by rw [←snap]; exact p.env.sender.isLt
   have path := quoted ok sender valid active mem rd
   unfold Arm.afterQuote at path

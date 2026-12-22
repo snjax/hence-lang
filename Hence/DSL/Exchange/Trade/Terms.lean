@@ -13,7 +13,7 @@ set_option maxHeartbeats 4000000
 theorem mapped (order : Order) (a : Ambient) (s : State) (caller : Nat) (static : Bool)
     (rs : List Answer) :
     program.execute order.target a {sender := caller,args := order.args,read := s,static} rs =
-    (entry order).execute a.value
+    (entry order order.strict).execute a.value
       {sender := caller,args := order.args,read := a.inject s,static} rs := by
   cases order with
   | receive =>

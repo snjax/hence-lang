@@ -1,4 +1,4 @@
-"""Specialize Market proofs from the linked quote views and first deposit guard."""
+"""Specialize Market proofs from the linked quote views and observed payment guards."""
 from collections import Counter
 import hashlib
 import json
@@ -19,7 +19,7 @@ def operands(files, *, model=False):
     """Ask Lean to expand local transitions and compare both quote directions."""
     modules = ["Hence.DSL.Exchange.Fee"]
     if model:
-        modules.extend(["Hence.DSL.Exchange.Sources", "Hence.DSL.Exchange.Liquidity.Spec"])
+        modules.extend(["Hence.DSL.Exchange.Sources", "Hence.DSL.Exchange.Trade.Spec"])
     lake_build.build(*modules, stdout=subprocess.DEVNULL)
     query = "".join(f"import {module}\n" for module in modules)
     query += "open Hence\nset_option maxRecDepth 160000\n"
@@ -31,6 +31,9 @@ open DSL.Exchange.Full.Liquidity.Term in
   let deps := DSL.Exchange.Full.dependencies shares base
   let .ok p := DSL.Service.parse actions deps | throw (IO.userError "Invalid Exchange actions")
   let some x := Floor.select? p | throw (IO.userError "Different Exchange model: missing seed guard")
+  let some strict := DSL.Exchange.Full.Trade.payoutStrict? p |
+    throw (IO.userError "Different Exchange model: missing payout guard")
+  IO.println s!"PAYOUT {strict.toNat} {DSL.Exchange.Full.Trade.payoutStrict.toNat}"
   IO.println s!"FLOOR {x.strict.toNat} {x.amount} {defaultFloor.strict.toNat} {defaultFloor.amount}"
 """
     else:
@@ -58,11 +61,17 @@ open DSL.Exchange.Full.Liquidity.Term in
     for op, n in ((strict, amount), (base_strict, base_amount)):
         if op not in (0, 1) or not 0 <= n < (1 << 32) - op:
             raise ValueError("Different Exchange model: effective initial payment exceeds PUSH4")
-    return (net, scale, strict, amount), (base_net, base_scale, base_strict, base_amount)
+    line, = [s for s in result.stdout.splitlines() if s.startswith("PAYOUT ")]
+    payout, base_payout = map(int, line.split()[1:])
+    return (net, scale, strict, amount, payout), (base_net, base_scale, base_strict, base_amount, base_payout)
 
 
 def guard(strict, amount):
     return f"msg.value {'>' if strict else '>='} {amount}".encode()
+
+
+def payout_guard(strict):
+    return b"require tokens > minTokens" if strict else b"require tokens >= minTokens"
 
 
 def configure(root, wanted, local):
@@ -72,11 +81,14 @@ def configure(root, wanted, local):
     if local[2:] != wanted[2:]:
         actions = path.with_name("ExchangeActions.hence")
         source = actions.read_bytes()
-        pattern = re.compile(rb"\b" + re.escape(guard(*local[2:])) + rb"\b")
-        updated, count = pattern.subn(guard(*wanted[2:]), source)
-        if count != 1:
-            raise ValueError("Unexpected local Exchange deposit template")
-        actions.write_bytes(updated)
+        for render, selection in ((guard, slice(2, 4)), (payout_guard, slice(4, 5))):
+            if local[selection] == wanted[selection]:
+                continue
+            pattern = re.compile(rb"\b" + re.escape(render(*local[selection])) + rb"\b")
+            source, count = pattern.subn(render(*wanted[selection]), source)
+            if count != 1:
+                raise ValueError("Unexpected local Exchange guard template")
+        actions.write_bytes(source)
     net, scale = (str(n).encode() for n in local[:2])
     replace = dict(zip((net, scale), (str(n).encode() for n in wanted[:2]), strict=True))
     numbers = re.compile(rb"\b[0-9]+\b")
@@ -97,7 +109,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
     wanted, local = operands(files, model=model)
     fee = dict(net=wanted[0], scale=wanted[1])
     if model:
-        strict, amount = wanted[2:]
+        strict, amount, payout = wanted[2:]
+        comparison = ">" if payout else ">="
         payment = dict(comparison=">" if strict else ">=", amount=amount,
                        effectiveMinimum=max(1, amount + strict))
     if wanted == local:
@@ -105,12 +118,14 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
             if model:
                 print(f"Initial payment  {payment['effectiveMinimum']} wei minimum")
+                print(f"ETH input payout  tokens {comparison} minTokens (1 on receive)")
             return package.explain(engine, files)
         report = package.replay_reference(engine, source, folder, create, model=model, history=history,
                                           trace=trace, compare=compare, requests=requests, cover=cover)
         report["swapFee"] = fee
         if model:
             report["initialPayment"] = payment
+            report["ethInputPayout"] = comparison
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
         raise ValueError("Rebuilt Market model disagrees with selected parameters")
@@ -155,6 +170,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             raise ValueError("Unexpected specialized verifier result")
         if model and report["initialPayment"] != payment:
             raise ValueError("Unexpected specialized initial payment")
+        if model and report["ethInputPayout"] != comparison:
+            raise ValueError("Unexpected specialized ETH input payout")
         if cover:
             package.require_coverage(report.get("coverage"))
         return report

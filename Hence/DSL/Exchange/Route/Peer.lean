@@ -63,7 +63,7 @@ theorem fill {rs : List Answer} {out : Service.Outcome} {static : Bool}
       (.abi (.returned r)::rs) out t ↔ _
   rw [Trade.admits_iff ok clean h sender valid]
   simp only [Trade.quote,show order.active b = true from active,ite_true,Liquidity.ask,rf]
-  simp [order,Trade.Order.trade,ordered,priceOK.formula,Trade.priced,Trade.settleAt,Trade.settle]
+  simp [order,Trade.Order.trade,Trade.Order.strict,ordered,priceOK.formula,Trade.priced,Trade.settleAt,Trade.settle]
 
 /-- Compose the actual child entry points. The quote does not change the
     peer LP state. The same two reserves are supplied for the fill, which

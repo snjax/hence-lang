@@ -78,7 +78,7 @@ class CoverFlags(unittest.TestCase):
     def test_market(self):
         calls = SOURCE / "Exchange.requests.json"
         args = (SOURCE, self.out, "--engine", "market", "--trust", "native", "--replay", MARKET)
-        with (patch("market_fee.operands", return_value=((997, 1000, 0, 10**9),) * 2),
+        with (patch("market_fee.operands", return_value=((997, 1000, 0, 10**9, 0),) * 2),
               patch("verify_market.emit", return_value={"runtime.hex": b"test"}),
               patch("verify_market.load", return_value={"runtime.hex": b"test"}),
               patch("verify_market_history.certify") as cert):
@@ -136,14 +136,15 @@ class CoverFlags(unittest.TestCase):
             return (4, *CONFIG[1:]) if raw == b"modified" else CONFIG
 
         with (patch("pool_workspace.isolated") as isolated,
-              patch("market_fee.operands", return_value=((990, 1000, 0, 10**9), (997, 1000, 0, 10**9))),
+              patch("market_fee.operands", return_value=((990, 1000, 0, 10**9, 0), (997, 1000, 0, 10**9, 0))),
               patch("verify_three_pool.parse_config", side_effect=config)):
             isolated.return_value.__enter__.return_value = self.work, run
             for engine, trace, flag in (("market", MARKET, "--compare"), ("three-pool-linked", POOL, "--gas")):
                 model = engine == "market"
                 source = SOURCE if model else self.work
                 payload = (dict(scope="Market.ModelDelivery", swapFee=dict(net=990, scale=1000), trust=TRUST,
-                                initialPayment=dict(comparison=">=", amount=10**9, effectiveMinimum=10**9))
+                                initialPayment=dict(comparison=">=", amount=10**9, effectiveMinimum=10**9),
+                                ethInputPayout=">=")
                            if model else dict(scope="ThreePool.Linked", trust=TRUST))
                 options = dict(model=model, trace=trace, compare=model, gas=not model, requests=calls)
                 run.return_value = json.dumps(payload)

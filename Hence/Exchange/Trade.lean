@@ -32,7 +32,7 @@ theorem direct {a : DSL.Ambient} {s t : DSL.State} {o : DSL.Service.Outcome}
     Path c i ⟨pc,[xy.1,xy.2,d.amount],m⟩ (fee reject reply d.exact q)
       (landing reject reply m (evaluate d.exact xy.1 xy.2 d.amount) q) ∧
     (program.admits order.target a {sender := caller,args := order.args,read := s,static}
-        (.abi (.returned r)::rs) o t ↔ priced a s caller d static rs tr q = some (o,t)) := by
+        (.abi (.returned r)::rs) o t ↔ priced a s caller d static rs tr q order.strict = some (o,t)) := by
   dsimp only
   constructor
   · have eth := Nat.lt_of_le_of_lt (Nat.sub_le a.balance a.value) ok.balance

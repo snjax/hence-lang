@@ -23,7 +23,7 @@ abbrev moved := Order.moved
 private def fill (d : Snapshot) (k : Arm) (n : Nat) : Option Fill :=
   if exactOutput k then
     if n ≤ d.input.value then some ⟨n,(k.trade d).amount,n⟩ else none
-  else if (k.trade d).limit ≤ n then some ⟨d.input.value,n,n⟩ else none
+  else if payoutOK (k.trade d).limit n then some ⟨d.input.value,n,n⟩ else none
 
 /-- None predicts an empty REVERT, including invalid orders and slippage.
     No call, gas or journal outcomes are inputs to the prediction. -/
@@ -79,10 +79,10 @@ private def ready (j : State) (f : Frame) (x : Address) (d : Snapshot) (k : Arm)
       let t := next q 22 ⟨2332,[n,dst.val],m⟩ q.journal
       decide (22 ≤ q.env.gas) && refundReady j f x dst n (k.trade d).amount t
     else decide (22+5 ≤ q.env.gas)
-  else if (k.trade d).limit ≤ n then
+  else if payoutOK (k.trade d).limit n then
     let t := next q 42 ⟨2358,[n,d.input.value,n,dst.val],m⟩ q.journal
     decide (42 ≤ q.env.gas) && deliverable j f x dst ⟨d.input.value,n,n⟩ t
-  else decide (23+5 ≤ q.env.gas)
+  else decide (payoutFailure+5 ≤ q.env.gas)
 
 /-- The only child code run by this check is the installed token.
     A positive refund additionally requires an empty-code recipient. -/
@@ -128,7 +128,7 @@ private theorem sale (j : State) (x dst : Address) (d : Snapshot) (k : Arm) (n :
       if exactOutput k then
         limit j p (n ≤ d.input.value) 22 22 ⟨2332,[n,dst.val],p.cpu.memory⟩
           (refund j x n (k.trade d).amount dst)
-      else limit j p ((k.trade d).limit ≤ n) 42 23
+      else limit j p (payoutOK (k.trade d).limit n) 42 payoutFailure
         ⟨2358,[n,d.input.value,n,dst.val],p.cpu.memory⟩ (Meter.deliver j x d.input.value n n dst) := by
   cases k <;> (try cases ‹DSL.Exchange.Exact›) <;>
     simp only [supported,exactOutput,settle,Bool.false_eq_true,↓reduceIte] at ok ⊢

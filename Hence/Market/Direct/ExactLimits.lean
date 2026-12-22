@@ -38,7 +38,7 @@ def settle (j : State) (token : Address) (d : Snapshot) (k : Arm) (n : Nat)
   let t := k.trade d
   match k with
   | .receive | .ether .input _ =>
-    limit j p (t.limit ≤ n) 42 23 ⟨2358,[n,d.input.value,n,to.val],m⟩
+    limit j p (payoutOK t.limit n) 42 payoutFailure ⟨2358,[n,d.input.value,n,to.val],m⟩
       (deliver j token d.input.value n n to)
   | .ether .output _ =>
     limit j p (n ≤ d.input.value) 22 22 ⟨2332,[n,to.val],m⟩

@@ -102,7 +102,7 @@ def predict (j : State) (f : Frame) (kind : Kind) (p : Path) : Prediction Fill :
     let .success eth := sell d.amount | return {calls}
     if eth < d.etherLimit then return {calls}
     let bought := match buy eth with
-      | .success n => if d.limit ≤ n then some n else none
+      | .success n => if Direct.payoutOK d.limit n then some n else none
       | .failure _ => none
     return forward j f p calls .input d.amount eth bought
   | .output =>

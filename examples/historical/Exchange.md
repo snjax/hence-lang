@@ -50,6 +50,14 @@ hence verify .work/NewFloor .work/NewFloorPackage --engine market --trust native
 
 The original below-minimum probe sends 999,999,999 wei. At the new minimum of 256 wei that amount would seed the pool. The recorder therefore sends 255 wei in transaction 38. All other transaction inputs are unchanged. The historical V1 replay keeps its original probe, so `--compare` rejects the mismatched inputs.
 
+## Changing the minimum payout comparison
+
+In a copy of [ExchangeActions.hence](ExchangeActions.hence), change `require tokens >= minTokens` in `ethInput` to `require tokens > minTokens`. Run `hence build` and `hence verify` with `--engine market --trust native`. The report records `ethInputPayout` as `">"` or `">="`.
+
+Both exact-input ETH buyers and `receive()` share this check. A payment buying exactly one token unit now fails on empty calldata. A two-pool exact-input trade also reverts when the second pool quotes exactly the requested minimum. The exact-output methods keep their original comparison. All three entry points must agree for the complete Market profile.
+
+Run `python3 -B scripts/test_market_input_limit.py --anvil` to check both comparisons around equality, including rollback across two pools. Add `--model` to rebuild and verify a complete package and reject the old images.
+
 ## All 34 Methods and ETH Reception
 
 [Market.delivery](../../Hence/Market/Delivery.lean) links the exact text of three files to the creation and execution code. [Market.runtime](../../Hence/Market/Runtime.lean) looks at an arbitrary frame from the first opcode, including empty data, invalid requests, static call and already installed lock. The [Market.lifetime](../../Hence/Market/Runtime.lean) starts with the successful CREATE and gives the [history](../../Hence/Market/History.lean) any finite length with an invariants stake. An external frame can roll back even a successful nested call.
