@@ -263,6 +263,8 @@ class Inventories(unittest.TestCase):
             for key, name in ((claim, "Hence.Market.FactoryHistory"), (claim, "Hence.IR.Auto.FactoryLink"),
                               (claim, "Hence.IR.Auto.FactoryStart"), (claim, "Hence.IR.Auto.FactorySeries"),
                               (claim, "Hence.IR.GatedServiceTail"), (claim, "Hence.Market.BookFrames"),
+                              (claim, "Hence.IR.Auto.ServiceAdmits"), (claim, "Hence.IR.Auto.ServiceLocalInputs"),
+                              (claim, "Hence.IR.Auto.JournalBudget"),
                               (abi, "Hence.IR.Auto.AtomicFactory"), (abi, "Hence.DSL.Service.Json")):
                 with self.subTest(profile=profile, missing=name):
                     self.assertIn(name, roots[key])
