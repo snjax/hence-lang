@@ -260,7 +260,8 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
 The verifier reports this rule in `participants.nextDefinite`. It checks a busy transient gate first, then empty calldata, then the 34 unique selectors in the verified dispatch table. A selector miss has its own refusal path. Empty calldata uses the direct swap check. The [composition rule](../Hence/IR/Auto/ServiceProgress.lean) allows the existing forecast order to stay unchanged.
 
 * Local calls use up to 32 certified segments. Price queries require supported call-free code outside the precompiles at the current token address, even when a malformed request would skip the query. Neither check needs a fresh opening or a minimum gas budget. Use `Next.Priced` above for the stronger price guarantee.
-* Swaps, routes and liquidity use the checks above. Only the route check may execute EVM frames, including a complete replay. Forecasting an accepted request can still execute children.
+* Named direct swaps first use `Next.checkSwap`. If it declines, a matching `swapArm` can use [Coverage.Suffix](../Hence/World/CodeSuffix.lean) with a bound of 1,024 steps per path. This checks the calls actually reached. Both this check and the route check can replay a complete frame. The liquidity and empty-calldata checks retain their static rules. Forecasting an accepted request can still execute children.
+* In the [two-pool test](test_market_next_probe.py), an ETH payment to the second pool exhausts its 2,300 gas stipend. The caller reverts. The check certifies this receipt and settlement. The separate sale check still declines to certify an economic rejection. A request reaching an unsupported precompile also fails the receipt check.
 
 ### Check a sequence from deployment
 

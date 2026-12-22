@@ -304,6 +304,7 @@ def main():
         run(sys.executable, "-B", "scripts/test_service_network.py")
         run(sys.executable, "-B", "scripts/test_market_route_orders.py")
         run(sys.executable, "-B", "scripts/test_market_factory_history.py")
+        run(sys.executable, "-B", "scripts/test_market_next_probe.py")
         run(sys.executable, "-B", "scripts/test_dynamic_abi.py")
         run(sys.executable, "-B", "scripts/test_storage_suffix.py")
         run(sys.executable, "-B", "scripts/test_text_binding.py")

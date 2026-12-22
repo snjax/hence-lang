@@ -976,7 +976,9 @@ def main():
         assert definite["coverage"]["quote"] == "Market.Exact.leaf"
         assert definite["coverage"]["route"] == "coveredRoute"
         assert definite["checkRunsFrames"] and definite["mayRunEntireFrame"]
-        assert definite["replayGroups"] == ["route"]
+        assert definite["coverage"]["swap"] == "coveredSwapOrSelectedSuffix"
+        assert definite["coverage"]["receive"] == "coveredSwap"
+        assert definite["replayGroups"] == ["route", "swap"]
         assert definite["guarantees"] == ["exactReceiptAndSettlement"]
         schedule = inputs["participants"]["nextSchedule"]
         assert schedule["theorem"] == definite["theorem"] + "At.schedule"

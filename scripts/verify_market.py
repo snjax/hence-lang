@@ -281,10 +281,10 @@ def participant_report():
             partition="Market.Replay.Next.partition", classify="Market.Replay.Next.classify",
             methods=12 + SWAP_METHODS + ROUTE_METHODS + LIQUIDITY_METHODS + QUOTE_METHODS,
             receive=True, dispatchOrder=["locked", "receive", "selector", "miss"],
-            coverage=dict(localCall="checkedSegments", swap="coveredSwap", receive="coveredSwap",
+            coverage=dict(localCall="checkedSegments", swap="coveredSwapOrSelectedSuffix", receive="coveredSwap",
                           quote="Market.Exact.leaf", liquidity="coveredLiquidity", route="coveredRoute",
                           locked="gateRefusal", miss="dispatchRefusal"),
-            checkRunsFrames=True, replayGroups=["route"], mayRunEntireFrame=True, sufficientOnly=True,
+            checkRunsFrames=True, replayGroups=["route", "swap"], mayRunEntireFrame=True, sufficientOnly=True,
             guarantees=["exactReceiptAndSettlement"]),
         nextSchedule=dict(
             theorem="Market.Replay.Next.AfterPrefixesAt.schedule",

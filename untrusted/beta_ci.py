@@ -31,6 +31,7 @@ SUITES = {
         (*PY, "scripts/test_factory_start.py"),
         (*PY, "scripts/test_factory_series.py"),
         (*PY, "scripts/test_market_factory_history.py"),
+        (*PY, "scripts/test_market_next_probe.py"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
