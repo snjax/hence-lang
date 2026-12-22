@@ -403,8 +403,7 @@ def replay_report(history, trust, requests=None):
                                               "using covered coin cells and the listed reads in order")
         inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf",
                                             "using the prefix LP ledger and the listed reads in order")
-        inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal",
-                                                "using the prefix pool state with no external calls")
+        inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal")
         inputs["moveFrames"] = frame_guarantee(
             history.move_prices, "After", "afterPrefix",
             "using the prefix pool state and covered coin and LP ledger entries in call order",
@@ -565,19 +564,31 @@ def check_frame_coverage(history, abi):
         raise ValueError("journal frame budgets do not cover the pool ABI exactly")
 
 
-def frame_guarantee(rows, theorem, rule, prediction, *, namespace="JournalReplay.Participants."):
-    return dict(
+def frame_guarantee(rows, theorem, rule, prediction=None, *, namespace="JournalReplay.Participants."):
+    report = dict(
         theorem=namespace + theorem,
         rule=namespace + rule,
         scope="next direct pool call after any executed direct prefix covered by any checked book",
         admitted=dict(rule="JournalReplay.Participants.PrefixResult.admitted",
                       book="JournalReplay.Participants.ready",
                       histories=["closedHistories", "ordinaryHistories"], cut="any request boundary"),
+        unit="gas excluding transaction intrinsic and access list charges", rows=rows)
+    if rule == "NextLocal":
+        return dict(
+            report,
+            requires=["fresh transaction opening, payable request, zero value, matching selector and minimum length",
+                      "writable frame for a state change"],
+            result="exact journal receipt and settlement, including DSL denials and invalid argument widths",
+            gas=dict(threshold="at most the listed frame gas",
+                     below="exception with rollback and zero gas left",
+                     funded="DSL return or revert with exact bytes and remaining gas",
+                     externalCalls=False))
+    return dict(
+        report,
         requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
                   "writable frame for a state change", "at least the listed frame gas",
                   "successful DSL prediction " + prediction],
-        result="successful journal receipt returning the predicted ABI bytes",
-        unit="gas excluding transaction intrinsic and access list charges", rows=rows)
+        result="successful journal receipt returning the predicted ABI bytes")
 
 
 def trace_binding(history, requests=None, *, image=literal):

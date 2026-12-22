@@ -82,6 +82,22 @@ def test : IO Unit := do
       Participants.admit a who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) rest then
     throw <| IO.userError "wrong input scope"
   let j := a.entry
+  -- The same checked domain also admits short and malformed calldata, DSL
+  -- denials and calls that run out of gas. Probe both sides of the thresholds.
+  let invoke := fun (sig : Nat) (args : List Nat) (gas : Nat) => JournalReplay.call 0xa000
+    a.client.target (EVM.write 4 sig ++ args.flatMap (EVM.write 32)) gas 1700000801 true
+  let owner := invoke 0x8da5cb5b []
+  let badIndex := invoke 0x4903b0d1 [3]
+  let denied := invoke 0xe3698853 []
+  let edge := [owner 2323, owner 2324, badIndex 239, badIndex 240, denied 2448, denied 2449,
+    denied 26790, invoke 0x6b441a40 [2^160] 50451, invoke 0x6b441a40 [] 50451, invoke 0xabcdeffe [] 50451]
+  unless ordinary a edge do throw <| IO.userError "boundary cases not admitted"
+  let some (steps,_) := ServiceReplay.driveJournal j edge | throw <| IO.userError "missing boundary outcome"
+  let expected : List Exit := [.exception,.returned (EVM.write 32 {first["from"]}),.exception,.reverted [],
+    .exception,.reverted [],.reverted [],.reverted [],.reverted [],.reverted []]
+  unless steps.map (·.receipt.exit) == expected && steps.all (·.receipt.observed.isEmpty) &&
+      steps.map (·.receipt.gasLeft) == [0,0,0,0,0,0,26790-2449,50451-237,50451-212,50451-160] do
+    throw <| IO.userError "wrong boundary result, calls or gas"
   -- Removing the handoff releases its entire reserve for the first payer.
   -- Calculate that amount from the recorded transaction limit independently.
   let available := fun x => j.ledger.balance x - if x == {first["from"]} then {reserve} else 0

@@ -4,8 +4,9 @@ import Hence.ThreePool.Proposals
 import Hence.ThreePool.Kernels
 
 /-! Estimates for local actions from the same checked code and semantics
-used in the linked proof. Inputs must pass the ABI checks, the caller
-must supply a writable, unlocked frame and the row's state precondition. -/
+used in the linked proof. Inputs need the right selector, minimum size
+and zero value. On a writable, unlocked frame satisfying the row's state
+precondition, the price includes any rejection by the width checks. -/
 namespace Hence.ThreePool.LocalGas
 open EVM IR IR.Auto IR.Auto.Batch IR.Auto.Batch.Timed FrameProof DSL.ThreePool
 set_option maxRecDepth 64000

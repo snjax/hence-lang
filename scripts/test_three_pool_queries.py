@@ -201,6 +201,10 @@ def check_local_frames(extra, calls):
     prices = extra["localFrames"]
     assert prices["theorem"] == "JournalReplay.Participants.LocalAfter"
     assert prices["rule"] == "JournalReplay.Participants.NextLocal"
+    assert not any("successful" in premise or "at least" in premise for premise in prices["requires"])
+    assert prices["gas"]["externalCalls"] is False
+    assert prices["gas"]["threshold"] == "at most the listed frame gas"
+    assert "revert" in prices["gas"]["funded"] and "exception" in prices["gas"]["below"]
     rows = {b["signature"]: (b["frame"], b["write"]) for b in prices["rows"]}
     assert len(rows) == 27 and sum(write for _, write in rows.values()) == 10
     assert rows["A()"] == (8827, False)

@@ -3,8 +3,8 @@ import Hence.IR.Auto.Batch.MoveEstimates
 import Hence.IR.Auto.Narrow
 
 /-! Local, guarded actions. Unlike an external-call estimate this threshold
-also bounds failing DSL outcomes. ABI validation, the lock, and the write
-mode are premises, so no prediction about a nested call is needed. -/
+also bounds failing DSL outcomes. Under an open lock and a writable frame
+this includes rejection by the input width checks before the first write. -/
 namespace Hence.IR.Auto.Batch.Timed.Calls
 open EVM World.Execution DSL.Fixed FrameProof
 
@@ -40,7 +40,9 @@ variable {σ : Type} {pre : σ → Storage.State → Prop} {post : PostFor σ}
     {labels tags indices : List Nat} {ds : List (Endpoint σ)}
 
 /-- The required storage cells may depend on the caller and on calldata.
-Only the cells used in this invocation need to represent the DSL state. -/
+Only the cells used in this invocation need to represent the DSL state.
+The row includes the verified width tests. If one fails, the frame must
+revert without a state change. An unguarded trace uses its ordinary post. -/
 def LocalFundedFor (c : Bytes) (p : Bucket.Plan) (pre : WidthGuard.InputPre σ)
     (post : PostFor σ) (d : Endpoint σ) (tr : FrameProof.Flow) (checks : List WidthGuard.Test)
     (ack : Bool := false) :=
@@ -48,10 +50,12 @@ def LocalFundedFor (c : Bytes) (p : Bucket.Plan) (pre : WidthGuard.InputPre σ)
     j.ledger.code f.codeAt = c → World.Calls.precompile f.codeAt = false →
     Region.sig (World.Pure.input f) = FixedEntry.tag d.header →
     Region.allowed d.header.size (World.Pure.input f) →
-    WidthGuard.accepted d.header (World.Pure.input f) = true →
     Remote.Ready j f true → pre f a (project j f.owner) →
     priceWidths c p d.header tr checks ack = some b →
-    BoundedReceipt j f (post d a (Surface.message j f) (World.Pure.input f) (project j f.owner)) b.frame ack
+    BoundedReceipt j f
+      (if checks.all (·.clean (World.Pure.input f)) then
+        post d a (Surface.message j f) (World.Pure.input f) (project j f.owner)
+       else fun rev t => rev = true ∧ t = project j f.owner) b.frame ack
 
 def LocalFunded (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop)
     (post : PostFor σ) (d : Endpoint σ) (tr : FrameProof.Flow) (checks : List WidthGuard.Test) (ack : Bool := false) :=
@@ -99,7 +103,7 @@ theorem flowSchedule {ts : List FrameProof.Flow}
     flowRows c p pre post (pick ds indices) ts := by
   unfold flowRows
   apply certifyRows (bySize FrameProof.check) ok scan wire bytes proofs
-  intro d tag t h _ _ id checked imp j f a b img native hit allow clean ready rep price
+  intro d tag t h _ _ id checked imp j f a b img native hit allow ready rep price
   simp only [bySize,FrameProof.check,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨eq,gate⟩,mode⟩ := checked
   have path := dispatch h img ready.free mem gate (hit.trans (id.trans eq.symm)) allow
@@ -112,6 +116,20 @@ def widthRows (c : Bytes) (p : Bucket.Plan) (pre : σ → Storage.State → Prop
     (ack : Header → Bool := fun _ => false) :=
   obligations (fun d t => LocalFunded c p pre post d t.flow t.tests (ack d.header)) ds ts
 
+private theorem rejectLimit {j : State} {f : World.Frame}
+    {tr : FrameProof.Flow} {ack : Bool} {checks : List WidthGuard.Test} {h : Header} {b : MoveEstimate}
+    (hit : Region.sig (World.Pure.input f) = FixedEntry.tag h)
+    (allow : Region.allowed h.size (World.Pure.input f))
+    (price : priceWidths (j.ledger.code f.codeAt) p h tr checks ack = some b) :
+    FixedEntry.fee p f h + WidthGuard.charge (World.Pure.input f) checks + 5 ≤ b.frame := by
+  unfold priceWidths priceAt at price
+  split at price <;> try contradiction
+  rename_i enabled
+  obtain ⟨gas,cost,rfl⟩ := Option.map_eq_some_iff.mp price
+  have := WidthGuard.charge_le (World.Pure.input f) checks
+  simp only [frameEstimate_eq hit allow,enabled.1,Bool.false_eq_true,↓reduceIte]
+  omega
+
 theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
     {ack : Bool} {hs : List Header} {req : WidthGuard.InputPre σ}
     (h : FixedEntry.Checked c p hs rows) (scan : jumpdests c = labels)
@@ -119,17 +137,31 @@ theorem widthFunded {d : Endpoint σ} {t : WidthGuard.Trace} {tag : Nat}
     (checked : WidthGuard.checkAs ack c p labels tag d.header.size t = true)
     (imp : WidthGuard.ImplementsFor req post d t) :
     LocalFundedFor c p req post d t.flow t.tests ack := by
-  intro j f a b img native hit allow clean ready rep price
+  intro j f a b img native hit allow ready rep price
   simp only [WidthGuard.checkAs,WidthGuard.checkAsAt,List.any_eq_true,Bool.and_eq_true,
     decide_eq_true_eq] at checked
   obtain ⟨m,mem,⟨⟨eq,gate⟩,widths⟩,mode⟩ := checked
-  have path := WidthGuard.route h img native ready.free mem gate (hit.trans (id.trans eq.symm))
-    allow widths imp.1
+  have path := fun gas => WidthGuard.route (f:={f with gas}) h img native ready.free mem gate
+    (hit.trans (id.trans eq.symm)) allow widths imp.1
   dsimp only at path
-  rw [ite_eq_left clean] at path
   subst labels c
-  exact bounded (checks:=t.tests) path native hit allow ready
-    mode (imp.2 j f a _ rep clean) (WidthGuard.charge_le _ _) price
+  rw [imp.1]
+  split
+  next clean =>
+    have entry := path f.gas
+    rw [ite_eq_left clean] at entry
+    exact bounded (checks:=t.tests) entry native hit allow ready
+      mode (imp.2 j f a _ rep clean) (WidthGuard.charge_le _ _) price
+  next dirty =>
+    have bound := rejectLimit (j:=j) hit allow price
+    refine ⟨_,_,true,project j f.owner,Nat.le_refl _,bound,⟨rfl,rfl⟩,?_⟩
+    intro gas
+    have denied := path gas
+    have bad : ¬ WidthGuard.accepted d.header (World.Pure.input {f with gas}) = true := dirty
+    rw [ite_eq_right bad] at denied
+    rw [denied,patch_project,result,WidthGuard.refused]
+    rw [apply_ite some]
+    rfl
 
 theorem widthSchedule {ts : List WidthGuard.Trace}
     (ok : FixedEntry.Checked c p (ds.map Endpoint.header) rows)

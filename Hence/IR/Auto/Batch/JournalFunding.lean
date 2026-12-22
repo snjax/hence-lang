@@ -90,6 +90,26 @@ private theorem fresh {i : Request} (start : i.opening.isSome = true) (k : State
   dsimp only
   split <;> simp [Request.before,Invocation.enter,h,Opening.enter]
 
+/-- A fresh direct call reuses the represented storage and deployed code.
+    The result applies to every payment and gas budget. -/
+theorem directEntry {i : Request} {acts : Bool}
+    (closed : Coverage.Closed pre encode ds) (gated : Gate.Screened rt)
+    (native : World.Calls.precompile owner = false) (image : k.ledger.code owner = rt)
+    (start : pre s (project k owner)) (direct : Coverage.Direct owner i.frame)
+    (opened : i.opening.isSome = true) (write : acts = true → i.frame.readOnly = false) :
+    (i.credit k).ledger.code i.frame.codeAt = rt ∧ World.Calls.precompile i.frame.codeAt = false ∧
+      Remote.Ready (i.credit k) i.frame acts ∧ pre s (project (i.credit k) i.frame.owner) ∧
+      (i.credit k).depth + 1 ≤ 1024 := by
+  obtain ⟨free,depth⟩ := fresh opened k
+  have code : (i.credit k).ledger.code i.frame.codeAt = rt := by
+    rw [i.images,direct.1,image]
+  have ready : Remote.Ready (i.credit k) i.frame acts :=
+    ⟨free,write,fun _ => by rw [i.images,direct.2,image]; exact gated⟩
+  have rep : pre s (project (i.credit k) i.frame.owner) := by
+    rw [direct.2]
+    exact closed.openTxn start (congrFun (i.slots k) owner)
+  exact ⟨code,by rw [direct.1,native],ready,rep,by rw [depth]; decide⟩
+
 /-- The journal opening, sender payment, frame envelope and receipt are
     common to all direct calls. Only the prediction and tariff vary. -/
 theorem nextDirect {d : DSL.Fixed.Endpoint σ} {limit : Nat}
@@ -107,16 +127,8 @@ theorem nextDirect {d : DSL.Fixed.Endpoint σ} {limit : Nat}
         limit (fun o => o.exit = .returned (FrameProof.payload r.values))) :
     NextDirect owner k d limit predict := by
   intro i r direct opened pay write hit allow enough prediction
-  obtain ⟨free,depth⟩ := fresh opened k
-  have code : (i.credit k).ledger.code i.frame.codeAt = rt := by
-    rw [i.images,direct.1,image]
-  have ready : Remote.Ready (i.credit k) i.frame (!d.header.view) :=
-    ⟨free,write,fun _ => by rw [i.images,direct.2,image]; exact gated⟩
-  have rep : pre s (project (i.credit k) i.frame.owner) := by
-    rw [direct.2]
-    exact closed.openTxn start (congrFun (i.slots k) owner)
-  have funded := fund i r direct code (by rw [direct.1,native]) hit allow ready rep
-    (by rw [depth]; decide) prediction
+  obtain ⟨code,normal,ready,rep,depth⟩ := directEntry closed gated native image start direct opened write
+  have funded := fund i r direct code normal hit allow ready rep depth prediction
   obtain ⟨o,ran,ok,returned⟩ := funded i.frame.gas enough
   change World.Execution.run (i.credit k) i.frame = some o at ran
   exact ⟨o,by simp [driveJournal,pay,ran],ok,returned⟩

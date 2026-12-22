@@ -85,4 +85,24 @@ example {scope : Type} {token : World.Address} {catalog : Catalogs} {initial : D
         obligations (NextLocal a.client.target k s) (pick methods selected) listed :=
   PrefixResult.admitted table.2 complete image domain accepted
 
+-- Every local denial, including an address word with dirty high bits, must
+-- revert with gas left according to the exact charge at the advertised cap.
+open Participants ServiceReplay World.Execution in
+example {owner : World.Address} {k : State} {s : Pool} {d : DSL.Fixed.Endpoint Pool}
+    {b : Timed.Calls.Local.Budget} {i : Request}
+    (row : NextLocal owner k s d b)
+    (direct : Coverage.Direct owner i.frame) (opened : i.opening.isSome = true) (pay : i.payable k)
+    (write : (!d.header.view) = true → i.frame.readOnly = false)
+    (hit : Coverage.Hit i.frame d) (allow : Coverage.Allows i.frame d)
+    (enough : b.frame ≤ i.frame.gas) (denied : Remote.program d s (i.credit k) i.frame = .fail) :
+    ∃ cost ≤ b.frame, let o : Outcome := ⟨i.credit k,.reverted [],i.frame.gas-cost,[]⟩
+      driveJournal k [i] = some ([i.record k o],i.settle k o) := by
+  obtain ⟨t,e,cost,need,bill,result,cap,actual⟩ := row i direct opened pay write hit allow
+  rw [denied] at result
+  obtain ⟨rfl,rfl⟩ : t = i.credit k ∧ e = .reverted [] := result
+  dsimp only at actual
+  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_trans cap enough))] at actual
+  exact ⟨cost,Nat.le_trans bill.1 cap,actual⟩
+
+#print axioms Participants.nextLocalRows
 end Hence.TestLocalFrames
