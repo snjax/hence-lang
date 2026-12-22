@@ -56,8 +56,8 @@ def builtins := [""")
     emit {s with feeDeadline := deadline} Events.postponed [deadline,delay]
 
   external apply_new_fee(""")
-        replace("Contract.lean", "  view coins(", """  view kill_deadline() : uint256 => pure s.killDeadline
-  view coins(""")
+        replace("Contract.lean", "  external unkill_me(", """  view kill_deadline() : uint256 => pure s.killDeadline
+  external unkill_me(""")
     if reorder or extend:
         def ordered(name):
             contract = root / SOURCE / name
@@ -72,7 +72,7 @@ def builtins := [""")
             return [r[1] for r in reversed(rows)]
 
         core, public = ordered("Contract.lean"), ordered("Public.hence")
-        assert len(core) == (26 if extend else 24) and len(public) == 14
+        assert len(core) == (24 if extend else 22) and len(public) == 16
         return core[:15] + public[:1] + core[15:17] + public[1:2] + core[17:] + public[2:]
     return None
 

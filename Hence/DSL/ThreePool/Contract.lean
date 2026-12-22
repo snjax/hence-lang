@@ -164,14 +164,10 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
   external unkill_me() => do
     require (msg.sender = s.owner)
     commit {s with killed := false}
-
-  view coins(i: uint256) : address => do
-    require (i < 3)
-    return s.coins.get i
-  view balances(i: uint256) : uint256 => do
-    require (i < 3)
-    return s.balances.get i
 }
+
+def collections : List (Projection.Indexed Pool) :=
+  [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
 
 def projections : List (Projection Pool) :=
   [⟨"killDeadline", .uint, Pool.killDeadline,none⟩, ⟨"killed", .bool, fun s => if s.killed then 1 else 0,none⟩,
@@ -207,7 +203,7 @@ theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens
 def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Pool) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
-  Projection.resolve projections coreMethods Events.builtins rest
+  Projection.resolve projections coreMethods Events.builtins rest collections
 
 def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 
@@ -236,7 +232,7 @@ theorem publicRealized : PublicRealized publicBytes :=
   ⟨publicTokens, publicAPI, publicLexed, (Option.some_get _).symm, rfl, rfl⟩
 
 def extensionFor (raw : List Nat) :=
-  (sourceTail raw).bind (Projection.resolve projections baseMethods Events.builtins)
+  (sourceTail raw).bind fun ts => Projection.resolve projections baseMethods Events.builtins ts collections
 
 def interfaceFor (raw : List Nat) : Except String Fixed.Interface := do
   let ext ← extensionFor raw

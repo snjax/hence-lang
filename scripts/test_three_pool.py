@@ -13,6 +13,9 @@ def checked_rate(files, source, package):
     changed = files[pool.PUBLIC].replace(b"feeDeadline = 0", b"ownerDeadline = 0")
     assert changed != files[pool.PUBLIC]
     rejected(lambda: pool.certify({**files, pool.PUBLIC: changed}), "Packaged DSL differs")
+    redirected = files[pool.PUBLIC].replace(b"coins[i]", b"balances[i]")
+    assert redirected != files[pool.PUBLIC]
+    rejected(lambda: pool.certify({**files, pool.PUBLIC: redirected}), "Packaged DSL differs")
     # Keep the ABI and the packaged source intact. A faulty generator that
     # substitutes a different reset target must also fail inside Lean.
     binding = pool.rate_binding

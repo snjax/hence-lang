@@ -101,27 +101,63 @@ structure Extension (σ : Type) where
   methods : List (Endpoint σ)
   events : List Fixed.Event
 
+/-- An imported fixed-size collection exports its element type and length.
+    Only the indexed read is available to the source. -/
+structure Indexed (σ : Type) where
+  field : String
+  output : Atom
+  length : Nat
+  read : σ → Nat → Nat
+
+def Indexed.getter (v : Indexed σ) (name : String) : Endpoint σ :=
+  query name [.scalar .uint] v.output fun s _ i => show Flow Nat from do
+    require (i < v.length)
+    return v.read s i
+
+private def indexed? (arrays : List (Indexed σ)) (env : Source.Bindings)
+    (ts : Source.Tokens) : Except String (Option (Endpoint σ × Source.Tokens)) := do
+  let "view" :: name :: "(" :: x :: ":" :: "UInt" :: tail := ts | return none
+  let tail := match tail with
+    | "@" :: "uint256" :: rest => rest
+    | rest => rest
+  let ")" :: "=" :: field :: "[" :: i :: "]" :: rest := tail | return none
+  Source.fresh {} [] name
+  Source.fresh {} env x
+  unless x == i do throw s!"expected {x} as index of {field}"
+  let [v] := arrays.filter (·.field == field) | throw s!"unknown or ambiguous collection {field}"
+  return some (v.getter name,rest)
+
 /-- Only external methods extend this model. Keep the expansion budget
     shared between them and reject any unused declarations. -/
-private def additional (env : Source.Bindings) : Nat → Source.Tokens → Source.Parsing (List Method)
+private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
+    (env : Source.Bindings) (events : List Fixed.Event) :
+    Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => return []
   | 0, _ => throw "too many extension methods"
   | n+1, "external" :: rest => do
+    if let some (row,more) ← indexed? arrays env rest then
+      return row :: (← additional schema arrays env events n more)
     let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
     if wide then throw "unsupported bytes32 output"
-    return m :: (← additional env n more)
+    return (← endpoint schema events m) :: (← additional schema arrays env events n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
-    (known : List Fixed.Event) (tokens : List String) : Except String (Extension σ) := do
+    (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := []) :
+    Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
-  let ms ← Source.runParser (additional (bindings schema) 16 rest)
-  let names := (base.map (·.header.name)) ++ ms.map (·.name)
+  let mut env := bindings schema
+  for a in arrays do
+    Source.fresh {} env a.field
+    unless 0 < a.length do throw "expected a nonempty collection"
+    env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
+  let ms ← Source.runParser (additional schema arrays env events 16 rest)
+  let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)
   unless logs.eraseDups.length = logs.length do throw "duplicate event"
-  return ⟨← ms.mapM (endpoint schema events),events⟩
+  return ⟨ms,events⟩
 
 /-- Bind the source bytes to every endpoint body and every event declaration. -/
 def Realizes (parsed : Except String (Extension σ)) (base methods : List (Endpoint σ))

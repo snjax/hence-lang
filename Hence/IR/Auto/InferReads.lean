@@ -35,7 +35,7 @@ private def shape (σ d : Expr) (indexed : Bool) : MetaM (Option Getter) := with
   unless ← withReducible (isDefEq want d) do return none
   let mut n := none
   if indexed then
-    let some k ← getNatValue? (← instantiateMVars count) | return none
+    let some k ← getNatValue? (← whnf (← instantiateMVars count)) | return none
     n := some k
   let name ← instantiateMVars name
   let kind ← instantiateMVars kind

@@ -1,8 +1,17 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 12 getters and two cancellations. The other 24 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters and two cancellations. The other 22 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
+
+The pool model declares three assets. These two lines expose each asset address and its reserve.
+
+```text
+external view coins(i: UInt) = coins[i]
+external view balances(i: UInt) = balances[i]
+```
+
+Each getter accepts a single `uint256` index. The model supplies the bounds and the result type. Indices 0 through 2 return an `address` or a `uint256`, respectively. Larger indices revert. To add an alias with an explicit ABI type, write `external view reserve(k: UInt@uint256) = balances[k]` in the importing contract. This exposes a read of the same state without adding storage.
 
 ## Change the fee or expose a field
 

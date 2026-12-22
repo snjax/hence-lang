@@ -9,6 +9,8 @@ contract ThreePool {
     ownerDeadline = 0
   }
 
+  external view coins(i: UInt) = coins[i]
+  external view balances(i: UInt) = balances[i]
   external view fee() = fee
   external view admin_fee() = adminFee
   external view owner() = owner

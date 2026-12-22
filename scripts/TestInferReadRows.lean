@@ -47,6 +47,21 @@ def reordered := infer_read_rows methods.reverse using moved
 #guard (infer_read_rows methods using split) == [6]
 #guard (infer_read_rows (methods.take 0) using slots).isEmpty
 
+-- Imported collection lengths are structure projections, not numeral literals.
+structure Collection where
+  length : Nat
+
+def pair : Collection := ⟨2⟩
+def projected : List (Endpoint State) := api (s, _msg) {
+  view item(i : uint256) : uint256 => do
+    require (i < pair.length)
+    return s.values i
+}
+
+#guard (infer_read_rows projected using slots) == [0]
+#guard (infer_reads projected using slots).map (fun r => (r.slot, r.count)) == [(1, some 2)]
+#guard (infer_read_rows projected using split).isEmpty
+
 -- Discovery skips non-projections. Explicitly requested rows still fail.
 #guard_msgs (drop info) in
 #check_failure (infer_reads (FrameProof.pick methods [0]) using slots)

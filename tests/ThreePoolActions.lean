@@ -91,4 +91,49 @@ def attempt (src : String) (sender : Nat) (name : String := "release") : Option 
 #guard (parse (cancel.replace "release" "revert_new_parameters")).toOption.isNone
 #guard (parse (cancel.replace "= 0" "= 1")).toOption.isNone
 #guard (parse (cancel.replace "= 0" "= 0 ownerDeadline = 0")).toOption.isNone
+
+-- Aliases must select the declared collection, element type and index bound.
+def aliases := "contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8
+  external view asset(i: UInt@uint256) = coins[i]
+  external view reserves(k: UInt) = balances[k]
+}"
+
+def getters := ((parse aliases).toOption.get (by decide +kernel)).methods
+
+open scoped Fixed in
+example : getters = api (s, _msg) {
+  view asset(i : uint256) : address => do
+    require (i < 3)
+    return s.coins.get i
+  view reserves(k : uint256) : uint256 => do
+    require (k < 3)
+    return s.balances.get k
+} := rfl
+
+def reads (m : Endpoint Pool) (i : Nat) (expected : Option Nat) : Bool :=
+  let s := {pool with coins := ⟨11,12,13⟩, balances := ⟨101,102,103⟩}
+  match m.body s ⟨77,7,100⟩ [i], expected with
+  | .done r, some value => r.values == [value] && r.state == s && r.logs.isEmpty
+  | .fail, none => true
+  | _, _ => false
+
+#guard match getters with
+  | [asset,reserves] =>
+    reads asset 0 (some 11) && reads asset 2 (some 13) &&
+    reads reserves 0 (some 101) && reads reserves 2 (some 103) &&
+    [3,2^256-1].all (fun i => reads asset i none && reads reserves i none)
+  | _ => false
+
+#guard ["asset(i: address) = coins[i]", "asset(i: UInt@uint8) = coins[i]",
+        "asset(i: UInt) = coins[k]", "asset(i: UInt) = coins[0]",
+        "asset(i: UInt) = coins[i] + 1", "asset(i: UInt, j: UInt) = coins[i]",
+        "asset(i: UInt) = fee[i]", "asset(i: UInt) = unknown[i]",
+        "asset(coins: UInt) = coins[coins]", "asset(owner: UInt) = coins[owner]",
+        "asset() = coins", "asset() = balances"].all fun bad =>
+  (parse (aliases.replace "asset(i: UInt@uint256) = coins[i]" bad)).toOption.isNone
+
+-- The ordinary reset syntax cannot write a whole collection or an element.
+#guard (parse (cancel.replace "feeDeadline" "balances")).toOption.isNone
+#guard (parse ((cancel.replace "release()" "release(i: UInt)").replace
+  "feeDeadline" "balances[i]")).toOption.isNone
 end ThreePoolActions
