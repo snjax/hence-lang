@@ -1,4 +1,5 @@
 import Hence.ThreePool.MoveQuote
+import Hence.ThreePool.ReadForecast
 import Hence.IR.Auto.Batch.ProjectInputs
 import Hence.Token.Image
 import Hence.CurveLP.Code
@@ -133,17 +134,67 @@ def negative (pool : Pool) (k : State) : IO Unit := do
     | throw <| IO.userError "rejected suffix"
   unless out.success do throw <| IO.userError "suffix changed result"
 
+open ThreePool.ReadForecast (quoteCoins quoteShares)
+
+-- Derive every answer from the same logical state as the transfer tests.
+-- Check the actual child addresses and calldata as well as the parent result.
+def readTrial (state : Run) (sender : Address) (name : String) (words : List Nat)
+    (success : Bool) (targets : List Nat) : IO Unit := do
+  let some d := methods.find? (·.header.name == name) | throw <| IO.userError name
+  let some coins := ThreePool.ReadGas.Coins.table ThreePool.code Token.code
+    | throw <| IO.userError "coin table"
+  let some shares := ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code
+    | throw <| IO.userError "LP table"
+  let some b := (coins ++ shares).find? (·.signature == d.header.canonical)
+    | throw <| IO.userError s!"missing read schedule for {name}"
+  let make := funded sender owner (IR.FixedEntry.tag d.header) words
+  let limit := b.frame + if success then 0 else 5
+  let some i := make limit | throw <| IO.userError "funding"
+  let some low := make (limit - 1) | throw <| IO.userError "low funding"
+  let coin := fun us => quoteCoins books us state.snapshot.book owner state.k state.pool coins
+  let share := fun t => quoteShares t state.snapshot.ledger state.snapshot.valid owner state.k state.pool
+  let forecast := fun j => (coin who j).orElse fun _ => share lp shares j
+  if (forecast low).isSome then throw <| IO.userError s!"{name} below proven budget"
+  if !targets.isEmpty then
+    if (coin [] i).isSome || (share 0 shares i).isSome ||
+        (share lp (shares.map fun row => {row with methods := [Assets.issue]}) i).isSome then
+      throw <| IO.userError s!"{name} accepted missing key, wrong peer or wrong schedule"
+  let some r := forecast i | throw <| IO.userError s!"incomplete forecast for {name}"
+  let (expected,next) := match r with
+    | .done x => (Exit.returned (payload x.values),x.state)
+    | .denied raw => (Exit.reverted raw,state.pool)
+  let some ([q],k) := ServiceReplay.driveJournal state.k [i]
+    | throw <| IO.userError s!"no receipt for {name}"
+  let dialogue := targets.map fun t =>
+    (t,if t == lp.val then Remote.calldata ⟨t,Assets.totalSupply,[]⟩
+       else Remote.calldata ⟨t,Assets.balanceOf,[owner.val]⟩)
+  let calls := q.receipt.observed.map fun o => (o.frame.codeAt.val,o.frame.data)
+  unless r.success == success && q.receipt.exit == expected && calls == dialogue &&
+      q.receipt.observed.all (fun o => o.frame.readOnly && o.exit.success) &&
+      agrees ⟨state.snapshot,next,k⟩ do
+    throw <| IO.userError s!"{name} disagrees with EVM"
+
 def test : IO Unit := do
   let some (unlinked,k) := deployed | throw <| IO.userError "deploy"
   let .done pool := DSL.ThreePool.init.init ⟨user.val,owner.val,1700000000⟩ args
     | throw <| IO.userError "model"
   unless agrees ⟨start who,pool,k⟩ do throw <| IO.userError "mismatched model seed"
   negative pool k
+  let empty : Run := ⟨start who,pool,k⟩
+  readTrial empty user "get_virtual_price" [] false [lp.val]
+  readTrial empty user "calc_token_amount" [10^18,50,90,1] false [lp.val]
   -- Before the handoff all three transfers complete, but the LP token
   -- refuses minting. Its parent must revert every intermediate effect.
   let deposit := [5*10^23,5*10^11,5*10^11,0]
   let _ ← trial ⟨start who false,pool,unlinked⟩ user "add_liquidity" deposit false 7 true
   let seed ← trial ⟨start who,pool,k⟩ user "add_liquidity" deposit true 7
+  readTrial seed user "get_virtual_price" [] true [lp.val]
+  readTrial seed user "calc_token_amount" [10^18,10^6,10^6,1] true [lp.val]
+  readTrial seed user "calc_withdraw_one_coin" [10^18,0] true [lp.val]
+  readTrial seed user "calc_withdraw_one_coin" [10^18,3] false []
+  readTrial seed user "admin_balances" [0] true [121]
+  readTrial seed user "admin_balances" [3] false []
+  readTrial seed stranger "donate_admin_fees" [] false []
   let _ ← trial seed user "exchange" [1,0,9000000000,0] true 2
   let _ ← trial seed user "exchange" [2,0,9000000000,0] true 4
   let _ ← trial seed user "exchange" [1,2,9000000000,2^256-1] false 1
@@ -151,6 +202,8 @@ def test : IO Unit := do
   let _ ← trial seed user "withdraw_admin_fees" [] true 3
   let _ ← trial seed stranger "withdraw_admin_fees" [] false 0
   let trade ← trial seed user "exchange" [0,2,10^21,0] true 2
+  readTrial trade user "admin_balances" [2] true [123]
+  readTrial trade user "donate_admin_fees" [] true [121,122,123]
   let _ ← trial trade user "withdraw_admin_fees" [] true 4
   let _ ← trial seed stranger "exchange" [2,0,9000000000,0] false 2 true
   let _ ← trial seed stranger "exchange" [1,0,9000000000,0] false 1 true

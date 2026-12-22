@@ -240,6 +240,10 @@ def main():
     lake_build.build("Hence.DSL.ThreePool.Contract", "Hence.DSL.Fixed.Json")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/IndexedAction.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
+    lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadForecast",
+                     "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
+                     "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolForecast.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolVectors.lean", check=True)
     lake_build.build("Hence.IR.Auto.InferReads", "Hence.IR.Auto.ActionTable",
                      "Hence.DSL.Fixed.Syntax", "Hence.DSL.Fixed.Read")
