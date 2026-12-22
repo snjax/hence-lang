@@ -203,6 +203,18 @@ def run(work, out, linked, engine, source, replay, scenarios):
             assert call["status"] == ("returned" if tx["ok"] else "reverted")
             assert call["output"] == tx["output"]
 
+    if linked and engine == "three-pool-linked":
+        from test_three_pool_budget import workload
+        journal, _, _ = workload()
+        payer = journal["requests"][-1]["from"]
+        index = len(journal["requests"]) - 1
+        journal["balances"][payer] -= 1
+        gap = work / "short.json"
+        gap.write_text(json.dumps(journal))
+        hence(work, "verify", source, work / engine, "--engine", engine, "--trust", "native",
+              "--requests", gap, "--cover",
+              reject=f"Coverage reserve short by 1 wei for {payer} at request index {index} ")
+
 
 if __name__ == "__main__":
     if not __debug__:

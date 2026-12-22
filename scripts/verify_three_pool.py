@@ -12,6 +12,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+import journal_budget
 import lake_build
 import protocol_cover as coverage
 import verify
@@ -1062,7 +1063,7 @@ end Hence.Request
 namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
-{reader_guard}{coverage.REPORT if cover else ""}theorem delivered : Required := by
+{journal_budget.DIAGNOSIS if cover else ""}{reader_guard}{coverage.REPORT if cover else ""}theorem delivered : Required := by
   have bootBytes : boot = ThreePool.init := by {compare}
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
@@ -1127,7 +1128,7 @@ end Hence.Request
   IO.println ("HENCE_READER " ++ (Lean.toJson (price :: fields.map (·.capacity))).compress)
   let ready := IR.Auto.Batch.JournalReplay.Participants.ready domain books
   IO.println ("HENCE_ROOTS " ++ (Lean.toJson ([ready && accepts, ready && eligible], domain)).compress)
-  let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
+""" + (journal_budget.REPORT if cover else "") + """  let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
   IO.println ("HENCE_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
     CurveLP.External.withKeys DSL.CurveLP.program writer
@@ -1222,6 +1223,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         (history.input_admitted, history.ordinary_admitted), history.input_participants = roots
         if cover:
             if not (history.input_admitted or history.ordinary_admitted):
+                journal_budget.diagnose(report)
                 raise ValueError("journal has no certified input admission policy")
             history.coverage["inputAudit"] = dict(
                 theorem="JournalReplay.Participants.InputAudit", source="journalInputs",
@@ -1294,6 +1296,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                        if line.startswith("HENCE_JOURNAL_ERROR ")]
             if history is not None and len(reasons) == 1:
                 raise ValueError(f"Journal rejected by DSL replay ({reasons[0]})") from None
+            if cover:
+                journal_budget.diagnose(str(failure))
             markers = [line.removeprefix("HENCE_PROBE ") for line in str(failure).splitlines()
                        if line.startswith("HENCE_PROBE ")]
             if history is None or len(markers) != 1:

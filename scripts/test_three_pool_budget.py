@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import gas_meter
+import journal_budget
 import lake_build
 from fixed_project_replay import gas_column
 from verify_three_pool import ROOT, scenario
@@ -67,6 +68,7 @@ def roots : List ProjectReplay.Root := ⟨lp,CurveLP.code,some (LeafReplay.tags 
   books.map (fun b => ⟨b.token,Token.code,none⟩)
 def xs := ([{', '.join(terms)}] : List (Option ServiceReplay.Request)).filterMap id
 def bills : ProjectReplay.Funds := [{', '.join(f'({a},{v})' for a, v in bills.items())}]
+{journal_budget.DIAGNOSIS}
 def test : IO Unit := do
   let some a := deploy [{IMAGES}] trace roots | throw <| IO.userError "deployment failed"
   let who := Participants.derive lp books xs
@@ -158,9 +160,16 @@ def test : IO Unit := do
   let some (unlinked,other) := ServiceReplay.driveJournal reduced rest | throw <| IO.userError "ordinary history stopped"
   if unlinked.length != rest.length then throw <| IO.userError "missing receipt"
   for (start,requests) in [(j,xs),(reduced,rest)] do
+    unless (reserveGap start requests).isNone do throw <| IO.userError "false reserve gap"
     for (sender,_) in bills do
       let balance := fun x => start.ledger.balance x - if x == sender then 1 else 0
       let short : State := {{start with ledger := {{start.ledger with balance}}}}
+      let some [index,who,haveWei,need] := reserveGap short requests
+        | throw <| IO.userError "no reserve diagnostic"
+      unless (requests[index]?.map (·.frame.sender)) == some sender &&
+          (requests.drop (index + 1)).all (·.frame.sender != sender) && who == sender.val &&
+          haveWei + 1 == need && need == start.ledger.balance sender do
+        throw <| IO.userError "wrong reserve gap"
       if ServiceReplay.Budget.check short requests || ordinary {{a with entry := short}} requests ||
           audit {{a with entry := short}} requests then
         throw <| IO.userError "underfunded payer admitted"

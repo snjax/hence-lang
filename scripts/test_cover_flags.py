@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import hence
+import journal_budget
 import protocol_package as package
 from test_hence_replay import MARKET, POOL, SOURCE, THREE
 
@@ -20,6 +21,18 @@ CONFIG = (3, 8, ("(delta - 1)",), (1, 2, 3, 4, 5))
 
 
 class CoverFlags(unittest.TestCase):
+    def test_reserve_diagnostics(self):
+        journal_budget.diagnose("another failure")
+        valid = "HENCE_RESERVE [58,40960,999,1000]"
+        payer = f"0x{40960:040x}"
+        with self.assertRaisesRegex(ValueError, f"short by 1 wei for {payer} at request index 58"):
+            journal_budget.diagnose(valid)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            journal_budget.diagnose(valid + "\n" + valid)
+        for gap in ([], [0, -1, 0, 1], [0, 2**160, 0, 1], [0, 1, False, 1], [0, 1, 1, 1]):
+            with self.subTest(gap=gap), self.assertRaisesRegex(ValueError, "invalid"):
+                journal_budget.diagnose("HENCE_RESERVE " + json.dumps(gap))
+
     def setUp(self):
         self.enterContext(patch("lake_build.build", side_effect=AssertionError("unexpected Lean build")))
         self.work = Path(self.enterContext(TemporaryDirectory()))
