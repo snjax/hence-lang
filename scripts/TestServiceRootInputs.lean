@@ -1,4 +1,4 @@
-import Hence.Market.RootInputs
+import Hence.Market.Book
 
 namespace Hence.TestServiceRootInputs
 open World World.Execution IR.Auto.ServiceReplay IR.Auto.ServiceReplay.ServiceRoots
@@ -76,4 +76,38 @@ private def charged : Request := {request 101 with frame.value := 5}
 #guard check (direct ++ revert) [] [charged,charged]
 #guard !check direct [] [{charged with opening := some {}, fee := some 1}]
 
+-- The address in calldata can be outside the ETH ledger. A reverted call
+-- still needs the pair, even when the sender is already in the book.
+open Market.Replay.Book (ready cells pairs accounts)
+private def approve (spender : Nat) :=
+  EVM.write 4 0x095ea7b3 ++ EVM.write 32 spender ++ EVM.write 32 21
+private def authorization : Request := {request 0 with frame.data := approve 150}
+private def approved (who : List Nat) (xs : List Request) :=
+  Market.Replay.Book.check who [site 100 revert] (table revert []) [] (init revert []) xs
+#guard ready [60,100,150] 60
+#guard !ready [60,100,150] 2
+#guard (pairs [60,100,150]).length == 9
+#guard (cells [60,100,150]).length == 12
+#guard approved [60,150] [authorization]
+#guard !approved [60,100] [authorization]
+#guard !approved [60,100] [{authorization with keep := false}]
+#guard !approved [60,150] [{authorization with frame.sender := 100}]
+#guard approved [60] [{authorization with frame.data := approve 60}]
+#guard approved [60] [{authorization with frame.data := approve (2^160+150)}]
+private def entry : IR.Auto.Batch.ValueReplay.Transaction where
+  deploy := none
+  sender := 60
+  target := 100
+  input := approve 150
+  limit := 100000
+  used := 0
+  now := 0
+  result := .returned []
+  logs := []
+  children := [⟨.staticCall,100,101,EVM.write 4 0xdd62ed3e ++ EVM.write 32 180 ++ EVM.write 32 190,
+    .returned [],10000,0,1⟩]
+  value := 0
+  price := 0
+  balances := []
+#guard accounts [(0,0),(60,8),(100,0)] [entry] == [0,60,100,150,180,190]
 end Hence.TestServiceRootInputs

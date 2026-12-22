@@ -12,7 +12,7 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("Hence.Registry.Certified", "Hence.IR.Auto.Batch.TokenPeer",
            "Hence.IR.Auto.Batch.CompareReplay", "Hence.IR.Auto.Batch.ServiceLeaves")
-SLICES_MODULES = (*MODULES, *service_network.MODULES)
+SLICES_MODULES = (*MODULES, *service_network.MODULES, "Hence.Market.Book")
 
 
 @dataclass(frozen=True)
@@ -147,11 +147,13 @@ def batch(files, directory, *, base, total, compare=False):
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
         properties=f"""def serviceSpec := Market.Replay.networkSpec {args}
 def tokenSites := [{tokens}]
+def accountBook := Market.Replay.Book.accounts initial (trace.drop plan.length)
 def workload := FundedInputs.requests (trace.drop plan.length)
 def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         prove="", root_proof="service.networkRule {site} rfl rfl",
         extension=(f"""Market.Replay.RootSlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
   {claim} ∧
+  Market.Replay.Book.Certified {target} accountBook workload ∧
   Market.Replay.Automatic {args} serviceRoots plan creator tokenSites launched workload closingBalances ∧
   ServiceRoots.Decides plan launched ∧
   workload.any (ServiceRoots.admission plan launched) = true""",
@@ -161,6 +163,8 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
       (fun d mem => linked d (subset mem))
       (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor),
     {term},
+    Market.Replay.Book.certify (cert.deployed settled free).installed linked subset rules
+      {origins} (by native_decide) (by native_decide),
     Market.Replay.Automatic.withAdmission
       (Market.Replay.automatic (cert.deployed settled free).installed linked subset rules (by native_decide))
       (cert.deployed settled free).installed linked"""))
@@ -173,6 +177,11 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         admission=dict(theorem="ServiceRoots.Decides", check="ServiceRoots.admission",
                        workloadAccepted=True, inputs=len(replay.rows) - len(ROLES),
                        checkedInputs="Market.Replay.CheckedInputs" if funded else None))
+    summary["serviceNetwork"]["interleaved"]["book"] = dict(
+        theorem="Market.Replay.Book.Certified", check="Market.Replay.Book.check",
+        accounts="Market.Replay.Book.accounts", requests="arbitrary admitted histories",
+        cells=["LP allowances", "token balances", "token allowances"],
+        workloadAccepted=True, conflictFallback=False)
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
         permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")

@@ -36,10 +36,14 @@ def uniqueKeys (ps : List (Nat × Nat)) : Bool :=
 
 def keysOk (frames : List Frame) : Bool := uniqueKeys (frames.flatMap pairs)
 
-theorem keysOk.sound {frames} (h : keysOk frames = true) : LP.Separate (scopeOf frames) := by
+theorem uniqueKeys.sound {ps} (h : uniqueKeys ps = true) :
+    LP.Separate (fun a b => (a,b) ∈ ps) := by
   intro a b c d left right eq
   exact Prod.mk.inj (Auto.SlotIndex.sound h (a := (a,b)) (b := (c,d))
     (Auto.SlotIndex.mem_unique.mpr left) (Auto.SlotIndex.mem_unique.mpr right) eq)
+
+theorem keysOk.sound {frames} (h : keysOk frames = true) : LP.Separate (scopeOf frames) :=
+  uniqueKeys.sound h
 
 private theorem covered {live : LP.Scope} {f : Frame}
     (h : ∀ p ∈ pairs f, live p.1 p.2) (j : State) (m : Exchange.Method)
@@ -69,6 +73,15 @@ def ambientOK (j : State) (f : Frame) : Bool :=
 theorem ambientOK.sound {j f} (h : ambientOK j f = true) : (Exchange.ambient j f).Valid := by
   obtain ⟨small,paid⟩ := of_decide_eq_true h
   exact ⟨f.owner.isLt,small,j.ledger.state.timestamp.isLt,paid⟩
+
+/-- The policy applies to decoded calls, including rejected and reverted visits. -/
+def inBook (ps : List (Nat × Nat)) (j : State) (f : Frame) : Bool :=
+  ambientOK j f && (pairs f).all ps.contains
+
+theorem inBook.sound {ps j f} (h : inBook ps j f = true) :
+    Inputs (fun a b => (a,b) ∈ ps) j f := by
+  simp only [inBook,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem] at h
+  exact ⟨ambientOK.sound h.1,covered (fun _ mem => h.2 _ mem) j⟩
 
 /-- For an externally supplied scope, independently check its coverage. -/
 def admitsFrame (frames : List Frame) (j : State) (f : Frame) : Bool :=

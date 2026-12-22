@@ -59,6 +59,11 @@ def main():
                                            checked="Market.Replay.fundingCheck", balances="afterCreatePrefix")
         assert any(".networkDelivery." in item["name"] and "fundingCheck" in item["claim"]
                    for item in report["trust"]["additional"])
+        book = replay["serviceNetwork"]["interleaved"]["book"]
+        assert book["theorem"] == "Market.Replay.Book.Certified"
+        assert book["workloadAccepted"] and not book["conflictFallback"]
+        assert any(".networkDelivery." in item["name"] and "Book.check" in item["claim"]
+                   for item in report["trust"]["additional"])
         policy = replay["serviceNetwork"]["interleaved"]["projection"]
         assert policy["theorem"] == "Market.Replay.Automatic" and policy["inputs"] == 168
         comparison = replay["comparison"]

@@ -36,6 +36,19 @@ Lean verifies both series of 173 transactions, including the creation of two poo
 
 [Comparison with published Exchange](../../bench/results/v1-market/README.md) uses two pools, a ledger and two tokens. Execution size is 3 190 bytes versus 12 440, deployment costs 742 708 gas versus 2 734 471. Of the 161 comparable transaction, 159 is cheaper, including all 76 successful. Two liquidity denials are more expensive. Four cases with different decoding semantics are made separately. The historic fallback could have taken an unknown selector as a purchase. In Market, you need an empty calldata to log in.
 
+### Checking unused allowances
+
+```sh
+src=examples/historical
+data=bench/results/v1-market/replay
+hence build "$src" .work/V1Book --engine market-slices --trust native --replay "$data"
+hence verify "$src" .work/V1Book --engine market-slices --trust native --replay "$data"
+```
+
+The [Lean rule](../../Hence/Market/Book.lean) fixes the participants once per deployment. This replay has nine addresses including zero. Each pool has 81 possible LP allowance pairs. Each ERC-20 has 90 tracked cells, including nine balances. A spender can enter this set through calldata alone. The number of partners in the supplied replay does not limit how many later transactions the theorem covers.
+
+For every history admitted by `Book.check`, both pool projections and both token histories use this same set. The checker considers entered calls under reverted parents as well. It validates the original workload as a witness and never accepts a storage conflict as an alternative conclusion. It does not establish separation for addresses outside the set or prove progress for all inputs. To extend the set, include the new addresses in the opening balances, even with zero ETH, and regenerate the replay.
+
 ### Re-examination of expansion changes
 
 [Generator](../../scripts/market_replay.py) reads `ExchangeActions.hence` with imported base. [Deployment verification](../../Hence/IR/Auto/ServiceInstall.lean) connects bytes of creation with the installed code and empty storage. It covers any gas budget, value and access list. For a reference with a zero value and an empty list, you need 742 708 gas. When a non-empty list is added its cost. A non-zero value leads to a failure.

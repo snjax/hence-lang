@@ -1098,6 +1098,7 @@ Hence.IR.Auto.Remote.Support
 Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceSlotPolicy
 Hence.IR.Auto.Spec
+Hence.Market.Book
 Hence.Market.Funded
 Hence.Market.RootInputs
 Hence.Market.RootPolicy

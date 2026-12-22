@@ -98,15 +98,16 @@ def Certified (target creator : Address) (extra : List Token.Cell) (s : DSL.Stat
 
 /-- Link any represented initial book against exactly the inferred keys.
     A separate coverage claim can require the token to have been called. -/
-theorem linkedOfCells (initial : ready target (Token.tracked (cells target creator extra qs)) j s)
+theorem linkedOn {ks : List Token.Cell} (initial : ready target (Token.tracked ks) j s)
     (played : driveJournal j inputs = some (qs,k))
     (direct : ∀ q ∈ qs, q.frame.owner = target → q.frame.codeAt = target)
-    (apart : Token.separated (cells target creator extra qs) = true) :
-    Linked (peer target (Token.tracked (cells target creator extra qs))) s qs k := by
+    (apart : Token.separated ks = true)
+    (within : ∀ b ∈ calls target qs, ∀ cell ∈ b.message.touched, cell ∈ ks) :
+    Linked (peer target (Token.tracked ks)) s qs k := by
   have cover (f : Frame) (mem : boundary f ∈ calls target qs) :
-      (peer target (Token.tracked (cells target creator extra qs))).accepts f := by
+      (peer target (Token.tracked ks)).accepts f := by
     intro journal m dec
-    have covers := (Token.supported apart mem f.sender.isLt).2 m dec
+    have covers := (Token.supportedBy apart (within _ mem) f.sender.isLt).2 m dec
     cases m <;> exact covers
   refine link _ initial played ?_ ?_
   · intro q hq own
@@ -117,6 +118,16 @@ theorem linkedOfCells (initial : ready target (Token.tracked (cells target creat
     apply cover o.frame
     exact List.mem_flatMap.mpr ⟨q,hq,List.mem_append_right _ (List.mem_map.mpr
       ⟨o,List.mem_filter.mpr ⟨ho,decide_eq_true own⟩,rfl⟩)⟩
+
+/-- Link any represented initial book against exactly the inferred keys.
+    A separate coverage claim can require the token to have been called. -/
+theorem linkedOfCells (initial : ready target (Token.tracked (cells target creator extra qs)) j s)
+    (played : driveJournal j inputs = some (qs,k))
+    (direct : ∀ q ∈ qs, q.frame.owner = target → q.frame.codeAt = target)
+    (apart : Token.separated (cells target creator extra qs) = true) :
+    Linked (peer target (Token.tracked (cells target creator extra qs))) s qs k :=
+  linkedOn initial played direct apart (fun b hb _ hk =>
+    List.mem_append_right _ (List.mem_flatMap.mpr ⟨b,hb,hk⟩))
 
 theorem check.sound (valid : Reachable s) (played : driveJournal j inputs = some (qs,k))
     (ok : check target creator extra s j qs = true) :
