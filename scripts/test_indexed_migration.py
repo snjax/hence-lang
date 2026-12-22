@@ -20,24 +20,57 @@ def request(folder, old, new, name, admin, *, native=False):
 
 def combined_imports():
     """The application and migration packages must coexist in one Lean environment."""
+    from types import SimpleNamespace
+
+    import auto_proxy
     import verify_auto
-    imports = ("Hence.IR.Auto.Relation.MigrationDeploy", "Hence.IR.Auto.Relation.Mixed")
+    from auto_batch import creation as batch_creation
+    from inventory_boot import creation
+
+    imports = ("Hence.IR.Auto.Relation.MigrationBatchDeploy", "Hence.IR.Auto.Relation.Mixed")
     verify_auto.dependencies(*imports)
     source = "".join(f"import {module}\n" for module in imports)
-    import auto_proxy
-    from inventory_boot import creation
     proxy, (sender, nonce, address) = auto_proxy.derive(303, 301, 128)
     runtime = auto_proxy.runtime(proxy, bytes([0]))
     init = creation(dict(initial=[], slots=[]), {}, runtime, reject=79)
     bad = bytearray(init)
     bad[9] ^= 1
+    # Keep the proxy and scalar write intact, but change the balance bank
+    # targeted by the proxy constructor. The schedule must reject the image.
+    data = verify_auto.parse((ROOT / "examples/fixed/Token.hence").read_bytes(), direct=True)
+
+    def deploy(banks):
+        return list(batch_creation(data, SimpleNamespace(slots={"supply": 0}, banks=banks, runtime=runtime)))
+
+    valid = deploy(("balance",))
+    altered = deploy(("extra", "balance"))
+    assert valid != altered
     source += f"""
 open Hence Hence.EVM Hence.IR.Auto
 example : Migration.Boot ⟨[],[],[]⟩ [] {list(init)} {list(runtime)} :=
   Genesis.run (by decide +kernel) (by decide +kernel)
 example : Genesis.checked ⟨[],[],[]⟩ (slot []) {list(bad)} {list(runtime)} = false := by decide +kernel
+def schedule : Batch.Schedule := ⟨[⟨0, .arg 0⟩], [⟨1, .caller, .arg 0, []⟩], []⟩
+example : Batch.checked {valid} {list(runtime)} [.uint] schedule = true := by decide +kernel
+example : Batch.checked {altered} {list(runtime)} [.uint] schedule = false := by decide +kernel
 example : EVM.Create.address {sender} {nonce+2} = {address} := by native_decide
 example : EVM.Create.address {sender} {nonce+3} ≠ {address} := by native_decide
+"""
+    source += """
+def mini : Hence.DSL.Contract :=
+  {name := "Small", scalars := ["start", "next"], fields := ["left"], methods := []}
+def slots : Layout := [("start",.direct 1), ("next",.direct 0), ("left",.bank (2^160))]
+example : Relation.Placed mini slots (some [("start",1),("next",0)]) :=
+  ⟨rfl, by decide, by decide, by decide, by decide, rfl⟩
+example : ¬ Relation.Placed mini slots (some [("start",1),("next",1)]) := by
+  intro h
+  exact (by decide : ¬ [1,1].Nodup) h.2.2.2.1
+example : ¬ Relation.Placed mini slots (some [("start",1),("absent",0)]) := by
+  intro h
+  exact Bool.false_ne_true h.2.1
+example : Relation.confined slots = true := by decide +kernel
+example : Relation.confined [("a",.bank (Relation.index 0 - 1))] = false := by decide +kernel
+example : Relation.confined [("b",.direct (Relation.index 0))] = false := by decide +kernel
 """
     subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
                    input=source, text=True, check=True)
@@ -108,7 +141,7 @@ def token(folder, admin):
     return inputs[code].decode().strip()
 
 
-def forwarding(new, first, second, code, init, proxy, placement):
+def forwarding(new, first, second, code, init, proxy, placement, *, batch=False):
     """Exercise both implementations in actual proxy storage on a private Anvil."""
     from verify_auto import parse
     from auto_tune import GAS, sandbox
@@ -119,13 +152,17 @@ def forwarding(new, first, second, code, init, proxy, placement):
     from auto_tune import send
     sender, nonce, target = placement
     with sandbox() as (rpc, *_):
-        admin, other, creator = rpc.call("eth_accounts")[-3:]
-        user = admin
-        assert (int(admin, 16), int(creator, 16)) == (proxy[0], sender)
+        accounts = rpc.call("eth_accounts")
+        other, creator = accounts[-2:]
+        admin = user = next(a for a in accounts if int(a, 16) == proxy[0])
+        assert int(creator, 16) == sender
         assert int(rpc.call("eth_getTransactionCount", creator, "latest"), 16) == nonce
         images = [(p / "creation.hex", p / "runtime.hex") for p in (first, second)] + [(init, code)]
-        for (creation, runtime), expected in zip(images, (*proxy[1:], target), strict=True):
+        args = (2**256-1, 0, 100) if batch else (None,) * 3
+        for (creation, runtime), expected, argument in zip(images, (*proxy[1:], target), args, strict=True):
             data = bytes.fromhex(creation.read_text().strip().removeprefix("0x"))
+            if argument is not None:
+                data += argument.to_bytes(32, "big")
             expected_code = bytes.fromhex(runtime.read_text().strip().removeprefix("0x"))
             _, addr, rec = send(rpc, {"data": "0x" + data.hex(), "gas": hex(GAS), "from": creator})
             assert rec["result"] == "success" and int(addr, 16) == expected
@@ -139,6 +176,32 @@ def forwarding(new, first, second, code, init, proxy, placement):
         def read(sender, name, *args):
             ok, reply = rpc.query(tx(sender, name, *args))
             return int(reply, 16) if ok else None
+
+        if batch:
+            spender = next(a for a in accounts if a not in (admin, other, creator))
+
+            def state():
+                return (read(other, "totalSupply"), read(other, "balanceOf", creator),
+                        read(other, "balanceOf", other), read(other, "allowance", creator, spender))
+
+            def write(sender, method, *args, ok=True):
+                receipt = rpc.send(tx(sender, method, *args))
+                assert receipt["status"] == hex(int(ok))
+
+            assert state() == (100, 100, 0, 0)
+            write(creator, "approve", spender, 50)
+            write(spender, "transferFrom", creator, other, 30)
+            assert state() == (100, 70, 30, 20)
+            write(spender, "upgrade", ok=False)
+            assert read(other, "count") is None
+            write(admin, "upgrade")
+            assert read(other, "count") == 0 and state() == (100, 70, 30, 20)
+            write(spender, "transferFrom", creator, other, 21, ok=False)
+            assert state() == (100, 70, 30, 20)
+            write(spender, "transferFrom", creator, other, 20)
+            assert state() == (100, 50, 50, 0)
+            print("Checked distinct constructor tuples, relocated supply, balances and approvals.", flush=True)
+            return
 
         def check_calls():
             query = tx(other, "grantedToMe", user)
@@ -175,19 +238,40 @@ def forwarding(new, first, second, code, init, proxy, placement):
         print("Checked three CREATE transactions and Cancun proxy forwarding before and after upgrade, including debits and revocation.", flush=True)
 
 
-def histories(folder, anvil):
+def histories(folder, anvil, *, batch=False):
     """Check both packages against their own source and the same migration."""
-    old, new = ROOT / "examples/auto/Limits.hence", folder / "Extended.hence"
+    new = folder / "Extended.hence"
     first, second = folder / "first", folder / "second"
-    new.write_bytes(old.read_bytes().rsplit(b"}", 1)[0] +
-                    b"  external view mirrored(user: Member, peer: Member) = quota(peer, user)\n}\n")
+    if batch:
+        old, name = ROOT / "examples/fixed/Token.hence", "limit"
+        new.write_text(old.read_text()
+                       .replace("state supply:", "state counter: UInt\n  state supply:")
+                       .replace("supply = initial", "counter = 0\n    supply = initial")
+                       .replace("external view totalSupply", "external view count() = counter\n  external view totalSupply"))
+    else:
+        old, name = ROOT / "examples/auto/Limits.hence", "quota"
+        new.write_bytes(old.read_bytes().rsplit(b"}", 1)[0] +
+                        b"  external view mirrored(user: Member, peer: Member) = quota(peer, user)\n}\n")
     for source, dest in ((old, first), (new, second)):
-        run(folder, "build", source, dest, "--engine", "auto", "--trust", "native", contains="Verified Limits")
-    code, proof, args = request(folder, old, new, "quota", 303, native=True)
+        run(folder, "build", source, dest, "--engine", "auto", "--trust", "native", contains="Verified ")
+    if batch:
+        assert json.loads((first / "plan.json").read_bytes())["slots"] == {"supply": 0}
+        assert json.loads((second / "plan.json").read_bytes())["slots"] == {"counter": 0, "supply": 1}
+    code, proof, args = request(folder, old, new, name, 303, native=True)
     run(folder, *args, "--package", first, success=False, contains="packages require capacity")
     args[args.index("--capacity")+1] = str(2**95-2)
     run(folder, *args, "--package", second, success=False, contains="source mismatch")
     run(folder, *args, "--new-package", first, success=False, contains="source mismatch")
+    if batch:
+        plan = second / "plan.json"
+        saved = plan.read_bytes()
+        altered = json.loads(saved)
+        altered["slots"]["supply"] = altered["slots"]["counter"]
+        try:
+            plan.write_text(json.dumps(altered, indent=2, sort_keys=True) + "\n")
+            run(folder, *args, "--new-package", second, success=False, contains="distinct slot")
+        finally:
+            plan.write_bytes(saved)
     run(folder, *args, "--package", first, "--out", first / "proof.lean", success=False,
         contains="outside the input packages")
     assert not code.exists() and not proof.exists()
@@ -213,7 +297,7 @@ def histories(folder, anvil):
     assert result.count("direct deployment, runtime and storage history") == 2
     assert "both runtime histories connected" in result
     assert "Verified proxy forwarding" in result
-    report = json.loads((folder / "quota.lean.trust.json").read_bytes())
+    report = json.loads((folder / f"{name}.lean.trust.json").read_bytes())
     for prefix in ("EarlierPackage", "LaterPackage", "IndexedUpgrade"):
         assert any(row["name"].startswith("Hence." + prefix + ".") for row in report["additional"])
     # Forwarding requires the suffix facts of both real runtimes. A receipt
@@ -227,7 +311,7 @@ def histories(folder, anvil):
     checked = run(folder, *args, "--check", contains="Verified existing indexed migration")
     assert "Verified proxy forwarding" in checked and line in checked
     if anvil:
-        forwarding(new, first, second, code, init, proxy, placement)
+        forwarding(new, first, second, code, init, proxy, placement, batch=batch)
     before = first / "AutoProof.lean"
     marker = folder / "ran"
     before.write_bytes(before.read_bytes() + f'#eval IO.FS.writeFile "{marker}" ""\n'.encode())
@@ -284,6 +368,7 @@ def execute(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--anvil", action="store_true")
+    parser.add_argument("--batch", action="store_true", help="check both indexed Token versions with arguments")
     parser.add_argument("--packages", action="store_true", help="also build, verify and replay both implementation packages")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
@@ -293,6 +378,11 @@ if __name__ == "__main__":
             execute(folder)
         else:
             token(folder, 303)
-        if args.packages:
+        if args.packages or args.batch:
             combined_imports()
+        if args.packages:
             histories(folder, args.anvil)
+        if args.batch:
+            batch = folder / "batch"
+            batch.mkdir()
+            histories(batch, args.anvil, batch=True)

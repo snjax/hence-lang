@@ -1074,7 +1074,7 @@ hence migrate-indexed "$@"
 hence migrate-indexed "$@" --check
 ```
 
-The [joint certificate](../Hence/IR/Auto/Relation/Migration.lean) checks the literal proxy runtime for `upgrade()`, including the three configured addresses, authorized commit, static calls, insufficient gas, wrong caller, nonzero value and replay. Lean derives each layout directly from the declarations, checks compatibility of the published ABI and existing methods, and verifies the indexed storage model of each source. For any admissible starting state, a successful migration preserves every decoded value and all permanent IDs, sets the version tag, and establishes the replacement invariant. Any added scalar starts at zero. New methods need their own policy review.
+The [joint certificate](../Hence/IR/Auto/Relation/Migration.lean) checks the literal proxy runtime for `upgrade()`, including the three configured addresses, authorized commit, static calls, insufficient gas, wrong caller, nonzero value and replay. Lean checks compatibility of the published ABI and existing methods and verifies the indexed storage model of each source. With source alone, direct words follow declaration order. When you attach a package, Lean checks its physical slots against those declarations and the actual bytecode. The names must match exactly and the slots must be distinct. For any admissible starting state, a successful migration preserves every decoded value and all permanent IDs, sets the version tag, and establishes the replacement invariant. Any added scalar starts at zero. New methods need their own policy review.
 
 Use one indexed relation, with up to 32 scalar and address words in total and 255 balance banks. Scalars can move or be added. Keep the relation, bank order, address declarations and invariants unchanged. Omit `--new-capacity` to preserve the limit. Increasing it requires zero storage for every newly available column. The migration reads no list of users.
 
@@ -1100,11 +1100,34 @@ hence migrate-indexed "$@" --check
 
 Each attached package must match its own source, layout and column limit. The standalone compiler uses 2^95 − 2 columns. With an earlier package this leaves no room to increase the limit. The verifier regenerates the proof of each package independently and binds its literal creation and runtime bytes into the [joint claim](../Hence/IR/Auto/Relation/MigrationRuntime.lean).
 
-With both packages, `--migration-init` generates the proxy creation bytes. The [`Begins` theorem](../Hence/IR/Auto/Relation/MigrationDeploy.lean) runs all three constructors, establishes the initial proxy storage described by the earlier source, and proves that the code for both implementations and the proxy is installed with version zero active. This mode currently requires argument-free, zero-initialized indexed packages.
+With both packages, `--migration-init` generates the proxy creation bytes. The [`Begins` theorem](../Hence/IR/Auto/Relation/MigrationDeploy.lean) runs all three constructors, establishes the initial proxy storage described by the earlier source, and proves that the code for both implementations and the proxy is installed with version zero active. This example uses two argument-free constructors.
 
 The example binds the administrator to `0x12f`. The verifier checks the three CREATE addresses for sender `0x12d` and nonces 128, 129 and 130. The transactions must deploy `Before/creation.hex`, `After/creation.hex` and `Limits.init.hex` in that order. Each destination must be vacant and each transaction must supply zero value and enough gas. The sender's actual account nonce, signatures and ETH settlement belong to the transaction envelope.
 
 For a placement chosen elsewhere, replace `--migration-create` and its arguments with `--migration-proxy ADMIN FIRST SECOND`. Keeping `--migration-init` proves the constructors under the placement assumptions. Omitting it leaves proxy installation and initial storage to the deployer. Repeat the same arguments with `--check` to recheck the exact bytes and proof.
+
+For a token with a constructor argument you can test the same path with balances and allowances. This edit adds a getter and reserves slot zero for `counter`. The compiler now puts `supply` in slot one. Declaring a new field alone can leave the original slot unchanged.
+
+```sh
+mkdir -p .work
+token=examples/fixed/Token.hence
+sed 's/^  state supply:/  state counter: UInt\n  state supply:/
+     s/^    supply = initial/    counter = 0\n    supply = initial/
+     s/^  external view totalSupply/  external view count() = counter\n  external view totalSupply/' \
+  "$token" > .work/Shift.hence
+hence build "$token" .work/TokenV1 --engine auto --trust native
+hence build .work/Shift.hence .work/TokenV2 --engine auto --trust native
+set -- "$token" .work/Shift.hence --indexed-relation limit \
+  --capacity 39614081257132168796771975166 --package .work/TokenV1 --new-package .work/TokenV2 \
+  --migration-create 0x12f 0x12d 128 --migration-init .work/Token.init.hex \
+  --migration-code .work/TokenProxy.hex --out .work/TokenUpgrade.lean --trust native
+hence migrate-indexed "$@"
+hence migrate-indexed "$@" --check
+```
+
+Append ABI-encoded arguments to **each** creation image when deploying. For this token each suffix is one 32-byte big-endian `initial` value. The [parameterized deployment theorem](../Hence/IR/Auto/Relation/MigrationBatchDeploy.lean) covers three independently chosen valid argument tuples, with the constructor guards and sufficient gas for each transaction. Only the third transaction sets the proxy’s initial supply and credits its sender. The proxy runs the earlier constructor once and never reruns the replacement constructor on its own storage.
+
+Both attached packages must use the same constructor profile, either argument-free or parameterized. Indexed migrations currently require direct scalar words and unchanged balance banks. Run `python3 -B scripts/test_indexed_migration.py --batch --anvil` to deploy all three images, then exercise delegated transfers and allowance checks across the upgrade.
 
 For each attached package, successful direct deployment followed by any finite history of entered calls gives a valid indexed state and a clear version tag. From any valid indexed state, calls preserve the reserved region above the table, including a tag already set to one. Gas, calldata and callers may differ at every step. The proof assumes a valid call environment.
 

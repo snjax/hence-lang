@@ -11,7 +11,8 @@ import verify
 
 # These prove indexed table transport through the proxy. They do not
 # instantiate the scalar Auto deployment or peer-call profiles.
-INDEXED_UPGRADES = {"upgrade-indexed", "upgrade-indexed-runtime", "upgrade-indexed-launch"}
+INDEXED_UPGRADES = {"upgrade-indexed", "upgrade-indexed-runtime", "upgrade-indexed-launch",
+                    "upgrade-indexed-batch", "upgrade-indexed-batch-launch"}
 
 
 class Inventories(unittest.TestCase):
@@ -110,6 +111,24 @@ class Inventories(unittest.TestCase):
         log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
         with self.assertRaisesRegex(ValueError, "inventory mismatch"):
             closure.validate(log, "upgrade-indexed-runtime")
+
+    def test_indexed_constructor(self):
+        groups, _ = closure.policies()
+        batch = groups["upgrade-indexed-batch"]
+        launch = groups["upgrade-indexed-batch-launch"]
+        self.assertLess({"Hence.IR.Auto.Relation.Mixed", "Hence.IR.Auto.Relation.MigrationBatch",
+                         "Hence.IR.Auto.Relation.MigrationCalls", "Hence.IR.Auto.Batch.Deploy"}, batch)
+        self.assertLess(batch, launch)
+        self.assertIn("Hence.IR.Auto.Relation.MigrationBatchDeploy", launch - batch)
+        self.assertIn("Hence.EVM.CreateAddress", launch - batch)
+        for suffix in ("", "-launch"):
+            mode = "upgrade-indexed-batch" + suffix
+            roots = closure.policy(mode)
+            self.assertEqual(roots["Hence.Request.exportABI"], groups["abi-factory"])
+            roots["Hence.Request.Delivery"] = groups["upgrade-indexed-" + ("launch" if suffix else "runtime")]
+            log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
+            with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                closure.validate(log, mode)
 
     def test_placement_profiles(self):
         groups, _ = closure.policies()

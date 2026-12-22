@@ -18,8 +18,8 @@ theorem Parameterized.fresh {entry key bits sender addr value gas access c paid 
   rw [Storage.State.store_other _ _ (show k ≠ key from fun eq => free (.inl (eq.symm ▸ v.inBounds)))]
   rfl
 
-theorem Constructed.fresh {entry bs sender addr value gas access c paid data}
-    (v : Constructed raw d entry l bs init rt) (caller : sender < 2^160)
+theorem Constructed.fresh {R : Prop} {entry bs sender addr value gas access c paid data}
+    (v : Constructed raw d entry l bs init rt R) (caller : sender < 2^160)
     (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
     c = rt ∧ Ready d l s := by
   obtain ⟨_,_,bound,passed,rfl,rfl⟩ := v.created caller h

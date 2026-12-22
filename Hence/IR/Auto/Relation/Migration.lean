@@ -60,6 +60,18 @@ def canonical (d : DSL.Contract) : Layout :=
   (d.scalars ++ d.addresses).zipIdx.map (fun (k,i) => (k, .direct i)) ++
   d.fields.zipIdx.map (fun (k,i) => (k, .bank ((i + 1) * 2^160)))
 
+/-- An attached application can put direct names in a different order. Keep
+    every declared name exactly once, with distinct byte-sized locations.
+    Bank bases always follow declaration order. -/
+def Placed (d : DSL.Contract) (l : Layout) : Option (List (String × Nat)) → Prop
+  | none => l = canonical d
+  | some xs =>
+    let names := d.scalars ++ d.addresses
+    xs.length = names.length ∧ names.all (fun k => (xs.map Prod.fst).contains k) = true ∧
+    (xs.map Prod.fst).Nodup ∧ (xs.map Prod.snd).Nodup ∧ xs.all (·.2 < 256) = true ∧
+    l = (xs.map (fun (k,i) => (k, .direct i)) ++
+      d.fields.zipIdx.map (fun (k,i) => (k, .bank ((i+1) * 2^160))))
+
 def Source (factory : Bool) (raw : List Nat) (d : DSL.Contract)
     (name : String) (cap : Nat) :=
   Version.decoded factory raw = some ⟨d,[]⟩ ∧ d.relations = [name] ∧
@@ -67,14 +79,16 @@ def Source (factory : Bool) (raw : List Nat) (d : DSL.Contract)
 
 def Upgrade (code : Bytes) (admin first second : World.Address) (gas : Nat)
     (l r : Layout) (p : Migration.Plan) (name : String) (before after : Nat)
-    (factoryA factoryB : Bool) (rawA rawB : List Nat) : Prop :=
+    (factoryA factoryB : Bool) (rawA rawB : List Nat)
+    (slotsA : Option (List (String × Nat)) := none)
+    (slotsB : Option (List (String × Nat)) := none) : Prop :=
   ∃ (d : Image) (a b : DSL.Contract),
     d.runtime = code ∧ d.toConfig = ⟨admin,first,second,true⟩ ∧
     (10 < admin.val ∧ 10 < first.val ∧ 10 < second.val ∧
       admin ≠ first ∧ admin ≠ second ∧ first ≠ second ∧ code.length ≤ 24576) ∧
     Source factoryA rawA a name before ∧ Source factoryB rawB b name after ∧
     Retention.KeepsABI ⟨a,[]⟩ ⟨b,[]⟩ ∧ Retention.KeepsBehavior a b ∧
-    l = canonical a ∧ r = canonical b ∧ a.fields = b.fields ∧
+    Placed a l slotsA ∧ Placed b r slotsB ∧ a.fields = b.fields ∧
     a.invariants = b.invariants ∧ a.addresses = b.addresses ∧
     Retention.includes a.scalars b.scalars = true ∧
     (0 < before ∧ before ≤ after ∧ after ≤ capacity) ∧

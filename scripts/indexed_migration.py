@@ -4,7 +4,7 @@ The two literal .hence sources are mandatory. Optional indexed Auto packages
 add implementation histories and delegated calls. The optional launch claim
 pins all three creation images, including the initial indexed proxy state.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,6 +29,7 @@ class Implementation:
     proof: str
     init: bytes
     runtime: bytes
+    batch: bool
 
     @property
     def witness(self):
@@ -37,11 +38,13 @@ class Implementation:
     def delegation(self, raw, layout, name, cap, proxy, code, *, later):
         version = "true" if later else "false"
         args = " ".join(str(n) for n in proxy)
-        claim = (f"IR.Auto.Relation.Delegates {raw} {layout} {quote(name)} {cap} {version} "
+        kind = "DelegatesBatch" if self.batch else "Delegates"
+        claim = (f"IR.Auto.Relation.{kind} {raw} {layout} {quote(name)} {cap} {version} "
                  f"{list(self.runtime)} {list(code)} {args}")
         isolation = "isolatedLater" if later else "isolatedEarlier"
-        proof = (f"IR.Auto.Relation.Verified.delegates (v := {version}) IndexedUpgrade.relay "
-                 f"{self.scope}.verified {self.scope}.transparent IndexedUpgrade.{isolation} "
+        call = (f"Installed.delegates {self.scope}.verified (version := {version}) IndexedUpgrade.relay"
+                if self.batch else f"Verified.delegates (v := {version}) IndexedUpgrade.relay {self.scope}.verified")
+        proof = (f"IR.Auto.Relation.{call} {self.scope}.transparent IndexedUpgrade.{isolation} "
                  "(by exact True.intro) rfl (by decide)")
         return claim, proof
 
@@ -49,34 +52,43 @@ class Implementation:
     def read(cls, package, item, data, scope, name, cap, limit, trust):
         if cap != indexed_relation.MAX_CAPACITY:
             raise ValueError("indexed Auto packages require capacity 2^95 - 2")
-        if item.parameterized:
-            raise ValueError("indexed Auto packages require a zero-initialized contract without arguments")
         # In particular recheck the package's own trust receipt, then combine
         # only locally regenerated Lean with the migration proof.
         policy = trust if (package / "trust.json").exists() else None
         init, runtime, local, _ = checker.audit(package, item.raw, data, trust=policy)
         scope_name, raw = scope + "Package", ("firstSource" if scope == "Earlier" else "secondSource")
+        if item.parameterized:
+            # Preserve the independently validated package order. Constructor
+            # writes can reserve slots before other declared fields are placed.
+            image = checker.checked_image(package, data, direct=True)
+            if image.derived or set(image.slots) != set(item.slots):
+                raise ValueError("indexed migration requires direct scalar words")
+            if item.slots != image.slots:
+                item.slots = image.slots
+                item.proof = model_proof(item, data, scope, name, cap, trust)
         layout = render_layout(item.contract, item)
-        claim = (f"IR.Auto.Relation.Package {raw} {layout} {quote(name)} {cap} {limit} "
+        kind, witness = ("BatchPackage", "Installed") if item.parameterized else ("Package", "Verified")
+        claim = (f"IR.Auto.Relation.{kind} {raw} {layout} {quote(name)} {cap} {limit} "
                  f"{list(init)} {list(runtime)}")
         prefix, body = local.decode().split("namespace Hence.Generated\n", 1)
         proof = prefix + f"namespace Hence.{scope_name}\n" + body.replace(
             "end Hence.Generated", f"end Hence.{scope_name}")
         proof += f"""
 namespace Hence.{scope_name}
-theorem history : IR.Auto.Relation.Package source layout relationName capacity {limit} creation code :=
-  IR.Auto.Relation.Verified.package verified
+theorem history : IR.Auto.Relation.{kind} source layout relationName capacity {limit} creation code :=
+  IR.Auto.Relation.{witness}.package verified
 end Hence.{scope_name}
 """
-        return cls(scope_name, claim, proof, init, runtime)
+        return cls(scope_name, claim, proof, init, runtime, item.parameterized)
 
 
 def combine(proof, linked, launch=None):
     if not linked:
         return proof
-    imports = ["import " + MODULE + "Runtime"]
+    batch = any(impl.batch for impl in linked)
+    imports = ["import " + MODULE + ("Batch" if batch else "Runtime")]
     if launch:
-        imports.append("import " + MODULE + "Deploy")
+        imports.append("import " + MODULE + ("BatchDeploy" if batch else "Deploy"))
         proof += launch.proof
     bodies = []
     for impl in linked:
@@ -92,9 +104,31 @@ def model(raw, data, scope, name, cap, trust):
     if len(d["fields"]) > 255 or len(slots) > 32:
         raise ValueError("indexed migration supports up to 255 banks and 32 direct words")
     image = Artifact(raw, data["abi"], b"", b"", "", slots, contract=d, banks=tuple(d["fields"]))
-    image.proof = "\n".join(indexed_relation.generate(raw, data, name, cap, trust,
-                                                       scope=scope, layout=render_layout(d, image)))
+    image.proof = model_proof(image, data, scope, name, cap, trust)
     return image
+
+
+def model_proof(image, data, scope, name, cap, trust):
+    return "\n".join(indexed_relation.generate(image.raw, data, name, cap, trust, scope=scope,
+                                               layout=render_layout(image.contract, image)))
+
+
+def placement(item):
+    names = item.contract["scalars"] + item.contract["addresses"]
+    if list(item.slots.items()) == list(zip(names, range(len(names)))):
+        return "none"
+    return "(some [" + ", ".join(f"({quote(k)}, {i})" for k, i in item.slots.items()) + "])"
+
+
+def placements(a, b):
+    maps = [placement(a), placement(b)]
+    return "" if maps == ["none", "none"] else " " + " ".join(maps)
+
+
+def placed(item):
+    # Locations include arbitrary functions. Decide the finite name and slot
+    # obligations, then match the complete concrete layout definitionally.
+    return "rfl" if placement(item) == "none" else "⟨rfl, by decide, by decide, by decide, by decide, rfl⟩"
 
 
 def retained(tactics):
@@ -192,13 +226,13 @@ def migration : Migration.Plan := {auto_recode.plan(a, b)}
 {auto_proxy.isolated("Earlier", tactics)}
 {auto_proxy.isolated("Later", tactics)}
 {retained(tactics)}
-theorem verified : {request(a, b, name, cap, new_cap, proxy, code)} Earlier.source Later.source := by
+theorem verified : {request(a, b, name, cap, new_cap, proxy, code)} Earlier.source Later.source{placements(a, b)} := by
   have abi : Retention.KeepsABI ⟨Earlier.spec,[]⟩ ⟨Later.spec,[]⟩ :=
     Retention.KeepsABI.checked (by {tactics.closed})
   refine ⟨relay,Earlier.spec,Later.spec,rfl,rfl,by {tactics.closed},
     {source('Earlier', a)}, {source('Later', b)},
     abi, Retention.KeepsBehavior.checked abi (by {tactics.closed}),
-    rfl, rfl, rfl, rfl, rfl, by decide,
+    {placed(a)}, {placed(b)}, rfl, rfl, rfl, by decide,
     by decide, by unfold BankLayout; {tactics.closed}, checked, isolatedEarlier, isolatedLater,
     executes, ?_, retains⟩
   intro i e s hit denied
@@ -215,25 +249,31 @@ class Launch:
     proof: str
 
     @classmethod
-    def prepare(cls, a, b, name, cap, proxy, code, linked, deploy, placement, trust):
+    def prepare(cls, a, b, name, cap, new_cap, proxy, code, linked, deploy, placement, trust):
         old, new = linked
         admin, first, second = proxy
         route = "none" if placement is None else "(some (" + ",".join(map(str, placement)) + "))"
-        claim = (f"IR.Auto.Relation.Begins firstSource {render_layout(a.contract, a)} "
-                 f"{render_layout(b.contract, b)} {quote(name)} {cap} "
+        prefix = "BeginsBatch firstSource secondSource" if old.batch else "Begins firstSource"
+        caps = f"{cap} {new_cap}" if old.batch else str(cap)
+        claim = (f"IR.Auto.Relation.{prefix} {render_layout(a.contract, a)} "
+                 f"{render_layout(b.contract, b)} {quote(name)} {caps} "
                  f"{list(old.init)} {list(old.runtime)} {list(new.init)} {list(new.runtime)} "
                  f"{list(deploy)} {list(code)} {admin} {first} {second} {route}")
         closed = auto_trust.Tactics(trust).closed
         sequence = ("exact True.intro" if placement is None else
                     f"unfold Relation.Consecutive EVM.Create.Sequence; {closed}")
+        init = (f"""theorem initializes : Constructed EarlierPackage.source EarlierPackage.spec
+    EarlierPackage.ctor EarlierPackage.layout EarlierPackage.bindings proxyCreation migrationCode True :=
+  EarlierPackage.verified.retarget (by {closed}) (by {closed})""" if old.batch else
+                f"""theorem initializes : Migration.Boot ⟨[],[],[]⟩ Earlier.layout proxyCreation migrationCode :=
+  Genesis.run (by {closed}) (by {closed})""")
         proof = f"""
 namespace Hence.IndexedUpgrade
 open EVM IR.Auto
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 def proxyCreation : Bytes := {list(deploy)}
-theorem initializes : Migration.Boot ⟨[],[],[]⟩ Earlier.layout proxyCreation migrationCode :=
-  Genesis.run (by {closed}) (by {closed})
+{init}
 theorem sequence : Relation.Consecutive ⟨{admin},{first},{second},true⟩ {route} := by
   {sequence}
 end Hence.IndexedUpgrade
@@ -242,8 +282,13 @@ end Hence.IndexedUpgrade
 
 
 def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=None):
-    module = MODULE + ("Deploy" if launch else "Calls" if linked else "")
-    profile = "upgrade-indexed-launch" if launch else "upgrade-indexed-runtime" if linked else "upgrade-indexed"
+    batch = any(impl.batch for impl in linked)
+    if batch:
+        module = MODULE + ("BatchDeploy" if launch else "Batch")
+        profile = "upgrade-indexed-batch-launch" if launch else "upgrade-indexed-batch"
+    else:
+        module = MODULE + ("Deploy" if launch else "Calls" if linked else "")
+        profile = "upgrade-indexed-launch" if launch else "upgrade-indexed-runtime" if linked else "upgrade-indexed"
     extra = "".join(" ∧\n  " + impl.claim for impl in linked)
     witness = "IndexedUpgrade.verified"
     scopes = ("Earlier", "Later", "IndexedUpgrade")
@@ -263,10 +308,13 @@ def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked, launch=
             extra += (f" ∧\n  IR.Auto.Relation.Transition firstSource {list(old.init)} {list(old.runtime)} "
                       f"secondSource {list(new.runtime)} {render_layout(a.contract, a)} "
                       f"{render_layout(b.contract, b)} {quote(name)} {cap} {new_cap} {list(code)} {proxy[0]} {gas}")
+            if batch:
+                extra += " " + " ".join(str(impl.batch).lower() for impl in linked)
             terms.append(f"IR.Auto.Relation.Upgrade.transition {witness} {old.witness} {new.witness}")
         if launch:
             extra += " ∧\n  " + launch.claim
-            terms.append("IR.Auto.Relation.Verified.begins EarlierPackage.verified LaterPackage.verified "
+            owner = "Installed" if batch else "Verified"
+            terms.append(f"IR.Auto.Relation.{owner}.begins EarlierPackage.verified LaterPackage.verified "
                          "True.intro IndexedUpgrade.initializes IndexedUpgrade.sequence")
         witness = "⟨" + ", ".join([witness, *terms]) + "⟩"
     expected = f"""import {module}
@@ -276,7 +324,7 @@ set_option maxRecDepth 32000
 def firstSource : List Nat := {list(a.raw)}
 def secondSource : List Nat := {list(b.raw)}
 def Delivery : Prop :=
-  {request(a, b, name, cap, new_cap, proxy, code)} firstSource secondSource{extra}
+  {request(a, b, name, cap, new_cap, proxy, code)} firstSource secondSource{placements(a, b)}{extra}
 def exportABI : IO Unit := match {a.parser} firstSource, {b.parser} secondSource with
   | .ok x, .ok y => IO.println ("ABI [" ++ x.abiJson.compress ++ "," ++ y.abiJson.compress ++ "]")
   | _, _ => throw (IO.userError "invalid DSL")
@@ -342,17 +390,27 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         raise ValueError("retain all scalar names and the original address declarations")
     if a.contract["invariants"] != b.contract["invariants"]:
         raise ValueError("indexed migration requires unchanged invariants")
-    code = read_hex(migration_code, 24576) if check else auto_proxy.runtime(
-        proxy, auto_migration.runtime(a, b, proxy=proxy))
-    args = name, cap, new_cap, proxy, code, trust
+    if len(packages) == 2 and a.parameterized != b.parameterized:
+        raise ValueError("use two fixed or two parameterized indexed packages")
+    if (package and a.parameterized) or (new_package and b.parameterized):
+        checker.dependencies(MODULE + ("BatchDeploy" if migration_init else "Batch"))
     linked = [Implementation.read(path, item, data, scope, name, count, new_cap, trust)
               for path, item, data, scope, count in ((package, a, prior, "Earlier", cap),
                                                      (new_package, b, later, "Later", new_cap))
               if path is not None]
+    code = read_hex(migration_code, 24576) if check else auto_proxy.runtime(
+        proxy, auto_migration.runtime(a, b, proxy=proxy))
+    args = name, cap, new_cap, proxy, code, trust
     launch = deploy = None
     if migration_init is not None:
-        deploy = read_hex(migration_init, 49152) if check else auto_proxy.creation(a, code)
-        launch = Launch.prepare(a, b, name, cap, proxy, code, linked, deploy, placement, trust)
+        if check:
+            deploy = read_hex(migration_init, 49152)
+        elif a.parameterized:
+            import auto_batch
+            deploy = auto_batch.creation(prior, replace(a, runtime=code))
+        else:
+            deploy = auto_proxy.creation(a, code)
+        launch = Launch.prepare(a, b, name, cap, new_cap, proxy, code, linked, deploy, placement, trust)
     proof = combine(assemble(a, b, *args), linked, launch)
     output.compare(proof)
     report = certify(a, b, proof, *args, linked, launch)
@@ -377,6 +435,8 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         print("No implementation supplied. Ordinary proxy calls are outside this proof.")
     if launch:
         print("Verified all three constructors and the initial proxy state.")
+        if a.parameterized:
+            print("Append ABI constructor arguments to each creation image. The proxy uses the earlier constructor.")
         if placement:
             print("Verified consecutive CREATE addresses", *(f"0x{x:040x}" for x in (*proxy[1:], placement[2])))
         else:

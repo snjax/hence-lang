@@ -32,7 +32,7 @@ structure Constructed (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
 namespace Constructed
 variable {raw d entry layout bindings init rt}
 
-theorem created (v : Constructed raw d entry layout bindings init rt)
+theorem created {R : Prop} (v : Constructed raw d entry layout bindings init rt R)
     {data sender addr value gas access code s paid} (caller : sender < 2^160)
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let args := Batch.decode entry.inputs.length data
@@ -71,7 +71,7 @@ theorem installed (v : Constructed raw d entry layout bindings init rt)
 
 /-- Every ABI-valid tuple passing the declared checks can be deployed. The bound counts the actual
     access list and word contents, including zero bytes and zero stores. -/
-theorem progress (v : Constructed raw d entry layout bindings init rt)
+theorem progress {R : Prop} (v : Constructed raw d entry layout bindings init rt R)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
     (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
     (passed : Batch.Pairwise.clean bindings.distinct sender args = true) :
@@ -93,7 +93,7 @@ theorem progress (v : Constructed raw d entry layout bindings init rt)
 
 /-- An ABI-valid tuple failing a declared check reverts at its exact cost.
     The source must produce the same failure with an unchanged empty state. -/
-theorem denied (v : Constructed raw d entry layout bindings init rt)
+theorem denied {R : Prop} (v : Constructed raw d entry layout bindings init rt R)
     (sender addr : Nat) (args : List Nat) (access : Deployment.AccessList)
     (caller : sender < 2^160) (valid : entry.toSignature.accepts args = true)
     (failed : Batch.Pairwise.clean bindings.distinct sender args = false) :
