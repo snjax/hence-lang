@@ -13,7 +13,9 @@ def governance : Governance := by_elab
   | .ok g => return Lean.toExpr g
   | .error reason => Lean.throwError reason
 
-def coreMethods : List (Endpoint Pool) := api (s, msg) {
+-- Public.hence chooses where each block appears in the ABI.
+def coreBlocks : Projection.Blocks Pool := [
+("deposits", api (s, msg) {
   view A() : uint256 => do return ← s.amp msg.time
 
   view get_virtual_price() : uint256 => do
@@ -42,7 +44,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     let total ← add supply net.shares
     emit {s with balances := net.reserves} Events.deposit
       ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
+}),
 
+("trades", api (s, msg) {
   view get_dy(i: int128, j: int128, dx: uint256) : uint256 => s.quote msg i j dx false
   view get_dy_underlying(i: int128, j: int128, dx: uint256) : uint256 => s.quote msg i j dx true
 
@@ -60,7 +64,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     s.pay msg j dy
     emit {s with balances := (s.balances.set i incoming).set j outgoing}
       Events.swap [msg.sender,i,dx,j,dy]
+}),
 
+("withdrawals", api (s, msg) {
   external remove_liquidity(shares: uint256, minima: uint256[3]) => do
     let supply ← s.supply
     let amounts ← each fun i => do
@@ -100,8 +106,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     s.redeem msg shares
     s.pay msg i dy
     emit {s with balances := s.balances.set i n} Events.withdrawOne [msg.sender,shares,dy]
+}),
 
-
+("amplification", api (s, msg) {
   external ramp_A(target: uint256, untilTime: uint256) => do
     require (msg.sender = s.owner)
     require (msg.time ≥ (← add s.initialTime day))
@@ -120,7 +127,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     emit {s with initialA := current, futureA := current,
                  initialTime := msg.time, futureTime := msg.time}
       Events.stop [current,msg.time]
+}),
 
+("fees", api (s, msg) {
   external commit_new_fee(fee: uint256, admin: uint256) => do
     require (msg.sender = s.owner ∧ s.feeDeadline = 0)
     require (fee ≤ governance.maxFee ∧ admin ≤ governance.maxAdminFee)
@@ -132,7 +141,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     require (msg.sender = s.owner ∧ 0 < s.feeDeadline ∧ s.feeDeadline ≤ msg.time)
     emit {s with feeDeadline := 0, fee := s.futureFee, adminFee := s.futureAdminFee}
       Events.fee [s.futureFee,s.futureAdminFee]
+}),
 
+("ownership", api (s, msg) {
   external commit_transfer_ownership(candidate: address) => do
     require (msg.sender = s.owner ∧ s.ownerDeadline = 0)
     let deadline ← add msg.time governance.adminDelay
@@ -142,7 +153,9 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
   external apply_transfer_ownership() => do
     require (msg.sender = s.owner ∧ 0 < s.ownerDeadline ∧ s.ownerDeadline ≤ msg.time)
     emit {s with ownerDeadline := 0, owner := s.futureOwner} Events.owner [s.futureOwner]
+}),
 
+("surplus", api (s, msg) {
   view admin_balances(i: uint256) : uint256 => s.surplus msg i
 
   external withdraw_admin_fees() => do
@@ -156,7 +169,7 @@ def coreMethods : List (Endpoint Pool) := api (s, msg) {
     require (msg.sender = s.owner)
     let balances ← each (s.funds msg)
     commit {s with balances}
-}
+})]
 
 def collections : List (Projection.Indexed Pool) :=
   [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
@@ -172,12 +185,6 @@ def projections : List (Projection Pool) :=
    ⟨"futureAdminFee", .uint, Pool.futureAdminFee,none⟩, ⟨"futureOwner", .address, Pool.futureOwner,none⟩]
 
 def sourceTail (raw : List Nat) := Checked.Scale.remaining raw "ThreePool" "lpRate"
-
--- Preserve the published ABI order. Each slice is consumed once.
-def assemble (core localRows : List (Endpoint Pool)) :=
-  core.take 15 ++ localRows.take 1 ++ (core.drop 15).take 2 ++
-  (localRows.drop 1).take 1 ++ core.drop 17 ++
-  (localRows.drop 16).take 2 ++ (localRows.drop 2).take 14 ++ localRows.drop 18
 
 set_option maxRecDepth 64000
 set_option maxHeartbeats 16000000
@@ -198,7 +205,8 @@ def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Poo
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
-  Projection.resolve projections coreMethods Events.builtins rest collections (methodLimit := rest.length)
+  Projection.resolve projections [] Events.builtins rest collections
+    (methodLimit := rest.length) (blocks := coreBlocks)
 
 def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 
@@ -216,12 +224,12 @@ elab "local_endpoints% " table:term : term => do
       (whnf e)
   mkListLit ty.appArg! rows.toList
 
-def baseMethods := static_list% (assemble coreMethods (local_endpoints% publicAPI.methods))
+def baseMethods := local_endpoints% publicAPI.methods
 
 def PublicRealized (raw : List Nat) : Prop :=
   ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
     (publicFor tokens).toOption = some ext ∧ ext.events = [] ∧
-    baseMethods = assemble coreMethods ext.methods
+    baseMethods = ext.methods
 
 theorem publicRealized : PublicRealized publicBytes :=
   ⟨publicTokens, publicAPI, publicLexed, (Option.some_get _).symm, rfl, rfl⟩

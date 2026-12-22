@@ -14,7 +14,8 @@ def checked_rate(files, source, package):
     assert changed != files[pool.PUBLIC]
     rejected(lambda: pool.certify({**files, pool.PUBLIC: changed}), "Packaged DSL differs")
     for before, after in ((b"coins[i]", b"balances[i]"), (b"killed = true", b"killed = false"),
-                          (b"timestamp < killDeadline", b"timestamp < ownerDeadline")):
+                          (b"timestamp < killDeadline", b"timestamp < ownerDeadline"),
+                          (b"include ownership", b"include ownership include ownership")):
         redirected = files[pool.PUBLIC].replace(before, after)
         assert redirected != files[pool.PUBLIC]
         rejected(lambda: pool.certify({**files, pool.PUBLIC: redirected}), "Packaged DSL differs")

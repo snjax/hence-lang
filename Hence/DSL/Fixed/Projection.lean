@@ -143,24 +143,34 @@ private def indexed? (arrays : List (Indexed σ)) (env : Source.Bindings)
   let [v] := arrays.filter (·.field == field) | throw s!"unknown or ambiguous collection {field}"
   return some (v.getter name,rest)
 
-/-- Only external methods extend this model. Keep the expansion budget
-    shared between them and reject any unused declarations. -/
+/-- Named endpoint blocks of the imported model. Each must appear exactly
+    once in the source. Their order in this table has no ABI significance. -/
+abbrev Blocks (σ : Type) := List (String × List (Endpoint σ))
+
+/-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
-    (env : Source.Bindings) (events : List Fixed.Event) :
+    (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
-  | _, ["}"] => return []
+  | _, ["}"] => do
+    if let (name,_) :: _ := blocks then throw s!"missing include {name}"
+    return []
   | 0, _ => throw "too many extension methods"
+  | n+1, "include" :: name :: rest => do
+    Source.fresh {} [] name
+    let ([(_,rows)],remaining) := blocks.partition (·.1 == name)
+      | throw s!"unknown, ambiguous or repeated include {name}"
+    return rows ++ (← additional schema arrays env events remaining n rest)
   | n+1, "external" :: rest => do
     if let some (row,more) ← indexed? arrays env rest then
-      return row :: (← additional schema arrays env events n more)
+      return row :: (← additional schema arrays env events blocks n more)
     let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
     if wide then throw "unsupported bytes32 output"
-    return (← endpoint schema events m) :: (← additional schema arrays env events n more)
+    return (← endpoint schema events m) :: (← additional schema arrays env events blocks n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
-    (methodLimit : Nat := 16) :
+    (methodLimit : Nat := 16) (blocks : Blocks σ := []) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
@@ -169,7 +179,7 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     Source.fresh {} env a.field
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
-  let ms ← Source.runParser (additional schema arrays env events methodLimit rest)
+  let ms ← Source.runParser (additional schema arrays env events blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

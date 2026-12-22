@@ -1,6 +1,8 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, two cancellations and the two pause controls. The other 20 methods live in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, two cancellations and the two pause controls. The other 20 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+
+A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
 

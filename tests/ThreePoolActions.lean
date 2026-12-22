@@ -132,6 +132,31 @@ def inverted := switches.replace "killed = true" "killed = false"
   (parse (switches.replace "killed = true" bad)).toOption.isNone
 #guard (parse (switches.replace "require msg.sender == futureOwner" "")).toOption.isNone
 
+-- The shared source places each imported block exactly once. Moving a block
+-- changes the ABI, while reordering the import table has no effect.
+def shared := include_str "../Hence/DSL/ThreePool/Public.hence"
+def ordered (src : String) : Option (List String) := do
+  let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let ext ← (publicFor tokens).toOption
+  return ext.methods.map (·.header.name)
+
+def moved := (shared.replace "include ownership" "").replace
+  "contract ThreePool {" "contract ThreePool { include ownership"
+#guard match ordered moved with
+  | some ("commit_transfer_ownership" :: "apply_transfer_ownership" :: _) => true
+  | _ => false
+#guard ["", "include unknown", "include ownership include ownership",
+        "include ownership external view apply_transfer_ownership() = fee"].all fun replacement =>
+  (ordered (shared.replace "include ownership" replacement)).isNone
+#guard (parse (cancel.replace "external release" "include ownership external release")).toOption.isNone
+
+def imported (table : Projection.Blocks Pool) : Option (List String) := do
+  let tokens := coreBlocks.flatMap (fun (name,_) => ["include", name]) ++ ["}"]
+  let ext ← (Projection.resolve [] [] [] tokens (blocks := table)).toOption
+  return ext.methods.map (·.header.name)
+#guard imported coreBlocks.reverse == some ((coreBlocks.flatMap Prod.snd).map (·.header.name))
+#guard (imported (coreBlocks ++ coreBlocks)).isNone
+
 -- Shared declarations do not consume or increase the user extension budget.
 def withViews (n : Nat) := parse ("contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8 " ++
   String.join ((List.range n).map fun i => s!"external view read{i}() = killed ") ++ "}")

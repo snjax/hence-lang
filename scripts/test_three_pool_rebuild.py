@@ -58,22 +58,39 @@ def builtins := [""")
   external apply_new_fee(""")
         replace("Public.hence", "\n}", "\n\n  external view kill_deadline() = killDeadline\n}")
     if reorder or extend:
-        def ordered(name):
-            contract = root / SOURCE / name
-            source = contract.read_text()
-            rows = list(re.finditer(r"(?m)^  (?:external (?:view )?|view )(\w+)\(", source))
-            if not reorder:
-                return [r[1] for r in rows]
-            start, end = rows[0].start(), source.index("\n}", rows[-1].start())
-            bounds = [r.start() for r in rows] + [end]
-            blocks = [source[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
-            contract.write_text(source[:start] + "\n\n".join(reversed(blocks)) + source[end:])
-            return [r[1] for r in reversed(rows)]
+        # Read the declaration order independently of the compiler. Reversing
+        # both each included block and the outer declarations reverses the ABI.
+        blocks = {}
 
-        core, public = ordered("Contract.lean"), ordered("Public.hence")
-        assert len(core) == (21 if extend else 20) and len(public) == (19 if extend else 18)
-        return (core[:15] + public[:1] + core[15:17] + public[1:2] + core[17:]
-                + public[16:18] + public[2:16] + public[18:])
+        def ordered(text):
+            rows = list(re.finditer(r"(?m)^  (?:(?:external (?:view )?|view )(\w+)\(|include (\w+)$)", text))
+            names = []
+            for row in rows:
+                names.extend(blocks.pop(row[2]) if row[2] else [row[1]])
+            if reorder:
+                bounds = [r.start() for r in rows] + [len(text)]
+                parts = [text[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
+                text = text[:bounds[0]] + "\n\n".join(reversed(parts))
+            return names, text
+
+        def methods(match):
+            header, name, body = match.groups()
+            assert name not in blocks
+            blocks[name], changed = ordered(body)
+            return header + changed
+
+        contract = root / SOURCE / "Contract.lean"
+        public = root / SOURCE / "Public.hence"
+        code = re.sub(r'(?ms)^(\("(\w+)", api \([^)]+\) \{\n)(.*?)(?=\n\}\))',
+                      methods, contract.read_text())
+        body, end = public.read_text().rsplit("\n}", 1)
+        order, changed = ordered(body)
+        assert not blocks and len(order) == (40 if extend else 38)
+        if reorder:
+            contract.write_text(code)
+            public.write_text(changed + "\n}" + end)
+            order.reverse()
+        return order
     return None
 
 

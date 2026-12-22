@@ -1,12 +1,30 @@
 contract ThreePool {
+  include deposits
+  include trades
+  include withdrawals
+  include amplification
+  include fees
   external revert_new_parameters() {
     require msg.sender == owner
     feeDeadline = 0
   }
 
+  include ownership
   external revert_transfer_ownership() {
     require msg.sender == owner
     ownerDeadline = 0
+  }
+
+  include surplus
+  external kill_me() {
+    require msg.sender == owner
+    require block.timestamp < killDeadline
+    killed = true
+  }
+
+  external unkill_me() {
+    require msg.sender == owner
+    killed = false
   }
 
   external view coins(i: UInt) = coins[i]
@@ -23,15 +41,4 @@ contract ThreePool {
   external view future_fee() = futureFee
   external view future_admin_fee() = futureAdminFee
   external view future_owner() = futureOwner
-
-  external kill_me() {
-    require msg.sender == owner
-    require block.timestamp < killDeadline
-    killed = true
-  }
-
-  external unkill_me() {
-    require msg.sender == owner
-    killed = false
-  }
 }
