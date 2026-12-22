@@ -40,7 +40,7 @@ def receipts(init, rt, strict):
     return output
 
 
-def references(strict):
+def references(strict, *, capture=None):
     """Recompile each reference. Re-run the original observations and prices before comparing."""
     assert bench.toolchain.activate() == strict["tools"] and strict["strict_static"]
     with bench.chain.anvil() as rpc:
@@ -59,8 +59,11 @@ def references(strict):
         print(key, flush=True)
         assert strict["images"][key] == dict(creation_sha256=bench.digest(init), runtime_sha256=bench.digest(rt))
         assert settings == [r["setting"] for r in labels if r["image"] == key]
+        assert {(int(r["init_B"]), int(r["runtime_B"])) for r in labels if r["image"] == key} == {(len(init), len(rt))}
         series = receipts(init, rt, strict)
         assert series["strict"]["costs"] == [int(r[key]) for r in fees]
+        if capture is not None:
+            capture[key] = (init, rt)
         yield key, series
 
 

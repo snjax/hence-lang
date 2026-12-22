@@ -14,7 +14,38 @@ bench = mixed.bench
 SOURCE = ROOT / "examples/fixed/Token.hence"
 
 
-def measure(folder, *, references=False):
+def receipt_steps(actor, history, used):
+    """Use the same Cancun envelope as token_compilers.deploy and replay."""
+    from project_market_replay import replay
+
+    def step(kind, sender, target, data, limit, value, ok, output, logs, gas):
+        tx = {"type": kind, "role": "token", "from": replay._hex(sender, 20), "to": replay._hex(target, 20),
+              "input": data, "value": value, "gasLimit": limit, "output": output,
+              "error": None if ok else "execution reverted", "logs": logs, "children": []}
+        return replay._transaction(tx, {"token": 0}, gas)
+
+    steps = [step("CREATE", actor, history[0][0]["to"], "0x" + bench.word(bench.SUPPLY),
+                  1_000_000, 0, True, "runtime", [], used[0])]
+    for (tx, ok, output, logs), gas in zip(history, used[1:], strict=True):
+        steps.append(step("CALL", tx["from"], tx["to"], tx["data"], int(tx["gas"], 16),
+                          tx["value"], ok, output, logs, gas))
+    return steps
+
+
+def proof(actor, history, costs, images, table):
+    """One shared workload. Every whole image has its own per-transaction prices."""
+    import project_market_replay as pr
+    count = 1 + len(history)
+    steps = receipt_steps(actor, history, costs[:count])
+    rows = []
+    for key in images:
+        used = costs[:count] if key == "hence" else [int(r[key]) for r in table[:count]]
+        totals = (used[0], sum(used[1:]), sum(used))
+        rows.append(pr.Case(key, totals, {}, pr.Receipts(steps, used), None, ()))
+    return pr.receipt_proof(rows, lambda c: [images[c.label]])
+
+
+def measure(folder, *, references=False, lean=None):
     """Verify the complete package. Price the identical bytes on both workloads."""
     inputs = json.loads((mixed.profiles.STRICT / "inputs.json").read_bytes())
     pinned = json.loads((mixed.OUT / "inputs.json").read_bytes())
@@ -36,21 +67,33 @@ def measure(folder, *, references=False):
     tables = {"strict": mixed.data("gas.tsv")}
     with (mixed.OUT / "positive.tsv").open() as src:
         tables["positive"] = list(csv.DictReader(src, delimiter="\t"))
-    if references:
+    images = {"hence": (init, runtime)}
+    receipts = [["history", "case", "method", "status", "gas"]]
+    if lean is not None:
+        import project_market_replay as pr
+        lean.mkdir(parents=True, exist_ok=False)
+        pr.lake_build.build("Hence.IR.Auto.Batch.ProjectReplay", stdout=sys.stderr)
+    if references or lean is not None:
         from contextlib import redirect_stdout
         with redirect_stdout(sys.stderr):
-            for key, series in mixed.references(inputs):
+            for key, series in mixed.references(inputs, capture=images):
                 for name, item in series.items():
                     assert item["history"] == pinned["histories"][name]
                     assert item["costs"] == [int(row[key]) for row in tables[name]]
     for name, cases in (("strict", bench.workload), ("positive", mixed.positive)):
         with bench.chain.anvil() as rpc:
             bench.check_gas_schedule(rpc)
+            actor = rpc.call("eth_accounts")[0]
             rows, costs, history = bench.replay(rpc, init, runtime, abi, True, cases=cases, constructor_suffix=False)
+        receipts.extend([name, *row, gas] for row, gas in zip(rows, costs, strict=True))
         bench.tally(rows, costs, history)
         digest = bench.digest(json.dumps(history, sort_keys=True).encode())
         assert digest == pinned["histories"][name] and len(history) == 47
+        requests = mixed.profiles.REQUESTS if name == "strict" else mixed.OUT / "positive.json"
+        assert bench.requests_json(history).encode() == requests.read_bytes()
         assert rows == [[r[k] for k in ("case", "method", "status")] for r in tables[name]]
+        if lean is not None:
+            pr.check(lean / (name + ".lean"), proof(actor, history, costs, images, tables[name]))
         best = {}
         for label in mixed.data("settings.tsv"):
             key = label["image"]
@@ -64,6 +107,9 @@ def measure(folder, *, references=False):
                     minima[metric] = dict(image=key, gas=gas, hence_minus_best=costs[index]-gas)
         report["workloads"][name] = dict(history_sha256=digest, deployment=costs[0], success=costs[-4],
                                          revert=costs[-3], calls=costs[-2], total=costs[-1], competitors=best)
+    if lean is not None:
+        with (lean / "receipts.tsv").open("x") as out:
+            out.write(bench.tsv(receipts))
     return report
 
 
@@ -71,7 +117,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--references", action="store_true", help="recompile and replay every reference image")
+    parser.add_argument("--lean", type=Path, help="also replay all images in Lean into a new directory (implies --references)")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
-    print(json.dumps(measure(args.package, references=args.references), indent=2, sort_keys=True))
+    print(json.dumps(measure(args.package, references=args.references, lean=args.lean), indent=2, sort_keys=True))

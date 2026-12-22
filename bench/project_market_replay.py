@@ -27,11 +27,17 @@ COSTS = ("deploy", "calls", "total")
 
 
 @dataclass
+class Receipts:
+    steps: list[str]
+    used: list[int]
+
+
+@dataclass
 class Case:
     label: str
     costs: tuple
     info: dict
-    receipt: replay.Replay
+    receipt: replay.Replay | Receipts
     folder: Path | None
     settings: tuple
 
@@ -132,18 +138,26 @@ def model : Model LiquidityMarket.State where
 
 def receipt_proof(rows, select, *, imports="import Hence.IR.Auto.Batch.ProjectReplay\n",
                   model="", guards="guard ((firstFailure v.code txs).isNone)"):
-    """Use one set of transactions for every pair, including constructor arguments."""
+    """Use one set of transactions for every variant, including constructor arguments."""
     base = rows[0]
     # CREATE results are parameters. Only the gas field will be replaced in Lean.
     steps = ",\n  ".join(base.receipt.steps)
-    variants, expected = [], []
+    variants, expected, images = [], [], []
     for c in rows:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", c.label):
+            raise ValueError("Expected a benchmark image label")
         pair = select(c)
+        if not images:
+            images = [f"image{i}" for i in range(len(pair))]
+        if not images or len(pair) != len(images):
+            raise ValueError("Each variant must supply the same nonempty list of image roles")
         code = ", ".join(f"({literal(a)}, {literal(b)})" for a, b in pair)
         variants.append(f'⟨"{c.label}", [{code}], {c.receipt.used}⟩')
         expected.append(f'("{c.label}", {c.costs}, {delta(base, c)})')
     programs = ",\n  ".join(variants)
     totals = ",\n  ".join(expected)
+    parameters = " ".join(images)
+    pattern = ", ".join(f"(_, {i})" for i in images)
     return f"""{imports}
 namespace Hence.Request
 open IR.Auto.Batch.ProjectReplay
@@ -151,7 +165,7 @@ set_option maxHeartbeats 80000000
 set_option maxRecDepth 50000
 set_option synthInstance.maxSize 256
 {model}
-def workload (image0 image1 : World.Bytes) : List Transaction := [
+def workload ({parameters} : World.Bytes) : List Transaction := [
   {steps}]
 
 structure Variant where
@@ -165,8 +179,8 @@ def variants : List Variant := [
 abbrev Gas := Nat × Nat × Nat
 abbrev Savings := Int × Int × Int
 def measure (v : Variant) : Option Gas := do
-  let [(_, image0), (_, image1)] := v.code | none
-  let ts := workload image0 image1
+  let [{pattern}] := v.code | none
+  let ts := workload {parameters}
   guard (ts.length == v.used.length)
   let txs := List.zipWith (fun t n => {{ t with used := n }}) ts v.used
   {guards}

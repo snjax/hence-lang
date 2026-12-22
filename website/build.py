@@ -144,7 +144,7 @@ class Document:
                            f"```sh\nnpm install --global '{cli_url}'\n```\n")
             source = before + install + after
         if file == "docs/gas.md":
-            source = re.sub(r"^<!-- (pool|token|matrix|images|end) -->$", "", source, flags=re.M)
+            source = re.sub(r"^<!-- (pool|token|book|performance|matrix|images|end) -->$", "", source, flags=re.M)
         self.tokens = MD.parse(source)
         self.ids, self.toc, self.links, self.parts = set(), [], [], []
         self.title = self.description = ""

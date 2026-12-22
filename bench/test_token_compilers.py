@@ -48,6 +48,34 @@ class TokenLedger(unittest.TestCase):
 
 
 class ReplayControls(unittest.TestCase):
+    def test_lean_rejects_redistributed_gas(self):
+        """The deploy and call totals stay identical, only two call receipts disagree."""
+        import token_book
+        import project_market_replay as pr
+        bench.toolchain.activate()
+        pr.lake_build.build("Hence.IR.Auto.Batch.ProjectReplay")
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "Token.sol").write_text(bench.references(True)["sol"]["mapping"])
+            abi = []
+            _, (init, runtime, _) = next(bench.toolchain.builds("Token", path, check_abi=abi.extend))
+            image = bytes.fromhex(init), bytes.fromhex(runtime)
+            with bench.chain.anvil() as rpc:
+                actor = rpc.call("eth_accounts")[0]
+                _, costs, history = bench.replay(rpc, *image, abi, strict=True)
+
+            def check(name):
+                proof = token_book.proof(actor, history[:2], costs[:3], {"hence": image}, [])
+                pr.check(path / name, proof)
+
+            check("correct.lean")
+            costs[1] += 1
+            costs[2] -= 1
+            with self.assertRaisesRegex(RuntimeError, "native_decide"):
+                check("wrong.lean")
+            self.assertFalse((path / "wrong.lean").exists())
+            self.assertFalse((path / "wrong.lean.trust.json").exists())
+
     def test_profiles_match_published_strict_history(self):
         strict, profiles = (bench.OUT/name for name in ("strict", "profiles"))
         refs, pair = (json.loads((p/"inputs.json").read_bytes()) for p in (strict, profiles))

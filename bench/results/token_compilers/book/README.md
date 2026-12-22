@@ -34,6 +34,8 @@ The [default](default.json), [strict forecast](guided.json) and [deployment only
 
 Install the [pinned tools](../../../toolchain.py) with `python3 bench/toolchain.py`. Run the following from the repository root. The first comparison recompiles all 57 reference images and checks their hashes and gas rows on both histories. Subsequent comparisons use the archived receipts.
 
+`--lean` also replays Default and every reference in [ProjectReplay](../../../../Hence/IR/Auto/Batch/ProjectReplay.lean). Each history has a separate Lean proof and native trust report. The proof checks the creation and runtime bytes, every transaction's result, logs, child calls and gas, then compares deployment and call totals. The [Default receipts](receipts.tsv) include both deployments and all 94 calls. See [gas targets](../../../../docs/gas.md#independent-gas-targets) for the model limits and pool comparison.
+
 ```sh
 set -eu
 src=examples/fixed/Token.hence
@@ -47,7 +49,8 @@ for image in creation runtime; do
   cmp "$out/guided/$image.hex" "$out/default/$image.hex"
   cmp "$out/positive/$image.hex" "$out/deploy/$image.hex"
 done
-python3 -B bench/token_book.py "$out/default" --references > "$out/default.json"
+python3 -B bench/token_book.py "$out/default" --lean "$out/replay" > "$out/default.json"
+cmp "$out/replay/receipts.tsv" "$data/book/receipts.tsv"
 python3 -B bench/token_book.py "$out/guided" > "$out/guided.json"
 python3 -B bench/token_book.py "$out/deploy" > "$out/deploy.json"
 for mode in default guided deploy; do

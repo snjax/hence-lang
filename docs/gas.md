@@ -26,7 +26,7 @@ Each column uses **one build for the entire workload**. Bold marks the lowest ga
 | Total | **3,929,322** | 4,257,161 | 3,962,461 | 4,175,801 |
 <!-- end -->
 
-Of the 327,839 gas saved over solc, **281,664 came from deployment**. Across all 62 calls the difference was 46,175 gas, or 1.4%. Against Solar, the savings were 21,859 on deployment and 11,280 across calls.
+Of the 327,839 gas saved over solc, **281,664 came from deployment**. Across all 62 calls the difference was 46,175 gas, or 1.4%. Against the Solar build with the lowest **combined** cost, Hence saved 21,859 on deployment and 11,280 across calls. Against Solar's lowest **call** cost, the margin shrinks to [4,235 gas](#independent-gas-targets).
 
 The pool starts with 403,007 X and 97,019 Y. In transaction 14, the second token rejects a liquidity deposit. After the user changes the allowance, transaction 16 succeeds. Transaction 32 reverts because the output would round to zero. The table uses transaction 34 for the successful X swap.
 
@@ -74,6 +74,32 @@ The default runtime is 433 bytes. It saves 11,450 gas against Solar on the stric
 
 Passing the strict history at build time reproduced the default bytes. Passing the positive history reproduced the smaller image. Verification uses the source and package alone. Each Solar row reports its own minimum over the pinned settings, with one image per total. See the [receipts, assumptions and reproduction commands](../bench/results/token_compilers/book/README.md) for the comparison with solc, Solar and Lithe.
 
+## Independent gas targets
+
+For each history, one Hence build must beat **both** the cheapest deployment and the cheapest complete call sequence from each compiler. A tie fails. A pair of image names or byte counts gives the deployment winner first and the call winner second. The successful and reverted gas columns split the call winner's receipts. Losses count individual calls where that build beat Hence.
+
+<!-- performance -->
+| History | Build | Deploy | Runtime B | Successful | Reverted | Calls | Losses |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Strict | Hence · Default | 191,822 | 433 | 1,136,891 | 279,104 | 1,415,995 | — |
+| Strict | solc · v19 / v57 | 252,054 | 705 / 1,276 | 1,145,821 | 281,523 | 1,427,344 | 1 |
+| Strict | Solar · v21 / v56 | 193,301 | 438 / 495 | 1,138,601 | 279,689 | 1,418,290 | 15 |
+| Strict | Lithe · v09 / v37 | 202,768 | 481 / 509 | 1,140,772 | 280,144 | 1,420,916 | 4 |
+| Strict | Alpha · v00 | 202,374 | 482 | 1,185,980 | 281,485 | 1,467,465 | 0 |
+| Positive | Hence · Default | 191,822 | 433 | 1,156,815 | 317,532 | 1,474,347 | — |
+| Positive | solc · v19 / v27 | 252,054 | 705 / 1,140 | 1,165,463 | 319,517 | 1,484,980 | 0 |
+| Positive | Solar · v21 / v56 | 193,301 | 438 / 495 | 1,157,829 | 317,979 | 1,475,808 | 16 |
+| Positive | Lithe · v09 / v37 | 202,768 | 481 / 509 | 1,160,601 | 318,494 | 1,479,095 | 5 |
+| Pool | Hence · PoolLeanOps | 768,646 | 2,188 | 2,925,541 | 235,135 | 3,160,676 | — |
+| Pool | solc · solc-deploy / solc-calls | 1,050,310 | 3,471 / 5,315 | 2,966,017 | 240,173 | 3,206,190 | 1 |
+| Pool | Solar · solar-deploy / solar-calls | 790,505 | 2,284 / 2,501 | 2,928,887 | 236,024 | 3,164,911 | 31 |
+| Pool | Lithe · lithe-deploy | 977,075 | 3,146 | 2,959,558 | 239,168 | 3,198,726 | 8 |
+<!-- end -->
+
+The same Default image saved 2,295 gas on the strict calls and 1,461 on the positive calls against Solar. The alpha token has a published strict history only. The pool uses the frozen [SharePool and two Token.lean deployments](../bench/results/project_pool/holdout/PoolLeanOps.json), each token with a 438-byte runtime. The pool size includes both copies. This experiment does not measure a pool linked to the 433-byte Token.hence.
+
+Compare individual calls in [Default](../bench/results/token_compilers/book/receipts.tsv), [strict](../bench/results/token_compilers/strict/gas.tsv), [positive](../bench/results/token_compilers/mixed/positive.tsv) and [pool](../bench/results/project_pool/holdout/gas.tsv). Each compiler has three frozen pool combinations. A suffix such as `-calls` identifies the objective on the training data. Another combination can win on the held-out history.
+
 ## Eight workloads
 
 In the alpha comparison, Hence has the lowest combined cost in seven workloads. All seven are related AMM examples. Solar wins the standalone token workload. Compare columns within a row. Only the last workload includes deployment of both external tokens.
@@ -112,7 +138,7 @@ In the alpha comparison, Hence has the lowest combined cost in seven workloads. 
 
 ## Compiler settings
 
-For each workload and compiler, select the recorded build with the lowest sum of deployment and call gas. Use that build for each individual receipt, even where another build would be cheaper. The table generator recomputes all four columns from the recorded receipts and checks each candidate against the deployment, call and combined totals in its settings file.
+The eight-workload comparison selects the recorded build with the lowest sum of deployment and call gas for each compiler. It uses that build for each individual receipt, even where another build would be cheaper. The table generator recomputes all four columns from the recorded receipts and checks each candidate against the deployment, call and combined totals in its settings file.
 
 <!-- images -->
 | Receipts and builds | Hence | solc | Solar | Lithe |
@@ -133,19 +159,15 @@ The pool comparison uses Hence's compact layout, solc via IR with one optimizer 
 
 ## How to reproduce
 
-Run `python3 website/gas.py` to check the tables against the stored measurements. To repeat the pool network experiment, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
+Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence. To regenerate the proofs and check their digests too, use a clean Linux x86-64 checkout with Python 3.11+ and the [quickstart tools](index.md). Choose a new output directory. The first command installs the [pinned compilers and Anvil](../bench/toolchain.py) in `.work/bench` and verifies their checksums.
 
 ```sh
 python3 -B bench/toolchain.py
-for name in PoolAuto PoolMinimax PoolLeanOps; do
-  hence build examples/fixed/$name.json .work/$name --engine project --trust native
-done
-spec=bench/results/project_pool/holdout/PoolLeanOps.json
-hence build "$spec" .work/PoolBoth --engine project --trust native
-python3 -B bench/project_pool_compilers.py .work --holdout --check \
-  --linked .work/PoolBoth --lean .work/PoolHeld.lean
+python3 -B bench/beta_performance.py .work/beta-gas
 ```
 
-To repeat the standalone token run, use `python3 -B bench/token_compilers.py --write --output .work/token-gas` and compare `.work/token-gas/strict/gas.tsv` with the [recorded receipts](../bench/results/token_compilers/strict/gas.tsv). The harness executes 58 distinct bytecode pairs. The generated `minima.tsv` can switch builds between transactions. Use `settings.tsv` to select a single build for comparison.
+The [runner](../bench/beta_performance.py) builds fresh packages and checks the Anvil measurements against the archive. It generates `token/strict.lean`, `token/positive.lean` and `PoolHeld.lean` with a trust report for each. Lean re-executes all 58 token images on both histories and 12 pool combinations on the holdout. [ProjectReplay](../Hence/IR/Auto/Batch/ProjectReplay.lean) checks creation, runtime code, status, return data, logs, nested calls and refunded gas for each transaction. It uses `native_decide`, supplied deployment addresses and valid zero-value envelopes. Sender nonces and ETH settlement are outside this check. Anvil also checks logical state observations between transactions.
+
+To repeat the earlier alpha token run, use `python3 -B bench/token_compilers.py --write --output .work/token-gas` and compare `.work/token-gas/strict/gas.tsv` with the [recorded receipts](../bench/results/token_compilers/strict/gas.tsv). The generated `minima.tsv` can switch builds between transactions. Use `settings.tsv` to select a single build for comparison.
 
 The ranking depends on the transaction mix and optimizer settings. For instance, Solar's call-optimized build beats PoolLeanOps on 31 of 62 individual calls. The measurements cover these histories only. See [what the proof covers](verification.md) for the separate guarantees about bytecode behavior.

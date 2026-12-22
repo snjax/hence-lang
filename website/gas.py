@@ -1,14 +1,16 @@
-"""Read the committed Anvil receipts. Run with --write to refresh the Markdown tables."""
+"""Check committed Anvil receipts. Refresh tables with --write or enforce the beta targets with --qualify."""
+import argparse
 import csv
+from dataclasses import dataclass
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "bench/results"
 GUIDE = ROOT / "docs/gas.md"
+EVIDENCE = RESULTS / "beta_performance.json"
 COMPILERS = ("fixed", "solc", "solar", "lithe")
 WORKLOADS = {
     "Token": "token_compilers/strict",
@@ -25,6 +27,27 @@ WORKLOADS = {
 def read(path):
     with path.open() as src:
         return list(csv.DictReader(src, delimiter="\t"))
+
+
+def evidence_inputs(root=RESULTS):
+    """Pin individual receipts too. Moving gas between calls can preserve all totals."""
+    data = {
+        "token_compilers/book": ("default.json", "receipts.tsv"),
+        "token_compilers/strict": ("inputs.json", "settings.tsv", "gas.tsv", "requests.json"),
+        "token_compilers/mixed": ("inputs.json", "positive.tsv", "positive.json"),
+        "project_pool/compilers": ("inputs.json", "settings.tsv"),
+        "project_pool/holdout": ("inputs.json", "settings.tsv", "gas.tsv", "history.jsonl"),
+    }
+    return {f"{folder}/{file}": hashlib.sha256((root / folder / file).read_bytes()).hexdigest()
+            for folder, names in data.items() for file in names}
+
+
+def check_evidence():
+    expected = json.loads(EVIDENCE.read_bytes())["inputsSHA256"]
+    actual = evidence_inputs()
+    if actual != expected:
+        changed = [k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)]
+        raise ValueError(f"Stale beta gas measurements in {sorted(changed)}")
 
 
 class Run:
@@ -85,7 +108,102 @@ def table(label, lines):
     return "\n".join([f"| {label} | Hence | solc | Solar | Lithe |", "|---|---:|---:|---:|---:|", *lines])
 
 
-def book_table():
+@dataclass(frozen=True)
+class Price:
+    image: str
+    size: int
+    deployment: int
+    paid: tuple[int, ...]
+    success: int
+
+    @property
+    def calls(self):
+        return sum(self.paid)
+
+    @property
+    def total(self):
+        return self.deployment + self.calls
+
+
+def price(image, size, deployment, paid, ok):
+    if min(size, deployment, *paid) <= 0 or not paid:
+        raise ValueError(f"Invalid size or receipt for {image}")
+    success = sum(fee for fee, passed in zip(paid, ok, strict=True) if passed)
+    return Price(image, size, deployment, tuple(paid), success)
+
+
+def competition(history, candidate, references, failures, receipts, losses):
+    """Keep one Hence program. A rival can optimize separately for each objective."""
+    names = {"solc": "solc", "solar": "Solar", "lithe": "Lithe"}
+
+    def row(title, start, calls):
+        count = 0
+        for name, a, b in zip(receipts, candidate.paid, calls.paid, strict=True):
+            if a > b:
+                losses.append(f"{history} {name} vs {title} {calls.image} (+{a - b:,} gas)")
+                count += 1
+        label = f"{title} · {start.image}" + (f" / {calls.image}" if calls != start else "")
+        sizes = f"{start.size:,}" + (f" / {calls.size:,}" if calls != start else "")
+        return (f"| {history} | {label} | {start.deployment:,} | {sizes} | {calls.success:,} | "
+                f"{calls.calls - calls.success:,} | {calls.calls:,} | {count if title != 'Hence' else '—'} |")
+
+    lines = [row("Hence", candidate, candidate)]
+    for family, title in names.items():
+        peers = references.get(family)
+        if not peers:
+            raise ValueError(f"Missing {title} comparison on {history}")
+        start = min(peers, key=lambda p: p.deployment)
+        calls = min(peers, key=lambda p: p.calls)
+        for metric, winner in (("deployment", start), ("calls", calls)):
+            delta = getattr(candidate, metric) - getattr(winner, metric)
+            if delta >= 0:
+                failures.append(f"{history} {metric} vs {title} {winner.image} ({delta:+,} gas)")
+        lines.append(row(title, start, calls))
+    if "fixed" in references:
+        baseline, = references["fixed"]
+        lines.append(row("Alpha", baseline, baseline))
+    return lines
+
+
+def pool_prices(run):
+    folder = RESULTS / run.folder
+    training = folder.parent / "compilers"
+    inputs = json.loads((folder / "inputs.json").read_bytes())
+    selected = json.loads((training / "inputs.json").read_bytes())
+    history = (folder / "history.jsonl").read_bytes()
+    if (inputs["historySHA256"] != hashlib.sha256(history).hexdigest()
+            or inputs["trainingSHA256"] != selected["historySHA256"]
+            or inputs["selectionSHA256"] != hashlib.sha256((training / "settings.tsv").read_bytes()).hexdigest()
+            or any(inputs[k] != selected[k] for k in ("images", "versions", "sources", "hardfork"))):
+        raise ValueError("Pool history or frozen programs changed")
+    if len(run.deploy) != 3 or len(run.calls) != 62:
+        raise ValueError("Expected three deployments and 62 pool project calls")
+    for r, line in zip(run.deploy + run.calls, history.splitlines(), strict=True):
+        tx = json.loads(line)
+        if (any(r[k] != str(tx[k]) for k in ("index", "group", "role", "method", "ok"))
+                or any(int(r[k]) != len(tx[k]) for k in ("logs", "children"))):
+            raise ValueError(f"Pool receipt {r['index']} does not match the holdout")
+    settings = read(folder / "settings.tsv")
+    refs = {}
+    for setting, frozen in zip(settings, read(training / "settings.tsv"), strict=True):
+        if any(setting[k] != frozen[k] for k in ("image", "client", "token")):
+            raise ValueError("Pool selection changed since training")
+        key = setting["image"]
+        family = setting["client"].split("/")[0]
+        if setting["token"].split("/")[0] != family:
+            raise ValueError(f"Mixed compilers in {key}")
+        if family == "fixed" and key != "PoolLeanOps":
+            continue
+        images = inputs["images"][key]
+        size = images["client"]["runtime"]["bytes"] + 2 * images["provider1"]["runtime"]["bytes"]
+        item = price(key, size, int(setting["deploy"]), [int(r[key]) for r in run.calls],
+                     [r["ok"] == "True" for r in run.calls])
+        refs.setdefault(family, []).append(item)
+    candidate, = refs.pop("fixed")
+    return candidate, refs
+
+
+def book_table(performance, failures, losses):
     """Check both histories against the source, saved measurements and raw competitor receipts."""
     base = RESULTS / "token_compilers"
     default, deploy, guided = (json.loads((base / "book" / (name + ".json")).read_bytes())
@@ -93,20 +211,39 @@ def book_table():
     digest = hashlib.sha256((ROOT / "examples/fixed/Token.hence").read_bytes()).hexdigest()
     if guided != default or any(item["source_sha256"] != digest for item in (default, deploy)):
         raise ValueError("Remeasure the source account book and check the strict forecast")
-    histories = json.loads((base / "mixed/inputs.json").read_bytes())["histories"]
+    mixed = json.loads((base / "mixed/inputs.json").read_bytes())
+    strict = (base / "strict/inputs.json").read_bytes()
+    histories = mixed["histories"]
+    receipts = read(base / "book/receipts.tsv")
     settings = read(base / "strict/settings.tsv")
-    images = {s["image"]: s["setting"].split("/")[0] for s in settings if s["image"] != "v00"}
+    images = {s["image"]: (s["setting"].split("/")[0], int(s["runtime_B"])) for s in settings}
+    if (mixed["strict_inputs_sha256"] != hashlib.sha256(strict).hexdigest()
+            or set(images) != set(json.loads(strict)["images"]) or len(images) != 58 or len(receipts) != 96):
+        raise ValueError("Incomplete token measurements")
     lines = ["| Gas | Default | `--expected-calls 0` | Best Solar |", "|---|---:|---:|---:|"]
     for name, path in (("strict", "strict/gas.tsv"), ("positive", "mixed/positive.tsv")):
         rows = [r for r in read(base / path) if r["case"] != "sum"]
         if len(rows) != 48 or rows[0]["method"] != "constructor":
             raise ValueError(f"Expected deployment and 47 calls on {name}")
-        price = {}
-        for image in images:
-            start = int(rows[0][image])
-            calls = sum(int(row[image]) for row in rows[1:])
-            price[image] = dict(deployment=start, calls=calls, total=start + calls)
+        saved = [r for r in receipts if r["history"] == name]
+        for r, original in zip(saved, rows, strict=True):
+            if (r["status"] not in ("ok", "revert")
+                    or any(r[k] != original[k] for k in ("case", "method", "status"))):
+                raise ValueError(f"Token receipt does not match {name}")
+        ok = [r["status"] == "ok" for r in saved[1:]]
+        candidate = price("Default", default["runtime_bytes"], int(saved[0]["gas"]),
+                          [int(r["gas"]) for r in saved[1:]], ok)
+        refs = {}
+        for image, (family, size) in images.items():
+            if family == "fixed" and name != "strict":
+                continue
+            item = price(image, size, int(rows[0][image]), [int(row[image]) for row in rows[1:]], ok)
+            refs.setdefault(family, []).append(item)
         records = [item["workloads"][name] for item in (default, deploy)]
+        if any(records[0][k] != getattr(candidate, k) for k in ("deployment", "calls", "success")):
+            raise ValueError(f"Default receipts disagree with {name} totals")
+        performance.extend(competition(name.capitalize(), candidate, refs, failures,
+                                       [r["case"] for r in saved[1:]], losses))
         for record in records:
             if (record["history_sha256"] != histories[name]
                     or record["success"] + record["revert"] != record["calls"]
@@ -114,11 +251,11 @@ def book_table():
                 raise ValueError(f"Stale account book totals on {name}")
         for metric, title in (("deployment", "Deploy"), ("calls", "47 calls"), ("total", "deploy and call")):
             for family in COMPILERS[1:]:
-                best = min((i for i in images if images[i] == family), key=lambda i: price[i][metric])
-                gas = price[best][metric]
+                best = min(refs[family], key=lambda p: getattr(p, metric))
+                gas = getattr(best, metric)
                 for record in records:
                     if record["competitors"][family][metric] != dict(
-                            image=best, gas=gas, hence_minus_best=record[metric] - gas):
+                            image=best.image, gas=gas, hence_minus_best=record[metric] - gas):
                         raise ValueError(f"Stale {family} {metric} comparison on {name}")
             if metric == "deployment" and name != "strict":
                 if any(r[metric] != item["workloads"]["strict"][metric]
@@ -132,7 +269,7 @@ def book_table():
     return "\n".join(lines)
 
 
-def tables():
+def tables(qualify=False):
     runs = {k: Run(v) for k, v in WORKLOADS.items()}
     pool, token = runs["Pool + tokens"], runs["Token"]
     groups = []
@@ -151,21 +288,32 @@ def tables():
         images.append("| " + " | ".join([links, *run.images]) + " |")
     selected = list(pool.selected())
     hence, solc, *_ = pool.totals(pool.deploy + pool.calls)
+    performance = ["| History | Build | Deploy | Runtime B | Successful | Reverted | Calls | Losses |",
+                   "|---|---|---:|---:|---:|---:|---:|---:|"]
+    failures, losses = [], []
+    book = book_table(performance, failures, losses)
+    labels = [f"#{r['index']} {r['role']}.{r['method']}" for r in pool.calls]
+    performance.extend(competition("Pool", *pool_prices(pool), failures, labels, losses))
+    if qualify and failures:
+        raise ValueError("Strict gas targets missed\n" + "\n".join(failures))
     return {
         "saving": f"{1 - hence / solc:.1%}",
         "home": table("Transaction", selected + pool.summary()),
         "pool": table("Transaction", selected + groups + pool.summary()),
         "token": table("Transaction", [token.summary()[0], *tx, *token.summary()[1:]]),
-        "book": book_table(),
+        "book": book,
+        "performance": "\n".join(performance),
+        "losses": "\n".join(losses),
         "matrix": table("Workload", matrix),
         "images": table("Receipts and builds", images),
     }
 
 
-def checked_tables(write=False):
-    data = tables()
+def checked_tables(write=False, qualify=False):
+    check_evidence()
+    data = tables(qualify)
     text = updated = GUIDE.read_text()
-    for key in ("pool", "token", "book", "matrix", "images"):
+    for key in ("pool", "token", "book", "performance", "matrix", "images"):
         updated, count = re.subn(rf"(<!-- {key} -->\n).*?(?=\n<!-- end -->)",
                                  lambda m: m[1] + data[key], updated, flags=re.S)
         if count != 1:
@@ -178,4 +326,12 @@ def checked_tables(write=False):
 
 
 if __name__ == "__main__":
-    checked_tables(sys.argv[1:] == ["--write"])
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true")
+    mode.add_argument("--qualify", action="store_true")
+    args = parser.parse_args()
+    data = checked_tables(args.write, args.qualify)
+    if args.qualify:
+        print(data["performance"])
+        print(data["losses"])

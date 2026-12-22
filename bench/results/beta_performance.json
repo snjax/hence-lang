@@ -1,0 +1,33 @@
+{
+  "inputsSHA256": {
+    "project_pool/compilers/inputs.json": "5c65ae291eeea17aa80581785e0b03917dbc7360dd670a4c60c3e0d2f8c8fca3",
+    "project_pool/compilers/settings.tsv": "1fbfa7b19559b39d42445e79978d4a17d86eba74d3ce5b8d00bfbbdac06a5897",
+    "project_pool/holdout/gas.tsv": "149d3ad8e643d80831054a90081a8dedb1f64a5928ed10a610b0ef5969e7e68b",
+    "project_pool/holdout/history.jsonl": "5327c714dbaec733501803ee4f0bd2a8eacf698e024e0956f900112c1ea570b7",
+    "project_pool/holdout/inputs.json": "21c536c8355698a055fd8d31cc8128ed3cd1902eced038dddfe4fbf3b4756e5f",
+    "project_pool/holdout/settings.tsv": "64b8003a3c34b697fe6644dc8680635711622183abc84e06c64dd0c9ab441825",
+    "token_compilers/book/default.json": "3413c4de7a71a6ee49dd81db5eb03382a0cc988ff2860969a1a4620c193942aa",
+    "token_compilers/book/receipts.tsv": "960791101375f472e509724574ff98a619797f41ac85981d9c922f4521c64523",
+    "token_compilers/mixed/inputs.json": "f1d15c80275ce10fcf20ea89415fbea833ad39b9d14c20419fb60d36d21d69f3",
+    "token_compilers/mixed/positive.json": "2b88da3e2df42e47e9dcd771a050bedb9e441deaecd9f91531a1fb60668490f0",
+    "token_compilers/mixed/positive.tsv": "48619169967df9990d641a2a1c45b27c4b4edd672206a3c5fddefe20e10410be",
+    "token_compilers/strict/gas.tsv": "d4ddd068046df21358281b3b872efd18389c7688fa4edd53763cd615d0c067c3",
+    "token_compilers/strict/inputs.json": "a14ce9ac54740e4d67f9882588514763a962b2ac04c3a657b89744e43b7cdf79",
+    "token_compilers/strict/requests.json": "1783b711dc86b712bc6475f79fdbe0cc82686ebc302838efd8f05bc40e14eddf",
+    "token_compilers/strict/settings.tsv": "c31838e21fe45158490ebb281b7b6f6379cdeb892f9c994477f3aa563658648f"
+  },
+  "proofs": {
+    "PoolHeld.lean": {
+      "reportSHA256": "c197f475dbbb9b9d68b7ba686f50f8e63c5a116b0a056a52bcfd6fb8f8a183cf",
+      "sourceProofSHA256": "1a099dc93e633aa93a8e4e7bf9a66dde69ecff71c1a0a8d32d48d44c7e79bc83"
+    },
+    "token/positive.lean": {
+      "reportSHA256": "5f674393602d6ae98bf51c408cb7d8f77d42fe1b20412ec9e9df44d56bf0bc59",
+      "sourceProofSHA256": "1d58de71ed29219164e95beda1385d3cfb027438d80f1b1cfcced9c17ca16b22"
+    },
+    "token/strict.lean": {
+      "reportSHA256": "82cfbdef34b49358bbe7b41a30bfbd5438a210421df5326fad6357444d876817",
+      "sourceProofSHA256": "f041fe00b14bd0dd70a08bf73be6cb0207c9ceb410cf5c268e88cbdc3b7fb26d"
+    }
+  }
+}
