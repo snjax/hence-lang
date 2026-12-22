@@ -40,15 +40,18 @@ def classify (j : State) (f : Frame) : Group :=
   else if f.data.isEmpty then .receive
   else (selectors.lookup (IR.Region.sig (Pure.input f))).getD .miss
 
-/-- Local coverage follows the checked segments. The route probe may
-    execute a concrete prefix including child calls, up to the whole frame.
-    No check requires a successful return. -/
+/-- The static swap check considers every potential recipient. If it
+    declines, probe only the actual path of a selected swap. Both this
+    fallback and the route probe can execute the whole frame, including
+    child calls. Neither requires a successful return. -/
 def checkNext (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
   eligible who owner k i &&
     match classify (i.credit k) i.frame with
     | .locked | .miss => (Series.denied plan owner k i).isSome
     | .localCall => (locals owner k i).isSome
-    | .receive | .swap => checkSwap who owner k i
+    | .receive => checkSwap who owner k i
+    | .swap => checkSwap who owner k i ||
+        ((swapArm i.frame).isSome && Coverage.Suffix.checks 1024 (i.credit k) i.frame)
     | .route => checkRoute who owner k i
     | .liquidity => checkLiquidity who owner k i
     | .quote => quoteCovered (i.credit k) i.frame
@@ -67,6 +70,16 @@ private theorem locals_defined {owner : Address} {k : State} {i : Request} :
     exact Segment.gated_defined hit
   · contradiction
 
+/-- The probe establishes existence of the receipt. The selected model
+    supplies the forecast, even when its result is a revert or exception. -/
+private theorem probeCovers {who : List Nat} {owner : Address} {k : State} {i : Request}
+    {n : Nat} {r : Option (Option Outcome)} (ok : eligible who owner k i = true)
+    (hit : r.isSome = true) (pass : Coverage.Suffix.checks n (i.credit k) i.frame = true) :
+    Series.Covers k i r := by
+  obtain ⟨o,ran⟩ := Coverage.Suffix.total pass
+  have paid := of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
+  exact ⟨hit,by simp [driveJournal,paid,ran]⟩
+
 theorem definite {who : List Nat} {owner : Address} {k : State}
     (img : k.ledger.code owner = code) (native : World.Calls.precompile owner = false)
     (prices : Quotes who owner k) (trades : Transfers who owner k)
@@ -80,9 +93,17 @@ theorem definite {who : List Nat} {owner : Address} {k : State}
   case locked | miss =>
     exact .inl ((Series.denied_sound checked img native).covers hit Series.denied_defined)
   case localCall => exact .inr (.inl ((locals_sound img native).covers hit locals_defined))
-  case receive | swap =>
+  case receive =>
     obtain ⟨o,found,ran,_⟩ := trades i hit
     exact .inr (.inr (.inl (.ofReceipt found ran)))
+  case swap =>
+    refine .inr (.inr (.inl ?_))
+    rcases Bool.or_eq_true_iff.mp hit with quick | probe
+    · obtain ⟨o,found,ran,_⟩ := trades i quick
+      exact .ofReceipt found ran
+    obtain ⟨selected,pass⟩ := Bool.and_eq_true_iff.mp probe
+    obtain ⟨row,sel⟩ := Option.isSome_iff_exists.mp selected
+    exact probeCovers ok (by rw [swap_selected ok sel]; rfl) pass
   case route =>
     obtain ⟨o,found,ran,_⟩ := paths i hit
     exact .inr (.inr (.inr (.inl (.ofReceipt found ran))))
