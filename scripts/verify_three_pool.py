@@ -366,24 +366,33 @@ def replay_report(history, trust, requests=None):
         inputs["addressBook"].update(
             addresses=[f"0x{a:040x}" for a in history.participants],
             pairs=n*n, cellsPerCoin=n*n+n, lpPairsVisited=history.lp_pairs)
-    inputs["closedHistories"] = dict(
-        theorem="JournalReplay.Participants.Closed",
-        domain="JournalReplay.Participants.admit", book="JournalReplay.Participants.ready",
+    closed = dict(
+        theorem="JournalReplay.Participants.Closed", book="JournalReplay.Participants.ready",
         scope="every finite list of admitted root requests from activation",
-        setup="first retained ordinary LP request hands control to pool",
-        excludes=["pool as direct LP sender after handoff"],
         solvency=dict(check="ServiceReplay.Budget.check", source="balances after activation",
                       reserve="sum of value + gas limit * gas price per sender",
                       credits="no future income or refunds"),
-        separation="one check for all LP pairs and token cells over the chosen addresses",
-        suffix="root inputs only, including discarded requests",
-        result="complete execution, projected pool, token and LP histories and unchanged issuer")
+        separation="one check for all LP pairs and token cells over the chosen addresses")
     if hasattr(history, "input_participants"):
         who = history.input_participants
-        inputs["closedHistories"].update(
-            appliesToInputs=history.input_admitted, addresses=[f"0x{a:040x}" for a in who],
-            pairs=len(who)**2, cellsPerCoin=len(who)**2 + len(who),
-            derivedBy="JournalReplay.Participants.derive")
+        closed.update(addresses=[f"0x{a:040x}" for a in who],
+                      pairs=len(who)**2, cellsPerCoin=len(who)**2 + len(who),
+                      derivedBy="JournalReplay.Participants.derive")
+    inputs["closedHistories"] = dict(
+        **closed, policy="handoff", domain="JournalReplay.Participants.admit",
+        setup="first retained ordinary LP request hands control to pool",
+        excludes=["pool as direct LP sender after handoff"],
+        suffix="root inputs only, including discarded requests",
+        result="complete execution, projected pool, token and LP histories and unchanged issuer")
+    inputs["ordinaryHistories"] = dict(
+        **closed, policy="ordinary", domain="JournalReplay.Participants.admitOrdinary",
+        requiresSetup=False, preflight="activation ledger and root inputs only, including discarded requests",
+        excluded=dict(target="lp", selector="0xe1430e06", minBytes=68, value=0),
+        result="one receipt per request, projected pool, token and LP histories",
+        issuer="unrestricted", guaranteesSuccess=False)
+    if hasattr(history, "input_participants"):
+        inputs["closedHistories"]["appliesToInputs"] = history.input_admitted
+        inputs["ordinaryHistories"]["appliesToInputs"] = history.ordinary_admitted
     inputs["participantFrames"] = dict(
         theorem="JournalReplay.ParticipantFrames", domain="JournalReplay.direct",
         scope="observed children of non-LP roots in the maximal executable prefix",
@@ -639,6 +648,10 @@ def lpFrames := lpInputs.filter fun f => EVM.read 4 f.data != EVM.methodID "set_
     defs += """def lpKeys := Leaf.Ledger.collect lpAddress lpFrames
 def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h.canonical
 """
+    closed_claim = """JournalReplay.Participants.Closed boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection)"""
     statement = f"""  (init1 = Token.init ∧ init2 = CurveLP.init ∧ lpTags.length = 13 ∧ {claim}) ∧
   (lpVisits.length = {visits} ∧ lpCatalog.covers lpAddress lpVisits = true ∧
     lpCatalog.entries.map (·.name) = {json.dumps(LP_METHODS)}) ∧
@@ -676,10 +689,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
-  JournalReplay.Participants.Closed boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
-    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
-    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
-    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+  {closed_claim} ∧
+  {closed_claim} .ordinary ∧
   JournalReplay.ParticipantFrames deployment lpAddress ThreePool.roles
     [lpImage, coinImage, coinImage, coinImage] ∧
   JournalReplay.StableRole deployment lpAddress CurveLP.textSource.key ∧
@@ -844,10 +855,15 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
     inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
     (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
+  have abi : IR.Auto.Batch.JournalReplay.Participants.abiOK ThreePool.roles CurveLP.textSource.owner = true :=
+    by decide +kernel
   have closed := IR.Auto.Batch.JournalReplay.Participants.closed journals origins family stable query
-    participants access ordinary (by decide +kernel)
+    participants access ordinary abi
+  have withoutSetup := IR.Auto.Batch.JournalReplay.Participants.closedOrdinary journals origins family stable query
+    participants access ordinary abi foreign.2
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
-    localProof, probe.1, ?_, ?_, joint, closed, participants, ?_, IR.Auto.Batch.JournalReplay.afterSetup joint stable,
+    localProof, probe.1, ?_, ?_, joint, closed, withoutSetup, participants, ?_,
+    IR.Auto.Batch.JournalReplay.afterSetup joint stable,
     """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, ?_, catalog,
     catalog.partitioned admissible selectedJournal.localABI, combined, ?_,
     combined.selected admissible selectedJournal.written, selectedJournal.audited,
@@ -1067,8 +1083,10 @@ end Hence.Request
   let domain := IR.Auto.Batch.JournalReplay.Participants.derive lpAddress books journalInputs
   let accepts := IR.Auto.Batch.JournalReplay.Participants.admit a domain lpAddress books
     CurveLP.textSource.key (CurveLP.Accepts .set_name) journalInputs
-  let covered := accepts && IR.Auto.Batch.JournalReplay.Participants.ready domain books
-  IO.println ("HENCE_ROOTS " ++ (Lean.toJson (covered, domain)).compress)
+  let eligible := IR.Auto.Batch.JournalReplay.Participants.admitOrdinary a domain lpAddress books
+    (CurveLP.Accepts .set_name) journalInputs
+  let ready := IR.Auto.Batch.JournalReplay.Participants.ready domain books
+  IO.println ("HENCE_ROOTS " ++ (Lean.toJson ([ready && accepts, ready && eligible], domain)).compress)
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
   IO.println ("HENCE_SETUP_SCOPE " ++ toString inScope)
   let counts := IR.Auto.Batch.JournalReplay.labels a samples lpAddress
@@ -1156,11 +1174,12 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         history.lp_pairs, history.participants = entries[0], entries[1:]
         roots, = (json.loads(x.removeprefix("HENCE_ROOTS ")) for x in report.splitlines()
                   if x.startswith("HENCE_ROOTS "))
-        if (not isinstance(roots, list) or len(roots) != 2 or type(roots[0]) is not bool
+        if (not isinstance(roots, list) or len(roots) != 2 or not isinstance(roots[0], list)
+                or len(roots[0]) != 2 or any(type(ok) is not bool for ok in roots[0])
                 or not isinstance(roots[1], list) or any(type(x) is not int or not 0 <= x < 2**160 for x in roots[1])
                 or len(set(roots[1])) != len(roots[1])):
             raise ValueError("invalid input participant book")
-        history.input_admitted, history.input_participants = roots
+        (history.input_admitted, history.ordinary_admitted), history.input_participants = roots
         history.read_prices = frame_prices(report, "HENCE_READ_PRICES ")
         history.lp_prices = frame_prices(report, "HENCE_LP_PRICES ")
         history.local_prices = frame_prices(report, "HENCE_LOCAL_PRICES ", mode="write")

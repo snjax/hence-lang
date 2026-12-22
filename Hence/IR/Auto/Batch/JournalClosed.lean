@@ -4,7 +4,9 @@ import Hence.IR.Auto.JournalBudget
 /-! Admission independent of later receipts or storage keys. A retained
     ordinary handoff is checked on the activation ledger. Every subsequent
     request is checked on its envelope alone, including dynamic writer calls.
-    The theorem covers all finite lists over a chosen participant domain. -/
+    Without handoff, exclude only exceptional provider requests and check
+    every root on inputs alone, including the first. Both modes cover all
+    finite lists over a chosen participant domain. -/
 namespace Hence.IR.Auto.Batch.JournalReplay.Participants
 open World World.Execution ServiceReplay ProjectReplay AddressBook
 attribute [local irreducible] World.Execution.run Creation.run project Token.Cell.key Token.Cell.slot
@@ -30,6 +32,13 @@ def admit (a : Deployment) (who : List Nat) (token : Address) (books : List Book
     direct a rest && rest.all (fun r => r.frame.owner != token || r.frame.sender != a.client.target) &&
     Budget.check a.entry (i::rest) &&
     preflight who token books (i::rest)
+
+/-- With no required setup, the only excluded dispatch on a known site
+    is the provider's exceptional entry. This never runs a request. -/
+def admitOrdinary (a : Deployment) (who : List Nat) (token : Address) (books : List Book)
+    (accepts : ExceptionSet) [DecidablePred accepts] (xs : List Request) : Bool :=
+  direct a xs && xs.all (fun i => i.frame.owner != token || !decide (accepts (Pure.input i.frame))) &&
+    Budget.check a.entry xs && preflight who token books xs
 
 section Inputs
 variable [DecidablePred accepts]
@@ -67,6 +76,11 @@ private theorem affordableOfBudget (inputs : direct a xs = true)
     exact decide_eq_true (Budget.payable funded
       (fun i m => (direct.iff.mp inputs i (List.mem_append_left _ m)).1) ran)
 
+private theorem domainOf (scope : preflight who token books xs = true) :
+    ∀ i ∈ xs, audience token books i.frame ⊆ who := by
+  simp only [preflight,List.all_eq_true,List.contains_iff_mem] at scope
+  exact fun r h _ m => scope r h _ m
+
 private theorem prepare (ok : admit a who token books key accepts xs = true) :
     setupScope (some a) token key xs = true ∧ direct a xs = true ∧
     ∀ i ∈ xs, audience token books i.frame ⊆ who := by
@@ -84,8 +98,7 @@ private theorem prepare (ok : admit a who token books key accepts xs = true) :
       exact Bool.and_eq_true_iff.mpr ⟨one,later⟩
     refine ⟨Bool.and_eq_true_iff.mpr ⟨first,Bool.and_eq_true_iff.mpr
       ⟨Bool.and_eq_true_iff.mpr ⟨later,senders⟩,affordableOfBudget inputs funded⟩⟩,inputs,?_⟩
-    · simp only [preflight,List.all_eq_true,List.contains_iff_mem] at scope
-      exact fun r h _ m => scope r h _ m
+    exact domainOf scope
 end Inputs
 
 /-- Even an unsuccessful dynamic writer can reach at most the authorized
@@ -145,6 +158,40 @@ private theorem provider
     rw [empty] at mem
     contradiction
 
+/-- Lift the top-level domain to all observed frames. A provider entry
+    outside the ordinary dispatch must find the client in the control slot. -/
+private theorem covered {d : Option Deployment}
+    (frames : ParticipantFrames d token roles codes)
+    (writer : Provider d token key sig accepts) (abi : abiOK roles sig = true)
+    (image : d = some a) (all : direct a xs = true)
+    (domain : ∀ i ∈ xs, audience token books i.frame ⊆ who)
+    (authorized : ∀ before (i : Request) rest qs k, xs = before ++ i :: rest →
+      driveJournal a.entry before = some (qs,k) → i.frame.owner = token →
+      ¬ accepts (Pure.input i.frame) ∨ (project k token).current key = a.client.target.val) :
+    inBook who token books (inspect a.entry xs).1 = true := by
+  generalize seen : inspect a.entry xs = pair
+  obtain ⟨qs,k⟩ := pair
+  obtain ⟨past,later,splitPast,played,_⟩ := inspect.sound seen
+  have prior : direct a past = true := by
+    rw [splitPast,direct,List.all_append] at all
+    exact (Bool.and_eq_true_iff.mp all).1
+  have fit := ServiceRoots.Admits.of_run played (direct.iff.mp prior)
+  refine ofParents (codes := codes) (images := a.entry.ledger.code) abi ?_ ?_ ?_
+  · intro q h
+    obtain ⟨_,i,_,_,_,_,eq,_,_,_,_,_,_,rfl⟩ := callPrefix fit played h
+    apply domain i
+    rw [splitPast,eq]
+    exact List.mem_append_left _ (List.mem_append_right _ (.head _))
+  · have foreign := frames a image xs all
+    rw [seen] at foreign
+    exact foreign
+  · intro q h own
+    obtain ⟨before,i,after,earlier,mid,o,eq,admitted,ran,_,site,_,actual,rfl⟩ :=
+      callPrefix fit played h
+    apply writer a image before earlier mid admitted ran i own site _ o actual
+    have joined : xs = before ++ i :: (after ++ later) := by rw [splitPast,eq,List.append_assoc]; rfl
+    exact authorized _ _ _ _ _ joined ran own
+
 /-- Use strictly shorter actual prefixes when resolving a dynamic call.
     In particular, the ledger used to justify a query never includes the
     query's own receipt or its parent. No assumed state at any prefix. -/
@@ -157,38 +204,69 @@ private theorem carried {xs : List Request} [DecidablePred accepts] {d : Option 
     (project (inspect a.entry xs).2 token).current key = a.client.target.val ∧
     inBook who token books (inspect a.entry xs).1 = true := by
   obtain ⟨setup,all,domain⟩ := prepare ok
-  have included : inBook who token books (inspect a.entry xs).1 = true := by
-    generalize seen : inspect a.entry xs = pair
-    obtain ⟨qs,k⟩ := pair
-    obtain ⟨past,later,splitPast,played,_⟩ := inspect.sound seen
-    have prior : direct a past = true := by
-      rw [splitPast,direct,List.all_append] at all
-      exact (Bool.and_eq_true_iff.mp all).1
-    have fit := ServiceRoots.Admits.of_run played (direct.iff.mp prior)
-    refine ofParents (codes := codes) (images := a.entry.ledger.code) abi ?_ ?_ ?_
-    · intro q h
-      obtain ⟨_,i,_,_,_,_,eq,_,_,_,_,_,_,rfl⟩ := callPrefix fit played h
-      apply domain i
-      rw [splitPast,eq]
-      exact List.mem_append_left _ (List.mem_append_right _ (.head _))
-    · have foreign := frames a image xs all
-      rw [seen] at foreign
-      exact foreign
-    · intro q h own
-      obtain ⟨before,i,after,earlier,mid,o,eq,admitted,ran,_,site,_,actual,rfl⟩ :=
-        callPrefix fit played h
-      apply writer a image before earlier mid admitted ran i own site _ o actual
-      have joined : xs = before ++ i :: (after ++ later) := by rw [splitPast,eq,List.append_assoc]; rfl
-      rcases prefixOK (show admit a who token books key accepts (before ++ i :: (after ++ later)) = true
-        from joined ▸ ok) with first | prefixAdmitted
-      · exact .inl first.2
-      have link := carried role frames writer abi image valid prefixAdmitted
-      rw [inspect.ofRun ran] at link
-      exact .inr link.2.2.1
+  have included := covered frames writer abi image all domain (by
+    intro before i rest earlier mid joined ran _
+    rcases prefixOK (show admit a who token books key accepts (before ++ i :: rest) = true
+      from joined ▸ ok) with first | prefixAdmitted
+    · exact .inl first.2
+    have link := carried role frames writer abi image valid prefixAdmitted
+    rw [inspect.ofRun ran] at link
+    exact .inr link.2.2.1)
   obtain ⟨_,played,pin⟩ := completes role image valid setup included
   exact ⟨all,played,pin,included⟩
 termination_by xs.length
 decreasing_by rw [joined,List.length_append,List.length_cons]; omega
+
+/-- Any obstruction to further execution contradicts either the budget
+    or the dispatch check. The proof uses the maximal prefix internally. -/
+private theorem ordinaryRun {d : Option Deployment} [DecidablePred accepts]
+    (total : ExceptTotal d token accepts) (frames : ParticipantFrames d token roles codes)
+    (writer : Provider d token key sig accepts) (abi : abiOK roles sig = true)
+    (image : d = some a) (ok : admitOrdinary a who token books accepts xs = true) :
+    direct a xs = true ∧ driveJournal a.entry xs = some (inspect a.entry xs) ∧
+    inBook who token books (inspect a.entry xs).1 = true := by
+  simp only [admitOrdinary,Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨inputs,ordinary⟩,funded⟩,scope⟩ := ok
+  have safe : ∀ i ∈ xs, i.frame.owner = token → ¬ accepts (Pure.input i.frame) := by
+    intro i m own
+    simpa [own] using List.all_eq_true.mp ordinary i m
+  refine ⟨inputs,?_,covered frames writer abi image inputs (domainOf scope) ?_⟩
+  · generalize seen : inspect a.entry xs = pair
+    obtain ⟨qs,k⟩ := pair
+    obtain ⟨past,later,splitPast,played,stop⟩ := inspect.sound seen
+    subst xs
+    cases later with
+    | nil => simpa using played
+    | cons i tail =>
+      have m : i ∈ past ++ i :: tail := List.mem_append_right _ (.head _)
+      have prior : direct a past = true := direct.iff.mpr
+        (fun r h => direct.iff.mp inputs r (List.mem_append_left _ h))
+      have single : direct a [i] = true := direct.iff.mpr (by
+        intro r h
+        cases List.mem_singleton.mp h
+        exact direct.iff.mp inputs i m)
+      have paid := Budget.payable funded (fun r h => (direct.iff.mp prior r h).1) played
+      obtain ⟨own,hit⟩ := total _ image _ _ _ prior played i single (stop i tail rfl paid)
+      exact absurd hit (safe i m own)
+  · intro before i rest _ _ joined _ own
+    exact .inl (safe i (joined.symm ▸ List.mem_append_right _ (.head _)) own)
+
+/-- Only handoff mode fixes the issuer. Ordinary mode allows successful
+    updates to addresses outside the modeled execution domain. -/
+inductive Admission where
+  | handoff
+  | ordinary
+
+def Admission.check (policy : Admission) (a : Deployment) (who : List Nat) (token : Address)
+    (books : List Book) (key : Nat) (accepts : ExceptionSet) [DecidablePred accepts] :=
+  match policy with
+  | .handoff => admit a who token books key accepts
+  | .ordinary => admitOrdinary a who token books accepts
+
+def Admission.post (policy : Admission) (a : Deployment) (token : Address) (key : Nat) (k : State) :=
+  match policy with
+  | .handoff => (project k token).current key = a.client.target.val
+  | .ordinary => True
 
 /-- The user chooses the participants and checks the whole domain once.
     Every future series accepted by the input-only predicate has a complete
@@ -199,14 +277,14 @@ def Closed (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructor �
     (peers : Images) (txs : List Transaction) (roots : List Root)
     (token : Address) (books : List Book) (catalog : Catalogs) (initial : DSL.State)
     (p : Dynamic.TextSource scope) (accepts : ExceptionSet) [DecidablePred accepts]
-    (rejection : Rejects catalog accepts) : Prop :=
+    (rejection : Rejects catalog accepts) (policy : Admission := .handoff) : Prop :=
   let c := Timed.FixedNetwork.checks (Timed.FixedNetwork.spec init plan ctor encode inv router ds groups pre)
     trivial (fun _ _ => trivial)
   ∃ a item, deploy ((init,rt)::peers) txs roots = some a ∧
     a.network = item :: roots.map (peer a.entry) ∧
-    ∀ who, ready who books = true → ∀ xs, admit a who token books p.key accepts xs = true →
+    ∀ who, ready who books = true → ∀ xs, policy.check a who token books p.key accepts xs = true →
     ∃ qs k, driveJournal a.entry xs = some (qs,k) ∧ qs.length = xs.length ∧
-      (project k token).current p.key = a.client.target.val ∧ inBook who token books qs = true ∧
+      policy.post a token p.key k ∧ inBook who token books qs = true ∧
       c.Projected [item] a.network a.entry xs qs k ∧
       (∀ b ∈ books, TokenPeers.AccountedOn (cells who) b.token b.creator a.entry qs k) ∧
       ∃ d : Leaf.Ledger.Domain, d.keys = pairs who ∧
@@ -214,7 +292,8 @@ def Closed (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructor �
         let l := Leaf.Ledger.peerWithMiss (catalog d) token () (rejection d)
         ∃ t, Extended l accepts (Authored p) initial qs t ∧ l.ready k t
 
-theorem closed [DecidablePred accepts]
+section Close
+variable [DecidablePred accepts]
     (network : NetworkFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots)
     (origins : BooksFromActivation init rt peers txs books)
     (family : AuthoredOn (deploy ((init,rt)::peers) txs roots) token catalog initial p accepts rejection)
@@ -225,10 +304,16 @@ theorem closed [DecidablePred accepts]
     (exposed : access init rt peers txs roots = true)
     (ordinary : ∀ f : Frame, f.owner = token → f.codeAt = f.owner → ¬ accepts (Pure.input f) →
       ∃ r ∈ roots, r.permits f)
-    (abi : abiOK roles p.owner = true) :
+    (abi : abiOK roles p.owner = true)
+
+include network origins family role in
+private theorem establish (policy : Admission)
+    (checked : ∀ a, deploy ((init,rt)::peers) txs roots = some a → ∀ who, ready who books = true →
+      ∀ xs, policy.check a who token books p.key accepts xs = true →
+      direct a xs = true ∧ driveJournal a.entry xs = some (inspect a.entry xs) ∧
+      policy.post a token p.key (inspect a.entry xs).2 ∧ inBook who token books (inspect a.entry xs).1 = true) :
     Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
-      catalog initial p accepts rejection := by
-  have writer := provider network query exposed ordinary
+      catalog initial p accepts rejection policy := by
   obtain ⟨a,image,_⟩ := id role
   obtain ⟨d,s,fee,found,created,all⟩ := network
   refine ⟨a,client d init rt s fee,image,?_⟩
@@ -239,7 +324,7 @@ theorem closed [DecidablePred accepts]
   cases Option.some.inj deployed
   refine ⟨rfl,?_⟩
   intro who valid xs admissible
-  obtain ⟨inputs,played,pin,covered⟩ := carried role frames writer abi image valid admissible
+  obtain ⟨inputs,played,pin,covered⟩ := checked _ image _ valid _ admissible
   generalize hx : inspect _ xs = pair at played pin covered
   obtain ⟨qs,k⟩ := pair
   have size := congrArg List.length (ServiceRoots.journalOrder played)
@@ -257,4 +342,20 @@ theorem closed [DecidablePred accepts]
     (TokenPeers.separate.sound valid.1.2) (List.mem_append_left _ (List.mem_map_of_mem (valid.2 b m)))
     (AddressBook.covers.iff.mp (covered.2 b m))
 
+include network origins family role query frames exposed ordinary abi
+
+theorem closed :
+    Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
+      catalog initial p accepts rejection :=
+  establish network origins family role .handoff fun _ image _ valid _ =>
+    carried role frames (provider network query exposed ordinary) abi image valid
+
+theorem closedOrdinary (total : ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts) :
+    Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
+      catalog initial p accepts rejection .ordinary :=
+  establish network origins family role .ordinary fun _ image _ _ _ ok => by
+    obtain ⟨inputs,played,book⟩ := ordinaryRun total frames (provider network query exposed ordinary) abi image ok
+    exact ⟨inputs,played,trivial,book⟩
+
+end Close
 end Hence.IR.Auto.Batch.JournalReplay.Participants

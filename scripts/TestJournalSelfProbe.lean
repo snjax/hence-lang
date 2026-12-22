@@ -1,4 +1,7 @@
-import Hence.IR.Auto.Batch.JournalProbe
+import Hence.IR.Auto.Batch.JournalClosed
+import Hence.DSL.ThreePool.Contract
+import Hence.CurveLP.Headers
+import Hence.CurveLP.Text
 import Hence.IR.Auto.Batch.ProjectInputs
 import Hence.CurveLP.Replay
 import Hence.CurveLP.Code
@@ -69,8 +72,33 @@ private def checkQuery (q : Sample) (issuer : Address) (reply result : Exit) :
       q.receipt.result.observed != [⟨.staticCall,f,reply,out.gasLeft⟩] then
     throw "wrong owner() frame, response or parent exit"
 
+-- Every ABI entry with a complete zero-filled payload, before any handoff.
+-- Switching the issuer to a precompile is safe until an exceptional LP
+-- request actually needs to reach it. The input check excludes even a
+-- discarded writer and a writer with no gas, but permits the short head.
+private def ordinary (a : Deployment) : Except String Unit := do
+  let books : List ProjectReplay.Book := [⟨401,101⟩,⟨402,101⟩,⟨403,101⟩]
+  let pool := DSL.ThreePool.methods.map fun d =>
+    let data := EVM.write 4 (EVM.methodID d.header.canonical) ++ List.replicate (d.header.size - 4) 0
+    call 101 202 data 500000 1 true
+  let mixed := pool ++ [getter,change 1,short,change 202,call 101 401 [] 500000 1 false]
+  let who := Participants.derive 303 books mixed
+  let check := Participants.admitOrdinary a who 303 books (CurveLP.Accepts .set_name)
+  if !Participants.ready who books || !check [] || !check pool || !check mixed ||
+      Participants.admit a who 303 books CurveLP.textSource.key (CurveLP.Accepts .set_name) mixed then
+    throw "ordinary history should be admitted without a handoff"
+  for bad in [req rename false, req rename true 0, call 101 404 [] 400000 1 true,
+      {getter with frame.sender := 777}, {getter with frame.codeAt := 202}] do
+    if check (mixed ++ [bad]) then throw "invalid envelope or exceptional writer admitted"
+  let some (qs,k) := driveJournal a.entry mixed | throw "ordinary history stopped"
+  let rs := qs.take pool.length
+  if pool.length != 38 || qs.length != mixed.length || (project k 303).current 0 != 1 ||
+      (rs.filter (·.receipt.exit.success)).length != 16 || (rs.flatMap (·.receipt.observed)).length != 8 then
+    throw "unexpected ordinary execution"
+
 private def test : Except String Unit := do
   let a ← boot
+  ordinary a
   -- The LP has no owner() selector. Both root attempts reach a real child
   -- revert, unlike the truncated calldata rejected by the same parent.
   let self := [getter,change 303,short,req rename,req rename false,getter]

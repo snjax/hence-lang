@@ -24,6 +24,10 @@ def main(package):
         credits="no future income or refunds")
     assert domain["appliesToInputs"] and domain["pairs"] == len(domain["addresses"])**2
     assert domain["cellsPerCoin"] == domain["pairs"] + len(domain["addresses"])
+    ordinary = replay["journals"]["inputs"]["ordinaryHistories"]
+    assert ordinary["policy"] == "ordinary" and ordinary["appliesToInputs"]
+    assert ordinary["addresses"] == domain["addresses"] and ordinary["solvency"] == domain["solvency"]
+    assert not ordinary["requiresSetup"] and not ordinary["guaranteesSuccess"]
     frames = replay["journals"]["inputs"]["participantFrames"]
     assert frames["theorem"] == "JournalReplay.ParticipantFrames"
     assert frames["addressArguments"] == ["sender", "self"] and frames["includesReverts"]

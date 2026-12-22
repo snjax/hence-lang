@@ -70,11 +70,21 @@ def test : IO Unit := do
   let admit := fun d => Participants.admit d who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) xs
   unless xs.length == {len(calls)} && Participants.ready who books && admit a do
     throw <| IO.userError "paid history rejected"
+  let ordinary := fun d => Participants.admitOrdinary d who lp books (CurveLP.Accepts .set_name)
+  -- Keep all paid requests except the initial handoff. The following
+  -- calls may now revert but must still yield a receipt per request.
+  let rest := xs.drop 1
+  if !ordinary a xs || !ordinary a rest ||
+      Participants.admit a who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) rest then
+    throw <| IO.userError "wrong input scope"
   let j := a.entry
+  let some (unlinked,_) := ServiceReplay.driveJournal j rest | throw <| IO.userError "ordinary history stopped"
+  if unlinked.length != rest.length then throw <| IO.userError "missing receipt"
   for (sender,_) in bills do
     let balance := fun x => j.ledger.balance x - if x == sender then 1 else 0
     let short : State := {{j with ledger := {{j.ledger with balance}}}}
-    if ServiceReplay.Budget.check short xs then throw <| IO.userError "underfunded payer admitted"
+    if ServiceReplay.Budget.check short xs || ordinary {{a with entry := short}} xs then
+      throw <| IO.userError "underfunded payer admitted"
   let some (qs,k) := ServiceReplay.driveJournal j xs | throw <| IO.userError "execution failed"
   let exits := qs.map (fun q => q.receipt.exit.success)
   let nested := qs.foldl (fun m q => m + q.receipt.observed.length) 0
@@ -82,7 +92,7 @@ def test : IO Unit := do
   for (sender,n) in bills do
     unless k.ledger.balance sender + n == j.ledger.balance sender do
       throw <| IO.userError "settled fee mismatch"
-  IO.println s!"paid={{qs.length}} children={{nested}} payers={{bills.length}} charges={{bills.map Prod.snd}}"
+  IO.println s!"paid={{qs.length}} beforeSetup={{unlinked.length}} children={{nested}} payers={{bills.length}} charges={{bills.map Prod.snd}}"
 #eval test
 end Hence.Tests.PaidPool
 """

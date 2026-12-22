@@ -56,6 +56,8 @@ example {peers : Images} {txs : List Transaction} {roots : List Root}
     (family : AuthoredOn (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp
       CurveLP.External.withKeys initial CurveLP.textSource (CurveLP.Accepts .set_name)
       (fun _ => CurveLP.External.rejection))
+    (total : ExceptTotal (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp
+      (CurveLP.Accepts .set_name))
     (stable : StableRole (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp CurveLP.textSource.key)
     (query : QueriesFromActivation ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
       ThreePool.storage ThreePool.Bounds ThreePool.plan DSL.ThreePool.methods ThreePool.groups
@@ -68,6 +70,11 @@ example {peers : Images} {txs : List Transaction} {roots : List Root}
     Participants.Closed ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
       ThreePool.storage ThreePool.Bounds ThreePool.plan DSL.ThreePool.methods ThreePool.groups
       ThreePool.Ready peers txs roots lp books CurveLP.External.withKeys initial
-      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) :=
-  Participants.closed network origins family stable query frames exposed ordinary (by decide +kernel)
+      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+    Participants.Closed ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
+      ThreePool.storage ThreePool.Bounds ThreePool.plan DSL.ThreePool.methods ThreePool.groups
+      ThreePool.Ready peers txs roots lp books CurveLP.External.withKeys initial
+      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) .ordinary :=
+  ⟨Participants.closed network origins family stable query frames exposed ordinary (by decide +kernel),
+   Participants.closedOrdinary network origins family stable query frames exposed ordinary (by decide +kernel) total⟩
 end Hence.Tests.ParticipantInputs
