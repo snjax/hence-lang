@@ -19,16 +19,21 @@ local instance (m : Exchange.Method) : Decidable (Exchange.localCall m) := by
   unfold Exchange.localCall
   infer_instance
 
-/-- Use exactly the inherited local methods and the ABI rules of the dispatcher. -/
-def localInput (f : Frame) : Bool :=
-  Exchange.rows.any fun m =>
-    decide (Exchange.localCall m) && decoded m (Pure.input f)
+/-- Check a proposed method against the actual local ABI and calldata. -/
+def localMethod (m : Exchange.Method) (f : Frame) : Bool :=
+  decide (Exchange.localCall m) && decoded m (Pure.input f)
+
+theorem localMethod.sound {m f} (h : localMethod m f = true) :
+    Exchange.localCall m ∧ Exchange.Decodes m (Pure.input f) :=
+  ⟨of_decide_eq_true (Bool.and_eq_true_iff.mp h).1,
+   (decoded_iff _ _).mp (Bool.and_eq_true_iff.mp h).2⟩
+
+def localInput (f : Frame) : Bool := Exchange.rows.any fun m => localMethod m f
 
 theorem localInput.sound {f} (h : localInput f = true) :
     ∃ m, Exchange.localCall m ∧ Exchange.Decodes m (Pure.input f) := by
   obtain ⟨m,_,ok⟩ := List.any_eq_true.mp h
-  exact ⟨m,of_decide_eq_true (Bool.and_eq_true_iff.mp ok).1,
-    (decoded_iff _ _).mp (Bool.and_eq_true_iff.mp ok).2⟩
+  exact ⟨m,localMethod.sound ok⟩
 
 private def pairs (f : Frame) : List (Nat × Nat) :=
   let i := Pure.input f

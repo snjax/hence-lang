@@ -67,14 +67,14 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     ∃ qs k, driveJournal launched xs = some (qs,k) ∧
       Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
         launched accountBook xs qs k :=
-  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).1 xs pass
+  (h.2.2.2.2.2.2.2.1.2.2.1 accountBook h.2.2.2.2.2.2.2.2.1.1).1 xs pass
 
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     (pass : Market.Replay.Book.budgeted accountBook serviceRoots plan tokenSites launched xs = true) :
     ∃ qs k, driveJournal launched xs = some (qs,k) ∧
       Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
         launched accountBook xs qs k :=
-  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2.1 xs pass
+  (h.2.2.2.2.2.2.2.1.2.2.1 accountBook h.2.2.2.2.2.2.2.2.1.1).2.1 xs pass
 
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request) {qs k}
     (ran : driveJournal launched xs = some (qs,k))
@@ -82,7 +82,16 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request) {qs k}
     (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites qs = true) :
     Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
       launched accountBook xs qs k :=
-  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2.2 xs qs k ran direct pass
+  (h.2.2.2.2.2.2.2.1.2.2.1 accountBook h.2.2.2.2.2.2.2.2.1.1).2.2 xs qs k ran direct pass
+
+-- Extract the prediction for any pool, prefix and next call from this delivery.
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
+    (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites
+      (ServiceRoots.inspect plan launched xs).1 = true) (d) (mem : d ∈ serviceRoots) :
+    ∃ s, Market.Replay.Next.Direct accountBook d.target (ServiceRoots.inspect plan launched xs).2 s := by
+  have prediction := h.2.2.2.2.2.2.2.1.2.2.2 xs
+  obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
+  exact ⟨s,ready⟩
 
 -- Run the actual CREATE images. Keep separate allowances on the pool and
 -- token, discard a successful overwrite and read both original amounts.
@@ -167,6 +176,67 @@ private def allLocal := (Exchange.rows.take 12).filterMap fun m =>
 #guard allLocal.length == 12 && budgeted launched allLocal &&
   (driveJournal launched allLocal).any (fun pair => pair.1.length == 12)
 
+open Market.Replay
+set_option maxRecDepth 180000
+
+-- Funded requests with canonical ABI lengths, at the sufficient budget and above.
+private def localRows := (Exchange.rows.take 12).map fun m =>
+  (m,[creator.val,second.val,1].take (Exchange.method m).inputs.length)
+
+private def priced (m : Exchange.Method) (args : List Nat) (cap : Nat) :=
+  fundedCall creator site2 m args (Request.intrinsic (payload m args) + cap) 2
+
+-- Advance the DSL and EVM independently, comparing every exit and charge.
+private def agrees (cap : Nat) (k : World.Execution.State) (s : DSL.State) :
+    List (Exchange.Method × List Nat) → Bool
+  | [] => true
+  | (m,args)::rest => Id.run do
+    let some i := priced m args cap | return false
+    let r := Next.forecast s m i.frame
+    let some ([q],k') := driveJournal k [i] | return false
+    return Next.check accountBook site2.target k m i && q.receipt.exit == Next.predicted m r &&
+      q.receipt.observed.isEmpty && i.frame.gas - q.receipt.gasLeft ≤ Next.gas &&
+      agrees cap k' r.2 rest
+
+-- The second prefix includes a child, a revert and an inadmissible suffix.
+private def afterInteraction :=
+  let stray := call {site2 with target := creator} .setup [site0.target.val]
+  let (qs,k) := ServiceRoots.inspect plan launched (interacting ++ [stray])
+  qs.length == 2 && Book.covers accountBook serviceRoots tokenSites qs &&
+    agrees (Next.gas * 2) k (DSL.Exchange.installed DSL.empty creator.val site0.target.val) localRows
+
+#guard localRows.length == 12 && agrees Next.gas launched DSL.empty localRows
+#guard afterInteraction
+
+-- A smaller cap can suffice. A much smaller one changes the actual exit.
+private def boundary (cap : Nat) := do
+  let i ← priced .approve [second.val,17] cap
+  let ([q],_) ← driveJournal launched [i] | none
+  return (Next.check accountBook site2.target launched .approve i,q.receipt.exit)
+
+#guard boundary Next.gas == some (true,.returned (EVM.write 32 1))
+#guard boundary (Next.gas - 1) == some (false,.returned (EVM.write 32 1))
+#guard boundary 1000 == some (false,.exception)
+
+private def invalidNext : Bool := Id.run do
+  let some i := priced .approve [second.val,17] Next.gas | return false
+  let check := Next.check accountBook site2.target launched
+  return !check .approve {i with opening := none} && !check .allowance i &&
+    !check .approve {i with frame.data := []} && !check .approve {i with frame.value := 1} &&
+    !check .approve {i with frame.codeAt := site3.target} &&
+    !check .getEthToTokenInputPrice (call site2 .getEthToTokenInputPrice [1]) &&
+    !Next.check [creator.val] site2.target launched .approve i &&
+    !Next.check accountBook site2.target {launched with ledger.balance := fun _ => 0} .approve i
+
+private def staticWrite : Bool := Id.run do
+  let i := {call site2 .approve [second.val,17] with frame.readOnly := true}
+  let some ([q],_) := driveJournal launched [i] | return false
+  return Next.check accountBook site2.target launched .approve i &&
+    Next.predicted .approve (Next.forecast DSL.empty .approve i.frame) == .exception &&
+    q.receipt.exit == .exception && q.receipt.gasLeft == 0
+
+#guard invalidNext && staticWrite
+
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide
 
@@ -211,6 +281,10 @@ def main():
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
         inputs = network["interleaved"]["universal"]
         assert inputs["participants"] == verify_market.history_report()["funded"]["participants"]
+        next_local = inputs["participants"]["nextLocal"]
+        assert next_local["theorem"] == "Market.Replay.Next.AfterPrefixes"
+        assert next_local["methods"] == 12 and next_local["sufficientFrameGas"] == 76115
+        assert not next_local["minimumClaimed"] and not next_local["children"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")

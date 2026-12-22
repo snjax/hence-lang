@@ -1,5 +1,5 @@
 import Hence.Market.Delivery
-import Hence.Market.Participants
+import Hence.Market.NextLocal
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -23,6 +23,43 @@ theorem Delivery.rootRule (h : Delivery lp base actions boot body)
     DSL.Exchange.Valid.empty DSL.Ambient.clean_empty ((Exchange.Represents.empty _).same rfl)
     sep recorded
 
+namespace Replay.Next
+
+/-- For the longest executable prefix, every covered pool has one audited
+    state from which all admitted next local calls can be forecast. -/
+def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) : Prop :=
+  ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
+    ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
+      ∀ d ∈ roots, ∃ calls s,
+        ServiceRoots.Projection.Extracts d.target qs calls ∧
+        Audit (fun a b => (a,b) ∈ AddressBook.pairs who) DSL.empty
+          (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
+        DSL.Exchange.Valid s ∧
+        Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
+        Direct who d.target k s
+
+theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
+    {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+    (subset : roots ⊆ plan) (images : ∀ d ∈ roots, d.image = code)
+    (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
+    AfterPrefixes roots plan creator tokens j := by
+  intro xs
+  generalize seen : ServiceRoots.inspect plan j xs = pair
+  obtain ⟨qs,k⟩ := pair
+  obtain ⟨past,rest,joined,ran,_⟩ := Batch.JournalReplay.inspect.sound seen
+  have ok : (past ++ rest).all (ServiceRoots.inPlan plan) = true := joined ▸ List.all_takeWhile
+  rw [List.all_append,Bool.and_eq_true] at ok
+  intro who ready covers d mem
+  have audit := (participants who ready).2.2 past qs k ran ok.1 covers
+  obtain ⟨calls,last,extract,_,⟨s,proof,valid,_,rep⟩,slots⟩ := audit.1.2.2 d mem
+  have atSite := rep.same (u := project k d.target) slots
+  refine ⟨calls,s,extract,proof,valid,atSite,
+    direct ?_ (linked d (subset mem)).native valid atSite (audit.1.1.valid d mem)⟩
+  exact (audit.1.2.1.1 d (subset mem)).trans (images d mem)
+
+end Replay.Next
+
 /-- The pool roots use the delivered runtime and fresh storage. A token audit
     requires its own origin. With bounded ETH and no delegation every finite
     list has a verified prefix and a reason for any first unexecuted request.
@@ -38,7 +75,8 @@ def NetworkHistories (body : EVM.Bytes) : Prop :=
       Replay.Funded serviceSpec.result roots plan creator tokens j ∧
       Replay.CheckedInputs serviceSpec.result roots plan creator tokens j ∧
       ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
-      Replay.Book.Participants serviceSpec.result roots plan creator tokens j)
+      Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
+      Replay.Next.AfterPrefixes roots plan creator tokens j)
 
 theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHistories body := by
   intro roots plan creator tokens j installed linked subset images origins
@@ -46,11 +84,13 @@ theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHist
   have all := Replay.universal (result := serviceSpec.result) installed linked subset models origins
   refine ⟨all, ServiceRoots.decideAdmission installed linked, fun small safe => ?_⟩
   have funded := all.funded installed linked small safe
-  refine ⟨funded,funded.checkedInputs installed linked,ServiceRoots.prefixes installed linked funded,
-    Replay.Book.participants installed linked subset models origins
-      (fun d mem => (images d mem).1.trans h.image.2) ?_ small safe⟩
-  rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
-  exact ⟨s,valid,rep⟩
+  have codeAt (d) (mem : d ∈ roots) := (images d mem).1.trans h.image.2
+  have participants : Replay.Book.Participants serviceSpec.result roots plan creator tokens j := by
+    refine Replay.Book.participants installed linked subset models origins codeAt ?_ small safe
+    rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
+    exact ⟨s,valid,rep⟩
+  exact ⟨funded,funded.checkedInputs installed linked,ServiceRoots.prefixes installed linked funded,
+    participants,Replay.Next.afterPrefixes linked subset codeAt participants⟩
 
 /-- Specialize the same network guarantee at the verified CREATE boundary.
     No new installation, balance, origin or funding proof is needed per input. -/
@@ -60,7 +100,8 @@ def NetworkHistories.Deployed (roots plan : List Bundle.Item) (creator : Address
    Replay.Funded serviceSpec.result roots plan creator tokens j ∧
    Replay.CheckedInputs serviceSpec.result roots plan creator tokens j) ∧
   ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
-  Replay.Book.Participants serviceSpec.result roots plan creator tokens j
+  Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
+  Replay.Next.AfterPrefixes roots plan creator tokens j
 
 theorem NetworkHistories.deployed (h : NetworkHistories body)
     {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}

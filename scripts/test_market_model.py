@@ -43,6 +43,11 @@ def main():
             "Budget.check", *participants["preflight"]["requires"][1:]]
         assert participants["observed"]["check"] == "Market.Replay.Book.covers"
         assert participants["observed"]["requires"] == ["driveJournal", "ServiceRoots.inPlan"]
+        next_local = participants["nextLocal"]
+        assert next_local["prefixRequires"] == ["Book.ready", "Book.covers"]
+        assert next_local["check"] == "Market.Replay.Next.check"
+        assert next_local["sufficientFrameGas"] == 76115 and not next_local["minimumClaimed"]
+        assert next_local["excludes"] == ["intrinsicGas", "accessListGas"]
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])

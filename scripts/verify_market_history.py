@@ -12,7 +12,8 @@ from service_requests import read_requests
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
-from verify_market import MODEL, MODEL_PROOF, NETWORKS, literals, load, participant_report
+from verify_market import MODEL, MODEL_PROOF, NETWORKS, load, participant_report
+from verify_market import network_literals as literals
 
 MODULES = (NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
            "Hence.Market.Book", *service_network.MODULES)

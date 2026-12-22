@@ -15,6 +15,7 @@ SOURCES = ("LiquidityToken.hence", "Exchange.hence", "ExchangeActions.hence")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
 NETWORKS = "Hence.Market.NetworkDelivery"
+LOCAL_FRAME_GAS = 76115
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
 # Otherwise Lean can lose their inferred values before evaluating the checks.
@@ -65,6 +66,11 @@ def literals(files):
         literal(k, "EVM.Bytes", bs) for k, bs in zip(("boot", "body"), images(files), strict=True))
 
 
+def network_literals(files):
+    # Tie the published sufficient frame budget to the checked Lean definition.
+    return literals(files) + f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
+
+
 def request(files, *, model=False):
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
     imports = f"import {MODEL}\n" if model else ""
@@ -73,7 +79,7 @@ import Hence.DSL.Service.Json
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-{literals(files)}
+{network_literals(files)}
 def Required : Prop :=
   {claim} shares base actions boot body ∧ Market.NetworkHistories body
 
@@ -102,7 +108,16 @@ def participant_report():
                        requires=["Request.free", *local]),
         budgeted=dict(check="Market.Replay.Book.budgeted", inputs="initialCodeBalancesAndRequests",
                       requires=["Budget.check", *local], reserve="senderValueAndFullGasLimit"),
-        observed=dict(check="Market.Replay.Book.covers", requires=["driveJournal", "ServiceRoots.inPlan"]))
+        observed=dict(check="Market.Replay.Book.covers", requires=["driveJournal", "ServiceRoots.inPlan"]),
+        nextLocal=dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], check="Market.Replay.Next.check",
+            requires=["directPoolEntry", "freshOpening", "Request.payable", "decodedLocalMethod",
+                      "zeroValue", "coveredAllowancePairs", "sufficientFrameGas"],
+            methods=12, sufficientFrameGas=LOCAL_FRAME_GAS, minimumClaimed=False,
+            excludes=["intrinsicGas", "accessListGas"], forecast="Market.Replay.Next.forecast",
+            outcomes=["exactReturnBytes", "emptyRevert", "staticViolationBurnsFrameGas"],
+            children=False))
 
 
 def history_report():

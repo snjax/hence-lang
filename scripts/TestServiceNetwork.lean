@@ -56,6 +56,8 @@ example : ServiceRoots.Prefixes [leaf,market] (Bundle.result initial [leaf,marke
     (Market.Replay.Results Market.serviceSpec.result [market] [leaf,market] sender []
       (Bundle.result initial [leaf,market])) ∧
     Market.Replay.Book.Participants Market.serviceSpec.result [market] [leaf,market] sender []
+      (Bundle.result initial [leaf,market]) ∧
+    Market.Replay.Next.AfterPrefixes [market] [leaf,market] sender []
       (Bundle.result initial [leaf,market]) := by
   have free : Bundle.Free initial [leaf,market] := fun _ _ => ⟨rfl,rfl⟩
   have dep := deployed.deployed initial free
