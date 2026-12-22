@@ -18,7 +18,7 @@ theorem Fits.unknown {xs : Stack} {ys : List Nat} (h : Fits xs ys) (n : Nat) :
   · simp at p
   exact h i x p
 
-def extra (op : Nat) (xs : Stack) (cont : Stack → Bool) : Bool :=
+private def extraWith {α : Type} (bad : α) (op : Nat) (xs : Stack) (cont : Stack → α) : α :=
   match op with
   | 0x30 | 0x3d | 0x42 | 0x47 | 0x5a => cont (none::xs)
   | 0x31 | 0x3b | 0x5c => cont (none::xs.drop 1)
@@ -26,21 +26,28 @@ def extra (op : Nat) (xs : Stack) (cont : Stack → Bool) : Bool :=
   | 0x5d => cont (xs.drop 2)
   | 0xf1 => cont (none::xs.drop 7)
   | 0xfa => cont (none::xs.drop 6)
-  | _ => false
+  | _ => bad
+
+def extra := extraWith false
 
 private def atIndex (xs : Stack) (k : Nat) := xs[k]?.getD none
 
-private def known (xs : Stack) (cont : Nat → Bool) : Bool :=
+private def knownWith {α : Type} (bad : α) (xs : Stack) (cont : Nat → α) : α :=
   match xs[0]? with
   | some (some x) => cont x
-  | _ => false
+  | _ => bad
+
+private def known := knownWith false
 
 /- Every accepted instruction must account for the effect on the *entire*
    abstract stack. A word consumed by a jump or calldata load must be known.
    Literal PUSH data and SWAP/DUP preserve constants, arithmetic forgets them.
-   No assumption of a valid stack is needed for any certificate. -/
-def branch (code : Bytes) (size pc op : Nat) (xs : Stack)
-    (cont : Nat → Stack → Bool) : Bool :=
+   No assumption of a valid stack is needed for any certificate.
+
+   The Boolean checker and the worklist generator share this transfer
+   function. The latter collects both successors of a conditional. -/
+def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+    (code : Bytes) (size pc op : Nat) (xs : Stack) (cont : Nat → Stack → α) : α :=
   let go := cont (pc+1)
   if 0 < width op then
     cont (pc+1+width op) (some (read (width op) (code.drop (pc+1))) :: xs)
@@ -52,21 +59,24 @@ def branch (code : Bytes) (size pc op : Nat) (xs : Stack)
   else if 0xa0 ≤ op ∧ op ≤ 0xa4 then
     go (xs.drop (2+(op-0xa0)))
   else match op with
-  | 0x00 | 0xf3 | 0xfd | 0xfe => true
+  | 0x00 | 0xf3 | 0xfd | 0xfe => status true
   | 0x01 | 0x02 | 0x03 | 0x04 | 0x06 | 0x10 | 0x11 | 0x12 | 0x13 | 0x14
   | 0x16 | 0x17 | 0x18 | 0x1a | 0x1b | 0x1c | 0x20 => go (none :: xs.drop 2)
   | 0x09 => go (none :: xs.drop 3)
   | 0x15 | 0x19 | 0x51 | 0x54 => go (none :: xs.drop 1)
   | 0x33 | 0x34 | 0x38 | 0x58 | 0x59 => go (none :: xs)
-  | 0x35 => known xs (fun x => decide (x+32 ≤ size) && go (none :: xs.drop 1))
+  | 0x35 => knownWith (status false) xs (fun x =>
+      both (status (decide (x+32 ≤ size))) (fun _ => go (none :: xs.drop 1)))
   | 0x39 => go (xs.drop 3)
   | 0x50 => go (xs.drop 1)
   | 0x52 | 0x55 => go (xs.drop 2)
-  | 0x56 => known xs (fun x => cont x (xs.drop 1))
-  | 0x57 => known xs (fun x => cont x (xs.drop 2) && go (xs.drop 2))
+  | 0x56 => knownWith (status false) xs (fun x => cont x (xs.drop 1))
+  | 0x57 => knownWith (status false) xs (fun x => both (cont x (xs.drop 2)) (fun _ => go (xs.drop 2)))
   | 0x5b => go xs
   | 0x5f => go (some 0 :: xs)
-  | _ => extra op xs go
+  | _ => extraWith (status false) op xs go
+
+def branch := successors id (fun x y => x && y ())
 
 /-- Check all continuations of a method body, starting *after* ABI length
     checks. Exhausted fuel and unknown destinations both fail closed. -/
@@ -80,7 +90,7 @@ variable {code : Bytes} {size fuel : Nat} {xs : Stack} {i : Input} {e : Storage.
 
 private theorem known_ok {x : Nat} {ys : List Nat} {cont : Nat → Bool}
     (fit : Fits xs (x::ys)) (ok : known xs cont = true) : cont x = true := by
-  unfold known at ok
+  unfold known knownWith at ok
   split at ok <;> try contradiction
   rename_i z h
   have eq := fit 0 z h
@@ -200,7 +210,7 @@ private theorem pureStep (ok : branch code size f.pc (code[f.pc]?.getD 0).toNat 
     · exact ⟨_,jump,fit.drop 2⟩
     exact True.intro
   · exact ⟨_,ok,literal fit (fun _ => Option.some.inj)⟩
-  · unfold branch at ok
+  · unfold branch successors at ok
     dsimp only at ok
     split
     · rw [ite_eq_left (by assumption)] at ok
@@ -237,7 +247,7 @@ private theorem extraStep {op : Nat} (ok : branch code size f.pc op xs cont = tr
     have nw : ¬ 0 < width op := by simp [width]; omega
     have nd : ¬ (0x80 ≤ op ∧ op ≤ 0x8f) := by omega
     have ns : ¬ (0x90 ≤ op ∧ op ≤ 0x9f) := by omega
-    simp only [branch, ite_eq_right nw, ite_eq_right nd, ite_eq_right ns, ite_eq_left log] at ok
+    simp only [branch, successors, ite_eq_right nw, ite_eq_right nd, ite_eq_right ns, ite_eq_left log] at ok
     split
     · split
       · exact True.intro

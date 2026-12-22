@@ -147,28 +147,43 @@ example : valid (invoke 0xfa ([0x7f] ++ List.replicate 32 0xff ++ [0x60,67,0x01]
       let c := invoke 0xf4 [0x60,(i+1).toUInt8]
       !valid c && !CallTargets.closed ((Fin.ofNat _ (i+1),[]) :: pair c)) := by native_decide
 
--- The bounded path must reject an unfinished search. These controls
--- require the stack analysis since GAS is preceded by JUMPDEST.
+-- The graph covers paths beyond the short walk, repeated flags and
+-- backward jumps. Unbounded abstract stack growth must fail closed.
 def padded (n : Nat) := List.replicate n 0x5b ++ invoke 0xf4 [0x60,66] ++ [0]
 def flags (n : Nat) := [0x33] ++ List.replicate n 0x15 ++ invoke 0xf4 [0x60,66]
-example : valid (padded 55) && !valid (padded 56) && valid (flags 8) && !valid (flags 9) &&
-    !valid ([0x5b,0x33,0x5f,0x57] ++ invoke 0xf4 [0x60,66]) := by native_decide
+example : valid (padded 55) && valid (padded 56) && valid (flags 8) && valid (flags 9) &&
+    valid ([0x5b,0x33,0x5f,0x57] ++ invoke 0xf4 [0x60,66]) &&
+    !valid ([0x5b,0x5f,0x33,0x5f,0x57] ++ invoke 0xf4 [0x60,66]) := by native_decide
+
+-- A single loop PC has two possible targets. Dropping either, replacing
+-- it with caller / calldata / arbitrary storage, or treating a returned
+-- status as an address would leave live paths unchecked.
+def loop : Bytes := [0x60,30,0x34,0x60,12,0x57,0x50,0x60,40,0x60,12,0x56,
+  0x5b,0x5f,0x5f,0x5f,0x5f,0x84,0x5a,0xf4,0x50,0x60,12,0x56]
+def targets (c : Bytes) := CallTargets.closed [(400,c),(30,[0]),(40,[0])]
+example : targets loop = true := by decide +kernel
+example : !CallTargets.closed [(400,loop),(30,[0])] &&
+    !CallTargets.closed [(400,loop),(40,[0])] &&
+    !targets ((loop.set 7 0x33).set 8 0x5b) &&
+    !targets ((loop.set 7 0x5f).set 8 0x35) &&
+    !targets ((loop.set 7 0x5f).set 8 0x54) &&
+    !targets (loop.set 20 0x90) := by native_decide
 end TargetControls
 """
 
 
-def proxy_controls(*, package=False):
-    """Compile with default metadata. A legal JUMPDEST in CBOR starts a rejected block."""
-    sys.path.insert(0, str(lake_build.ROOT / "bench"))
-    import toolchain
-
-    toolchain.activate()
-    _, runtime, _ = toolchain.compile_json("solc", "TokenProxy", {
+def with_metadata(toolchain, name):
+    _, runtime, _ = toolchain.compile_json("solc", name, {
         "evmVersion": "cancun", "viaIR": True, "optimizer": {"enabled": True, "runs": 200},
         "outputSelection": {"*": {"*": ["evm.bytecode.object", "evm.deployedBytecode.object",
                                           "evm.methodIdentifiers"]}},
     })
-    code = bytes.fromhex(runtime)
+    return bytes.fromhex(runtime)
+
+
+def proxy_controls(toolchain, *, package=False):
+    """Compile with default metadata. A legal JUMPDEST in CBOR starts a rejected block."""
+    code = with_metadata(toolchain, "TokenProxy")
     # Only the mutation oracle uses the CBOR length. The verifier gets all bytes.
     end = len(code) - 2 - int.from_bytes(code[-2:], "big")
     pcs, jumps = [], []
@@ -195,7 +210,7 @@ def proxy_controls(*, package=False):
     tokens = [bytes.fromhex(rt.removeprefix("0x"))
               for _, (_, rt, _) in islice(toolchain.builds("FixedToken"), 3)]
     if package:
-        proxy_bundle(tokens[0], tokens[2], code)
+        deployment("Proxy", tokens[0], tokens[2], code)
     samples = literal("impl1", "EVM.Bytes", tokens[0]) + literal("impl2", "EVM.Bytes", tokens[2])
     names = ["proxy"]
     for i, data in enumerate(variants[1:]):
@@ -228,7 +243,7 @@ example : ({jumps} : List Nat).all (fun i =>
 """
 
 
-def proxy_bundle(first, second, proxy):
+def deployment(contract, first, second, runtime, *, trust=None):
     """Prove the actual network from three copying constructors."""
     import bundle
 
@@ -236,7 +251,7 @@ def proxy_bundle(first, second, proxy):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         items = []
-        for name, image in (("First", first), ("Second", second), ("Proxy", proxy)):
+        for name, image in (("First", first), ("Second", second), (contract, runtime)):
             path = folder / f"{name}.hex"
             path.write_text(image.hex())
             items.append(dict(name=name, runtime=path.name))
@@ -244,11 +259,59 @@ def proxy_bundle(first, second, proxy):
         spec = dict(sender="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", nonce=0, items=items)
         manifest.write_text(json.dumps(spec))
         out = folder / "output"
-        plan = bundle.generate(manifest, out)
+        plan = bundle.generate(manifest, out, trust=trust)
         assert plan["closed"] and not plan["links"]
         assert "CallTargets.execute" in (out / "BundleRequest.lean").read_text()
-        assert bundle.generate(manifest, out, check=True) == plan
-        print(f"Replayed token proxy and two implementations, {plan['total']} gas for copying constructors")
+        assert bundle.generate(manifest, out, check=True, trust=trust) == plan
+        print(f"Replayed {contract} and two token images, {plan['total']} gas for copying constructors")
+
+
+def pool_controls(toolchain):
+    """Use all pinned settings, then relink a pool at full CREATE addresses."""
+    from test_bundle import FIRST, SECOND
+
+    tokens = [bytes.fromhex(rt.removeprefix("0x"))
+              for _, (_, rt, _) in islice(toolchain.builds("FixedToken"), 3)]
+    lines = ["namespace PoolControls", "open World World.Execution"]
+    for i, token in enumerate(tokens):
+        lines.append(literal(f"token{i}", "EVM.Bytes", token))
+    excluded = {"solar/gas/10000", "solar/gas/1000000", "lithe/prague"}
+    for name, peers in (("V1", 2), ("Stable", 3)):
+        variants = {label: bytes.fromhex(rt.removeprefix("0x"))
+                    for label, (_, rt, _) in toolchain.builds(name)}
+        variants["metadata"] = with_metadata(toolchain, name)
+        if len(variants) != 18 or not excluded <= variants.keys():
+            raise ValueError(f"Unexpected {name} compiler matrix")
+        table = f"table{name}"
+        rows = [f"({30+10*i}, token{i})" for i in range(peers)]
+        lines.append(f"def {table} (c : Bytes) : List (Address × Bytes) := [(400,c),{','.join(rows)}]")
+        for i, (label, image) in enumerate(variants.items()):
+            key = f"{name}_{i}"
+            lines.append(literal(key, "EVM.Bytes", image))
+            expected = "false" if label in excluded else "true"
+            lines.append(f"-- {name} {label}")
+            lines.append(f"example : CallTargets.closed ({table} {key}) = {expected} := by native_decide")
+            if label == "solc/viaIR/200":
+                for peer in rows:
+                    missing = ",".join(row for row in rows if row != peer)
+                    lines.append(f"example : CallTargets.closed [(400,{key}),{missing}] = false := by native_decide")
+                lines.append(f"""
+example {{j : State}} {{f : Frame}} (installed : Coverage.Direct.Installed ({table} {key}) j)
+    (root : f.codeAt ∈ ({table} {key}).map Prod.fst) : ∃ a, run j f = some a :=
+  CallTargets.total (table:={table} {key}) (by native_decide) installed root""")
+    lines.append("end PoolControls")
+
+    # Link before optimization. A 160-bit literal can change the generated
+    # control flow and solc may place a constant in the data section.
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        source = (toolchain.HERE / "V1.sol").read_text()
+        for peer, address in ((30, FIRST), (40, SECOND)):
+            source = source.replace(f"address({peer})", f"address(0x00{address[2:]})")
+        (folder / "V1.sol").write_text(source)
+        image = next(rt for label, (_, rt, _) in toolchain.builds("V1", folder) if label == "solc/viaIR/200")
+        deployment("V1", tokens[0], tokens[2], bytes.fromhex(image), trust="native")
+    return "\n".join(lines)
 
 
 def runtimes():
@@ -268,6 +331,8 @@ def main():
     parser.add_argument("--solc", action="store_true", help="also check solc/Solar proxy networks and mutate solc jumps")
     parser.add_argument("--bundle", action="store_true",
                         help="also prove and independently replay a three-image proxy deployment (includes --solc)")
+    parser.add_argument("--pools", action="store_true",
+                        help="check 36 V1/Stable images and replay a V1 deployment with native runtime coverage")
     args = parser.parse_args()
     with_proxy = args.solc or args.bundle
     lake_build.build(*MODULES)
@@ -285,12 +350,20 @@ def main():
             source.append(f"example : FrameSupport.localOnly {key} = true := by native_decide")
             source.append(f"example : Coverage.localOnly {key} = true := by native_decide")
     source.append(CONTROLS)
-    if with_proxy:
-        source.append(proxy_controls(package=args.bundle))
+    if with_proxy or args.pools:
+        sys.path.insert(0, str(lake_build.ROOT / "bench"))
+        import toolchain
+
+        toolchain.activate()
+        if with_proxy:
+            source.append(proxy_controls(toolchain, package=args.bundle))
+        if args.pools:
+            source.append(pool_controls(toolchain))
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
-          (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else ""))
+          (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else "") +
+          (", 30 accepted and 6 rejected V1/Stable networks" if args.pools else ""))
 
 
 if __name__ == "__main__":

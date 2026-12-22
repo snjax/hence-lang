@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+import auto_trust
 import lake_build
 from verify import ALLOWED, ROOT, environment, unique
 
@@ -134,7 +135,7 @@ def plan(path):
 
 
 def direct(rows):
-    """Pick a proof template only. Both templates recheck the whole plan in the kernel."""
+    """Pick a proof template only. Both templates recheck the fully linked images."""
     pairs = ", ".join(f"({row['address']}, {list(bytes.fromhex(row['runtime']))})" for row in rows)
     probe = ("import Hence.World.CodeDirect\nset_option maxRecDepth 32000\n"
              f"#eval Hence.World.Execution.Coverage.Direct.closed [{pairs}]\n")
@@ -145,7 +146,9 @@ def direct(rows):
     return proc.stdout.strip() == "true"
 
 
-def source(config, *, stack=False):
+def source(config, *, stack=False, trust=None):
+    if trust is not None and (trust != "native" or not config["closed"]):
+        raise ValueError("Bundles accept only --trust native with closed runtime coverage")
     lines = [
         "import Hence.Proof.Bundle", "", "namespace Hence.GeneratedBundle",
         "open Proof.Bundle World World.Execution", "",
@@ -176,7 +179,7 @@ def source(config, *, stack=False):
         else:
             claim, proof = "Proof.Bundle.Closed plan", "certified.execute"
         lines.extend([
-            "", f"theorem closed : {claim} = true := by decide +kernel",
+            "", f"theorem closed : {claim} = true := by {auto_trust.Tactics(trust).closed}",
             f"theorem executes : Executes sender plan := {proof} closed",
         ])
         roots.extend(["closed", "executes"])
@@ -192,12 +195,45 @@ def source(config, *, stack=False):
             f"  site{n}.execute certified.valid cert live owner pc j",
         ])
         roots.extend([f"site{n}", f"invoke{n}"])
-    lines.extend(["", *(f"#print axioms {root}" for root in roots), "",
-                  "end Hence.GeneratedBundle", ""])
+    if trust:
+        # Print outside the namespace to get fully qualified native axiom names.
+        lines[:0] = ["import Lean.Elab.Tactic.ElabTerm", "import Lean.Util.CollectAxioms"]
+        lines.extend(["", "end Hence.GeneratedBundle", "",
+                      *(f"#print axioms Hence.GeneratedBundle.{root}" for root in roots),
+                      auto_trust.REPORT.replace("Hence.Request.delivered", EXECUTES)])
+    else:
+        lines.extend(["", *(f"#print axioms {root}" for root in roots), "",
+                      "end Hence.GeneratedBundle", ""])
     return "\n".join(lines), roots
 
 
-def replay(code, roots):
+EXECUTES = "Hence.GeneratedBundle.executes"
+
+
+def audit(code, roots, stdout, trust):
+    results = re.findall(r"^'Hence\.GeneratedBundle\.(\w+)' "
+                         r"(?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)$",
+                         stdout, re.M)
+    if [name for name, _ in results] != roots:
+        raise ValueError("Missing deployment theorem\n" + stdout)
+    used = {name: set(re.split(r",\s*", values)) if values else set() for name, values in results}
+    extra = {name: values - ALLOWED for name, values in used.items() if values - ALLOWED}
+    if trust is None and not extra:
+        return None
+    # No assumptions on CREATE receipts, gas, post-state or individual links.
+    if (trust != "native" or set(extra) != {"closed", "executes"} or
+            extra["closed"] != extra["executes"] or len(extra["closed"]) != 1 or
+            not next(iter(extra["closed"])).startswith("Hence.GeneratedBundle.closed._native.")):
+        raise ValueError(f"Unexpected deployment assumptions {extra}")
+    check = auto_trust.Audit(trust, namespaces=("GeneratedBundle",))
+    check.collect(used["executes"], stdout, stdout)
+    report = check.report
+    report["theorem"] = EXECUTES
+    auto_trust.bind_proof(code, report)
+    return report
+
+
+def replay(code, roots, trust=None):
     """Only run freshly generated Lean. Never import code from the supplied directory."""
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -212,33 +248,40 @@ def replay(code, roots):
             scope = (" (closed runtimes require supported instructions and resolved call targets)"
                      if "closed" in roots else "")
             raise ValueError(f"Lean rejected deployment plan{scope}\n" + proc.stdout + proc.stderr)
-        results = re.findall(r"^'Hence\.GeneratedBundle\.(\w+)' "
-                             r"(?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)$",
-                             proc.stdout, re.M)
-        if ([name for name, _ in results] != roots or
-                any(set(values.split(", ")) - ALLOWED for _, values in results if values)):
-            raise ValueError("Missing theorem or unexpected axioms\n" + proc.stdout)
+        report = audit(code, roots, proc.stdout, trust)
         check = lake_build.read(["leanchecker", "-v", module], env=env, cwd=ROOT,
                                 capture_output=True, text=True)
         if check.returncode or re.findall(r"^replaying (\S+)$", check.stdout, re.M) != [module]:
             raise ValueError("Kernel replay failed\n" + check.stdout + check.stderr)
+        return report
 
 
-def generate(path, output, check=False):
+def generate(path, output, check=False, *, trust=None):
     config = plan(path)
-    code, roots = source(config, stack=config["closed"] and not direct(config["items"]))
+    code, roots = source(config, stack=config["closed"] and not direct(config["items"]), trust=trust)
+    if trust:
+        config["trust"] = trust
     artifacts = {"BundleRequest.lean": code, "plan.json": json.dumps(config, indent=2, sort_keys=True) + "\n"}
     for row in config["items"]:
         for stem in ("creation", "runtime"):
             artifacts[f"{row['name']}.{stem}.hex"] = row[stem] + "\n"
+
+    def compare(name, expected):
+        file = output / name
+        if file.is_symlink() or file.read_bytes() != expected.encode():
+            raise ValueError(f"Output mismatch for {name}")
+
     if check:
-        if set(output.iterdir()) != {output / name for name in artifacts}:
-            raise ValueError("Output file list differs from the regenerated plan")
-        for name, expected in artifacts.items():
-            file = output / name
-            if file.is_symlink() or file.read_bytes() != expected.encode():
-                raise ValueError(f"Output mismatch for {name}")
-    replay(code, roots)
+        expected = set(artifacts) | ({"trust.json"} if trust else set())
+        if set(output.iterdir()) != {output / name for name in expected}:
+            raise ValueError("Output file list differs from the regenerated plan and trust policy")
+        for name, data in artifacts.items():
+            compare(name, data)
+    report = replay(code, roots, trust)
+    if report is not None:
+        artifacts["trust.json"] = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        if check:
+            compare("trust.json", artifacts["trust.json"])
     if not check:
         output.mkdir(parents=True, exist_ok=False)
         for name, data in artifacts.items():
@@ -251,8 +294,10 @@ def build():
 
 
 def scope(config):
-    return ("all invocation sequences rooted in the plan, including failed exits"
-            if config["closed"] else "supported histories only, execution assumed")
+    if not config["closed"]:
+        return "supported histories only, execution assumed"
+    trust = " (native runtime check, see trust.json)" if config.get("trust") else ""
+    return "all invocation sequences rooted in the plan, including failed exits" + trust
 
 
 def main():
@@ -260,10 +305,11 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--check", action="store_true", help="recompute and compare an existing output")
+    parser.add_argument("--trust", choices=("native",), help="use native evaluation for runtime coverage only")
     args = parser.parse_args()
     build()
     try:
-        result = generate(args.manifest, args.output, args.check)
+        result = generate(args.manifest, args.output, args.check, trust=args.trust)
     except (ValueError, OSError) as exc:
         raise SystemExit(str(exc)) from exc
     print(f"Certified {len(result['items'])} creations, {len(result['links'])} declared links, "

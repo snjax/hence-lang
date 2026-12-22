@@ -111,8 +111,8 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
     if pack and (engine != "auto" or layout_from is not None):
         raise ValueError("--pack requires auto without a pinned layout")
     paired = engine == "static" and views is not None and views["mode"] == "paired"
-    if trust and engine != "auto" and not paired:
-        raise ValueError("--trust requires a scalar contract (auto) or its certified --peer-package")
+    if trust and engine not in ("auto", "bundle") and not paired:
+        raise ValueError("--trust requires a scalar contract (auto) or its certified --peer-package, or a closed bundle")
     if router is not None and engine != "auto":
         raise ValueError("--router requires a scalar contract (auto)")
     if (at is not None or peer is not None or peer_package is not None) and engine != "static":
@@ -167,7 +167,7 @@ def process(engine, source, folder, verify, *, smt=None, layout_from=None, layou
                   candidate=candidate, pack=pack, gas=gas, cover=cover)
     elif engine == "bundle":
         from bundle import generate, scope
-        plan = generate(source, folder, check=verify)
+        plan = generate(source, folder, check=verify, trust=trust)
         print(f"{len(plan['items'])} creations, {len(plan['links'])} linked calls, "
               f"{plan['total']} deployment gas")
         print("Execution coverage  " + scope(plan))
@@ -542,7 +542,8 @@ def main():
             cmd.add_argument("package", type=Path, help="package directory")
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
-                                  "For a certified scalar peer, repeat its exact build policy")
+                                  "For a certified scalar peer, repeat its exact build policy. "
+                                  "Closed bundles support native evaluation for runtime coverage only")
             cmd.add_argument("--qualify", action="store_true",
                              help="Auto: require gas bounds and a successful path per method. "
                                   "Use --paths to supply the calls.")

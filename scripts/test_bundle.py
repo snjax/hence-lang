@@ -1,8 +1,10 @@
 """End-to-end replay and kernel rejection controls for scripts/bundle.py."""
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import bundle
@@ -105,6 +107,12 @@ def implicit_calls(folder):
     else:
         raise AssertionError("Implicit dynamic call passed as closed")
     path.write_text(json.dumps(spec | dict(closed=False)))
+    try:
+        bundle.generate(path, rejected, trust="native")
+    except ValueError as exc:
+        assert "closed runtime coverage" in str(exc)
+    else:
+        raise AssertionError("A partial plan has no coverage proof to evaluate natively")
     partial = bundle.generate(path, folder / "partial")
     assert not partial["closed"] and "execution assumed" in bundle.scope(partial)
     assert "theorem executes" not in (folder / "partial/BundleRequest.lean").read_text()
@@ -116,6 +124,37 @@ def implicit_calls(folder):
     else:
         raise AssertionError("Non-boolean disabled execution proof")
     print("Proved unlisted self-call, rejected implicit dynamic call, checked explicit partial mode")
+
+
+def native_controls(path, strict, folder):
+    def run(action, output, policy=None, *, failure=None):
+        command = [sys.executable, "-B", "scripts/hence.py", action, path, output, "--engine", "bundle"]
+        if policy:
+            command.extend(["--trust", policy])
+        proc = subprocess.run(command, cwd=bundle.ROOT, capture_output=True, text=True)
+        text = proc.stdout + proc.stderr
+        if failure:
+            assert proc.returncode != 0 and failure in text, text
+        else:
+            assert proc.returncode == 0 and "native runtime check, see trust.json" in text, text
+
+    native = folder / "native"
+    run("build", native, "native")
+    run("verify", native, "native")
+    sidecar = native / "trust.json"
+    report = json.loads(sidecar.read_bytes())
+    assert report["theorem"] == "Hence.GeneratedBundle.executes" and report["policy"] == "native"
+    assert report["sourceProofSHA256"] == hashlib.sha256((native / "BundleRequest.lean").read_bytes()).hexdigest()
+    [fact] = report["additional"]
+    assert fact["name"].startswith("Hence.GeneratedBundle.closed._native.native_decide.ax_")
+    assert fact["provider"] == "native_decide" and "Bundle.Closed" in fact["claim"]
+    run("verify", native, failure="trust policy")
+    run("verify", strict, "native", failure="trust policy")
+    run("verify", native, "z3", failure="only --trust native")
+    fact["claim"] = "True"
+    sidecar.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    run("verify", native, "native", failure="Output mismatch for trust.json")
+    print("Verified native deployment, rejected policy changes and altered trust report")
 
 
 def main():
@@ -130,6 +169,7 @@ def main():
         assert len(config["links"]) == 3
         assert bundle.generate(path, out, check=True) == config
         print("Generated, regenerated and replayed all three CALL modes")
+        native_controls(path, out, folder)
         file = out / "Leaf.runtime.hex"
         file.write_text("01\n")
         try:

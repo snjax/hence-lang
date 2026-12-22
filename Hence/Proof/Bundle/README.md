@@ -30,14 +30,27 @@ Links use the byte offset of a `PUSH20` followed by `GAS` and `CALL`, `DELEGATEC
 
 By default the generator checks **every** installed image, including calls absent from `links`. Cycles and self-calls are allowed. The fast [literal scan](../../World/CodeDirect.lean) handles targets pushed immediately before a gas argument from `GAS` or a push. Its certificate format stays unchanged.
 
-When that scan fails, the generator tries [CallTargets](../../IR/Auto/CallTargets.lean) automatically. Both certificates prove the same `Executes` statement. The kernel rechecks the chosen scan on the fully linked images. A failed proof stops package creation.
+When that scan fails, the generator tries [CallTargets](../../IR/Auto/CallTargets.lean) automatically. Both certificates prove the same `Executes` statement. By default, the kernel evaluates the chosen scan on the fully linked images. A failed proof stops package creation.
 
 * Every reached opcode must be supported. The checker decodes all PUSH widths and can prove that inline data or a metadata suffix is unreachable. The full image remains available to `CODESIZE` and `CODECOPY`.
 * Every `CALL`, `STATICCALL` and `DELEGATECALL` that enters a frame must use code at a plan address outside the precompile range. The checker follows both sides of conditional jumps, tracks constants through stack shuffles, folds addition and multiplication modulo 2²⁵⁶ and considers both outcomes of comparisons. Targets use the low 160 bits. After a call, analysis resumes with an unknown status.
 * For example, a storage flag can select between two implementation addresses. Either implementation must be present even if a test call would select only one. An unconstrained address loaded directly from storage fails this check.
-* The stack analysis allows up to 64 instructions and eight binary splits per path. Unknown targets or exhausted analysis budgets leave the proof unresolved. Literal calls and local images have separate scans without that path limit. The resulting theorem allows arbitrary runtime gas and any finite history.
+* The checker first tries a short walk of 64 instructions and eight binary splits per path. For longer paths and loops, a worklist proposes an invariant over pairs of program counters and abstract stacks. Each PC can have many incoming stacks. At a `JUMPDEST` the analysis retains jump destinations and installed addresses, including words with a matching low 160 bits. All other words become unknown.
+* The graph check requires the entry state and validates every successor of every proposed state. A missing edge cannot certify a prefix. Search stops after 32,768 worklist pops or when the tracked stack exceeds 96 entries. These are limits on proof search only. The resulting theorem covers arbitrary runtime gas and any finite history.
+* Unsupported instructions, unresolved call targets, or incomplete graphs fail closed. Address tracking through arbitrary memory writes or storage updates is outside this analysis. The compiler can move a large literal from a PUSH to a data section and load it through `CODECOPY` and `MLOAD`. Always check the exact linked image.
 
-Set the top-level JSON field `"closed": false` only when requesting the narrower deployment and link certificate, for example when a target comes from storage. The CLI states the remaining execution assumption. The chosen mode is recorded in the regenerated plan. Rebuild older packages to obtain the new format.
+Set the top-level JSON field `"closed": false` only when requesting the narrower deployment and link certificate, for example when a target comes from storage. The CLI states the remaining execution assumption. The chosen mode is recorded in the regenerated plan.
+
+## Native runtime evaluation
+
+Kernel evaluation can be expensive on large state graphs. To accept Lean's native evaluation of the runtime coverage predicate, explicitly select it in both commands.
+
+```sh
+hence build input.json .work/Release --engine bundle --trust native
+hence verify input.json .work/Release --engine bundle --trust native
+```
+
+The checker requires exactly one additional `native_decide` fact, owned by the generated `closed` theorem and used by `executes`. It records the axiom, its type and the proof digest in `trust.json`. This adds the native evaluator and compiler to the trust assumptions. Constructor, gas and individual link theorems must still have only standard axioms. The verifier regenerates all files and compares the report after replay. The default policy keeps the strict package format and rejects native packages. Partial plans cannot use this option.
 
 ## Scope
 
@@ -58,3 +71,11 @@ python3 -B scripts/test_code_coverage.py --bundle
 The regression checks 17 solc and Solar builds of [TokenProxy](../../../bench/TokenProxy.sol) with two compiled [FixedToken](../../../bench/FixedToken.sol) images. Removing either image must fail for each build. For the solc viaIR proxy with metadata it also proves three CREATE transactions and independently replays the generated package. The deployment uses the default copying constructors and fresh storage. Its gas total excludes the Solidity constructors' token issuance and events. The test establishes execution coverage and leaves token accounting, upgrade authorization and reentrancy to separate properties.
 
 The tests cover a constructor writing a slot, all three call modes, a 256-byte runtime and an unlisted recursive call. Negative cases alter the placement, code, gas, post-state, call-site declarations and network directly in Lean, bypassing the manifest validator. A separate CLI check rejects a dynamic target in default mode.
+
+## Reproduce the pool cases
+
+```sh
+python3 -B scripts/test_code_coverage.py --pools
+```
+
+The pinned compiler matrix covers 18 variants each of [V1](../../../bench/V1.sol) and [Stable](../../../bench/Stable.sol), linked to compiled token images at the benchmarks' addresses. These are runtime checks with known installed tables. Removing any required token must fail in the solc viaIR/200 cases. The script also recompiles V1 viaIR/200 using two full CREATE addresses, proves three copying deployments and independently verifies that package with `--trust native`. No token issuance, swaps or economic properties are certified by this check.

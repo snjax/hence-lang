@@ -1,3 +1,4 @@
+import Std.Data.TreeSet.Lemmas
 import Hence.World.TailCheck
 import Hence.World.CodeDirect
 import Hence.IR.Auto.FrameSupport
@@ -24,21 +25,25 @@ private def fold (fn : Nat → Nat → Nat) (xs : Stack) : Option Nat :=
 
 -- Each comparison has exactly two possible words. Visit both, even when
 -- one of them appears infeasible from a previous comparison.
-private def flag (xs : Stack) (go : Stack → Bool) :=
-  go (some 0 :: xs) && go (some 1 :: xs)
+private def flagWith {α : Type} (both : α → (Unit → α) → α) (xs : Stack) (go : Stack → α) :=
+  both (go (some 0 :: xs)) (fun _ => go (some 1 :: xs))
 
-private def branch (code : Bytes) (pc op : Nat) (xs : Stack) (k : Nat → Stack → Bool) : Bool :=
+private def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
+    (code : Bytes) (pc op : Nat) (xs : Stack) (k : Nat → Stack → α) : α :=
   let go := k (pc+1)
   match op with
   | 0x01 => go (fold (· + ·) xs :: xs.drop 2)
   | 0x02 => go (fold (· * ·) xs :: xs.drop 2)
-  | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 => flag (xs.drop 2) go
-  | 0x15 => flag (xs.drop 1) go
+  | 0x10 | 0x11 | 0x12 | 0x13 | 0x14 => flagWith both (xs.drop 2) go
+  | 0x15 => flagWith both (xs.drop 1) go
   | 0x35 => go (none :: xs.drop 1)
   | 0x36 => go (none :: xs)
   | 0x37 => go (xs.drop 3)
   | 0xf4 => go (none :: xs.drop 6)
-  | _ => EVM.TailCheck.branch code 0 pc op xs k
+  | _ => EVM.TailCheck.successors status both code 0 pc op xs k
+
+private def branch := successors id (fun x y => x && y ())
+private def flag := flagWith (fun x y => x && y ())
 
 -- A depth bound alone could permit an exponential amount of work. Charge
 -- every branch point separately, including the two comparison results.
@@ -51,10 +56,51 @@ private def walk (keys : List Address) (code : Bytes) : Nat → Nat → Nat → 
     permits keys op xs && decide (charge op ≤ splits) &&
       branch code pc op xs (walk keys code depth (splits - charge op))
 
-/-- The fast path also handles arbitrary loops. The fallback explores up
-    to 64 instructions and eight binary splits along each path. -/
+-- A point is a *pair*. Two return addresses or two token addresses at
+-- the same PC generate distinct obligations, even inside a loop.
+attribute [local instance] lexOrd
+private abbrev Point := Nat × Stack
+private abbrev Table := Std.TreeSet Point
+private abbrev Keep := Std.TreeSet Nat
+
+private def keep (keys : List Address) (code : Bytes) : Keep :=
+  .ofList (EVM.jumpdests code ++ keys.map Fin.val)
+
+-- At joins keep only literal return addresses and installed low-160
+-- targets. Forgetting a value gives no new assumptions to the checker.
+private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) : Point :=
+  (pc,if code[pc]? == some 0x5b then
+    xs.map fun x => x.filter fun n => keep.contains n || keep.contains (n % 2^160)
+  else xs)
+
+-- Untrusted proposal. Incomplete search, unknown instruction or a
+-- spurious collision cannot discharge a missing successor in validate.
+private def collect (code : Bytes) (keep : Keep) : Nat → Table → List Point → Table
+  | _, seen, [] => seen
+  | 0, seen, _ => seen
+  | fuel+1, seen, pt :: todo =>
+    if seen.contains pt then collect code keep fuel seen todo
+    else if pt.2.length > 96 then seen
+    else
+      let more := successors (fun _ => []) (fun xs ys => xs ++ ys ()) code pt.1
+        (code[pt.1]?.getD 0).toNat pt.2 (fun pc xs => [point code keep pc xs])
+      collect code keep fuel (seen.insert pt) (more ++ todo)
+
+private def validate (keys : List Address) (code : Bytes) (keep : Keep) (states : Table) : Bool :=
+  states.contains (0,[]) && states.toList.all fun (pc,xs) =>
+    let op := (code[pc]?.getD 0).toNat
+    permits keys op xs &&
+      branch code pc op xs (fun i ys => states.contains (point code keep i ys))
+
+private def graph (keys : List Address) (code : Bytes) : Bool :=
+  let retain := keep keys code
+  validate keys code retain (collect code retain 32768 {} [(0,[])])
+
+/-- The literal scan and short bounded walk avoid materializing a graph
+    on small programs. For larger paths, prove a finite invariant. -/
 def checks (keys : List Address) (code : Bytes) :=
-  Coverage.Direct.checks keys code || FrameSupport.localOnly code || walk keys code 64 8 0 []
+  Coverage.Direct.checks keys code || FrameSupport.localOnly code ||
+    (walk keys code 64 8 0 [] || graph keys code)
 
 /-- Check the entire installed table, including unreachable peers. Duplicate
     entries could make the installation premise contradictory. -/
@@ -120,7 +166,7 @@ private theorem delegate (op : opcode p = 0xf4) (ok : k (p.cpu.pc+1) (none::xs.d
 
 private theorem progress (ok : branch (image p) p.cpu.pc (opcode p) xs k = true)
     (fit : Fits xs p.cpu.stack) : Tail.After p k (step p) := by
-  unfold branch at ok
+  unfold branch successors at ok
   dsimp only at ok
   split at ok
   rotate_right 2
@@ -187,23 +233,67 @@ private theorem seen (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true)
     rw [resume_image move ran]
     exact ⟨n,_,ys,accepted,fits⟩
 
+private theorem weakened {code : Bytes} {pc : Nat} {keep : Keep} {ys : List Nat}
+    (fit : Fits xs ys) : Fits (point code keep pc xs).2 ys := by
+  unfold point
+  dsimp only
+  split
+  · intro i n h
+    apply fit
+    rw [List.getElem?_map] at h
+    obtain ⟨_,eq,kept⟩ := Option.map_eq_some_iff.mp h
+    exact eq.trans (congrArg some (Option.filter_eq_some_iff.mp kept).1)
+  exact fit
+
+private def Tracks (states : Table) (p : Process) :=
+  ∃ xs, (p.cpu.pc,xs) ∈ states ∧ Fits xs p.cpu.stack
+
+private theorem graphSeen {keep : Keep} {states : Table}
+    (ok : validate keys (j.ledger.code f.codeAt) keep states = true)
+    (path : Coverage.Reached (start j f) p) :
+    ∃ xs, permits keys (opcode p) xs = true ∧ Fits xs p.cpu.stack := by
+  obtain ⟨root,all⟩ := Bool.and_eq_true_iff.mp ok
+  have row {q : Process} (before : Coverage.Reached (start j f) q) {xs : Stack}
+      (mem : (q.cpu.pc,xs) ∈ states) := by
+    have h := List.all_eq_true.mp all _ (Std.TreeSet.mem_toList.mpr mem)
+    change (permits keys _ _ && branch _ _ _ _ _) = true at h
+    rw [show j.ledger.code f.codeAt = image q from before.same.symm] at h
+    exact Bool.and_eq_true_iff.mp h
+  suffices Tracks states p by
+    obtain ⟨xs,mem,fit⟩ := this
+    exact ⟨_,(row path mem).1,fit⟩
+  induction path with
+  | start => exact ⟨[],Std.TreeSet.contains_iff_mem.mp root,by simp [Fits]⟩
+  | @next prev q before move ih | @returned prev t a before move _ ih =>
+    obtain ⟨xs,mem,fit⟩ := ih
+    have ready := progress (row before mem).2 fit
+    rw [move] at ready
+    first | obtain ⟨_,ys,accepted,fits⟩ := ready | obtain ⟨_,ys,accepted,fits⟩ := ready a
+    exact ⟨_,Std.TreeSet.contains_iff_mem.mp accepted,weakened fits⟩
+
+private theorem traced (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true ∨
+    graph keys (j.ledger.code f.codeAt) = true) (path : Coverage.Reached (start j f) p) :
+    ∃ xs, permits keys (opcode p) xs = true ∧ Fits xs p.cpu.stack := by
+  rcases ok with walked | loop
+  · obtain ⟨_|n,s,xs,h,fit⟩ := seen walked path
+    · contradiction
+    rw [walk] at h
+    exact ⟨xs,(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1,fit⟩
+  exact graphSeen loop path
+
 theorem target (checked : checks keys (j.ledger.code f.codeAt) = true)
     (path : Coverage.Reached (start j f) p) (move : step p = .enter ticket) :
     ticket.child.codeAt ∈ keys := by
   obtain ⟨called,x,stack,addr⟩ := Coverage.Direct.target_stack move
   simp only [checks,Bool.or_eq_true] at checked
-  rcases checked with (direct|leaf)|walked
+  rcases checked with (direct|leaf)|checked
   · exact Coverage.Direct.target direct path move
   · have localStep : Coverage.localOpcode (opcode p) = true :=
       InstructionScan.reachedImage (rule:=fun _ => Coverage.localOpcode)
         leaf (fun _ => rfl) rfl path
     simp only [Coverage.localOpcode,Bool.and_eq_true,bne_iff_ne] at localStep
     simp [localStep.1.1.2,localStep.1.2,localStep.2] at called
-  obtain ⟨_|n,s,xs,h,fit⟩ := seen walked path
-  · contradiction
-  rw [walk] at h
-  have allowed : permits keys (opcode p) xs = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+  obtain ⟨xs,allowed,fit⟩ := traced checked path
   unfold permits at allowed
   rw [ite_eq_left called] at allowed
   split at allowed <;> try contradiction
