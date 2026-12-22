@@ -49,12 +49,16 @@ example (h : NetworkDelivery) :
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     (fit : ServiceRoots.Admits plan (fun _ _ => True) World.Execution.Coverage.Ordinary launched xs) :
     Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched xs :=
-  h.2.2.2.2.2.2.2.1.2.1 xs fit
+  h.2.2.2.2.2.2.2.1.1.2.1 xs fit
 
 example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     (ok : ServiceRoots.admission plan launched xs = true) :
     Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched xs :=
-  h.2.2.2.2.2.2.2.1.2.2 xs ok
+  h.2.2.2.2.2.2.2.1.1.2.2 xs ok
+
+example (h : NetworkDelivery) : ServiceRoots.Prefixes plan launched
+    (Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched) :=
+  h.2.2.2.2.2.2.2.1.2
 
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide
@@ -100,6 +104,8 @@ def main():
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
         inputs = network["interleaved"]["universal"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
+        assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
+            checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")
         assert inputs["admission"] == dict(theorem="ServiceRoots.Decides",
             check="ServiceRoots.admission", workloadAccepted=True, inputs=168,
             checkedInputs="Market.Replay.CheckedInputs")
