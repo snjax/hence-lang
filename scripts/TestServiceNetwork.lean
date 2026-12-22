@@ -1,6 +1,6 @@
 import Hence.IR.Auto.ServiceNetwork
 import Hence.Proof.Bundle
-import Hence.Market.Delivery
+import Hence.Market.NetworkDelivery
 import Hence.Market.StateHistory
 
 namespace Hence.TestServiceNetwork
@@ -49,6 +49,24 @@ private theorem deployed : Bundle.Certified sender 0 [leaf,market] := by
   have receipt : market.Receipt sender :=
     (Market.deploy sender.val owner.val [] Market.creationGas (by decide) (fun _ _ => False)).1
   certify_bundle
+
+-- Use the standalone theorem on a different deployment from the receipt fixture.
+-- Any finite input list is allowed, including one with an inadmissible suffix.
+example : ServiceRoots.Prefixes [leaf,market] (Bundle.result initial [leaf,market])
+    (Market.Replay.Results Market.serviceSpec.result [market] [leaf,market] sender []
+      (Bundle.result initial [leaf,market])) := by
+  have free : Bundle.Free initial [leaf,market] := fun _ _ => ⟨rfl,rfl⟩
+  have dep := deployed.deployed initial free
+  have linked (d : Bundle.Item) (m : d ∈ [leaf,market]) :
+      ServiceNetwork d [leaf,market] (Bundle.result initial [leaf,market]) Coverage.Ordinary :=
+    ServiceNetwork.dynamic deployed free m (extra := []) (fun _ _ => .inl rfl) (by native_decide)
+  have h := Market.delivery.networks (roots := [market]) (creator := sender) (tokens := [])
+    dep.installed linked (List.subset_cons_of_subset _ (List.Subset.refl _))
+    (List.forall_mem_cons.mpr ⟨⟨rfl,rfl⟩,List.forall_mem_nil _⟩) (List.forall_mem_nil _)
+  have small : Funds.total (Bundle.result initial [leaf,market]).ledger.balance < EVM.modulus := by
+    rw [dep.balances]
+    exact Nat.lt_of_le_of_lt (Funds.total_lookup_le []) (by decide)
+  exact (h.2.2 small (Funds.of_plan dep (fun _ => rfl) (by native_decide))).2.2
 
 -- Real dynamic code and a second linked runtime. The only descendant
 -- premise concerns native precompiles. No images or outcomes are supplied.

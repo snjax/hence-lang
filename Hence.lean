@@ -339,7 +339,7 @@ import Hence.DSL.ThreePool.Math
 import Hence.DSL.Fixed.Ramp
 import Hence.Registry.Code
 import Hence.Market.Meter
-import Hence.Market.Delivery
+import Hence.Market.NetworkDelivery
 import Hence.Market.Direct.Exact
 import Hence.Market.Liquidity.ExactQuery
 import Hence.Market.Liquidity.ExactFactory

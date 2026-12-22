@@ -14,8 +14,12 @@ ROOT = verify.ROOT
 SOURCES = ("LiquidityToken.hence", "Exchange.hence", "ExchangeActions.hence")
 IMAGES = ("creation.hex", "runtime.hex")
 FILES = {*SOURCES, *IMAGES, "abi.json"}
+NETWORKS = "Hence.Market.NetworkDelivery"
 MODEL = "Hence.Market.Equivalent"
-MODEL_PROOF = "Market.modelDelivery ⟨by native_decide⟩ ⟨by native_decide⟩ (by native_decide)"
+# Pin all three source arguments even when the supplied image is wrong.
+# Otherwise Lean can lose their inferred values before evaluating the checks.
+MODEL_PROOF = ("Market.modelDelivery (lp := shares) (base := base) (actions := actions) "
+               "⟨by native_decide⟩ ⟨by native_decide⟩ (by native_decide)")
 
 
 def bounded(path, limit):
@@ -63,14 +67,15 @@ def literals(files):
 
 def request(files, *, model=False):
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
-    module = MODEL if model else "Hence.Market.Delivery"
-    expected = f"""import {module}
+    imports = f"import {MODEL}\n" if model else ""
+    expected = f"""{imports}import {NETWORKS}
 import Hence.DSL.Service.Json
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
 {literals(files)}
-def Required : Prop := {claim} shares base actions boot body
+def Required : Prop :=
+  {claim} shares base actions boot body ∧ Market.NetworkHistories body
 
 def exportABI : IO Unit := IO.println ("ABI " ++ DSL.Exchange.Full.program.abiJson.compress)
 #eval exportABI
@@ -80,11 +85,26 @@ end Hence.Request
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
-theorem delivered : Required := {MODEL_PROOF if model else "Market.delivery"}
+theorem delivered : Required := by
+  have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
+  exact ⟨service, service{".certified" if model else ""}.networks⟩
 #print axioms delivered
 end Hence.Request
 """
     return expected, binding
+
+
+def history_report():
+    """Hypotheses about arbitrary networks, distinct from one checked CREATE plan."""
+    return dict(theorem="Market.NetworkHistories", roots="freshInstalledCopies",
+                requires=["Bundle.Installed", "ServiceNetwork", "TokenPeers.Origin"],
+                universal="Market.Replay.Universal",
+                conditions=["Request.payable", "directEntry", "Coverage.Ordinary", "DSL.Ambient.Valid"],
+                admission=dict(theorem="ServiceRoots.Decides", check="ServiceRoots.admission"),
+                conflicts=["Market.Replay.PoolConflict", "Market.Replay.TokenConflict"],
+                funded=dict(theorem="Market.Replay.Funded", conditions=["Funds.total < EVM.modulus", "Funds.noDelegate"],
+                            checkedInputs="Market.Replay.CheckedInputs", prefixes="ServiceRoots.Prefixes",
+                            inputs="allFiniteLists", stop="ServiceRoots.Blocked"))
 
 
 def check(files, *, model=False):
@@ -141,7 +161,7 @@ def emit(source):
 
 def model_delivery(source, folder, create):
     files = emit(source) if create else load(source, folder)
-    lake_build.build(MODEL, "Hence.DSL.Service.Json")
+    lake_build.build(MODEL, NETWORKS, "Hence.DSL.Service.Json")
     abi, trust = check(files, model=True)
     if create:
         files["abi.json"] = abi
@@ -165,7 +185,7 @@ def export(source, output):
 def run(source, folder, *, create=False):
     if folder.is_symlink() or (create and folder.exists()):
         raise ValueError(f"Expected {'a new' if create else 'a regular'} package directory")
-    lake_build.build("Hence.Market.Delivery", "Hence.DSL.Service.Json")
+    lake_build.build(NETWORKS, "Hence.DSL.Service.Json")
     if create:
         files = export(source, folder)
     else:

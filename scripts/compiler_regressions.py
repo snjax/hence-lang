@@ -158,7 +158,7 @@ def controls(linked):
         probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "SwapFee", "LedgerClosure", "LedgerMiss", "LedgerWire"])
         probes.extend(["JournalBook", "JournalFunding", "JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget", "TreeBudget", "ServiceBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
-                        "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
+                        "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.NetworkDelivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.Book"])
         probes.extend(["ServiceNetwork", "ServiceRoots", "ServiceLeaves", "ServiceSlotPolicy", "ServiceVisits",
                        "ServiceRootAudits", "ServiceProjection", "ServiceFunds", "ServiceRootInputs", "FundedInputs", "TokenPeers", "JournalTree"])

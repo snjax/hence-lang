@@ -31,6 +31,9 @@ def main():
         args = source, package, "--engine", "market", "--trust", "native"
         report = hence(work, "build", *args)
         assert report["scope"] == "Market.ModelDelivery"
+        histories = report["networkHistories"]
+        assert histories["theorem"] == "Market.NetworkHistories"
+        assert histories["funded"]["prefixes"] == "ServiceRoots.Prefixes"
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 3
         assert all(x["provider"] == "native_decide" for x in trust["additional"])

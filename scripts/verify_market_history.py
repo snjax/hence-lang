@@ -12,10 +12,10 @@ from service_requests import read_requests
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
-from verify_market import MODEL, MODEL_PROOF, literals, load
+from verify_market import MODEL, MODEL_PROOF, NETWORKS, literals, load
 
-MODULES = ("Hence.Market.Delivery", "Hence.DSL.Service.Json", *receipts.MODULES,
-           "Hence.Market.Book", "Hence.IR.Auto.ServicePrefixes", *service_network.MODULES)
+MODULES = (NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
+           "Hence.Market.Book", *service_network.MODULES)
 FRESH = ("Hence.Market.Selected", "Hence.IR.Auto.Batch.TransactionReport")
 OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
@@ -82,23 +82,8 @@ def network(replay, fresh=None):
         "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
         extra=" (tokenImage : image1 = Token.code)",
         extension=(f"{claim} ∧\n  {extra}", f"{term},\n    {proof}"),
-        properties="""
-def serviceSpec : ServiceRoots.Interface LP.Scope where
-  valid := LP.Separate
-  allowed := Market.Replay.Inputs
-  result := fun scope _ qs last => ∃ u,
-    Market.Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
-    DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
-""" + declarations, prove="""
-theorem rootRule (d : Bundle.Item)
-    (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val d.access)
-    (budget : Market.creationGas + EVM.Deployment.accessFee d.access ≤ d.limit) : serviceSpec.Rule d := by
-  intro scope sep qs last record
-  rw [same,fresh] at record
-  have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val d.access)
-      (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
-  exact (Market.delivery.many creator.val d.limit d.access budget sep recorded).2
-""", root_proof="rootRule {site} rfl rfl (by decide)")
+        properties="abbrev serviceSpec := Market.serviceSpec\n" + declarations,
+        prove="", root_proof="Market.delivery.rootRule {site} rfl rfl")
 
 
 def request(files, pairs, replay, baseline=None, *, model=False, fresh=None, cover=False):
@@ -119,6 +104,7 @@ def Required : Prop :=
   TokenPeer.Effects (TokenPeer.entries.map TokenPeer.interface) image1 ∧
   Registry.Certified registry init2 image2 ∧
   NetworkDelivery ∧
+  Market.NetworkHistories body ∧
   installed trace ∧
   ServiceTrace.withLeaves images DSL.Exchange.Full.program layout initial trace [tokenModel] = none{extra}
 
@@ -138,7 +124,8 @@ theorem delivered : Required := by
   have provider : Registry.Certified registry init2 image2 :=
     Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
   have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
-  refine ⟨service, token, ?_, provider, networkDelivery token provider h₂, ?_, ?_⟩
+  refine ⟨service, token, ?_, provider, networkDelivery token provider h₂,
+    service{".certified" if model else ""}.networks, ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
   · unfold installed

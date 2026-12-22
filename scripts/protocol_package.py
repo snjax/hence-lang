@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOLS = {
     "market-factory": "AtomicFactory with a linked equivalent Market, all CREATE budgets and fresh cold setup",
-    "market": "Market.Delivery for the reference model, recorded calls and separated storage",
+    "market": "Market.Delivery for the reference model, recorded calls and installed network histories",
     "market-slices": "PARTIAL Market.Replay.Certified for equivalent imports and edited actions, storage history from inputs with reached child results, Program.admits for every successful return, no whole-world lifetime theorem",
     "three-pool-linked": "ThreePool.Linked with one LP and three identical coin runtimes, represented states and separated keys",
     "three-pool": "ThreePool reference lifetime, external interfaces assumed, no linked token images",
@@ -290,7 +290,7 @@ def perform(args):
         if policy:
             raise ValueError(f"{engine} requires --trust native")
         raise ValueError(f"{engine} uses kernel replay only, omit --trust")
-    description = ("Market.ModelDelivery for equivalent DSL sources, recorded calls and separated storage"
+    description = ("Market.ModelDelivery for equivalent DSL sources, recorded calls and installed network histories"
                    if model else PROTOCOLS[engine])
     print(f"Profile  {engine} ({description})", flush=True)
     print(f"Trust    {policy or 'kernel'}", flush=True)
@@ -331,4 +331,7 @@ def perform(args):
                 out.rename(target)
         else:
             report = replay(engine, source, target, False, **options)
+    if engine == "market":
+        from verify_market import history_report
+        report["networkHistories"] = history_report()
     print(json.dumps(report, sort_keys=True))

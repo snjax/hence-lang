@@ -238,7 +238,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "DSL.Service.Program.noValue", "DSL.Service.Program.refused", "Market.Operation.payment",
     "Market.nonpayable", "Market.admission", "Market.Denied.agrees", "Market.Ready.base", "Market.Ready.rejects",
     "Market.Allowed.base", "Market.Allowed.liquidity", "Market.Allowed.direct", "Market.Allowed.routed",
-    "Market.delivery", "Market.runtime", "Market.lifetime", "Market.Conforms.advances", "Market.iterate",
+    "Market.delivery", "Market.Delivery.networks", "Market.runtime", "Market.lifetime", "Market.Conforms.advances", "Market.iterate",
     "Market.Ready.trades", "Market.Ready.receiver", "Market.Ready.routed", "Market.Ready.liquidity",
     "Market.checkedFrame", "Market.Ready.metered", "Market.Direct.exact", "Market.Direct.checked", "Market.Direct.admits_iff", "Market.Route.checked", "Market.Route.admits_iff",
     "Market.Liquidity.addLiquidity", "Market.Liquidity.removeLiquidity",
