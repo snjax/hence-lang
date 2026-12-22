@@ -42,13 +42,13 @@ namespace Replay.Next
 
 /-- For the longest executable prefix, every covered pool has one audited
     state for the local and interacting methods, including quotes. -/
-def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
+def AfterPrefixesAt (initial : Bundle.Item → DSL.State) (roots plan : List Bundle.Item) (creator : Address)
     (tokens : List Address) (j : State) : Prop :=
   ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
     ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
       ∀ d ∈ roots, ∃ calls s,
         ServiceRoots.Projection.Extracts d.target qs calls ∧
-        Audit (fun a b => (a,b) ∈ AddressBook.pairs who) DSL.empty
+        Audit (fun a b => (a,b) ∈ AddressBook.pairs who) (initial d)
           (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
         DSL.Exchange.Valid s ∧
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
@@ -59,12 +59,14 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
         Changes who tokens d.target k ∧ RouteOrders who tokens d.target k ∧
         Routed who d.target k ∧ Definite who d.target k ∧ Series.Sound k (interaction who d.target k)
 
-theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
-    {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+abbrev AfterPrefixes := AfterPrefixesAt fun _ => DSL.empty
+
+theorem afterPrefixesAt {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
+    {j : State} (ordinary : ∀ d ∈ roots, Calls.precompile d.target = false)
     (subset : roots ⊆ plan) (images : ∀ d ∈ roots, d.image = code)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
-    (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
-    AfterPrefixes roots plan creator tokens j := by
+    (participants : Book.Executed (serviceSpecAt initial).result roots plan creator tokens j) :
+    AfterPrefixesAt initial roots plan creator tokens j := by
   intro xs
   generalize seen : ServiceRoots.inspect plan j xs = pair
   obtain ⟨qs,k⟩ := pair
@@ -72,11 +74,11 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have ok : (past ++ rest).all (ServiceRoots.inPlan plan) = true := joined ▸ List.all_takeWhile
   rw [List.all_append,Bool.and_eq_true] at ok
   intro who ready covers d mem
-  have audit := (participants who ready).2.2 past qs k ran ok.1 covers
+  have audit := participants who ready past qs k ran ok.1 covers
   obtain ⟨calls,last,extract,_,⟨s,proof,valid,clean,rep⟩,slots⟩ := audit.1.2.2 d mem
   have atSite := rep.same (u := project k d.target) slots
   have img := (audit.1.2.1.1 d (subset mem)).trans (images d mem)
-  have native := (linked d (subset mem)).native
+  have native := ordinary d mem
   have sep := audit.1.1.valid d mem
   have trades := swaps img native valid clean atSite sep
   have forecasts := routes img native valid clean atSite sep
@@ -96,12 +98,12 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
     routeOrders forecasts,routesCovered,
     definite img native prices t routesCovered l sound,sound⟩
 
-theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
+theorem installSeriesAt {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State}
-    (sub : roots ⊆ plan) (after : AfterPrefixes roots plan creator tokens j)
-    (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
-    Sequences serviceSpec.result roots plan creator tokens j ∧
-    Mixed serviceSpec.result roots plan creator tokens j := by
+    (sub : roots ⊆ plan) (after : AfterPrefixesAt initial roots plan creator tokens j)
+    (participants : Book.Executed (serviceSpecAt initial).result roots plan creator tokens j) :
+    Sequences (serviceSpecAt initial).result roots plan creator tokens j ∧
+    Mixed (serviceSpecAt initial).result roots plan creator tokens j := by
   suffices h : SoundPrefixes roots plan creator tokens j from
     ⟨sequences sub h participants, mixedSequences h participants⟩
   intro xs
@@ -113,8 +115,8 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
     obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
-theorem AfterPrefixes.schedule {roots plan : List Bundle.Item} {tokens : List Address}
-    {creator : Address} {j : State} (h : AfterPrefixes roots plan creator tokens j) :
+theorem AfterPrefixesAt.schedule {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item} {tokens : List Address}
+    {creator : Address} {j : State} (h : AfterPrefixesAt initial roots plan creator tokens j) :
     Schedule roots plan creator tokens j := by
   apply Next.schedule
   intro xs
@@ -159,9 +161,12 @@ theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHist
     refine Replay.Book.participants installed linked subset models origins codeAt ?_ small safe
     rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
     exact ⟨s,valid,rep⟩
-  have next := Replay.Next.afterPrefixes linked subset codeAt origins participants
+  have audited : Replay.Book.Executed serviceSpec.result roots plan creator tokens j :=
+    fun who ready => (participants who ready).2.2
+  have next := Replay.Next.afterPrefixesAt (initial := fun _ => DSL.empty)
+    (fun d hd => (linked d (subset hd)).native) subset codeAt origins audited
   exact ⟨funded,funded.checkedInputs installed linked,ServiceRoots.prefixes installed linked funded,
-    participants,next,Replay.Next.installSeries subset next participants⟩
+    participants,next,Replay.Next.installSeriesAt subset next audited⟩
 
 /-- Specialize the same network guarantee at the verified CREATE boundary.
     No new installation, balance, origin or funding proof is needed per input. -/
@@ -195,6 +200,6 @@ theorem NetworkHistories.deployed (h : NetworkHistories body)
 theorem NetworkHistories.Deployed.schedule {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State} (h : NetworkHistories.Deployed roots plan creator tokens j) :
     Replay.Next.Schedule roots plan creator tokens j :=
-  h.2.2.2.1.schedule
+  Replay.Next.AfterPrefixesAt.schedule h.2.2.2.1
 
 end Hence.Market

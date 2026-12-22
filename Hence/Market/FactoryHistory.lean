@@ -57,15 +57,30 @@ theorem kept (published : Published net j xs k) (apart : net.owner ∉ tokens)
 
 def check (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
     (creator : Address) (who : List Nat) (trades : Option (List Request)) : Bool :=
-  xs.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ tokens)) &&
+  Funds.noDelegate net.runtime && xs.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ tokens)) &&
     Book.ready who creator &&
     FactorySeries.check net j xs fun k =>
       trades.any (Book.check who (roots k xs) (plan k xs tokens) tokens k)
+
+/-- A fresh participant set and a new input sequence may be chosen after
+    publication. The schedule needs only the proper prefixes to forecast
+    settlement. Full cell accounting additionally checks the last footprint. -/
+structure Progress (net : Profile) (k : State) (xs : List Issue)
+    (tokens : List Address) (creator : Address) : Prop where
+  executed : Book.Executed (serviceSpecAt (initial net)).result
+    (roots k xs) (plan k xs tokens) creator tokens k
+  prefixes : Next.AfterPrefixesAt (initial net) (roots k xs) (plan k xs tokens) creator tokens k
+  sequence : Next.Sequences (serviceSpecAt (initial net)).result
+    (roots k xs) (plan k xs tokens) creator tokens k
+  mixed : Next.Mixed (serviceSpecAt (initial net)).result
+    (roots k xs) (plan k xs tokens) creator tokens k
+  schedule : Next.Schedule (roots k xs) (plan k xs tokens) creator tokens k
 
 def Result (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
     (creator : Address) (who : List Nat) (trades : Option (List Request)) : Prop :=
   (∀ x ∈ xs, x.asset ∈ tokens) ∧
   ∃ k, FactorySeries.run net j xs = some k ∧ Published net j xs k ∧
+    Progress net k xs tokens creator ∧
     Book.Certified (serviceSpecAt (initial net)).result (roots k xs) (plan k xs tokens)
       creator tokens k who trades
 
@@ -73,18 +88,36 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
     (cert : FactorySeries.Valid net) (apart : net.owner ∉ tokens)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
     (live : ∀ x ∈ tokens, j.ledger.code x ≠ [])
+    (small : Funds.total j.ledger.balance < EVM.modulus)
     (ok : check net j xs tokens creator who trades = true) :
     Result net j xs tokens creator who trades := by
   simp only [check,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨assets,ready⟩,pass⟩ := ok
+  obtain ⟨⟨⟨safe,assets⟩,ready⟩,pass⟩ := ok
   obtain ⟨k,ran,published,used⟩ := FactorySeries.certify cert pass
-  refine ⟨fun x hx => (assets x hx).2,k,ran,published,Book.certifyAt
-    (installed k xs tokens) ?_ (fun _ mem => List.mem_append_left _ mem)
-    (models h published (fun x hx => (assets x hx).1))
-    (kept published apart origins live) ready used⟩
-  intro d mem
-  obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
-  rfl
+  have subset : roots k xs ⊆ plan k xs tokens := fun _ mem => List.mem_append_left _ mem
+  have start : ∀ d ∈ roots k xs, k.ledger.state.current d.target = d.post.current := by
+    intro d mem
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+    rfl
+  have ordinary : ∀ d ∈ roots k xs, Calls.precompile d.target = false := by
+    intro d mem
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp mem
+    exact published.native x hx
+  have image : ∀ d ∈ roots k xs, d.image = net.runtime := by
+    intro d mem
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp mem
+    exact (published.pools x hx).1
+  have atRoot := models h published (fun x hx => (assets x hx).1)
+  have atToken := kept published apart origins live
+  have audit := Book.executedAt (result := (serviceSpecAt (initial net)).result)
+    (installed k xs tokens) start subset atRoot atToken (published.small small)
+    (fun d hd => (image d hd).symm ▸ safe)
+  have after := Next.afterPrefixesAt (initial := initial net) ordinary subset
+    (fun d hd => (image d hd).trans h.image.2) atToken audit
+  have series := Next.installSeriesAt subset after audit
+  exact ⟨fun x hx => (assets x hx).2,k,ran,published,
+    ⟨audit,after,series.1,series.2,after.schedule⟩,
+    Book.certifyAt (installed k xs tokens) start subset atRoot atToken ready used⟩
 
 open Batch.ValueReplay
 
@@ -125,6 +158,6 @@ theorem supports {boot factory poolBoot poolRuntime : EVM.Bytes} {make : Factory
     Supports boot cfg factory poolBoot poolRuntime make := by
   intro owner i profile ok
   obtain ⟨j,ran,r,pass⟩ := FactoryStart.certify ok
-  exact ⟨j,ran,r,certify (net := profile) h cert r.apart r.origins r.live pass⟩
+  exact ⟨j,ran,r,certify (net := profile) h cert r.apart r.origins r.live r.small pass⟩
 
 end Hence.Market.FactoryHistory

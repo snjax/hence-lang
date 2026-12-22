@@ -224,6 +224,9 @@ private def history : Except String Unit := do
   let some xs := FundedInputs.requests activity | throw "transaction envelope"
   let some (qs,k) := driveJournal j xs | throw "ordinary execution"
   let some (some (rs,z)) := Next.mixed accountBook roots plan tokenSites j xs | throw "forecast"
+  let schedule := fun who => Next.checkSchedule who roots plan creator tokenSites j
+  expect (schedule accountBook xs && !schedule (accountBook.erase creator.val) xs)
+    "schedule or creator invalidation"
   let check := fun who => Book.check who roots plan tokenSites j xs
   expect (xs.length == 10 && qs.length == 10 && rs.length == 10 && samples k z &&
     Book.ready accountBook creator && check accountBook && TokenPeers.deployed creator tokenSites j qs &&
@@ -268,13 +271,13 @@ private def history : Except String Unit := do
   expect (reads == 5 && samples before k) "factory read count or closing ledger"
   let some more := ServiceReplay.Request.funded creator factorySite 0
     (EVM.write 4 0x1648f38e ++ EVM.write 32 0xabcd) 1000000 0 0 | throw "CREATE control"
-  expect (!ServiceRoots.inPlan plan more && (driveJournal j [more]).isNone &&
+  expect (!schedule accountBook (xs ++ [more]) && !ServiceRoots.inPlan plan more && (driveJournal j [more]).isNone &&
     (Next.mixed accountBook roots plan tokenSites j [more]).isNone) "CREATE entered the trading phase"
 
 #eval show IO Unit from do
   match history with
   | .error msg => throw (IO.userError msg)
-  | .ok _ => IO.println "2 CREATE + setup, 10 Anvil receipts, 5 live registry reads, 2 deposits, 3 orders, journal and forecast agree"
+  | .ok _ => IO.println "2 CREATE + setup, 10 Anvil receipts, 5 live registry reads, 2 deposits, 3 orders, schedule, journal and forecast agree"
 end Hence.Request
 """
 

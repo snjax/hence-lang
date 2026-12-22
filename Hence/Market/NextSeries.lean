@@ -117,7 +117,7 @@ def SequenceSpec (evaluate : List Nat → State → List Request → Option Seri
 private theorem sequenceSpec {result : HistoryResult} (sub : sites ⊆ plan)
     (admitted : Admitted roots sites predict)
     (h : SoundPrefixes roots plan creator tokens j)
-    (participants : Book.Participants result roots plan creator tokens j) :
+    (participants : Book.Executed result roots plan creator tokens j) :
     SequenceSpec (fun who => Series.drive (predict who) (ServiceRoots.inPlan sites)
       (fun q => Book.covers who roots tokens [q])) result roots plan creator tokens j := by
   intro who ready past prev k ran ok seen xs r hit
@@ -132,7 +132,7 @@ private theorem sequenceSpec {result : HistoryResult} (sub : sites ⊆ plan)
   have planned := joinedPlan sub ok inPlan
   have covered := joinedCoverage seen checked
   rw [eq] at all
-  exact ⟨planned,covered,(participants who ready).2.2 _ _ _ all planned covered⟩
+  exact ⟨planned,covered,participants who ready _ _ _ all planned covered⟩
 
 def Sequences (result : HistoryResult) (roots plan : List Bundle.Item)
     (creator : Address) (tokens : List Address) (j : State) : Prop :=
@@ -140,7 +140,7 @@ def Sequences (result : HistoryResult) (roots plan : List Bundle.Item)
 
 theorem sequences {result : HistoryResult} (sub : roots ⊆ plan)
     (h : SoundPrefixes roots plan creator tokens j)
-    (participants : Book.Participants result roots plan creator tokens j) :
+    (participants : Book.Executed result roots plan creator tokens j) :
     Sequences result roots plan creator tokens j := by
   refine sequenceSpec (predict := fun who z i => interaction who i.frame.owner z i)
     sub ?_ h participants
@@ -156,7 +156,7 @@ def Mixed (result : HistoryResult) (roots plan : List Bundle.Item)
 
 theorem mixedSequences {result : HistoryResult}
     (h : SoundPrefixes roots plan creator tokens j)
-    (participants : Book.Participants result roots plan creator tokens j) :
+    (participants : Book.Executed result roots plan creator tokens j) :
     Mixed result roots plan creator tokens j := by
   refine sequenceSpec (predict := fun who => withPeers who roots)
     (sites := plan) (fun _ mem => mem) ?_ h participants
