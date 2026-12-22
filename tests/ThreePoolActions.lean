@@ -150,9 +150,9 @@ def tokens : Source.Tokens := by_elab
   match Source.tokenize (edit.toUTF8.data.toList.map UInt8.toNat) with
   | .ok ts => return Lean.toExpr ts
   | .error reason => throwError "{reason}"
-def editedRows (add : Nat → Nat → Option Nat) :=
-  local_endpoints% ((parsePublic add tokens).toOption.get (by rfl)).methods
-def edited := editedRows Checked.add
+def editedRows (price : Price) (add : Nat → Nat → Option Nat) :=
+  local_endpoints% ((parsePublic price add tokens).toOption.get (by rfl)).methods
+def edited := editedRows Math.exchange Checked.add
 open Lean in
 run_elab do
   let before ← DSL.StaticList.elements (mkConst ``baseMethods)
@@ -207,15 +207,98 @@ def changed := (shared.replace "withdraw_admin_fees" "sweep").replace
   (ordered (shared.replace before after)).isNone
 end Loop
 
-def moved := (shared.replace "include trades" "").replace
-  "contract ThreePool {" "contract ThreePool { include trades"
-#guard match ordered moved with
-  | some ("exchange" :: _) => true
+namespace Indexed
+-- Make arithmetic observable even without the real price calculation.
+-- The same source accepts independently renamed declarations.
+def testPool := {pool with balances := ⟨10,20,30⟩, coins := ⟨100,101,102⟩}
+def quote : Price := fun _ _ _ _ _ _ received => some (received + 1, 2)
+def edited (src : String) (args : List Nat) (s : Pool := testPool) : Flow (Result Pool) :=
+  match (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).bind (parsePublic quote Checked.add) with
+  | .ok ext => match ext.methods[6]? with
+    | some m => m.admit s ⟨77,7,100⟩ args
+    | none => .fail
+  | .error _ => .fail
+
+def trade := (shared.replace "external exchange(" "external convert(").replace "received" "credit"
+def ok (flow : Flow (Result Pool)) (newBalances : Hence.DSL.ThreePool.Math.Triple) (target : Nat) : Bool :=
+  match flow with
+  | .call a ka =>
+    a == ⟨100,Assets.transferFrom,[77,7,5]⟩ && match ka (.returned [1]) with
+      | .call b kb =>
+        b == ⟨target,Assets.transfer,[77,6]⟩ && match kb (.returned [1]) with
+          | .done r => r.state == {testPool with balances := newBalances} && r.values == [] &&
+              r.logs == [⟨Events.swap,[77,0,5,1,6]⟩]
+          | _ => false
+      | _ => false
   | _ => false
-#guard ["", "include unknown", "include trades include trades",
-        "include trades external view donate_admin_fees() = fee"].all fun replacement =>
-  (ordered (shared.replace "include trades" replacement)).isNone
-#guard (parse (cancel.replace "external release" "include trades external release")).toOption.isNone
+
+#guard ok (edited trade [0,1,5,6]) ⟨15,12,30⟩ 101
+#guard ok (edited (trade.replace " - admin" "") [0,1,5,6]) ⟨15,14,30⟩ 101
+#guard ok (edited (trade.replace "pay(j, dy)" "pay(i, dy)") [0,1,5,6]) ⟨15,12,30⟩ 100
+#guard match edited trade [0,1,5,7] with
+  | .call _ k => match k (.returned [1]) with
+    | .reason (.text message) => message == "Exchange resulted in fewer coins than expected"
+    | _ => false
+  | _ => false
+
+#guard [[0,0,5,0],[3,1,5,0],[1,3,5,0],[2^256-1,1,5,0],[0,2^256-1,5,0]].all fun args =>
+  match edited trade args with
+  | .fail => true
+  | _ => false
+
+#guard [("require i != j",""), ("balances[j] =","balances[i] ="),
+        ("i != j","i != dx"), ("collect(i, dx)","collect(dx, i)"),
+        ("dy, admin","dy, dy"), ("dy, admin","dy, fee"),
+        ("pay(j, dy)","pay(j, j)"), ("price(amp","price(dx, amp"),
+        ("redeem(shares)","redeem(i)"), ("let (dy, feePaid)","let dy"),
+        ("sender, i, dx","sender, dx, i"), ("sender, i, dx","sender i, dx"),
+        ("adminFee)","unknownFee)"), ("charge(feePaid,","charge(i,")].all fun (before,after) =>
+  shared.contains before && (ordered (shared.replace before after)).isNone
+-- Nominal input is logged, while pricing and balance updates use the
+-- amount actually collected for a coin that may charge a transfer fee.
+def collected (after : Nat) : Flow (Result Pool) :=
+  match edited trade [2,1,5,5] with
+  | .call a ka =>
+    if a != ⟨102,Assets.balanceOf,[7]⟩ then .fail else
+    match ka (.returned [30]) with
+    | .call b kb =>
+      if b != ⟨102,Assets.transferFrom,[77,7,5]⟩ then .fail else
+      match kb (.returned [1]) with
+      | .call c kc => if c == a then kc (.returned [after]) else .fail
+      | _ => .fail
+    | _ => .fail
+  | _ => .fail
+
+#guard match collected 34 with
+  | .call a k => a == ⟨101,Assets.transfer,[77,5]⟩ && match k (.returned [1]) with
+    | .done r => r.state == {testPool with balances := ⟨10,13,34⟩} &&
+        r.logs == [⟨Events.swap,[77,2,5,1,5]⟩]
+    | _ => false
+  | _ => false
+#guard match collected 29 with
+  | .fail => true
+  | _ => false
+
+#guard (ordered (shared.replace "target" "int128")).isSome
+#guard ["pay","minRampTime","killed"].all fun x =>
+  (ordered (shared.replace "external exchange(" ("external " ++ x ++ "("))).isNone
+#guard (ordered (shared.replace "contract ThreePool {" "contract ThreePool {
+  external f(int128: UInt) {
+    require killed == false
+    redeem(int128)
+    emit RemoveLiquidityOne(msg.sender, int128, int128)
+  }")).isNone
+end Indexed
+
+def moved := (shared.replace "include withdrawals" "").replace
+  "contract ThreePool {" "contract ThreePool { include withdrawals"
+#guard match ordered moved with
+  | some ("remove_liquidity" :: "remove_liquidity_imbalance" :: _) => true
+  | _ => false
+#guard ["", "include unknown", "include withdrawals include withdrawals",
+        "include withdrawals external view donate_admin_fees() = fee"].all fun replacement =>
+  (ordered (shared.replace "include withdrawals" replacement)).isNone
+#guard (parse (cancel.replace "external release" "include withdrawals external release")).toOption.isNone
 
 def imported (table : Projection.Blocks Pool) : Option (List String) := do
   let tokens := coreBlocks.flatMap (fun (name,_) => ["include", name]) ++ ["}"]
@@ -354,7 +437,7 @@ def source := "external view next() = current() " ++
 def parse (names : List String) : Option (List (Endpoint Nat)) := do
   let ts ← (Source.tokenize (source.toUTF8.data.toList.map UInt8.toNat)).toOption
   let schema : List (Projection Nat) :=
-    [⟨"owner",.address,fun _ => 7,none⟩,⟨"reserve",.uint,id,some fun _ n => n⟩]
+    [⟨"owner",.address,fun _ => (7 : Nat),none⟩,⟨"reserve",.uint,id,some fun _ n => n⟩]
   let reads := names.map fun name => (name,fun n (msg : DSL.Fixed.Context) => Checked.add n msg.time)
   let ext ← (Projection.resolve schema [] [⟨"Updated",[(.scalar .uint,false)]⟩] ts
     (policy := some ⟨[],Checked.add,reads⟩)).toOption
@@ -411,7 +494,7 @@ def transfer := {idle with ownerDeadline := due, futureOwner := 99}
 def swapRates := "external exchangeRates() { require msg.sender == owner " ++
   "fee = adminFee adminFee = fee emit NewFee(adminFee, fee) }"
 def swapped : Option (Pool × List (String × List Nat)) := do
-  let src := shared.replace "include trades" ("include trades " ++ swapRates)
+  let src := shared.replace "include withdrawals" ("include withdrawals " ++ swapRates)
   let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
   let ext ← (publicFor tokens).toOption
   execute "exchangeRates" {idle with fee := 4, adminFee := 9} 77 100 [] ext.methods

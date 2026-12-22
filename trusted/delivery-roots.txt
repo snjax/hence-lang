@@ -58,6 +58,7 @@ Hence.DSL.Checked.Scale
 Hence.DSL.Checked.Source
 Hence.DSL.Core
 Hence.DSL.Fixed.Core
+Hence.DSL.Fixed.IndexedAction
 Hence.DSL.Fixed.Json
 Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol
@@ -1352,6 +1353,7 @@ Hence.DSL.Checked.Solver
 Hence.DSL.Checked.Source
 Hence.DSL.Core
 Hence.DSL.Fixed.Core
+Hence.DSL.Fixed.IndexedAction
 Hence.DSL.Fixed.Preservation
 Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol

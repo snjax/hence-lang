@@ -6,6 +6,27 @@ A declaration determines the signature, argument checks and return type. The [co
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
 
+The shared swap distinguishes the requested deposit from the amount the pool receives.
+
+```text
+external exchange(i: Int@int128, j: Int@int128, dx: UInt, minimum: UInt) {
+  require killed == false
+  require i != j
+  let amp = currentAmp()
+  let received = collect(i, dx)
+  let (dy, admin) = price(amp, i, j, received)
+  require dy >= minimum else "Exchange resulted in fewer coins than expected"
+  balances[i] += received
+  balances[j] = balances[j] - dy - admin
+  pay(j, dy)
+  emit TokenExchange(msg.sender, i, dx, j, dy)
+}
+```
+
+For example, if a trader sends 100 units of the third coin and the pool receives 99, the price and reserve increase use 99. The event records the requested 100. A decrease in the measured balance fails checked subtraction.
+
+The [indexed action parser](../../Hence/DSL/Fixed/IndexedAction.lean) checks the two signed indices against the size of the declared reserve array. Each right-hand side reads the reserves at entry. Two writes to the same array require a prior guard proving that their keys differ. A repeated key or a missing guard is a source error. The action can call only the typed operations of the imported model. The shared model also uses this rule for `remove_liquidity_one_coin`, where it deducts both the payout and the admin share from one reserve.
+
 For a deposit estimate, the caller supplies the three asset amounts and a flag that selects a deposit or withdrawal.
 
 ```text

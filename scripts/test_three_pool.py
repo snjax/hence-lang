@@ -22,7 +22,9 @@ def checked_rate(files, source, package):
                           (b"pay(i, amount)", b"pay(i, i)"),
                           (b"balances[i] = funds(i)", b"balances[i] = adminBalance(i)"),
                           (b"current * maxAmpChange", b"target * maxAmpChange"),
-                          (b"include trades", b"include trades include trades")):
+                          (b"pay(j, dy)", b"pay(i, dy)"),
+                          (b"dy + admin", b"dy - admin"),
+                          (b"include withdrawals", b"include withdrawals include withdrawals")):
         redirected = files[pool.PUBLIC].replace(before, after)
         assert redirected != files[pool.PUBLIC]
         rejected(lambda: pool.certify({**files, pool.PUBLIC: redirected}), "Packaged DSL differs")

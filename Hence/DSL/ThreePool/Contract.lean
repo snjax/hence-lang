@@ -38,23 +38,6 @@ def coreBlocks : Projection.Blocks Pool := [
       ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
 }),
 
-("trades", api (s, msg) {
-  external exchange(i: int128, j: int128, dx: uint256, minimum: uint256) => do
-    require (!s.killed)
-    let i ← index i 3
-    let j ← index j 3
-    require (i ≠ j)
-    let amp ← s.amp msg.time
-    let received ← s.collect msg i dx
-    let (dy,admin) ← exchange s.balances amp s.fee s.adminFee i j received
-    insist (dy ≥ minimum) "Exchange resulted in fewer coins than expected"
-    let incoming ← add (s.balances.get i) received
-    let outgoing ← sub (← sub (s.balances.get j) dy) admin
-    s.pay msg j dy
-    emit {s with balances := (s.balances.set i incoming).set j outgoing}
-      Events.swap [msg.sender,i,dx,j,dy]
-}),
-
 ("withdrawals", api (s, msg) {
   external remove_liquidity(shares: uint256, minima: uint256[3]) => do
     let supply ← s.supply
@@ -82,19 +65,25 @@ def coreBlocks : Projection.Blocks Pool := [
     let total ← sub supply net.shares
     emit {s with balances := net.reserves} Events.imbalance
       ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
-}),
-
-("singleWithdrawal", api (s, msg) {
-  external remove_liquidity_one_coin(shares: uint256, i: int128, minimum: uint256) => do
-    require (!s.killed)
-    let i ← index i 3
-    let (dy,fee) ← s.one msg shares i
-    insist (dy ≥ minimum) "Not enough coins removed"
-    let n ← sub (s.balances.get i) (← add dy (← charge fee s.adminFee))
-    s.redeem msg shares
-    s.pay msg i dy
-    emit {s with balances := s.balances.set i n} Events.withdrawOne [msg.sender,shares,dy]
 })]
+
+-- Verify normalization parametrically so it cannot unfold the pricing
+-- recursion on symbolic input. The exported model instantiates it below.
+abbrev Price := Math.Triple → Nat → Nat → Nat → Nat → Nat → Nat → Option (Nat × Nat)
+
+def indexedActions (price : Price) : Projection.Actions Pool where
+  column := "balances"
+  put := fun s i n => {s with balances := s.balances.set i n}
+  disabled := "killed"
+  values := ["adminFee"]
+  calls := [
+    ⟨"collect", [.key,.amount], .word, Pool.collect⟩,
+    ⟨"price", [.amount,.key,.key,.amount], .pair, fun s _ amp i j n =>
+      show Flow (Nat × Nat) from liftM (price s.balances amp s.fee s.adminFee i j n)⟩,
+    ⟨"withdrawal", [.amount,.key], .pair, Pool.one⟩,
+    ⟨"charge", [.amount,.amount], .word, fun _ _ n k => show Flow Nat from liftM (Math.charge n k)⟩,
+    ⟨"redeem", [.amount], .unit, Pool.redeem⟩,
+    ⟨"pay", [.key,.amount], .unit, Pool.pay⟩]
 
 def series : List (Projection.Series Pool) :=
   [⟨"coins", [("adminBalance",Pool.surplus),("funds",Pool.funds)], [("pay",Pool.pay)],
@@ -120,7 +109,7 @@ def collections : List (Projection.Indexed Pool) :=
 
 def publicFields : List (Projection Pool) :=
   [⟨"killDeadline", .uint, Pool.killDeadline, none⟩,
-   ⟨"killed", .bool, fun s => if s.killed then 1 else 0, some fun s v => {s with killed := v == 1}⟩,
+   ⟨"killed", .bool, Pool.killed, some fun s v => {s with killed := v == 1}⟩,
    ⟨"token", .address, Pool.token, none⟩,
    ⟨"owner", .address, Pool.owner, some fun s v => {s with owner := v}⟩,
    ⟨"fee", .uint, Pool.fee, some fun s v => {s with fee := v}⟩,
@@ -158,25 +147,26 @@ def publicTokens : Source.Tokens := by_elab
 theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens :=
   by decide +kernel
 
--- Keep addition abstract when checking the normalized table. This avoids
--- reducing open additions by recursion on a large delay. The exported
--- parser and implementation both instantiate it with checked addition.
-def parsePublic (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
+-- Keep pricing and addition abstract when checking the normalized table.
+-- This avoids evaluating the solver and recursing on a large delay.
+-- publicRealized instantiates both functions with the checked model.
+def parsePublic (price : Price) (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
     Except String (Projection.Extension Pool) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
   Projection.resolve publicFields [] Events.builtins rest collections
     (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing) (series := series)
+    (actions := some (indexedActions price))
     (policy := some ⟨[("adminDelay",governance.adminDelay),
       ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee),
       ("minRampTime",day),("maxAmp",10^6),("maxAmpChange",10)],add,
       [("currentAmp",fun s msg => s.amp msg.time)]⟩)
 
-def publicFor := parsePublic Checked.add
-def symbolicAPI (add : Nat → Nat → Option Nat) :=
-  (parsePublic add publicTokens).toOption.get (by rfl)
-def publicAPI := symbolicAPI Checked.add
+def publicFor := parsePublic Math.exchange Checked.add
+def symbolicAPI (price : Price) (add : Nat → Nat → Option Nat) :=
+  (parsePublic price add publicTokens).toOption.get (by rfl)
+def publicAPI := symbolicAPI Math.exchange Checked.add
 
 -- Reduce header projections once so unchanged methods share terms across
 -- edits. Expose scalar updates to inference while keeping their tests,
@@ -188,12 +178,39 @@ elab "local_endpoints% " table:term : term => do
   Term.synthesizeSyntheticMVarsNoPostponing
   let ds ← instantiateMVars ds
   let ty ← whnf (← inferType ds)
+  let normalizeGuards := fun body => Meta.transform body (pre := fun e => do
+    -- Bind has an implicit result type. Erase the library tag here so
+    -- structural rules see the same binder as a handwritten endpoint.
+    if e.isAppOfArity ``DSL.Fixed.IndexedAction.Output.type 1 then return .done (← whnf e)
+    -- Reduction skips instance arguments. Rebuild the decidable instance
+    -- from the normalized predicate and preserve any error message.
+    let reason := e.isAppOfArity ``DSL.Fixed.insist 3
+    if e.isAppOfArity ``DSL.Fixed.require 2 || reason then
+      let test := if reason then e.appFn!.appFn! else e.appFn!
+      let inst ← synthInstance (mkApp (mkConst ``Decidable) test.appArg!)
+      let call := mkApp test inst
+      return .done (if reason then mkApp call e.appArg! else call)
+    return .continue)
   let rows ← (← DSL.StaticList.elements ds).mapM fun e => do
     let row ← withCanUnfoldPred (fun cfg info =>
         if [``DSL.Fixed.action, ``DSL.Fixed.query, ``DSL.Fixed.Projection.Publish.endpoint,
-            ``DSL.Fixed.Projection.Series.endpoint].contains info.name
+            ``DSL.Fixed.Projection.Series.endpoint, ``DSL.Fixed.IndexedAction.endpoint].contains info.name
         then pure false else canUnfoldDefault cfg info)
       (whnf e)
+    if row.isAppOf ``DSL.Fixed.IndexedAction.endpoint then
+      let keep := [``DSL.Fixed.action, ``DSL.Fixed.require, ``DSL.Fixed.insist, ``DSL.Fixed.index,
+        ``Bind.bind, ``Pure.pure, ``liftM, ``Eq, ``Ne, ``GE.ge, ``Bool.not,
+        ``DSL.Fixed.Context.sender, ``DSL.Fixed.Context.time, ``Pool.killed, ``Pool.amp,
+        ``Pool.collect, ``Pool.one, ``Pool.pay, ``Pool.redeem, ``Pool.balances,
+        ``Pool.adminFee, ``Pool.fee, ``Math.Triple.get, ``Math.Triple.set,
+        ``Math.charge, ``DSL.Checked.add, ``DSL.Checked.sub, ``Events.swap, ``Events.withdrawOne]
+      let body ← withCanUnfoldPred (fun cfg info =>
+        if keep.contains info.name then pure false else canUnfoldDefault cfg info)
+        (reduce row (skipTypes := false))
+      let body := body.replace fun e => match e with
+        | .lit (.natVal n) => some (mkNatLit n)
+        | _ => none
+      return ← normalizeGuards body
     -- Unroll the bounded traversal once. Keep peer calls symbolic for
     -- inference, and represent indices as ordinary Lean numerals for replay.
     if row.isAppOf ``DSL.Fixed.Projection.Series.endpoint then
@@ -203,9 +220,9 @@ elab "local_endpoints% " table:term : term => do
       let body ← withCanUnfoldPred (fun cfg info =>
         if keep.contains info.name then pure false else canUnfoldDefault cfg info)
         (reduce row (skipTypes := false))
-      return body.replace fun e => match e with
+      return ← normalizeGuards (body.replace fun e => match e with
         | .lit (.natVal n) => some (mkNatLit n)
-        | _ => none
+        | _ => none)
     if row.isAppOf ``DSL.Fixed.Projection.Publish.endpoint then
       let keep := [``LE.le, ``LT.lt, ``Eq, ``DSL.Fixed.require, ``DSL.Fixed.action,
         ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.add, ``DSL.Checked.mul,
@@ -223,12 +240,7 @@ elab "local_endpoints% " table:term : term => do
         return mkAppN e.getAppFn (e.getAppArgs.map fun arg => match arg with
           | .lit (.natVal n) => mkNatLit n
           | _ => arg)
-      -- Reduction skips instances. Rebuild the decision procedure from
-      -- the normalized predicate to keep argument projections in sync.
-      return ← Meta.transform body (pre := fun e => do
-        if e.isAppOfArity ``DSL.Fixed.require 2 then
-          let inst ← synthInstance (mkApp (mkConst ``Decidable) e.appFn!.appArg!)
-          return .done (mkApp e.appFn! inst)
+      return ← Meta.transform (← normalizeGuards body) (pre := fun e => do
         -- Expose the branch only after its arguments have normalized.
         if e.isAppOfArity ``DSL.Fixed.Projection.Publish.choose 5 then
           return .continue (← unfoldDefinition? e)
@@ -245,10 +257,10 @@ elab "local_endpoints% " table:term : term => do
     return mkApp head body
   mkListLit ty.appArg! rows.toList
 
-def symbolicMethods (add : Nat → Nat → Option Nat) := local_endpoints% (symbolicAPI add).methods
-theorem symbolicCorrect (add : Nat → Nat → Option Nat) :
-    symbolicMethods add = (symbolicAPI add).methods := rfl
-def baseMethods := symbolicMethods Checked.add
+def symbolicMethods (price : Price) (add : Nat → Nat → Option Nat) := local_endpoints% (symbolicAPI price add).methods
+theorem symbolicCorrect (price : Price) (add : Nat → Nat → Option Nat) :
+    symbolicMethods price add = (symbolicAPI price add).methods := rfl
+def baseMethods := symbolicMethods Math.exchange Checked.add
 
 def PublicRealized (raw : List Nat) : Prop :=
   ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
@@ -258,7 +270,7 @@ def PublicRealized (raw : List Nat) : Prop :=
 theorem publicRealized : PublicRealized publicBytes :=
   ⟨publicTokens, publicAPI, publicLexed,
     (Option.some_get (x := (publicFor publicTokens).toOption) (by rfl)).symm,
-    rfl, symbolicCorrect Checked.add⟩
+    rfl, symbolicCorrect Math.exchange Checked.add⟩
 
 def extensionFor (raw : List Nat) :=
   (sourceTail raw).bind fun ts => Projection.resolve projections baseMethods Events.builtins ts collections

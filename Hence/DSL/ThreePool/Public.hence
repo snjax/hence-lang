@@ -6,10 +6,33 @@ contract ThreePool {
 
   external view get_dy(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)
   external view get_dy_underlying(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, true)
-  include trades
+
+  external exchange(i: Int@int128, j: Int@int128, dx: UInt, minimum: UInt) {
+    require killed == false
+    require i != j
+    let amp = currentAmp()
+    let received = collect(i, dx)
+    let (dy, admin) = price(amp, i, j, received)
+    require dy >= minimum else "Exchange resulted in fewer coins than expected"
+    balances[i] += received
+    balances[j] = balances[j] - dy - admin
+    pay(j, dy)
+    emit TokenExchange(msg.sender, i, dx, j, dy)
+  }
+
   include withdrawals
   external view calc_withdraw_one_coin(shares: UInt, i: Int@int128) = withdrawalQuote(shares, i)
-  include singleWithdrawal
+
+  external remove_liquidity_one_coin(shares: UInt, i: Int@int128, minimum: UInt) {
+    require killed == false
+    let (dy, feePaid) = withdrawal(shares, i)
+    require dy >= minimum else "Not enough coins removed"
+    let admin = charge(feePaid, adminFee)
+    balances[i] -= dy + admin
+    redeem(shares)
+    pay(i, dy)
+    emit RemoveLiquidityOne(msg.sender, shares, dy)
+  }
 
   external ramp_A(target: UInt, untilTime: UInt) {
     require msg.sender == owner
