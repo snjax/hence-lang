@@ -2,6 +2,8 @@
 import json
 import re
 
+from verify import byte_literal
+
 
 def _object(items):
     result = dict(items)
@@ -42,5 +44,8 @@ def _requests(rows):
     return result
 
 
-def literals(rows):
-    return ",\n  ".join(f"⟨{sender}, {value}, {list(data)}⟩" for sender, value, data in rows)
+def literals(rows, *, compact=False):
+    # Use the cheaper closed byte terms for native histories. Keep old
+    # package bindings and their kernel reduction costs unchanged.
+    encode = byte_literal if compact else list
+    return ",\n  ".join(f"⟨{sender}, {value}, {encode(data)}⟩" for sender, value, data in rows)

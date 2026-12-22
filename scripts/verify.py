@@ -174,13 +174,18 @@ theorem Hence.Request.delivered : Hence.Request.Delivery :=
 """
 
 
-def native_image(name, data):
-    """Render literal big-endian bytes for native image comparisons."""
+def byte_literal(data):
+    """Represent exact bytes in Lean without elaborating one term per byte."""
     # EVM.write already specifies the order and the width, including any
     # leading zeros. Bound the size of each Nat and the recursion in write.
     chunks = (data[i:i + 256] for i in range(0, len(data), 256))
     parts = (f"EVM.write {len(chunk)} 0x{chunk.hex()}" for chunk in chunks)
-    return f"def {name} : EVM.Bytes := " + (" ++ ".join(parts) or "[]") + "\n"
+    return " ++ ".join(parts) or "[]"
+
+
+def native_image(name, data):
+    """Render literal big-endian bytes for native image comparisons."""
+    return f"def {name} : EVM.Bytes := {byte_literal(data)}\n"
 
 
 def environment(folder):

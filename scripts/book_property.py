@@ -50,7 +50,7 @@ namespace Hence.Request
 open IR.Auto.Batch FixedRequest HenceSourceBook
 set_option maxRecDepth 64000
 def requests : List PairScope.Request := [
-  {pair_requests.literals(rows)}]
+  {pair_requests.literals(rows, compact=True)}]
 def RequestedHistory : Prop :=
   ∃ p router gs reads writes,
     PairCertificate pinnedInit pinnedRuntime p init slots pairBase condition router

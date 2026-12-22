@@ -160,6 +160,18 @@ The extra theorem `RequestedHistory` binds the exact sequence to the same deploy
 
 The [history rule](../Hence/IR/Auto/Batch/PairReplay.lean) uses each deployed method's ABI and pair access pattern to infer which keys may be needed. Lean proves coverage and checks storage separation once on those pairs, with one additional `native_decide` fact in `History.lean.trust.json`. This gives no claim about separation for other pairs. To check a different sequence against the same model proof, replace `--out History.lean` with `--out Supply.lean --check` and provide the new request file.
 
+Only the storage check removes duplicate pairs. The history retains every call in its original position. A failed delegated transfer may still read an allowance, so that pair counts too. With 1,000 owners approving one spender each, Lean checks the 1,000 distinct ordered pairs that occur. It does not enumerate all one million combinations. The proof encodes calldata in big-endian chunks of up to 256 bytes with explicit lengths to retain zero bytes and avoid elaborating a separate numeral for each byte.
+
+To measure the key check from a checkout, generate an input file at a fresh path. The timer includes Lean startup, source elaboration and key verification. The second command runs the full package check on the same inputs.
+
+```sh
+python3 scripts/test_book_property.py --measure-sparse .work/calls.json --sparse-calls 1000
+hence prove examples/fixed/Token.hence --conserves-supply \
+  --package .work/token --trust native --requests .work/calls.json --out History1000.lean
+```
+
+The fixture has 991 approvals in a ring and nine control calls. The checker expects 994 distinct ordered pairs. The controls include a duplicate, a self approval, a read outside the ring, a delegated transfer without a grant, invalid input and a long calldata suffix. The test compares the compact encoding of these controls with their literal bytes in Lean.
+
 ## External calls and trust
 
 [Collection.lean](../examples/fixed/Collection.lean) reads its own token balance and requests a transfer from the caller's account. The constructor receives the token address.

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 
 from test_source_book import SOURCE, ROOT, with_errors
 from test_hence import run
@@ -42,7 +43,7 @@ def check_input(folder):
     parsed = pair_requests.history(calls)
     assert parsed == [(0, 0, b""), (2**160 - 1, 3, b"\x00\xaa"), (0, 0, b"")]
     claim = book_property.history_claim(parsed, "false")
-    assert f"⟨0, 0, []⟩,\n  ⟨{2**160 - 1}, 3, [0, 170]⟩,\n  ⟨0, 0, []⟩" in claim
+    assert f"⟨0, 0, []⟩,\n  ⟨{2**160 - 1}, 3, EVM.write 2 0x00aa⟩,\n  ⟨0, 0, []⟩" in claim
     for changed in (parsed[:-1], parsed[1:] + parsed[:1], [], [*parsed, *parsed]):
         assert book_property.history_claim(changed, "false") != claim
     # A second fact, a substituted fact or a new namespace must fail closed.
@@ -59,6 +60,59 @@ def check_input(folder):
         else:
             raise AssertionError(bad)
     print("Rejected supplied answers, malformed requests and changed trust reports", flush=True)
+
+
+def check_sparse(folder, count, output=None):
+    """Exercise the actual native key check separately from the runtime proof."""
+    import fixed_source
+    import pair_requests
+
+    def call(sender, selector, *words, value=0, tail=b""):
+        data = bytes.fromhex(selector) + b"".join(w.to_bytes(32, "big") for w in words) + tail
+        return {"from": f"0x{sender:040x}", "data": "0x" + data.hex(), "value": value}
+
+    # One outgoing allowance per owner, plus a self approval, a getter
+    # outside that ring and a failing delegated transfer on a fresh pair.
+    a = 2**160 - 1
+    extra = [call(1, "095ea7b3", 2, 1), call(1, "095ea7b3", 1, 0),
+             call(2, "dd62ed3e", a, 1, tail=bytes(range(256)) + bytes(257)),
+             call(2, "23b872dd", a, 3, 7), call(1, "095ea7b3", a, 1, value=1),
+             call(a, "095ea7b3", a + 1, 4), call(2, "70a08231", a),
+             call(a, ""), call(a, "0000ff00", value=2**256 - 1)]
+    owners = count - len(extra)
+    if owners < 2:
+        raise ValueError(f"--sparse-calls needs at least {len(extra) + 2} calls")
+    ring = [call(i, "095ea7b3", i % owners + 1, i) for i in range(1, owners + 1)]
+    path = folder / "ring.json"
+    path.write_text(json.dumps(ring + extra))
+    rows = pair_requests.history(path)
+    program = "import Hence.IR.Auto.Batch.PairReplay\n" + fixed_source.declarations(
+        SOURCE.read_bytes(), model_only=True)
+    program += f"""
+open Hence IR.Auto IR.Auto.Batch HenceSourceBook
+set_option maxRecDepth 64000
+def inputs : List PairScope.Request := [
+  {pair_requests.literals(rows, compact=True)}]
+def literalTail : List PairScope.Request := [
+  {pair_requests.literals(rows[owners:])}]
+def rawCall (q : PairScope.Request) := (q.sender, q.value, q.data)
+#guard (inputs.drop {owners}).map rawCall == literalTail.map rawCall
+def keys := PairScope.collect methods [2] [4,5] (inputs.map PairScope.probe)
+#guard keys == (List.range {owners}).map (fun i => (i+1, (i+1) % {owners} + 1))
+  ++ [(1,2), (1,1), ({a},1), ({a},2)]
+#guard (SlotIndex.unique keys).length == {owners + 3}
+example : PairScope.check (fun k => LP.limit k.1 k.2) keys = true := by native_decide
+"""
+    witness = folder / "Sparse.lean"
+    witness.write_text(program)
+    start = time.monotonic()
+    subprocess.run(["lake", "env", "lean", "--trust=0", witness], cwd=ROOT, check=True)
+    elapsed = time.monotonic() - start
+    if output is not None:
+        with output.open("xb") as f:
+            f.write(path.read_bytes())
+    print(f"Checked {len(rows)} inputs, {owners + 3} distinct pairs and exact calldata "
+          f"in {elapsed:.2f}s (Lean wall time, no package replay)", flush=True)
 
 
 def test(folder, name, text, *, rejection=None):
@@ -169,7 +223,7 @@ def check_delivery(folder, package, model, requests):
         rows = pair_requests.history(requests)
         assert f"RequestedHistory verified for {len(rows)} direct calls in order" in proc.stdout
         assert "∧ StoredSupply ∧ RequestedHistory" in text
-        assert f"def requests : List PairScope.Request := [\n  {pair_requests.literals(rows)}]" in text
+        assert f"def requests : List PairScope.Request := [\n  {pair_requests.literals(rows, compact=True)}]" in text
         assert len(trust["additional"]) == len(original["additional"]) + 1
         assert trust["additional"][:-1] == original["additional"]
         assert trust["additional"][-1]["name"].startswith("Hence.Request.checkedKeys.")
@@ -201,19 +255,31 @@ if __name__ == "__main__":
     parser.add_argument("--package", action="append", type=Path, default=[],
                         help="also replay a Token.hence package built with --trust native")
     parser.add_argument("--requests", type=Path, help="also test an exact history in each packaged export")
+    parser.add_argument("--sparse-calls", type=int, default=13,
+                        help="sparse history size including nine control calls (minimum 11)")
+    parser.add_argument("--measure-sparse", type=Path, metavar="CALLS.json",
+                        help="only measure the sparse check and save those inputs for --requests")
     args = parser.parse_args()
     if args.requests is not None and not args.package:
         parser.error("--requests requires --package")
+    if args.measure_sparse and (args.package or args.linked):
+        parser.error("--measure-sparse cannot be combined with package verification")
     if not __debug__:
         parser.error("assertions are required")
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         # The projection tactic must fail for a measure, ordinary slot or
         # invariant that changes under replacement of the paired table.
+        import fixed_source
         import lake_build
+        modules = [fixed_source.MODEL_MODULE, "Hence.IR.Auto.Batch.PairReplay"]
+        if args.measure_sparse:
+            lake_build.build(*modules, stdout=subprocess.DEVNULL)
+            check_sparse(folder, args.sparse_calls, args.measure_sparse)
+            sys.exit(0)
         check_input(folder)
-        lake_build.build("Hence.IR.Auto.Batch.PairProjection", "Hence.IR.Auto.Batch.PairReplay",
-                         stdout=subprocess.DEVNULL)
+        lake_build.build("Hence.IR.Auto.Batch.PairProjection", *modules, stdout=subprocess.DEVNULL)
+        check_sparse(folder, args.sparse_calls)
         for target in ("FixedPairProjection", "PairScope"):
             subprocess.run(["lake", "env", "lean", "--trust=0", f"tests/{target}.lean"],
                            cwd=ROOT, check=True)
