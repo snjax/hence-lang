@@ -565,6 +565,7 @@ Hence.DSL.Exchange.State
 Hence.DSL.Exchange.Trade.Spec
 Hence.DSL.LP
 Hence.DSL.LP.Source
+Hence.DSL.Registry
 Hence.DSL.Service.Blocks
 Hence.DSL.Service.Core
 Hence.DSL.Service.Guard
@@ -762,6 +763,7 @@ Hence.Market.SaleProgress
 Hence.Market.Segments
 Hence.Market.Selector
 Hence.Market.Settlement
+Hence.Market.ShareProgress
 Hence.Market.StateHistory
 Hence.Market.Table
 Hence.Market.Token
@@ -772,6 +774,7 @@ Hence.Proof.Bundle.Calls
 Hence.Proof.Bundle.Launch
 Hence.Proof.Bundle.Network
 Hence.Proof.Segments
+Hence.Registry.Code
 Hence.Token.Address
 Hence.Token.Cells
 Hence.Token.Certified
@@ -838,7 +841,6 @@ Hence.DSL.Bounded
 Hence.DSL.Fixed.Core
 Hence.DSL.Fixed.Protocol
 Hence.DSL.Pure
-Hence.DSL.Registry
 Hence.EVM.CreateAddress
 Hence.IR.Auto.Batch.Data
 Hence.IR.Auto.Batch.FrameReplay
@@ -867,7 +869,6 @@ Hence.IR.Auto.Spec
 Hence.Proof.Activate
 Hence.Proof.Deployment
 Hence.Registry.Certified
-Hence.Registry.Code
 Hence.Registry.Creation
 Hence.Registry.Execution
 Hence.Registry.Invoke

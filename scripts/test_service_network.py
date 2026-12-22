@@ -98,6 +98,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Sales accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Changes accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Definite accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
@@ -152,6 +153,13 @@ example {k i} (h : Market.Replay.Next.Sales accountBook tokenSites site2.target 
       Market.Direct.Sell.supported arm = true ∧
       driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
       Market.Replay.Next.Sold k i arm o := h i pass
+
+example {k i} (h : Market.Replay.Next.Changes accountBook tokenSites site2.target k)
+    (pass : Market.Replay.Next.checkChange registry accountBook tokenSites site2.target k i = true) :
+    ∃ add o, Market.Replay.Next.liquidityRow i.frame = some (.liquidity add) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      (Market.Replay.Next.changePlan registry k i add).holds (Market.Replay.Next.Shares.effect k i add) k i o :=
+  h registry i pass
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -425,6 +433,62 @@ private def saleControls (k : World.Execution.State) (i : IR.Auto.ServiceReplay.
           Market.Direct.Sell.allowance b f x != allowance then return false
     return true
 
+-- Compare independent reserve and LP predictions to the actual frame.
+private def changeControls (k : World.Execution.State) (i : IR.Auto.ServiceReplay.Request)
+    (add : Bool) (o : World.Execution.Outcome) : Bool := Id.run do
+  let f := i.frame
+  let x := Market.Direct.Meter.token k f.owner
+  let check := Next.checkChange registry accountBook tokenSites f.owner
+  let want := Next.changePlan registry k i add
+  let spent := f.gas - o.gasLeft
+  if !check k i || !check k {i with frame.gas := spent} || check k {i with frame.gas := spent-1} ||
+      check k {i with keep := false} || Next.checkChange registry accountBook [] f.owner k i ||
+      want.calls != o.observed.map Next.Reply.read then return false
+  let some a := want.fill | do
+    let b := i.settle k o
+    let fee := i.used o (i.before k) * i.fee.getD 0
+    return o.exit == .reverted [] && decide (Next.Shares.units k b f 0) &&
+      b.ledger.balance f.owner == k.ledger.balance f.owner &&
+      b.ledger.balance f.sender + fee == k.ledger.balance f.sender &&
+      [f.owner,f.sender].all (fun h => IR.Auto.TokenPeers.reserve b h x == IR.Auto.TokenPeers.reserve k h x)
+  if !decide (Next.Shares.effect k i add a o) || check k {i with frame.readOnly := true} then return false
+  if !add then return o.observed.map (·.frame.value) == [0,a.eth,0]
+  -- transferFrom can fail after the parent has already written LP slots.
+  let slot := Token.allowanceSlot f.sender.val f.owner.val
+  let short := {k with ledger.state.current := fun t s =>
+    if t == x && s == slot then a.tokens-1 else k.ledger.state.current t s}
+  let some ([y],b) := driveJournal short [i] | return false
+  if !check short i || (Next.changePlan registry short i add).fill.isSome ||
+      y.receipt.exit != .reverted [] || !decide (Next.Shares.units short b f 0) ||
+      Market.Direct.Sell.allowance b f x != a.tokens-1 then return false
+  -- The same outer REVERT can mask an exceptional halt. Leave one gas
+  -- less than the transfer spent before the 46-gas parent rejection tail.
+  let poor := {k with ledger.state.current := fun t s =>
+    if t == x && s == Token.balanceSlot f.sender.val then a.tokens-1 else k.ledger.state.current t s}
+  let some ([v],_) := driveJournal poor [i] | return false
+  let low := {i with frame.gas := f.gas - v.receipt.gasLeft - 46 - 1}
+  let some ([w],_) := driveJournal poor [low] | return false
+  if !check poor i || check poor low || v.receipt.exit != .reverted [] || w.receipt.exit != v.receipt.exit ||
+      w.receipt.observed.getLast?.map (·.exit) != some .exception then return false
+  let other := {registry with poolA := registry.poolB, poolB := registry.poolA}
+  let swapped := Next.checkChange other accountBook tokenSites f.owner
+  if DSL.LP.supply (Next.projected k f) != 0 then return swapped k i
+  -- A mismatched registry is unconfirmed. A matching installation returning
+  -- another pool instead gives a checked logical rejection after the lookup.
+  let changed := {k with ledger.code := fun t => if t == site4.target then other.runtime else k.ledger.code t}
+  let some ([r],_) := driveJournal changed [i] | return false
+  if swapped k i || check changed i || !swapped changed i || r.receipt.exit != .reverted [] ||
+      r.receipt.observed.length != 1 || (Next.changePlan other changed i add).fill.isSome then return false
+  -- A pre-funded empty pool issues against its entire ETH balance, even
+  -- when the ignored minimum exceeds the issue amount.
+  let prefunded := {k with ledger.balance := fun h => k.ledger.balance h + if h == f.owner then 17 else 0}
+  let data := f.data.take 4 ++ EVM.write 32 (EVM.modulus-1) ++ f.data.drop 36
+  let call := {i with frame.data := data}
+  let expected := {a with shares := a.shares + 17}
+  let some ([z],_) := driveJournal prefunded [call] | return false
+  return check prefunded call && (Next.changePlan registry prefunded call add).fill == some expected &&
+    z.receipt.exit == .returned (expected.result add)
+
 private def compareAll : Bool := Id.run do
   let some xs := workload | return false
   let some (some (rows,next)) := mixedInputs launched xs | return false
@@ -448,6 +512,7 @@ private def compareAll : Bool := Id.run do
   let mut covered := 0
   let mut routedCount := 0
   let mut positions := 0
+  let mut changes : List Nat := []
   let mut initial := 0
   let mut registryRejected := false
   let mut rolledBack := false
@@ -561,6 +626,8 @@ private def compareAll : Bool := Id.run do
       if let some (.liquidity add) := Next.liquidityRow f then
         let check := fun w => Next.checkLiquidity accountBook f.owner w i
         if !check k then return false
+        if !changeControls k i add q.receipt then return false
+        if let some a := (Next.changePlan registry k i add).fill then changes := a.shares :: changes
         positions := positions + 1
         let s := Next.projected (i.credit k) f
         let fresh := add && DSL.LP.supply s == 0
@@ -596,6 +663,7 @@ private def compareAll : Bool := Id.run do
   if purchases != 21 || exactOutputs != 4 || refunds != [12345,12345] ||
       receipts.reverse != [99681930384619369,99645749918694345,99609589157097050,
         10041037013187,10041073601002,10041110189017,10041146777232] then return false
+  if changes.reverse != [5*10^18,10^19,10^18,5*10^17,5*10^17+14,10^19,10^9] then return false
   if routedCount != 33 || positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
@@ -797,6 +865,14 @@ def main():
         assert positions["sufficientOnly"] and positions["purePathReplay"] and not positions["checkRunsFrames"]
         assert positions["registryCoverage"] == "Market.Exact.factoryRead"
         assert positions["guarantees"] == covered["guarantees"]
+        changes = inputs["participants"]["pricedChange"]
+        assert changes["rule"] == "Market.Replay.Next.Changes" and changes["theorem"] == swap["theorem"]
+        assert changes["check"] == "Market.Replay.Next.checkChange" and changes["methods"] == 2
+        assert changes["forecast"] == "Market.Replay.Next.changePlan" and changes["parent"] == liquidity["forecast"]
+        assert changes["sufficientOnly"] and changes["replayChild"] and not changes["replayParent"]
+        assert changes["fields"] == ["shares", "eth", "tokens"] and not changes["initialMinimumLP"]
+        assert changes["initialShares"] == "fullCreditedEthBalance" and changes["initialTokens"] == "maximum"
+        assert changes["checkFailure"] == "unconfirmed" and changes["checkedMissingFill"] == "emptyRevert"
         definite = inputs["participants"]["nextDefinite"]
         assert definite["rule"] == "Market.Replay.Next.Definite" and definite["theorem"] == swap["theorem"]
         assert definite["partition"] == "Market.Replay.Next.partition" and definite["methods"] == 34

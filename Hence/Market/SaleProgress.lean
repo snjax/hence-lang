@@ -187,6 +187,15 @@ def RolledBack (k : State) (i : Request) (o : Outcome) : Prop :=
   ∀ a, (i.settle k o).ledger.balance a = (i.before k).ledger.balance a +
     (if a = i.frame.sender then (i.limit - i.used o (i.before k)) * i.fee.getD 0 else 0)
 
+theorem rolledBack {k : State} {i : Request} {o : Outcome}
+    (keep : i.keep = true) (result : Exact.Sufficient.Rejected (i.credit k) o) :
+    RolledBack k i o := by
+  refine ⟨result.1,result.2,?_,?_⟩
+  · simp [i.settled,keep,Attempt.finish,Exit.success,result.1,i.opened]
+  · intro a
+    cases fee : i.fee <;> by_cases same : a = i.frame.sender <;>
+      simp [Request.settle,keep,Attempt.finish,Exit.success,result.1,fee,same]
+
 def Sold (k : State) (i : Request) (arm : Arm) (o : Outcome) : Prop :=
   match saleFill k i arm with
   | none => RolledBack k i o
@@ -223,11 +232,7 @@ theorem sales {who : List Nat} {tokens : List Address} {owner : Address} {k : St
   cases amt : saleFill k i arm with
   | none =>
     rw [amt] at result
-    refine ⟨result.1,result.2,?_,?_⟩
-    · simp [i.settled,keep,Attempt.finish,Exit.success,result.1,i.opened]
-    · intro a
-      cases fee : i.fee <;> by_cases same : a = i.frame.sender <;>
-        simp [Request.settle,keep,Attempt.finish,Exit.success,result.1,fee,same]
+    exact rolledBack keep result
   | some a =>
     rw [amt] at result
     refine ⟨result.1,?_,paidSettled keep (by rw [result.1]; rfl) result.2.2⟩

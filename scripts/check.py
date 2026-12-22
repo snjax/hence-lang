@@ -251,6 +251,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Exact.Sufficient.transferReverted_sound", "Market.Exact.Sufficient.sendReverted_sound",
     "Market.Direct.Order.checked", "Market.Direct.Buy.checked", "Market.Replay.Next.purchases",
     "Market.Direct.Sell.checked", "Market.Replay.Next.sales",
+    "Market.Replay.Next.Expectation.confirmed", "Market.Replay.Next.changes",
     "World.Execution.Coverage.Suffix.total", "Market.Replay.Next.routed",
     "IR.Auto.ServiceReplay.Series.Covers.orElse", "IR.Auto.ServiceReplay.Series.Sound.definite",
     "IR.Auto.ServiceReplay.Series.Progress.schedule", "IR.Auto.ServiceReplay.Series.Scheduled.ran",

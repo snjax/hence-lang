@@ -166,13 +166,14 @@ def participant_report():
             outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
             guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"], **extra)
 
-    def priced(name, count, post, fields, selector, requires, children, guarantees, receive=False, **extra):
+    def priced(name, count, post, fields, selector, requires, children, guarantees, receive=False,
+               prediction="Fill", **extra):
         stem = "Market.Replay.Next."
         return dict(
             theorem=stem + "AfterPrefixes", prefix="ServiceRoots.inspect",
             prefixRequires=["Book.ready", "Book.covers"], rule=stem + name.capitalize() + "s",
-            check=stem + "check" + name.capitalize(), forecast=stem + name + "Fill", fields=fields,
-            recipient=stem + name + "Recipient", postcondition=stem + post,
+            check=stem + "check" + name.capitalize(), forecast=stem + name + prediction, fields=fields,
+            postcondition=stem + post,
             requires=["directPoolEntry", "Request.payable", "Request.keep", "Replay.inBook",
                       selector, "tokenInCertifiedList", "Token.code", "unlocked", "sufficientFrameGas", *requires],
             methods=count, receive=receive, sufficientOnly=True, minimumClaimed=False,
@@ -218,7 +219,7 @@ def participant_report():
             ["enteredTokenCallsPass", "distinctPoolAndSenderOnSuccess", "codeFreeNonPrecompileSenderOnPositiveRefund"],
             ["balanceOf", "possibleEthRefund", "transfer"],
             ["tokenBalanceDeltasAfterSettlement", "ethRefundSeparateFromGasSettlement", "unchangedStorageOnRevert"],
-            receive=True, amount="Market.Replay.Next.purchaseAmount"),
+            receive=True, amount="Market.Replay.Next.purchaseAmount", recipient="Market.Replay.Next.purchaseRecipient"),
         pricedSale=priced(
             "sale", SALE_METHODS, "Sold", ["soldTokens", "boughtETH", "resultWord"], "tokenToEthSelector",
             ["enteredReserveReadMatchesStorage", "codeFreeNonPrecompileOrCoveredRevertingRecipientOnPayout",
@@ -226,7 +227,8 @@ def participant_report():
             ["balanceOf", "ethPayout", "transferFrom"],
             ["tokenBalanceDeltasAfterSettlement", "finiteOrUnlimitedAllowance", "ethPayoutSeparateFromGasSettlement",
              "unchangedStorageOnRevert", "noEthPayoutOnRevert"],
-            ethCoverage="Market.Exact.receiver", lateRevertRequires="childRevertWithEnoughGasForRollback"),
+            recipient="Market.Replay.Next.saleRecipient", ethCoverage="Market.Exact.receiver",
+            lateRevertRequires="childRevertWithEnoughGasForRollback"),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         coveredRoute=covered("route", "Routed", ROUTE_METHODS, "routeSelector", "boundedProbe",
                              ["enteredDynamicTargets"], probe=True),
@@ -235,6 +237,16 @@ def participant_report():
         coveredLiquidity=covered("liquidity", "Positions", LIQUIDITY_METHODS, "liquiditySelector",
                                  "coveredChildren", ["token", "registryIfInitialDeposit", "senderIfWithdrawal"],
                                  registryCoverage="Market.Exact.factoryRead", purePathReplay=True),
+        pricedChange=priced(
+            "change", LIQUIDITY_METHODS, "Expectation.holds", ["shares", "eth", "tokens"], "liquiditySelector",
+            ["coveredChildren", "distinctPoolAndSender", "validRegistryRuntimeForZeroSupplyDeposit",
+             "codeFreeNonPrecompileSenderOnWithdrawal", "meteredCallsAndSettlementMatchPlan"],
+            ["getExchangeOrBalanceOf", "transferFromOnDeposit", "ethAndTokenPayoutOnWithdrawal"],
+            ["supplyAndSenderUnitDeltas", "tokenBalanceDeltasAfterSettlement", "finiteOrUnlimitedAllowance",
+             "ethDeltasSeparateFromGasSettlement", "childRequestsAndReplyKinds", "unchangedStorageOnRevert"],
+            prediction="Plan", effect="Market.Replay.Next.Shares.effect", parent="Market.Replay.Next.liquidity",
+            initialShares="fullCreditedEthBalance", initialTokens="maximum", initialMinimumLP=False,
+            registry="Registry.Config", checkFailure="unconfirmed", checkedMissingFill="emptyRevert"),
         nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"),
         pricedQuote=dict(
             theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
