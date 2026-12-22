@@ -748,8 +748,9 @@ def main():
                        help="with --migration-init and --migration-code, prove three consecutive CREATE "
                             "addresses. Use hex addresses and a decimal starting nonce")
     up.add_argument("--migration-init", type=Path, metavar="FILE.hex",
-                    help="prove and emit proxy initcode using the first version's initial state. "
-                         "Both implementation constructors must take no ABI arguments")
+                    help="prove and emit proxy initcode using the first version's constructor. "
+                         "Append its ABI arguments when deploying. Reader and funded certificates "
+                         "require two argument-free constructors")
     up.add_argument("--migration-reader", action="append", nargs=2, type=Path, default=[],
                     metavar=("SOURCE", "PACKAGE"),
                     help="with --migration-create, recheck a certified scalar view router through both "

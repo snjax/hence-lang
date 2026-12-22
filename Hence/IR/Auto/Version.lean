@@ -8,8 +8,8 @@ open EVM
 variable {d d' : DSL.Contract} {l l' : Layout} {s t : Storage.State}
   {raw raw' : List Nat} {init rt init' rt' : Bytes} {param param' : Bool}
 
-theorem Parameterized.fresh {entry key bits sender addr value gas access c paid data}
-    (v : Parameterized raw d entry l key bits init rt) (caller : sender < 2^160)
+theorem Parameterized.fresh {R : Prop} {entry key bits sender addr value gas access c paid data}
+    (v : Parameterized raw d entry l key bits init rt R) (caller : sender < 2^160)
     (h : Deployment.run (init ++ data) sender addr value gas access = .created c s paid) :
     c = rt ∧ Ready d l s := by
   obtain ⟨_,_,bound,rfl,rfl⟩ := v.created h

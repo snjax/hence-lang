@@ -9,7 +9,8 @@ open EVM
     The runtime can be dispatched only after a successful construction.
     The ABI width in the DSL controls the on-chain argument check. -/
 structure Parameterized (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
-    (layout : Layout) (key bits : Nat) (init rt : Bytes) : Prop where
+    (layout : Layout) (key bits : Nat) (init rt : Bytes)
+    (runtimeClaim : Prop := Runtime d layout rt) : Prop where
   source : DSL.Source.Factory.Translation raw ⟨⟨d,[]⟩,entry⟩
   signature : bits = 160 ∧ entry.inputs = [.address] ∨ bits = 256 ∧ entry.inputs = [.uint]
   size : init.length + 32 ≤ 49152
@@ -20,13 +21,13 @@ structure Parameterized (raw : List Nat) (d : DSL.Contract) (entry : DSL.Method)
     let s := (Deployment.initial addr access).store {} key x
     DSL.Source.Factory.initializes ⟨⟨d,[]⟩,entry⟩ sender [x] [] {result := .success 0} (state layout s)
       ∧ Good d layout s
-  runtime : Runtime d layout rt
+  runtime : runtimeClaim
   inBounds : key ∈ occupied layout
 
 namespace Parameterized
 variable {raw d entry layout k bits init rt}
 
-theorem created (v : Parameterized raw d entry layout k bits init rt)
+theorem created {R : Prop} (v : Parameterized raw d entry layout k bits init rt R)
     {data sender addr value gas access code s paid}
     (ok : Deployment.run (init ++ data) sender addr value gas access = .created code s paid) :
     let x := EVM.read 32 data
@@ -61,7 +62,7 @@ theorem installed (v : Parameterized raw d entry layout k bits init rt)
   exact ⟨rfl,size,bound,rfl,h.1,h.2,v.runtime⟩
 
 /-- A canonical argument cannot be rejected at a sufficient budget. -/
-theorem progress (v : Parameterized raw d entry layout k bits init rt)
+theorem progress {R : Prop} (v : Parameterized raw d entry layout k bits init rt R)
     (sender addr x : Nat) (access : Deployment.AccessList) (bound : x < 2^bits) :
     let s := Deployment.initial addr access
     let base := Deployment.base (init ++ write 32 x) + Deployment.accessFee access

@@ -28,6 +28,7 @@ class Artifact:
     banks: tuple = ()
     fees: tuple = ()
     selectors: tuple = ()
+    constructor: dict | None = None
 
     def proxy_inputs(self):
         """Reuse the selectors and wire words from the approved source parser."""
@@ -57,7 +58,7 @@ class Artifact:
             fees = tuple(limits(image, parsed["ast"]["contract"]["methods"]))
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
                    auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
-                   image.derived, image.banks, fees, tuple(parsed["selectors"]))
+                   image.derived, image.banks, fees, tuple(parsed["selectors"]), parsed.get("constructor"))
 
 
 def read_hex(path, limit):
@@ -111,11 +112,12 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
         if (any(type(a) is not int or not 10 < a < 2**160 for a in (sender, target))
                 or type(nonce) is not int or not 0 <= nonce <= 2**64 - 4):
             raise ValueError("invalid CREATE placement")
+    static = a.parameterized or b.parameterized
     if deployment is not None:
         if migration_proxy is None:
             raise ValueError("--migration-init requires --migration-proxy")
-        if a.parameterized or b.parameterized:
-            raise ValueError("--migration-init requires two argument-free constructors")
+        if static and (readers or funded or relay_layout is None):
+            raise ValueError("reader, funded and legacy deployments require argument-free constructors")
     if migration_proxy is not None and execution is None:
         raise ValueError("--migration-proxy requires --migration-code")
     if execution is not None and not migrate_layout:
@@ -126,7 +128,7 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
         params = auto_recode.request(a, b) if expected else "Earlier.layout Later.layout migration"
         abi = str(keep_abi or keep_behavior).lower()
         params = f"{params} {abi} {str(keep_behavior).lower()}"
-        if deployment is None:
+        if deployment is None or static:
             params += " " + flags
         if execution is not None:
             import auto_migration
@@ -140,6 +142,10 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                     subject = (f"{family}Deployment" if placement is None else
                                f"{family}Sequence {sender} {nonce} {target}")
                     module = "Hence.IR.Auto." + ("BoundedDeploy" if relay_layout is not None else "MigrationDeploy")
+                    if static:
+                        module = "Hence.IR.Auto.StaticDeployment"
+                        route = "none" if placement is None else f"(some ({sender}, {nonce}, {target}))"
+                        subject = f"StaticDeployment {route}"
                     if readers or funded:
                         import auto_reader
                         module = "Hence.IR.Auto.MigrationReader"
@@ -219,11 +225,15 @@ def assemble(a, b, *, trust=None, keep_abi=False, keep_behavior=False, migrate_l
             import auto_proxy
             compatibility += auto_proxy.isolated("Earlier", tactics) + auto_proxy.isolated("Later", tactics)
             if deployment is not None:
-                compatibility += auto_proxy.initialization(deployment, tactics)
-                witness = "⟨" + witness + ",\n   Earlier.spec, Earlier.assignments, Earlier.verified, initializes⟩"
-                if placement is not None:
-                    witness = (f"⟨{witness},\n   by unfold EVM.Create.Sequence; {tactics.closed}, "
-                               f"by {tactics.closed}, by {tactics.closed}⟩")
+                compatibility += auto_proxy.initialization(deployment, tactics, first=a)
+                route = (f"by unfold EVM.Create.Sequence; {tactics.closed}, "
+                         f"by {tactics.closed}, by {tactics.closed}")
+                if a.parameterized or b.parameterized:
+                    witness = auto_proxy.static_launch(a, b, witness, route if placement else None)
+                else:
+                    witness = "⟨" + witness + ",\n   Earlier.spec, Earlier.assignments, Earlier.verified, initializes⟩"
+                    if placement is not None:
+                        witness = f"⟨{witness},\n   {route}⟩"
         else:
             witness = "⟨executes, " + witness + "⟩"
     code = []
@@ -469,6 +479,13 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
                       "installed at the specified addresses. Deployment and initialization are outside this proof.")
             else:
                 print("Proved proxy initialization and installation of all three images.", migration_init)
+                if a.parameterized or b.parameterized:
+                    print("Append canonical ABI constructor arguments separately to each listed image. "
+                          "Each tuple must pass its constructor guards. The proxy uses its own inputs and creator.")
+                    for label, item in (("FIRST", a), ("SECOND", b), ("PROXY", a)):
+                        if item.parameterized:
+                            fields = next(x["inputs"] for x in item.abi if x["type"] == "constructor")
+                            print(f"  {label}  ({', '.join(x['type'] for x in fields)})")
                 if placement is None:
                     print("Use each implementation's creation code at FIRST and SECOND, then this proxy initcode. "
                           "Assumes fresh distinct ordinary addresses, zero value and sufficient gas. "
@@ -479,7 +496,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
                     for i, (role, addr) in enumerate(zip(("FIRST", "SECOND", "PROXY"),
                                                         (*migration_proxy[1:], target), strict=True)):
                         print(f"  nonce {nonce+i}  {role}  0x{addr:040x}")
-                    print("Assumes fresh addresses, zero value, empty access lists and sufficient gas. "
+                    access = "" if a.parameterized or b.parameterized else ", empty access lists"
+                    print(f"Assumes fresh addresses, zero value{access} and sufficient gas. "
                           "No transactions were sent. Nonce management and fees belong to the sender.")
         else:
             print("Proved the exact migration runtime in the storage owner's frame.", migration_code)

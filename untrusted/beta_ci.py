@@ -29,6 +29,7 @@ SUITES = {
         (*PY, "scripts/test_auto_gas_evm.py"),
         (*PY, "scripts/test_auto_constructor_evm.py"),
         (*PY, "scripts/test_proxy_runtime.py", "--anvil"),
+        (*PY, "scripts/test_static_deployment.py", "--anvil", "--linked"),
         (*PY, "scripts/test_partial_arithmetic.py", "--anvil"),
         (*PY, "scripts/test_source_book.py"),
         (*PY, "scripts/test_book_history.py", "--linked"),

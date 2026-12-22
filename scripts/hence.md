@@ -1505,7 +1505,11 @@ The [reader and funded profiles](../Hence/IR/Auto/MigrationReader.lean) use the 
 
 ### Initializing the proxy from the first contract
 
-Add `--migration-init` to check all three constructors. Both implementations must take no ABI constructor arguments. This example starts from the plain layout. Its constructor must store `units = 1` in slot 1. Deploying empty storage would violate the invariant before the first call.
+Add `--migration-init` to check all three constructors. For static constructor parameters the CLI prints the ABI argument types for each deployment. Append the canonical encoding to each corresponding creation image before submitting it. The two implementations take their own arguments. The proxy runs the first constructor over its own storage and can receive different values.
+
+For example, when both versions have a single `UInt@uint256` parameter, deploying them with 11 and 12 and the proxy with 30 initializes the proxy with 30. The [deployment theorem](../Hence/IR/Auto/StaticDeployment.lean) covers all three argument lists independently, subject to the constructor conditions, gas budgets and fresh addresses. Use a bounded relay with `--migration-proxy` or `--migration-create`. Parameterized deployments currently exclude `--funded` and `--migration-reader`.
+
+This example starts from the plain layout. Its constructor must store `units = 1` in slot 1. Deploying empty storage would violate the invariant before the first call.
 
 ```sh
 hence upgrade "$rate" .work/RatePlain "$rate" .work/RatePacked \

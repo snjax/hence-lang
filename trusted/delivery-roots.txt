@@ -1890,6 +1890,20 @@ Hence.IR.Auto.MigrationDeploy
 +upgrade-BoundedDeployment
 Hence.EVM.CreateAddress
 
+[upgrade-StaticDeployment Delivery abi-factory]
++upgrade-BoundedMigration
+Hence.EVM.CreateAddress
+Hence.IR.Auto.CreationGas
+Hence.IR.Auto.MigrationCalls
+Hence.IR.Auto.MigrationDeploy
+Hence.IR.Auto.Relation.MigrationDeploy
+Hence.IR.Auto.StaticDeployment
+Hence.IR.Auto.World
+Hence.Proof.Account.Proxy.Certified
+Hence.Proof.Activate
+Hence.World.Calls
+Hence.World.Execution
+
 [upgrade-ProxyDeployment Delivery abi-auto]
 +upgrade-ProxyMigration
 Hence.IR.Auto.MigrationDeploy

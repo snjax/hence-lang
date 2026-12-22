@@ -60,23 +60,65 @@ def local(addresses, code, *, bound_image=False, layout=None):
     return code[entry:-len(COMMIT)] + b"\x00"
 
 
+def constructor_input(first):
+    if first.constructor is None:
+        raise ValueError("missing proxy constructor declaration")
+    return {"ast": {"contract": first.contract}, "constructor": first.constructor}
+
+
 def creation(first, code, *, layout=None):
-    """Load the relay after exactly the original closed constructor assignments."""
+    """Reuse the first implementation's constructor with the relay as its runtime."""
     from auto_ast import initial_plan
     from inventory_boot import creation as compile_init
-    if first.parameterized or first.contract is None:
-        raise ValueError("proxy initialization needs the earlier contract and an argument-free constructor")
+    if first.contract is None:
+        raise ValueError("proxy initialization needs the earlier contract")
+    if first.parameterized:
+        from dataclasses import replace
+        import auto_parameter
+        return auto_parameter.creation(constructor_input(first), replace(first, runtime=code))
     plan = initial_plan(first.contract, first.slots, first.packing, first.banks)
     return compile_init(plan, first.slots, code, reject=layout.reject if layout is not None else 79)
 
 
-def initialization(deploy, tactics):
-    return f"""
+def initialization(deploy, tactics, *, first=None):
+    header = f"""
 def proxyCreation : Bytes := {list(deploy)}
-
+"""
+    if first is not None and first.parameterized:
+        import auto_parameter
+        if first.batch:
+            shape = ".batch Earlier.ctor Earlier.bindings"
+            kind, run = "batch", f"Batch.run (by {tactics.closed}) Earlier.verified.safe"
+        else:
+            name, bits = auto_parameter.assignment(constructor_input(first))
+            shape = f".single Earlier.ctor {first.slots[name]} {bits}"
+            kind, run = "single", f"Parameter.run (by {tactics.closed})"
+        return header + f"""
+theorem initializes : Migration.Origin Earlier.source Earlier.spec Earlier.layout
+    proxyCreation migrationCode true ({shape}) :=
+  .{kind} (R := True) {{ Earlier.verified with
+    size := by {tactics.closed}
+    creation := {run}
+    runtime := True.intro }}
+"""
+    return header + f"""
 theorem initializes : Migration.Boot Earlier.assignments Earlier.layout proxyCreation migrationCode :=
   Genesis.run (by {tactics.closed}) (by {tactics.closed})
 """
+
+
+def static_launch(a, b, witness, route):
+    def origin(item, scope):
+        if item.parameterized:
+            return f"(.{'batch' if item.batch else 'single'} {scope}.verified)"
+        return f"(.closed {scope}.verified {scope}.verified.creation)"
+
+    boot = "initializes" if a.parameterized else "(.closed Earlier.verified initializes)"
+    placement = f"⟨{route}⟩" if route else "True.intro"
+    return f"""StaticDeployment.certify
+    ({witness})
+    {origin(a, 'Earlier')} {origin(b, 'Later')} {boot}
+    Earlier.storageMap.stable isolatedEarlier {placement}"""
 
 
 def isolated(name, tactics):
