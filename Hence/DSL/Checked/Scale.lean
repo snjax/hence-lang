@@ -46,6 +46,7 @@ def Scale.declarations (raw : List Nat) (model rule : String) :
     let (name,[_,_],f,tail) ← internalRule rest
       | throw "expected two parameters in the second rule"
     unless name != rule do throw s!"duplicate rule {name}"
+    if tail.head? == some "checked" then throw "unexpected additional checked rule"
     return (e,some (name,f), tail)
   return (e,none, rest)
 

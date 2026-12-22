@@ -23,6 +23,9 @@ private def divisor (raw : List Nat) :=
 #guard divisor (formula "a * a / 6") == none
 #guard divisor (formula "a / 6 * b") == none
 #guard divisor (formula "a * b / 3 checked charge(x: UInt, y: UInt) = x * y / 4") == none
+#guard divisor (formula "a * b / 3 checked lpRate(fee: UInt) = fee / 4") == none
+#guard divisor (formula "a * b / 3 checked other(x: UInt, y: UInt) = x * y / 4") == none
+#guard divisor (formula "a * b / 3 external view lp() = token") == some 3
 #guard divisor (source "checked charge(a: UInt, a: UInt) = a * a / 3") == none
 #guard divisor (source "checked surcharge(a: UInt, b: UInt) = a * b / 3") == none
 #guard (governanceFor (formula "a * b / 9999999999")).toOption.isNone
