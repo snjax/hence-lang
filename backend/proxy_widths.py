@@ -45,3 +45,23 @@ def synthesize(first, second) -> tuple[str, bytes]:
         else:
             return mode, bytes(width or 4 for width in cells)
     raise ValueError("conflicting calldata widths in both high and low tables")
+
+
+def length_block(mode: str, cells: bytes) -> bytes:
+    """Push min(CALLDATASIZE, table[selector]) on an open stack.
+
+    Reserve four stack slots. The block has no embedded destinations, memory
+    accesses or branches. Check the bytes with IR.Auto.ProxyWidths.Block.check
+    and the proposal separately with Table.check against both implementations.
+    """
+    if type(cells) is not bytes or len(cells) != 32 or min(cells) < 4:
+        raise ValueError("expected 32 widths preserving the selector")
+    if mode == "high":
+        index = bytes.fromhex("60fb1c")        # SHR 251
+    elif mode == "low":
+        index = bytes.fromhex("60e01c601f16")  # SHR 224, AND 31
+    else:
+        raise ValueError("unsupported proxy width index")
+    # Flip the differing bits of the width only for a shorter input.
+    return (b"\x7f" + cells + bytes.fromhex("5f35") + index +
+            bytes.fromhex("1a8036108136180218"))

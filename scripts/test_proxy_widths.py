@@ -1,4 +1,4 @@
-"""Check a proxy width proposal against two independently parsed Auto sources."""
+"""Check proxy widths and the emitted EVM length block on two parsed Auto sources."""
 from pathlib import Path
 import json
 import sys
@@ -8,15 +8,15 @@ import lake_build
 
 ROOT = lake_build.ROOT
 sys.path.insert(0, str(ROOT))
-from backend.proxy_widths import synthesize
+from backend.proxy_widths import length_block, synthesize
 
 
-def reject(first, second):
+def reject(emit, *args):
     try:
-        synthesize(first, second)
+        emit(*args)
     except ValueError:
         return
-    raise AssertionError("accepted an unsupported interface pair")
+    raise AssertionError(f"{emit.__name__} accepted unsupported inputs")
 
 
 def check(base):
@@ -36,8 +36,9 @@ def check(base):
     trials = []
 
     def trial(a, b, mode, cells, accept=True):
+        block = length_block(mode, cells) if accept else b""
         trials.append(dict(first=str(paths[a]), second=str(paths[b]), mode=mode,
-                           cells=list(cells), accept=accept))
+                           cells=list(cells), block=list(block), accept=accept))
 
     for name in versions:
         trial(name, name + "V2", *synthesize(docs[name], docs[name + "V2"]))
@@ -48,7 +49,9 @@ def check(base):
     trial("FixedUnits", "FixedUnitsV2", *synthesize(fixed, fixed), False)
     for broken in (cells[:-1], cells + b"\x04", b"\x03" + cells[1:]):
         trial("FixedUnits", "FixedUnitsV2", mode, broken, False)
+        reject(length_block, mode, broken)
     trial("FixedUnits", "FixedUnitsV2", "divisor", cells, False)
+    reject(length_block, "divisor", cells)
 
     # Right padding can yield a real selector, including 0 for an empty call.
     padded = docs["Padded"]
@@ -68,22 +71,22 @@ def check(base):
     assert mode == "low"
     trial("Allocation", "Booking", mode, cells)
     trial("Allocation", "Booking", "high", cells, False)
-    reject(alloc, docs["Limits"])
-    reject(alloc, docs["Collision"])
+    reject(synthesize, alloc, docs["Limits"])
+    reject(synthesize, alloc, docs["Collision"])
     trial("Allocation", "Collision", *synthesize(alloc, alloc), False)
     for kind in ("fallback", "receive"):
-        reject(alloc, dict(alloc, abi=[*alloc["abi"], {"type": kind}]))
+        reject(synthesize, alloc, dict(alloc, abi=[*alloc["abi"], {"type": kind}]))
     for words in (["string"], ["uintHi"], ["uint"] * 8):
         contract = alloc["ast"]["contract"]
         methods = [dict(contract["methods"][0], inputs=words), *contract["methods"][1:]]
-        reject(alloc, dict(alloc, ast={"contract": dict(contract, methods=methods)}))
+        reject(synthesize, alloc, dict(alloc, ast={"contract": dict(contract, methods=methods)}))
 
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "scripts/TestProxyWidths.lean",
                    input=json.dumps(trials), text=True, check=True)
 
 
 if __name__ == "__main__":
-    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.ProxyWidths")
+    lake_build.build("Hence.IR.Auto.Export", "Hence.IR.Auto.ProxyLength")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:
