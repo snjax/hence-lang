@@ -1,0 +1,10 @@
+{
+  "creator": 65536,
+  "constructor": [],
+  "paths": {
+    "inventory": [["subscribe", 65536, [9, 16]], ["inventory", 65537, []]],
+    "circulation": [["cashOut", 65536, [69, 117]], ["circulation", 65537, []]],
+    "subscribe": [["subscribe", 65536, [9, 16]]],
+    "cashOut": [["subscribe", 65536, [9, 16]], ["cashOut", 65536, [9, 15]]]
+  }
+}

@@ -66,7 +66,7 @@ The archive is written to `dist/`. The prepare script packs tracked engine input
 
 `npm test` builds a new archive and tests it in a temporary npm prefix. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.
 
-### Test the four frozen Auto contracts
+### Test the frozen Auto contracts
 
 This opt-in checkout test needs Python 3.10+ and the pinned Anvil. Allow several hours for the full run. After `npm run bundle`, run
 
@@ -87,3 +87,22 @@ For each contract it runs `explain`, proves the requested property, builds with 
 | RevolvingMarket | `--constant 'idle + standby + principal'` |
 
 Finally, `scripts/test_auto_holdouts.py` deploys the moved packages on Cancun Anvil. The JSON report covers six deployments, 50 successful calls and 41 reverts across all four contracts, including checks of return values, storage rollback, getters and malformed addresses.
+
+#### Run the third pair separately
+
+Use `--third` to select [GrainReserve and BondDesk](../tests/auto/holdout-3/README.md), frozen for candidate `3de372ba`. This runs the same offline installation, qualification, package relocation and strict property replay. Both qualification commands use the supplied `paths.json` files for all ten ABI entries. The runner checks the pinned manifest and its seven files before invoking the CLI.
+
+```sh
+bash npm/holdouts.sh --third
+```
+
+An optional archive path can follow `--third`. GrainReserve requests `--nondecreasing-ratio sacks slips` through subscriptions, redemptions and closure. BondDesk requests `--constant 'floatCash + principal'` through collateral deposits, lending and settlement. Both model local books. The operator handles custody and transfers outside the model.
+
+To check the frozen inputs alone, or replay previously built packages named `GrainReserve/` and `BondDesk/` under `out/`, run the corresponding command from the checkout root.
+
+```sh
+python3 -B scripts/test_auto_holdouts.py --third --parse-only
+python3 -B scripts/test_auto_holdouts.py --third --packages out
+```
+
+The replay starts a fresh deployment for each of seven histories and sends all 57 calls from the specified addresses. Expect 29 successes, 28 reverts and 165 getter checks including the initial states. The test checks the ABI, installed code, exact return or revert data, event topics and arguments, and storage preservation on failure or reads. These observations cover the recorded transactions. The separate CLI verification checks the proof for the supplied bytecode.

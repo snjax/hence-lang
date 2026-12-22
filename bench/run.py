@@ -104,11 +104,12 @@ def check_gas_schedule(rpc):
         assert receipt["status"] == "0x1" and int(receipt["gasUsed"], 16) == intrinsic(data), receipt
 
 
-def execute(rpc, tx, expected):
+def execute(rpc, tx, expected, *, logs=()):
     observed = rpc.query(tx)
     assert expected == observed, (tx, expected, observed)
     receipt = rpc.send(tx)
-    assert receipt["status"] == hex(int(expected[0])) and not receipt["logs"], receipt
+    assert receipt["status"] == hex(int(expected[0])), receipt
+    assert chain.logs(receipt) == list(logs), (tx, logs, receipt)
     trace = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"tracer": "callTracer"})
     assert trace.get("output", "0x") == expected[1], trace
     assert trace.get("error") == (None if expected[0] else "execution reverted"), trace

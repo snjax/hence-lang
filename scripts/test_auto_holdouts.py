@@ -1,9 +1,10 @@
 """Replay the frozen Auto holdouts on the pinned Cancun Anvil.
 
 Run python3 -B scripts/test_auto_holdouts.py --packages DIR [DIR ...]
-after building and verifying each tests/auto/holdout-*/*.hence into a package
+after building and verifying each selected source in tests/auto/holdout-* into a package
 named for the source stem under one of the directories. Repeat --case NAME to
 select a subset. Use --parse-only to check the fixtures without any builds.
+Pass --third for the JSON histories, paths, typed errors and logs of holdout-3.
 
 Each Markdown table starts from deployment. In the Result column '-' and 'ok'
 mean empty success. In a balance column '—' repeats the preceding value.
@@ -27,6 +28,7 @@ from scenario import signature
 MANIFESTS = {
     "holdout-1": "f5448737f34838c82a476ba9809869dcc49d503a7fa4d50d29a76828e6822bc5",
     "holdout-2": "a29489ee21875f58fe25b001cac5e294e2f8e2a7e35b5e64b25605662dc02ee9",
+    "holdout-3": "56b2ca7bbe9f896f36ab671cd4b57dd59ba2a28dccb535d1a665b1e0767a4c26",
 }
 
 
@@ -38,15 +40,19 @@ class Row:
     args: tuple
     result: str
     state: tuple
+    event: tuple = ()
+    error: tuple = ()
 
     @property
     def output(self):
         return "0x" if self.result in ("-", "ok", "revert") else encoded(uint(self.result))
 
 
-def fixtures():
+def fixtures(third):
     hashes, sources = {}, {}
     for suite, digest in MANIFESTS.items():
+        if (suite == "holdout-3") != third:
+            continue
         folder = ROOT / "tests/auto" / suite
         manifest = (folder / "SHA256SUMS").read_bytes()
         assert sha256(manifest).hexdigest() == digest, f"changed {suite} manifest"
@@ -56,6 +62,14 @@ def fixtures():
             files[filename] = (folder / filename).read_bytes()
             assert sha256(files[filename]).hexdigest() == expected, f"changed {suite}/{filename}"
             hashes[suite][filename] = expected
+        if third:
+            for filename in files:
+                if filename.endswith(".hence"):
+                    name = Path(filename).stem
+                    case = json.loads(files[f"{name}/scenarios.json"])
+                    paths = json.loads(files[f"{name}/paths.json"])
+                    sources[name] = hashes[suite][filename], (case, paths)
+            continue
         sections = {s.splitlines()[0]: s for s in files.pop("README.md").decode().split("\n## ")[1:]}
         for filename in files:
             name = Path(filename).stem
@@ -123,17 +137,67 @@ def parse(section):
     return totals, account, abi, tables
 
 
-def selectors(rpc, package, expected):
+def parse_histories(case, paths):
+    """Translate frozen JSON into the same rows as the earlier Markdown tables."""
+    assert paths["creator"] == case["creator"] and paths["constructor"] == []
+    views = tuple(f"{view}()" for view in case["views"])
+    abi = {sig: ("view", ("uint256",)) for sig in views}
+    tables = []
+
+    def state(values):
+        assert len(values) == len(views)
+        return tuple(values), (), ()
+
+    creator = f"0x{case['creator']:040x}"
+    for history, entries in case["histories"].items():
+        rows = [Row(history, creator, "", (), "deployed", state(case["initial"]))]
+        for i, item in enumerate(entries, 1):
+            sender = f"0x{item.get('sender', case['creator']):040x}"
+            args = tuple(item["args"])
+            sig = item["method"] + "(" + ",".join(["uint256"] * len(args)) + ")"
+            result = "revert" if "error" in item else str(item.get("return", "ok"))
+            label = f"{history}/{i} {sig}"
+            row = Row(label, sender, sig, args, result, state(item["state"]),
+                      tuple(item.get("event", ())), tuple(item.get("error", ())))
+            if result == "revert":
+                assert not row.event and "return" not in item and row.state == rows[-1].state, label
+            else:
+                spec = ("view" if sig in views else "nonpayable",
+                        ("uint256",) if "return" in item else ())
+                assert abi.setdefault(sig, spec) == spec, label
+            rows.append(row)
+        tables.append(rows)
+    assert all(row.method in abi for table in tables for row in table[1:])
+    assert paths["paths"].keys() == {sig.partition("(")[0] for sig in abi}
+    assert all(seq and seq[-1][0] == name for name, seq in paths["paths"].items())
+    return views, (), abi, tables
+
+
+def payload_signature(payload):
+    # The two authorization errors carry the caller. All other arguments are UInt.
+    name, *args = payload
+    types = ["address"] if name in ("ClerkOnly", "AgentOnly") else ["uint256"] * len(args)
+    return name + "(" + ",".join(types) + ")"
+
+
+def selectors(rpc, package, expected, tables):
     actual = {}
+    extras = {(kind, payload_signature(payload)) for table in tables for row in table
+              for kind, payload in (("event", row.event), ("error", row.error)) if payload}
     abi = json.loads((package / "abi.json").read_bytes())
     assert sum(item["type"] == "constructor" for item in abi) <= 1
     for item in abi:
         if item["type"] == "constructor":
             assert item["inputs"] == [] and item["stateMutability"] == "nonpayable"
             continue
+        if item["type"] in ("event", "error"):
+            extras.remove((item["type"], signature(item)))
+            if item["type"] == "event":
+                assert not item.get("anonymous") and not any(a["indexed"] for a in item["inputs"])
+            continue
         assert item["type"] == "function" and signature(item) not in actual
         actual[signature(item)] = item["stateMutability"], tuple(o["type"] for o in item["outputs"])
-    assert actual == expected, (actual, expected)
+    assert not extras and actual == expected, (extras, actual, expected)
     return {sig: rpc.keccak(sig.encode())[:10] for sig in expected}
 
 
@@ -150,8 +214,16 @@ def encoded(value):
 
 
 def replay(rpc, rows, create, runtime, tags, totals, account):
-    users = dict(zip(("A", "B", "C"), rpc.call("eth_accounts")[:3], strict=True))
-    users.update(zero="0x" + "00" * 20, max="0x" + "ff" * 20)
+    fixed_senders = rows[0].sender.startswith("0x")
+    if not fixed_senders:
+        users = dict(zip(("A", "B", "C"), rpc.call("eth_accounts")[:3], strict=True))
+        users.update(zero="0x" + "00" * 20, max="0x" + "ff" * 20)
+    else:
+        # JSON histories specify exact callers, including the creator.
+        users = {row.sender: row.sender for row in rows}
+        for sender in users:
+            rpc.call("anvil_setBalance", sender, hex(10**21))
+            rpc.call("anvil_impersonateAccount", sender)
     gas = dict(deploy=0, success=0, revert=0)
     steps, reads, slots, probes = [], 0, {}, set()
 
@@ -180,11 +252,20 @@ def replay(rpc, rows, create, runtime, tags, totals, account):
             tx.update(to=address, data=tags[row.method] + "".join(word(n).hex() for n in args))
             if kind == "success":
                 noncanonical(tx, row.method)
-            receipt = execute(rpc, tx, (kind == "success", row.output))
+            output = row.output
+            if row.error:
+                selector = rpc.keccak(payload_signature(row.error).encode())[:10]
+                output = selector + "".join(word(n).hex() for n in row.error[1:])
+            logs = []
+            if row.event:
+                topic = rpc.keccak(payload_signature(row.event).encode())
+                data = "0x" + "".join(word(n).hex() for n in row.event[1:])
+                logs.append(dict(address=address, topics=[topic], data=data))
+            receipt = execute(rpc, tx, (kind == "success", output), logs=logs)
 
         after = storage(rpc, address, runtime)
         changed = sum(slots.get(k) != after.get(k) for k in slots.keys() | after.keys())
-        if kind == "revert":
+        if kind == "revert" or row.method in totals:
             assert slots == after, (row.call, slots, after)
         elif kind == "success":
             assert changed > 0, row.call
@@ -204,6 +285,9 @@ def replay(rpc, rows, create, runtime, tags, totals, account):
         paid = int(receipt["gasUsed"], 16)
         gas[kind] += paid
         steps.append(dict(call=row.call, outcome=kind, result=row.result, gas=paid, changedSlots=changed))
+        if fixed_senders and row.method:
+            steps[-1].update(sender=tx["from"], input=tx["data"], output=output, logs=chain.logs(receipt),
+                             state=pool, transaction=receipt["transactionHash"])
     assert probes == {sig for sig in tags if "address" in sig}
     return dict(contract=address, addresses=users, steps=steps, gas=gas,
                 getterChecks=reads, invalidAddressChecks=2 * len(probes))
@@ -213,7 +297,7 @@ def run_case(rpc, package, parsed, source_hash):
     totals, account, abi, tables = parsed
     assert sha256((package / "source.hence").read_bytes()).hexdigest() == source_hash, package
     create, code = (hexfile(package / f"{stem}.hex") for stem in ("creation", "runtime"))
-    tags = selectors(rpc, package, abi)
+    tags = selectors(rpc, package, abi, tables)
     traces = []
     for rows in tables:
         with isolated(rpc):
@@ -228,13 +312,16 @@ def run_case(rpc, package, parsed, source_hash):
 def main():
     if not __debug__:
         raise SystemExit("Run with assertions enabled")
-    hashes, sources = fixtures()
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--third", action="store_true", help="run only the third pair of frozen projects")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--packages", type=Path, nargs="+", metavar="DIR")
     mode.add_argument("--parse-only", action="store_true")
-    parser.add_argument("--case", choices=list(sources), action="append")
+    parser.add_argument("--case", action="append")
     args = parser.parse_args()
+    hashes, sources = fixtures(args.third)
+    if set(args.case or ()) - sources.keys():
+        parser.error(f"choose a case from {list(sources)}")
     names = dict.fromkeys(args.case or sources)
     cases, inputs, packages = {}, {}, {}
     for name in names:
@@ -243,12 +330,15 @@ def main():
             if len(candidates) != 1:
                 parser.error(f"expected exactly one package for {name}, found {candidates}")
             packages[name] = candidates[0]
-        inputs[name] = parse(sources[name][1])
+        data = sources[name][1]
+        inputs[name] = parse_histories(*data) if args.third else parse(data)
         _, _, abi, tables = inputs[name]
         actions = [row for table in tables for row in table[1:]]
         failures = sum(row.result == "revert" for row in actions)
         cases[name] = dict(deployments=len(tables), methods=len(abi), success=len(actions) - failures,
                            reverts=failures)
+        if args.third:
+            cases[name]["pathSteps"] = {method: len(path) for method, path in data[1]["paths"].items()}
     output = dict(fixtures=hashes, cases=cases, parseOnly=args.parse_only)
     if not args.parse_only:
         version, digest, *_ = toolchain.TOOLS["anvil"]

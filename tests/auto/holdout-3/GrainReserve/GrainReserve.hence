@@ -1,0 +1,53 @@
+contract GrainReserve {
+  const bins = 2400
+  const registerSize = 1400
+
+  state clerk: address
+  state sacks, slips: UInt
+  invariant sacks <= bins
+  invariant slips <= registerSize
+
+  event Subscribed(UInt, UInt)
+  event Cashed(UInt, UInt)
+  error ClerkOnly(address)
+  error Closed()
+  error BookFull()
+  error WarehouseFull()
+  error MissingSlips()
+  error OutsideQuote(UInt)
+
+  constructor() {
+    clerk = msg.sender
+    sacks = 119
+    slips = 70
+  }
+
+  external view inventory() = sacks
+  external view circulation() = slips
+
+  external subscribe(count: UInt, budget: UInt) {
+    require msg.sender == clerk else ClerkOnly(msg.sender)
+    require count > 0
+    require slips > 0 else Closed()
+    require count <= registerSize - slips else BookFull()
+    let cost = (count * sacks + slips - 1) / slips
+    require cost <= bins - sacks else WarehouseFull()
+    require cost <= budget else OutsideQuote(cost)
+    sacks += cost
+    slips += count
+    emit Subscribed(count, cost)
+    return cost
+  }
+
+  external cashOut(count: UInt, minimum: UInt) {
+    require msg.sender == clerk else ClerkOnly(msg.sender)
+    require count > 0
+    require count <= slips else MissingSlips()
+    let payout = count * sacks / slips
+    require payout >= minimum else OutsideQuote(payout)
+    sacks -= payout
+    slips -= count
+    emit Cashed(count, payout)
+    return payout
+  }
+}

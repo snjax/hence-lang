@@ -1,0 +1,47 @@
+{
+  "creator": 65536,
+  "views": ["liquidity", "receivable", "security"],
+  "initial": [960,0,0],
+  "histories": {
+    "marginBoundary": [
+      {"method":"draw","args":[2],"error":["Margin"],"state":[960,0,0]},
+      {"method":"lodge","args":[555],"event":["Lodged",555],"state":[960,0,555]},
+      {"method":"draw","args":[334],"error":["Margin"],"state":[960,0,555]},
+      {"method":"draw","args":[333],"return":328,"event":["Funded",333,5],"state":[627,333,555]},
+      {"method":"liquidity","sender":65537,"args":[],"return":627,"state":[627,333,555]},
+      {"method":"receivable","sender":65537,"args":[],"return":333,"state":[627,333,555]},
+      {"method":"security","sender":65537,"args":[],"return":555,"state":[627,333,555]},
+      {"method":"settle","args":[33,56],"error":["Margin"],"state":[627,333,555]},
+      {"method":"settle","args":[33,55],"event":["Settled",33,55],"state":[660,300,500]},
+      {"method":"settle","args":[1,1],"event":["Settled",1,1],"state":[661,299,499]},
+      {"method":"settle","args":[0,1],"error":["Margin"],"state":[661,299,499]},
+      {"method":"settle","args":[99,0],"event":["Settled",99,0],"state":[760,200,499]},
+      {"method":"settle","args":[0,165],"event":["Settled",0,165],"state":[760,200,334]},
+      {"method":"settle","args":[200,334],"event":["Settled",200,334],"state":[960,0,0]}
+    ],
+    "liquidityBoundary": [
+      {"method":"lodge","args":[1760],"event":["Lodged",1760],"state":[960,0,1760]},
+      {"method":"lodge","args":[1],"error":["ExcessBonds"],"state":[960,0,1760]},
+      {"method":"draw","args":[960],"return":945,"event":["Funded",960,15],"state":[0,960,1760]},
+      {"method":"draw","args":[2],"error":["NoLiquidity"],"state":[0,960,1760]},
+      {"method":"settle","args":[0,160],"event":["Settled",0,160],"state":[0,960,1600]},
+      {"method":"settle","args":[960,1600],"event":["Settled",960,1600],"state":[960,0,0]}
+    ],
+    "feesAndFailures": [
+      {"method":"lodge","sender":65537,"args":[0],"error":["AgentOnly",65537],"state":[960,0,0]},
+      {"method":"lodge","args":[0],"error":[],"state":[960,0,0]},
+      {"method":"lodge","args":[400],"event":["Lodged",400],"state":[960,0,400]},
+      {"method":"draw","sender":65537,"args":[50],"error":["AgentOnly",65537],"state":[960,0,400]},
+      {"method":"draw","args":[0],"error":["Dust"],"state":[960,0,400]},
+      {"method":"draw","args":[1],"error":["Dust"],"state":[960,0,400]},
+      {"method":"draw","args":[115792089237316195423570985008687907853269984665640564039457584007913129639935],"error":["NoLiquidity"],"state":[960,0,400]},
+      {"method":"draw","args":[200],"return":197,"event":["Funded",200,3],"state":[760,200,400]},
+      {"method":"draw","args":[40],"return":39,"event":["Funded",40,1],"state":[720,240,400]},
+      {"method":"settle","sender":65537,"args":[240,400],"error":["AgentOnly",65537],"state":[720,240,400]},
+      {"method":"settle","args":[0,0],"error":[],"state":[720,240,400]},
+      {"method":"settle","args":[241,401],"error":["Overpayment"],"state":[720,240,400]},
+      {"method":"settle","args":[240,401],"error":["ExcessBonds"],"state":[720,240,400]},
+      {"method":"settle","args":[240,400],"event":["Settled",240,400],"state":[960,0,0]}
+    ]
+  }
+}

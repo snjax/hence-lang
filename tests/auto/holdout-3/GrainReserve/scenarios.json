@@ -1,0 +1,38 @@
+{
+  "creator": 65536,
+  "views": ["inventory", "circulation"],
+  "initial": [119, 70],
+  "histories": {
+    "roundingAndClosure": [
+      {"method":"inventory","sender":65537,"args":[],"return":119,"state":[119,70]},
+      {"method":"subscribe","args":[9,15],"error":["OutsideQuote",16],"state":[119,70]},
+      {"method":"subscribe","args":[9,16],"return":16,"event":["Subscribed",9,16],"state":[135,79]},
+      {"method":"cashOut","args":[9,16],"error":["OutsideQuote",15],"state":[135,79]},
+      {"method":"cashOut","args":[9,15],"return":15,"event":["Cashed",9,15],"state":[120,70]},
+      {"method":"subscribe","args":[7,12],"return":12,"event":["Subscribed",7,12],"state":[132,77]},
+      {"method":"circulation","sender":65537,"args":[],"return":77,"state":[132,77]},
+      {"method":"cashOut","args":[77,132],"return":132,"event":["Cashed",77,132],"state":[0,0]},
+      {"method":"subscribe","args":[1,2],"error":["Closed"],"state":[0,0]},
+      {"method":"cashOut","args":[1,0],"error":["MissingSlips"],"state":[0,0]}
+    ],
+    "bookLimit": [
+      {"method":"subscribe","args":[1330,2261],"return":2261,"event":["Subscribed",1330,2261],"state":[2380,1400]},
+      {"method":"subscribe","args":[1,2],"error":["BookFull"],"state":[2380,1400]},
+      {"method":"cashOut","args":[10,17],"return":17,"event":["Cashed",10,17],"state":[2363,1390]}
+    ],
+    "warehouseLimit": [
+      {"method":"cashOut","args":[69,117],"return":117,"event":["Cashed",69,117],"state":[2,1]},
+      {"method":"subscribe","args":[1199,2398],"return":2398,"event":["Subscribed",1199,2398],"state":[2400,1200]},
+      {"method":"subscribe","args":[1,1],"error":["WarehouseFull"],"state":[2400,1200]},
+      {"method":"cashOut","args":[1200,2400],"return":2400,"event":["Cashed",1200,2400],"state":[0,0]}
+    ],
+    "guardOrder": [
+      {"method":"subscribe","sender":65537,"args":[0,0],"error":["ClerkOnly",65537],"state":[119,70]},
+      {"method":"cashOut","sender":65537,"args":[1,0],"error":["ClerkOnly",65537],"state":[119,70]},
+      {"method":"subscribe","args":[0,1],"error":[],"state":[119,70]},
+      {"method":"cashOut","args":[0,0],"error":[],"state":[119,70]},
+      {"method":"cashOut","args":[71,0],"error":["MissingSlips"],"state":[119,70]},
+      {"method":"subscribe","args":[115792089237316195423570985008687907853269984665640564039457584007913129639935,0],"error":["BookFull"],"state":[119,70]}
+    ]
+  }
+}

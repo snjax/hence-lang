@@ -1,0 +1,61 @@
+contract BondDesk {
+  const facility = 960
+  const bondIssue = 1760
+
+  state agent: address
+  state floatCash, principal, pledged: UInt
+  invariant floatCash + principal <= facility
+  invariant pledged <= bondIssue
+  invariant 5 * principal <= 3 * pledged
+
+  event Lodged(UInt)
+  event Funded(UInt, UInt)
+  event Settled(UInt, UInt)
+  error AgentOnly(address)
+  error ExcessBonds()
+  error NoLiquidity()
+  error Margin()
+  error Dust()
+  error Overpayment()
+
+  constructor() {
+    agent = msg.sender
+    floatCash = facility
+  }
+
+  external view liquidity() = floatCash
+  external view receivable() = principal
+  external view security() = pledged
+
+  external lodge(bonds: UInt) {
+    require msg.sender == agent else AgentOnly(msg.sender)
+    require bonds > 0
+    require bonds <= bondIssue - pledged else ExcessBonds()
+    pledged += bonds
+    emit Lodged(bonds)
+  }
+
+  external draw(gross: UInt) {
+    require msg.sender == agent else AgentOnly(msg.sender)
+    require gross <= floatCash else NoLiquidity()
+    require 5 * (principal + gross) <= 3 * pledged else Margin()
+    let fee = (gross * 3 + 199) / 200
+    require gross > fee else Dust()
+    floatCash -= gross
+    principal += gross
+    emit Funded(gross, fee)
+    return gross - fee
+  }
+
+  external settle(payment: UInt, release: UInt) {
+    require msg.sender == agent else AgentOnly(msg.sender)
+    require payment <= principal else Overpayment()
+    require release <= pledged else ExcessBonds()
+    require payment + release > 0
+    require 5 * (principal - payment) <= 3 * (pledged - release) else Margin()
+    floatCash += payment
+    principal -= payment
+    pledged -= release
+    emit Settled(payment, release)
+  }
+}

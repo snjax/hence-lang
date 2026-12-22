@@ -1,0 +1,12 @@
+{
+  "creator": 65536,
+  "constructor": [],
+  "paths": {
+    "liquidity": [["lodge", 65536, [555]], ["draw", 65536, [333]], ["liquidity", 65537, []]],
+    "receivable": [["lodge", 65536, [555]], ["draw", 65536, [333]], ["receivable", 65537, []]],
+    "security": [["lodge", 65536, [555]], ["security", 65537, []]],
+    "lodge": [["lodge", 65536, [555]]],
+    "draw": [["lodge", 65536, [555]], ["draw", 65536, [333]]],
+    "settle": [["lodge", 65536, [555]], ["draw", 65536, [333]], ["settle", 65536, [33, 55]]]
+  }
+}
