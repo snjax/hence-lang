@@ -41,7 +41,7 @@ def operand(image, pc, stack, key):
     return end, [f"  have p := {step}"]
 
 
-def obligations(j, m, a, *, mixed=False, entries="[]"):
+def obligations(j, m, a, *, mixed=False, entries="[]", compact_debits=False):
     """Keep arbitrary mathematical parameters opaque while simplifying the source."""
     args = [f"p{n}" for n in range(len(m["inputs"]))]
     bounds = " ".join(f"(a{n} : p{n} < 2^{ap.WIDTH[ty]})" for n, ty in enumerate(m["inputs"]))
@@ -96,6 +96,8 @@ theorem short{bind}{active} (w : e.static = false) (short : {val} < {amount}) :
         if mixed:
             yield "  all_goals try simp [spec]"
             return
+        if not compact_debits:
+            yield ""
         yield f"""theorem changes{bind}{active} (w : e.static = false) (enough : {amount} ≤ {val}) :
     {goal} (IR.Auto.Relation.assigned s {key} ({val} - {amount})) (.success 1) := by{simple}
   have funded := Nat.not_lt.mpr enough
@@ -127,9 +129,9 @@ theorem changes{bind} (w : e.static = false) :
   apply IR.Auto.Relation.assigned.equations"""
 
 
-def arm(j, m, a, image, closed, *, mixed=False):
+def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
     pc = image.starts[j]
-    yield from obligations(j, m, a, mixed=mixed)
+    yield from obligations(j, m, a, mixed=mixed, compact_debits=compact_debits)
     yield from ap.screen(j, m, image, closed)
     yield f"""theorem arm{j} : Handles spec code layout post m{j} {pc} (fun _ => []) := by
   intro i e s env good accepted p ready
@@ -234,7 +236,7 @@ def arm(j, m, a, image, closed, *, mixed=False):
   exact Or.inl ⟨_,_,_,plan,next,⟨logs,by simp [writable],_,paid⟩,frame⟩"""
 
 
-def generate(raw, data, image, init, *, trust=None):
+def generate(raw, data, image, init, *, trust=None, compact_debits=False):
     mixed = "constructor" in data
     accesses, tails = project(data) if mixed else (describe(data), None)
     d = data["ast"]["contract"]
@@ -269,7 +271,7 @@ def post := IR.Auto.Relation.{post} spec layout relationName capacity code
         if mixed and (row is None or row.value is not None):
             yield from auto_mixed.arm(j, tails[j], row, d, image, tactics)
         else:
-            yield from arm(j, m, row, image, closed, mixed=mixed)
+            yield from arm(j, m, row, image, closed, mixed=mixed, compact_debits=compact_debits)
     yield """theorem runtime : Routed spec layout code post := by
   apply dispatch.routePost
   · intro k

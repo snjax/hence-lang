@@ -109,6 +109,39 @@ def strict(folder):
     print("Strict build and replay verified. Rejected corrupted bytes, source, ABI, plan and proof.", flush=True)
 
 
+def debit_formats(package):
+    """Only the two complete historical reconstructions are accepted."""
+    raw = LIMITS.read_bytes()
+    parsed = auto.checker.parse(raw, direct=True)
+    proof = package / "AutoProof.lean"
+    original = proof.read_bytes()
+    compact = original
+    for j in (4, 5):
+        header = f"theorem changes{j} ".encode()
+        assert original.count(b"\n\n" + header) == 1
+        compact = compact.replace(b"\n\n" + header, b"\n" + header)
+        if j == 4:
+            mixed = compact
+
+    def regenerate(text):
+        proof.write_bytes(text)
+        (init, rt, local, _), _ = auto.checker._evidence(package, raw, parsed, direct=True, trust="native")
+        assert init and rt and local == text
+
+    try:
+        regenerate(original)
+        regenerate(compact)
+        for altered in (mixed, compact + b"\n"):
+            try:
+                regenerate(altered)
+            except ValueError as e:
+                assert "proof differs" in str(e)
+            else:
+                raise AssertionError("accepted noncanonical debit formatting")
+    finally:
+        proof.write_bytes(original)
+
+
 def native(folder):
     package = folder / "rights"
     args = (LIMITS, package, "--trust", "native")
@@ -117,6 +150,7 @@ def native(folder):
     report = json.loads((package / "trust.json").read_bytes())
     assert report["additional"] and all(row["provider"] == "native_decide" for row in report["additional"])
     charges(package)
+    debit_formats(package)
     wrong = folder / "Wrong.hence"
     for guard in ("quota(me, grantor) != 2^256 - 1", "quota(grantor, me) != 2^256 - 2"):
         wrong.write_text(LIMITS.read_text().replace("quota(grantor, me) != 2^256 - 1", guard))

@@ -300,7 +300,14 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, dire
     try:
         if indexed:
             import auto_relation_proof
-            parts = auto_relation_proof.generate(raw, parsed, image, init, trust=trust)
+            # The first mixed-constructor release omitted a blank line before
+            # each plain debit update. Select between the two complete local
+            # reconstructions, never normalize or elaborate the supplied text.
+            compact = False
+            if supplied is not None and "constructor" not in parsed:
+                compact = any(access.debit and f"\n\ntheorem changes{j} ".encode() not in supplied
+                              for j, access in enumerate(auto_relation_proof.describe(parsed)))
+            parts = auto_relation_proof.generate(raw, parsed, image, init, trust=trust, compact_debits=compact)
         else:
             leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
             instructions = create or (auto_instruction.IMPORT + "\n").encode() in supplied
