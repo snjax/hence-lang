@@ -55,26 +55,14 @@ class Artifact:
                    image.derived, image.banks, fees)
 
 
-def regular(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"expected a regular file at {path}")
-
-
 def read_hex(path, limit):
     """Migration and viewer files are bare lowercase hex with a final newline."""
-    regular(path)
+    auto_trust.regular(path)
     with path.open("rb") as stream:
         raw = stream.read(2 * limit + 2)
     if len(raw) > 2 * limit + 1 or not re.fullmatch(rb"(?:[0-9a-f]{2})+\n", raw):
         raise ValueError(f"expected canonical hex up to {limit} bytes in {path}")
     return bytes.fromhex(raw.decode("ascii"))
-
-
-def compare(path, expected, label):
-    regular(path)
-    with path.open("rb") as stream:
-        if stream.read(len(expected) + 1) != expected:
-            raise ValueError(f"{label} differs from the requested upgrade: {path}")
 
 
 def differences(a, b, *, keep_abi=False, keep_behavior=False):
@@ -383,15 +371,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         if migration_code is None:
             raise ValueError("--migration-proxy requires --migration-code")
         auto_proxy.validate(migration_proxy)
-    if check:
-        regular(out)
-        sidecar = out.with_name(out.name + ".trust.json")
-        if trust:
-            regular(sidecar)
-        elif sidecar.exists() or sidecar.is_symlink():
-            raise ValueError("unexpected trust report for strict upgrade, specify the matching --trust explicitly")
-    else:
-        auto_trust.check_output(out, trust)
+    output = auto_trust.ProofOutput(out, trust, check, "upgrade")
     if migration_code is not None:
         if not migrate_layout:
             raise ValueError("--migration-code requires --migrate-layout")
@@ -436,9 +416,7 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         imports.append("Hence.Automation.Solver")
     checker.dependencies(*imports)
     proof = assemble(a, b, trust=trust, **policy)
-    if check:
-        # Only the local reconstruction will ever be passed to Lean.
-        compare(out, proof.encode(), "proof")
+    output.compare(proof)
     print("Checking both code images and storage compatibility", flush=True)
     try:
         report = certify(a, b, proof, trust=trust, **policy)
@@ -449,13 +427,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         for difference in differences(a, b, keep_abi=keep_abi, keep_behavior=keep_behavior):
             print(f"upgrade: {difference}", file=sys.stderr)
         raise
-    if check:
-        if trust:
-            auto_trust.bind_proof(proof, report)
-            compare(sidecar, checker.obj(report), "trust report")
-        print(f"Verified existing upgrade proof with {trust or 'strict'} replay.", out)
-    else:
-        auto_trust.publish(out, proof, report)
+    output.finish(proof, report)
+    if not check:
         for path, key in ((migration_code, "execution"), (migration_init, "deployment")):
             if path is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)

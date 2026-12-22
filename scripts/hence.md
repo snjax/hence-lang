@@ -982,14 +982,20 @@ The `--compiler-only` flag requires `--trusted` and excludes `--linked` in the r
 ## Model property
 
 ```sh
-hence prove examples/auto/Product.hence --nondecreasing 'x * y' --out .work/PoolPolicy.lean
-hence build examples/auto/Product.hence .work/Pool
-hence prove examples/auto/Product.hence --nondecreasing 'x * y' --package .work/Pool
+pool=examples/auto/Product.hence
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check
+hence build "$pool" .work/Pool
+hence prove "$pool" --nondecreasing 'x * y' --out .work/PoolPolicy.lean --check --package .work/Pool
 ```
 
-The first command tests the formula on the DSL model. It takes expression over scalar fields. If successful, the `--out` retains proof of the model. The last command checks the same formula along with the `auto` package and transfers the result to the final series of calls. For [history](../Hence/IR/Auto/WorldProperty.lean), each pair of neighboring states and the result relative to the onset are checked. All frames have a storage address and a code address, the two addresses may differ. Arbitrary inputs, senders and gas budgets are allowed. At the transaction boundary, the result of decoding the computed fields should depend only on the persistent storage. The checker outputs this condition for package layout. Calls presuppose an already open frame and an acceptable initial state. Each test re-examines the approved text. [Boundaries of approval and tests](../examples/auto/README.md).
+The first two commands prove and replay a property of the DSL model alone. The expression can reference scalar fields and definitions. When a constructor takes arguments, the theorem covers transitions after any admissible initialization. Constructor arguments are out of scope in the expression. For example, use `hence prove examples/auto/Initial.hence --nonincreasing held`.
 
-In argument contracts, `prove` checks transitions after creation at all acceptable initial values. For example, `hence prove examples/auto/Initial.hence --nonincreasing held`. The formula shows the fields and the definitions of the contract. The parameters of the constructor are not included in its scope of visibility. With the `--package`, the specific constructor and its ABI are also re-checked.
+Auto supports `prove --check` for `--constant`, `--nondecreasing`, `--nonincreasing` and `--nondecreasing-ratio`. Give the original source, property and existing proof path. The checker regenerates the proof locally, compares it byte for byte, then sends only its own reconstruction to Lean. It leaves the files unchanged. Changes to the source, query or generator may require a new proof. For a trusted scalar proof, repeat the original `--trust` policy and supply the adjacent `.lean.trust.json` report. Replay checks the full list of trusted facts. Ratio proofs use the strict policy.
+
+The last command lifts that same model proof to a specific implementation. The checker independently reconstructs the package's deployment and runtime obligations, including constructor inputs and ABI, and checks the combined theorem. Repeat `--package` to check that implementation again. A proof saved with `--out` contains only the model part. With `--trust` the report covers the combined theorem, so repeat the original package choice as well.
+
+For a [history](../Hence/IR/Auto/WorldProperty.lean), the theorem compares each pair of consecutive states and also the initial and final states. Calls start in an entered frame from an admissible state. Inputs, senders and gas budgets may vary. Storage and code addresses remain fixed and can differ from each other. The checker also proves that the decoded state at transaction boundaries depends only on persistent storage. See [examples and limits](../examples/auto/README.md).
 
 ### Exact backing per share
 
@@ -997,7 +1003,7 @@ In argument contracts, `prove` checks transitions after creation at all acceptab
 vault=examples/auto/ShareLedger.hence
 hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean
 hence build "$vault" .work/Shares
-hence prove "$vault" --nondecreasing-ratio assets issued --package .work/Shares
+hence prove "$vault" --nondecreasing-ratio assets issued --out .work/Backing.lean --check --package .work/Shares
 ```
 
 The [claim](../Hence/DSL/Property/Ratio.lean) compares two distinct `UInt` state fields. If the initial pair is `(A, S)` and the final pair is `(B, T)`, every finite history must satisfy both `A * T <= B * S` and `S = 0 → T = 0`. Products are exact. Redeeming the last share is allowed. Once issuance reaches zero, it must stay there. A vault with a separate restart phase needs a different property. This proof concerns the two recorded totals. It does not establish external token settlement, price oracle correctness or a lower bound on each user's payout.

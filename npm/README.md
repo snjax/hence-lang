@@ -18,10 +18,13 @@ In a new directory, run
 hence examples
 src=examples/auto/Allocation.hence
 out=.work/Allocation
+hence prove "$src" --nondecreasing fees --out Fees.lean
 hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
-hence prove "$src" --nondecreasing fees --package "$out"
+hence prove "$src" --nondecreasing fees --out Fees.lean --check --package "$out"
 ```
+
+The first proof covers the source model alone. The final command reconstructs that proof, compares it to `Fees.lean` and lifts the result to the verified package. Omit `--package "$out"` to replay only the model proof. Use the same source, claim and trust policy each time.
 
 The first build compiles Lean modules and can take several minutes. `hence examples` refuses to overwrite an existing `examples/` directory. For a negative test, run `hence demo incidents --case ShareBurn`. Lean should accept the reference implementation and reject a change in rounding.
 

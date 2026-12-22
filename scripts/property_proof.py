@@ -454,12 +454,13 @@ end Hence.Request
                                 Path(tmp), expected, binding, trust, scopes, inventory=inventory)
 
 
-def prove(raw, query, out=None, package=None, *, trust=None, order="nondecreasing"):
-    auto_trust.check_output(out, trust)
+def prove(raw, query, out=None, package=None, *, trust=None, order="nondecreasing", check=False):
+    output = auto_trust.ProofOutput(out, trust, check, "property")
     parsed = parse(raw, query)
     proof = "\n".join(generate(raw, query, parsed, trust=trust, order=order)) + "\n"
+    output.compare(proof)
     report = certify(raw, query, parsed["abi"], proof, package, trust=trust, order=order)
-    auto_trust.publish(out, proof, report)
+    output.finish(proof, report)
     if package is not None:
         print(f"Proved for every finite run of the verified code in {package} including each World receipt with fixed storage and code addresses")
     d = parsed["ast"]["contract"]

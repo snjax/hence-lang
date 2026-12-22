@@ -635,7 +635,10 @@ def main():
                       help="with --bound, constrain successful uint256 view replies at any target. "
                            "Use a decimal limit or a zero-based uint256 argument in the outgoing ABI, "
                            "e.g. 'count()<=100' or 'quote(address,uint256)<=arg[1]'")
-    prop.add_argument("--out", type=Path, help="write the Lean proof on success")
+    prop.add_argument("--out", type=Path, help="save the Lean proof or select an existing proof for --check")
+    prop.add_argument("--check", action="store_true",
+                      help="recheck the proof at --out without executing supplied Lean. Auto only, with "
+                           "--constant, --nondecreasing, --nonincreasing or --nondecreasing-ratio")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -950,12 +953,17 @@ def main():
                            migration_proxy=addresses, migration_init=args.migration_init, migration_create=creation,
                            migration_readers=args.migration_reader, funded=args.funded, check=args.check)
         if args.command == "prove":
+            from property_proof import ORDERS, prove
+            order = next((k for k in ORDERS if getattr(args, k) is not None), None)
+            if args.check and (args.engine != "auto" or not (order or args.nondecreasing_ratio)):
+                raise ValueError("prove --check supports Auto --constant, --nondecreasing, "
+                                 "--nonincreasing and --nondecreasing-ratio only")
             if args.nondecreasing_ratio:
                 if args.assume or args.trust or args.engine != "auto":
                     raise ValueError("--nondecreasing-ratio requires the Auto kernel checker without assumptions")
                 import ratio_property
                 return ratio_property.prove(args.source.read_bytes(), *args.nondecreasing_ratio,
-                                            args.out, args.package)
+                                            args.out, args.package, check=args.check)
             if args.conserves_supply:
                 if args.assume or args.engine != "auto" or (args.trust and not args.package):
                     raise ValueError("--conserves-supply requires an account book and uses --trust only with --package")
@@ -994,15 +1002,13 @@ def main():
                     raise ValueError("--post requires --engine fixed")
                 import fixed_post
                 return fixed_post.prove(args.source, *args.post, args.out, args.package, trust=args.trust)
-            from property_proof import ORDERS, prove
-            order = next(k for k in ORDERS if getattr(args, k) is not None)
             try:
                 if args.engine == "fixed":
                     from fixed_property import prove as prove_fixed
                     return prove_fixed(args.source, getattr(args, order), args.out, args.package,
                                        trust=args.trust, order=order)
                 return prove(args.source.read_bytes(), getattr(args, order).encode(), args.out, args.package,
-                             trust=args.trust, order=order)
+                             trust=args.trust, order=order, check=args.check)
             except SystemExit as exc:
                 if "omega could not prove" in str(exc):
                     parser.exit(1, "hence: search did not establish the property. No counterexample was verified.\n"

@@ -56,9 +56,13 @@ grep -Fq 'Derived   fees = 10000 - (free + reserved)' allocation.log
 grep -Fq 'May write free, reserved, fees' allocation.log
 hence build "$src" "$out" --engine auto
 hence verify "$src" "$out" --engine auto
-hence prove "$src" --nondecreasing fees --package "$out"
+hence prove "$src" --nondecreasing fees --out Fees.lean
+hence prove "$src" --nondecreasing fees --out Fees.lean --check --package "$out" | tee fees.log
+grep -q 'Verified existing property proof with strict replay' fees.log
 [[ ! -e "$out/trust.json" ]]
 sed 's/10000/9000/g' "$src" > changed.hence
+if hence prove changed.hence --nondecreasing fees --out Fees.lean --check 2>error; then exit 1; fi
+grep -q 'proof differs' error
 if hence verify changed.hence "$out" --engine auto 2>error; then exit 1; fi
 grep -q 'source mismatch' error
 rate=examples/auto/curves/Rate.hence

@@ -119,9 +119,55 @@ def check_output(out, trust):
             raise FileExistsError(path)
 
 
+def regular(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"expected a regular file at {path}")
+
+
+class ProofOutput:
+    """A new proof or a read-only replay of an independently regenerated one."""
+    def __init__(self, out, trust, check, request):
+        self.out, self.trust, self.check, self.request = out, trust, check, request
+        if not check:
+            check_output(out, trust)
+            return
+        if out is None:
+            raise ValueError(f"--check requires --out with an existing {request} proof")
+        regular(out)
+        self.sidecar = out.with_name(out.name + ".trust.json")
+        if trust:
+            regular(self.sidecar)
+        elif self.sidecar.exists() or self.sidecar.is_symlink():
+            raise ValueError(f"unexpected trust report for strict {request}, specify the matching --trust explicitly")
+
+    def _compare(self, path, expected, label):
+        regular(path)
+        with path.open("rb") as stream:
+            if stream.read(len(expected) + 1) != expected:
+                raise ValueError(f"{label} differs from the requested {self.request}: {path}")
+
+    def compare(self, proof):
+        # Supplied bytes are data only. The checker receives the local string.
+        if self.check:
+            self._compare(self.out, proof.encode(), "proof")
+
+    def finish(self, proof, report):
+        if not self.check:
+            publish(self.out, proof, report)
+            return
+        if self.trust:
+            self._compare(self.sidecar, encode_report(proof, report).encode(), "trust report")
+        print(f"Verified existing {self.request} proof with {self.trust or 'strict'} replay.", self.out)
+
+
 def bind_proof(proof, report):
     """Bind a trust report to the same certificate text with or without a sidecar."""
     report["sourceProofSHA256"] = hashlib.sha256(proof.encode()).hexdigest()
+
+
+def encode_report(proof, report):
+    bind_proof(proof, report)
+    return json.dumps(report, sort_keys=True, indent=2) + "\n"
 
 
 def publish(out, proof, report, *, announce=True):
@@ -132,8 +178,7 @@ def publish(out, proof, report, *, announce=True):
             f.write(proof)
     if report is not None:
         from collections import Counter
-        bind_proof(proof, report)
-        encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
+        encoded = encode_report(proof, report)
         if out is None:
             print(encoded, end="")
         else:

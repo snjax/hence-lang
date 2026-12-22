@@ -234,6 +234,7 @@ def main():
         *(["--unscoped"] if args.linked else []), *(["--gated-proxy"] if args.linked and upgrade else []))
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
     run(sys.executable, "-B", "scripts/test_auto_sum_property.py")
+    run(sys.executable, "-B", "scripts/test_property_replay.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_auto_sum_system.py",
         *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_guarded_providers.py", *(["--lean"] if args.linked else []))

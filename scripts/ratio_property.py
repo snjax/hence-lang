@@ -111,8 +111,8 @@ def certify(raw, asset, shares, abi, proof, package=None):
                        "property-ratio" + ("-linked" if package is not None else ""))
 
 
-def prove(raw, asset, shares, out=None, package=None):
-    auto_trust.check_output(out, None)
+def prove(raw, asset, shares, out=None, package=None, *, check=False):
+    output = auto_trust.ProofOutput(out, None, check, "property")
     quote(asset)
     quote(shares)
     if asset == shares:
@@ -125,8 +125,9 @@ def prove(raw, asset, shares, out=None, package=None):
         raise ValueError("expected two declared UInt fields and at least one method")
     run(ROOT, "build", "Hence.DSL.Property.Ratio")
     proof = "\n".join(generate(raw, d, asset, shares)) + "\n"
+    output.compare(proof)
     report = certify(raw, asset, shares, parsed["abi"], proof, package)
-    auto_trust.publish(out, proof, report)
+    output.finish(proof, report)
     print(f"Proved {d['name']} {asset}/{shares} cannot decrease while {shares} is positive "
           f"and zero {shares} is terminal. Methods checked: {len(d['methods'])}.")
     if package is not None:
