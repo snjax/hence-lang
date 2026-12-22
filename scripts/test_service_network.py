@@ -58,7 +58,57 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
 
 example (h : NetworkDelivery) : ServiceRoots.Prefixes plan launched
     (Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched) :=
-  h.2.2.2.2.2.2.2.1.2
+  h.2.2.2.2.2.2.2.1.2.1
+
+-- The verified account book discharges readiness. No execution hypothesis
+-- or conflict alternative remains for future local calls.
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
+    (pass : Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites xs = true) :
+    ∃ qs k, driveJournal launched xs = some (qs,k) ∧
+      Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
+        launched accountBook xs qs k :=
+  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).1 xs pass
+
+example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request) {qs k}
+    (ran : driveJournal launched xs = some (qs,k))
+    (direct : xs.all (ServiceRoots.inPlan plan) = true)
+    (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites qs = true) :
+    Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
+      launched accountBook xs qs k :=
+  (h.2.2.2.2.2.2.2.1.2.2 accountBook h.2.2.2.2.2.2.2.2.1.1).2 xs qs k ran direct pass
+
+-- Run the actual CREATE images. Keep separate allowances on the pool and
+-- token, discard a successful overwrite and read both original amounts.
+private def call (site : Bundle.Item) (m : Exchange.Method) (args : List Nat) :
+    IR.Auto.ServiceReplay.Request :=
+  let data := EVM.write 4 (Exchange.entry m).tag ++ args.flatMap (EVM.write 32)
+  {frame := ⟨site.target,site.target,creator,0,data,100000,false⟩,opening := some {}}
+
+private def mixed := [
+  call site2 .approve [site3.target.val,17],call site0 .approve [site3.target.val,23],
+  {call site2 .approve [site3.target.val,99] with keep := false},
+  call site0 .allowance [creator.val,site3.target.val],
+  call site2 .allowance [creator.val,site3.target.val]]
+
+-- The quote enters the token and then reverts. Its token balance read
+-- still matters even though neither parent request uses an allowance.
+private def interacting := [call site2 .setup [site0.target.val],
+  call site2 .getEthToTokenInputPrice [1000000000]]
+
+private def inspect (xs : List IR.Auto.ServiceReplay.Request) :=
+  match driveJournal launched xs with
+  | none => none
+  | some (qs,_) => some (qs.map fun (q : RecordedCall) => (q.receipt.exit,q.receipt.observed.length),
+      Market.Replay.Book.covers accountBook serviceRoots tokenSites qs,
+      Market.Replay.Book.covers [creator.val] serviceRoots tokenSites qs)
+
+example : Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites mixed = true ∧
+    Market.Replay.Book.preflight [creator.val] serviceRoots plan tokenSites mixed = false ∧
+    inspect mixed = some ([1,1,1,23,17].map (fun n => (.returned (EVM.write 32 n),0)),true,false) := by
+  native_decide
+
+example : Market.Replay.Book.preflight accountBook serviceRoots plan tokenSites interacting = false ∧
+    inspect interacting = some ([(.returned [],0),(.reverted [],1)],true,false) := by native_decide
 
 example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
     = false := by native_decide
@@ -103,6 +153,7 @@ def main():
         assert network["interleaved"]["projectionRequires"] == ["ServiceRoots.Stable"]
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
         inputs = network["interleaved"]["universal"]
+        assert inputs["participants"] == verify_market.history_report()["funded"]["participants"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")

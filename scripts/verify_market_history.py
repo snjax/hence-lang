@@ -12,7 +12,7 @@ from service_requests import read_requests
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
-from verify_market import MODEL, MODEL_PROOF, NETWORKS, literals, load
+from verify_market import MODEL, MODEL_PROOF, NETWORKS, literals, load, participant_report
 
 MODULES = (NETWORKS, "Hence.DSL.Service.Json", *receipts.MODULES,
            "Hence.Market.Book", *service_network.MODULES)
@@ -62,12 +62,13 @@ def network(replay, fresh=None):
     _, origins, declarations, book, checked = receipts.participants()
     # The fixed five images and post-CREATE balances must discharge funding.
     # A hint from the producer cannot weaken the expected theorem.
-    claim, term = receipts.histories(origins, True)
-    result = "Market.Replay.Results serviceSpec.result serviceRoots plan creator tokenSites launched"
-    term = f"""(fun prior : {claim} => And.intro prior
-      (ServiceRoots.prefixes (claim := {result})
-        (cert.deployed settled free).installed linked prior.2.1)) ({term})"""
-    claim = f"({claim} ∧ ServiceRoots.Prefixes plan launched ({result}))"
+    claim = "Market.NetworkHistories.Deployed serviceRoots plan creator tokenSites launched"
+    term = f"""Market.NetworkHistories.deployed Market.delivery.networks
+      (cert.deployed settled free) linked subset
+      (by simp only [serviceRoots,List.forall_mem_cons]
+          repeat' first | exact List.forall_mem_nil _ | constructor)
+      {origins} (fun _ => rfl) (((trace.take Request.plan.length).getLast?.map (·.balances)).getD [])
+      rfl (by native_decide)"""
     extra = f"""{book} ∧ ServiceRoots.Decides plan launched ∧
   workload.any (ServiceRoots.admission plan launched) = true"""
     proof = f"""Market.Replay.Book.Certified.withAdmission ({checked})
@@ -190,6 +191,7 @@ def certify(files, directory, out, *, compare=False, model=False, requests=None,
         ["Funds.total < EVM.modulus", "Funds.noDelegate"])
     universal["prefixes"] = dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
                                  checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")
+    universal["participants"] = participant_report()
     summary["serviceNetwork"]["interleaved"]["universal"] = universal
     summary["serviceNetwork"]["interleaved"]["book"] = receipts.book_report()
     if baseline:

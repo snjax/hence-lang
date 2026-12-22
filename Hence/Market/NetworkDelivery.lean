@@ -52,4 +52,29 @@ theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHist
   rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
   exact ⟨s,valid,rep⟩
 
+/-- Specialize the same network guarantee at the verified CREATE boundary.
+    No new installation, balance, origin or funding proof is needed per input. -/
+def NetworkHistories.Deployed (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) : Prop :=
+  (Replay.Universal serviceSpec.result roots plan creator tokens j ∧
+   Replay.Funded serviceSpec.result roots plan creator tokens j ∧
+   Replay.CheckedInputs serviceSpec.result roots plan creator tokens j) ∧
+  ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
+  Replay.Book.Participants serviceSpec.result roots plan creator tokens j
+
+theorem NetworkHistories.deployed (h : NetworkHistories body)
+    {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}
+    {l : Bundle.Ledger} (dep : Bundle.Deployed creator l plan j)
+    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary) (subset : roots ⊆ plan)
+    (images : ∀ d ∈ roots, d.image = body ∧ d.post = EVM.Deployment.initial d.target.val d.access)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (empty : ∀ a, l.code a = []) (rows : List (Address × Nat))
+    (balances : l.balance = fun a => (rows.lookup a).getD 0)
+    (checked : Replay.fundingCheck plan rows = true) :
+    NetworkHistories.Deployed roots plan creator tokens j := by
+  obtain ⟨small,safe⟩ := Replay.fundingCheck.sound dep empty rows balances checked
+  obtain ⟨all,_,rest⟩ := h dep.installed linked subset images origins
+  obtain ⟨funded,inputs,others⟩ := rest small safe
+  exact ⟨⟨all,funded,inputs⟩,others⟩
+
 end Hence.Market

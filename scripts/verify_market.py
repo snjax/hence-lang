@@ -94,13 +94,16 @@ end Hence.Request
     return expected, binding
 
 
-def history_report():
-    """Hypotheses about arbitrary networks, distinct from one checked CREATE plan."""
-    participants = dict(
+def participant_report():
+    return dict(
         theorem="Market.Replay.Book.Participants", ready="Market.Replay.Book.ready",
         preflight=dict(check="Market.Replay.Book.preflight", inputs="requestsOnly",
                        requires=["Request.free", "directEntry", "decodedLocalPoolOrLocalImage", "coveredCells"]),
         observed=dict(check="Market.Replay.Book.covers", requires=["driveJournal", "ServiceRoots.inPlan"]))
+
+
+def history_report():
+    """Hypotheses about arbitrary networks, distinct from one checked CREATE plan."""
     return dict(theorem="Market.NetworkHistories", roots="freshInstalledCopies",
                 requires=["Bundle.Installed", "ServiceNetwork", "TokenPeers.Origin"],
                 universal="Market.Replay.Universal",
@@ -109,7 +112,7 @@ def history_report():
                 conflicts=["Market.Replay.PoolConflict", "Market.Replay.TokenConflict"],
                 funded=dict(theorem="Market.Replay.Funded", conditions=["Funds.total < EVM.modulus", "Funds.noDelegate"],
                             checkedInputs="Market.Replay.CheckedInputs", prefixes="ServiceRoots.Prefixes",
-                            inputs="allFiniteLists", stop="ServiceRoots.Blocked", participants=participants))
+                            inputs="allFiniteLists", stop="ServiceRoots.Blocked", participants=participant_report()))
 
 
 def check(files, *, model=False):

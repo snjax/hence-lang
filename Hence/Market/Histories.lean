@@ -116,6 +116,17 @@ theorem Universal.funded (h : Universal result roots plan creator tokens j)
 def fundingCheck (plan : List Bundle.Item) (rows : List (Address × Nat)) : Bool :=
   decide ((rows.map Prod.snd).sum < EVM.modulus) && plan.all (fun d => Funds.noDelegate d.image)
 
+theorem fundingCheck.sound {l : Bundle.Ledger} (dep : Bundle.Deployed creator l plan j)
+    (empty : ∀ a, l.code a = []) (rows : List (Address × Nat))
+    (balances : l.balance = fun a => (rows.lookup a).getD 0)
+    (checked : fundingCheck plan rows = true) :
+    Funds.total j.ledger.balance < EVM.modulus ∧
+      ∀ a, Funds.noDelegate (j.ledger.code a) = true := by
+  simp only [fundingCheck,Bool.and_eq_true,decide_eq_true_eq] at checked
+  refine ⟨?_,Funds.of_plan dep empty checked.2⟩
+  rw [dep.balances,balances]
+  exact Nat.lt_of_le_of_lt (Funds.total_lookup_le rows) checked.1
+
 theorem Universal.withFunds (h : Universal result roots plan creator tokens j)
     {l : Bundle.Ledger} (dep : Bundle.Deployed creator l plan j)
     (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
@@ -124,10 +135,8 @@ theorem Universal.withFunds (h : Universal result roots plan creator tokens j)
     (checked : fundingCheck plan rows = true) :
     Universal result roots plan creator tokens j ∧
     Funded result roots plan creator tokens j := by
-  simp only [fundingCheck,Bool.and_eq_true,decide_eq_true_eq] at checked
-  refine ⟨h,h.funded dep.installed linked ?_ (Funds.of_plan dep empty checked.2)⟩
-  rw [dep.balances,balances]
-  exact Nat.lt_of_le_of_lt (Funds.total_lookup_le rows) checked.1
+  obtain ⟨small,safe⟩ := fundingCheck.sound dep empty rows balances checked
+  exact ⟨h,h.funded dep.installed linked small safe⟩
 
 def CheckedInputs (result : HistoryResult)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) : Prop :=
