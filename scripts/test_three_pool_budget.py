@@ -1,0 +1,100 @@
+"""Check upfront reservation and actual ETH settlement on the ThreePool access-list trace.
+
+Keep every deployment, input, limit and access list. Assign two extra senders
+to caller-independent views, vary gas prices and fund each payer separately.
+"""
+from collections import Counter
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import gas_meter
+import lake_build
+from fixed_project_replay import gas_column
+from verify_three_pool import ROOT, scenario
+
+ARCHIVE = ROOT / "bench/results/three_pool/access"
+IMPORTS = ("Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalClosed",
+           "Hence.ThreePool.Code", "Hence.CurveLP.Text", "Hence.CurveLP.Headers",
+           "Hence.CurveLP.Code", "Hence.CurveLP.Replay", "Hence.Token.Image")
+IMAGES = "(ThreePool.init,ThreePool.code),(Token.init,Token.code),(CurveLP.init,CurveLP.code)"
+VIEWS = {"get_dy", "get_dy_underlying", "get_virtual_price", "calc_token_amount",
+         "coins", "balances", "owner", "admin_balances", "future_A", "admin_fee", "fee"}
+
+
+def workload():
+    rows = [json.loads(line) for line in (ARCHIVE / "history.jsonl").read_text().splitlines()]
+    gas = gas_column((ARCHIVE / "gas.tsv").read_bytes(), "ThreePool", len(rows))
+    funds, bills = Counter(), Counter()
+    deployments, requests = [], []
+    for i, (r, used) in enumerate(zip(rows, gas, strict=True)):
+        item = {k: r[k] for k in ("from", "to", "input", "timestamp", "accessList") if k in r}
+        if r["type"] == "CREATE":
+            deployments.append(dict(item, role=r["role"], gasLimit=r["gasLimit"]))
+            continue
+        if r["method"] in VIEWS:
+            item["from"] = f"0x{0xa000 + i % 2:040x}"
+        price = 1 + i % 5
+        overhead = gas_meter.intrinsic(bytes.fromhex(r["input"][2:]))
+        overhead += gas_meter.access_fee(gas_meter.access_list(r.get("accessList", [])))
+        requests.append(dict(item, frameGas=r["gasLimit"] - overhead, gasPrice=price, value=r["value"], keep=True))
+        funds[item["from"]] += price * r["gasLimit"] + r["value"]
+        bills[item["from"]] += price * used
+    assert (len(deployments), len(requests), len(funds)) == (5, 59, 3)
+    return dict(deployments=deployments, balances=funds, requests=requests), bills, rows[5:]
+
+
+def render(path):
+    data, bills, calls = workload()
+    path.write_text(json.dumps(data))
+    history, (terms, _, _) = scenario(None, path)
+    trace, _ = history.definition("trace", IMAGES)
+    books = [f"⟨{d['to']},{d['from']}⟩" for d in data["deployments"] if d["role"].startswith("coin")]
+    expected = ", ".join(str(r["ok"]).lower() for r in calls)
+    children = sum(len(r["children"]) for r in calls)
+    imports = "\n".join(f"import {module}" for module in IMPORTS)
+    return f"""{imports}
+namespace Hence.Tests.PaidPool
+open World World.Execution IR.Auto IR.Auto.Batch IR.Auto.Batch.JournalReplay
+{trace}
+def lp : Address := {history.workload.addresses['lp']}
+def books : List ProjectReplay.Book := [{', '.join(books)}]
+def model := CurveLP.Replay.model 2 trace "Curve.fi DAI/USDC/USDT".toUTF8.toList "3Crv".toUTF8.toList 18 0
+def roots : List ProjectReplay.Root := ⟨lp,CurveLP.code,some (LeafReplay.tags model)⟩ ::
+  books.map (fun b => ⟨b.token,Token.code,none⟩)
+def xs := ([{', '.join(terms)}] : List (Option ServiceReplay.Request)).filterMap id
+def bills : ProjectReplay.Funds := [{', '.join(f'({a},{v})' for a, v in bills.items())}]
+def test : IO Unit := do
+  let some a := deploy [{IMAGES}] trace roots | throw <| IO.userError "deployment failed"
+  let who := Participants.derive lp books xs
+  let admit := fun d => Participants.admit d who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) xs
+  unless xs.length == {len(calls)} && Participants.ready who books && admit a do
+    throw <| IO.userError "paid history rejected"
+  let j := a.entry
+  for (sender,_) in bills do
+    let balance := fun x => j.ledger.balance x - if x == sender then 1 else 0
+    let short : State := {{j with ledger := {{j.ledger with balance}}}}
+    if ServiceReplay.Budget.check short xs then throw <| IO.userError "underfunded payer admitted"
+  let some (qs,k) := ServiceReplay.driveJournal j xs | throw <| IO.userError "execution failed"
+  let exits := qs.map (fun q => q.receipt.exit.success)
+  let nested := qs.foldl (fun m q => m + q.receipt.observed.length) 0
+  unless exits == [{expected}] && nested == {children} do throw <| IO.userError "trace mismatch"
+  for (sender,n) in bills do
+    unless k.ledger.balance sender + n == j.ledger.balance sender do
+      throw <| IO.userError "settled fee mismatch"
+  IO.println s!"paid={{qs.length}} children={{nested}} payers={{bills.length}} charges={{bills.map Prod.snd}}"
+#eval test
+end Hence.Tests.PaidPool
+"""
+
+
+def main():
+    with TemporaryDirectory() as work:
+        test = Path(work) / "PaidPool.lean"
+        test.write_text(render(Path(work) / "inputs.json"))
+        lake_build.build(*IMPORTS)
+        lake_build.run(ROOT, "env", "lean", "--trust=0", str(test), check=True)
+
+
+if __name__ == "__main__":
+    main()

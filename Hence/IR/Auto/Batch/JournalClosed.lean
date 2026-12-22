@@ -1,4 +1,5 @@
 import Hence.IR.Auto.Batch.ParticipantInputs
+import Hence.IR.Auto.JournalBudget
 
 /-! Admission independent of later receipts or storage keys. A retained
     ordinary handoff is checked on the activation ledger. Every subsequent
@@ -19,15 +20,15 @@ variable {scope σ : Type} {token : Address} {catalog : Catalogs} {initial : DSL
   {who : List Nat} {a : Deployment} {xs : List Request} {key : Nat} {sig : DSL.Signature}
 
 /-- The first request is checked on the initial state. All later tests are
-    on top-level inputs. Zero value and no external gas charge give solvency
-    independently of previous transactions. Gas limits remain unrestricted. -/
+    on top-level inputs. Reserve the full gas charge and value separately
+    for each payer. A free frame consumes no reserve. -/
 def admit (a : Deployment) (who : List Nat) (token : Address) (books : List Book)
     (key : Nat) (accepts : ExceptionSet) [DecidablePred accepts] : List Request → Bool
   | [] => false
   | i :: rest =>
     handoff a token key i && !decide (accepts (Pure.input i.frame)) &&
     direct a rest && rest.all (fun r => r.frame.owner != token || r.frame.sender != a.client.target) &&
-    (i::rest).all (fun r => r.frame.value == 0 && r.fee.isNone) &&
+    Budget.check a.entry (i::rest) &&
     preflight who token books (i::rest)
 
 section Inputs
@@ -43,7 +44,28 @@ private theorem prefixOK {later : List Request} {i : Request}
   | cons j js =>
     right
     simp only [List.cons_append,admit,direct,preflight,List.all_cons,List.all_append,Bool.and_eq_true] at ok ⊢
-    exact ⟨⟨⟨⟨ok.1.1.1.1,ok.1.1.1.2.1⟩,ok.1.1.2.1⟩,ok.1.2.1,ok.1.2.2.1⟩,ok.2.1,ok.2.2.1⟩
+    have funded := Budget.initial (xs := j::js) (ys := i::later) ok.1.2
+    exact ⟨⟨⟨⟨ok.1.1.1.1,ok.1.1.1.2.1⟩,ok.1.1.2.1⟩,funded⟩,ok.2.1,ok.2.2.1⟩
+
+/-- The observed-prefix test follows from the input-only reserve.
+    No success or termination hypothesis is needed. -/
+private theorem affordableOfBudget (inputs : direct a xs = true)
+    (funded : Budget.check a.entry xs = true) : affordable a.entry xs = true := by
+  apply Bool.or_eq_true_iff.mpr
+  right
+  generalize seen : inspect a.entry xs = pair
+  obtain ⟨qs,k⟩ := pair
+  obtain ⟨past,later,eq,ran,_⟩ := inspect.sound seen
+  have len : qs.length = past.length := by
+    simpa only [List.length_map] using congrArg List.length (ServiceRoots.journalOrder ran)
+  subst xs
+  dsimp only
+  rw [len,List.getElem?_append_right (Nat.le_refl _),Nat.sub_self]
+  cases later with
+  | nil => rfl
+  | cons r rest =>
+    exact decide_eq_true (Budget.payable funded
+      (fun i m => (direct.iff.mp inputs i (List.mem_append_left _ m)).1) ran)
 
 private theorem prepare (ok : admit a who token books key accepts xs = true) :
     setupScope (some a) token key xs = true ∧ direct a xs = true ∧
@@ -52,15 +74,16 @@ private theorem prepare (ok : admit a who token books key accepts xs = true) :
   | nil => contradiction
   | cons i rest =>
     simp only [admit,Bool.and_eq_true] at ok
-    obtain ⟨⟨⟨⟨⟨first,_⟩,later⟩,senders⟩,free⟩,scope⟩ := ok
+    obtain ⟨⟨⟨⟨⟨first,_⟩,later⟩,senders⟩,funded⟩,scope⟩ := ok
     have one : direct a [i] = true := by
       simp only [handoff,Bool.and_eq_true] at first
       exact first.1.1.1.1
-    refine ⟨Bool.and_eq_true_iff.mpr ⟨first,Bool.and_eq_true_iff.mpr
-      ⟨Bool.and_eq_true_iff.mpr ⟨later,senders⟩,Bool.or_eq_true_iff.mpr (.inl free)⟩⟩,?_,?_⟩
-    · change direct a ([i] ++ rest) = true
+    have inputs : direct a (i::rest) = true := by
+      change direct a ([i] ++ rest) = true
       rw [direct,List.all_append]
       exact Bool.and_eq_true_iff.mpr ⟨one,later⟩
+    refine ⟨Bool.and_eq_true_iff.mpr ⟨first,Bool.and_eq_true_iff.mpr
+      ⟨Bool.and_eq_true_iff.mpr ⟨later,senders⟩,affordableOfBudget inputs funded⟩⟩,inputs,?_⟩
     · simp only [preflight,List.all_eq_true,List.contains_iff_mem] at scope
       exact fun r h _ m => scope r h _ m
 end Inputs
