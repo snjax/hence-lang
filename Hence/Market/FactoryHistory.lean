@@ -55,12 +55,15 @@ theorem kept (published : Published net j xs k) (apart : net.owner ∉ tokens)
   obtain ⟨nz,native,code,state⟩ := origins x mem
   exact ⟨nz,native,same.code.trans code,same.current.trans state⟩
 
+def afterSetup (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
+    (creator : Address) (who : List Nat) (next : State → Bool) : Bool :=
+  Funds.noDelegate net.runtime && xs.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ tokens)) &&
+    Book.ready who creator && FactorySeries.check net j xs next
+
 def check (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
     (creator : Address) (who : List Nat) (trades : Option (List Request)) : Bool :=
-  Funds.noDelegate net.runtime && xs.all (fun x => decide (x.asset.val ≠ 0 ∧ x.asset ∈ tokens)) &&
-    Book.ready who creator &&
-    FactorySeries.check net j xs fun k =>
-      trades.any (Book.check who (roots k xs) (plan k xs tokens) tokens k)
+  afterSetup net j xs tokens creator who fun k =>
+    trades.any (Book.check who (roots k xs) (plan k xs tokens) tokens k)
 
 /-- A fresh participant set and a new input sequence may be chosen after
     publication. The schedule needs only the proper prefixes to forecast
@@ -93,7 +96,7 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
     (small : Funds.total j.ledger.balance < EVM.modulus)
     (ok : check net j xs tokens creator who trades = true) :
     Result net j xs tokens creator who trades := by
-  simp only [check,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
+  simp only [check,afterSetup,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨safe,assets⟩,ready⟩,pass⟩ := ok
   obtain ⟨k,ran,published,used⟩ := FactorySeries.certify cert pass
   have subset : roots k xs ⊆ plan k xs tokens := fun _ mem => List.mem_append_left _ mem

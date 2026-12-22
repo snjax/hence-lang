@@ -21,7 +21,7 @@ from test_atomic_factory import (
 
 MODULES = ("Hence.IR.Auto.AtomicFactory", "Hence.IR.Auto.FactoryLink",
            "Hence.IR.Auto.Batch.FundedInputs", "Hence.Market.NextSeries",
-           "Hence.Market.RouteOrderProgress")
+           "Hence.Market.RouteOrderProgress", "Hence.Market.FactoryInputs")
 LIMIT = 1_000_000
 
 
@@ -314,23 +314,31 @@ def scenario : Option Market.FactoryHistory.Input := do
   let issues ← (registrations.zip (tokenSites.zip pools)).mapM fun (r,a,p) => do
     let i ← AtomicFactory.request factorySite r
     return (⟨a,p,i⟩ : FactorySeries.Issue)
-  return ⟨initial,launches,creator,tokenSites,issues,accountBook,FundedInputs.requests activity⟩
+  let xs ← FundedInputs.requests activity
+  let who := Market.Replay.Book.fromAddresses creator (issues.map (·.pool) ++ tokenSites) xs
+  return ⟨initial,launches,creator,tokenSites,issues,who,some xs⟩
 
 theorem deployedAndTraded :
-    ∃ i, scenario = some i ∧ Verified initFactory profile i := by
+    ∃ i, scenario = some i ∧ InputAudit initFactory profile i := by
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,linked,_⟩ := delivered
-  have accepted : scenario.any (accepts initFactory profile) = true := by native_decide
+  have accepted : scenario.any (admitsInputs initFactory profile) = true := by native_decide
   cases s : scenario with
   | none => rw [s] at accepted; exact (Bool.false_ne_true accepted).elim
   | some i =>
     rw [s] at accepted
-    exact ⟨i,rfl,linked factorySite i accepted⟩
+    exact ⟨i,rfl,inputAudit (boot := initFactory) (net := profile) (i := i) linked accepted⟩
 
 def controls : Bool := Id.run do
   let some i := scenario | return false
   let a :: b :: _ := i.issues | return false
   let test := accepts initFactory profile
-  return !test {i with issues := [{a with pool := b.pool},b]} &&
+  let extra := {i with participants := factorySite.val :: i.participants}
+  let audit := admitsInputs initFactory profile
+  let some (x :: xs) := i.requests | return false
+  let wrong := {x with frame := {x.frame with codeAt := factorySite, owner := factorySite}}
+  return test extra && !audit extra &&
+    !audit {i with requests := some (wrong :: xs)} &&
+    !test {i with issues := [{a with pool := b.pool},b]} &&
     !test {i with issues := [a,{b with asset := a.asset}]} &&
     !test {i with participants := i.participants.erase i.creator.val} &&
     !test {i with requests := none}

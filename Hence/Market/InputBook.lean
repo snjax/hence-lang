@@ -20,28 +20,39 @@ def addressArgs (data : EVM.Bytes) : List Nat := Id.run do
   let some args := DSL.Service.decode types words | return []
   return (types.zip args).filterMap fun (ty,v) => if ty == .address then some v else none
 
-def fromInputs (creator : Address) (plan : List Bundle.Item) (xs : List Request) : List Nat :=
-  (0 :: creator.val :: plan.map (·.target.val) ++ xs.flatMap fun i =>
+def fromAddresses (creator : Address) (targets : List Address) (xs : List Request) : List Nat :=
+  (0 :: creator.val :: targets.map (·.val) ++ xs.flatMap fun i =>
     i.frame.sender.val :: addressArgs i.frame.data).eraseDups
+
+def fromInputs (creator : Address) (plan : List Bundle.Item) (xs : List Request) : List Nat :=
+  fromAddresses creator (plan.map (·.target)) xs
 
 def admitsInputs (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) (xs : List Request) : Bool :=
   Next.checkCovered (fromInputs creator plan xs) roots plan creator tokens j xs
 
-def InputAudit (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
+def InputAuditAt (result : HistoryResult) (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) (input : Option (List Request)) : Prop :=
   ∃ xs, input = some xs ∧
     let who := fromInputs creator plan xs
     admitsInputs roots plan creator tokens j xs = true ∧
     Series.Scheduled (Next.withPeers who roots) (Next.checkStep who roots plan) j xs ∧
     ∃ qs k, driveJournal j xs = some (qs,k) ∧
-      Audited serviceSpec.result roots plan creator tokens j who xs qs k
+      Audited result roots plan creator tokens j who xs qs k
+
+theorem inputAuditAt {result roots plan creator tokens j input}
+    (h : Next.Covered result roots plan creator tokens j)
+    (ok : Option.any (admitsInputs roots plan creator tokens j) input = true) :
+    InputAuditAt result roots plan creator tokens j input := by
+  obtain ⟨xs,eq,pass⟩ := (Option.any_eq_true _ _).mp ok
+  exact ⟨xs,eq,pass,h (fromInputs creator plan xs) xs pass⟩
+
+def InputAudit := InputAuditAt serviceSpec.result
 
 theorem inputAudit {roots plan creator tokens j input}
     (h : NetworkHistories.Deployed roots plan creator tokens j)
     (ok : Option.any (admitsInputs roots plan creator tokens j) input = true) :
-    InputAudit roots plan creator tokens j input := by
-  obtain ⟨xs,eq,pass⟩ := (Option.any_eq_true _ _).mp ok
-  exact ⟨xs,eq,pass,h.covered (fromInputs creator plan xs) xs pass⟩
+    InputAudit roots plan creator tokens j input :=
+  inputAuditAt h.covered ok
 
 end Hence.Market.Replay.Book
