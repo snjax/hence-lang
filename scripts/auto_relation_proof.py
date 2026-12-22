@@ -66,6 +66,36 @@ def obligations(j, m, a):
   simp only [IR.Auto.Relation.table,relationName] at width
   {sim}
   all_goals simp [Equations,equation,Equation.holds]"""
+    elif a.debit:
+        val = f"IR.Auto.Relation.table relationName s {symbol(a.left)} {symbol(a.right)}"
+        amount = symbol(a.value)
+        maximum = f"{val} = modulus - 1"
+        active = f" (active : ¬{maximum})" if a.skip_maximum else ""
+        # Keep operands abstract when eliminating enabled, underfunded and the debit equations.
+        prep = "simp only [IR.Auto.Relation.table, relationName, modulus] at "
+        if a.skip_maximum:
+            yield f"""theorem skipped{bind} (full : {maximum}) :
+    {goal} s (.success 1) := by
+  {prep}full
+  {sim}
+  all_goals simp [Equations,equation,Equation.holds]"""
+        simple = f"\n  {prep}active" if a.skip_maximum else ""
+        yield f"""theorem readonly{bind}{active} (ro : e.static = true) :
+    {goal} s (.failure .staticViolation) := by{simple}
+  {sim}
+
+theorem short{bind}{active} (w : e.static = false) (short : {val} < {amount}) :
+    {goal} s (.failure .empty) := by{simple}
+  {prep}short
+  {sim}
+
+theorem changes{bind}{active} (w : e.static = false) (enough : {amount} ≤ {val}) :
+    {goal} (IR.Auto.Relation.assigned s {key} ({val} - {amount})) (.success 1) := by{simple}
+  have funded := Nat.not_lt.mpr enough
+  {prep}funded
+  {sim}
+  apply IR.Auto.Relation.assigned.debit
+  exact enough"""
     else:
         yield f"""theorem readonly{bind} (ro : e.static = true) :
     {goal} s (.failure .staticViolation) := by
@@ -121,7 +151,44 @@ def arm(j, m, a, image, closed):
   exact view{call} width"""
         return
     n, width = terms(a.value)
-    yield f"""  have word : {n} < modulus := {width}
+    if a.debit:
+        val = f"(IR.Auto.Relation.table relationName (IR.Auto.Relation.decode layout relationName s) {x} {y})"
+        yield f"""  have p := IR.Auto.Relation.readForUpdate.run p (by {closed}) (by simp) x y ready.registry
+  have width : {val} < modulus := ready.registry.width _ _ x y"""
+        pc += 20
+        if a.skip_maximum:
+            pc += 7
+            yield f"""  rcases IR.Auto.Relation.skipMaximum.run (next := {pc+10}) p (by {closed}) (by simp) width with
+    ⟨maximum,p⟩ | ⟨active,p⟩
+  · have p := p.fixed (Storage.one (Region.op5b (by rfl)) (by simp))
+    have p := p.fixed (Storage.one (Storage.step_next (Proof.Steps.push1 (a := 1) (by rfl) (by rfl))) (by simp))
+    have paid := answerSized p (by {closed}) (by simp)
+    let t := (s.touch (IR.Auto.Relation.index {y})).touch
+      (IR.Auto.Relation.slot (s.current (IR.Auto.Relation.index {y})) {x})
+    have unchanged : t.current = s.current := rfl
+    obtain ⟨same,next⟩ := ready.same unchanged (storageMap.stable.same unchanged)
+    refine Or.inl ⟨.success 1,t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,Or.inl rfl⟩
+    simp only [same]
+    exact skipped{call} maximum"""
+            call += " active"
+        yield f"""  have proceed := IR.Auto.Relation.charge.run (deny := {image.reject + 4}) p (by {closed}) (by simp) x y ready.registry
+  rcases proceed with ⟨ro,halt⟩ | ⟨writable,proceed⟩
+  · refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
+    exact readonly{call} ro
+  rcases proceed with ⟨short,halt⟩ | ⟨funded,t,done,logs,p⟩
+  · refine Or.inl ⟨.failure .empty,s,[],{admit} ?_,ready,⟨rfl,_,halt⟩,Or.inl rfl⟩
+    exact short{call} writable short
+  have word : {val} - {n} < modulus := Nat.lt_of_le_of_lt (Nat.sub_le _ _) width
+  have plan : IR.Auto.Relation.Admitted spec layout relationName m{j} i e s (.success 1)
+      (IR.Auto.Relation.assigned (IR.Auto.Relation.decode layout relationName s) relationName {x} {y} ({val} - {n})) [] := by
+    apply {admit}
+    exact changes{call} writable funded"""
+        pc += 10
+        if a.skip_maximum:
+            yield "  have p := p.fixed (Storage.one (Region.op5b (by rfl)) (by simp))"
+            pc += 1
+    else:
+        yield f"""  have word : {n} < modulus := {width}
   have proceed := IR.Auto.Relation.Reservation.run (cap := capacity) (hit := {pc+55}) (deny := {image.reject + 4})
     p (by {closed}) (by simp) x y ready.registry
   rcases proceed with ⟨ro,halt⟩ | ⟨writable,proceed⟩
@@ -132,13 +199,14 @@ def arm(j, m, a, image, closed):
     apply {admit}
     exact changes{call} writable
   rcases proceed with ⟨blocked,rollback⟩ | ⟨t,done,logs,p⟩
-  · exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full ready x y word blocked,writable,rollback⟩
-  have low : state layout t = state layout s := by
+  · exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full ready x y word blocked,writable,rollback⟩"""
+        pc += 69
+    yield f"""  have low : state layout t = state layout s := by
     apply IR.Auto.Relation.low (by {closed})
     exact fun _ small => IR.Auto.Relation.below ready x y word done small
   obtain ⟨matchState,next,frame⟩ := IR.Auto.Relation.stored ready x y word done low (invariantClear _)
   simp only [←matchState] at plan
-  have p := {auto_instruction.step(image,pc+69,"p",3,pc+71,[1])}
+  have p := {auto_instruction.step(image,pc,"p",3,pc+2,[1])}
   have paid := answerSized p (by {closed}) (by simp)
   exact Or.inl ⟨_,_,_,plan,next,⟨logs,by simp [writable],_,paid⟩,frame⟩"""
 

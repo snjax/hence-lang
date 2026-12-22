@@ -1,7 +1,7 @@
 """Shared input IR for the indexed Auto method scheduler and certificate producer."""
 from dataclasses import dataclass
 
-from auto_ast import expr, rules
+from auto_ast import expr, fold_nat, rules, unconditional
 from indexed_relation import MAX_CAPACITY
 
 
@@ -10,6 +10,8 @@ class Access:
     left: tuple
     right: tuple
     value: tuple | None = None
+    debit: bool = False
+    skip_maximum: bool = False
 
 
 def access(m, name):
@@ -25,23 +27,33 @@ def access(m, name):
 
     if (len(m["inputs"]) > 7 or any(ty not in ("uint", "bool", "address") for ty in m["inputs"])):
         raise ValueError("indexed Auto requires up to seven individual static arguments")
-    actions = [row for row in rules(m["body"]) if not
-               (row[0] == "check" and row[2][0] in ("sender", "arg", "addr", "lit"))]
+    debit = skip = False
+    actions = []
+    for rule, row in zip(m["body"], rules(unconditional(m["body"])), strict=True):
+        if not rule["guards"] and row[0] == "check" and row[2][0] in ("sender", "arg", "addr", "lit"):
+            continue
+        actions.append((row, rule["guards"]))
     result = expr(m["result"])
     if (not actions and m["mutability"] == "view" and m["output"] == "uint"
             and result[0] == "scalar"):
         key, val = result[1], None
-    elif (len(actions) == 1 and actions[0][0] == "assign" and m["mutability"] == "nonpayable"
+    elif (len(actions) == 1 and actions[0][0][0] in ("assign", "debit") and m["mutability"] == "nonpayable"
           and m["output"] == "bool" and result == ("boolean", True)):
-        _, key, val = actions[0]
+        (effect, key, val), guards = actions[0]
+        debit = effect == "debit"
         if not simple(val, "uint"):
-            raise ValueError("indexed assignment needs a uint256 input or literal")
+            raise ValueError("indexed assignment or debit needs a uint256 input or literal")
+        if guards:
+            if not debit or [fold_nat(expr(g)) for g in guards] != [
+                    ("ne", ("scalar", key), ("lit", 2**256 - 1))]:
+                raise ValueError("indexed debit can skip only the maximum of its own entry")
+            skip = True
     else:
-        raise ValueError("indexed Auto requires relation reads or unconditional assignments returning true")
+        raise ValueError("indexed Auto requires relation reads or one assignment or debit returning true")
     if not (isinstance(key, tuple) and key[:2] == ("relation", name)
             and simple(key[2], "address") and simple(key[3], "address")):
         raise ValueError("indexed Auto expects two address keys")
-    return Access(key[2], key[3], val)
+    return Access(key[2], key[3], val, debit, skip)
 
 
 def describe(parsed):

@@ -19,4 +19,18 @@ contract Limits {
     quota(me, delegate) = 0
     return true
   }
+
+  external redeem(grantor: Member, amount: UInt) {
+    let me = Member(msg.sender)
+    quota(grantor, me) -= amount
+    return true
+  }
+
+  external draw(grantor: Member, amount: UInt) {
+    let me = Member(msg.sender)
+    if quota(grantor, me) != 2^256 - 1 {
+      quota(grantor, me) -= amount
+    }
+    return true
+  }
 }

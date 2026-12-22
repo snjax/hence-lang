@@ -35,6 +35,8 @@ Run `python3 scripts/test_auto_columns.py --limit` to prove the eight-lender ver
 
 [Limits](Limits.hence) uses one binary relation. Every member may authorize any address, read a grant or revoke their own grant. The ABI exposes both addresses for `remaining` and only the grantor for `grantedToMe`. The two methods agree when the second key is the caller.
 
+`redeem` spends any grant, including the largest possible value. `draw` uses the same debit with an explicit guard for unmetered access. Try authorizing a delegate for 10 and calling `draw(grantor, 11)` as the delegate. It reverts and the grant stays at 10. A subsequent `draw(grantor, 4)` succeeds and leaves 6. Both rules also work when the delegate is the grantor.
+
 ```sh
 hence build examples/auto/Limits.hence .work/Limits
 hence verify examples/auto/Limits.hence .work/Limits

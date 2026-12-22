@@ -1,4 +1,4 @@
-"""Lower collision-free table reads and assignments to full linear-dispatch runtimes."""
+"""Lower collision-free table reads, assignments and debits to full linear-dispatch runtimes."""
 from backend.auto import routed_image, argument_screen
 from backend.generate import Image as Block, push
 from scripts.auto_ast import Image
@@ -31,6 +31,18 @@ def reservation(pc, cap, denied):
             + emit("DEST SWAP1 POP 1 95 SHL ADD 160 SHL ADD SSTORE"))
 
 
+def charge(pc, denied, skip_maximum):
+    # Keep [current, amount, slot] together. A zero debit on a missing entry
+    # safely stores zero in the always-empty sentinel bank, even at capacity.
+    fetch = emit("1 240 SHL ADD SLOAD 1 95 SHL ADD 160 SHL ADD SWAP1 DUP2 SLOAD")
+    debit = emit("DUP2 DUP2 LT") + b"\x61" + denied.to_bytes(2, "big") + emit("JUMPI SUB SWAP1 SSTORE")
+    if not skip_maximum:
+        return fetch + debit
+    dest = pc + len(fetch) + 7 + len(debit)
+    guard = emit("DUP1 NOT ISZERO") + b"\x61" + dest.to_bytes(2, "big") + emit("JUMPI")
+    return fetch + guard + debit + emit("DEST")
+
+
 def compile_ast(data, accesses, cap):
     d = data["ast"]["contract"]
     methods = d["methods"]
@@ -44,7 +56,8 @@ def compile_ast(data, accesses, cap):
         code.extend(operand(a.left))
         code.extend(operand(a.right))
         if a.value:
-            code.extend(reservation(start + len(code), cap, denied))
+            pc = start + len(code)
+            code.extend(charge(pc, denied, a.skip_maximum) if a.debit else reservation(pc, cap, denied))
             code.extend(push(1))
         else:
             code.extend(emit("1 240 SHL ADD SLOAD 1 95 SHL ADD 160 SHL ADD SLOAD"))

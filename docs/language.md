@@ -221,7 +221,19 @@ external authorize(limit: UInt, delegate: Member) {
 
 If Alice calls `authorize(19, Bob)`, the entry for Alice and Bob becomes 19. The entry for Bob and Alice stays zero unless Bob has already changed it. Alice may also authorize herself. All untouched pairs and the `available` field retain their values.
 
-The [complete contract](../examples/auto/Limits.hence) also provides revocation and a caller-specific getter. The [indexed storage profile](../scripts/hence.md#indexed-auto-bytecode) proves that distinct address pairs cannot overwrite each other and specifies what happens if storage runs out of IDs.
+To spend a grant, write `quota(grantor, me) -= amount`. A debit must be covered by the grant at entry. A protocol can explicitly exempt the largest representable grant from debits, as in ERC-20 implementations that support infinite approval.
+
+```hence
+external draw(grantor: Member, amount: UInt) {
+  let me = Member(msg.sender)
+  if quota(grantor, me) != 2^256 - 1 {
+    quota(grantor, me) -= amount
+  }
+  return true
+}
+```
+
+The [complete contract](../examples/auto/Limits.hence) includes both spending policies, revocation and a caller-specific getter. The [indexed storage profile](../scripts/hence.md#indexed-auto-bytecode) proves that distinct address pairs cannot overwrite each other and specifies what happens if storage runs out of IDs.
 
 ## Numeric boundaries
 

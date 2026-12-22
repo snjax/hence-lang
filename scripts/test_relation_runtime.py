@@ -34,6 +34,26 @@ def blocks(package):
                    input="\n".join(lines) + "\n", text=True, check=True)
 
 
+def charges(package):
+    """Check guard and debit segments on the linked six-method runtime."""
+    code = auto.checker.literal(package, "runtime.hex", 24576)
+    deny = code.index(bytes.fromhex("5b5f5fa0"))
+    guard = code.index(bytes.fromhex("80191561"))
+    read, pay, stop = guard - 20, guard + 7, guard + 17
+    lines = ["import Hence.IR.Auto.Relation.Blocks", "open Hence.IR.Auto.Relation"]
+    for offset in (None, read + 3, read + 18, guard + 1, guard + 5, pay + 2, pay + 5,
+                   pay + 7, pay + 9, deny + 3):
+        candidate = bytearray(code)
+        if offset is not None:
+            candidate[offset] ^= 1
+        claim = "true" if offset is None else "false"
+        lines.append(f"example : (let c : Hence.EVM.Bytes := {list(candidate)}; "
+                     f"readForUpdate c {read} && skipMaximum c {guard} {stop} && charge c {pay} {deny}) "
+                     f"= {claim} := by decide +kernel")
+    subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
+                   input="\n".join(lines) + "\n", text=True, check=True)
+
+
 def tampered(source, package):
     """Rebuild all metadata for a wrong SLOAD address and require rejection in Lean."""
     bad = package.with_name("tampered")
@@ -95,7 +115,13 @@ def native(folder):
     run(folder, "verify", *args, contains="Verified Limits")
     report = json.loads((package / "trust.json").read_bytes())
     assert report["additional"] and all(row["provider"] == "native_decide" for row in report["additional"])
-    print("Both key orders, msg.sender, revocation and four selectors verified with native evaluation.", flush=True)
+    charges(package)
+    wrong = folder / "Wrong.hence"
+    for guard in ("quota(me, grantor) != 2^256 - 1", "quota(grantor, me) != 2^256 - 2"):
+        wrong.write_text(LIMITS.read_text().replace("quota(grantor, me) != 2^256 - 1", guard))
+        run(folder, "build", wrong, folder / "bad", "--engine", "auto", success=False,
+            contains="skip only the maximum")
+    print("Verified both key orders and both debit policies. Rejected changed guards and opcodes.", flush=True)
 
 
 def execution():
@@ -103,7 +129,7 @@ def execution():
     from auto_tune import GAS, sandbox, send
     sys.path.insert(0, str(ROOT))
     try:
-        from backend.auto_relation import compile_ast
+        from backend.auto_relation import Block, compile_ast
     finally:
         sys.path.pop(0)
     parsed = auto.frontend(LIMITS.read_bytes())
@@ -121,6 +147,15 @@ def execution():
         _, address, result = send(rpc, {"from": a, "gas": hex(GAS), "data": "0x" + init.hex()})
         assert result["output"] == "0x" + image.runtime.hex()
         expected, ids = {}, {}
+        maximum = 2**256 - 1
+        # A top-level eth_call permits writes. Use a genuine child STATICCALL and
+        # return its status plus the first output word to the test harness.
+        proxy = Block()
+        proxy.emit(f"0 LOAD 0 STORE 32 LOAD 32 STORE 64 LOAD 64 STORE 32 128 SIZE 0 {address} 200000 STATICCALL 96 STORE 64 96 RETURN")
+        probe = proxy.link()
+        boot_probe = bytes([0x60, len(probe), 0x60, 10, 0x5f, 0x39, 0x60, len(probe), 0x5f, 0xf3]) + probe
+        _, child, result = send(rpc, {"from": a, "gas": hex(GAS), "data": "0x" + boot_probe.hex()})
+        assert result["output"] == "0x" + probe.hex()
 
         def tx(user, name, *args):
             data = f'0x{selectors[name]:08x}' + ''.join(map(word, args))
@@ -128,6 +163,21 @@ def execution():
 
         def read(slot):
             return int(rpc.call("eth_getStorageAt", address, "0x" + word(slot), "latest"), 16)
+
+        def static(method, amount, ok):
+            query = tx(b, method, a, amount) | {"to": child}
+            assert rpc.query(query) == (True, "0x" + word(int(ok)) * 2)
+
+        def debit(owner, delegate, amount, *, skip=True):
+            current = expected.get((owner, delegate), 0)
+            ok = amount <= current
+            request = tx(delegate, "draw" if skip else "redeem", owner, amount)
+            _, _, receipt = send(rpc, request)
+            assert receipt == dict(result="success" if ok else "revert", logs=[],
+                                   output="0x" + (word(1) if ok else ""))
+            if ok and not (skip and current == maximum):
+                expected[owner, delegate] = current - amount
+            check()
 
         def put(owner, delegate, amount, ok=True):
             request = (tx(owner, "authorize", amount, delegate) if amount is not None
@@ -139,8 +189,11 @@ def execution():
                 expected[owner, delegate] = amount or 0
                 if amount:
                     ids.setdefault(delegate, len(ids) + 1)
+            check()
+
+        def check():
             assert read(2**255 - 1) == len(ids)
-            for y in (a, b, c, 0, 2**160-1):
+            for y in (a, b, c, child, 0, 2**160-1):
                 assert read(2**240 + int(word(y), 16)) == ids.get(y, 0)
                 for x in (a, b, c, 0, 2**160-1):
                     reply = True, "0x" + word(expected.get((x, y), 0))
@@ -150,21 +203,39 @@ def execution():
                     if isinstance(y, str):
                         assert rpc.query(tx(y, "grantedToMe", x)) == reply
 
+        static("draw", 0, False)
+        static("redeem", 1, False)
+        put(a, child, maximum)
+        static("draw", maximum, True)
+        static("redeem", 1, False)
         put(a, a, 0)
         put(a, b, 2**256-1)
         put(b, b, 47)
-        put(c, 0, 1)
+        debit(a, b, 17)
+        debit(a, b, maximum)
+        debit(a, b, 1, skip=False)
+        debit(a, b, maximum)
+        debit(a, b, maximum-1)
+        debit(b, b, 48)
+        debit(b, b, 46)
+        debit(b, b, 1)
+        debit(a, c, 0)
+        debit(a, c, 1)
+        put(c, 0, 1, False)
         put(a, c, 1, False)
         put(a, c, 0)
         put(b, b, None)
         put(a, b, None)
         put(b, 2**160-1, 1, False)
         put(c, b, 19)
+        debit(c, b, 5)
+        put(a, child, 10)
+        static("draw", 1, False)
         dirty = tx(b, "authorize", 1, 2**160)
         assert rpc.query(dirty) == (False, "0x")
         assert rpc.query(dirty | {"data": "0xfeedface"}) == (False, "0x")
         assert rpc.query(dirty | {"data": dirty["data"][:-2]}) == (False, "0x")
-        print("Anvil confirmed exhausted allocation, aliases, old rights, revocation and calldata checks.")
+        print("Anvil confirmed both debit policies, static calls, exhausted allocation, aliases and calldata checks.")
 
 
 if __name__ == "__main__":

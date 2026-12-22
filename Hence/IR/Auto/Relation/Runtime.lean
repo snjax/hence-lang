@@ -140,6 +140,15 @@ theorem assigned.equations (a : DSL.State) (name : String) (x y n : Nat) :
   · subst k; simp [DSL.equation,DSL.Update.target,DSL.Equation.holds,assigned]
   simp [DSL.equation,DSL.Update.target,DSL.Equation.holds,assigned,h,Ne.symm h]
 
+theorem assigned.debit (a : DSL.State) (name : String) (x y n : Nat) (enough : n ≤ table name a x y) :
+    DSL.Equations [.debit (.relation name x y) n] a (assigned a name x y (table name a x y - n)) := by
+  intro k
+  by_cases h : k = .relation name x y
+  · subst k
+    simp [DSL.equation,DSL.Update.target,DSL.Equation.holds,assigned,table] at enough ⊢
+    omega
+  simp [DSL.equation,DSL.Update.target,DSL.Equation.holds,assigned,h,Ne.symm h]
+
 private theorem preserved (a : DSL.State) :
     changed (table name a) (table name (assigned a name x y n)) x y := by
   intro r s _ _ neq
