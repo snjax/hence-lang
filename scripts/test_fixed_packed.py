@@ -1,4 +1,5 @@
 """PC-relative selector tables, measured charges and independent byte checks."""
+from copy import deepcopy
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -78,6 +79,50 @@ class Packed(unittest.TestCase):
             damaged = cold.code.replace(handler, bytes.fromhex("5b5f5f505f5ffd"))
             with self.assertRaisesRegex(ValueError, "differs from local compilation"):
                 compile_runtime(**opts, guarded=False, match_code=damaged)
+
+    def test_private_credit(self):
+        # A high call count makes private tails cheaper than jumping to a
+        # shared credit. A zero bypass may skip either credit at execution.
+        from test_fixed_pairs import mixed
+        opts = mixed(1)
+        opts.pop("sends")
+        del opts["methods"]["mint"]
+        opts["updates"].rows["send"]["ack"] = True
+        layout = views.automatic_layout(paired=True, remote=False, require_guard=False, guided=True)
+        rows = opts["updates"].rows
+        moves, _ = fixed_updates.joint_moves(rows)
+        moves, _ = fixed_updates.joint_replies(rows, moves, early_topic=True)
+        _, before = fixed_updates.cold_moves(rows, moves)
+        _, after = fixed_updates.cold_moves(rows, moves, reuse_amount=True)
+        # Only the two zero-amount cases benefit less from the bypass.
+        delta = [a - b for a, b in zip(after, before, strict=True)]
+        self.assertEqual([d for d in delta if d], [-3, -3])
+        carry = bytes.fromhex("80548201828110")
+        for percent in (0, 12, 100):
+            args = dict(**opts, **layout, expected_calls=100_000, zero_transfer_percent=percent)
+            old = compile_runtime(**args)
+            image = compile_runtime(**args, reuse_amount=True)
+            self.assertEqual(image.code.count(carry), 2)
+            self.assertEqual(len(old.code), len(image.code) + 2)
+            self.assertEqual(image, compile_runtime(**opts, guarded=False, match_code=image.code))
+
+        # A third debit, with its own event, stays private even for the
+        # smallest deployment. Reproduce the previous joint-only schedule
+        # during build, then replay both byte sequences without any hints.
+        row = deepcopy(opts["updates"].rows["send"])
+        row.update(name="donate", selector=0xabbc1234)
+        row["logs"][0]["tag"] = 331
+        opts["updates"].rows["donate"] = row
+        opts["methods"]["donate"] = (row["selector"], 2, False)
+        args = dict(**opts, **layout, expected_calls=0, reuse_amount=True)
+        offset = fixed_updates.move_amount_offset
+        with patch.object(fixed_updates, "move_amount_offset", lambda r: None if r is row else offset(r)):
+            old = compile_runtime(**args)
+        image = compile_runtime(**args)
+        self.assertEqual(old.code.count(carry), 1)
+        self.assertEqual(image.code.count(carry), 2)
+        for runtime in (old, image):
+            self.assertEqual(runtime, compile_runtime(**opts, guarded=False, match_code=runtime.code))
 
     def test_cold_cost_bound(self):
         a = (bytes(32), 7, (), "packed", (2, 5))

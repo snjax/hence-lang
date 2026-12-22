@@ -519,7 +519,7 @@ def compile_runtime(updates, *, getters=None, methods=None, order=None, remotes=
     subFinite moves. It never changes a plain checked subtraction.
     invert_max uses NOT for the zero test in compact and branching debits.
     early_allowance checks the requested word before masking an unlimited debit.
-    reuse_amount keeps the event amount live for the carry check on joint local moves.
+    reuse_amount keeps the event amount live for the carry check on local moves.
     sink_static allows local moves to share an exceptional static barrier on rejection.
     With no method weights and a zero baseline budget it also compares
     expected worst losses for the first cold transaction. Explicit
@@ -689,7 +689,7 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if packed_entry and match_code is None:
         moduli = tuple(fixed_packed.divisors(methods, prices.weights))
 
-    def candidate(lock_local, *, costs=None, windows=False, sink=False, compact_credit=False,
+    def candidate(lock_local, *, costs=None, windows=False, sink=False, compact_credit=None,
                   attach=False, updates=updates, reuse=True, inline=False,
                   compact=True, inline_calls=False,
                   inline_mixed_reads=False, share_mixed=True, scale=False, simplify_div=False,
@@ -712,8 +712,18 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
                 return None
             joins = {n: replace(plan, sink_probe=True) if n in moves else plan for n, plan in joins.items()}
             direct = moves.union(direct)
-        if compact_credit and joins and not (guarded or reads or calls or typed):
-            joins = {n: replace(plan, reuse_amount=True) if plan.joint else plan for n, plan in joins.items()}
+        if compact_credit and retain_indexed and not (guarded or reads or calls or typed):
+            joins = dict(joins or {})
+            for name, row in updates.rows.items():
+                if fixed_updates.move_amount_offset(row) is None:
+                    continue
+                move = joins.get(name, fixed_updates.MoveLayout())
+                if compact_credit == "joint" and not move.joint:
+                    continue
+                joins[name] = replace(move, reuse_amount=True)
+                if costs is not None:
+                    skipped = zero_transfer_percent if move.zero or move.empty_exit else 0
+                    costs[name] = costs.get(name, 0) + fixed_updates.credit_savings(skipped)
         image, names = _body(updates, getters, methods, reads, calls, lock_local=lock_local,
                              reuse=reuse, inline_reads=inline, compact=compact, inline_calls=inline_calls,
                              inline_mixed_reads=inline_mixed_reads, share_mixed=share_mixed and compact,
@@ -1208,9 +1218,14 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
     if match_code is not None and bytes.fromhex("80548201828110") in match_code:
         # The compact credit has a mandatory literal-free prefix. An
         # unrelated PUSH can contain the bytes, so keep legacy options.
-        variants = [dict(v, compact_credit=True) for v in variants] + variants
+        modes = ["all"]
+        # Older builds shortened joint tails only. This can differ from
+        # both current and unshortened layouts if another move is private.
+        if sum(fixed_updates.move_amount_offset(r) is not None for r in updates.rows.values()) > 2:
+            modes.append("joint")
+        variants = [dict(v, compact_credit=m) for m, v in product(modes, variants)] + variants
     elif reuse_amount:
-        variants = [dict(v, compact_credit=True) for v in variants]
+        variants = [dict(v, compact_credit="all") for v in variants]
     selected = None
     for options, (layout, gains) in product(variants, layouts):
         if layout.get("prefixes") and options != full and not options.get("compact_sequences") and not (
@@ -1259,7 +1274,8 @@ def _layout(updates, getters, methods, reads, calls, expected_calls, match_code,
         if sink_static and expected_calls == 0 and call_weights is None and late_windows and size_keys:
             # With no history the earlier search minimized deployment.
             # Compare a single cold start against that exact baseline.
-            trial = fixed_updates.cold_moves(updates.rows, selected.get("joins", {}))
+            trial = fixed_updates.cold_moves(updates.rows, selected.get("joins", {}),
+                                             reuse_amount=bool(selected.get("compact_credit")))
             if trial:
                 joins, savings = trial
                 try:

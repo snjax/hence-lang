@@ -960,7 +960,12 @@ def late_windows(rows, moves, percent):
     return result, adjustment
 
 
-def cold_moves(rows, joins):
+def credit_savings(skipped_percent):
+    """One fewer DUP or SWAP per executed credit. A zero shortcut skips it."""
+    return Fraction(3 * (100 - skipped_percent), 100)
+
+
+def cold_moves(rows, joins, *, reuse_amount=False):
     """Offer a zero bypass on top of a compact joint debit schedule.
 
     Compare deployment alone, shared grant replies, ordinary debits,
@@ -985,6 +990,10 @@ def cold_moves(rows, joins):
             return None
         for name in pair:
             delta = gas[name] + extra[name]
+            if reuse_amount:
+                # Both schedules shorten a nonzero credit. The bypass
+                # gains less when the baseline already shortened it.
+                delta += credit_savings(percent) - credit_savings(0)
             # On success replace the entry probe (104) by the first
             # effect. Shared LOG adds a destination. On a rejection the
             # probe still runs and the zero bypass still has to be paid.
