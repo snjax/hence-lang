@@ -36,6 +36,15 @@ def finish(fields, changes):
             yield f"    have band{i} := Nat.div_mul_le_self {project(num, {})[0]} {d}"
     n, q = (project(amounts[k], {})[0] for k in (shares, asset))
     lemma = "mint" if op == "credit" else "burn"
+    if op == "credit" and amounts[shares][0] == "div":
+        # When the input determines minted shares, zero supply can force
+        # the quotient to vanish even without an explicit supply guard.
+        k = f"(.scalar {quote(shares)})"
+        yield f"""    by_cases zeroShares : ctx.read {k} = 0
+    · have closed : b {k} = 0 := by
+        simp [zeroShares] at eq1
+        omega
+      simp [Ratio.Safe, zeroShares, closed]"""
     yield f"    apply Ratio.{lemma} (n := {n}) (q := {q})"
     yield "    all_goals first | omega | ((try simp only [Nat.mul_comm] at *); omega)"
 

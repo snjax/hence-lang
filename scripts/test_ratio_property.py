@@ -12,6 +12,22 @@ from test_property import rejected, reject_weak_package
 SOURCE = ROOT / "examples/auto/ShareLedger.hence"
 
 
+def deposit(folder):
+    # No explicit guard on supply. At zero supply the mint necessarily
+    # returns zero, so this step cannot restart a closed ledger.
+    raw = b"""contract Deposit {
+      state assets, issued: UInt
+      external deposit(amount: UInt) {
+        let n = max ? { n * assets <= amount * issued }
+        issued += n
+        assets += amount
+      }
+    }"""
+    ratio.prove(raw, "assets", "issued", folder / "Deposit.lean")
+    overissue = raw.replace(b"max ?", b"min ?").replace(b"<=", b">=")
+    rejected(lambda: ratio.prove(overissue, "assets", "issued"), "omega could not prove")
+
+
 def model(folder):
     path = folder / "Share.lean"
     cli = [sys.executable, "-B", "scripts/hence.py", "prove", SOURCE,
@@ -67,6 +83,7 @@ if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         folder = Path(tmp)
+        deposit(folder)
         proof, abi = model(folder)
         if args.linked:
             linked(folder, proof, abi)
