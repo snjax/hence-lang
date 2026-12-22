@@ -29,6 +29,20 @@ rm "$variant"
 
 Start with the fee edit. Keep rejecting the old package when paired with the edited source. Derive the fee expression from the new source, compile it, prove `fee * k <= dy < (fee + 1) * k` for a positive denominator `k` and check actual transfers. Apply the same rule to a second pool. Extend to all six cases and one combined change. Require independent verification of every new package against its approved source. A change to a local name may reuse the same bytecode.
 
+### Measured Stable result
+
+On clean revision `7efadc82`, all eight variants passed each of the six stages in `python3 -B scripts/beta_pools.py --full`. These stages cover parsing, preflight, image generation, certification, independent verification of a relocated package and execution on Anvil. Both renames left the runtime unchanged. With an input of 1,000,011,000,000,000,000 in `swapAB`, the following amounts are in base units of the output coin.
+
+| Source | Paid to trader | Admin accrual |
+|---|---:|---:|
+| Original | 999,610 | 200 |
+| Fee divisor 2000 | 999,510 | 250 |
+| Admin divisor 3 | 999,610 | 133 |
+| Curve 2999 / 3000 | 999,609 | 200 |
+| All six changes | 999,509 | 166 |
+
+Proof generation took 5,056 seconds in aggregate and independent verification took 4,778 seconds on a shared machine. These totals cover eight packages. They identify a build-time cost to track. This test exercises the ten-method Stable model. The separate historical 3pool gate remains open.
+
 ## Work in dependency order
 
 | Step | Deliverable | Exit test |
