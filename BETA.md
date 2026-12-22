@@ -73,6 +73,11 @@ An admitted Market history has an execution in request order. [ServiceRoots.Pref
 
 After a covered Market prefix, [Next.Sequences](Hence/Market/NextSeries.lean) checks calls across pools for all 34 methods and ETH reception. [Next.Mixed](Hence/Market/NextSeries.lean) also admits direct calls to other planned contracts. Accepted forecasts agree with the interpreter on the journal and final ledger. Nested calls and top-level peer calls use the interpreter. A declined pool forecast remains a decline. The [network regression](scripts/test_service_network.py) checks 160 pool predictions and eight peer calls in one continuous sequence. See [conditions and outcomes](scripts/hence.md#predict-several-market-calls).
 
+Two checks establish when the next request must produce a receipt without assuming a successful forecast.
+
+* [Prices](Hence/Market/QuoteProgress.lean) use the installed token reserve and the credited ETH balance. After a covered prefix, a matching request that passes the entry and funding checks needs at most 7,549 frame gas for either a price or a revert. This covers both directions and both exactness modes.
+* [Direct swaps](Hence/Market/TransferProgress.lean) check the potential child calls of eight swaps and ETH reception. The mixed history passed this test for 38 of 39 such requests, including all 11 successes. One payment to the registry needs the interpreter because its code contains a dynamic call. The rollback regression includes a successful ETH payment followed by a failed token collection. The sender pays only for gas.
+
 For the linked ThreePool model, [four sets of frame budgets](scripts/hence.md) cover 27 local methods, two coin queries, three LP queries and six transfer paths. [MoveFrames](Hence/ThreePool/MoveFrames.lean) checks their ABI partition. After an executed direct prefix within the verified address book, a valid, payable next call with zero call value, enough frame gas and a successful DSL prediction returns the predicted bytes. The prediction includes any required token and LP responses. It does not assume a successful EVM receipt. The separate [history admission check](Hence/IR/Auto/Batch/JournalClosed.lean) reserves value and maximum gas charges for each payer from the activated balances. Neither guarantee covers arbitrary third-party implementations or callbacks.
 
 ## Work in dependency order
