@@ -174,7 +174,9 @@ macro "sequence_align" "[" rules:ident,* "]" : tactic => `(tactic|
    all_goals try simp [*,reducedWord,reducedDifference,-Nat.reducePow,DSL.Checked.Bin.eval,
      mulComm,Checked.words_cons,Checked.words_nil,modulus,timeBound,quotientBound,Nat.mod_eq_of_lt, $[$rules:ident],*]
    all_goals try decide +kernel
-   all_goals try rfl))
+   -- Simp orders commutative terms syntactically. The decoder can emit
+   -- a literal where the model has a definitionally equal power.
+   all_goals try first | rfl | exact mulComm _ _))
 
 macro "sequence_align" : tactic => `(tactic| sequence_align [])
 macro "sequence_read" : tactic => `(tactic| sequence_read [])

@@ -1,5 +1,4 @@
 import Hence.DSL.ThreePool.Math
-import Hence.DSL.Checked.Scale
 
 namespace Hence.DSL.ThreePool.Math
 
@@ -8,8 +7,6 @@ def zipCoins (f : Nat → Nat → Option Nat) (a b : Triple) : Option Triple := 
 
 def perCoin (f : Nat → Option Nat) : Option Triple := do
   return ⟨← f 0, ← f 1, ← f 2⟩
-
-def ruleBytes := (include_str "ThreePool.hence").toUTF8.data.toList.map UInt8.toNat
 
 structure Governance where
   maxFee : Nat := 5 * 10^9
@@ -28,7 +25,8 @@ def governanceFor (raw : List Nat) : Except String Governance := do
     | "maxAdminFee" => g := { g with maxAdminFee := value }
     | "adminDelay" => g := { g with adminDelay := value }
     | _ => throw s!"unknown governance constant {key}"
-  unless g.maxFee ≤ feeDenominator && g.maxAdminFee ≤ feeDenominator do
+  let denom ← Checked.ProductRate.divisor (chargeSource raw)
+  unless g.maxFee ≤ denom && g.maxAdminFee ≤ denom do
     throw "fee limits must not exceed the fee denominator"
   unless g.adminDelay > 0 do throw "expected a positive adminDelay"
   return g

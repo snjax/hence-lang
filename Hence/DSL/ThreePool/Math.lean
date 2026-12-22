@@ -1,4 +1,4 @@
-import Hence.DSL.Checked
+import Hence.DSL.Checked.Scale
 import Hence.DSL.UInt
 
 /-!
@@ -34,7 +34,15 @@ def Triple.Fits (b : Triple) : Prop := b.x < 2^256 ∧ b.y < 2^256 ∧ b.z < 2^2
 def precision : Nat := 10^18
 def unit (i : Nat) : Nat := if i = 0 then 1 else 10^12
 def rate (i : Nat) : Nat := unit i * precision
-def feeDenominator : Nat := 10^10
+def ruleBytes := (include_str "ThreePool.hence").toUTF8.data.toList.map UInt8.toNat
+
+def chargeSource (raw : List Nat) :=
+  Checked.ProductRate.source raw "ThreePool" "lpRate" "charge" (10^10)
+
+def feeDenominator : Nat := by_elab
+  match Checked.ProductRate.divisor (chargeSource ruleBytes) with
+  | .ok d => return Lean.toExpr d
+  | .error reason => Lean.throwError reason
 
 export DSL.Checked (add sub mul div)
 def mulDiv (x y d : Nat) : Option Nat := do div (← mul x y) d

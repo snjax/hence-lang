@@ -1,6 +1,7 @@
-"""Execute linked ThreePool view or proposal examples on the pinned Cancun node."""
+"""Execute linked ThreePool view, fee and proposal examples on the pinned Cancun node."""
 import argparse
 from contextlib import contextmanager
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -93,11 +94,53 @@ def proposals(folder):
         print("Checked both fee caps and both proposal delays at their exact Cancun boundaries")
 
 
+def charges(folder):
+    assert len(methods_for(folder, "ThreePoolCharge.hence")) == 38
+    with deployed(folder) as (node, pool, lp):
+        # The proposal cap keeps its original numerator, even though it used
+        # to coincide with the denominator. Changing both would miss this test.
+        node.tx(pool, curve.data("commit_new_fee(uint256,uint256)", 0, 10**10 + 1), success=False)
+        coins = [f"0x{node.read(pool, 'coins(uint256)', i):040x}" for i in range(3)]
+        node.tx(lp, curve.data("set_minter(address)", pool))
+        for coin in coins:
+            node.tx(coin, curve.data("approve(address,uint256)", pool, curve.MAX))
+        amounts = [500_000 * unit for unit in curve.UNIT]
+        node.tx(pool, curve.data("add_liquidity(uint256[3],uint256)", *amounts, 0))
+        state = curve.observe(node, pool, coins, lp)
+        # Exact change of units for the independent reference with divisor 10^10.
+        assert curve.FEE % 2 == curve.ADMIN_FEE % 2 == 0
+        for i, j in permutations(range(3), 2):
+            dx = 1000 * curve.UNIT[i] + 11
+            expected = curve.quote(state["reserves"], curve.A, curve.FEE // 2,
+                                   curve.ADMIN_FEE // 2, i, j, dx)
+            for name in ("get_dy", "get_dy_underlying"):
+                assert node.read(pool, name + "(int128,int128,uint256)", i, j, dx) == expected["quote"]
+            swap = "exchange(int128,int128,uint256,uint256)"
+            dy = expected["exchange"]
+            node.tx(pool, curve.data(swap, i, j, dx, dy + 1), success=False)
+            assert state == curve.observe(node, pool, coins, lp)
+            node.tx(pool, curve.data(swap, i, j, dx, dy))
+            after = curve.observe(node, pool, coins, lp)
+            delta = [0, 0, 0]
+            delta[i], delta[j] = dx, -dy
+            for k, change in enumerate(delta):
+                assert after["wallet"][k] == state["wallet"][k] - change
+                assert after["inPool"][k] == state["inPool"][k] + change
+                admin = expected["admin"] if k == j else 0
+                assert after["reserves"][k] == state["reserves"][k] + change - admin
+            assert node.read(pool, "admin_balances(uint256)", j) == after["inPool"][j] - after["reserves"][j]
+            state = after
+        print("Checked the proposal cap, both quotes, payment, reserves, admin fees and rollback in six directions")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with assertions enabled")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--policy", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--policy", dest="run", action="store_const", const=proposals)
+    modes.add_argument("--charge", dest="run", action="store_const", const=charges)
+    parser.set_defaults(run=check)
     options = parser.parse_args()
-    (proposals if options.policy else check)(options.package)
+    options.run(options.package)

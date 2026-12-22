@@ -83,5 +83,5 @@ text = false
 
 [[lean_lib]]
 name = "ThreePoolLiquidity"
-roots = ["Hence.DSL.ThreePool.Liquidity"]
+roots = ["Hence.DSL.ThreePool.Math", "Hence.DSL.ThreePool.Liquidity"]
 needs = ["threePoolRule"]

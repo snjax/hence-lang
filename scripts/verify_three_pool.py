@@ -44,8 +44,10 @@ set_option maxRecDepth 64000
     match DSL.ThreePool.publicViews raw, DSL.ThreePool.interfaceFor raw, DSL.ThreePool.Math.governanceFor raw with
     | .ok views, .ok abi, .ok g =>
       unless abi.valid do throw (IO.userError "Invalid pool ABI")
+      let .ok divisor := DSL.Checked.ProductRate.divisor (DSL.ThreePool.Math.chargeSource raw)
+        | throw (IO.userError "Invalid fee rule")
       IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, views,
-        [g.maxFee, g.maxAdminFee, g.adminDelay])).compress)
+        [g.maxFee, g.maxAdminFee, g.adminDelay, divisor])).compress)
     | .error e, _, _ | _, .error e, _ | _, _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
 '''
@@ -67,10 +69,13 @@ def rate_binding(raw):
     return (f"import {RATE_MODULE}\n",
             f"def rateSource : List Nat := {list(raw)}\n",
             '  DSL.Checked.Scale.Realizes rateSource "ThreePool" "lpRate" DSL.ThreePool.Math.lpRate ∧\n'
+            '  DSL.Checked.ProductRate.Realizes (DSL.ThreePool.Math.chargeSource rateSource)\n'
+            '    DSL.ThreePool.Math.feeDenominator DSL.ThreePool.Math.charge ∧\n'
             '  (DSL.ThreePool.Math.governanceFor rateSource).toOption = some DSL.ThreePool.governance ∧\n'
             '  DSL.Fixed.Projection.Realizes DSL.ThreePool.projections DSL.ThreePool.baseMethods\n'
             '    (DSL.ThreePool.publicViews rateSource) DSL.ThreePool.methods ∧\n',
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
+            "  refine ⟨DSL.Checked.ProductRate.realizes (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨DSL.Fixed.Projection.realizes _ _ _ _ (by decide +kernel) rfl, ?_⟩\n")
 

@@ -133,6 +133,12 @@ def formula (names : List String) : List String → Except String (Expr × List 
   | "{" :: ts => arithmeticBlock names ts
   | _ => .error "expected = expression or a checked block"
 
+/-- A local checked definition can use either a single expression or a block. -/
+def internalRule (ts : List String) : Except String (String × List String × Expr × List String) := do
+  let (name,args,_,body) ← signature ("external" :: ts) false
+  let (e,rest) ← formula args body
+  return (name,args,e,rest)
+
 def parse (raw : List Nat) : Except String Source := do
   let (contract,ts) ← BinarySource.header raw
   let (method,names,_,tokens) ← signature ts false

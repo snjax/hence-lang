@@ -1216,6 +1216,7 @@ Hence.DSL.Property.Order
 [three Required abi-three]
 Hence.DSL.BinarySource.Header
 Hence.DSL.Checked
+Hence.DSL.Checked.Fold
 Hence.DSL.Checked.Scale
 Hence.DSL.Checked.Solver
 Hence.DSL.Checked.Source

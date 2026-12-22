@@ -26,6 +26,30 @@ hence verify "$src" .work/Views --engine three-pool-linked --trust native
 
 The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
 
+## Change the fee denominator
+
+[ThreePoolCharge.hence](ThreePoolCharge.hence) halves the effective swap rate and the admin fraction for the same stored fee values. The optional second rule sets the units for both.
+
+```text
+contract ThreePool {
+  checked lpRate(fee: UInt) = fee * 3 / 8
+  checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000
+}
+```
+
+The default divisor is 10,000,000,000. The two arguments can appear in either order in the product. The divisor must be a positive checked constant expression. The verifier checks the order of operations, including multiplication overflow. Moving division ahead of multiplication changes rounding and fails validation.
+
+Each quote applies `charge` after conversion to output coin units. An exchange applies it before conversion and then computes the admin share of that fee. For example, on a fresh balanced pool with 500,000 of each coin, a trade of 1,000 of coin 0 plus 11 base units into coin 1 quotes 999,799,001 and pays 999,799,000 base units. The admin receives a claim on 49,999. The same rule also prices liquidity imbalances after `lpRate` selects the rate.
+
+```sh
+src=examples/historical/ThreePoolCharge.hence
+hence build "$src" .work/Charge --engine three-pool-linked --trust native
+hence verify "$src" .work/Charge --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py --charge .work/Charge
+```
+
+The checkout test uses the pinned Anvil node and benchmark constructor values. It checks both quotes, the minimum payout, rollback, actual token transfers, reserves and admin accrual in all six directions.
+
 ## Set limits on proposals
 
 In [ThreePoolPolicy.hence](ThreePoolPolicy.hence) the owner can propose a swap fee up to 0.03% and an admin share up to 70% of the fee. The owner must wait two days before applying a fee change or transferring ownership.
@@ -40,12 +64,12 @@ contract ThreePool {
 }
 ```
 
-Both caps are inclusive fractions in units of 10⁻¹⁰. They apply to `commit_new_fee`. The constructor takes its initial fees independently, so an existing rate may exceed a new cap. The first valid application time is the proposal timestamp plus `adminDelay` seconds. Omitting a constant keeps its default.
+Both caps are inclusive numerators over the divisor in `charge` (10⁻¹⁰ units by default). When lowering the divisor, also lower any cap that would exceed it. They apply to `commit_new_fee`. The constructor takes its initial fees independently, so an existing rate may exceed a new cap. The first valid application time is the proposal timestamp plus `adminDelay` seconds. Omitting a constant keeps its default.
 
 | Constant | Default | Accepted values |
 | --- | ---: | --- |
-| `maxFee` | 5,000,000,000 | 0 through 10,000,000,000 |
-| `maxAdminFee` | 10,000,000,000 | 0 through 10,000,000,000 |
+| `maxFee` | 5,000,000,000 | 0 through the divisor |
+| `maxAdminFee` | 10,000,000,000 | 0 through the divisor |
 | `adminDelay` | 259,200 | Positive checked integer |
 
 ```sh
@@ -58,7 +82,7 @@ python3 -B scripts/test_three_pool_views.py --policy .work/Policy
 
 The last command uses the checkout and pinned Anvil. It tries both caps plus one, queues both caps exactly, then tests both actions one second before their deadlines and at the deadlines. The ABI stays at 38 methods. Lean parses the approved bytes again and checks all three parameters against the model used in the bytecode proof.
 
-The file extends a local model. It accepts the three optional constants, one fee rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
+The file extends a local model. It accepts the three optional constants, the required `lpRate` rule, an optional `charge` rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
 
 ## What the certificate covers
 

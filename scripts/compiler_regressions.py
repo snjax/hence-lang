@@ -148,6 +148,8 @@ def controls(linked):
     modules.extend(["IR.Auto.CreationGas", "IR.Auto.ConstructorGas"])
     modules.extend(["IR.Auto.FlowBound", "IR.Auto.OffsetFlow"])
     probes.extend(["AutoWorld", "AutoWorldProperty", "MemoryBranch", "EmitInv"])
+    modules.append("DSL.ThreePool.Liquidity")
+    probes.append("ProductRate")
     if linked:
         modules.extend(["IR.Auto.Batch.PairReasonGas", "IR.Auto.Remote.Sequence.PairGuard",
                         "Market.Code", "Exchange.State", "DSL.Exchange.Program", "CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",

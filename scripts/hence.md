@@ -379,6 +379,8 @@ contract ThreePool {
 }
 ```
 
+An optional second rule, `checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000`, changes the denominator used for quotes, settlements, liquidity fees and admin accrual. See the [six-direction exchange test](../examples/historical/ThreePool.md#change-the-fee-denominator). The CLI reports this divisor in `charge.denominator`.
+
 To expose an existing field, add a line such as `external view paused() = killed` after the rule and before the closing brace. The [extended example](../examples/historical/ThreePoolViews.hence) exports a deadline, the LP token address and the pause bit. The model supplies the return types. Both profiles support up to 16 extra scalar projections. Unknown fields, duplicate names and selector collisions fail validation. See the [complete example](../examples/historical/ThreePool.md#change-the-fee-or-expose-a-field).
 
 A change to either coefficient or to the list of views triggers regeneration in a private workspace. Verification reads candidate images from the package and compiles the approved local model. It never imports the delivered Lean files. The report includes the two coefficients and a digest of the exact source.

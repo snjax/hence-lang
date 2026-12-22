@@ -27,6 +27,14 @@ def _declarations():
                             drivers=(fixed.DRIVER,)))
 
 
+@_plans.plan
+def _fee_denominator():
+    d = fixed.query("Hence.DSL.ThreePool.Math", "IO.println Hence.DSL.ThreePool.Math.feeDenominator")
+    if type(d) is not int or not 0 < d < 2**256:
+        raise ValueError("Invalid checked charge denominator")
+    return d
+
+
 def catalogue():
     methods, events = _interface()
     return methods.copy(), events.copy()
@@ -333,7 +341,7 @@ def runtime(*, updates=None, compact_tail=True):
     entries = _entries(methods)
     generate_body(image, methods, events, entries=entries)
     three_math.emit_ramp(image)
-    three_math.emit_quote(image)
+    three_math.emit_quote(image, fee_denominator=_fee_denominator())
     inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)
     three_math.emit_y(image, update=out)
