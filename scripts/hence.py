@@ -749,7 +749,7 @@ def main():
                             "addresses. Use hex addresses and a decimal starting nonce")
     up.add_argument("--migration-init", type=Path, metavar="FILE.hex",
                     help="prove and emit proxy initcode using the first version's constructor. "
-                         "Append its ABI arguments when deploying. Reader and funded certificates "
+                         "Append its ABI arguments when deploying. Funded certificates "
                          "require two argument-free constructors")
     up.add_argument("--migration-reader", action="append", nargs=2, type=Path, default=[],
                     metavar=("SOURCE", "PACKAGE"),

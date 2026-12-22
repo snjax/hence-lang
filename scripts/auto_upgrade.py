@@ -43,8 +43,12 @@ class Artifact:
         return "DSL.Source.Factory.parse" if self.parameterized else "DSL.Source.parse"
 
     @property
+    def constructor_kind(self):
+        return "batch" if self.batch else "parameter" if self.parameterized else None
+
+    @property
     def introduction(self):
-        return ".batch" if self.batch else ".parameter" if self.parameterized else ".fixed"
+        return "." + (self.constructor_kind or "fixed")
 
     @classmethod
     def read(cls, source, package, *, trust=None):
@@ -116,8 +120,8 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
     if deployment is not None:
         if migration_proxy is None:
             raise ValueError("--migration-init requires --migration-proxy")
-        if static and (readers or funded or relay_layout is None):
-            raise ValueError("reader, funded and legacy deployments require argument-free constructors")
+        if static and (funded or relay_layout is None):
+            raise ValueError("funded and legacy deployments require argument-free constructors")
     if migration_proxy is not None and execution is None:
         raise ValueError("--migration-proxy requires --migration-code")
     if execution is not None and not migrate_layout:
@@ -148,7 +152,7 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                         subject = f"StaticDeployment {route}"
                     if readers or funded:
                         import auto_reader
-                        module = "Hence.IR.Auto.MigrationReader"
+                        module = "Hence.IR.Auto.StaticReaders" if static else "Hence.IR.Auto.MigrationReader"
                         if funded:
                             module += "Gas"
                             if keep_behavior:
@@ -160,7 +164,8 @@ def interface(a, b, *, keep_abi=False, keep_behavior=False, migrate_layout=False
                                         raise ValueError("expected one ordinary CREATE address per reader")
                             subject = auto_reader.funding(readers, a, b, expected, keep_behavior, reader_sites)
                         else:
-                            subject = f"ProxyReaders {auto_reader.request(readers, expected)}"
+                            name = "StaticReaders" if static else "ProxyReaders"
+                            subject = f"{name} {auto_reader.request(readers, expected)}"
                         subject += f" {sender} {nonce} {target}"
                     return module, f"{subject} {init} {code} {addresses} {cap} {params}"
                 module = "BoundedMigration" if relay_layout is not None else "MigrationCalls"
@@ -251,7 +256,7 @@ theorem sequence : {sequence} Earlier.source Earlier.creation Earlier.code
     Later.source Later.creation Later.code :=
   {witness}
 """
-        witness = auto_reader.proof(readers, tactics, funded, keep_behavior).replace("\n", "\n  ")
+        witness = auto_reader.proof(readers, tactics, a, b, funded, keep_behavior).replace("\n", "\n  ")
     proof = f"""
 namespace Hence.AutoUpgrade
 open DSL IR.Auto
@@ -363,11 +368,13 @@ end Hence.Request
 """
     with TemporaryDirectory(dir=checker.WORK) as tmp:
         interfaces = [a.abi, b.abi, *(r.abi for r in readers)]
+        inventory = "upgrade-" + claim.split()[0]
+        # Reader profiles already specify the exact combined ABI exporter.
+        if not readers:
+            inventory = (inventory, "abi-factory" if a.parameterized or b.parameterized else "abi-auto")
         return auto_trust.check({"Certificate.lean": proof, "abi.json": json.dumps(interfaces)},
                                 Path(tmp), expected, binding, trust, ("Earlier", "Later", "AutoUpgrade"),
-                                inventory=("upgrade-" + claim.split()[0],
-                                           "abi-readers" if readers else
-                                           "abi-factory" if a.parameterized or b.parameterized else "abi-auto"))
+                                inventory=inventory)
 
 
 def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, keep_behavior=False,

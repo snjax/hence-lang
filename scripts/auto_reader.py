@@ -42,12 +42,13 @@ class Reader:
         images = (read_hex(package / "creation.hex", 49152), read_hex(package / "runtime.hex", 24576)) if check else None
         files, expected, binding, total = view_link.compose(
             raw, address, views, peer.raw, peer.creation, peer.runtime, peer.proof.encode(), peer.abi,
-            trust=trust, images=images)
+            kind=peer.constructor_kind, trust=trust, images=images)
         # The proxy theorem discharges the forwarding proof from scratch. If
         # the peer used native or solver assumptions, additionally replay the
         # original direct link to check its independent historical receipt.
         if trust:
-            view_router.deliver(package, views, view_link.MODULE, files, expected, binding, verify_only=True,
+            module = view_link.VERSION if peer.parameterized else view_link.MODULE
+            view_router.deliver(package, views, module, files, expected, binding, verify_only=True,
                                 audit=auto_trust.Audit(trust, ("Generated",)))
         else:
             view_router.compare(package, files)
@@ -170,15 +171,16 @@ def funding(readers, a, b, expected, keep_behavior=False, reader_sites=()):
     return f"{subject} {request(readers, expected)} {fees} {table}"
 
 
-def proof(readers, tactics, funded=False, keep_behavior=False):
+def proof(readers, tactics, first, second, funded=False, keep_behavior=False):
     # Each branch compares only its own method set. A global plan equality
     # would incorrectly reject an unrelated change to a public method.
     branches = " | ".join("rfl" for _ in readers)
     obligations = "\n".join(f"  · exact ⟨MigrationReader{i}.certified,by {tactics.closed}⟩"
                             for i in range(len(readers)))
     lemma = "withFunding" if funded else "withReaders"
+    deployment = "StaticDeployment" if first.parameterized or second.parameterized else "BoundedSequence"
     prices = f" Earlier.metered Later.metered (by {tactics.closed})" if funded else ""
-    versions = f"(.fixed Earlier.verified) (.fixed Later.verified){prices}"
+    versions = f"({first.introduction} Earlier.verified) ({second.introduction} Later.verified){prices}"
     outer = ""
     if funded and keep_behavior:
         declared = f"(by unfold Migration.Declared; {tactics.closed})"
@@ -190,7 +192,7 @@ def proof(readers, tactics, funded=False, keep_behavior=False):
   rcases member with {branches}
 {obligations}""" if readers else "  simp"
     return f"""by
-{outer}  refine BoundedSequence.{lemma} sequence {versions} ?_
+{outer}  refine {deployment}.{lemma} sequence {versions} ?_
 {coverage}"""
 
 

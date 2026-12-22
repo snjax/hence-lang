@@ -36,6 +36,10 @@ Hence.DSL.Source.Factory
 Hence.DSL.StaticForward
 Hence.DSL.ViewRouter
 
+[abi-factory-readers]
++abi-factory
++abi-readers
+
 [abi-market]
 Hence.DSL.Core
 Hence.DSL.Exchange
@@ -1912,8 +1916,7 @@ Hence.IR.Auto.MigrationDeploy
 +upgrade-ProxyDeployment
 Hence.EVM.CreateAddress
 
-[upgrade-ProxyReaders Delivery abi-readers]
-+upgrade-BoundedSequence
+[reader-links]
 +parameter
 Hence.DSL.Pure
 Hence.DSL.StaticForward
@@ -1946,6 +1949,15 @@ Hence.World.StaticRead
 Hence.World.Surface
 Hence.World.Wire
 Hence.World.WireCall
+
+[upgrade-ProxyReaders Delivery abi-readers]
++upgrade-BoundedSequence
++reader-links
+
+[upgrade-StaticReaders Delivery abi-factory-readers]
++upgrade-StaticDeployment
++reader-links
+Hence.IR.Auto.StaticReaders
 
 [upgrade-ProxyFunded Delivery abi-readers]
 +upgrade-ProxyReaders

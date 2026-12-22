@@ -165,6 +165,21 @@ class Inventories(unittest.TestCase):
             self.assertLess(groups["upgrade-BoundedSequence"], modules, profile)
             self.assertNotIn("Hence.IR.Auto.MigrationRelay", modules, profile)
 
+    def test_static_readers(self):
+        groups, _ = closure.policies()
+        profile = "upgrade-StaticReaders"
+        delivery, abi = "Hence.Request.Delivery", "Hence.Request.exportABI"
+        roots = closure.policy(profile)
+        self.assertLess(groups["upgrade-StaticDeployment"], roots[delivery])
+        self.assertIn("Hence.IR.Auto.MigrationReader", roots[delivery])
+        self.assertNotIn("Hence.IR.Auto.BoundedDeploy", roots[delivery])
+        self.assertEqual(roots[abi], groups["abi-readers"] | groups["abi-factory"])
+        for other in ("abi-readers", "abi-factory"):
+            rows = roots | {abi: groups[other]}
+            log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in rows.items())
+            with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                closure.validate(log, profile)
+
     def test_peer_suffixes(self):
         groups, _ = closure.policies()
         for name, modules in groups.items():

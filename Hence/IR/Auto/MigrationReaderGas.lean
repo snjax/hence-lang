@@ -319,7 +319,7 @@ variable {r : Reader} {b : DSL.Contract}
 private theorem available (client : Delivery r.source target r.init r.code r.base r.total true)
     (ordinary : Calls.precompile target = false)
     (serves : Relay.Serves d v b l rt) (cert : Routed b l rt (Costed b l rt fees))
-    (ok : ∀ s ∈ (description r.source).rows, matchesPeer b s = true ∧ selector s ≠ Proxy.selector ∧
+    (ok : ∀ s ∈ (description r.source).rows, matchesPeer a s = true ∧ selector s ≠ Proxy.selector ∧
       a.method s.method = b.method s.method) :
     Available r target d v b a l rt fees := by
   intro j f s n native loaded hit live gas model
@@ -341,6 +341,7 @@ private theorem available (client : Delivery r.source target r.init r.code r.bas
   apply responseOf h sent fuel
   obtain ⟨sub,miss,same⟩ := ok s member
   unfold matchesPeer at sub
+  rw [same] at sub
   cases found : b.method s.method with
   | none => simp [found] at sub
   | some m =>
@@ -388,9 +389,9 @@ theorem Checked.funded (client : Reader.Checked r target a b) (ordinary : Calls.
   simp only [supports,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
   have sel := ok.2
   exact ⟨available client.client ordinary service.before first
-          (fun s h => ⟨(sel s h).1.1.1,(sel s h).2,rfl⟩),
+          (fun s h => ⟨(sel s h).1.1,(sel s h).2,rfl⟩),
          available client.client ordinary service.after second
-          (fun s h => ⟨(sel s h).1.1.2,(sel s h).2,(sel s h).1.2⟩)⟩
+          (fun s h => ⟨(sel s h).1.1,(sel s h).2,(sel s h).1.2⟩)⟩
 
 def quoteReader (fees fees' : Fees) (r : Reader) :=
   let rows := (description r.source).rows

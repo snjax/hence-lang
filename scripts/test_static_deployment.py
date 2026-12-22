@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import auto_migration
 import auto_proxy
+import auto_reader
 import auto_tune
 import auto_upgrade
 from proxy_runtime import Layout
@@ -17,7 +18,7 @@ def encoded(args):
     return b"".join(n.to_bytes(32, "big") for n in args)
 
 
-def deploy(rpc, sender, admin, nonce, route, target, a, b, code, init, inputs, bad):
+def deploy(rpc, sender, admin, nonce, route, target, a, b, code, init, inputs, bad, reader):
     rpc.call("anvil_setNonce", sender, hex(nonce))
     for addr, prefix, rt, args in ((route[1], a.creation, a.runtime, inputs[0]),
                                    (route[2], b.creation, b.runtime, inputs[1]),
@@ -48,17 +49,29 @@ def deploy(rpc, sender, admin, nonce, route, target, a, b, code, init, inputs, b
         assert before == dict(admin=91, vault=92, funds=194, founder=int(sender, 16), rate=25)
     if "held" in before:
         assert before["held"] == (inputs[2][0] if a.parameterized else 15)
+
+    if reader:
+        _, client, result = auto_tune.send(rpc, {"from": sender, "gas": hex(300_000),
+                                                "data": "0x" + reader.creation.hex()})
+        assert result["result"] == "success"
+        assert rpc.call("eth_getCode", client, "latest") == "0x" + reader.runtime.hex()
+        sig = reader.abi[0]["name"] + "()"
+        read = {"to": client, "data": rpc.call("web3_sha3", "0x" + sig.encode().hex())[:10]}
+        expected = "0x" + encoded([before["held" if "held" in before else "funds"]]).hex()
+        assert rpc.call("eth_call", read, "latest") == expected
     assert slot(auto_proxy.TAG) == 0
     call = {"to": at, "data": rpc.call("web3_sha3", "0x" + b"upgrade()".hex())[:10], "gas": hex(300_000)}
     assert rpc.send(call | {"from": sender})["status"] == "0x0"
     assert slot(auto_proxy.TAG) == 0 and state(a) == before
     assert rpc.send(call | {"from": admin})["status"] == "0x1"
     assert slot(auto_proxy.TAG) == 1 and state(b) == {k: before.get(k, 0) for k in b.slots}
+    if reader:
+        assert rpc.call("eth_call", read, "latest") == expected
     if a.banks:
         assert balances() == [40, 60]
 
 
-def check(base, first, second, inputs, rpc, linked, *, placed=True, bad=()):
+def check(base, first, second, inputs, rpc, linked, *, placed=True, bad=(), view=None):
     name = first.name + "-" + second.name
     a, b = (auto_upgrade.Artifact.read(p / "source.hence", p) for p in (first, second))
     sender, admin = rpc.call("eth_accounts")[:2] if rpc else ("0xabcde", "0x12345")
@@ -70,23 +83,51 @@ def check(base, first, second, inputs, rpc, linked, *, placed=True, bad=()):
     opts = dict(migrate_layout=True, migration_proxy=route, deployment=init,
                 execution=code, placement=placement, relay_layout=layout)
     decline(lambda: auto_upgrade.interface(a, b, **opts, keep_behavior=True, funded=True), "argument-free")
-    decline(lambda: auto_upgrade.interface(a, b, **opts, readers=(object(),)), "argument-free")
+    decline(lambda: auto_upgrade.interface(a, b, **(opts | dict(placement=None)), readers=(object(),)),
+            "--migration-create")
     options = {"keep_abi": True} if "funds" in a.slots else {"keep_behavior": True}
     claim = opts | options | dict(placement=placement if placed else None)
+    reader = None
+    if view:
+        source, package = base / (name + ".hence"), base / name
+        source.write_text(f"contract Client {{ external view {view}() via {a.contract['name']} certified }}\n")
+        run(base, "build", source, package, "--at", f"0x{placement[2]:040x}", "--peer", first / "source.hence",
+            "--peer-package", first, contains="Peer package matched")
+        reader = auto_reader.Reader.read(source, package, a, placement[2], None)
+        claim["readers"] = (reader,)
     expected = auto_upgrade.assemble(a, b, **claim)
     assert "StaticDeployment.certify" in expected
     assert ("StaticDeployment (some " in expected) == placed
-    if linked:
+    if linked or view:
         proxy, boot, proof = (base / (name + ext) for ext in (".hex", ".init.hex", ".lean"))
         address = (["--migration-create", admin, sender, str(nonce)] if placed else
                    ["--migration-proxy", *map(hex, route)])
         args = ["upgrade", first / "source.hence", first, second / "source.hence", second,
                 "--migrate-layout", "--migration-code", proxy, "--migration-init", boot, "--out", proof,
                 "--keep-abi" if "funds" in a.slots else "--keep-behavior", *address]
+        if view:
+            args.extend(["--migration-reader", source, package])
+            assert "StaticDeployment.withReaders" in expected and "verified : StaticReaders" in expected
+            wrong = args.copy()
+            wrong[wrong.index("--migration-create") + 3] = str(nonce + 1)
+            run(base, *wrong, success=False, contains="differs from reconstruction")
+            if view == "balance":
+                # Retain the ABI while changing only the subscribed getter.
+                raw = b.raw.replace(b"balance() = funds", b"balance() = rate")
+                changed = stage(base, "Changed", raw, {})[0]
+                wrong = args.copy()
+                wrong[3:5] = [changed / "source.hence", changed]
+                result = run(base, *wrong, success=False, contains="reader dependency changed or missing: balance")
+                assert "Migration.supports" in result
         report = run(base, *args, contains="Append canonical ABI constructor arguments")
         assert ("  PROXY  (" in report) == a.parameterized
         assert proof.read_text() == expected
         assert proxy.read_text() == code.hex() + "\n" and boot.read_text() == init.hex() + "\n"
+        if view:
+            run(base, *args, "--check", contains="Proved successful replies through both proxy versions")
+            assumptions = package / "assumptions.json"
+            assumptions.write_text(assumptions.read_text().replace('"argumentBytes": ', '"argumentBytes": 99'))
+            run(base, *args, "--check", success=False, contains="reconstruction in assumptions.json")
         if not placed:
             run(base, *args, "--check", contains="Proved proxy initialization")
             # Change the SSTORE slot before the identical runtime suffix, then
@@ -102,7 +143,7 @@ def check(base, first, second, inputs, rpc, linked, *, placed=True, bad=()):
         invalid = list(bad) + [(suffix, 1)]
         if a.parameterized:
             invalid.extend([(suffix[:-1], 0), (suffix + b"\x00", 0)])
-        deploy(rpc, sender, admin, nonce, route, placement[2], a, b, code, init, inputs, invalid)
+        deploy(rpc, sender, admin, nonce, route, placement[2], a, b, code, init, inputs, invalid, reader)
     print(name, "checked", flush=True)
 
 
@@ -110,6 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--anvil", action="store_true")
     parser.add_argument("--linked", action="store_true", help="request and recheck full Lean deliveries")
+    parser.add_argument("--readers", action="store_true", help="run two linked reader migrations and controls")
     args = parser.parse_args()
     with TemporaryDirectory() as directory, (auto_tune.sandbox() if args.anvil else nullcontext((None,))) as net:
         base = Path(directory)
@@ -122,12 +164,17 @@ def main():
             check(base, a, b, inputs, net[0], args.linked, **kw)
 
         initial = build("Initial")
-        test(initial, initial, ([11], [12], [2**256-1]), placed=False)
         simple = (initial / "source.hence").read_bytes()
         fixed = build("Fixed", simple.replace(b"amount: UInt) { held = amount", b") { held = 15"))
+        treasury = ([12, 13, 14], [31, 32, 33, 34], [91, 194, 92])
+        if args.readers:
+            test(initial, fixed, ([11], [], [933]), view="heldNow")
+            test(build("Treasury"), build("TreasuryV2"), treasury, view="balance")
+            return
+        test(initial, initial, ([11], [12], [2**256-1]), placed=False)
         test(initial, fixed, ([11], [], [0]))
         test(fixed, initial, ([], [11], []))
-        test(build("Treasury"), build("TreasuryV2"), ([12, 13, 14], [31, 32, 33, 34], [91, 194, 92]),
+        test(build("Treasury"), build("TreasuryV2"), treasury,
              bad=[(encoded([2**160, 194, 92]), 0)])
         grant = build("Grant")
         test(grant, grant, ([13, 14], [15, 16], [91, 92]), bad=[(encoded([91, 91]), 0)])

@@ -18,10 +18,12 @@ structure Reader where
   total : Nat
 
 /-- Only the subscribed methods must preserve their declarations. Every
-    new admissible state must also satisfy the original peer invariants. -/
+    new admissible state must also satisfy the original peer invariants.
+    The client names the original peer. Its replacement at the same proxy
+    can have a different name, but must retain each selected DSL method. -/
 def supports (a b : DSL.Contract) (g : Group) :=
   a.valid && Retention.includes a.addresses b.addresses && Retention.includes a.invariants b.invariants &&
-    g.rows.all fun s => matchesPeer a s && matchesPeer b s &&
+    g.rows.all fun s => matchesPeer a s &&
       decide (a.method s.method = b.method s.method) && decide (selector s ≠ Proxy.selector)
 
 variable {a b : DSL.Contract} {l : Layout} {s : Spec} {g : Group} {n : Nat} {args : List Nat}
@@ -194,7 +196,8 @@ set_option maxHeartbeats 450000
 private theorem reads (client : Delivery r.source target r.init r.code r.base r.total true)
     (ordinary : Calls.precompile target = false)
     (serves : Relay.Serves d v b l rt) (runtime : Runtime b l rt)
-    (ok : ∀ s ∈ (description r.source).rows, matchesPeer b s = true ∧ selector s ≠ Proxy.selector)
+    (ok : ∀ s ∈ (description r.source).rows, matchesPeer a s = true ∧ selector s ≠ Proxy.selector ∧
+      a.method s.method = b.method s.method)
     (old : ∀ s ∈ (description r.source).rows, ∀ {j f args n},
       Peer.Reply b l s.method j f args n → Peer.Reply a l s.method j f args n) :
     Reads r target d v b a l rt := by
@@ -208,8 +211,9 @@ private theorem reads (client : Delivery r.source target r.init r.code r.base r.
   have valid := List.all_eq_true.mp client.selected s member
   simp only [declaredFor,Bool.and_eq_true,decide_eq_true_eq] at valid
   have small := valid.1.1.1.2
-  obtain ⟨sub,miss⟩ := ok s member
+  obtain ⟨sub,miss,same⟩ := ok s member
   unfold matchesPeer at sub
+  rw [same] at sub
   cases found : b.method s.method with
   | none => simp [found] at sub
   | some m =>
@@ -259,13 +263,44 @@ theorem Reader.Checked.execute (client : Reader.Checked r target a b) (ordinary 
   simp only [supports,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at ok
   have sel := ok.2
   exact ⟨reads client.client ordinary service.before first
-          (fun s h => ⟨(sel s h).1.1.1,(sel s h).2⟩) (fun _ _ {_ _ _ _} x => x),
+          (fun s h => ⟨(sel s h).1.1,(sel s h).2,rfl⟩) (fun _ _ {_ _ _ _} x => x),
          reads client.client ordinary service.after second
-          (fun s h => ⟨(sel s h).1.1.2,(sel s h).2⟩) (fun _ h {_ _ _ _} x => preserves client.stable h x)⟩
+          (fun s h => ⟨(sel s h).1.1,(sel s h).2,(sel s h).1.2⟩) (fun _ h {_ _ _ _} x => preserves client.stable h x)⟩
 
 end Hence.IR.Auto.Migration
 namespace Hence.IR.Auto
 open World World.Execution Proof Proof.Account Migration
+
+def ReaderLinks (readers : List Reader) (target : Address) (code : Bytes)
+    (admin firstAddr secondAddr : Address) (cap : Nat) (l l' : Layout) (u v : Bool)
+    (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
+  ∃ (d : Relay) (a b : DSL.Contract),
+    d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
+    Version raw a l init rt u ∧ Version raw' b l' init' rt' v ∧
+    Relay.Protocol d cap a l rt b l' rt' ∧
+    ∀ r ∈ readers, Reader.Checked r target a b ∧
+      Reads r target d false a a l rt ∧ Reads r target d true b a l' rt'
+
+theorem BoundedMigration.withReaders {sender nonce target code admin firstAddr secondAddr cap
+    l l' p abi behavior u v raw init rt raw' init' rt' a b readers}
+    (cert : BoundedMigration code admin firstAddr secondAddr cap l l' p abi behavior u v
+      raw init rt raw' init' rt')
+    (seq : EVM.Create.Sequence sender nonce firstAddr secondAddr target)
+    (old : Version raw a l init rt u) (new : Version raw' b l' init' rt' v)
+    (clients : ∀ r ∈ readers, Reader.Checked r target a b) :
+    ReaderLinks readers target code admin firstAddr secondAddr cap l l' u v raw init rt raw' init' rt' := by
+  obtain ⟨t,left,right,v₁,v₂,protocol⟩ := cert.protocol
+  let d : Relay := ⟨⟨admin,firstAddr,secondAddr,true⟩,t,code⟩
+  have same : left = a :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (v₁.program.symm.trans old.program))
+  have same' : right = b :=
+    congrArg DSL.Source.Program.contract (Option.some.inj (v₂.program.symm.trans new.program))
+  subst left right
+  refine ⟨d,a,b,rfl,rfl,old,new,protocol,?_⟩
+  intro r member
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := seq
+  exact ⟨clients _ member,(clients _ member).execute
+    (by simp [Calls.precompile,Nat.not_le_of_lt above]) protocol old.runtime new.runtime⟩
 
 def ProxyReaders (readers : List Reader) (sender : Address) (nonce : Nat) (target : Address)
     (deploy code : Bytes) (admin firstAddr secondAddr : Address) (cap : Nat)
@@ -273,12 +308,7 @@ def ProxyReaders (readers : List Reader) (sender : Address) (nonce : Nat) (targe
     (raw : List Nat) (init rt : Bytes) (raw' : List Nat) (init' rt' : Bytes) : Prop :=
   BoundedSequence sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
     raw init rt raw' init' rt' ∧
-  ∃ (d : Relay) (a b : DSL.Contract),
-    d.runtime = code ∧ d.toConfig = ⟨admin,firstAddr,secondAddr,true⟩ ∧
-    Version raw a l init rt false ∧ Version raw' b l' init' rt' false ∧
-    Relay.Protocol d cap a l rt b l' rt' ∧
-    ∀ r ∈ readers, Reader.Checked r target a b ∧
-      Reads r target d false a a l rt ∧ Reads r target d true b a l' rt'
+  ReaderLinks readers target code admin firstAddr secondAddr cap l l' false false raw init rt raw' init' rt'
 
 theorem BoundedSequence.withReaders {sender nonce target deploy code admin firstAddr secondAddr cap
     l l' p abi behavior raw init rt raw' init' rt' a b readers}
@@ -287,18 +317,7 @@ theorem BoundedSequence.withReaders {sender nonce target deploy code admin first
     (old : Version raw a l init rt false) (new : Version raw' b l' init' rt' false)
     (clients : ∀ r ∈ readers, Reader.Checked r target a b) :
     ProxyReaders readers sender nonce target deploy code admin firstAddr secondAddr cap l l' p abi behavior
-      raw init rt raw' init' rt' := by
-  obtain ⟨t,left,right,v,v',protocol⟩ := cert.1.1.protocol
-  let d : Relay := ⟨⟨admin,firstAddr,secondAddr,true⟩,t,code⟩
-  have same : left = a :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (v.program.symm.trans old.program))
-  have same' : right = b :=
-    congrArg DSL.Source.Program.contract (Option.some.inj (v'.program.symm.trans new.program))
-  subst left right
-  refine ⟨cert,d,a,b,rfl,rfl,old,new,protocol,?_⟩
-  intro r member
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,above⟩ := cert.2.1
-  exact ⟨clients _ member,(clients _ member).execute
-    (by simp [Calls.precompile,Nat.not_le_of_lt above]) protocol old.runtime new.runtime⟩
+      raw init rt raw' init' rt' :=
+  ⟨cert,cert.1.1.withReaders cert.2.1 old new clients⟩
 
 end Hence.IR.Auto
