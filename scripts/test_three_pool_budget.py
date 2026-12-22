@@ -52,6 +52,9 @@ def render(path):
     books = [f"⟨{d['to']},{d['from']}⟩" for d in data["deployments"] if d["role"].startswith("coin")]
     expected = ", ".join(str(r["ok"]).lower() for r in calls)
     children = sum(len(r["children"]) for r in calls)
+    first = data["requests"][0]
+    assert calls[0]["method"] == "set_minter"
+    reserve = calls[0]["gasLimit"] * first["gasPrice"] + first["value"]
     imports = "\n".join(f"import {module}" for module in IMPORTS)
     return f"""{imports}
 namespace Hence.Tests.PaidPool
@@ -78,13 +81,19 @@ def test : IO Unit := do
       Participants.admit a who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) rest then
     throw <| IO.userError "wrong input scope"
   let j := a.entry
-  let some (unlinked,_) := ServiceReplay.driveJournal j rest | throw <| IO.userError "ordinary history stopped"
+  -- Removing the handoff releases its entire reserve for the first payer.
+  -- Calculate that amount from the recorded transaction limit independently.
+  let available := fun x => j.ledger.balance x - if x == {first["from"]} then {reserve} else 0
+  let reduced : State := {{j with ledger := {{j.ledger with balance := available}}}}
+  unless ordinary {{a with entry := reduced}} rest do throw <| IO.userError "exact reserve rejected"
+  let some (unlinked,_) := ServiceReplay.driveJournal reduced rest | throw <| IO.userError "ordinary history stopped"
   if unlinked.length != rest.length then throw <| IO.userError "missing receipt"
-  for (sender,_) in bills do
-    let balance := fun x => j.ledger.balance x - if x == sender then 1 else 0
-    let short : State := {{j with ledger := {{j.ledger with balance}}}}
-    if ServiceReplay.Budget.check short xs || ordinary {{a with entry := short}} xs then
-      throw <| IO.userError "underfunded payer admitted"
+  for (start,requests) in [(j,xs),(reduced,rest)] do
+    for (sender,_) in bills do
+      let balance := fun x => start.ledger.balance x - if x == sender then 1 else 0
+      let short : State := {{start with ledger := {{start.ledger with balance}}}}
+      if ServiceReplay.Budget.check short requests || ordinary {{a with entry := short}} requests then
+        throw <| IO.userError "underfunded payer admitted"
   let some (qs,k) := ServiceReplay.driveJournal j xs | throw <| IO.userError "execution failed"
   let exits := qs.map (fun q => q.receipt.exit.success)
   let nested := qs.foldl (fun m q => m + q.receipt.observed.length) 0
