@@ -90,6 +90,9 @@ class Inventories(unittest.TestCase):
     def test_market_input_audit(self):
         groups, _ = closure.policies()
         claim = "Hence.Request.Required"
+        # NetworkHistories requires inPlan even without a supplied replay.
+        for profile in ("market", "market-model"):
+            self.assertIn("Hence.IR.Auto.ServiceAdmits", closure.policy(profile)[claim])
         for suffix in ("", "-compare", "-requests", "-compare-requests"):
             base = "market-replay-model" + suffix
             profile = base + "-cover"
