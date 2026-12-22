@@ -9,6 +9,11 @@ import delivery_closure as closure
 import verify
 
 
+# These prove indexed table transport through the proxy. They do not
+# instantiate the scalar Auto deployment or peer-call profiles.
+INDEXED_UPGRADES = {"upgrade-indexed", "upgrade-indexed-runtime"}
+
+
 class Inventories(unittest.TestCase):
     def test_profile_counts(self):
         count = len(closure.policies()[1])
@@ -68,7 +73,11 @@ class Inventories(unittest.TestCase):
     def test_deployment_uniqueness(self):
         groups, profiles = closure.policies()
         for profile in profiles:
-            if profile.startswith(("auto-", "upgrade-")) or profile in (
+            if profile in INDEXED_UPGRADES:
+                self.assertIn("Hence.IR.Auto.Relation.Migration", groups[profile], profile)
+                self.assertIn("Hence.IR.Auto.Relation.Runtime", groups[profile], profile)
+                self.assertIn("Hence.IR.Auto.RelationSource", groups[profile], profile)
+            elif profile.startswith(("auto-", "upgrade-")) or profile in (
                     "property-Parameter", "property-Deploy", "property-Batch", "property-ratio-linked"):
                 self.assertIn("Hence.DSL.Determinism", groups[profile], profile)
             elif profile.startswith("property-"):
@@ -77,7 +86,10 @@ class Inventories(unittest.TestCase):
     def test_peer_suffixes(self):
         groups, _ = closure.policies()
         for name, modules in groups.items():
-            if name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
+            if name in INDEXED_UPGRADES:
+                self.assertIn("Hence.IR.Auto.MigrationProxy", modules, name)
+                self.assertIn("Hence.IR.Auto.MigrationRelay", modules, name)
+            elif name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 
     def test_placement_profiles(self):
