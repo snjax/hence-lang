@@ -89,7 +89,9 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     (pass : Market.Replay.Book.covers accountBook serviceRoots tokenSites
       (ServiceRoots.inspect plan launched xs).1 = true) (d) (mem : d ∈ serviceRoots) :
     ∃ s, Market.Replay.Next.Direct accountBook d.target (ServiceRoots.inspect plan launched xs).2 s ∧
-      Market.Replay.Next.Swaps accountBook d.target (ServiceRoots.inspect plan launched xs).2 := by
+      Market.Replay.Next.Swaps accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Routes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
@@ -238,18 +240,20 @@ private def staticWrite : Bool := Id.run do
 
 #guard invalidNext && staticWrite
 
--- Insert the swap evaluator into the actual five-CREATE workload. For covered
+-- Insert the parent evaluators into the actual five-CREATE workload. For covered
 -- requests compare exits, gas and child observations, then apply the predicted settlement.
-private def compareSwaps (k : World.Execution.State) :
+private def compareExchanges (k : World.Execution.State) :
     List IR.Auto.ServiceReplay.Request → Option (List (Nat × Bool × Nat))
   | [] => some []
   | i::rest => do
     let f := i.frame
     let prediction := if serviceRoots.any (fun d => d.target == f.owner)
-      then Next.swap accountBook f.owner k i else none
+      then Next.swap accountBook f.owner k i <|> Next.route accountBook f.owner k i <|>
+        Next.liquidity accountBook f.owner k i
+      else none
     let ([q],actual) ← driveJournal k [i] | none
     match prediction with
-    | none => compareSwaps actual rest
+    | none => compareExchanges actual rest
     | some none => none
     | some (some o) =>
       guard (o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
@@ -257,18 +261,27 @@ private def compareSwaps (k : World.Execution.State) :
       let next := i.settle k o
       guard (next.ledger.balance f.sender == actual.ledger.balance f.sender &&
         next.ledger.balance f.owner == actual.ledger.balance f.owner)
-      let tail ← compareSwaps next rest
+      let storage := fun (a : World.Execution.State) => a.ledger.state.current f.owner
+      guard (storage next 1 == storage actual 1 &&
+        storage next (LP.units f.sender.val) == storage actual (LP.units f.sender.val))
+      let tail ← compareExchanges next rest
       return (IR.Region.sig (World.Pure.input f),o.exit.success,o.observed.length)::tail
 
-private def allSwaps : Bool :=
-  match workload.bind (compareSwaps launched) with
+private def allExchanges : Bool :=
+  match workload.bind (compareExchanges launched) with
   | none => false
   | some rows =>
-    let passed := (rows.filter (·.2.1)).map Prod.fst
-    rows.length == 39 && passed.length == 11 && (rows.map (·.2.2)).sum == 41 &&
-      passed.contains 0 && Next.swapRows.all (fun x => passed.contains x.row.tag)
+    let group := fun (tags : List Nat) (total wins children : Nat) =>
+      let selected := rows.filter fun row => tags.contains row.1
+      let passed := (selected.filter (·.2.1)).map Prod.fst
+      selected.length == total && passed.length == wins && (selected.map (·.2.2)).sum == children &&
+        tags.all passed.contains
+    rows.length == 90 &&
+      group (0 :: Next.swapRows.map (·.row.tag)) 39 11 41 &&
+      group (Next.routeRows.map (·.row.tag)) 33 8 109 &&
+      group (Next.liquidityRows.map (·.row.tag)) 18 7 22
 
-example : allSwaps = true := by native_decide
+example : allExchanges = true := by native_decide
 
 -- A valid setup may point at a precompile. A cheap failure is still an
 -- execution. Enough frame gas to enter that child exposes the obstruction.

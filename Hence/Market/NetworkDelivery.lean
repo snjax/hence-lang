@@ -1,6 +1,7 @@
 import Hence.Market.Delivery
 import Hence.Market.NextLocal
-import Hence.Market.NextSwap
+import Hence.Market.NextRoute
+import Hence.Market.NextLiquidity
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -27,7 +28,7 @@ theorem Delivery.rootRule (h : Delivery lp base actions boot body)
 namespace Replay.Next
 
 /-- For the longest executable prefix, every covered pool has one audited
-    state for local forecasts and an exact direct swap evaluator. -/
+    state for local forecasts, direct and routed swaps, and liquidity changes. -/
 def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
     (tokens : List Address) (j : State) : Prop :=
   ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
@@ -38,7 +39,7 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
           (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
         DSL.Exchange.Valid s ∧
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
-        Direct who d.target k s ∧ Swaps who d.target k
+        Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧ LiquidityCalls who d.target k
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
@@ -59,7 +60,8 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have native := (linked d (subset mem)).native
   have sep := audit.1.1.valid d mem
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    swaps img native valid clean atSite sep⟩
+    swaps img native valid clean atSite sep, routes img native valid clean atSite sep,
+    liquidityCalls img native valid clean atSite sep⟩
 
 end Replay.Next
 

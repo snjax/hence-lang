@@ -54,6 +54,12 @@ def main():
         assert swap["forecast"] == "Market.Replay.Next.swap"
         assert swap["parent"] == "Market.Direct.execute" and swap["children"] == "World.Execution.run"
         assert swap["outcomes"] == ["declined", "unsupported", "exactReceiptAndSettlement"]
+        for key, name, count in (("nextRoute", "route", 8), ("nextLiquidity", "liquidity", 2)):
+            prediction = participants[key]
+            assert prediction["methods"] == count and not prediction["receive"]
+            assert prediction["forecast"] == "Market.Replay.Next." + name
+            assert prediction["outcomes"] == swap["outcomes"]
+            assert prediction["prefixRequires"] == next_local["prefixRequires"]
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 4
         assert report["suffixIndependence"]["theorem"] == "IR.GatedService.TailIndependent"

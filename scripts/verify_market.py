@@ -19,6 +19,8 @@ STATIC = "Hence.Market.StaticTail"
 TAIL = "IR.GatedService.TailIndependent body DSL.Exchange.Full.program"
 LOCAL_FRAME_GAS = 76115
 SWAP_METHODS = 8
+ROUTE_METHODS = 8
+LIQUIDITY_METHODS = 2
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
 # Otherwise Lean can lose their inferred values before evaluating the checks.
@@ -73,7 +75,9 @@ def network_literals(files):
     # Keep the published frame budget and selector count tied to the Lean definitions.
     return literals(files) + (
         f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
-        f"example : Market.Replay.Next.swapRows.length = {SWAP_METHODS} := rfl\n")
+        f"example : Market.Replay.Next.swapRows.length = {SWAP_METHODS} := rfl\n"
+        f"example : Market.Replay.Next.routeRows.length = {ROUTE_METHODS} := rfl\n"
+        f"example : Market.Replay.Next.liquidityRows.length = {LIQUIDITY_METHODS} := rfl\n")
 
 
 def static_proof(model):
@@ -114,6 +118,16 @@ end Hence.Request
 
 def participant_report():
     local = ["directEntry", "decodedLocalPoolOrLocalImage", "coveredCells"]
+
+    def forecast(name, rule, count, selector, parent, *, receive=False):
+        return dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule=f"Market.Replay.Next.{rule}",
+            forecast=f"Market.Replay.Next.{name}", methods=count, receive=receive,
+            requires=["directPoolEntry", "Request.payable", "Replay.inBook", selector],
+            parent=parent, children="World.Execution.run",
+            outcomes=["declined", "unsupported", "exactReceiptAndSettlement"])
+
     return dict(
         theorem="Market.Replay.Book.Participants", ready="Market.Replay.Book.ready",
         preflight=dict(check="Market.Replay.Book.preflight", inputs="requestsOnly",
@@ -130,13 +144,11 @@ def participant_report():
             excludes=["intrinsicGas", "accessListGas"], forecast="Market.Replay.Next.forecast",
             outcomes=["exactReturnBytes", "emptyRevert", "staticViolationBurnsFrameGas"],
             children=False),
-        nextSwap=dict(
-            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
-            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Swaps",
-            forecast="Market.Replay.Next.swap", methods=SWAP_METHODS, receive=True,
-            requires=["directPoolEntry", "Request.payable", "Replay.inBook", "swapSelectorOrEmptyData"],
-            parent="Market.Direct.execute", children="World.Execution.run",
-            outcomes=["declined", "unsupported", "exactReceiptAndSettlement"]))
+        nextSwap=forecast("swap", "Swaps", SWAP_METHODS, "swapSelectorOrEmptyData", "Market.Direct.execute",
+                          receive=True),
+        nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
+        nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
+                               "Market.Liquidity.routeResult"))
 
 
 def history_report():
