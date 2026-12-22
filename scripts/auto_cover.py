@@ -158,5 +158,6 @@ def verify(raw, init, runtime, data, request, trust):
                                  inventory="paths-factory" if "constructor" in data else "paths")
     hashes = {name+"Sha256": hashlib.sha256(value).hexdigest() for name, value in
               (("source", raw), ("creation", init), ("runtime", runtime))}
-    print("Entry coverage  " + json.dumps(dict(**hashes, trust=audit or "kernel", witness=witness),
-                                         sort_keys=True), flush=True)
+    record = dict(**hashes, trust=audit or "kernel", witness=witness)
+    print("Entry coverage  " + json.dumps(record, sort_keys=True), flush=True)
+    return record

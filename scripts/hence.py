@@ -543,6 +543,9 @@ def main():
             cmd.add_argument("--trust", choices=("native", "z3", "cvc5"),
                              help="enable native Lean evaluation and optionally one SMT solver for auto. "
                                   "For a certified scalar peer, repeat its exact build policy")
+            cmd.add_argument("--qualify", action="store_true",
+                             help="Auto: require gas bounds and a successful path per method. "
+                                  "Use --paths to supply the calls.")
             coverage = cmd.add_mutually_exclusive_group()
             coverage.add_argument("--cover", action="store_true", default=argparse.SUPPRESS,
                                   help="Auto: require a certified success path to every entry")
@@ -751,6 +754,11 @@ def main():
             except ValueError as exc:
                 parser.error(str(exc))
             args.engine = "fixed"
+        if getattr(args, "qualify", False):
+            if args.engine not in (None, "auto"):
+                parser.error("--qualify requires an Auto contract")
+            args.engine, args.gas = "auto", True
+            args.cover = getattr(args, "cover", True)
         if getattr(args, "cover", None) is not None and args.engine not in (None, "auto"):
             parser.error("--cover and --paths require an Auto contract")
         if args.closed_peers and args.engine != "fixed":

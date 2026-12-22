@@ -95,7 +95,10 @@ cmp z3/runtime.hex cvc5/runtime.hex
 # A recipient can verify the same files without overwriting any of them.
 limits=examples/static/Limits.hence
 view=examples/static/LimitsView.hence
-hence build "$limits" Limits --engine auto --gas
+hence build "$limits" Limits --qualify | tee limits.log
+grep -q '^Conformance  .*"reachableEntries": {"status": "proved"' limits.log
+hence verify "$limits" Limits --qualify | tee limits-verify.log
+cmp <(grep '^Conformance  ' limits.log) <(grep '^Conformance  ' limits-verify.log)
 hence build "$view" Reader --at 0x0200263c30f3ce294566934bf86da4e4bb47b16f \
     --peer "$limits" --peer-package Limits
 rollout=(upgrade "$limits" Limits "$limits" Limits --keep-behavior --funded --migrate-layout

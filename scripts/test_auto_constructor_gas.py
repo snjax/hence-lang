@@ -33,6 +33,13 @@ def replay(folder, name, *, reject=False):
     proof = bundle[2]
     row, = [s for s in output.getvalue().splitlines() if s.startswith("Frame gas  ")]
     report = json.loads(row.removeprefix("Frame gas  "))
+    row, = [s for s in output.getvalue().splitlines() if s.startswith("Conformance  ")]
+    summary = json.loads(row.removeprefix("Conformance  "))
+    assert summary["profile"].endswith("-gas")
+    claims = summary["obligations"]
+    assert claims["reachableEntries"]["status"] == "open"
+    assert claims["creationBudget"]["base"] == cost
+    assert claims["fundedOutcome"]["methods"] == report["methods"]
     assert report["creation"]["gas"] == cost
     assert report["methods"] == dict(zip((m["name"] for m in data["ast"]["contract"]["methods"]), fees))
     if name == "Reserve":

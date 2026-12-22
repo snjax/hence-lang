@@ -340,20 +340,24 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
         from collections import Counter
         counts = Counter(row["provider"] for row in report["additional"])
         print(f"Trusted facts  {dict(counts)}  see trust.json", flush=True)
+    used, paths, stored = report, None, prices is not None
+    if gas and not stored:
+        # Qualifying a plain package keeps the original replay and trust receipt.
+        image = checked_image(package, parsed)
+        prices = _prices(parsed, image, init)
+        parts = generate(raw, parsed, image, init, trust=trust, **prices)
+        used = deliver(("\n".join(parts) + "\n").encode(), prices)
+    limits = _report(raw, parsed, init, runtime, used, **prices) if prices else None
     if gas:
-        used = report
-        if not prices:
-            # Only older or plain bundles need a second proof. Preserve the
-            # original artifact, its own replay and its exact trust receipt.
-            image = checked_image(package, parsed)
-            prices = _prices(parsed, image, init)
-            parts = generate(raw, parsed, image, init, trust=trust, **prices)
-            used = deliver(("\n".join(parts) + "\n").encode(), prices)
-        summary = _report(raw, parsed, init, runtime, used, **prices)
-        print("Frame gas  " + json.dumps(summary, sort_keys=True), flush=True)
+        print("Frame gas  " + json.dumps(limits, sort_keys=True), flush=True)
     if cover is not None:
         import auto_cover
-        auto_cover.verify(raw, init, runtime, parsed, cover, trust)
+        paths = auto_cover.verify(raw, init, runtime, parsed, cover, trust)
+    if gas or cover is not None:
+        from auto_conformance import summarize
+        profile, *_ = deployment(obj(parsed["abi"]), auto_parameter.batch(parsed))
+        result = summarize(raw, init, runtime, manifest, profile, trust, report, limits, paths, stored=stored)
+        print("Conformance  " + json.dumps(result, sort_keys=True), flush=True)
     if create:
         (package / "manifest.json").write_bytes(manifest)
     print(f"Verified {name} manifest {hashlib.sha256(manifest).hexdigest()}", flush=True)

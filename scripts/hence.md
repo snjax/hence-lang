@@ -768,9 +768,11 @@ For [Count](../examples/auto/Count.hence), range verification is built into the 
 An administrator can rotate a key only after claiming it. A misspelled guard could prevent every rotation and still describe a contract that faithfully rejects every attempt. Require a successful example for **each** entry when building or verifying an Auto contract.
 
 ```sh
-hence build examples/auto/Authority.hence .work/Authority --cover
-hence verify examples/auto/Authority.hence .work/Authority --cover
+hence build examples/auto/Authority.hence .work/Authority --qualify
+hence verify examples/auto/Authority.hence .work/Authority --qualify
 ```
+
+For a local Auto contract, `--qualify` requires the universal delivery proof, a creation budget, per-method frame budgets and a successful path to each entry. It selects `--engine auto --gas --cover`. Use `--cover` alone to check reachability without adding gas obligations. With either option, a successful check prints a [conformance record](../docs/conformance.md#reading-an-auto-conformance-record). Other profiles reject `--qualify`.
 
 The CLI searches for paths and prints an `Entry coverage` JSON record with the approved source and image hashes, its own trust report and a `witness` object. Save that object as `paths.json` to replay the same cases. You can also write your own.
 
@@ -787,12 +789,12 @@ The CLI searches for paths and prints an `Entry coverage` JSON record with the a
 ```
 
 ```sh
-hence verify examples/auto/Authority.hence .work/Authority --paths paths.json
+hence verify examples/auto/Authority.hence .work/Authority --qualify --paths paths.json
 ```
 
 Each row starts from the same fresh deployment. A call contains the method name, caller address and ABI words as unsigned JSON integers. Use 0 or 1 for a Boolean and the high word first for a two-word integer. Keep full precision when editing addresses or large amounts. Constructor words use the same convention. The last call must be the named method. The CLI accepts one path of 1 to 32 calls per entry and a file up to 64 KiB.
 
-Both flags require the ordinary universal delivery proof and a separate [Lean check](../Hence/IR/Auto/Reach.lean) against the same bytes. Repeat the flag on verification. A package alone makes no claim about successful examples. To use native evaluation add `--trust native` to both commands.
+Both path discovery and manual paths require the ordinary universal delivery proof and a separate [Lean check](../Hence/IR/Auto/Reach.lean) against the same bytes. Repeat the flag on verification. A package alone makes no claim about successful examples. To use native evaluation add `--trust native` to both commands.
 
 Search prefers positive amounts and tries short setup sequences. A missing path stops a requested check. Search is incomplete, so you can supply a longer path, a different creator or different constructor arguments with `--paths`. A successful example can still transfer zero or leave state unchanged. Use explicit inputs or [model properties](#model-property) for stronger economic requirements.
 

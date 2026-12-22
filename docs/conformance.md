@@ -51,6 +51,22 @@ The [verifier](../scripts/verify_auto.py) requires uniqueness for direct Auto de
 
 The [autoprover](../scripts/auto_unique.py) can use an equality, conservation of a field total or a tight integer band. For an explicit method it checks all writes together, without enumerating the guard combinations. Run `python3 -B scripts/test_auto_unique.py --linked` to exercise a weakened invariant and a missing theorem against unchanged bytecode. Rebuild Auto packages created before this requirement.
 
+## Reading an Auto conformance record
+
+Run [`build` and `verify` with `--qualify`](../scripts/hence.md#a-successful-path-to-each-auto-method) to require the complete set of checks for local Auto contracts. The CLI prints a `Conformance` JSON line after replay. It also prints this line for individual `--gas`, `--cover` or `--paths` checks. Treat this as a summary for review. The verifier never accepts it as a proof.
+
+| Status | Meaning |
+| --- | --- |
+| `proved` | Checked within the recorded scope. A successful path establishes existence for one input per method. |
+| `conditional` | The proof has additional premises such as a minimum frame budget. The receipt can be a specified revert. |
+| `open` | This run lacks the named check. Run again with the indicated flag. |
+
+Compare the source, decoded creation and runtime image hashes, the ABI, layout and manifest hashes, then inspect the inventories and trust reports. Each inventory identifies the statement and ABI roots and hashes their reviewed module lists and Lean source files. The toolchain is recorded separately. The entry witness digest binds the exact sequence for every method. Two different witnesses can both be valid.
+
+A package built with gas bounds replays them on every verification. Qualifying a plain package adds an independent proof under `inventories.supplementaryGas` for this run and leaves all files unchanged. Both cases require a fresh path check to claim reachability.
+
+The [lifecycle theorem](../Hence/IR/Auto/Lifecycle.lean) connects creation and a finite history of direct calls. The [funded outcome](../Hence/IR/Auto/Fulfillment.lean) identifies the unique specified response and resulting logical state for decoded requests with enough frame gas. The bound excludes transaction inclusion, parent execution and refunds. An invalid constructor input can fail within its gas bound. A history starts only after successful installation.
+
 ## Entry reachability
 
 A source can require every call to revert. The [Auto coverage check](../scripts/hence.md#a-successful-path-to-each-auto-method) adds a separate existence requirement to the ordinary delivery proof. The verifier pins the source, ABI, creation and runtime bytes and every proposed call in [the statement](../scripts/auto_cover.py). It independently checks the statement dependencies, proof and trust report. No search result can discharge an execution obligation.
