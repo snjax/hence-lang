@@ -32,9 +32,17 @@ private def lookupField (schema : List (Projection σ)) (name : String) :
 /- Scalar actions in an imported module can publish several fields and a log.
     Tests and right hand sides all read the entry state. Only a successful
     checked expression can supply a shared intermediate value. -/
-structure ModulePolicy where
+structure ModulePolicy (σ : Type) where
   constants : List (String × Nat)
   add : Nat → Nat → Option Nat
+  /-- A shared read may fail, but has neither an external continuation nor writes. -/
+  reads : List (String × (σ → Context → Option Nat)) := []
+
+-- Unspellable in the source. Mark the call until its checked let is bound.
+private def marker (name : String) := "$read:" ++ name
+
+private def ModulePolicy.catalog (p : ModulePolicy σ) : Source.Catalog :=
+  { formulas := p.reads.map fun (name,_) => (name,⟨0,.scalar (marker name)⟩) }
 
 namespace Publish
 private abbrev Read (σ : Type) := σ → Context → List Nat → Nat → Nat
@@ -53,11 +61,12 @@ private def Guard.all : List Guard → Guard
   | [g] => g
   | g :: rest => g.join (Guard.all rest)
 
-private abbrev Test (σ : Type) := σ → Context → List Nat → Guard
+private abbrev Test (σ : Type) := σ → Context → List Nat → Nat → Guard
 private abbrev Update (σ : Type) := (σ → Nat → σ) × Read σ
 
 private def reader (schema : List (Projection σ)) (arity : Nat)
     (checked : Option DSL.Expr) (e : DSL.Expr) : Except String (Read σ) := do
+  if checked = some e then return fun _ _ _ value => value
   match e with
   | .lit n =>
     unless Atom.uint.accepts n do throw "literal outside uint256"
@@ -71,42 +80,93 @@ private def reader (schema : List (Projection σ)) (arity : Nat)
     let v ← lookupField schema field
     unless v.output = .uint ∨ v.output = .address do throw "expected UInt or address"
     return fun s _ _ _ => v.read s
-  | .add .. =>
-    unless checked = some e do throw "use a checked let for addition"
-    return fun _ _ _ value => value
   | _ => throw "expected a scalar, argument or checked result"
 
-private def test (read : DSL.Expr → Except String (Read σ)) (rule : Rule) :
-    Except String (Test σ) := do
-  let ⟨[],.require cond none⟩ := rule | throw "expected an unconditional require"
+private abbrev Scalar (σ : Type) := DSL.Expr → Except String (Read σ)
+private abbrev Calc (σ : Type) := σ → Context → List Nat → Nat → Option Nat
+private abbrev Body (σ : Type) := σ → Context → List Nat → Nat → Flow (Result σ)
+private abbrev Step (σ : Type) := Body σ → Body σ
+
+private def arithmetic (policy : ModulePolicy σ) (read : Scalar σ) (e : DSL.Expr) :
+    Except String (Calc σ) := do
+  let (op,a,b) ← match e with
+    | .add a b => pure (policy.add,a,b)
+    | .mul a b => pure (Checked.mul,a,b)
+    | _ => throw "expected checked addition or multiplication"
+  let (x,y) := (← read a, ← read b)
+  return fun s msg args t => op (x s msg args t) (y s msg args t)
+
+private def bindValue (opValue : Calc σ) : Step σ :=
+  fun next s msg args t => do
+    let value ← opValue s msg args t
+    next s msg args value
+
+private def compare (read : Scalar σ) (cond : DSL.Expr) : Except String (Test σ) := do
   match cond with
   | .eq a b =>
     let (x,y) := (← read a, ← read b)
-    return fun s msg args => ⟨x s msg args 0 = y s msg args 0,inferInstance⟩
+    return fun s msg args t => ⟨x s msg args t = y s msg args t,inferInstance⟩
   | .le a b =>
     let (x,y) := (← read a, ← read b)
-    return fun s msg args => ⟨x s msg args 0 ≤ y s msg args 0,inferInstance⟩
+    return fun s msg args t => ⟨x s msg args t ≤ y s msg args t,inferInstance⟩
   | .lt a b =>
     let (x,y) := (← read a, ← read b)
-    return fun s msg args => ⟨x s msg args 0 < y s msg args 0,inferInstance⟩
+    return fun s msg args t => ⟨x s msg args t < y s msg args t,inferInstance⟩
   | _ => throw "expected ==, < or <="
 
-private def run (add : Nat → Nat → Option Nat) (tests : List (Test σ)) (sum : Option (Read σ × Read σ))
-    (updates : List (Update σ)) (event : Fixed.Event) (values : List (Read σ))
-    (s : σ) (msg : Context) (args : List Nat) : Flow (Result σ) :=
-  let finish := fun t => (show Flow (Result σ) from pure {
+-- Merge only adjacent total comparisons. Arithmetic is checked in source
+-- order, and a failed check cannot evaluate a later read or the other arm.
+private def total (tests : List (Test σ)) : Step σ :=
+  if tests.isEmpty then id else fun next s msg args t => do
+    let g := Guard.all (tests.map fun test => test s msg args t)
+    @require g.p g.inst
+    next s msg args t
+
+private def bound (p : ModulePolicy σ) (read : Scalar σ) (cond : DSL.Expr) :
+    Except String (Step σ) := do
+  let .le lhs rhs := cond | throw "expected an inclusive bound"
+  if let .ok opValue := arithmetic p read lhs then
+    let limit ← read rhs
+    return fun next s msg args t => do
+      let n ← opValue s msg args t
+      require (n ≤ limit s msg args t)
+      next s msg args t
+  let limit ← read lhs
+  let opValue ← arithmetic p read rhs
+  return fun next s msg args t => do
+    let n ← opValue s msg args t
+    require (limit s msg args t ≤ n)
+    next s msg args t
+
+-- Keep the control-flow boundary opaque only while normalizing parser data.
+def choose (x y : Nat) (yes no : Unit → Flow (Result σ)) : Flow (Result σ) :=
+  if x ≤ y then yes () else no ()
+
+-- At most one final pair of complementary guarded bounds. This keeps
+-- normalization linear while preserving the continuation on both paths.
+private def guards (p : ModulePolicy σ) (read : Scalar σ) (pending : List (Test σ)) :
+    List Rule → Except String (Step σ)
+  | [] => pure (total pending.reverse)
+  | ⟨[],.require cond none⟩ :: rest => do
+    match compare read cond with
+    | .ok test => guards p read (test :: pending) rest
+    | .error _ =>
+      return total pending.reverse ∘ (← bound p read cond) ∘ (← guards p read [] rest)
+  | [⟨[.le a b],.require yes none⟩,⟨[.lt c d],.require no none⟩] => do
+    unless c == b && d == a do throw "expected complementary conditions"
+    let (x,y) := (← read a, ← read b)
+    let (up,down) := (← bound p read yes, ← bound p read no)
+    return total pending.reverse ∘ fun next s msg args t =>
+      choose (x s msg args t) (y s msg args t)
+        (fun _ => up next s msg args t) (fun _ => down next s msg args t)
+  | _ => throw "unsupported conditional or typed require"
+
+private def run (steps : Step σ) (updates : List (Update σ)) (event : Fixed.Event)
+    (values : List (Read σ)) (s : σ) (msg : Context) (args : List Nat) : Flow (Result σ) :=
+  let finish : Body σ := fun s msg args t => pure {
     state := updates.foldl (fun r (put,get) => put r (get s msg args t)) s
-    logs := [⟨event, values.map fun get => get s msg args t⟩] })
-  -- Every test reads the same input and has exactly the same empty revert.
-  -- Keep the conjunction intact until the update planner emits the branches.
-  let guard := Guard.all (tests.map fun test => test s msg args)
-  do
-    @require guard.p guard.inst
-    match sum with
-    | none => finish 0
-    | some (x,y) => do
-      let v ← add (x s msg args 0) (y s msg args 0)
-      finish v
+    logs := [⟨event, values.map fun get => get s msg args t⟩] }
+  steps finish s msg args 0
 
 private inductive Input where
   | amount | account
@@ -130,23 +190,31 @@ def endpoint (name : String) (xs : List Input)
     (f : σ → Context → List Nat → Flow (Result σ)) : Endpoint σ :=
   action name (fields xs) fun s msg => curry xs (f s msg)
 
-def parse (policy : ModulePolicy) (schema : List (Projection σ)) (events : List Fixed.Event)
+def parse (policy : ModulePolicy σ) (schema : List (Projection σ)) (events : List Fixed.Event)
     (m : Method) : Except String (Endpoint σ) := do
   unless m.mutability = .nonpayable ∧ m.output = .unit do throw "expected a nonpayable action"
   let ⟨[],.require (.eq .sender (.scalar who)) none⟩ :: _ := m.body
     | throw "expected an authority check"
   unless (← lookupField schema who).output = .address do throw "expected address authority"
   let raw := reader schema m.inputs.length none
-  let checks := m.body.takeWhile fun r => match r.clause with
+  let isTest := fun r : Rule => match r.clause with
     | .require .. => true
     | _ => false
-  let tests ← checks.mapM (test raw)
-  let rest := m.body.drop checks.length
-  let (checked,sum,rest) ← match rest with
-    | ⟨[],.check (.add a b)⟩ :: tail => do
-      pure (some (DSL.Expr.add a b),some (← raw a, ← raw b),tail)
-    | _ => pure (none,none,rest)
+  let (before,rest) := m.body.span isTest
+  let pre ← guards policy raw [] before
+  let (checked,first,rest) ← match rest with
+    | ⟨[],.check e⟩ :: tail => do
+      let opValue : Calc σ ← match e with
+        | .scalar field => do
+          let [(_,f)] := policy.reads.filter (fun (name,_) => marker name == field)
+            | throw "expected a registered checked read"
+          pure (fun s msg _ _ => f s msg)
+        | _ => arithmetic policy raw e
+      pure (some e, pre ∘ bindValue opValue, tail)
+    | _ => pure (none,pre,rest)
   let read := reader schema m.inputs.length checked
+  let (after,rest) := rest.span isTest
+  let post ← guards policy read [] after
   let ⟨[],.emit notice⟩ :: writes := rest.reverse | throw "expected a final event"
   let [event] := events.filter (·.name == notice.name) | throw s!"unknown event {notice.name}"
   unless fields (← notice.inputs.mapM inputs) = event.inputs.map Prod.fst ∧
@@ -161,7 +229,7 @@ def parse (policy : ModulePolicy) (schema : List (Projection σ)) (events : List
   let names := changes.map Prod.fst
   unless names.eraseDups.length = names.length do throw "duplicate assignment"
   return endpoint m.name (← m.inputs.mapM inputs)
-    (run policy.add tests sum (changes.map Prod.snd) event (← notice.args.mapM read))
+    (run (first ∘ post) (changes.map Prod.snd) event (← notice.args.mapM read))
 
 end Publish
 
@@ -435,7 +503,7 @@ end Series
 
 /-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
-    (library : List (LibraryView σ)) (policy : Option ModulePolicy)
+    (library : List (LibraryView σ)) (policy : Option (ModulePolicy σ))
     (series : List (Series σ)) (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => do
@@ -454,7 +522,8 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
       return row :: (← additional schema arrays library policy series env events blocks n more)
     if let some (row,more) ← Series.parse? series schema arrays env rest then
       return row :: (← additional schema arrays library policy series env events blocks n more)
-    let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
+    let types := (policy.map ModulePolicy.catalog).getD {}
+    let ((m,wide),more) ← Source.externalMethodP types false env [] rest true
     if wide then throw "unsupported bytes32 output"
     let row ← match policy with
       | some config =>
@@ -470,7 +539,7 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
     (methodLimit : Nat := 16) (blocks : Blocks σ := [])
     (library : List (LibraryView σ) := [])
-    (policy : Option ModulePolicy := none) (series : List (Series σ) := []) :
+    (policy : Option (ModulePolicy σ) := none) (series : List (Series σ) := []) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
@@ -483,8 +552,15 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     Source.fresh {} env a.field
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
+  let reads := (policy.map ModulePolicy.reads).getD []
+  let mut views := library
+  for (name,f) in reads do
+    Source.fresh {} env name
+    if (views.any (·.name == name)) || (env.lookup (marker name)).isSome then
+      throw s!"ambiguous shared read {name}"
+    views := ⟨name,[],[],.uint, fun s msg => show Flow Nat from do return ← f s msg⟩ :: views
   let visible := if policy.isSome then known ++ events else events
-  let ms ← Source.runParser (additional schema arrays library policy series env visible blocks methodLimit rest)
+  let ms ← Source.runParser (additional schema arrays views policy series env visible blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

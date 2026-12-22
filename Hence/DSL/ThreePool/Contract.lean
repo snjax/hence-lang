@@ -94,27 +94,6 @@ def coreBlocks : Projection.Blocks Pool := [
     s.redeem msg shares
     s.pay msg i dy
     emit {s with balances := s.balances.set i n} Events.withdrawOne [msg.sender,shares,dy]
-}),
-
-("amplification", api (s, msg) {
-  external ramp_A(target: uint256, untilTime: uint256) => do
-    require (msg.sender = s.owner)
-    require (msg.time ≥ (← add s.initialTime day))
-    require (untilTime ≥ (← add msg.time day))
-    let current ← s.amp msg.time
-    require (0 < target ∧ target < 10^6)
-    if current ≤ target then require (target ≤ (← mul current 10))
-    else require (current ≤ (← mul target 10))
-    emit {s with initialA := current, futureA := target,
-                 initialTime := msg.time, futureTime := untilTime}
-      Events.ramp [current,target,msg.time,untilTime]
-
-  external stop_ramp_A() => do
-    require (msg.sender = s.owner)
-    let current ← s.amp msg.time
-    emit {s with initialA := current, futureA := current,
-                 initialTime := msg.time, futureTime := msg.time}
-      Events.stop [current,msg.time]
 })]
 
 def series : List (Projection.Series Pool) :=
@@ -134,8 +113,7 @@ def pricing : List (Projection.LibraryView Pool) :=
       return (← s.one msg shares (← index i 3)).1⟩,
    ⟨"adminBalance", [.scalar .uint], [], .uint, fun s msg i => s.surplus msg i⟩,
    ⟨"quote", [.scalar .int128,.scalar .int128,.scalar .uint], [.scalar .bool], .uint,
-    fun underlying s msg i j dx => s.quote msg i j dx underlying⟩,
-   ⟨"currentAmp", [], [], .uint, fun s msg => show Flow Nat from do return ← s.amp msg.time⟩]
+    fun underlying s msg i j dx => s.quote msg i j dx underlying⟩]
 
 def collections : List (Projection.Indexed Pool) :=
   [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
@@ -147,10 +125,10 @@ def publicFields : List (Projection Pool) :=
    ⟨"owner", .address, Pool.owner, some fun s v => {s with owner := v}⟩,
    ⟨"fee", .uint, Pool.fee, some fun s v => {s with fee := v}⟩,
    ⟨"adminFee", .uint, Pool.adminFee, some fun s v => {s with adminFee := v}⟩,
-   ⟨"initialA", .uint, Pool.initialA, none⟩,
-   ⟨"futureA", .uint, Pool.futureA, none⟩,
-   ⟨"initialTime", .uint, Pool.initialTime, none⟩,
-   ⟨"futureTime", .uint, Pool.futureTime, none⟩,
+   ⟨"initialA", .uint, Pool.initialA, some fun s v => {s with initialA := v}⟩,
+   ⟨"futureA", .uint, Pool.futureA, some fun s v => {s with futureA := v}⟩,
+   ⟨"initialTime", .uint, Pool.initialTime, some fun s v => {s with initialTime := v}⟩,
+   ⟨"futureTime", .uint, Pool.futureTime, some fun s v => {s with futureTime := v}⟩,
    ⟨"feeDeadline", .uint, Pool.feeDeadline, some fun s d => {s with feeDeadline := d}⟩,
    ⟨"ownerDeadline", .uint, Pool.ownerDeadline, some fun s d => {s with ownerDeadline := d}⟩,
    ⟨"futureFee", .uint, Pool.futureFee, some fun s v => {s with futureFee := v}⟩,
@@ -191,7 +169,9 @@ def parsePublic (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
   Projection.resolve publicFields [] Events.builtins rest collections
     (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing) (series := series)
     (policy := some ⟨[("adminDelay",governance.adminDelay),
-      ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee)],add⟩)
+      ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee),
+      ("minRampTime",day),("maxAmp",10^6),("maxAmpChange",10)],add,
+      [("currentAmp",fun s msg => s.amp msg.time)]⟩)
 
 def publicFor := parsePublic Checked.add
 def symbolicAPI (add : Nat → Nat → Option Nat) :=
@@ -228,16 +208,18 @@ elab "local_endpoints% " table:term : term => do
         | _ => none
     if row.isAppOf ``DSL.Fixed.Projection.Publish.endpoint then
       let keep := [``LE.le, ``LT.lt, ``Eq, ``DSL.Fixed.require, ``DSL.Fixed.action,
-        ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.add,
+        ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.add, ``DSL.Checked.mul,
+        ``Pool.amp, ``DSL.Fixed.Projection.Publish.choose,
         ``DSL.Fixed.Context.sender, ``DSL.Fixed.Context.time]
       let body ← withCanUnfoldPred (fun cfg info =>
         if keep.contains info.name then pure false else canUnfoldDefault cfg info)
         (reduce row (skipTypes := false))
-      -- The operation is a parameter here. Use the same numeral syntax
-      -- as the bytecode traces before instantiating it with Checked.add.
-      -- Otherwise equality can unfold an open sum once per unit of delay.
+      -- Use the same numeral syntax for checked sums and products as in
+      -- bytecode traces. Otherwise equality can unfold an open operation
+      -- once per unit of the right operand, e.g. a delay in seconds.
       let body := body.replace fun e => do
-        guard (e.isApp && e.getAppFn.isFVar && e.getAppNumArgs == 2 && e.getAppArgs.any (·.isLit))
+        guard (e.isApp && (e.getAppFn.isFVar || e.isAppOf ``DSL.Checked.mul) &&
+          e.getAppNumArgs == 2 && e.getAppArgs.any (·.isLit))
         return mkAppN e.getAppFn (e.getAppArgs.map fun arg => match arg with
           | .lit (.natVal n) => mkNatLit n
           | _ => arg)
@@ -247,6 +229,9 @@ elab "local_endpoints% " table:term : term => do
         if e.isAppOfArity ``DSL.Fixed.require 2 then
           let inst ← synthInstance (mkApp (mkConst ``Decidable) e.appFn!.appArg!)
           return .done (mkApp e.appFn! inst)
+        -- Expose the branch only after its arguments have normalized.
+        if e.isAppOfArity ``DSL.Fixed.Projection.Publish.choose 5 then
+          return .continue (← unfoldDefinition? e)
         return .continue)
     let query := row.isAppOfArity ``DSL.Fixed.query 5
     unless query || row.isAppOfArity ``DSL.Fixed.action 4 do return row

@@ -11,7 +11,30 @@ contract ThreePool {
   external view calc_withdraw_one_coin(shares: UInt, i: Int@int128) = withdrawalQuote(shares, i)
   include singleWithdrawal
 
-  include amplification
+  external ramp_A(target: UInt, untilTime: UInt) {
+    require msg.sender == owner
+    require block.timestamp >= initialTime + minRampTime
+    require untilTime >= block.timestamp + minRampTime
+    let current = currentAmp()
+    require 0 < target && target < maxAmp
+    if current <= target { require target <= current * maxAmpChange }
+    if current > target { require current <= target * maxAmpChange }
+    initialA = current
+    futureA = target
+    initialTime = block.timestamp
+    futureTime = untilTime
+    emit RampA(current, target, block.timestamp, untilTime)
+  }
+
+  external stop_ramp_A() {
+    require msg.sender == owner
+    let current = currentAmp()
+    initialA = current
+    futureA = current
+    initialTime = block.timestamp
+    futureTime = block.timestamp
+    emit StopRampA(current, block.timestamp)
+  }
 
   external commit_new_fee(rate: UInt, admin: UInt) {
     require msg.sender == owner && feeDeadline == 0

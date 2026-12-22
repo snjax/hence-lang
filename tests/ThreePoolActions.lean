@@ -86,7 +86,7 @@ def attempt (src : String) (sender : Nat) (name : String := "release") : Option 
 #guard invoke baseMethods "revert_transfer_ownership" 77 == some {pool with ownerDeadline := 0}
 #guard invoke baseMethods "revert_transfer_ownership" 78 == none
 #guard invoke baseMethods "revert_new_parameters" 78 == none
-#guard ["fee", "killDeadline", "owner"].all fun field =>
+#guard ["fee", "killDeadline", "owner", "initialA", "futureA", "initialTime", "futureTime"].all fun field =>
   (parse (cancel.replace "feeDeadline" field)).toOption.isNone
 #guard (parse (cancel.replace "require msg.sender == owner" "")).toOption.isNone
 #guard (parse (cancel.replace "release" "revert_new_parameters")).toOption.isNone
@@ -347,6 +347,30 @@ def parseQuote (src : String) : Option (Endpoint Pool) := do
 #guard (parseQuote (request.replace "quote" "other")).isNone
 end Forwarding
 
+-- A second schema shares a fallible read between a view and an action.
+namespace CheckedRead
+def source := "external view next() = current() " ++
+  "external publish() { require msg.sender == owner let v = current() reserve = v emit Updated(v) } }"
+def parse (names : List String) : Option (List (Endpoint Nat)) := do
+  let ts ← (Source.tokenize (source.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let schema : List (Projection Nat) :=
+    [⟨"owner",.address,fun _ => 7,none⟩,⟨"reserve",.uint,id,some fun _ n => n⟩]
+  let reads := names.map fun name => (name,fun n (msg : DSL.Fixed.Context) => Checked.add n msg.time)
+  let ext ← (Projection.resolve schema [] [⟨"Updated",[(.scalar .uint,false)]⟩] ts
+    (policy := some ⟨[],Checked.add,reads⟩)).toOption
+  return ext.methods
+#guard match parse ["current"] with
+  | some [getter,publisher] =>
+    let ctx := ⟨7,1,2⟩
+    match getter.admit 3 ctx [], publisher.admit 3 ctx [],
+        getter.admit (2^256-1) ctx [], publisher.admit (2^256-1) ctx [] with
+    | .done a, .done b, .fail, .fail =>
+      a.values == [5] && b.state == 5 && b.logs.map Fixed.Log.values == [[5]]
+    | _,_,_,_ => false
+  | _ => false
+#guard [[],["current","current"],["current","owner"]].all fun names => (parse names).isNone
+end CheckedRead
+
 -- A pending change is read atomically, including the arguments of the log.
 namespace Proposal
 def execute (name : String) (s : Pool) (sender time : Nat) (args : List Nat := [])
@@ -393,5 +417,60 @@ def swapped : Option (Pool × List (String × List Nat)) := do
   execute "exchangeRates" {idle with fee := 4, adminFee := 9} 77 100 [] ext.methods
 #guard swapped == some ({idle with fee := 9, adminFee := 4},[("NewFee",[9,4])])
 #guard (parse ("contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8 " ++ swapRates ++ " }")).toOption.isNone
+
+-- A ramp can be rescheduled in either direction at the inclusive change
+-- limit. A stop must snapshot the interpolation before overwriting its inputs.
+def active := {idle with initialA := 200, futureA := 100, futureTime := 2*day}
+def ramp (target : Nat) (s : Pool := active) (now : Nat := day) (finish : Nat := 2*day) :=
+  execute "ramp_A" s 77 now [target,finish]
+def stop (s : Pool) (now : Nat := day) := execute "stop_ramp_A" s 77 now
+#guard [15,150,1500].all fun target =>
+  ramp target == some ({active with initialA := 150, futureA := target, initialTime := day},
+    [("RampA",[150,target,day,2*day])])
+#guard [0,14,1501].all fun target => (ramp target).isNone
+#guard (ramp 150 active (day-1)).isNone && (ramp 150 active day (2*day-1)).isNone
+#guard stop active == some
+  ({active with initialA := 150, futureA := 150, initialTime := day, futureTime := day},
+   [("StopRampA",[150,day])])
+#guard (execute "ramp_A" active 78 day [150,2*day]).isNone &&
+  (execute "stop_ramp_A" active 78 day).isNone
+#guard (ramp 150 active (2^256-day) (2^256-1)).isNone
+#guard (ramp 150 {active with initialTime := 2^256-day}).isNone
+#guard (ramp 1000000 {active with futureTime := 0, futureA := 100000}).isNone
+#guard (ramp 999999 {active with futureTime := 0, futureA := 100000}).isSome
+
+-- Truncate the positive displacement before applying the direction.
+def snapshot (s : Pool) (expected : Nat) : Bool := Id.run do
+  let some query := baseMethods.find? (·.header.name == "A") | return false
+  let .done value := query.admit s ⟨77,7,day⟩ [] | return false
+  let some (frozen,logs) := stop s | return false
+  return value.values == [expected] && frozen.initialA == expected && frozen.futureA == expected &&
+    logs == [("StopRampA",[expected,day])]
+#guard snapshot {active with initialA := 201} 151
+#guard snapshot {active with initialA := 100, futureA := 201} 150
+
+-- Only the ascending branch now overflows. The descending branch must
+-- still run, and equality must choose the ascending branch.
+def altered : Option (List (Endpoint Pool)) := do
+  let src := shared.replace "current * maxAmpChange" ("current * " ++ toString (2^255 : Nat))
+  let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  return (← (publicFor tokens).toOption).methods
+#guard match altered with
+  | some ms =>
+    execute "ramp_A" active 77 day [15,2*day] ms == ramp 15 &&
+      (execute "ramp_A" active 77 day [150,2*day] ms).isNone
+  | none => false
+
+def overflow := {active with initialA := 2^256-1}
+#guard (stop overflow).isNone && (ramp 150 overflow).isNone
+#guard ["virtualPrice()", "currentAmp(1)", "currentAmp", "foo()"].all fun bad =>
+  (ordered (shared.replace "let current = currentAmp()" ("let current = " ++ bad))).isNone
+#guard ["current >= target", "current < target", "current > untilTime"].all fun bad =>
+  (ordered (shared.replace "current > target" bad)).isNone
+#guard (ordered (shared.replace "if current > target" "if current > target && target > 0")).isNone
+#guard (ordered (shared.replace "let current = currentAmp()" "")).isNone
+#guard (ordered (shared.replace "let current = currentAmp()" "let currentAmp = currentAmp()")).isNone
+#guard (ordered (shared.replace "let current = currentAmp()"
+  "let current = currentAmp() let tmp = currentAmp()")).isNone
 end Proposal
 end ThreePoolActions

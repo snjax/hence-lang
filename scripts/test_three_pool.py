@@ -21,6 +21,7 @@ def checked_rate(files, source, package):
                           (b"emit NewAdmin(futureOwner)", b"emit NewAdmin(owner)"),
                           (b"pay(i, amount)", b"pay(i, i)"),
                           (b"balances[i] = funds(i)", b"balances[i] = adminBalance(i)"),
+                          (b"current * maxAmpChange", b"target * maxAmpChange"),
                           (b"include trades", b"include trades include trades")):
         redirected = files[pool.PUBLIC].replace(before, after)
         assert redirected != files[pool.PUBLIC]
