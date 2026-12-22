@@ -133,6 +133,18 @@ def participant_report():
             parent=parent, children="World.Execution.run",
             outcomes=["declined", "unsupported", "exactReceiptAndSettlement"])
 
+    def series(mixed):
+        return dict(
+            theorem="Market.Replay.Next." + ("Mixed" if mixed else "Sequences"),
+            forecast="Market.Replay.Next." + ("mixed" if mixed else "series"),
+            prefixRequires=["Book.ready", "driveJournal", "ServiceRoots.inPlan", "Book.covers"],
+            requires=["directEntry", "ServiceRoots.inPlan " + ("plan" if mixed else "roots"),
+                      "Book.covers each record"],
+            methods=12 + SWAP_METHODS + ROUTE_METHODS + LIQUIDITY_METHODS + QUOTE_METHODS,
+            locals="Market.Replay.Next.locals", receive=True, replayParent=False,
+            peers="World.Execution.run" if mixed else None, children="World.Execution.run",
+            outcomes=["declined", "unsupported", "exactJournalAndSettlement"])
+
     return dict(
         theorem="Market.Replay.Book.Participants", ready="Market.Replay.Book.ready",
         preflight=dict(check="Market.Replay.Book.preflight", inputs="requestsOnly",
@@ -155,13 +167,7 @@ def participant_report():
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
         nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"),
-        nextSeries=dict(
-            theorem="Market.Replay.Next.Sequences", forecast="Market.Replay.Next.series",
-            prefixRequires=["Book.ready", "driveJournal", "ServiceRoots.inPlan", "Book.covers"],
-            requires=["directPoolEntry", "ServiceRoots.inPlan roots", "Book.covers each record"],
-            methods=SWAP_METHODS + ROUTE_METHODS + LIQUIDITY_METHODS + QUOTE_METHODS,
-            receive=True, replayParent=False, children="World.Execution.run",
-            outcomes=["declined", "unsupported", "exactJournalAndSettlement"]))
+        nextSeries=series(False), nextMixed=series(True))
 
 
 def history_report():

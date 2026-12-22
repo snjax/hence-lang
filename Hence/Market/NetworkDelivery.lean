@@ -64,14 +64,16 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have liquidity := liquidityCalls img native valid clean atSite sep
   have prices := quotes img native valid clean atSite sep
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    trades,routed,liquidity,prices,combined trades routed liquidity prices⟩
+    trades,routed,liquidity,prices,combined img native trades routed liquidity prices⟩
 
 theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State}
     (sub : roots ⊆ plan) (after : AfterPrefixes roots plan creator tokens j)
     (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
-    Sequences serviceSpec.result roots plan creator tokens j := by
-  apply sequences sub _ participants
+    Sequences serviceSpec.result roots plan creator tokens j ∧
+    Mixed serviceSpec.result roots plan creator tokens j := by
+  suffices h : SoundPrefixes roots plan creator tokens j from
+    ⟨sequences sub h participants, mixedSequences h participants⟩
   intro xs
   have h := after xs
   generalize ServiceRoots.inspect plan j xs = pair at h ⊢
@@ -100,7 +102,8 @@ def NetworkHistories (body : EVM.Bytes) : Prop :=
       ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
       Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
       Replay.Next.AfterPrefixes roots plan creator tokens j ∧
-      Replay.Next.Sequences serviceSpec.result roots plan creator tokens j)
+      Replay.Next.Sequences serviceSpec.result roots plan creator tokens j ∧
+      Replay.Next.Mixed serviceSpec.result roots plan creator tokens j)
 
 theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHistories body := by
   intro roots plan creator tokens j installed linked subset images origins
@@ -127,7 +130,8 @@ def NetworkHistories.Deployed (roots plan : List Bundle.Item) (creator : Address
   ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
   Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
   Replay.Next.AfterPrefixes roots plan creator tokens j ∧
-  Replay.Next.Sequences serviceSpec.result roots plan creator tokens j
+  Replay.Next.Sequences serviceSpec.result roots plan creator tokens j ∧
+  Replay.Next.Mixed serviceSpec.result roots plan creator tokens j
 
 theorem NetworkHistories.deployed (h : NetworkHistories body)
     {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}

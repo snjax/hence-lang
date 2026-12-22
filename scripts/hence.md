@@ -222,19 +222,21 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
 
 ### Predict several Market calls
 
-[Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix any of the 22 methods above and ETH reception across pools. The 12 local methods use the separate `nextLocal` rule. Setup and token calls may occur in the preceding journal.
+[Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix all 34 methods and ETH reception across pools. The 12 local methods, including setup, use [generated summaries of storage paths](../Hence/Market/LocalSegments.lean) for exact gas, logs and rollback. The separate `nextLocal` rule still supplies a sufficient gas bound.
+
+`Next.mixed` also takes the deployment plan. It can run direct calls to other contracts in that plan through the interpreter. A call to a pool always requires the pool forecast. A request outside the plan or a declined pool forecast stops the prediction.
 
 Start from a prefix executed by `driveJournal` with `ServiceRoots.inPlan` on every request, `Book.ready` for the participant list and `Book.covers` for the prefix. With `--replay`, [NetworkHistories.Deployed](../Hence/Market/NetworkDelivery.lean) supplies the network premises at the verified post-CREATE state and the verifier checks `Book.ready` for `accountBook`.
 
-For each request the driver chooses the pool by address, checks direct entry and the selected forecast's preconditions, then checks participant coverage of the new record. It settles the request before predicting the next one. Nested calls run in the EVM interpreter. The `participants.nextSeries` report names three possible outcomes.
+For each request the driver chooses the pool by address, checks direct entry and the selected forecast's preconditions, then checks participant coverage of the new record. It settles the request before predicting the next one. Nested calls run in the EVM interpreter. The `participants.nextSeries` and `participants.nextMixed` reports name three possible outcomes.
 
-| Result | Meaning under `Next.Sequences` |
+| Result | Meaning under `Next.Sequences` or `Next.Mixed` |
 |---|---|
 | `none` | The model declines the sequence. This can happen for an unknown participant, even in a reverted child. No execution claim follows. |
 | `some none` | The interpreter cannot complete the journal. For example, a child reaches an unsupported precompile. |
 | `some (some (records, ledger))` | The interpreter gives exactly these records and final ledger, including reverts, rollback and fee settlement. The combined prefix and extension have a joint audit and can be reused as a covered prefix. |
 
-The [five-contract regression](test_service_network.py) predicts two continuous runs of 19 and 92 requests. They include 39 direct trades or receipts of ETH, 33 routed trades, 18 liquidity calls and 21 price queries. The test compares exit bytes, remaining gas, 188 child observations, LP supply, sender units and final ETH balances against a separate interpreter run.
+The [five-contract regression](test_service_network.py) checks one journal of 168 requests. The pool forecasts cover 49 local calls, 39 direct trades or receipts of ETH, 33 routed trades, 18 liquidity calls and 21 price queries. Eight other requests call deployed peers directly. The test compares exit bytes, remaining gas, child observations, logs, refunds, selected storage cells and final participant balances against a separate interpreter run.
 
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 

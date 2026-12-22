@@ -100,7 +100,8 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
   exact ⟨s,ready⟩
 
 example (h : NetworkDelivery) :
-    Market.Replay.Next.Sequences serviceSpec.result serviceRoots plan creator tokenSites launched :=
+    Market.Replay.Next.Sequences serviceSpec.result serviceRoots plan creator tokenSites launched ∧
+    Market.Replay.Next.Mixed serviceSpec.result serviceRoots plan creator tokenSites launched :=
   h.2.2.2.2.2.2.2.1.2.2.2.2
 
 -- Run the actual CREATE images. Keep separate allowances on the pool and
@@ -247,59 +248,49 @@ private def staticWrite : Bool := Id.run do
 
 #guard invalidNext && staticWrite
 
--- Compare two continuous intervals of the five-CREATE journal. All local
--- calls in the gaps run normally. Only predictions advance the pool series.
 private def interactions (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :=
   Next.series accountBook serviceRoots tokenSites k xs
 
-private def compareBatch (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :
-    Option (List (Nat × Bool × Nat) × World.Execution.State) := do
-  let some (rows,next) ← interactions k xs | none
-  let (actual,last) ← driveJournal k xs
-  guard (rows.length == xs.length && rows.length == actual.length)
-  let checked ← (rows.zip actual).mapM fun (p,q) => do
+-- The predicted settlement advances the next request, including all
+-- twelve local methods and calls to non-pool members of the CREATE plan.
+private def mixedInputs (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :=
+  Next.mixed accountBook serviceRoots plan tokenSites k xs
+
+private def compareAll : Bool := Id.run do
+  let some xs := workload | return false
+  let some (some (rows,next)) := mixedInputs launched xs | return false
+  let some (actual,last) := driveJournal launched xs | return false
+  if rows.length != 168 || rows.length != actual.length then return false
+  let pools := rows.filter fun p => (Bundle.sites serviceRoots).contains p.frame.owner
+  let localTags := (Exchange.rows.take 12).map (fun m => (Exchange.entry m).tag)
+  let localRows := (pools.map fun p => IR.Region.sig (World.Pure.input p.frame)).filter localTags.contains
+  if pools.length != 160 || localRows.length != 49 || !localTags.all localRows.contains then
+    return false
+  for (p,q) in rows.zip actual do
     let f := p.frame
-    guard (p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
-      p.receipt.observed == q.receipt.observed && p.keep == q.keep)
-    let slots := [1,LP.units f.sender.val]
-    guard (slots.all fun slot => p.after.current slot == q.after.current slot)
-    return (IR.Region.sig (World.Pure.input f),p.receipt.exit.success,p.receipt.observed.length)
-  guard (accountBook.all fun addr =>
+    if !(p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
+      p.receipt.observed == q.receipt.observed && p.keep == q.keep) then return false
+    let slots := [0,1,Exchange.factorySlot,LP.units f.sender.val]
+    if !slots.all (fun slot => p.after.current slot == q.after.current slot &&
+        p.after.warm slot == q.after.warm slot) then return false
+    if p.after.refund != q.after.refund || p.after.logs != q.after.logs then return false
+  let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
-    next.ledger.balance a == last.ledger.balance a)
-  return (checked,next)
+    next.ledger.balance a == last.ledger.balance a
+  if !balances then return false
+  let summary := pools.map fun p =>
+    (IR.Region.sig (World.Pure.input p.frame),p.receipt.exit.success,p.receipt.observed.length)
+  let group := fun (tags : List Nat) (total wins children : Nat) =>
+    let selected := summary.filter fun row => tags.contains row.1
+    let passed := (selected.filter (·.2.1)).map Prod.fst
+    selected.length == total && passed.length == wins && (selected.map (·.2.2)).sum == children &&
+      tags.all passed.contains
+  return group (0 :: Next.swapRows.map (·.row.tag)) 39 11 41 &&
+    group (Next.routeRows.map (·.row.tag)) 33 8 109 &&
+    group (Next.liquidityRows.map (·.row.tag)) 18 7 22 &&
+    group (Next.quoteRows.map (fun q => (Next.quoteOp q).row.tag)) 21 8 16
 
-private def compareExchanges (xs : List IR.Auto.ServiceReplay.Request) := do
-  let (prev,k) ← driveJournal launched (xs.take 28)
-  guard (Book.covers accountBook serviceRoots tokenSites prev)
-  let (first,k') ← compareBatch k ((xs.drop 28).take 19)
-  let gap := (xs.drop 47).take 28
-  guard ((interactions k' gap).isNone)
-  let (middle,z) ← driveJournal k' gap
-  guard (Book.covers accountBook serviceRoots tokenSites middle)
-  let batch := (xs.drop 75).take 92
-  let (second,last) ← compareBatch z batch
-  let ([final],_) ← driveJournal last (xs.drop 167) | none
-  guard (!final.receipt.exit.success)
-  return first ++ second
-
-
-private def allExchanges : Bool :=
-  match workload.bind compareExchanges with
-  | none => false
-  | some rows =>
-    let group := fun (tags : List Nat) (total wins children : Nat) =>
-      let selected := rows.filter fun row => tags.contains row.1
-      let passed := (selected.filter (·.2.1)).map Prod.fst
-      selected.length == total && passed.length == wins && (selected.map (·.2.2)).sum == children &&
-        tags.all passed.contains
-    rows.length == 111 &&
-      group (0 :: Next.swapRows.map (·.row.tag)) 39 11 41 &&
-      group (Next.routeRows.map (·.row.tag)) 33 8 109 &&
-      group (Next.liquidityRows.map (·.row.tag)) 18 7 22 &&
-      group (Next.quoteRows.map (fun q => (Next.quoteOp q).row.tag)) 21 8 16
-
-example : allExchanges = true := by native_decide
+example : compareAll = true := by native_decide
 
 -- A valid setup may point at a precompile. A cheap failure is still an
 -- execution. Enough frame gas to enter that child exposes the obstruction.
@@ -319,9 +310,11 @@ private def swapControls : Bool := Id.run do
   let short := {setup with frame.data := EVM.write 4 method.row.tag}
   let some (some malformed) := predict short | return false
   let some ([bad],_) := driveJournal k [short] | return false
+  let unknown := {setup with frame.data := [1,2,3]}
   return qs.length == 1 && qs.all (·.receipt.exit.success) &&
     Book.covers accountBook serviceRoots tokenSites qs && decide (high.payable k) &&
-    cheap.receipt.exit == q.receipt.exit && (interactions k [low,setup]).isNone &&
+    cheap.receipt.exit == q.receipt.exit && (interactions k [low,unknown]).isNone &&
+    (mixedInputs k [low,unknown]).isNone && (driveJournal k [low,unknown]).isSome &&
     (driveJournal k [low,high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
     o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
     malformed.exit == .reverted [] && malformed.exit == bad.receipt.exit &&
@@ -389,7 +382,13 @@ def main():
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]
         series = inputs["participants"]["nextSeries"]
         assert series["theorem"] == "Market.Replay.Next.Sequences"
-        assert series["methods"] == 22 and series["receive"] and not series["replayParent"]
+        assert series["methods"] == 34 and series["receive"] and not series["replayParent"]
+        assert series["locals"] == "Market.Replay.Next.locals" and series["peers"] is None
+        mixed = inputs["participants"]["nextMixed"]
+        assert mixed["theorem"] == "Market.Replay.Next.Mixed"
+        assert mixed["forecast"] == "Market.Replay.Next.mixed"
+        assert mixed["methods"] == 34 and not mixed["replayParent"]
+        assert mixed["peers"] == "World.Execution.run"
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")

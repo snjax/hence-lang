@@ -290,6 +290,10 @@ def main():
                  "test_fixed_share_payments", "test_fixed_project_inputs", "test_value_replay"):
         run(sys.executable, "-B", f"scripts/{name}.py")
     if args.linked:
+        lake_build.build("Hence.Market.NetworkDelivery", "Hence.Market.StateHistory")
+        for test in ("tests/MarketSegments.lean", "scripts/TestServiceNetwork.lean"):
+            lake_build.run(ROOT, "env", "lean", "--trust=0", test, check=True)
+        run(sys.executable, "-B", "scripts/test_service_network.py")
         run(sys.executable, "-B", "scripts/test_dynamic_abi.py")
         run(sys.executable, "-B", "scripts/test_storage_suffix.py")
         run(sys.executable, "-B", "scripts/test_text_binding.py")
