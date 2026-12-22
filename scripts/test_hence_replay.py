@@ -2,8 +2,10 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from protocol_package import ROOT, replay, snapshot_trace
 from test_hence_gas import hence
@@ -101,7 +103,6 @@ def manifests(work):
 
 def specialization(work):
     """The inner command must receive the frozen history, even on a cache hit."""
-    from unittest.mock import patch
     import pool_workspace as ws
     import verify_three_pool as pool
 
@@ -237,7 +238,6 @@ def check(report, folder, market, compare):
 
 def reject_unscoped_writes(folder):
     """The verified read-only allowance catalog cannot certify arbitrary allowance writes."""
-    from unittest.mock import patch
     import verify_three_pool as pool
 
     names = ("curve_lp.runtime.hex", "token.runtime.hex")
@@ -275,7 +275,9 @@ def run(work, engine):
     comparison = ("--compare",) if market else ()
     built = hence(work, "build", *args, *comparison)
     check(built, folder, market, market)
-    verified = hence(work, "verify", *args, *comparison)
+    # The optional evaluator must preserve every field of the public report.
+    with patch.dict(os.environ, HENCE_NATIVE_REPLAY="0"):
+        verified = hence(work, "verify", *args, *comparison)
     assert verified == built
     if market:
         plain = hence(work, "verify", *args)

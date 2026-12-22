@@ -236,7 +236,10 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
         expected = delivery_closure.prepare(expected, inventory)
         binding = delivery_closure.instrument(binding, inventory)
     env = environment(folder)
+    plugins = ()
     if trust_audit is not None:
+        import native_replay
+        plugins = native_replay.plugins(inventory, trust_audit)
         env["HENCE_SOLVER_PYTHON"] = sys.executable
 
     def objects(module):
@@ -244,7 +247,8 @@ def replay(package, folder, expected, binding, *, trust_audit=None, extensions=(
 
     def elaborate(module, text):
         (folder / f"{module}.lean").write_text(text)
-        proc = lake_build.read(["lean", "--trust=0", f"--root={folder}", "-o",
+        options = plugins if module == "Request" else ()
+        proc = lake_build.read(["lean", "--trust=0", *options, f"--root={folder}", "-o",
                                 folder / f"{module}.olean", folder / f"{module}.lean"],
                                env=env, cwd=ROOT, capture_output=True, text=True)
         if proc.returncode:

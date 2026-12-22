@@ -70,6 +70,10 @@ These counts measure different things.
 
 Both release packages use kernel mode. For `Hence.Request.delivered`, the [verifier](../scripts/verify.py) permits the standard axioms `propext`, `Classical.choice` and `Quot.sound`. With `--trust native` you also trust native evaluation. With `--trust z3` or `--trust cvc5` you additionally trust the selected solver and its translation layer. Inspect the actual facts in `trust.json` or the adjacent report. See the [verifier policy](../scripts/auto_trust.py).
 
+On Linux, `--trust native` can speed up Market, factory and ThreePool histories. Lake compiles [a fixed set of local evaluator modules](../scripts/native_replay.py) with the installed Lean and C toolchains. Only the verifier's generated `Request` loads these libraries. The delivery cannot select a library or supply code to this step. These builds trust the local toolchains and the Lake cache. The separate `leanchecker` run and the audit of native facts still apply.
+
+Set `HENCE_NATIVE_REPLAY=0` to compare the same proof using Lean's usual evaluator. This keeps the native trust policy. The verifier also uses that evaluator if Lake cannot build the libraries. Once Lean starts checking a proof, any error fails verification.
+
 The verifier constructs a target from your local source and the candidate package. Lean checks the proof of that target. An incorrect search heuristic can prevent a proof from being found. The kernel can accept a valid proof of a misformulated target, so the target itself needs review.
 
 The file split provides no sandbox. Verification uses Python, Lean, Lake, the operating system, imported modules and local caches. The process imports some generator code. Use trusted versions and approved sources. Review external scripts and Lean files before executing them. For independent verification, run tools from your own trusted checkout.

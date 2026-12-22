@@ -118,6 +118,10 @@ For the linked ThreePool model, [four sets of frame budgets](scripts/hence.md#th
 
 [Atomic settlement](Hence/IR/Auto/JournalRollback.lean) is part of each projected network history. For every completed, admitted request after deployment and registration, the verifier checks rollback across the whole call tree. A failed outer call undoes even successful child payments. The sender pays for gas and every other modeled ETH balance stays unchanged. Sender liveness at transaction opening is retained. The theorem excludes nonce processing and fee recipients. Unsupported executions yield no certificate. The [Cancun check](scripts/test_value_replay.py) compared 179 failed requests across four histories with Anvil, including 90 with a successful child.
 
+### Replaying network histories
+
+On a warm Linux checkout of `e5b6eabd` the same Curve package with 59 requests and 38 entries took 229 seconds to verify with the default Lean evaluator and 183 seconds with the local native modules. This is one pair of runs on a shared machine. Both evaluators produced identical reports, including the proof digest and trust inventory, on Curve and on the 168-request Market history. The [linked replay test](scripts/test_hence_replay.py) compares the build report to a verification with acceleration disabled. See [trust modes](docs/trust.md) for the scope of the optimization.
+
 ## Work in dependency order
 
 | Step | Deliverable | Exit test |
