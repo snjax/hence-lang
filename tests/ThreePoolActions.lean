@@ -140,6 +140,25 @@ def ordered (src : String) : Option (List String) := do
   let ext ← (publicFor tokens).toOption
   return ext.methods.map (·.header.name)
 
+-- An argument rename and an explicit default width must leave all expanded
+-- rows structurally identical. Definitional equality alone can hide an
+-- unevaluated projection containing unrelated methods in a header.
+namespace HeaderEdit
+def tokens : Source.Tokens := by_elab
+  let edit := shared.replace "balances(i: UInt) = balances[i]" "balances(index: UInt@uint256) = balances[index]"
+  if edit == shared then throwError "missing balances declaration"
+  match Source.tokenize (edit.toUTF8.data.toList.map UInt8.toNat) with
+  | .ok ts => return Lean.toExpr ts
+  | .error reason => throwError "{reason}"
+def edited := local_endpoints% ((publicFor tokens).toOption.get (by decide +kernel)).methods
+open Lean in
+run_elab do
+  let before ← DSL.StaticList.elements (mkConst ``baseMethods)
+  let after ← DSL.StaticList.elements (mkConst ``edited)
+  unless before == after do throwError "ABI-equivalent edit changed endpoint expressions"
+example : edited = baseMethods := rfl
+end HeaderEdit
+
 def moved := (shared.replace "include ownership" "").replace
   "contract ThreePool {" "contract ThreePool { include ownership"
 #guard match ordered moved with

@@ -210,8 +210,9 @@ def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Poo
 
 def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 
--- Expose just the head constructors to structural inference. The delivery
--- proof checks the complete bodies against extensionFor by reduction.
+-- Reduce header projections once so unchanged methods share terms across
+-- edits. Keep the dependent body intact except for the library adapter.
+-- In publicRealized, the kernel checks the whole list against the parser.
 open Lean Meta Elab in
 elab "local_endpoints% " table:term : term => do
   let ds ← Term.elabTerm table none
@@ -222,9 +223,16 @@ elab "local_endpoints% " table:term : term => do
     let row ← withCanUnfoldPred (fun cfg info =>
         if [``DSL.Fixed.action, ``DSL.Fixed.query].contains info.name then pure false else canUnfoldDefault cfg info)
       (whnf e)
-    if row.isAppOfArity ``DSL.Fixed.query 5 && row.appArg!.isAppOf ``DSL.Fixed.applyArgs then
-      return mkApp row.appFn! (← whnf row.appArg!)
-    return row
+    let query := row.isAppOfArity ``DSL.Fixed.query 5
+    unless query || row.isAppOfArity ``DSL.Fixed.action 4 do return row
+    let args := row.getAppArgs
+    let mut head := mkApp row.getAppFn args[0]!
+    for i in [1:args.size - 1] do
+      head := mkApp head (← whnf args[i]!)
+    let body := row.appArg!
+    if query && body.isAppOf ``DSL.Fixed.applyArgs then
+      return mkApp head (← whnf body)
+    return mkApp head body
   mkListLit ty.appArg! rows.toList
 
 def baseMethods := local_endpoints% publicAPI.methods
