@@ -68,6 +68,16 @@ theorem confirmed [∀ a o, Decidable (post a o)] {k : State} {i : Request}
 
 end Expectation
 
+/-- Confirm one lookup for this input. An immutable registry fixes the
+    answer in code. A storage getter must use the actual token as its key
+    and the entire stored word must agree with the proposed address. This
+    says nothing about other keys, registration or deployment history. -/
+def registryMatches (c : Registry.Config) (j : State) (target asset : Address) : Bool :=
+  let code := j.ledger.code target
+  c.Valid && !Calls.precompile target && (code == c.runtime ||
+    (ReadWord.analyze code ⟨Exchange.Factory.query asset,0⟩).any fun b =>
+      b.key == asset.val && j.ledger.state.current target b.key == (c.lookup asset.val).val)
+
 namespace Shares
 open DSL.Exchange.Full.Liquidity (proportion)
 open Route.Costed (address)
@@ -158,7 +168,7 @@ def inputs (c : Registry.Config) (tokens : List Address) (j : State) (f : Frame)
   tokens.contains x && x != f.owner && f.sender != f.owner &&
     j.ledger.code x == Hence.Token.code && j.ledger.state.transient f.owner 0 == 0 &&
     if add then DSL.LP.supply s != 0 ||
-      (c.Valid && factory != f.owner && j.ledger.code factory == c.runtime)
+      (factory != f.owner && registryMatches c j factory x)
     else j.ledger.code f.sender == []
 
 end Shares

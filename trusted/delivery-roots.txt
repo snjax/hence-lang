@@ -606,6 +606,8 @@ Hence.IR.Auto.Access
 Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.JournalBudget
+Hence.IR.Auto.ReadBranch
+Hence.IR.Auto.ReadWord
 Hence.IR.Auto.SegmentForecast
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceForecast
@@ -629,11 +631,13 @@ Hence.IR.Auto.TokenPeers
 Hence.IR.Auto.TokenQuery
 Hence.IR.Auto.TokenReceipts
 Hence.IR.Auto.UniqueCells
+Hence.IR.Auto.WP
 Hence.IR.Bounded
 Hence.IR.Bucket
 Hence.IR.BucketGate
 Hence.IR.BucketHead
 Hence.IR.Dispatch
+Hence.IR.Encoding
 Hence.IR.GatedBucket
 Hence.IR.GatedHead
 Hence.IR.GatedLinear

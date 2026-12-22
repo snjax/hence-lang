@@ -1,11 +1,15 @@
 """Check the real five-CREATE certificate and its deployment boundary in Lean."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import sys
 
 import lake_build
 import verify_market
 import service_receipts
 import verify_market_history as market
+
+sys.path.insert(0, str(service_receipts.ROOT))
+from backend.atomic_factory import build
 
 
 CONTROLS = """
@@ -797,6 +801,70 @@ end Hence.Request
 """
 
 
+LIVE_FACTORY = """
+namespace Hence.Request
+open IR.Auto.Batch Proof IR.Auto.ServiceReplay Market.Replay World World.Execution
+set_option maxRecDepth 160000
+set_option maxHeartbeats 80000000
+
+-- Separate from the five-CREATE history. Start with its funded token holder
+-- and install a factory at the registry address. CREATE and setup determine
+-- the new pool, then real approval and deposit requests exercise the lookup.
+private def liveSeed (code : Bytes) : Bool := Id.run do
+  let asset := site0.target
+  let target := site4.target
+  let image := {launched with ledger.code := fun u =>
+    if u == target then code else launched.ledger.code u}
+  let pool := EVM.Create.address target (image.ledger.nonce target)
+  let config := {registry with poolA := pool}
+  let create := EVM.write 4 0x1648f38e ++ EVM.write 32 asset.val
+  let some d := LocalCreate.run image ⟨target,target,creator,0,create,1100000,false⟩ | return false
+  if d.exit != .returned (EVM.write 32 pool.val) || d.pending.ledger.code pool != site2.image then
+    return false
+  let approve := EVM.write 4 0x095ea7b3 ++ EVM.write 32 pool.val ++ EVM.write 32 2000
+  let some grant := Request.funded creator asset 0 approve 250000 1 0 | return false
+  let some ([approved],k) := driveJournal d.pending [grant] | return false
+  if !approved.receipt.exit.success then return false
+  let data := EVM.write 4 (Market.Operation.liquidity true).row.tag ++
+    [1,2000,EVM.modulus-1].flatMap (EVM.write 32)
+  let some i := Request.funded creator pool (10^9) data 500000 1 0 | return false
+  let some ([q],_) := driveJournal k [i] | return false
+  let who := pool.val :: accountBook
+  let check := Next.checkChange config who tokenSites pool
+  let spent := i.frame.gas - q.receipt.gasLeft
+  let some (some o) := Next.liquidity who pool k i | return false
+  if !check k i || !check k {i with frame.gas := spent} || check k {i with frame.gas := spent-1} ||
+      o.exit != .returned (EVM.write 32 (10^9)) || o.exit != q.receipt.exit ||
+      o.observed != q.receipt.observed || o.gasLeft != q.receipt.gasLeft ||
+      !decide (Next.Shares.effect k i true ⟨10^9,10^9,2000⟩ o) then return false
+  -- A dirty high bit or stale entry invalidates the proposed address.
+  let alter := fun n => {k with ledger.state.current := fun a s =>
+    if a == target && s == asset.val then n else k.ledger.state.current a s}
+  if check (alter (pool.val + 2^160)) i || check (alter 0) i ||
+      Next.checkChange registry who tokenSites pool k i then return false
+  -- Force an unrelated slot holding the very same word. The receipt
+  -- succeeds but this is not a confirmed token-keyed registry lookup.
+  let changed := [0x61,0x12,0x34] ++ code.drop 3
+  let wrong := {k with
+    ledger.code := fun a => if a == target then changed else k.ledger.code a
+    ledger.state.current := fun a s =>
+      if a == target && s == 0x1234 then pool.val else k.ledger.state.current a s}
+  let some ([r],_) := driveJournal wrong [i] | return false
+  return Next.checkLiquidity who pool wrong i && r.receipt.exit == o.exit &&
+    !Next.registryMatches config wrong target asset && !check wrong i
+
+"""
+
+
+def factory_controls(init):
+    source = LIVE_FACTORY
+    for compact, name in ((True, "compactFactory"), (False, "sharedFactory")):
+        _, code = build(init, compact=compact)
+        source += verify_market.literal(name, "EVM.Bytes", code)
+        source += f"#guard liveSeed {name}\n"
+    return source + "end Hence.Request\n"
+
+
 def main():
     files = verify_market.emit(service_receipts.ROOT / "examples/historical")
     directory = service_receipts.ROOT / "bench/results/v1-market/replay"
@@ -880,6 +948,7 @@ def main():
         assert positions["forecast"] == liquidity["forecast"] and not positions["receive"]
         assert positions["sufficientOnly"] and positions["purePathReplay"] and not positions["checkRunsFrames"]
         assert positions["registryCoverage"] == "Market.Exact.factoryRead"
+        assert positions["storageRead"] == "IR.Auto.ReadWord.analyze" and positions["maxStepsToLoad"] == 64
         assert positions["guarantees"] == covered["guarantees"]
         changes = inputs["participants"]["pricedChange"]
         assert changes["rule"] == "Market.Replay.Next.Changes" and changes["theorem"] == swap["theorem"]
@@ -888,6 +957,9 @@ def main():
         assert changes["sufficientOnly"] and changes["replayChild"] and not changes["replayParent"]
         assert changes["fields"] == ["shares", "eth", "tokens"] and not changes["initialMinimumLP"]
         assert changes["initialShares"] == "fullCreditedEthBalance" and changes["initialTokens"] == "maximum"
+        assert "confirmedRegistryLookupForZeroSupplyDeposit" in changes["requires"]
+        assert changes["registryCheck"] == "Market.Replay.Next.registryMatches"
+        assert changes["registryAlternatives"] == ["immutableRuntime", "tokenKeyAndCurrentWord"]
         assert changes["checkFailure"] == "unconfirmed" and changes["checkedMissingFill"] == "emptyRevert"
         definite = inputs["participants"]["nextDefinite"]
         assert definite["rule"] == "Market.Replay.Next.Definite" and definite["theorem"] == swap["theorem"]
@@ -951,7 +1023,7 @@ def main():
         replay = service_receipts.Replay(directory, market.ROLES, "Market", pairs)
         data, _ = market.request(files, pairs, replay)
         path = Path(tmp) / "Controls.lean"
-        path.write_text(data + CONTROLS)
+        path.write_text(data + CONTROLS + factory_controls(pairs[0][0]))
         lake_build.run(service_receipts.ROOT, "env", "lean", "--trust=0", path, check=True)
     print("Verified both Market roots and rejected changed CREATE receipts")
 

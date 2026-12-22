@@ -2,7 +2,7 @@ import Hence.Market.Exact
 import Hence.Market.Exact.Read
 import Hence.Market.Exact.Send
 import Hence.Market.Exact.Registry
-import Hence.World.CodeFixed
+import Hence.IR.Auto.ReadBranch
 import Hence.World.GateFinish
 import Hence.World.CodeEmpty
 
@@ -22,9 +22,10 @@ def receiver (code : Address → Bytes) (addr : Address) : Bool :=
   !Calls.precompile addr && Coverage.emptyInput (code addr)
 
 /-- The lookup argument is fixed before the STATICCALL. The branch taken
-    by a successful read may differ between tokens. -/
+    by a successful read may differ between tokens. A single storage read
+    can be covered even when another branch deploys a contract. -/
 def factoryRead (code : Address → Bytes) (target asset : Address) : Bool :=
-  !Calls.precompile target && Coverage.staticInput (code target) (Exchange.Factory.query asset)
+  !Calls.precompile target && Coverage.staticRead (code target) (Exchange.Factory.query asset)
 
 private theorem runLeaf {j : State} {f : Frame} {code : Address → Bytes}
     (ok : leaf code f.codeAt = true) (installed : j.ledger.code = code) :
@@ -109,7 +110,7 @@ theorem registry {target : Address} {cont : Process → Nat → Option Outcome}
     Closed j (Exact.registry j p target asset ret tail cont) := by
   let q := Find.ready p asset ret tail
   obtain ⟨native,path⟩ := Bool.and_eq_true_iff.mp ok
-  obtain ⟨a,ran⟩ := Coverage.staticInput_total (j:=StaticRead.entry q target)
+  obtain ⟨a,ran⟩ := Coverage.staticRead_total (j:=StaticRead.entry q target)
     (f:=StaticRead.child q target (Exchange.Factory.query asset)) path rfl rfl
       (by simpa [StaticRead.child] using native)
   unfold Exact.registry
