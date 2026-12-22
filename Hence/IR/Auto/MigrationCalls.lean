@@ -15,6 +15,13 @@ variable {a : DSL.Contract} {l : Layout} {j : State} {f : Frame} {o : Outcome}
 private theorem words (xs : List Nat) : (xs.flatMap (EVM.write 32)).length = 32*xs.length := by
   induction xs <;> simp_all [Nat.mul_add, Nat.add_comm]
 
+theorem boundedPayload {name ty} {args : List Nat}
+    (h : Isolated a l) (mem : (⟨name,ty⟩ : DSL.ErrorDef) ∈ a.errors)
+    (arity : ty.length = args.length) : (payload ⟨name,ty⟩ args).length ≤ 100 := by
+  have len : args.length ≤ 3 := by rw [← arity]; exact h.errors _ mem
+  simp only [payload,List.length_append,EVM.write_length,words]
+  omega
+
 /-- Typed errors are the largest possible replies on the scalar path. -/
 theorem bounded (h : Isolated a l) (out : Explains a l j f o) : (Calls.data o.exit).length ≤ 100 := by
   rcases out with ⟨e,_⟩|⟨_,e⟩|⟨m,_,_,r,_,_,_,_,reply⟩
@@ -31,10 +38,8 @@ theorem bounded (h : Isolated a l) (out : Explains a l j f o) : (Calls.data o.ex
     | staticViolation => rw [reply.2.1]; decide
     | typed name args =>
       obtain ⟨ty,mem,arity,e⟩ := reply
-      have len : args.length ≤ 3 := by rw [← arity]; exact h.errors _ mem
       rw [e]
-      simp only [Calls.data,payload,List.length_append,EVM.write_length,words]
-      omega
+      exact boundedPayload h mem arity
 
 def Typed (a : DSL.Contract) (l : Layout) (v : Bool) (s : EVM.Storage.State) :=
   Good a l s ∧ s.current Proxy.tag = v.toNat ∧ ∀ k, k ≠ Proxy.tag → ¬ Allocated l k → s.current k = 0
@@ -76,24 +81,31 @@ private theorem ready {child : Frame} {entry : State} {target : Address}
   · rw [original,owner]; exact orig
   · rw [owner]; exact reset h stable current
 
-/-- The proxy may exhaust its budget before, inside, or after the delegate.
-    The version and the current layout remain valid on all outcomes. -/
-theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.precompile f.codeAt = false)
+/-- Forwarding depends on the protected storage predicate, the reply size
+    and the child's postcondition. The proxy can discard a successful child
+    when returning would exceed its own budget. -/
+theorem ordinaryWith {P : EVM.Storage.State → Prop} {Q : State → Frame → Outcome → Prop}
+    (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.precompile f.codeAt = false)
     (wide : d.wide = true) (miss : EVM.read 4 f.data ≠ Proxy.selector)
-    (h : Typed a l v (project j f.owner))
+    (h : P (project j f.owner)) (good : Good a l (project j f.owner))
+    (version : (project j f.owner).current Proxy.tag = v.toNat)
     (impl : j.ledger.code (if v then d.second else d.first) = rt)
     (normal : Calls.precompile (if v then d.second else d.first) = false)
     (orig : ∀ k, k < EVM.modulus → j.ledger.state.original f.owner k < EVM.modulus)
-    (iso : Isolated a l) (stable : Durable l) (cert : Runtime a l rt) :
+    (stable : Durable l)
+    (step : ∀ i g, WorldReady a l rt i g → g.owner = f.owner →
+      (project i f.owner).current = (project j f.owner).current →
+      ∃ o, run i g = some o ∧
+        (Calls.data o.exit).length ≤ 100 ∧ P (project o.pending f.owner) ∧ Q i g o) :
     ∃ r, ProxyJournal.route d j f = some r ∧ run j f = some (r.result d j f) ∧
-      Typed a l v (project (r.result d j f).pending f.owner) ∧
+      P (project (r.result d j f).pending f.owner) ∧
       WorldReady a l rt (Proxy.ticket d j f).entry (Proxy.child d j f) ∧
       (project (Proxy.ticket d j f).entry f.owner).current = (project j f.owner).current ∧
       state l (project (Proxy.ticket d j f).entry f.owner) = state l (project j f.owner) ∧
-      ∀ o, r = .delegated o → Explains a l (Proxy.ticket d j f).entry (Proxy.child d j f) o := by
+      ∀ o, r = .delegated o → Q (Proxy.ticket d j f).entry (Proxy.child d j f) o := by
   have selected : (Proxy.message d j f).target = if v then d.second else d.first := by
     change Fin.ofNat _ (d.word ((project j f.owner).current Proxy.tag)) = _
-    rw [h.2.1,d.link]
+    rw [version,d.link]
   have current : (project (Proxy.ticket d j f).entry f.owner).current = (project j f.owner).current := by
     change (project (patch j f.owner (Proxy.localState j f)) f.owner).current = _
     rw [project_patch]
@@ -111,23 +123,19 @@ theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.pr
   have child := ready (a := a) (l := l) (rt := rt) (j := j) (f := f)
     (target := (Proxy.message d j f).target)
     (child := Proxy.child d j f) (entry := (Proxy.ticket d j f).entry)
-    ord installed orig h.1 stable own atC sameC sameO current
-  obtain ⟨o,exec,post⟩ := cert.receipt child
-  have short := bounded iso (cert.explains child exec)
+    ord installed orig good stable own atC sameC sameO current
+  obtain ⟨o,exec,short,after,proof⟩ := step _ _ child own current
   have fit : (Calls.data o.exit).length ≤ d.width := by
     unfold Proxy.Config.width
     rw [ite_eq_left wide]
     exact short
-  have frame : Preserves l (project (Proxy.ticket d j f).entry f.owner) (project o.pending f.owner) := post.preserved
-  have after : Typed a l v (project o.pending f.owner) :=
-    ⟨post.ready.good, (frame _ iso.outside).trans ((congrFun current _).trans h.2.1),
-     fun k ne free => (frame _ free).trans ((congrFun current _).trans (h.2.2 k ne free))⟩
   suffices path : ∃ r, ProxyJournal.route d j f = some r ∧
-      Typed a l v (project (r.result d j f).pending f.owner) by
+      P (project (r.result d j f).pending f.owner) by
     obtain ⟨r,route,done⟩ := path
     refine ⟨r,route,Proxy.Recode.runs (d := d) proxy native miss route,done,child,current,stable.same current,?_⟩
     rintro result rfl
-    exact cert.explains child (ProxyJournal.entered route).2.1
+    have eq : some result = some o := (ProxyJournal.entered route).2.1.symm.trans exec
+    exact (Option.some.inj eq).symm ▸ proof
   unfold ProxyJournal.route
   rw [ite_eq_right miss]
   split
@@ -147,12 +155,42 @@ theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.pr
     unfold Proxy.accepted
     split
     · exact h
-    · change Typed a l v (project (o.finish (Proxy.paused d j f).journal) f.owner)
+    · change P (project (o.finish (Proxy.paused d j f).journal) f.owner)
       rw [World.Attempt.finish,ite_eq_left ok]
       exact after
   next =>
     unfold Proxy.denied
     split <;> exact h
+
+/-- The proxy may exhaust its budget before, inside, or after the delegate.
+    The version and the current layout remain valid on all outcomes. -/
+theorem ordinary (proxy : j.ledger.code f.codeAt = d.runtime) (native : Calls.precompile f.codeAt = false)
+    (wide : d.wide = true) (miss : EVM.read 4 f.data ≠ Proxy.selector)
+    (h : Typed a l v (project j f.owner))
+    (impl : j.ledger.code (if v then d.second else d.first) = rt)
+    (normal : Calls.precompile (if v then d.second else d.first) = false)
+    (orig : ∀ k, k < EVM.modulus → j.ledger.state.original f.owner k < EVM.modulus)
+    (iso : Isolated a l) (stable : Durable l) (cert : Runtime a l rt) :
+    ∃ r, ProxyJournal.route d j f = some r ∧ run j f = some (r.result d j f) ∧
+      Typed a l v (project (r.result d j f).pending f.owner) ∧
+      WorldReady a l rt (Proxy.ticket d j f).entry (Proxy.child d j f) ∧
+      (project (Proxy.ticket d j f).entry f.owner).current = (project j f.owner).current ∧
+      state l (project (Proxy.ticket d j f).entry f.owner) = state l (project j f.owner) ∧
+      ∀ o, r = .delegated o → Explains a l (Proxy.ticket d j f).entry (Proxy.child d j f) o := by
+  refine ordinaryWith (d := d) (j := j) (f := f) (a := a) (l := l) (rt := rt) (v := v)
+    (P := Typed a l v) (Q := Explains a l)
+    proxy native wide miss h h.1 h.2.1 impl normal orig stable ?_
+  intro i g child own current
+  obtain ⟨o,exec,post⟩ := cert.receipt child
+  have short := bounded iso (cert.explains child exec)
+  have frame := post.preserved
+  rw [own] at frame
+  have good := post.ready.good
+  rw [own] at good
+  have after : Typed a l v (project o.pending f.owner) :=
+    ⟨good, (frame _ iso.outside).trans ((congrFun current _).trans h.2.1),
+     fun k ne free => (frame _ free).trans ((congrFun current _).trans (h.2.2 k ne free))⟩
+  exact ⟨o,exec,short,after,cert.explains child exec⟩
 
 end Hence.IR.Auto.Migration
 

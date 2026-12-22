@@ -29,7 +29,8 @@ def controls(folder):
     run(folder, *args, success=False, contains="Retention.behavior")
     assert not code.exists() and not proof.exists()
     later.write_bytes(REGISTRY.replace(b"Registry", b"Rates"))
-    run(folder, *args, contains="capacity 2 to 2")
+    result = run(folder, *args, contains="capacity 2 to 2")
+    assert "Ordinary proxy calls are outside this proof" in result
     saved = proof.read_bytes()
     assert not (folder / "rate.lean.trust.json").exists()
     assert len(bytes.fromhex(code.read_text())) == 133
@@ -70,9 +71,9 @@ def token(folder, admin):
 
 def forwarding(new, first, second, code):
     """Exercise both implementations in actual proxy storage on a private Anvil."""
-    import auto
+    from verify_auto import parse
     from auto_tune import GAS, sandbox
-    parsed = auto.frontend(new.read_bytes())
+    parsed = parse(new.read_bytes(), direct=True)
     selectors = {m["name"]: tag for m, tag in zip(parsed["ast"]["contract"]["methods"],
                                                   parsed["selectors"], strict=True)}
     selectors["upgrade"] = 0xd55ec697
@@ -95,14 +96,26 @@ def forwarding(new, first, second, code):
             ok, reply = rpc.query(tx(sender, name, *args))
             return int(reply, 16) if ok else None
 
+        def check_calls():
+            query = tx(other, "grantedToMe", user)
+            ok, data = rpc.query(query)
+            assert ok and int(data, 16) == maximum
+            assert rpc.query(dict(query, data=query["data"] + "aabb" * 64)) == (ok, data)
+            for bad in ("0x", "0x010203", "0xdeadbeef", query["data"][:-2],
+                        query["data"][:10] + "01" + query["data"][12:]):
+                assert not rpc.query(dict(query, data=bad))[0]
+            revoke = tx(user, "revoke", other)
+            assert rpc.send(dict(revoke, gas=hex(26000)))["status"] == "0x0"
+            assert read(other, "grantedToMe", user) == maximum
+
         maximum = 2**256-1
         assert rpc.send(tx(user, "authorize", maximum, other))["status"] == "0x1"
         assert rpc.send(tx(other, "authorize", 21, user))["status"] == "0x1"
         assert rpc.send(tx(user, "redeem", other, 4))["status"] == "0x1"
-        assert read(other, "grantedToMe", user) == maximum
+        check_calls()
         assert read(other, "mirrored", other, user) is None
         assert rpc.send(tx(admin, "upgrade"))["status"] == "0x1"
-        assert read(other, "grantedToMe", user) == maximum
+        check_calls()
         assert read(other, "mirrored", other, user) == maximum
         assert read(other, "mirrored", user, other) == 17
         assert rpc.send(tx(user, "redeem", other, 18))["status"] == "0x0"
@@ -136,10 +149,20 @@ def histories(folder, anvil):
     result = run(folder, *args, contains="Verified proxy upgrade()")
     assert result.count("direct deployment, runtime and storage history") == 2
     assert "both runtime histories connected" in result
+    assert "Verified proxy forwarding" in result
     report = json.loads((folder / "quota.lean.trust.json").read_bytes())
     for prefix in ("EarlierPackage", "LaterPackage", "IndexedUpgrade"):
         assert any(row["name"].startswith("Hence." + prefix + ".") for row in report["additional"])
-    run(folder, *args, "--check", contains="Verified existing indexed migration")
+    # Forwarding requires the suffix facts of both real runtimes. A receipt
+    # covering only storage histories would silently omit them.
+    joint = {row["name"] for row in report["additional"]}
+    for scope, package in (("EarlierPackage", first), ("LaterPackage", second)):
+        facts = json.loads((package / "trust.json").read_bytes())["additional"]
+        expected = {row["name"].replace("Hence.Generated.", f"Hence.{scope}.", 1)
+                    for row in facts if row["name"].startswith("Hence.Generated.tailBody")}
+        assert expected and expected <= joint, expected - joint
+    checked = run(folder, *args, "--check", contains="Verified existing indexed migration")
+    assert "Verified proxy forwarding" in checked
     if anvil:
         forwarding(new, first, second, code)
     before = first / "AutoProof.lean"

@@ -250,7 +250,7 @@ import Hence.IR.Auto.RelationSource
 import Hence.IR.Auto.Relation.World
 import Hence.IR.Auto.Relation.Join
 import Hence.IR.Auto.Relation.Blocks
-import Hence.IR.Auto.Relation.MigrationRuntime
+import Hence.IR.Auto.Relation.MigrationCalls
 import Hence.IR.Auto.OffsetQuery
 import Hence.IR.Auto.Projection
 import Hence.ThreePool.Kernels

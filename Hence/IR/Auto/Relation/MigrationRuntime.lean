@@ -12,6 +12,16 @@ def Protected (a : DSL.Contract) (l : Layout) (name : String) (cap : Nat) (rt : 
   ∀ {s t}, Sound a l name cap s → Auto.History rt s t →
     Sound a l name cap t ∧ ∀ k, slot (cap+1) 0 ≤ k → t.current k = s.current k
 
+theorem Writes.protected {a l name cap s u}
+    (writes : Writes cap name s u (decode l name u)) (sound : Sound a l name cap u)
+    (k : Nat) (bound : slot (cap+1) 0 ≤ k) : u.current k = s.current k := by
+  rcases writes with same | ⟨x,y,hx,hy,_,frame⟩
+  · rw [same]
+  apply Classical.byContradiction
+  intro ne
+  have idx := Nat.le_trans (sound.registry.bound y hy) sound.registry.size
+  rcases frame k ne with conflict | ⟨_,_,conflict⟩ <;> simp only [slot,index,top,Addr] at * <;> omega
+
 theorem protects {a l name cap code} (cert : Routed a l code (Post a l name cap code)) :
     Protected a l name cap code := by
   intro s t ok calls
@@ -25,12 +35,7 @@ theorem protects {a l name cap code} (cert : Routed a l code (Post a l name cap 
       · rw [h]; exact ih
       rw [h]
       refine ⟨sound,fun k bound => Eq.trans ?_ (ih.2 k bound)⟩
-      rcases writes with same | ⟨x,y,hx,hy,_,frame⟩
-      · rw [same]
-      apply Classical.byContradiction
-      intro ne
-      have idx := Nat.le_trans (sound.registry.bound y hy) sound.registry.size
-      rcases frame k ne with conflict | ⟨_,_,conflict⟩ <;> simp only [slot,index,top,Addr] at * <;> omega
+      exact writes.protected sound k bound
     · rcases outcomes failed gas with h|h <;> rw [h] <;> exact ih
 
 /-- A successful direct deployment, followed by any finite number of

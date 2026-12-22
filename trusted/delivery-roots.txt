@@ -1985,21 +1985,36 @@ Hence.World.Frame
 +upgrade-indexed
 Hence.EVM.Deployment
 Hence.IR.Auto.Deploy
+Hence.IR.Auto.Extension
 Hence.IR.Auto.Genesis.Creator
 Hence.IR.Auto.Genesis.Deploy
 Hence.IR.Auto.Genesis.Endow
 Hence.IR.Auto.Journal
+Hence.IR.Auto.ProxyJournal
+Hence.IR.Auto.Relation.MigrationCalls
 Hence.IR.Auto.Relation.MigrationRuntime
+Hence.IR.Auto.Relation.World
 Hence.IR.Auto.Routing
+Hence.IR.Auto.World
 Hence.IR.Dispatch
 Hence.IR.Guard
 Hence.IR.Region
 Hence.IR.StaticABI
+Hence.Proof.Account.Proxy.Activate
+Hence.Proof.Account.Proxy.Admin
+Hence.Proof.Account.Proxy.Finish
+Hence.Proof.Account.Proxy.Invoke
+Hence.Proof.Account.Proxy.Prepare
+Hence.Proof.Blocks
 Hence.Proof.Inventory.BootFlexible
 Hence.Proof.Inventory.BootLiteral
 Hence.Proof.Inventory.BootReturn
 Hence.Proof.Inventory.BootState
 Hence.Proof.Inventory.BootWrites
+Hence.World.Calls
+Hence.World.Execution
+Hence.World.GatedStorage
+Hence.World.Pure
 
 [auto-relation Delivery abi-auto]
 +auto-relation-common

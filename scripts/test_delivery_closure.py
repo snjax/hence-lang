@@ -92,6 +92,18 @@ class Inventories(unittest.TestCase):
             elif name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 
+    def test_indexed_forwarding(self):
+        groups, _ = closure.policies()
+        delegated = {"Hence.IR.Auto.Relation.MigrationCalls", "Hence.IR.Auto.ProxyJournal",
+                     "Hence.IR.Auto.Extension", "Hence.IR.Auto.Relation.World", "Hence.World.Execution"}
+        self.assertFalse(delegated & groups["upgrade-indexed"])
+        self.assertLessEqual(delegated, groups["upgrade-indexed-runtime"])
+        roots = closure.policy("upgrade-indexed-runtime")
+        roots["Hence.Request.Delivery"] = roots["Hence.Request.Delivery"] - delegated
+        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n" for k, v in roots.items())
+        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+            closure.validate(log, "upgrade-indexed-runtime")
+
     def test_placement_profiles(self):
         groups, _ = closure.policies()
         claim, abi = "Hence.Request.Delivery", "Hence.Request.exportABI"

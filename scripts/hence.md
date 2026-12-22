@@ -1083,7 +1083,13 @@ Each attached package must match its own source, layout and column limit. The st
 
 For each attached package, successful direct deployment followed by any finite history of entered calls gives a valid indexed state and a clear version tag. From any valid indexed state, calls preserve the reserved region above the table, including a tag already set to one. Gas, calldata and callers may differ at every step. The proof assumes a valid call environment.
 
-With both packages, Lean also proves `Transition`. The old implementation starts from successful creation. After any call history, an authorized, non-static `upgrade()` rolls back below its required gas and commits with sufficient gas. The committed state has the same balances, approvals and IDs. Calls to the new runtime start in this state, without a new constructor. Every subsequent history preserves validity and version one. Proxy deployment, installation at the configured addresses and forwarding through `DELEGATECALL` remain separate obligations.
+With both packages, Lean also proves `Transition`. The old implementation starts from successful creation. After any call history, an authorized, non-static `upgrade()` rolls back below its required gas and commits with sufficient gas. The committed state has the same balances, approvals and IDs. Calls to the new runtime start in this state, without a new constructor. Every subsequent history preserves validity and version one.
+
+For each attached version, [`Delegates`](../Hence/IR/Auto/Relation/MigrationCalls.lean) covers every non-administrative call to the installed proxy. It proves the exact result for the given gas, including depth failure and running out of gas before, during or after `DELEGATECALL`. The index stays valid and the version tag stays fixed. A successful child can still be rolled back by the proxy.
+
+At entry, the frame must execute the proxy code. The selected implementation must be installed at its configured address. Storage must satisfy the active version’s invariant. The child's receipt is checked against the DSL, including malformed input, static writes and a full index. Extra calldata on a decoded method leaves this receipt unchanged at the same child gas budget. The proxy pays to copy the input, so extra bytes can still affect its gas budget. Proxy deployment, installation and establishing the initial proxy storage remain separate obligations.
+
+If you generated a native migration report before forwarding checks were added, rerun `migrate-indexed` with fresh `--out` and `--migration-code` paths. You can reuse both application packages. The combined trust report now includes the calldata checks for each implementation. Replay rejects an older report that omits those facts.
 
 ### Indexed Auto bytecode
 

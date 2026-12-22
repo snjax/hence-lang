@@ -1,7 +1,8 @@
 """Certify the administrative proxy arm and two indexed source models.
 
 The two literal .hence sources are mandatory. Optional indexed Auto packages
-add the corresponding runtime histories. The derived layouts are part of the requested type.
+add the corresponding runtime histories and delegated calls. The derived
+layouts are part of the requested type.
 """
 from dataclasses import dataclass
 import json
@@ -32,6 +33,17 @@ class Implementation:
     @property
     def witness(self):
         return f"{self.scope}.history"
+
+    def delegation(self, raw, layout, name, cap, proxy, code, *, later):
+        version = "true" if later else "false"
+        args = " ".join(str(n) for n in proxy)
+        claim = (f"IR.Auto.Relation.Delegates {raw} {layout} {quote(name)} {cap} {version} "
+                 f"{list(self.runtime)} {list(code)} {args}")
+        isolation = "isolatedLater" if later else "isolatedEarlier"
+        proof = (f"IR.Auto.Relation.Verified.delegates (v := {version}) IndexedUpgrade.relay "
+                 f"{self.scope}.verified {self.scope}.transparent IndexedUpgrade.{isolation} "
+                 "(by exact True.intro) rfl (by decide)")
+        return claim, proof
 
     @classmethod
     def read(cls, package, item, data, scope, name, cap, limit, trust):
@@ -195,13 +207,20 @@ end Hence.IndexedUpgrade
 
 
 def certify(a, b, proof, name, cap, new_cap, proxy, code, trust, linked):
-    module = MODULE + "Runtime" if linked else MODULE
+    module = MODULE + "Calls" if linked else MODULE
     extra = "".join(" ∧\n  " + impl.claim for impl in linked)
     witness = "IndexedUpgrade.verified"
     scopes = ("Earlier", "Later", "IndexedUpgrade")
     if linked:
         scopes += tuple(impl.scope for impl in linked)
         terms = [impl.witness for impl in linked]
+        for impl in linked:
+            later = impl.scope == "LaterPackage"
+            item, src, bound = (b, "secondSource", new_cap) if later else (a, "firstSource", cap)
+            claim, term = impl.delegation(src, render_layout(item.contract, item), name, bound,
+                                          proxy, code, later=later)
+            extra += " ∧\n  " + claim
+            terms.append(term)
         if len(linked) == 2:
             gas, _ = auto_migration.trace(code, proxy=proxy, bound_image=True)
             old, new = linked
@@ -257,7 +276,7 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
     packages = [p for p in (package, new_package) if p is not None]
     if any(p.resolve() in path.resolve().parents for p in packages for path in (migration_code, out)):
         raise ValueError("keep indexed migration files outside the input packages")
-    checker.dependencies(MODULE + ("Runtime" if packages else ""), "Hence.DSL.Source.Json")
+    checker.dependencies(MODULE + ("Calls" if packages else ""), "Hence.DSL.Source.Json")
     old_raw, new_raw = old.read_bytes(), new.read_bytes()
     prior = checker.parse(old_raw, direct=True)
     later = checker.parse(new_raw, direct=True)
@@ -292,4 +311,8 @@ def upgrade(old, new, name, cap, new_cap, proxy, migration_code, out, *, trust=N
         print(f"{label} implementation: {status}.")
     if len(linked) == 2:
         print("Verified both runtime histories connected by the authorized upgrade.")
-    print("Proxy deployment, installation at the configured addresses and forwarding are outside this proof.")
+    if linked:
+        print("Verified proxy forwarding for each attached implementation.")
+    else:
+        print("No implementation supplied. Ordinary proxy calls are outside this proof.")
+    print("Proxy deployment and installation at the configured addresses are outside this proof.")
