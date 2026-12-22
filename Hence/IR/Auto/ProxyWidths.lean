@@ -11,8 +11,24 @@ import Hence.Proof.Account.Proxy.Code
 namespace Hence.IR.Auto.ProxyWidths
 open EVM
 
+/-- A five-bit window in the selector. The top window has its own shorter
+    encoding because it does not need an AND after SHR. -/
+inductive Index
+  | high
+  | shift (k : Nat)
+
+def Index.low := Index.shift 0
+
+def Index.index : Index → Nat → Nat
+  | .high, s => s >>> 27
+  | .shift k, s => 31 &&& (s >>> k)
+
+def Index.supported : Index → Bool
+  | .high => true
+  | .shift k => k < 27
+
 structure Table where
-  mode : Bucket.Mode
+  mode : Index
   data : Bytes
 
 namespace Table
@@ -22,10 +38,6 @@ def width (t : Table) (tag : Nat) : Nat :=
 
 def forward (t : Table) (xs : Bytes) := xs.take (t.width (read 4 xs))
 
-private def supported : Bucket.Mode → Bool
-  | .high | .low => true
-  | .divisor _ => false
-
 def fits (t : Table) (m : DSL.Method) : Bool :=
   let tag := methodID m.toSignature.canonical
   DSL.Ty.validInputs m.inputs && tag != Proof.Account.Proxy.selector &&
@@ -34,7 +46,7 @@ def fits (t : Table) (m : DSL.Method) : Bool :=
 /-- All cells must preserve the selector, even on a miss. Sharing a cell is
     safe exactly when all methods using it need the same number of bytes. -/
 def check (t : Table) (a b : DSL.Contract) : Bool :=
-  supported t.mode && t.data.length == 32 &&
+  t.mode.supported && t.data.length == 32 &&
   (List.range 32).all (fun k => decide (4 ≤ byteAt k (read 32 t.data))) &&
   (a.methods ++ b.methods).all t.fits
 
@@ -88,11 +100,9 @@ theorem minimum (ok : t.check a b = true) (xs : Bytes) :
     4 ≤ t.width (read 4 xs) := by
   simp only [check,Bool.and_eq_true] at ok
   have bound : t.mode.index (read 4 xs) < 32 := by
-    have mode := ok.1.1.1
-    cases h : t.mode with
+    cases t.mode with
     | high => exact Indexed.bound ⟨xs,0⟩
-    | low => exact Nat.lt_succ_of_le Nat.and_le_left
-    | divisor d => simp [h,supported] at mode
+    | shift _ => exact Nat.lt_succ_of_le Nat.and_le_left
   exact of_decide_eq_true (List.all_eq_true.mp ok.1.2 _ (List.mem_range.mpr bound))
 
 /-- Includes the empty call and zero-padded selector matches. -/

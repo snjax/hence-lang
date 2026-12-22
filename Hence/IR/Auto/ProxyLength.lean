@@ -55,14 +55,14 @@ private def lookup (t : Table) (c : Bytes) (pc : Nat) : Bool :=
   sees c pc [.lit 32 (read 32 t.data),.op 0x5f,.op 0x35] &&
   match t.mode with
   | .high => sees c (pc+35) [.lit 1 251,.op 0x1c,.op 0x1a]
-  | .low => sees c (pc+35) [.lit 1 224,.op 0x1c,.lit 1 31,.op 0x16,.op 0x1a]
-  | .divisor _ => false
+  | .shift n => t.mode.supported &&
+    sees c (pc+35) [.lit 1 (224+n),.op 0x1c,.lit 1 31,.op 0x16,.op 0x1a]
 
-private def lookupFee : Bucket.Mode → Nat
+private def lookupFee : Index → Nat
   | .high => 17
   | _ => 23
 
-private def lookupSize : Bucket.Mode → Nat
+private def lookupSize : Index → Nat
   | .high => 39
   | _ => 42
 
@@ -86,9 +86,10 @@ private theorem lookupPath (ok : lookup t c pc = true) (room : xs.length + 4 ≤
     tick (Proof.Steps.push1 a b)
     tick (Entry.op1c d)
     tick (pickByte e)
-    rw [Bucket.Mode.index,← EVM.selector,← Nat.shiftRight_add]
+    rw [Index.index,← EVM.selector,← Nat.shiftRight_add]
     exact .refl _
-  case low =>
+  case shift n =>
+    have index := (Bool.and_eq_true_iff.mp index).2
     simp only [sees,Bool.and_eq_true,decide_eq_true_eq] at index
     obtain ⟨⟨a,b⟩,d,⟨e,f⟩,g,k,_⟩ := index
     refine start.trans (extra := 15) ?_
@@ -97,9 +98,8 @@ private theorem lookupPath (ok : lookup t c pc = true) (room : xs.length + 4 ≤
     tick (Proof.Steps.push1 e f)
     tick (Entry.op16 g)
     tick (pickByte k)
-    rw [EVM.selector]
+    rw [Nat.shiftRight_add,EVM.selector]
     exact .refl _
-  case divisor => cases (show false = true from index)
 
 /-- Check this block at its actual PC. Table.check separately ties the word to
     both interfaces. No address or jump destination is built into this block. -/

@@ -3,9 +3,11 @@
 Recheck against both source contracts with IR.Auto.ProxyWidths.Table.check.
 Only closed interfaces are supported. A miss may lose trailing bytes.
 """
-from . import bucket
-
 UPGRADE = 0xD55EC697  # upgrade()
+
+# Prefer the shorter high block, then preserve the original low layout.
+# Names are also Lean Index terms in generated migration certificates.
+_SHIFTS = {"high": 27, "low": 0, **{f"shift {k}": k for k in range(1, 27)}}
 
 
 def _rows(parsed):
@@ -35,16 +37,16 @@ def _rows(parsed):
 def synthesize(first, second) -> tuple[str, bytes]:
     """Share cells for equal widths only. Never round a request up to fit."""
     rows = [*_rows(first), *_rows(second)]
-    for mode in ("high", "low"):
+    for mode, shift in _SHIFTS.items():
         cells = [0] * 32
         for tag, width in rows:
-            index = bucket.index(mode, tag)
+            index = (tag >> shift) & 31
             if cells[index] not in (0, width):
                 break
             cells[index] = width
         else:
             return mode, bytes(width or 4 for width in cells)
-    raise ValueError("conflicting calldata widths in both high and low tables")
+    raise ValueError("conflicting calldata widths in every five-bit selector window")
 
 
 def length_block(mode: str, cells: bytes) -> bytes:
@@ -56,12 +58,11 @@ def length_block(mode: str, cells: bytes) -> bytes:
     """
     if type(cells) is not bytes or len(cells) != 32 or min(cells) < 4:
         raise ValueError("expected 32 widths preserving the selector")
-    if mode == "high":
-        index = bytes.fromhex("60fb1c")        # SHR 251
-    elif mode == "low":
-        index = bytes.fromhex("60e01c601f16")  # SHR 224, AND 31
-    else:
+    if type(mode) is not str or mode not in _SHIFTS:
         raise ValueError("unsupported proxy width index")
+    index = bytes([0x60, 224 + _SHIFTS[mode], 0x1c])
+    if mode != "high":
+        index += bytes.fromhex("601f16")  # AND 31
     # Flip the differing bits of the width only for a shorter input.
     return (b"\x7f" + cells + bytes.fromhex("5f35") + index +
             bytes.fromhex("1a8036108136180218"))

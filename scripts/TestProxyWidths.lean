@@ -41,6 +41,8 @@ def checkedBlock (t : Table) (bytes : EVM.Bytes) : IO EVM.Bytes := do
   let alt : Table := {t with mode := match t.mode with | .high => .low | _ => .high}
   if Block.check alt code 3 || Block.check t code 2 || Block.check t (code.take (3 + size - 1)) 3 then
     throw (IO.userError "accepted wrong mode, displaced or truncated block")
+  if size == 50 && Block.check {t with mode := .shift 27} (code.set (3+36) 251) 3 then
+    throw (IO.userError "accepted unsupported shift with matching bytecode")
   for k in [:size] do
     let corrupt := code.set (k+3) (code[k+3]! ^^^ 1)
     if Block.check t corrupt 3 then
@@ -234,10 +236,12 @@ def main : IO Unit := do
   let mut inputs := 0
   let mut methods := 0
   for x in trials do
-    let mode ← match x.mode with
-      | "high" => pure IR.Bucket.Mode.high
-      | "low" => pure IR.Bucket.Mode.low
-      | "divisor" => pure (IR.Bucket.Mode.divisor 32)
+    let mode ← match x.mode.splitOn " " with
+      | ["high"] => pure Index.high
+      | ["low"] => pure Index.low
+      | ["shift", k] => do
+        let some n := k.toNat? | throw (IO.userError "expected shift")
+        pure (Index.shift n)
       | _ => throw (IO.userError "unrecognized mode")
     unless (x.cells ++ x.block).all (· < 256) do throw (IO.userError "expected bytes")
     let t : Table := ⟨mode,x.cells.map Nat.toUInt8⟩

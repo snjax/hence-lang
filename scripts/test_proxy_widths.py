@@ -26,7 +26,7 @@ def reject(emit, *args, **kwargs):
     raise AssertionError(f"{emit.__name__} accepted unsupported inputs")
 
 
-def migrations(high, low):
+def migrations(high, low, shifted):
     # Exercise the storage plan and the opcode replay independently of
     # production delivery, which still requires the legacy proxy image.
     addresses = (100, 301, 302)
@@ -82,7 +82,7 @@ open DSL IR.Auto
                    error="omega could not prove")
         return start + proof + f"\nend {ns}\n"
 
-    cases = [(0, high), (1, low), (4, high)]
+    cases = [(0, high), (1, low), (4, shifted)]
     valid = "".join(generate(*case) for case in cases)
     names = [f"Trial{n}.{k}" for n, _ in cases for k in ("compatible", "relayChecked", "adminChecked", "executes")]
     replay(valid + "".join(f"#print axioms {name}\n" for name in names), names=names)
@@ -132,8 +132,10 @@ def check(base):
     for broken in (cells[:-1], cells + b"\x04", b"\x03" + cells[1:]):
         trial("FixedUnits", "FixedUnitsV2", mode, broken, False)
         reject(length_block, mode, broken)
-    trial("FixedUnits", "FixedUnitsV2", "divisor", cells, False)
-    reject(length_block, "divisor", cells)
+    # The same cells fit a masked shift of 27, but only high is canonical.
+    trial("FixedUnits", "FixedUnitsV2", "shift 27", cells, False)
+    for bad in ("divisor", "shift -1", "shift 27", "shift 32"):
+        reject(length_block, bad, cells)
 
     # Right padding can yield a real selector, including 0 for an empty call.
     padded = docs["Padded"]
@@ -153,7 +155,18 @@ def check(base):
     assert mode == "low"
     trial("Allocation", "Booking", mode, cells, compact=False)
     trial("Allocation", "Booking", "high", cells, False)
-    reject(synthesize, alloc, docs["Limits"])
+    shifted = Layout.propose(alloc, docs["Limits"])
+    assert shifted.mode == "shift 1"
+    trial("Allocation", "Limits", shifted.mode, shifted.cells)
+    # Each one-bit selector needs a different width from zero. A window
+    # spanning bits k and k+4 is unique. No window spans bits 0 and 31.
+    def at(bit):
+        return dict(alloc, selectors=[0, 1 << bit])
+
+    for k in range(28):
+        mode, cells = synthesize(at(k), at(k + 4))
+        assert length_block(mode, cells)[36] == 224 + k
+    reject(synthesize, at(0), at(31))
     reject(synthesize, alloc, docs["Collision"])
     trial("Allocation", "Collision", *synthesize(alloc, alloc), False)
     for kind in ("fallback", "receive"):
@@ -163,7 +176,7 @@ def check(base):
         methods = [dict(contract["methods"][0], inputs=words), *contract["methods"][1:]]
         reject(synthesize, alloc, dict(alloc, ast={"contract": dict(contract, methods=methods)}))
 
-    migrations(Layout.propose(fixed, docs["FixedUnitsV2"]), Layout.propose(alloc, docs["Booking"]))
+    migrations(Layout.propose(fixed, docs["FixedUnitsV2"]), Layout.propose(alloc, docs["Booking"]), shifted)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "--run", "scripts/TestProxyWidths.lean",
                    input=json.dumps(trials), text=True, check=True)
 
