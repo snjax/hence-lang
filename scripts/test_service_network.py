@@ -94,6 +94,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Purchases accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
@@ -135,6 +136,14 @@ example {k i} (h : Market.Replay.Next.Routed accountBook site2.target k)
     ∃ o, Market.Replay.Next.route accountBook site2.target k i = some (some o) ∧
       driveJournal k [i] = some ([i.record k o],i.settle k o) ∧ Market.Exact.Terminal (i.credit k) o :=
   h i pass
+
+-- The predicate is on inputs alone. No exit, forecast or fee witness.
+example {k i} (h : Market.Replay.Next.Purchases accountBook tokenSites site2.target k)
+    (pass : Market.Replay.Next.checkPurchase accountBook tokenSites site2.target k i = true) :
+    ∃ arm o, Market.Replay.Next.swapArm i.frame = some arm ∧
+      Market.Direct.Buy.supported arm = true ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      Market.Replay.Next.Purchased k i arm o := h i pass
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -371,6 +380,8 @@ private def compareAll : Bool := Id.run do
   let mut classified : List Next.Group := []
   let mut narrowLocal := 0
   let mut narrowPrice := 0
+  let mut purchases := 0
+  let mut receipts : List Nat := []
   let mut covered := 0
   let mut routedCount := 0
   let mut positions := 0
@@ -380,6 +391,34 @@ private def compareAll : Bool := Id.run do
   for ((p,q),i) in (rows.zip actual).zip xs do
     let f := p.frame
     if (Bundle.sites serviceRoots).contains f.owner && (Next.swapArm f).isSome then
+      let some arm := Next.swapArm f | return false
+      let buy := Next.checkPurchase accountBook tokenSites f.owner
+      if buy k i != Market.Direct.Buy.supported arm then return false
+      if Market.Direct.Buy.supported arm then
+        purchases := purchases + 1
+        let x := Market.Direct.Meter.token k f.owner
+        let wrong := {k with ledger.code := fun a => if a == x then [] else k.ledger.code a}
+        -- Use the measured cost only as a boundary test on this workload.
+        let spent := f.gas - q.receipt.gasLeft
+        if buy wrong i || buy k {i with keep := false} || Next.checkPurchase accountBook [] f.owner k i ||
+            !buy k {i with frame.gas := spent} || buy k {i with frame.gas := spent - 1} then return false
+        let dst := Next.purchaseRecipient k i arm
+        let before := k.ledger.state.current
+        let full := {k with ledger.state.current := fun t slot =>
+          if t == x && slot == Token.balanceSlot dst.val then EVM.modulus - 1 else before t slot}
+        let after := i.settle k q.receipt
+        match Next.purchaseAmount k i arm with
+        | some n =>
+          let data := if f.data.isEmpty then [] else EVM.write 32 n
+          receipts := n :: receipts
+          if q.receipt.exit != .returned data || buy full i ||
+              buy k {i with frame.gas := 12000} || buy k {i with frame.readOnly := true} ||
+              !decide (Market.Direct.Buy.moved k after f.owner x dst n) then return false
+        | none =>
+          -- A failed price or order must not require a successful transfer.
+          if q.receipt.exit != .reverted [] || !buy full i ||
+              ![f.owner,dst].all (fun a => IR.Auto.TokenPeers.reserve after a x ==
+                IR.Auto.TokenPeers.reserve k a x) then return false
       if Next.checkSwap accountBook f.owner k i then
         covered := covered + 1
         let some (some o) := Next.swap accountBook f.owner k i | return false
@@ -459,6 +498,8 @@ private def compareAll : Bool := Id.run do
       classified.count .route != 33 || classified.count .liquidity != 18 ||
       narrowLocal != 48 || narrowPrice != 20 || pools.countP (·.receipt.exit.success) != 74 then
     return false
+  if purchases != 11 ||
+      receipts.reverse != [99681930384619369,99645749918694345,99609589157097050] then return false
   if routedCount != 33 || positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
@@ -604,6 +645,13 @@ def main():
         assert swap["rule"] == "Market.Replay.Next.Swaps" and swap["theorem"] == next_local["theorem"]
         assert swap["requires"] == ["directPoolEntry", "Request.payable", "Replay.inBook",
                                     "swapSelectorOrEmptyData"]
+        purchase = inputs["participants"]["pricedPurchase"]
+        assert purchase["rule"] == "Market.Replay.Next.Purchases" and purchase["theorem"] == swap["theorem"]
+        assert purchase["methods"] == 2 and purchase["receive"] and purchase["sufficientOnly"]
+        assert purchase["checkRunsFrames"] and purchase["replayChild"] and not purchase["replayParent"]
+        assert not purchase["minimumClaimed"] and purchase["frameGas"] == "meteredPerRequest"
+        assert purchase["children"] == ["balanceOf", "transfer"]
+        assert purchase["guarantees"] == ["tokenBalanceDeltasAfterSettlement", "unchangedStorageOnRevert"]
         covered = inputs["participants"]["coveredSwap"]
         assert covered["rule"] == "Market.Replay.Next.Transfers" and covered["theorem"] == swap["theorem"]
         assert covered["forecast"] == swap["forecast"] and covered["methods"] == 8 and covered["receive"]

@@ -679,6 +679,7 @@ Hence.Market.Exact.Progress
 Hence.Market.Exact.Read
 Hence.Market.Exact.Registry
 Hence.Market.Exact.Send
+Hence.Market.Exact.Sufficient
 Hence.Market.Find
 Hence.Market.Histories
 Hence.Market.History
@@ -727,6 +728,7 @@ Hence.Market.PeerQuote
 Hence.Market.PeerReady
 Hence.Market.Price
 Hence.Market.Purchase
+Hence.Market.PurchaseProgress
 Hence.Market.Query
 Hence.Market.QueryReturn
 Hence.Market.QuoteBody
