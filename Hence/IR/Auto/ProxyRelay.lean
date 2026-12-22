@@ -46,208 +46,54 @@ def declined (d : Config) (j : State) (f : Frame) : Process :=
 
 variable {d : Config} {j : State} {f : Frame}
 
-private theorem arguments (d : Config) (j : State) (f : Frame) :
-    EVM.slice (padded d j f) 0 f.data.length = f.data := by
-  have size : f.data.length ≤ (message d j f).memorySize f.data := by
-    unfold Message.memorySize EVM.words
-    omega
-  simp [padded,EVM.slice,List.take_of_length_le size]
+theorem delegateOpcode (loaded : j.ledger.code f.codeAt = d.gatedRuntime) :
+    opcode (Delegate.site d j f (before d j f).cpu.pc f.data) = 0xf4 := by
+  rw [opcode,show image (Delegate.site d j f (before d j f).cpu.pc f.data) = d.gatedRuntime from loaded]
+  rfl
 
 theorem dispatch (loaded : j.ledger.code f.codeAt = d.gatedRuntime) :
     beginCall (before d j f) =
       if f.gas - prepareFee j f < fee d j f then .exception
       else if 1024 ≤ j.depth then .refused (declined d j f)
-      else .entered (ticket d j f) := by
-  have parseCall : beginCall (before d j f) = invoke (before d j f) (message d j f) := by
-    rw [beginCall]
-    change (match parse (((image (before d j f))[76]?).getD 0) _ with
-       | .unsupported => _
-       | .underflow => _
-       | .call m => _) = _
-    rw [show image (before d j f) = d.gatedRuntime from loaded]
-    rfl
-  rw [parseCall,invoke]
-  have paid : forwarded (budget d j f) (message d j f).requested = grant d j f := by
-    apply Nat.min_eq_right
-    change _ ≤ f.gas - prepareFee j f
-    unfold budget
-    omega
-  change (if f.gas - prepareFee j f < fee d j f then _ else _) = _
-  split
-  next => rfl
-  next =>
-    have echo : EVM.slice (EVM.slice (before d j f).cpu.memory 0
-        ((message d j f).memorySize (before d j f).cpu.memory))
-        (message d j f).inOffset (message d j f).inSize = f.data := arguments d j f
-    dsimp only
-    unfold budget fee at paid
-    change forwarded ((before d j f).env.gas - overhead (before d j f) (message d j f))
-      (message d j f).requested = grant d j f at paid
-    rw [echo, paid, show stipend (message d j f) = 0 from rfl, Nat.add_zero]
-    change (if j.depth + 1 > 1024 ∨ j.ledger.balance f.owner < 0 then
-      Begin.refused (declined d j f) else Begin.entered (ticket d j f)) = _
-    simp only [show (j.depth + 1 > 1024 ∨ j.ledger.balance f.owner < 0) = (1024 ≤ j.depth) by
-      apply propext; omega]
+      else .entered (ticket d j f) :=
+  Delegate.dispatch (delegateOpcode loaded)
 
 theorem delegateStep (loaded : j.ledger.code f.codeAt = d.gatedRuntime) :
     step (before d j f) =
       if f.gas - prepareFee j f < fee d j f then .halt .exception 0
       else if 1024 ≤ j.depth then .next (declined d j f)
-      else .enter (ticket d j f) := by
-  have op : opcode (before d j f) = 0xf4 := by
-    rw [opcode,show image (before d j f) = d.gatedRuntime from loaded]
-    rfl
-  unfold opcode at op
-  rw [step,EVM.Storage.step,EVM.step]
-  dsimp only
-  rw [op]
-  change extra (before d j f) = _
-  rw [extra]
-  dsimp only
-  rw [op,dispatch loaded]
-  by_cases low : f.gas - prepareFee j f < fee d j f
-  · rw [ite_eq_left low,ite_eq_left low]; rfl
-  rw [ite_eq_right low, ite_eq_right low]
-  by_cases deep : 1024 ≤ j.depth
-  · rw [ite_eq_left deep,ite_eq_left deep]; rfl
-  · rw [ite_eq_right deep,ite_eq_right deep]; rfl
+      else .enter (ticket d j f) :=
+  Delegate.delegateStep (delegateOpcode loaded)
 
 theorem refusal (loaded : j.ledger.code f.codeAt = d.gatedRuntime)
     (paid : fee d j f ≤ f.gas - prepareFee j f) (deep : 1024 ≤ j.depth) :
-    Path (before d j f) (declined d j f) := by
-  apply Path.one
-  · rw [delegateStep loaded,ite_eq_right (Nat.not_lt.mpr paid),ite_eq_left deep]
-  · have large : 0 < fee d j f := by
-      unfold fee overhead
-      dsimp only
-      split <;> omega
-    change budget d j f - grant d j f + grant d j f < f.gas - prepareFee j f
-    unfold grant budget
-    omega
+    Path (before d j f) (declined d j f) :=
+  Delegate.refusal (delegateOpcode loaded) paid deep
 
 variable {d : Config} {p : Process} {mem : Bytes}
 
-set_option maxHeartbeats 1000000 in
-private theorem rejectStart (d : Config) (i : EVM.Input) (mem : Bytes) :
-    EVM.Path d.gatedRuntime i ⟨77,[0],mem⟩ 16 ⟨d.gatedFailure,[],mem⟩ := by
-  refine EVM.Path.first (g := 3) (b := ⟨78,[1],mem⟩) (by simp only [EVM.step,show (d.gatedRuntime[77]?.getD 0).toNat = 21 from rfl] <;> rfl) (by simp) ?_
-  refine EVM.Path.first (g := 3) (b := ⟨80,[d.gatedFailure,1],mem⟩) (push1 rfl d.gatedTail) (by simp) ?_
-  exact EVM.Path.first (g := 10) (conditional rfl d.gateDest) (by simp) (.refl _)
-
-private theorem compactPath (d : Config) (w : d.wide = false) (i : EVM.Input) (mem : Bytes) :
-    EVM.Path d.gatedRuntime i ⟨77,[0],mem⟩ 21 ⟨87,[0,0],mem⟩ := by
-  have start := rejectStart d i mem
-  simp only [Config.gatedFailure,w,Bool.false_eq_true,↓reduceIte] at start
-  refine start.trans (extra := 5) ?_
-  refine EVM.Path.first (g := 1) (b := ⟨85,[],mem⟩) (by simp only [EVM.step,show (d.gatedRuntime[84]?.getD 0).toNat = 91 from rfl] <;> rfl) (by simp) ?_
-  refine EVM.Path.first (g := 2) (b := ⟨86,[0],mem⟩) (by simp only [EVM.step,show (d.gatedRuntime[85]?.getD 0).toNat = 95 from rfl] <;> rfl) (by simp) ?_
-  exact EVM.Path.first (g := 2) (by simp only [EVM.step,show (d.gatedRuntime[86]?.getD 0).toNat = 95 from rfl] <;> rfl) (by simp) (.refl _)
-
-private theorem compactResult (w : d.wide = false) (loaded : image p = d.gatedRuntime) (atPc : p.cpu = ⟨77,[0],mem⟩)
-    (entry : State) : eval entry p = some (denied entry p.env.gas p.observations) := by
-  have path := compactPath d w (Pure.input p.env) mem
-  rw [← loaded,← atPc] at path
-  have s := Straight.plain (p := p) path
-  unfold denied
-  split
-  next low => exact s.low low entry
-  next high =>
-    let q := next p 21 ⟨87,[0,0],mem⟩ p.journal
-    have stop : EVM.step (image q) (Pure.input q.env) q.cpu = .halt 0 true [] := by
-      rw [show image q = d.gatedRuntime from loaded]
-      rfl
-    exact s.path (by omega) entry _ (Execution.halt (halt_pure stop (Nat.zero_le _)) entry)
-
-private theorem okPath (d : Config) (i : EVM.Input) (mem : Bytes) :
-    EVM.Path d.gatedRuntime i ⟨77,[1],mem⟩ 16 ⟨81,[],mem⟩ := by
-  refine EVM.Path.first (g := 3) (b := ⟨78,[0],mem⟩) (by simp only [EVM.step,show (d.gatedRuntime[77]?.getD 0).toNat = 21 from rfl] <;> rfl) (by simp) ?_
-  refine EVM.Path.first (g := 3) (b := ⟨80,[d.gatedFailure,0],mem⟩) (push1 rfl d.gatedTail) (by simp) ?_
-  exact EVM.Path.first (g := 10) (conditional rfl d.gateDest) (by simp) (.refl _)
-
-private theorem echo (mem bs : Bytes) {n : Nat} (short : bs.length ≤ n) :
-    EVM.slice (EVM.put mem 0 (bs.take n)) 0 bs.length = bs ∧
-    EVM.expand (EVM.put mem 0 (bs.take n)) 0 bs.length = 0 := by
-  rw [List.take_of_length_le short]
-  cases bs with
-  | nil => simp [EVM.slice,EVM.expand]
-  | cons x xs =>
-    constructor
-    · simp [EVM.put,EVM.slice]
-    · have len : EVM.words (0+(x::xs).length) ≤ EVM.words (EVM.put mem 0 (x::xs)).length := by
-        apply Nat.div_le_div_right
-        simp [EVM.put,EVM.slice]
-      exact Nat.sub_eq_zero_of_le (Nat.add_le_add (Nat.mul_le_mul_left _ len)
-        (Nat.div_le_div_right (Nat.pow_le_pow_left len _)))
-
-/-- Both tails use RETURNDATASIZE, PUSH0 and a halt. The caller still needs
-    gas for this tail after the child returned, even for a successful write. -/
-private theorem echoResult (loaded : image p = d.gatedRuntime)
-    (short : p.returnData.length ≤ d.width) (entry : State) {cost pc : Nat}
-    (path : EVM.Path d.gatedRuntime (Pure.input p.env) p.cpu cost
-      ⟨pc,[],EVM.put mem 0 (p.returnData.take d.width)⟩)
-    (rev : Bool) (size : (d.gatedRuntime[pc]?.getD 0).toNat = 0x3d)
-    (zero : (d.gatedRuntime[pc+1]?.getD 0).toNat = 0x5f)
-    (exit : (d.gatedRuntime[pc+2]?.getD 0).toNat = if rev then 0xfd else 0xf3) :
-    eval entry p = some
-      (if p.env.gas < cost+4 then ⟨entry,.exception,0,p.observations⟩
-       else close entry p (if rev then .reverted p.returnData else .returned p.returnData)
-         (p.env.gas-(cost+4))) := by
-  let m := EVM.put mem 0 (p.returnData.take d.width)
-  rw [← loaded] at path
-  let q := next p cost ⟨pc,[],m⟩ p.journal
-  have op : opcode q = 0x3d := by rw [opcode,show image q = d.gatedRuntime from loaded]; exact size
-  have s := (Straight.plain (p := p) path).trans
-    (Straight.single (step_returndatasize op) (by decide) (by exact (show 1 ≤ 1024 by decide)))
-  let r := next q 2 ⟨pc+1,[p.returnData.length],m⟩ p.journal
-  have push : EVM.step (image r) (Pure.input r.env) r.cpu =
-      .next 2 ⟨pc+2,[0,p.returnData.length],m⟩ := by
-    rw [show image r = d.gatedRuntime from loaded]
-    change EVM.step d.gatedRuntime _ ⟨pc+1,[p.returnData.length],m⟩ = _
-    simp only [EVM.step,zero]
-  have endp := s.trans (Straight.single (step_pure (p := r) push) (by decide) (by simp))
-  split
-  next low => exact endp.low low entry
-  next high =>
-    let u := next r 2 ⟨pc+2,[0,p.returnData.length],m⟩ p.journal
-    have stop : EVM.step (image u) (Pure.input u.env) u.cpu = .halt 0 rev p.returnData := by
-      rw [show image u = d.gatedRuntime from loaded]
-      change EVM.step d.gatedRuntime _ ⟨pc+2,[0,p.returnData.length],m⟩ = _
-      have same := echo mem _ short
-      cases rev <;> simp only [EVM.step,exit] <;>
-        change EVM.Action.halt (EVM.expand m 0 p.returnData.length) _
-          (EVM.slice m 0 p.returnData.length) = _ <;> rw [same.1,same.2]
-    have result := Execution.halt (halt_pure stop (Nat.zero_le _)) entry
-    simp only [u,r,q,next,Nat.sub_sub,Nat.sub_zero] at result
-    exact endp.path (by omega) entry _ result
+theorem returnChecked (d : Config) :
+    Return.check d d.gatedRuntime ⟨77,d.gatedFailure⟩ = true := by
+  simp only [Return.check,IR.Region.sees,Bool.and_eq_true,decide_eq_true_eq,Nat.reduceAdd]
+  refine ⟨⟨⟨rfl,⟨rfl,d.gatedTail⟩,rfl,rfl,rfl,rfl,trivial⟩,d.gateDest⟩,?_⟩
+  cases wide : d.wide
+  · rw [Config.gatedFailure,wide]
+    exact ⟨rfl,rfl,rfl,rfl,trivial⟩
+  · rw [Config.gatedFailure,Config.gatedRuntime,wide]
+    exact ⟨rfl,rfl,rfl,rfl,trivial⟩
 
 theorem acceptResult (loaded : image p = d.gatedRuntime)
     (atPc : p.cpu = ⟨77,[1],EVM.put mem 0 (p.returnData.take d.width)⟩)
     (short : p.returnData.length ≤ d.width) (entry : State) :
-    eval entry p = some (accepted entry p.journal p.returnData p.env.gas p.observations) := by
-  have path := okPath d (Pure.input p.env) (EVM.put mem 0 (p.returnData.take d.width))
-  rw [←atPc] at path
-  exact echoResult loaded short entry path false rfl rfl rfl
-
-private theorem widePath (d : Config) (w : d.wide = true) (i : EVM.Input) (mem : Bytes) :
-    EVM.Path d.gatedRuntime i ⟨77,[0],mem⟩ 17 ⟨125,[],mem⟩ := by
-  have start := rejectStart d i mem
-  simp only [Config.gatedFailure,w,↓reduceIte] at start
-  refine start.trans (extra := 1) ?_
-  have jump : (d.gatedRuntime[124]?.getD 0).toNat = 91 := by rw [Config.gatedRuntime,w]; rfl
-  exact EVM.Path.first (g := 1) (by simp only [EVM.step,jump] <;> rfl) (by simp) (.refl _)
+    eval entry p = some (accepted entry p.journal p.returnData p.env.gas p.observations) :=
+  Return.accept (returnChecked d) loaded atPc short entry
 
 theorem rejectResult (loaded : image p = d.gatedRuntime)
     (atPc : p.cpu = ⟨77,[0],EVM.put mem 0 (p.returnData.take d.width)⟩)
     (short : p.returnData.length ≤ d.width) (entry : State) :
     eval entry p = some (denied entry p.env.gas p.observations
-      (if d.wide then p.returnData else [])) := by
-  cases wide : d.wide
-  · exact compactResult wide loaded atPc entry
-  have path := widePath d wide (Pure.input p.env) (EVM.put mem 0 (p.returnData.take d.width))
-  rw [←atPc] at path
-  exact echoResult loaded short entry path true
-    (by rw [Config.gatedRuntime,wide]; rfl) (by rw [Config.gatedRuntime,wide]; rfl)
-    (by rw [Config.gatedRuntime,wide]; rfl)
+      (if d.wide then p.returnData else [])) :=
+  Return.reject (returnChecked d) loaded atPc short entry
 
 theorem rejectEmpty (loaded : image p = d.gatedRuntime)
     (atPc : p.cpu = ⟨77,[0],mem⟩) (empty : p.returnData = []) (entry : State) :
@@ -263,57 +109,9 @@ variable {r : Route}
 
 theorem runs (proxy : j.ledger.code f.codeAt = d.gatedRuntime)
     (ordinary : EVM.read 4 f.data ≠ selector)
-    (h : route d j f = some r) : eval j (entry j f) = some (r.result d j f) := by
-  unfold route at h
-  rw [ite_eq_right ordinary] at h
-  have setup := prepare ordinary proxy
-  split at h
-  next low =>
-    cases h
-    by_cases early : f.gas < prepareFee j f
-    · exact setup.low early j
-    have stop := delegateStep proxy
-    rw [ite_eq_left (by omega)] at stop
-    exact setup.path (show prepareFee j f ≤ f.gas by omega) j _ (Execution.halt stop j)
-  next paid =>
-    apply setup.path (show prepareFee j f ≤ f.gas by omega) j _
-    split at h
-    next deep =>
-      cases h
-      have tail := rejectEmpty (p := declined d j f) proxy
-        (mem := EVM.put (padded d j f) 0 ([].take d.width)) rfl rfl j
-      have cost : (declined d j f).env.gas = budget d j f := by
-        change budget d j f - grant d j f + grant d j f = _
-        unfold grant; omega
-      rw [cost] at tail
-      exact refusal proxy (by omega) deep j _ tail
-    next depth =>
-      cases body : run (Proxy.ticket d j f).entry (Proxy.child d j f) with
-      | none => rw [body] at h; cases h
-      | some out =>
-        rw [body] at h
-        change (if (Calls.data out.exit).length ≤ d.width then some (Route.delegated out) else none) = some r at h
-        split at h
-        next small =>
-          cases h
-          have enter := dispatch proxy
-          rw [ite_eq_right (by omega),ite_eq_right depth] at enter
-          let p := resume (ticket d j f) out
-          have loaded : image p = d.gatedRuntime := (resume_image (step_enter enter) body).trans proxy
-          apply Execution.Path.enter enter body (Execution.metered body) j
-          simp only [Route.result,relay]
-          split
-          next success =>
-            refine acceptResult (p := p) loaded (mem := padded d j f) ?_ small j
-            change EVM.Frame.mk 77 [if out.exit.success then 1 else 0] (EVM.put (padded d j f) 0 ((Calls.data out.exit).take d.width)) = _
-            rw [ite_eq_left success]
-            rfl
-          next failure =>
-            refine rejectResult (p := p) loaded (mem := padded d j f) ?_ small j
-            change EVM.Frame.mk 77 [if out.exit.success then 1 else 0] (EVM.put (padded d j f) 0 ((Calls.data out.exit).take d.width)) = _
-            rw [ite_eq_right failure]
-            rfl
-        next => contradiction
+    (h : route d j f = some r) : eval j (entry j f) = some (r.result d j f) :=
+  IR.Auto.ProxyJournal.forward (extra := 0) proxy ordinary (prepare ordinary proxy)
+    rfl rfl (delegateOpcode proxy) (returnChecked d) h
 
 end Linked
 end Hence.Proof.Account.Proxy

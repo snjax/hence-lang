@@ -61,61 +61,75 @@ theorem entered (h : route d j f = some (.delegated a)) :
     · cases h; exact ⟨ordinary,rfl,by assumption⟩
     · contradiction
 
+/-- Reuse the same economic route at a relocated continuation and on
+    normalized calldata. Only the suspended parent retains the original raw
+    bytes, and its entry gas includes the extra prefix charge. -/
+theorem forward {p : Process} {c raw : Bytes} {pc dest extra : Nat}
+    (proxy : j.ledger.code f.codeAt = c)
+    (ordinary : EVM.read 4 f.data ≠ selector)
+    (setup : Straight p (prepareFee j f + extra) (Delegate.site d j f pc raw))
+    (gas : p.env.gas - extra = f.gas) (seen : p.observations = [])
+    (op : opcode (Delegate.site d j f pc raw) = 0xf4)
+    (tail : Return.check d c (pc+1,dest) = true)
+    (h : route d j f = some r) : eval j p = some (r.result d j f) := by
+  unfold route at h
+  rw [ite_eq_right ordinary] at h
+  split at h
+  next low =>
+    cases h
+    by_cases early : p.env.gas < prepareFee j f + extra
+    · rw [setup.low early,seen]; rfl
+    have stop := Delegate.delegateStep op
+    rw [ite_eq_left (by omega)] at stop
+    exact setup.path (Nat.le_of_not_gt early) j _ (Execution.halt stop j)
+  next paid =>
+    have pos : 0 < prepareFee j f := by unfold prepareFee; omega
+    apply setup.path (by omega) j _
+    split at h
+    next deep =>
+      cases h
+      have denied := Return.reject (p := Delegate.declined d j f pc raw) tail proxy
+        (mem := padded d j f) rfl (Nat.zero_le _) j
+      have cost : (Delegate.declined d j f pc raw).env.gas = budget d j f := by
+        change budget d j f - grant d j f + grant d j f = _
+        unfold grant; omega
+      rw [cost,show (Delegate.declined d j f pc raw).returnData = [] from rfl,ite_self] at denied
+      exact Delegate.refusal op (by omega) deep j _ denied
+    next depth =>
+      cases body : run (ticket d j f).entry (child d j f) with
+      | none => rw [body] at h; cases h
+      | some out =>
+        rw [body] at h
+        change (if (Calls.data out.exit).length ≤ d.width then some (Route.delegated out) else none) = some r at h
+        split at h
+        next small =>
+          cases h
+          have enter := Delegate.dispatch op
+          rw [ite_eq_right (by omega),ite_eq_right depth] at enter
+          let q := resume (Delegate.ticket d j f pc raw) out
+          have loaded : image q = c := (resume_image (step_enter enter) body).trans proxy
+          apply Execution.Path.enter enter body (Execution.metered body) j
+          simp only [Route.result,relay]
+          have cpu : q.cpu = ⟨pc+1,[if out.exit.success then 1 else 0],
+              EVM.put (padded d j f) 0 ((Calls.data out.exit).take d.width)⟩ := rfl
+          split
+          next success =>
+            rw [ite_eq_left success] at cpu
+            exact Return.accept tail loaded (mem := padded d j f) cpu small j
+          next failure =>
+            rw [ite_eq_right failure] at cpu
+            exact Return.reject tail loaded (mem := padded d j f) cpu small j
+        next => contradiction
+
 theorem runs (proxy : j.ledger.code f.codeAt = d.runtime)
     (native : Calls.precompile f.codeAt = false)
     (h : route d j f = some r) : run j f = some (r.result d j f) := by
-  unfold route at h
-  split at h
-  next hit => cases h; exact adminRun native proxy hit
-  next ordinary =>
-    have setup := prepare ordinary proxy
-    split at h
-    next low =>
-      cases h
-      by_cases early : f.gas < prepareFee j f
-      · exact run_of_path native (.refl _) (setup.low early j)
-      have stop := delegateStep proxy
-      rw [ite_eq_left (by omega)] at stop
-      exact run_of_path native (setup.path (show prepareFee j f ≤ f.gas by omega)) (Execution.halt stop j)
-    next paid =>
-      apply run_of_path native (setup.path (show prepareFee j f ≤ f.gas by omega))
-      split at h
-      next deep =>
-        cases h
-        have tail := rejectEmpty (p := declined d j f) proxy
-          (mem := EVM.put (padded d j f) 0 ([].take d.width)) rfl rfl j
-        have cost : (declined d j f).env.gas = budget d j f := by
-          change budget d j f - grant d j f + grant d j f = _
-          unfold grant; omega
-        rw [cost] at tail
-        exact refusal proxy (by omega) deep j _ tail
-      next depth =>
-        cases body : run (ticket d j f).entry (child d j f) with
-        | none => rw [body] at h; cases h
-        | some out =>
-          rw [body] at h
-          change (if (Calls.data out.exit).length ≤ d.width then some (Route.delegated out) else none) = some r at h
-          split at h
-          next small =>
-            cases h
-            have enter := dispatch proxy
-            rw [ite_eq_right (by omega),ite_eq_right depth] at enter
-            let p := resume (ticket d j f) out
-            have loaded : image p = d.runtime := (resume_image (step_enter enter) body).trans proxy
-            apply Execution.Path.enter enter body (Execution.metered body) j
-            simp only [Route.result,relay]
-            split
-            next success =>
-              refine acceptResult (p := p) loaded (mem := padded d j f) ?_ small j
-              change EVM.Frame.mk 72 [if out.exit.success then 1 else 0] (EVM.put (padded d j f) 0 ((Calls.data out.exit).take d.width)) = _
-              rw [ite_eq_left success]
-              rfl
-            next failure =>
-              refine rejectResult (p := p) loaded (mem := padded d j f) ?_ small j
-              change EVM.Frame.mk 72 [if out.exit.success then 1 else 0] (EVM.put (padded d j f) 0 ((Calls.data out.exit).take d.width)) = _
-              rw [ite_eq_right failure]
-              rfl
-          next => contradiction
+  by_cases hit : EVM.read 4 f.data = selector
+  · rw [route,ite_eq_left hit] at h
+    cases h
+    exact adminRun native proxy hit
+  · exact run_of_path native (.refl _) (forward (extra := 0) proxy hit
+      (prepare hit proxy) rfl rfl (delegateOpcode proxy) (returnChecked d) h)
 
 /-- Keep the code test and the storage-owner test distinct. A successful
     child must never overwrite the version flag even if the root discards. -/

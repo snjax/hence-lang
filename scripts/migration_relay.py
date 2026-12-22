@@ -63,19 +63,16 @@ theorem jumps : EVM.jumpdests d.lead =
     finish = finish.replace("Config.runtime,", "Image.runtime,Image.lead,").replace("d.wide", "d.toConfig.wide")
     # ProxyJournal.route is a function of the unchanged child entry, frame
     # and implementation bytes. Only use its non-administrative branch.
-    route = part(AUTO / "ProxyJournal.lean", "theorem runs (proxy", "/-- Keep the code test")
-    head, ordinary = route.split("  next ordinary =>\n")
-    head = head[:head.index("  unfold route at h")].replace(
-        "(h : route d j f = some r)", "(ordinary : EVM.read 4 f.data ≠ selector)\n"
-        "    (h : IR.Auto.ProxyJournal.route d j f = some r)")
-    ordinary = ordinary.replace("run (ticket d j f).entry (child d j f)",
-                                "run (Proxy.ticket d j f).entry (Proxy.child d j f)")
     run = """open IR.Auto.ProxyJournal IR.Auto.ServiceReplay
 attribute [local irreducible] run eval drive
 variable {r : Route}
 
-""" + head + "  unfold IR.Auto.ProxyJournal.route at h\n  rw [ite_eq_right ordinary] at h\n"
-    run += "\n".join(line[2:] for line in ordinary.splitlines())
+theorem runs (proxy : j.ledger.code f.codeAt = d.runtime)
+    (native : Calls.precompile f.codeAt = false)
+    (ordinary : EVM.read 4 f.data ≠ selector)
+    (h : IR.Auto.ProxyJournal.route d j f = some r) : run j f = some (r.result d j f) :=
+  run_of_path native (.refl _) (IR.Auto.ProxyJournal.forward (extra := 0) proxy ordinary
+    (prepare ordinary proxy) rfl rfl (delegateOpcode proxy) (returnChecked d) h)"""
     blocks = [f"section\nopen EVM\n{branch}\nend\n", prepare, invoke, finish, run]
     return (header + code + "\nend Image\n\n" + "\n".join(blocks).replace(" : Config", " : Image")
             + "\n\nend Hence.Proof.Account.Proxy.Recode\n")

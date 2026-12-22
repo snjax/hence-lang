@@ -94,23 +94,16 @@ namespace Linked
     setup = "def entry (j : State) (f : Frame) : Process := {env := f, cpu := ⟨0,[],[]⟩, journal := j}\n\n" + setup
     invoke = part(BLOCKS / "Invoke.lean", "def paused ")
     finish = part(BLOCKS / "Finish.lean", "variable {d : Config}")
-    route = part(AUTO / "ProxyJournal.lean", "theorem runs (proxy", "/-- Keep the code test")
-    # Keep the observable result, ticket.entry, gas allocation and child frame
-    # identical to the old model. Only the parent's continuation PC changes.
-    route = route.replace("(native : Calls.precompile f.codeAt = false)", "(ordinary : EVM.read 4 f.data ≠ selector)")
-    route = route.replace(" : run j f = some (r.result d j f)", " : eval j (entry j f) = some (r.result d j f)")
-    head, branch = route.split("  next ordinary =>\n")
-    head = head[:head.index("  split at h")] + "  rw [ite_eq_right ordinary] at h\n"
-    branch = branch.replace("cases body : run (ticket d j f).entry (child d j f)",
-                            "cases body : run (Proxy.ticket d j f).entry (Proxy.child d j f)")
-    route = head + "\n".join(line[2:] for line in branch.splitlines())
-    route = route.replace("run_of_path native (.refl _) (setup.low early j)", "setup.low early j")
-    route = route.replace("run_of_path native (setup.path (show prepareFee j f ≤ f.gas by omega))",
-                          "setup.path (show prepareFee j f ≤ f.gas by omega) j _")
-    proof = "\n".join([setup, invoke, finish, """open IR.Auto.ProxyJournal
+    route = """open IR.Auto.ProxyJournal
 attribute [local irreducible] run eval drive
 variable {r : Route}
-""", route])
+
+theorem runs (proxy : j.ledger.code f.codeAt = d.runtime)
+    (ordinary : EVM.read 4 f.data ≠ selector)
+    (h : route d j f = some r) : eval j (entry j f) = some (r.result d j f) :=
+  IR.Auto.ProxyJournal.forward (extra := 0) proxy ordinary (prepare ordinary proxy)
+    rfl rfl (delegateOpcode proxy) (returnChecked d) h"""
+    proof = "\n".join([setup, invoke, finish, route])
     return header + link(proof, pcs) + "\n\nend Linked\nend Hence.Proof.Account.Proxy\n"
 
 
