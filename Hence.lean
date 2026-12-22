@@ -31,6 +31,7 @@ import Hence.IR.Auto.Batch.PairGas
 import Hence.IR.Auto.Batch.PairLiquidity
 import Hence.IR.Auto.Batch.PairObserved
 import Hence.IR.Auto.Batch.PairProduct
+import Hence.IR.Auto.Batch.PairProjection
 import Hence.IR.Auto.Batch.PairProxyLaunch
 import Hence.IR.Auto.Batch.PairScalar
 import Hence.IR.Auto.Batch.PairUpgradeBooks
@@ -45,6 +46,7 @@ import Hence.Market.RootInputs
 import Hence.IR.Auto.Batch.RoleNetwork
 import Hence.IR.Auto.ServiceJournalPolicy
 import Hence.IR.Auto.Remote.Scanned
+import Hence.IR.Auto.Remote.Window
 import Hence.Market.FrameGas
 import Hence.Market.InteractionFailure
 import Hence.Market.TotalHistory
@@ -54,6 +56,7 @@ import Hence.World.CodeNetwork
 import Hence.World.CodeDirect
 import Hence.World.CodeReceipts
 import Hence.World.CodeProbe
+import Hence.World.NetworkFrame
 import Hence.Market.StateHistory
 import Hence.Market.GetterReplay
 import Hence.Market.UpdateReplay
@@ -136,8 +139,10 @@ import Hence.IR.Auto.InferRemote
 import Hence.IR.Auto.InferArithmetic
 import Hence.DSL.FactoryProperty
 import Hence.DSL.Property.Unique
+import Hence.DSL.Property.Ratio
 import Hence.DSL.Property.Ambiguity
 import Hence.IR.Auto.WorldProperty
+import Hence.IR.Auto.Reach
 import Hence.IR.Auto.World
 import Hence.IR.Auto.Batch.Property
 import Hence.DSL.Fixed.Measure
@@ -145,6 +150,7 @@ import Hence.IR.Auto.Batch.Extension
 import Hence.IR.Auto.Batch.Migration
 import Hence.IR.Auto.Remote.Local.Selectors
 import Hence.DSL.Fixed.Contract
+import Hence.IR.Auto.SourceBook
 import Hence.ThreePool.External
 import Hence.IR.Auto.Remote.Local.Deployment
 import Hence.IR.Auto.Remote.Local.Sound
@@ -183,6 +189,7 @@ import Hence.Proof.ViewRouter.Linked
 import Hence.ThreePool.Imbalance
 import Hence.IR.Auto.Remote.Sequence.Staged
 import Hence.Proof.ViewRouter.Report
+import Hence.Proof.SizedRouter
 import Hence.Proof.ViewRouter.Package
 import Hence.Proof.LibraryLink
 import Hence.ThreePool.ChangePaths
@@ -693,6 +700,7 @@ import Hence.Token.Migration
 import Hence.Token.Boot
 import Hence.Token.ProxyScope
 import Hence.DSL.TokenSource.Migration
+import Hence.DSL.TokenFlow
 import Hence.World.ExecutionStorage
 import Hence.V1.Certified
 import Hence.Token.MoveBound
