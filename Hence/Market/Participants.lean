@@ -88,37 +88,101 @@ private theorem quietCovers (quiet : Silent (permits who roots tokens) qs) :
       exact pass.2
     · contradiction
 
-private theorem audit (installed : Bundle.Installed plan j)
-    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+/-- All executed in-plan histories on a fixed installation. Each history
+    can choose its own address book. No replay check, gas assumption or
+    static coverage of the other installed images is required. -/
+def Executed (result : HistoryResult)
+    (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State) :=
+  ∀ who, ready who creator = true → ∀ xs qs k, driveJournal j xs = some (qs,k) →
+    xs.all (ServiceRoots.inPlan plan) = true → covers who roots tokens qs = true →
+    Audited result roots plan creator tokens j who xs qs k
+
+/-- Fallback for journals without a bound on the initial allocation.
+    Reconstruct the nested entries once, independently of the address book. -/
+def ambient (roots : List Bundle.Item) (qs : List RecordedCall) :=
+  ServiceRoots.Checks.visits roots ambientOK qs
+
+private theorem auditEntries (installed : Bundle.Installed plan j)
+    (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
     (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
-    (small : Funds.total j.ledger.balance < EVM.modulus)
-    (safe : ∀ a, Funds.noDelegate (j.ledger.code a) = true)
     (ok : ready who creator = true) (played : driveJournal j xs = some (qs,k))
     (fit : ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs)
-    (pass : covers who roots tokens qs = true) :
+    (pass : covers who roots tokens qs = true)
+    (valid : ∀ q ∈ qs, ∀ ⦃u f⦄, Coverage.Descendant q.entry q.frame u f →
+      f.owner ∈ Bundle.sites roots → (Exchange.ambient u f).Valid) :
     Audited result roots plan creator tokens j who xs qs k := by
   simp only [ready,Bool.and_eq_true,List.contains_iff_mem] at ok
   obtain ⟨pool,peers⟩ := Bool.and_eq_true_iff.mp pass
   let c := rules result who
-  let policy : ServiceRoots.Checks.DomainRule c :=
-    ⟨fun u f => Inputs (fun a b => (a,b) ∈ pairs who) u f,fun _ h => h⟩
-  have seen := ServiceNetwork.observe installed played
-  have dom : ServiceRoots.Admits plan (c.ReachableDomain policy roots) Coverage.Ordinary j xs := by
-    refine (ServiceRoots.Checks.entries fit played ?_).1
-    intro q mem u f node root
+  have allow (q : RecordedCall) (mem : q ∈ qs) {u f}
+      (node : Coverage.Descendant q.entry q.frame u f) (root : f.owner ∈ Bundle.sites roots)
+      (seen : f ∈ ServiceRoots.Checks.footprint f.owner qs) :
+      Inputs (fun a b => (a,b) ∈ pairs who) u f := by
     obtain ⟨d,hd,own⟩ := List.mem_map.mp root
-    have entered := ServiceRoots.Checks.member mem (seen.2 _ mem).2 own.symm node
-    obtain ⟨paid,bound⟩ := (Funds.history small safe played).2 q mem node
-    exact ⟨⟨f.owner.isLt,bound,u.ledger.state.timestamp.isLt,paid⟩,
-      pairsIn.sound (List.all_eq_true.mp (List.all_eq_true.mp pool d hd) f entered) u⟩
-  obtain ⟨_,_,ran,_,_,_,all,projected⟩ := c.universal policy installed linked subset models dom
-  cases Option.some.inj (ran.symm.trans played)
-  refine ⟨projected (fun _ _ => uniqueKeys.sound ok.1.2),?_⟩
+    exact ⟨valid q mem node (own ▸ List.mem_map_of_mem hd),
+      pairsIn.sound (List.all_eq_true.mp (List.all_eq_true.mp pool d hd) f (own.symm ▸ seen)) u⟩
+  obtain ⟨direct,admit⟩ := c.fromEntries installed played fit (items := roots) allow
+  refine ⟨c.projectAdmittedAt installed start subset models played
+    (admit (fun _ _ => uniqueKeys.sound ok.1.2)),?_⟩
   intro x hx
-  exact TokenPeers.fromOriginOn (origins x hx) played (fun q h => (all _ h).1)
+  exact TokenPeers.fromOriginOn (origins x hx) played direct
     (TokenPeers.separate.sound ok.2) (List.mem_append_left _ (List.mem_map_of_mem ok.1.1))
     (AddressBook.covers.iff.mp (List.all_eq_true.mp peers x hx))
+
+private theorem inPlan (played : driveJournal j xs = some (qs,k))
+    (sites : xs.all (ServiceRoots.inPlan plan) = true) :
+    ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs := by
+  apply ServiceRoots.Admits.of_run played
+  simpa only [ServiceRoots.inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
+    List.contains_iff_mem] using sites
+
+theorem auditAt (installed : Bundle.Installed plan j)
+    (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
+    (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (ok : ready who creator = true) (played : driveJournal j xs = some (qs,k))
+    (sites : xs.all (ServiceRoots.inPlan plan) = true)
+    (pass : covers who roots tokens qs = true) (bound : ambient roots qs = true) :
+    Audited result roots plan creator tokens j who xs qs k :=
+  auditEntries installed start subset models origins ok played (inPlan played sites) pass
+    (fun _ mem _ _ node here => ambientOK.sound (ServiceRoots.Checks.visits.sound bound mem node here))
+
+private theorem audit (installed : Bundle.Installed plan j)
+    (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
+    (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (small : Funds.total j.ledger.balance < EVM.modulus)
+    (safe : ∀ d ∈ roots, Funds.noDelegate d.image = true)
+    (ok : ready who creator = true) (played : driveJournal j xs = some (qs,k))
+    (fit : ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs)
+    (pass : covers who roots tokens qs = true) :
+    Audited result roots plan creator tokens j who xs qs k := by
+  apply auditEntries installed start subset models origins ok played fit pass
+  intro q mem u f node root
+  obtain ⟨d,hd,own⟩ := List.mem_map.mp root
+  obtain ⟨image,paid,bound⟩ := (Funds.journal played).2 q mem
+  have direct := (ServiceRoots.Checks.entries fit played (after := fun _ _ => True)
+    (fun _ _ => trivial)).2 _ mem
+  have noDelegate : Funds.noDelegate (q.entry.ledger.code f.owner) = true := by
+    rw [image,← own,installed d (subset hd)]
+    exact safe d hd
+  refine ⟨f.owner.isLt,?_,u.ledger.state.timestamp.isLt,(Funds.creditedAt direct paid node noDelegate).2⟩
+  apply Nat.lt_of_le_of_lt (Funds.balance_le u.ledger.balance f.owner)
+  rw [Funds.descendant node]
+  exact Nat.lt_of_le_of_lt bound small
+
+/-- One ETH supply bound and a scan of the root images discharge the
+    ambient condition for every participant set and history. -/
+theorem executedAt (installed : Bundle.Installed plan j)
+    (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
+    (subset : roots ⊆ plan) (models : ∀ d ∈ roots, (historyInterface result).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (small : Funds.total j.ledger.balance < EVM.modulus)
+    (safe : ∀ d ∈ roots, Funds.noDelegate d.image = true) :
+    Executed result roots plan creator tokens j :=
+  fun _ ok _ _ _ played sites pass =>
+    audit installed start subset models origins small safe ok played (inPlan played sites) pass
 
 private theorem receipt {f : Frame} {cap rev data st} (h : LocalReceipt j f cap rev data st) :
     ∃ o, run j f = some o ∧ o.observed = [] := by
@@ -155,6 +219,11 @@ theorem participants (installed : Bundle.Installed plan j)
     (small : Funds.total j.ledger.balance < EVM.modulus)
     (safe : ∀ a, Funds.noDelegate (j.ledger.code a) = true) :
     Participants result roots plan creator tokens j := by
+  have start := fun d (hd : d ∈ roots) => (linked d (subset hd)).start
+  have imagesSafe : ∀ d ∈ roots, Funds.noDelegate d.image = true := by
+    intro d hd
+    rw [← installed d (subset hd)]
+    exact safe _
   intro who ok
   have funded : ∀ xs, budgeted who roots plan tokens j xs = true →
       ∃ qs k, driveJournal j xs = some (qs,k) ∧
@@ -164,11 +233,11 @@ theorem participants (installed : Bundle.Installed plan j)
         ServiceRoots.Admits plan (fun _ _ => True) Coverage.Ordinary j xs ∧
         Silent (permits who roots tokens) qs by
       obtain ⟨qs,k,ran,fit,quiet⟩ := executed
-      exact ⟨_,_,ran,audit installed linked subset models origins small safe ok ran fit
+      exact ⟨_,_,ran,audit installed start subset models origins small imagesSafe ok ran fit
         (quietCovers quiet)⟩
     refine ServiceRoots.LocalInputs.executeBudgeted installed linked subset ?_ pass
     intro past qs k ran fit quiet d mem i own direct entry
-    have certified := audit installed linked subset models origins small safe ok ran fit
+    have certified := audit installed start subset models origins small imagesSafe ok ran fit
       (quietCovers quiet)
     obtain ⟨_,_,_,_,model,slots⟩ := certified.1.2.2 d mem
     obtain ⟨s,v,rep⟩ := state model
@@ -182,9 +251,6 @@ theorem participants (installed : Bundle.Installed plan j)
     · rw [direct,own]; exact (linked d (subset mem)).native
     · simpa only [project,i.slots,own] using slots
   refine ⟨fun xs h => funded xs (ServiceRoots.LocalInputs.of_free h),funded,?_⟩
-  intro xs qs k ran sites pass
-  refine audit installed linked subset models origins small safe ok ran (ServiceRoots.Admits.of_run ran ?_) pass
-  simpa only [ServiceRoots.inPlan,List.all_eq_true,Bool.and_eq_true,beq_iff_eq,
-    List.contains_iff_mem] using sites
+  exact executedAt installed start subset models origins small imagesSafe who ok
 
 end Hence.Market.Replay.Book

@@ -1,6 +1,7 @@
 import Hence.IR.Auto.ServiceJournal
 import Hence.IR.Auto.ServiceEffects
 import Hence.Proof.Bundle.Launch
+import Hence.World.Reentry
 
 /-! ETH conservation on the shared journal. Check the initial allocation and
     the instruction boundaries of installed images once, independently of the
@@ -171,15 +172,15 @@ theorem noDelegate.normal (safe : noDelegate (j.ledger.code f.codeAt) = true)
   · rw [← Parsed.call.inj parsed]; exact nofun
 
 private theorem paidChild (move : step p = .enter t) (normal : t.msg.kind ≠ .delegateCall) :
-    t.child.value ≤ t.entry.ledger.balance t.child.owner := by
+    t.child.codeAt = t.child.owner ∧ t.child.value ≤ t.entry.ledger.balance t.child.owner := by
   have dispatch := (entered (entered_step move)).dispatch
   have funds := (entry move).2
   unfold Message.transfer at funds
   cases h : t.msg.kind <;> rw [h] at dispatch funds <;> try contradiction
   · simp only [Frame.child] at dispatch
     split at dispatch <;> try contradiction
-    rw [← Option.some.inj dispatch]; exact funds
-  · rw [← Option.some.inj dispatch]; exact Nat.zero_le _
+    rw [← Option.some.inj dispatch]; exact ⟨rfl,funds⟩
+  · rw [← Option.some.inj dispatch]; exact ⟨rfl,Nat.zero_le _⟩
 
 theorem credited (safe : ∀ a, noDelegate (j.ledger.code a) = true)
     (root : f.value ≤ j.ledger.balance f.owner) (node : Coverage.Descendant j f k g) :
@@ -187,7 +188,24 @@ theorem credited (safe : ∀ a, noDelegate (j.ledger.code a) = true)
   cases node with
   | root => exact root
   | enter before path move =>
-    exact paidChild move (noDelegate.normal (by rw [before.images]; exact safe _) path move)
+    exact (paidChild move (noDelegate.normal (by rw [before.images]; exact safe _) path move)).2
+
+/-- A direct transaction cannot delegate the storage of a non-delegating
+    owner, even through a chain of untrusted peers. Only the image at the
+    selected owner matters. -/
+theorem creditedAt (direct : f.codeAt = f.owner)
+    (root : f.value ≤ j.ledger.balance f.owner) (node : Coverage.Descendant j f k g)
+    (safe : noDelegate (j.ledger.code g.owner) = true) :
+    g.codeAt = g.owner ∧ g.value ≤ k.ledger.balance g.owner := by
+  induction node with
+  | root => exact ⟨direct,root⟩
+  | @enter s h p t before path move ih =>
+    apply paidChild move
+    intro delegated
+    have own : t.child.owner = h.owner :=
+      (delegation (entered_step move) delegated).1.trans path.owner
+    rw [own] at safe
+    exact noDelegate.normal (by rw [before.images,(ih safe).1]; exact safe) path move delegated
 
 def debit (i : Request) := i.limit * i.fee.getD 0
 
@@ -227,15 +245,17 @@ theorem opening {i : Request} (pay : i.payable j) :
   obtain ⟨eq,funded⟩ := transfer (l := (i.before j).ledger) ok i.frame.owner
   exact ⟨(congrArg (· + debit i) eq).trans charged,funded⟩
 
-theorem settlement {i : Request} (pay : i.payable j)
-    (ran : run (i.credit j) i.frame = some o) :
+/-- A checked adapter can also use settlement when execution preserves
+    balances but changes the code map, as in a successful CREATE. -/
+theorem settlementOfTotal {i : Request} (pay : i.payable j)
+    (accounted : total o.pending.ledger.balance = total (i.credit j).ledger.balance) :
     total (i.settle j o).ledger.balance ≤ total j.ledger.balance := by
   let post := if i.keep then o.finish (i.before j) else i.before j
   have after : total post.ledger.balance + debit i = total j.ledger.balance := by
     unfold post Attempt.finish
     split
     · split
-      · rw [conserved ran]
+      · rw [accounted]
         exact (opening pay).1
       · exact (preflight pay).1
     · exact (preflight pay).1
@@ -257,6 +277,11 @@ theorem settlement {i : Request} (pay : i.payable j)
     rw [same]
     have := replace post.ledger.balance i.frame.sender (post.ledger.balance i.frame.sender + rebate)
     omega
+
+theorem settlement {i : Request} (pay : i.payable j)
+    (ran : run (i.credit j) i.frame = some o) :
+    total (i.settle j o).ledger.balance ≤ total j.ledger.balance :=
+  settlementOfTotal pay (conserved ran)
 
 /-- Even with delegation, settlement cannot mint ETH, and an entry into
     *any* frame (including one that later reverts) is bounded by the initial

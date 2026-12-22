@@ -109,31 +109,61 @@ structure Admitted (c : Checks spec) (items ds : List Bundle.Item)
     ∀ {u : State} {f : Frame}, f.owner = d.target → Coverage.Descendant q.entry q.frame u f →
       spec.allowed (c.scope (footprint d.target qs)) u f
 
+/-- An entry check may cover only the state-dependent part of admission.
+    Keys can be checked separately on the recorded footprint. -/
+def visits (items : List Bundle.Item) (check : Batch.FrameReplay.EntryCheck)
+    (qs : List RecordedCall) : Bool :=
+  let accept := fun u f => !(Bundle.sites items).contains f.owner || check u f
+  qs.all fun q => accept q.entry q.frame && Batch.FrameReplay.validates accept q.entry q.frame
+
+theorem visits.sound {check : Batch.FrameReplay.EntryCheck} (pass : visits items check qs = true)
+    {q : RecordedCall} (mem : q ∈ qs) {u f} (node : Coverage.Descendant q.entry q.frame u f)
+    (here : f.owner ∈ Bundle.sites items) : check u f = true := by
+  obtain ⟨top,children⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp pass q mem)
+  rcases Batch.FrameReplay.validates.sound children node with ⟨rfl,rfl⟩ | hit
+  · simpa only [List.contains_iff_mem.mpr here,Bool.not_true,Bool.false_or] using top
+  · simpa only [List.contains_iff_mem.mpr here,Bool.not_true,Bool.false_or] using hit
+
+/-- Recover admission on an executed history, without requiring static
+    coverage of every installed image. The domain rule sees the actual
+    credited state and the membership of that frame in the footprint. -/
+theorem fromEntries {before : Domain} (installed : Bundle.Installed ds j)
+    (played : driveJournal j xs = some (qs,k))
+    (domain : Admits ds before Coverage.Ordinary j xs)
+    (allow : ∀ q ∈ qs, ∀ ⦃u f⦄, Coverage.Descendant q.entry q.frame u f →
+      f.owner ∈ Bundle.sites items → f ∈ footprint f.owner qs →
+      spec.allowed (c.scope (footprint f.owner qs)) u f) :
+    (∀ q ∈ qs, q.frame.codeAt = q.frame.owner) ∧
+    ((∀ d ∈ items, spec.valid (c.scope (footprint d.target qs))) → c.Admitted items ds j xs qs) := by
+  have seen := ServiceNetwork.observe installed played
+  have cover (q : RecordedCall) (mem : q ∈ qs) {u f}
+      (node : Coverage.Descendant q.entry q.frame u f) (own : f.owner ∈ Bundle.sites items) :=
+    allow q mem node own (member mem (seen.2 _ mem).2 rfl node)
+  have ready (q : RecordedCall) (mem : q ∈ qs) :
+      allowedRoots items (fun v g => spec.allowed (c.scope (footprint g.owner qs)) v g) q.entry q.frame := by
+    by_cases h : q.frame.owner ∈ Bundle.sites items
+    · exact .inr (cover _ mem .root h)
+    · exact .inl h
+  obtain ⟨inputs,direct⟩ := entries domain played ready
+  refine ⟨direct,fun separate => ⟨inputs,separate,?_,?_⟩⟩
+  · intro d m q mem own
+    exact ⟨direct _ mem,own ▸ cover _ mem .root (own.symm ▸ List.mem_map_of_mem m)⟩
+  · intro d m q mem _ u f own node
+    exact own ▸ cover _ mem node (own.symm ▸ List.mem_map_of_mem m)
+
 theorem scan.sound (installed : Bundle.Installed ds j)
     (played : driveJournal j xs = some (qs,k)) (pass : c.scan items ds qs = true) :
     c.Admitted items ds j xs qs := by
   simp only [scan,top,Bool.and_eq_true,List.all_eq_true] at pass
   obtain ⟨⟨direct,separate⟩,children⟩ := pass
-  have seen := ServiceNetwork.observe installed played
-  have ok (q : RecordedCall) (m : q ∈ qs) {u f} (node : Coverage.Descendant q.entry q.frame u f)
-      (h : c.accepted items u f = true) :
-      allowedRoots items (fun v g => spec.allowed (c.scope (footprint g.owner qs)) v g) u f := by
-    have present := member m (seen.2 _ m).2 rfl node
-    simp only [accepted,Bool.or_eq_true,Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem] at h
-    exact h.imp_right (c.allowed present)
   have admitted := checkRoots.sound (allowed := fun u f => c.accepted items u f = true)
     (fun h => h) played direct
-  simp only [checkRoots,List.all_eq_true,Bool.and_eq_true,beq_iff_eq] at direct
-  have fit := entries admitted played (fun q m => ok q m .root (direct q m).2)
-  refine ⟨fit.1,fun d mem => c.valid (separate d mem),?_,?_⟩
-  · intro d mem q hq here
-    have root := ok q hq .root (direct q hq).2
-    exact ⟨fit.2 _ hq, here ▸ root.resolve_left (fun h => h (here.symm ▸ List.mem_map_of_mem mem))⟩
-  · intro d mem q hq away u f own node
-    rcases Batch.FrameReplay.validates.sound (children q hq) node with ⟨_,rfl⟩ | hit
-    · exact (away own).elim
-    have child := ok q hq node hit
-    exact own ▸ child.resolve_left (fun h => h (own.symm ▸ List.mem_map_of_mem mem))
+  have passed : visits items c.admit qs = true :=
+    List.all_eq_true.mpr fun q mem => Bool.and_eq_true_iff.mpr
+      ⟨(Bool.and_eq_true_iff.mp (List.all_eq_true.mp direct _ mem)).2,children q mem⟩
+  exact (c.fromEntries installed played admitted (items := items)
+    (fun _ mem _ _ node here seen => c.allowed seen (visits.sound passed mem node here))).2
+    (fun d mem => c.valid (separate d mem))
 
 /-- The calls delivered to each single-contract rule include visits through
     committed parents. Reentrant subtrees stay inside their entry's rule. -/

@@ -33,25 +33,10 @@ theorem universal (policy : DomainRule c) (installed : Bundle.Installed ds j)
       (c.Separated items qs → c.Projected items ds j xs qs k) := by
   obtain ⟨qs,k,played,order,code,seen,all,_⟩ :=
     certify installed linked (fun _ m => m) _ xs domain
-  have cover (u : State) (f : Frame) (q : RecordedCall) (mem : q ∈ qs)
-      (node : Coverage.Descendant q.entry q.frame u f) (own : f.owner ∈ Bundle.sites items) :
-      spec.allowed (c.scope (footprint f.owner qs)) u f :=
-    policy.covers (member mem (seen.2 _ mem).2 rfl node) ((all q mem).1 node own)
-  have ready (q : RecordedCall) (mem : q ∈ qs) :
-      allowedRoots items (fun v g => spec.allowed (c.scope (footprint g.owner qs)) v g) q.entry q.frame := by
-    by_cases h : q.frame.owner ∈ Bundle.sites items
-    · exact .inr (cover _ _ _ mem .root h)
-    · exact .inl h
-  obtain ⟨inputs,direct⟩ := entries domain played ready
-  refine ⟨qs,k,played,order,code,seen,fun q mem => ⟨direct _ mem,(all _ mem).2⟩,?_⟩
-  intro sep
-  have fit : c.Admitted items ds j xs qs := by
-    refine ⟨inputs,sep,?_,?_⟩
-    · intro d m q mem own
-      exact ⟨direct _ mem,own ▸ cover _ _ _ mem .root (own.symm ▸ List.mem_map_of_mem m)⟩
-    · intro d m q mem _ u f own node
-      exact own ▸ cover _ _ _ mem node (own.symm ▸ List.mem_map_of_mem m)
-  exact c.projectAdmitted installed linked subset rules played fit
+  obtain ⟨direct,fit⟩ := c.fromEntries installed played domain (items := items)
+    (fun q mem _ _ node own seen => policy.covers seen ((all q mem).1 node own))
+  exact ⟨qs,k,played,order,code,seen,fun q mem => ⟨direct _ mem,(all _ mem).2⟩,
+    fun sep => c.projectAdmitted installed linked subset rules played (fit sep)⟩
 
 end Checks
 end Hence.IR.Auto.ServiceReplay.ServiceRoots
