@@ -475,6 +475,12 @@ def perform(args, source):
     print(f"Verified  {folder}")
 
 
+def migration_addresses(raw):
+    if any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in raw):
+        raise ValueError("--migration-proxy expects 0x-prefixed 160-bit addresses")
+    return tuple(int(a, 16) for a in raw)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="hence", description=__doc__, epilog="""Examples
   hence examples
@@ -675,6 +681,20 @@ def main():
                            "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, "
                            "--conserves-supply, --property or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
+    migration = actions.add_parser("migrate-indexed",
+                                   help="verify proxy upgrade() for two indexed DSL models, without application packages")
+    migration.add_argument("earlier", type=Path, help="original indexed DSL source")
+    migration.add_argument("later", type=Path, help="replacement indexed DSL source")
+    migration.add_argument("--indexed-relation", metavar="NAME", required=True, help="the unique ordered pair table")
+    migration.add_argument("--capacity", type=int, required=True, help="existing permanent column limit")
+    migration.add_argument("--new-capacity", type=int, help="same or larger limit, requires empty added columns")
+    migration.add_argument("--migration-proxy", nargs=3, metavar=("ADMIN", "FIRST", "SECOND"), required=True,
+                           help="pin three distinct ordinary hex addresses in the proxy runtime")
+    migration.add_argument("--migration-code", type=Path, required=True, metavar="FILE.hex",
+                           help="write or recheck the exact proxy runtime")
+    migration.add_argument("--out", type=Path, required=True, help="write or recheck a joint Lean proof")
+    migration.add_argument("--check", action="store_true", help="read-only replay of the proof and runtime")
+    migration.add_argument("--trust", choices=("native",), help="allow and inventory native Lean decisions")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
                     help="fixed executes the two trusted local Lean sources")
@@ -950,6 +970,11 @@ def main():
                 from fixed_link import link
             return link(args.client, args.package, args.peer, args.peer_package, args.out,
                         trust=args.trust)
+        if args.command == "migrate-indexed":
+            from indexed_migration import upgrade
+            addresses = migration_addresses(args.migration_proxy)
+            return upgrade(args.earlier, args.later, args.indexed_relation, args.capacity, args.new_capacity,
+                           addresses, args.migration_code, args.out, trust=args.trust, check=args.check)
         if args.command == "upgrade":
             if args.engine == "fixed":
                 if args.check:
@@ -986,9 +1011,7 @@ def main():
                     raise ValueError("--migration-create expects two hex addresses and a decimal starting nonce")
                 creation = (int(admin, 16), int(creator, 16), int(nonce))
             if args.migration_proxy is not None:
-                if any(not re.fullmatch(r"0x[0-9a-fA-F]{1,40}", a) for a in args.migration_proxy):
-                    raise ValueError("--migration-proxy expects 0x-prefixed 160-bit addresses")
-                addresses = tuple(int(a, 16) for a in args.migration_proxy)
+                addresses = migration_addresses(args.migration_proxy)
             return upgrade(args.earlier, args.first, args.later, args.second, args.out,
                            trust=args.trust, keep_abi=args.keep_abi, keep_behavior=args.keep_behavior,
                            migrate_layout=args.migrate_layout, migration_code=args.migration_code,

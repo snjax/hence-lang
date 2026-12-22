@@ -237,6 +237,9 @@ def main():
     run(sys.executable, "-B", "scripts/test_proxy_relay.py")
     run(sys.executable, "-B", "scripts/test_auto_sum_property.py")
     run(sys.executable, "-B", "scripts/test_indexed_relation.py")
+    if args.linked:
+        run(sys.executable, "-B", "scripts/test_indexed_migration.py",
+            *(["--anvil"] if os.environ.get("FIXED_ANVIL") == "1" else []))
     run(sys.executable, "-B", "scripts/test_relation_runtime.py")
     run(sys.executable, "-B", "scripts/test_property_replay.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_auto_sum_system.py",

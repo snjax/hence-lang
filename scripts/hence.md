@@ -1016,6 +1016,27 @@ In this example the first positive allowance for each new spender allocates a pe
 
 The [layout](../Hence/IR/Auto/Relation.lean) combines a 95-bit ID with a 160-bit address. Lean proves separation, exact lookup, the condition for exhausted capacity, and preservation of other pairs and unrelated storage. The default capacity is 2^95 − 2. Smaller positive values let you exercise the same rule with a short history. Replay must use the original capacity and trust policy (strict by default, or `--trust native`). This profile certifies the storage representation only. It accepts no `--package` and makes no claim about emitted bytecode.
 
+### Migrating indexed user rights
+
+An implementation may move `supply` to a different slot or reserve more spender IDs. The upgrade must preserve every balance and every ordered allowance, including revoked, unlimited, and never-used pairs. The following example inserts a zero-initialized word before `supply` and doubles the column limit.
+
+```sh
+mkdir -p .work
+token=examples/fixed/Token.hence
+sed 's/^  state supply:/  state counter: UInt\n  state supply:/' "$token" > .work/Next.hence
+set -- "$token" .work/Next.hence --indexed-relation limit --capacity 2 --new-capacity 4 \
+  --migration-proxy 0x12f 0x12d 0x12e --migration-code .work/IndexedProxy.hex \
+  --out .work/IndexedUpgrade.lean --trust native
+hence migrate-indexed "$@"
+hence migrate-indexed "$@" --check
+```
+
+The [joint certificate](../Hence/IR/Auto/Relation/Migration.lean) checks the literal proxy runtime for `upgrade()`, including the three configured addresses, authorized commit, static calls, insufficient gas, wrong caller, nonzero value and replay. Lean derives each layout directly from the declarations, checks compatibility of the published ABI and existing methods, and verifies the indexed storage model of each source. For any admissible starting state, a successful migration preserves every decoded value and all permanent IDs, sets the version tag, and establishes the replacement invariant. Any added scalar starts at zero. New methods need their own policy review.
+
+Use one indexed relation, with up to 32 scalar and address words in total and 255 balance banks. Scalars can move or be added. Keep the relation, bank order, address declarations and invariants unchanged. Omit `--new-capacity` to preserve the limit. Increasing it requires zero storage for every newly available column. The migration reads no list of users.
+
+This command assumes an initialized proxy with the certified indexed layout. It covers the administrative arm only. Deployment, forwarding and the two application runtimes require separate checks. A package built with the fixed account-book layout cannot supply this storage. Strict replay is the default. For native replay, keep the adjacent `.lean.trust.json` report and repeat `--trust native`.
+
 ### Indexed Auto bytecode
 
 ```sh

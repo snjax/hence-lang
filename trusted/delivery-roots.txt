@@ -1943,3 +1943,22 @@ Hence.IR.Auto.Relation.Runtime
 Hence.IR.Auto.Relation.World
 Hence.IR.Auto.Routing
 Hence.World.GatedStorage
+
+[upgrade-indexed Delivery abi-auto]
++indexed-factory
+Hence.EVM.Bytes
+Hence.EVM.Keccak
+Hence.EVM.Machine
+Hence.EVM.Storage
+Hence.IR.Auto.MigrationProxy
+Hence.IR.Auto.MigrationRelay
+Hence.IR.Auto.Recode
+Hence.IR.Auto.RecodeCode
+Hence.IR.Auto.Relation.Migration
+Hence.IR.Auto.Relation.Runtime
+Hence.IR.Auto.Retention
+Hence.IR.Auto.Spec
+Hence.IR.Auto.Upgrade
+Hence.IR.Bounded
+Hence.Proof.Account.Proxy.Code
+Hence.World.Frame

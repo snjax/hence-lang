@@ -74,7 +74,7 @@ class Indexed:
       omega"""
 
 
-def generate(raw, data, name, cap, trust):
+def generate(raw, data, name, cap, trust, *, scope="ModelCertificate", layout=None):
     d = data["ast"]["contract"]
     ctor = data.get("constructor")
     if d["relations"] != [name]:
@@ -85,7 +85,7 @@ def generate(raw, data, name, cap, trust):
     claim = "FactoryClaim" if ctor else "Claim"
     tactics = auto_trust.Tactics(trust)
     yield f"""import {MODULE}
-namespace Hence.ModelCertificate
+namespace Hence.{scope}
 open DSL DSL.Property IR.Auto.Relation
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
@@ -109,7 +109,9 @@ def limitCount : Nat := {cap}"""
   rcases hm with {cases}"""
     for j in labels:
         yield f"  · exact entry{j}"
-    yield "end Hence.ModelCertificate"
+    if layout is not None:
+        yield f"def layout : IR.Auto.Layout := {layout}"
+    yield f"end Hence.{scope}"
 
 
 def prove(raw, name, cap, out, *, check=False, trust=None):
