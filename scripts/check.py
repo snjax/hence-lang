@@ -98,7 +98,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "EVM.supported_step", "EVM.step_destination", "World.Execution.supported_extra",
     "World.Execution.extra_destination", "World.Execution.call_destination",
     "World.Execution.Coverage.jump", "World.Execution.Coverage.run_total",
-    "World.Execution.Coverage.local_total",
+    "World.Execution.Coverage.local_total", "World.Execution.Coverage.emptyInput_total",
     "World.Execution.Coverage.network_total", "World.Execution.Coverage.network_children",
     "World.Execution.Coverage.Direct.target", "World.Execution.Coverage.Direct.network",
     "World.Execution.Coverage.Direct.total",

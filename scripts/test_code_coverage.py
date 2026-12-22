@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import lake_build
 from verify_market import literal
 
-MODULES = ("Hence.IR.Auto.CallTargets", "Hence.ThreePool.Code")
+MODULES = ("Hence.IR.Auto.CallTargets", "Hence.ThreePool.Code", "Hence.World.CodeEmpty")
 LEAVES = {"backend/lp", "backend/token", "Hence/Upgrade/quota",
           "Hence/Upgrade/quota2", "Hence/Upgrade/quota3"}
 
@@ -19,6 +19,24 @@ example : Coverage.accepts ThreePool.code = true := by native_decide
 example : FrameSupport.accepts ThreePool.code = true := by native_decide
 example : FrameSupport.localOnly ThreePool.code = false := by native_decide
 example : FrameSupport.Covers ThreePool.code := FrameSupport.covers (by native_decide)
+
+-- A CALL to CALLER is skipped for every value when the OR mask is
+-- nonzero. With a zero mask it is reachable at value zero.
+def guardedCall (mask : UInt8) : EVM.Bytes :=
+  [0x60,mask,0x34,0x17,0x60,16,0x57,0x5f,0x5f,0x5f,0x5f,0x5f,0x33,0x5a,0xf1,0x00,
+   0x5b,0x5f,0x5f,0xfd]
+
+example : Coverage.localOnly (guardedCall 1) = false := by decide
+example : Coverage.emptyInput (guardedCall 1) = true := by decide
+example : Coverage.emptyInput (guardedCall 0) = false := by decide
+example : Coverage.emptyInput ((guardedCall 1).set 3 0x16) = false := by decide
+example : Coverage.emptyInput ((guardedCall 1).set 17 0xf1) = false := by decide
+-- A known false condition falls through. A known true one reaches CALL.
+example : Coverage.emptyInput [0x36,0x60,5,0x57,0x00,0x5b,0xf1] = true := by decide
+example : Coverage.emptyInput [0x60,1,0x60,6,0x57,0x00,0x5b,0xf1] = false := by decide
+-- The search limit may reject a longer proof. It cannot certify a prefix.
+example : EVM.EmptyInput.walk (guardedCall 1) 8 0 [] = false := by decide
+example : EVM.EmptyInput.walk (guardedCall 1) 9 0 [] = true := by decide
 
 -- A strict scan still rejects payloads after a terminator. The block
 -- policy must decode every instruction to find the next real JUMPDEST.

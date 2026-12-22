@@ -2,7 +2,7 @@ import Hence.Market.Exact
 import Hence.Market.Exact.Read
 import Hence.Market.Exact.Send
 import Hence.World.GateFinish
-import Hence.World.CodeLocal
+import Hence.World.CodeEmpty
 
 /-! Definite outcomes for exact call blocks with local children. The
     check reads bytecode only. A continuation may inspect the actual
@@ -14,6 +14,10 @@ set_option maxRecDepth 30000
 
 def leaf (code : Address → Bytes) (addr : Address) : Bool :=
   !Calls.precompile addr && Coverage.localOnly (code addr)
+
+/-- Only the ETH payment block guarantees empty calldata. -/
+def receiver (code : Address → Bytes) (addr : Address) : Bool :=
+  !Calls.precompile addr && Coverage.emptyInput (code addr)
 
 private theorem runLeaf {j : State} {f : Frame} {code : Address → Bytes}
     (ok : leaf code f.codeAt = true) (installed : j.ledger.code = code) :
@@ -92,14 +96,15 @@ theorem query {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
     exact low (done _ (congrArg Ledger.code (Query.preserved ran val x ret tail).ledger) rfl)
   · exact rejected
 
-theorem send {n : Nat} (ok : leaf p.journal.ledger.code asset = true)
+theorem send {n : Nat} (ok : receiver p.journal.ledger.code asset = true)
     (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → Closed j (k q)) :
     Closed j (Exact.send j p asset n tail k) := by
   have installed : (Send.entry p asset n).ledger.code = p.journal.ledger.code := by
     simp only [Send.entry,Ledger.transfer]
     split <;> rfl
-  obtain ⟨a,ran⟩ := runLeaf (j:=Send.entry p asset n) (f:=Send.child p asset n)
-    ok installed
+  obtain ⟨native,covered⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨a,ran⟩ := Coverage.emptyInput_total (j:=Send.entry p asset n) (f:=Send.child p asset n)
+    covered rfl (congrFun installed asset) (by simpa [Send.child] using native)
   unfold Exact.send
   split
   · exact exception

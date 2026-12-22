@@ -172,6 +172,7 @@ def participant_report():
             requires=["directPoolEntry", "Request.payable", "Replay.inBook", "swapSelectorOrEmptyData",
                       "earlyExitOrCoveredChildren"],
             children=["token", "possibleEthPayoutOrRefund"], coverage="Market.Exact.leaf",
+            ethCoverage="Market.Exact.receiver",
             methods=SWAP_METHODS, receive=True, sufficientOnly=True, checkRunsFrames=False,
             outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
             guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"]),

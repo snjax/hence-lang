@@ -335,6 +335,7 @@ private def compareAll : Bool := Id.run do
     return false
   let mut k := launched
   let mut covered := 0
+  let mut registryRejected := false
   let mut rolledBack := false
   for ((p,q),i) in (rows.zip actual).zip xs do
     let f := p.frame
@@ -352,9 +353,11 @@ private def compareAll : Bool := Id.run do
             rolledBack := paid.frame.owner == f.sender && paid.frame.value != 0 &&
               last.ledger.balance f.owner == k.ledger.balance f.owner &&
               last.ledger.balance f.sender + fee == k.ledger.balance f.sender
-      -- The only uncovered recipient is the registry, which contains a CALL.
-      else if q.receipt.exit != .reverted [] ||
-          !q.receipt.observed.any (fun a => a.frame.codeAt == site4.target) then return false
+        -- The registry's dynamic CALL is unreachable on an empty ETH payout.
+        if o.observed.any (fun a => a.frame.codeAt == site4.target && a.frame.data.isEmpty &&
+            a.frame.value != 0 && a.exit == .reverted []) then
+          registryRejected := o.exit == .reverted []
+      else return false
     k := i.settle k q.receipt
     if !(p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
       p.receipt.observed == q.receipt.observed && p.keep == q.keep) then return false
@@ -365,7 +368,7 @@ private def compareAll : Bool := Id.run do
   let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
     next.ledger.balance a == last.ledger.balance a
-  if !balances || covered != 38 || !rolledBack then return false
+  if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
     (IR.Region.sig (World.Pure.input p.frame),p.receipt.exit.success,p.receipt.observed.length)
   let group := fun (tags : List Nat) (total wins children : Nat) =>
@@ -394,11 +397,16 @@ private def receiverControls : Bool := Id.run do
   let some bad := request 0 (sell 1) | return false
   let some pool := request 0 (sell site3.target.val) | return false
   let some tokenOnly := request 1000 (buy site3.target.val) | return false
+  let some registry := request 0 (sell site4.target.val) | return false
   let some i := request 0 (sell second.val) | return false
   let check := Next.checkSwap accountBook site2.target
   let patch := fun (bytes : World.Bytes) =>
     {k with ledger.code := fun a => if a = second then bytes else k.ledger.code a}
   let reject := patch [0x5f,0x5f,0xfd]
+  -- Never extend the empty-input result to ERC-20 calldata. Replacing
+  -- the guard's final OR with AND also invalidates the payout check.
+  if Market.Exact.leaf k.ledger.code site4.target || !check k registry ||
+      check (patch (site4.image.set 13 0x16)) i then return false
   let some ([q],last) := driveJournal reject [i] | return false
   let some (some o) := Next.swap accountBook site2.target reject i | return false
   return !check k bad && !check k pool && check k tokenOnly && check k i &&
@@ -509,6 +517,8 @@ def main():
         assert covered["forecast"] == swap["forecast"] and covered["methods"] == 8 and covered["receive"]
         assert covered["requires"] == [*swap["requires"], "earlyExitOrCoveredChildren"]
         assert covered["sufficientOnly"] and not covered["checkRunsFrames"]
+        assert covered["coverage"] == "Market.Exact.leaf"
+        assert covered["ethCoverage"] == "Market.Exact.receiver"
         assert covered["guarantees"] == ["exactReceiptAndSettlement", "rollbackOnFailure"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4

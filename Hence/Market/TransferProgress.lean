@@ -15,8 +15,8 @@ attribute [local irreducible] run project
 namespace Meter
 def paymentCovered (k : Arm) (code : Address → Bytes) (sender recipient : Address) : Bool :=
   match k with
-  | .ether .output _ => leaf code sender
-  | .token .. => leaf code recipient
+  | .ether .output _ => receiver code sender
+  | .token .. => receiver code recipient
   | _ => true
 
 variable {j : State} {d : Snapshot} {p : Process} {asset dst : Address} {sold bought n : Nat}
