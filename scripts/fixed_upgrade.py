@@ -275,6 +275,14 @@ def assemble(items, trust, *, keep_abi=False, keep_behavior=False, requests=None
         claim = scope_claim + claim
         behavior_proof = lemma + behavior_proof
         witness = "covered, " + witness
+    # Require suffix independence on each installed implementation, including
+    # methods added or removed by the upgrade. A proxy may pay for copying
+    # the entire request, so this claim intentionally names only the images.
+    for version, ns, _, code, _ in specs:
+        runtime = f"{version}Image" if extra is not None else code
+        claim += (f"IR.FixedEntry.TailIndependent {runtime} "
+                  f"(_root_.{ns}.methods.map DSL.Fixed.Endpoint.header) ∧\n    ")
+        witness += f"{version}.tails, "
     old, new = names
     if pairs:
         extend, columns = "extend_pair_record", "pair_names"

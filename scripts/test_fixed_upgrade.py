@@ -35,8 +35,26 @@ def run(folder, trust):
         audit = json.loads(sidecar.read_text())
         assert audit["policy"] == trust
         assert {x["name"].split(".")[1] for x in audit["additional"]} == {"Earlier", "Later"}
-    assert "Timed.Continue" in out.read_text()
+    program = out.read_text()
+    delivery = program.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+    assert "Timed.Continue" in delivery
+    for version, path in (("Earlier", source), ("Later", target)):
+        runtime = list(bytes.fromhex(checked[path][2]["runtime.hex"]))
+        assert (f"IR.FixedEntry.TailIndependent {runtime} "
+                f"(_root_.{version}DSL.{path.stem}.methods.map DSL.Fixed.Endpoint.header)") in delivery
     subprocess.run(["lake", "env", "lean", "--trust=0", out], cwd=ROOT, check=True)
+
+    # Both runtime proofs are valid separately. Reusing the first for the
+    # second must fail in the combined certificate even without --keep-abi.
+    assert program.count("Later.tails") == 1
+    swapped = program.replace("Later.tails", "Earlier.tails")
+    try:
+        up.views.fixed._lake("env", "lean", "--trust=0", "--stdin", source=swapped)
+    except RuntimeError as exc:
+        if "type mismatch" not in str(exc).lower() or "LaterDSL.CountV2.methods" not in str(exc):
+            raise
+    else:
+        raise AssertionError("the earlier runtime proof satisfied the later calldata guarantee")
 
     # Reuse only in-memory images that already passed the independent replay.
     bad = folder / "Bad.lean"

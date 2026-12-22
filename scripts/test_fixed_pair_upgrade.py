@@ -91,6 +91,11 @@ def run(folder, packages=None):
     delivery = expected.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
     assert delivery.count("PairCertificate ") == 2
     assert delivery.count("PairHistory.Total ") == 2
+    for version, package in (("Earlier", first), ("Later", second)):
+        runtime = list(bytes.fromhex((package / "runtime.hex").read_text()))
+        assert (f"IR.FixedEntry.TailIndependent {runtime} "
+                f"(_root_.{version}DSL.Grants.methods.map DSL.Fixed.Endpoint.header)") in delivery
+        assert any(row["name"].startswith(f"Hence.{version}.tails.") for row in audit["additional"])
     assert "pE.allowSuffix = false" in delivery and "pL.allowSuffix = false" in delivery
     assert "Timed.KeepsABI Earlier.abi Later.abi" in delivery
     assert "Timed.KeepsBehavior projectState" in delivery
