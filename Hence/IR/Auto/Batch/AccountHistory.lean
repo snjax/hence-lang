@@ -43,10 +43,10 @@ theorem Methods.uniform (h : Methods cols code ds (Funded cols)) : Runtime cols 
   unfold Methods at h
   split at h
   next all =>
-    obtain ⟨p,rows,checked,view⟩ := h
+    obtain ⟨p,rows,checked,readers⟩ := h
     refine ⟨p,rows,checked,fun d mem => ?_⟩
     rw [ite_eq_left (Bool.and_eq_true_iff.mp (List.all_eq_true.mp all d mem)).1]
-    exact Or.inl (view d mem)
+    exact Or.inl (readers d mem)
   exact h
 
 -- Avoid reducing the symbolic Keccak in the constructor-name style lint.
