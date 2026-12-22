@@ -11,6 +11,7 @@ Each certificate makes a claim about particular runtime bytes. For Fixed, inspec
 | Closed group | `TailIndependent` for the client | `NetworkFrame.Guarantee` and `NetworkFrame.History` for the entire group | Isolation of active owners and shared rollback |
 | FullFlash, lender | `Flash.TailIndependent` | `WriteSet.Confined`, `feesFrame`, `repayFrame` | `PolicySpec` and `WindowSpec` |
 | Market with native verification or a journal | `GatedService.TailIndependent` for the 34 named methods | Checked storage projections under the stated key conditions | [Market network histories](../Hence/Market/NetworkDelivery.lean) |
+| Market slices | `GatedService.TailIndependent` for each named method in the supplied DSL | Partial method checks listed in `coverage.checkedFields` | [Service network](../Hence/Market/Universal.lean) |
 | ThreePool linked | `FixedEntry.TailIndependent` for the pool's 38 methods | [Pool, LP and coin projections](../examples/historical/ThreePool.md) | [Linked deployment and peer requirements](../Hence/ThreePool/Linked.lean) |
 
 For [local pair tables with direct entry](reentrancy.md#local-token), the default build checks `Delivery ∧ LocalDelivery`. The bytecode never reads transient storage and can write only zero to it.
@@ -45,6 +46,10 @@ Equality covers return data or failure, the state journal, nested observations a
 The [body checker](../Hence/EVM/TailCheck.lean) tracks stack constants, follows conditional jumps and checks the bounds of every `CALLDATALOAD`. It rejects unknown read offsets and reads extending even one byte past the argument region. The entry length check has a separate proof.
 
 For the historical pools a [graph check](../Hence/World/TailGraph.lean) records the program counter and abstract stack together. This matters when two paths share code but return to different locations. The checker requires the initial state and every possible successor, including loop back edges. An incomplete graph fails verification. Search limits do not bound runtime iterations. A use of `CALLDATASIZE` inside a body needs a separate rule, for example a [branch on nonempty input](../Hence/World/TailNonempty.lean) whose outcome is fixed by the selector.
+
+For [Market slices](../Hence/IR/Auto/ServiceTail.lean), the verifier derives the argument length from the parsed endpoint and checks the actual jump target in the certified dispatcher. Renaming a function changes its selector. Reordering the table or changing the price formula for `receive()` can also change the paths checked in the runtime. Verification repeats on the resulting image.
+
+For a [Fixed upgrade](../scripts/fixed_upgrade.py), each implementation must satisfy the suffix rule for its own ABI. This includes methods introduced by the upgrade. The guarantee starts at entry to the implementation. A [proxy that copies the entire input](../Hence/Upgrade/Proxy/Prepare.lean) may spend more gas on a longer request and leave less for the implementation. With a fixed transaction budget that can change success to failure.
 
 ## Unique results
 

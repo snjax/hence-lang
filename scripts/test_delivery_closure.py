@@ -85,6 +85,16 @@ class Inventories(unittest.TestCase):
             elif profile.startswith("property-"):
                 self.assertNotIn("Hence.DSL.Determinism", groups[profile], profile)
 
+    def test_pool_suffixes(self):
+        groups, profiles = closure.policies()
+        for name in profiles:
+            if name.startswith("market-"):
+                self.assertIn("Hence.IR.GatedServiceTail", groups[name], name)
+            if name.startswith("three-"):
+                self.assertIn("Hence.IR.FixedTail", groups[name], name)
+        for base, module in (("market", "GatedServiceTail"), ("three", "FixedTail")):
+            self.assertNotIn("Hence.IR." + module, groups[base])
+
     def test_peer_suffixes(self):
         groups, _ = closure.policies()
         for name, modules in groups.items():

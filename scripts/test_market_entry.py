@@ -37,6 +37,7 @@ def main():
             (source / name).write_bytes(text)
         report = entry.run(source, folder, export=True)
         assert report["scope"] == "market-linked-slices"
+        assert report["suffixIndependence"]["theorem"] == "IR.GatedService.TailIndependent"
         coverage = report["coverage"]
         groups = coverage["checkedFields"]
         assert {field: len(names) for field, names in groups.items()} == {
@@ -246,6 +247,9 @@ def main():
         expected, binding = entry.request(files, report["intrinsic"], report["deployment"])
         assert "import Hence.Market.StateHistory" in expected
         assert "frameSupport : IR.Auto.FrameSupport.Covers body" in expected
+        assert "IR.GatedService.TailIndependent body p" in expected
+        assert "Candidate.dispatch.staticTails Candidate.suffixCheck" in binding
+        assert "suffixCheck" in names
         assert "IR.Auto.FrameSupport.covers Candidate.stages.opcodes" in binding
         assert "interactionFailures : ∀ {p}" in expected and "w.interactionFailures raw body p" in expected
         assert "Candidate.stages.verify.interactionFailures" in binding

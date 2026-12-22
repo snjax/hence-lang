@@ -348,6 +348,7 @@ import Hence.Market.Meter
 import Hence.Market.NetworkDelivery
 import Hence.Market.NextRoute
 import Hence.Market.StaticTail
+import Hence.IR.Auto.ServiceTail
 import Hence.Market.Participants
 import Hence.Market.Direct.Exact
 import Hence.Market.Liquidity.ExactQuery

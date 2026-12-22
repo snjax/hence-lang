@@ -174,6 +174,8 @@ Execution results and exact gas cost are set for specified transactions. Other s
 
 Both `market` and `market-slices` verify the five CREATE operations in `--replay`. The two pools have identical code and independent storage. The first token transfer can succeed and then roll back if the second transfer fails. [ServiceTrace.withLeaves](../Hence/IR/Auto/Batch/ServiceLeaves.lean) checks the recorded calls, nested results, events and selected slots against each token's own model. The comparison with the external trace applies only to that trace.
 
+The `suffixIndependence` report applies to every complete named call in `market-slices`, including a renamed or relinked method. The [source check](../Hence/IR/Auto/ServiceTail.lean) uses the supplied ABI widths and the actual runtime. Compare requests at equal frame gas. Empty input to `receive()` is excluded. The independent `coverage.checkedFields` report lists which economic effects are proved.
+
 #### Run a different sequence on the same Market images
 
 ```sh

@@ -151,7 +151,7 @@ def controls(linked):
     modules.append("DSL.ThreePool.Liquidity")
     probes.append("ProductRate")
     if linked:
-        modules.extend(["Market.StaticTail", "ThreePool.StaticTail"])
+        modules.extend(["Market.StaticTail", "ThreePool.StaticTail", "IR.Auto.ServiceTail"])
         modules.extend(["IR.Auto.Batch.PairReasonGas", "IR.Auto.Remote.Sequence.PairGuard",
                         "Market.Code", "Exchange.State", "DSL.Exchange.Program", "CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
                         "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalBook", "ThreePool.ShareReads", "ThreePool.LocalFrames", "ThreePool.MoveFrames", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])

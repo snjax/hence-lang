@@ -872,6 +872,7 @@ Hence.IR.Auto.Batch.CompareReplay
 
 [market-entry Required abi-service]
 +model
+Hence.IR.GatedServiceTail
 Hence.DSL.Ambient
 Hence.DSL.Conservation
 Hence.DSL.Examples.Allowance

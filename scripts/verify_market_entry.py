@@ -17,6 +17,14 @@ ENTRY = replay.HISTORY
 ABI = "Hence.DSL.Service.Json"
 TOKEN_HISTORY = "Hence.Market.TokenHistory"
 INTERACTION_FAILURE = "Hence.Market.InteractionFailure"
+STATIC = "Hence.IR.Auto.ServiceTail"
+
+TAIL_BINDING = """
+namespace Hence.Candidate
+theorem suffixCheck :
+    IR.Auto.ServiceReplay.staticCheck raw DSL.Exchange.Full.imports code targets = true := by native_decide
+end Hence.Candidate
+"""
 
 SOURCE_BINDING = """
 namespace Hence.Candidate
@@ -608,6 +616,7 @@ import {module}
 import {ABI}
 import Hence.Market.RootInputs
 import {INTERACTION_FAILURE}
+import {STATIC}
 namespace Hence.Request
 set_option maxRecDepth 160000
 set_option maxHeartbeats 80000000
@@ -615,6 +624,8 @@ set_option maxHeartbeats 80000000
 structure Required : Prop extends
     Market.Replay.NetworkCertified shares base actions boot body {base} {total} where
   frameSupport : IR.Auto.FrameSupport.Covers body
+  suffixes : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
+    IR.GatedService.TailIndependent body p
   coveredCalls : ∃ reject, World.Execution.Gate.Installed body reject ∧
     IR.Auto.ServiceLocalRefusal.Covers body reject
   interactionFailures : ∀ {{p}}, DSL.Service.Translation actions (DSL.Exchange.Full.dependencies shares base) p →
@@ -644,6 +655,8 @@ set_option maxHeartbeats 80000000
 theorem {main} : Required where
   toNetworkCertified := (Candidate.stages.verify.deliver Candidate.sources).withNetworks
   frameSupport := IR.Auto.FrameSupport.covers Candidate.stages.opcodes
+  suffixes := fun {{_}} src =>
+    Candidate.dispatch.staticTails Candidate.suffixCheck (Candidate.sources.translation.mp src)
   coveredCalls := ⟨_, Candidate.stages.verify.coveredCalls Candidate.imageChecks.2⟩
   interactionFailures := fun {{_}} src =>
     ⟨Candidate.raw, Candidate.witness, Candidate.sources, Candidate.stages.verify,
@@ -668,7 +681,7 @@ def regenerate(files, *, export):
     # Prevent changes in byte ranges outside the partial proof.
     sources, plan, code, labels, init = package.compile_images(files, export=export)
     proof = replay.certificate(sources[-1], plan, code, labels, init=init, standalone=False)
-    return proof + SOURCE_BINDING
+    return proof + SOURCE_BINDING + TAIL_BINDING
 
 
 def certify(files, *, export=False, history=None, trace=None, compare=False):
@@ -722,7 +735,9 @@ end Hence.Candidate
                 includesDiscarded=True, requiresVisit=True)
     if export:
         files["abi.json"] = abi.encode("utf-8")
+    from protocol_package import suffix_independence
     report = dict(scope="market-linked-slices", trust=audit.report, intrinsic=base, deployment=total,
+                  suffixIndependence=suffix_independence("IR.GatedService.TailIndependent"),
                   coverage=coverage, proofSHA256=hashlib.sha256(proof.encode()).hexdigest(),
                   sha256={key: hashlib.sha256(data).hexdigest() for key, data in files.items()})
 
@@ -744,7 +759,7 @@ def run(source, folder, *, export=False, history=None, trace=None, compare=False
     if trace is not None:
         from service_receipts import SLICES_MODULES
         modules = SLICES_MODULES
-    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", INTERACTION_FAILURE, *modules,
+    lake_build.build(*replay.REPLAY_MODULES, ABI, "Hence.Market.RootInputs", INTERACTION_FAILURE, STATIC, *modules,
                      *((TOKEN_HISTORY,) if token_history(history) else ()),
                      stdout=subprocess.DEVNULL)
     report = certify(files, export=export, history=history, trace=trace, compare=compare)
