@@ -8,22 +8,35 @@ import Hence.Market.RouteOrderProgress
 namespace Hence.Market
 open IR.Auto IR.Auto.ServiceReplay Proof World World.Execution
 
-def serviceSpec : ServiceRoots.Interface LP.Scope := Replay.historyInterface fun scope _ qs last =>
-  ∃ u, Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
-    DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
+/-- The installation certificate determines the initial DSL state. A direct
+    deployment starts empty. A factory can publish a pool after setup. -/
+def serviceSpecAt (initial : Bundle.Item → DSL.State) : ServiceRoots.Interface LP.Scope :=
+  Replay.historyInterface fun scope d qs last =>
+    ∃ u, Audit scope (initial d) (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
+      DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
+
+def serviceSpec := serviceSpecAt fun _ => DSL.empty
 
 variable {lp base actions : List Nat} {boot body : EVM.Bytes}
+
+theorem Delivery.rootRuleAt (h : Delivery lp base actions boot body)
+    (initial : Bundle.Item → DSL.State) (d : Bundle.Item) (same : d.image = body)
+    (valid : DSL.Exchange.Valid (initial d)) (clean : DSL.Ambient.Clean (initial d))
+    (repr : ∀ scope, Exchange.Represents scope d.post (initial d)) :
+    (serviceSpecAt initial).Rule d := by
+  intro scope sep qs last record
+  rw [same,h.image.2] at record
+  have recorded : Market.Recorded scope d.target d.post
+      (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
+  exact iterate h.one valid clean (repr scope) sep recorded
 
 theorem Delivery.rootRule (h : Delivery lp base actions boot body)
     (d : Bundle.Item) (same : d.image = body)
     (fresh : d.post = EVM.Deployment.initial d.target.val d.access) : serviceSpec.Rule d := by
-  intro scope sep qs last record
-  rw [same,h.image.2,fresh] at record
-  have recorded : Market.Recorded scope d.target (EVM.Deployment.initial d.target.val d.access)
-      (qs.map (RecordedCall.pack Exchange.Invocation.mk)) last := by repack_service record
-  exact iterate (st := EVM.Deployment.initial d.target.val d.access) h.one
-    DSL.Exchange.Valid.empty DSL.Ambient.clean_empty ((Exchange.Represents.empty _).same rfl)
-    sep recorded
+  refine h.rootRuleAt (fun _ => DSL.empty) d same DSL.Exchange.Valid.empty
+    DSL.Ambient.clean_empty (fun scope => (Exchange.Represents.empty scope).same ?_)
+  rw [fresh]
+  rfl
 
 namespace Replay.Next
 

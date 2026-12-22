@@ -58,11 +58,13 @@ def Certified (result : HistoryResult)
       (rules result who).Projected roots plan j xs qs k ∧
       ∀ x ∈ tokens, TokenPeers.AccountedOn (cells who) x creator j qs k
 
-theorem certify {result : HistoryResult}
+/-- Certify checked requests from an installed state. This rule only
+    covers histories that pass the concrete journal and address checks. -/
+theorem certifyAt {result : HistoryResult}
     {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}
     {who : List Nat} {workload : Option (List Request)}
     (installed : Bundle.Installed plan j)
-    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+    (start : ∀ d ∈ roots, j.ledger.state.current d.target = d.post.current)
     (subset : roots ⊆ plan)
     (models : ∀ d ∈ roots, (historyInterface result).Rule d)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
@@ -83,12 +85,26 @@ theorem certify {result : HistoryResult}
       Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
         ⟨top,List.all_eq_true.mpr (fun _ _ => ok.1.2)⟩,child⟩
     rw [c.cached_eq collected] at scan
-    refine ⟨qs,k,played,c.project installed linked subset models played scan,?_⟩
+    refine ⟨qs,k,played,c.projectAdmittedAt installed start subset models played
+      (ServiceRoots.Checks.scan.sound c installed played scan),?_⟩
     intro x hx
     refine TokenPeers.fromOriginOn (origins x hx) played (fun q h =>
       beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp top q h)).1).2)
       (TokenPeers.separate.sound ok.2) (List.mem_append_left _ (List.mem_map_of_mem ok.1.1)) ?_
     exact AddressBook.covers.iff.mp (List.all_eq_true.mp peers x hx)
+
+theorem certify {result : HistoryResult}
+    {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}
+    {who : List Nat} {workload : Option (List Request)}
+    (installed : Bundle.Installed plan j)
+    (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
+    (subset : roots ⊆ plan)
+    (models : ∀ d ∈ roots, (historyInterface result).Rule d)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
+    (ok : ready who creator = true) (used : workload.any (check who roots plan tokens j) = true) :
+    Certified result roots plan creator tokens j who workload :=
+  certifyAt installed (fun d h => (linked d (subset h)).start)
+    subset models origins ok used
 
 /-- Reuse the recorded witness to show that the input-only policy admits
     the workload. Its decision does not consult a supplied result or slot list. -/
