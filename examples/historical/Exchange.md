@@ -45,7 +45,7 @@ hence build "$src" .work/V1Book --engine market-slices --trust native --replay "
 hence verify "$src" .work/V1Book --engine market-slices --trust native --replay "$data"
 ```
 
-The [Lean rule](../../Hence/Market/Book.lean) fixes the participants once per deployment. This replay has nine addresses including zero. Each pool has 81 possible LP allowance pairs. Each ERC-20 has 90 tracked cells, including nine balances. A spender can enter this set through calldata alone. The number of partners in the supplied replay does not limit how many later transactions the theorem covers.
+Pass `--engine market` to both commands to check the full Market model with the same participant guarantee. The [Lean rule](../../Hence/Market/Book.lean) fixes the participants once per deployment. This replay has nine addresses including zero. Each pool has 81 possible LP allowance pairs. Each ERC-20 has 90 tracked cells, including nine balances. A spender can enter this set through calldata alone. The number of partners in the supplied replay does not limit how many later transactions the theorem covers.
 
 For every history admitted by `Book.check`, both pool projections and both token histories use this same set. The checker considers entered calls under reverted parents as well. It validates the original workload as a witness and never accepts a storage conflict as an alternative conclusion. It does not establish separation for addresses outside the set or prove progress for all inputs. To extend the set, include the new addresses in the opening balances, even with zero ETH, and regenerate the replay.
 

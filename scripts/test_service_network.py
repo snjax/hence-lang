@@ -33,11 +33,19 @@ example (h : NetworkDelivery) (scope : World.Address → LP.Scope)
           ((ServiceRoots.selected d.target qs).map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
           DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents (scope d.target) last u ∧
           k.ledger.state.current d.target = last.current := by
-  obtain ⟨qs,k,ran,_,_,_,_,each⟩ := h.2.2.2.2.2.2 scope xs fit
+  obtain ⟨qs,k,ran,_,_,_,_,each⟩ := h.2.2.2.2.2.2.1 scope xs fit
   refine ⟨qs,k,ran,?_⟩
   intro d mem sep stable
   obtain ⟨last,⟨u,audit,valid,clean,post⟩,slots⟩ := each d mem sep (.inl stable)
   exact ⟨last,u,audit,valid,clean,post,slots⟩
+
+-- The independent account-book witness includes all nested and reverted
+-- frames. Removing all but the creator cannot certify this workload.
+example (h : NetworkDelivery) :
+    Market.Replay.Book.Certified serviceSpec.result serviceRoots plan creator tokenSites
+      launched accountBook workload := h.2.2.2.2.2.2.2
+example : workload.any (Market.Replay.Book.check [creator.val] serviceRoots plan tokenSites launched)
+    = false := by native_decide
 
 -- The pools have identical constructor and runtime images. Swapping the two
 -- roles must still break both the receipt binding and the CREATE derivation.
@@ -78,6 +86,10 @@ def main():
         assert "LP.Separate" in network["interleaved"]["auditRequires"]
         assert network["interleaved"]["projectionRequires"] == ["ServiceRoots.Stable"]
         assert "Coverage.Network" in network["interleaved"]["guarantees"]
+        book = network["interleaved"]["book"]
+        assert book["workloadAccepted"] and not book["conflictFallback"]
+        assert any(".networkDelivery." in f["name"] and "Book.check" in f["claim"]
+                   for f in trust["additional"])
         assert any(".networkDelivery." in f["name"] for f in trust["additional"])
         assert {f["provider"] for f in trust["additional"]} == {"native_decide"}
         # Recompile only the shared definitions for the negative controls.

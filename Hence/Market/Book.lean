@@ -1,5 +1,8 @@
 import Hence.IR.Auto.AddressBook
-import Hence.Market.RootInputs
+import Hence.IR.Auto.TokenOrigins
+import Hence.IR.Auto.ServiceAuto
+import Hence.IR.Auto.Batch.FundedInputs
+import Hence.Market.LiveInputs
 
 /-! A deployment can certify all cells of a fixed set of participants up front.
     Input admission is still checked for every frame. No storage-conflict
@@ -27,8 +30,15 @@ def accounts (opening : Balances) (ts : List Transaction) : List Nat :=
 def ready (who : List Nat) (creator : Address) : Bool :=
   who.contains creator.val && uniqueKeys (pairs who) && TokenPeers.separate (cells who)
 
-def rules (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat) (who : List Nat) :
-    ServiceRoots.Checks (networkSpec lp exchange actions boot body base total) where
+/-- The full delivery and the slice checker prove different audit results.
+    They must share the same admission and slot-separation predicates. -/
+abbrev Result := LP.Scope → Bundle.Item → List RecordedCall → EVM.Storage.State → Prop
+
+def interface (result : Result) : ServiceRoots.Interface LP.Scope :=
+  ⟨LP.Separate, Inputs, result⟩
+
+def rules (result : Result) (who : List Nat) :
+    ServiceRoots.Checks (interface result) where
   scope := fun _ a b => (a,b) ∈ pairs who
   separate := fun _ => uniqueKeys (pairs who)
   admit := inBook (pairs who)
@@ -48,25 +58,25 @@ def check (who : List Nat) (roots plan : List Bundle.Item) (tokens : List Addres
     ServiceRoots.checkRoots plan admit qs && trees.all (· admit) &&
       tokens.all fun x => AddressBook.covers who x qs
 
-def Certified (lp exchange actions : List Nat) (boot body : EVM.Bytes) (base total : Nat)
+def Certified (result : Result)
     (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address) (j : State)
     (who : List Nat) (workload : Option (List Request)) : Prop :=
   ready who creator = true ∧ workload.any (check who roots plan tokens j) = true ∧
   ∀ xs, check who roots plan tokens j xs = true →
     ∃ qs k, driveJournal j xs = some (qs,k) ∧
-      (rules lp exchange actions boot body base total who).Projected roots plan j xs qs k ∧
+      (rules result who).Projected roots plan j xs qs k ∧
       ∀ x ∈ tokens, TokenPeers.AccountedOn (cells who) x creator j qs k
 
-theorem certify {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base total : Nat}
+theorem certify {result : Result}
     {roots plan : List Bundle.Item} {j : State} {creator : Address} {tokens : List Address}
     {who : List Nat} {workload : Option (List Request)}
     (installed : Bundle.Installed plan j)
     (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
     (subset : roots ⊆ plan)
-    (models : ∀ d ∈ roots, (networkSpec lp exchange actions boot body base total).Rule d)
+    (models : ∀ d ∈ roots, (interface result).Rule d)
     (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
     (ok : ready who creator = true) (used : workload.any (check who roots plan tokens j) = true) :
-    Certified lp exchange actions boot body base total roots plan creator tokens j who workload := by
+    Certified result roots plan creator tokens j who workload := by
   refine ⟨ok,used,?_⟩
   simp only [ready,Bool.and_eq_true,List.contains_iff_mem] at ok
   intro xs pass
@@ -76,7 +86,7 @@ theorem certify {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base t
   next qs k trees collected =>
     simp only [Bool.and_eq_true] at pass
     obtain ⟨⟨top,child⟩,peers⟩ := pass
-    let c := rules lp exchange actions boot body base total who
+    let c := rules result who
     have played := (JournalTree.sound collected).1
     have scan : c.cached roots plan qs trees = true :=
       Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
@@ -88,5 +98,14 @@ theorem certify {lp exchange actions : List Nat} {boot body : EVM.Bytes} {base t
       beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp top q h)).1).2)
       (TokenPeers.separate.sound ok.2) (List.mem_append_left _ (List.mem_map_of_mem ok.1.1)) ?_
     exact AddressBook.covers.iff.mp (List.all_eq_true.mp peers x hx)
+
+theorem tokenOrigin {plan : List Bundle.Item} {j : State} {creator : Address}
+    {d : Bundle.Item} {l : Bundle.Ledger} {nonce}
+    (cert : Bundle.Certified creator nonce plan) (dep : Bundle.Deployed creator l plan j)
+    (mem : d ∈ plan) (image : d.image = Token.code)
+    (post : d.post = Token.Creation.installed creator.val d.target.val (EVM.Deployment.initial d.target.val d.access)) :
+    TokenPeers.Origin d.target creator j :=
+  ⟨Nat.ne_of_gt (Nat.lt_trans (by decide : 0 < 10) cert.valid.1.1),cert.valid.native mem,
+    (dep.installed d mem).trans image,((dep.state d mem).2.trans (congrArg EVM.Storage.State.current post)).trans rfl⟩
 
 end Hence.Market.Replay.Book

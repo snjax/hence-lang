@@ -12,7 +12,7 @@ from service_receipts import ROLES
 from verify_market import MODEL, MODEL_PROOF, literals, load
 
 MODULES = ("Hence.Market.Delivery", "Hence.DSL.Service.Json", *receipts.MODULES,
-           "Hence.Market.StateHistory", *service_network.MODULES)
+           "Hence.Market.Book", *service_network.MODULES)
 OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
 set_option maxRecDepth 160000
@@ -21,8 +21,11 @@ set_option maxHeartbeats 80000000
 
 
 def network(replay):
+    _, _, declarations, book, checked = receipts.participants()
     return service_network.market(replay, ROLES,
         "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
+        extra=" (tokenImage : image1 = Token.code)",
+        extension=(book, checked),
         properties="""
 def serviceSpec : ServiceRoots.Interface LP.Scope where
   valid := LP.Separate
@@ -30,7 +33,7 @@ def serviceSpec : ServiceRoots.Interface LP.Scope where
   result := fun scope _ qs last => ∃ u,
     Market.Audit scope DSL.empty (qs.map (RecordedCall.pack Exchange.Invocation.mk)) u ∧
     DSL.Exchange.Valid u ∧ DSL.Ambient.Clean u ∧ Exchange.Represents scope last u
-""", prove="""
+""" + declarations, prove="""
 theorem rootRule (d : Bundle.Item)
     (same : d.image = Market.code) (fresh : d.post = EVM.Deployment.initial d.target.val d.access)
     (budget : 742708 + EVM.Deployment.accessFee d.access ≤ d.limit) : serviceSpec.Rule d := by
@@ -75,7 +78,7 @@ theorem delivered : Required := by
   have provider : Registry.Certified registry init2 image2 :=
     Registry.certify (by decide +kernel) (by native_decide) (by native_decide)
   have service : {claim} shares base actions boot body := {MODEL_PROOF if model else "Market.delivery"}
-  refine ⟨service, token, ?_, provider, networkDelivery token provider, ?_, ?_⟩
+  refine ⟨service, token, ?_, provider, networkDelivery token provider h₂, ?_, ?_⟩
   · rw [h₂]
     exact TokenPeer.effects (by decide +kernel)
   · unfold installed
@@ -116,6 +119,7 @@ def certify(files, directory, out, *, compare=False, model=False):
     print("CREATE plan and interleaved execution verified for both Market instances. "
           "Each stable projection has its own DSL audit.")
     summary["serviceNetwork"] = service_network.report(replay, ROLES)
+    summary["serviceNetwork"]["interleaved"]["book"] = receipts.book_report()
     if baseline:
         print("Verified observable prefix against historical V1 (count, Market gas, V1 gas)", baseline[1])
     return abi.encode(), summary, audit.report

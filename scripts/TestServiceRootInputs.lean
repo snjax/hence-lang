@@ -1,3 +1,4 @@
+import Hence.Market.RootInputs
 import Hence.Market.Book
 
 namespace Hence.TestServiceRootInputs
@@ -111,4 +112,17 @@ private def entry : IR.Auto.Batch.ValueReplay.Transaction where
   price := 0
   balances := []
 #guard accounts [(0,0),(60,8),(100,0)] [entry] == [0,60,100,150,180,190]
+-- A non-market parent copies the allowance query into a STATICCALL to a
+-- reverting pool or token. Neither address is present in the ETH ledger.
+private def probe : Bytes :=
+  [0x60,68,0x5f,0x5f,0x37,0x5f,0x5f,0x60,68,0x5f,0x60,101,0x5a,0xfa,0x00]
+private def nested (who : List Nat) (pool : Bool) :=
+  let data := EVM.write 4 0xdd62ed3e ++ EVM.write 32 180 ++ EVM.write 32 190
+  let q := { request 0 with frame.data := data, keep := false }
+  Market.Replay.Book.check who (if pool then [site 101 revert] else [])
+    (table probe revert) (if pool then [] else [101]) (init probe revert) [q]
+#guard nested [60,100,101,180,190] true
+#guard !nested [60,100,101,180] true
+#guard nested [60,100,101,180,190] false
+#guard !nested [60,100,101,190] false
 end Hence.TestServiceRootInputs

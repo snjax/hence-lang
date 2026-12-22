@@ -97,12 +97,4 @@ theorem Required.withNetworks (h : Required lp exchange actions boot body base t
     NetworkCertified lp exchange actions boot body base total :=
   ⟨h.certify,h.deployments⟩
 
-theorem tokenOrigin {d : Bundle.Item} {l : Bundle.Ledger} {nonce}
-    (cert : Bundle.Certified creator nonce plan) (dep : Bundle.Deployed creator l plan j)
-    (mem : d ∈ plan) (image : d.image = Token.code)
-    (post : d.post = Token.Creation.installed creator.val d.target.val (EVM.Deployment.initial d.target.val d.access)) :
-    TokenPeers.Origin d.target creator j :=
-  ⟨Nat.ne_of_gt (Nat.lt_trans (by decide : 0 < 10) cert.valid.1.1),cert.valid.native mem,
-    (dep.installed d mem).trans image,((dep.state d mem).2.trans (congrArg EVM.Storage.State.current post)).trans rfl⟩
-
 end Hence.Market.Replay

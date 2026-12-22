@@ -12,7 +12,8 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 
 MODULES = ("Hence.Registry.Certified", "Hence.IR.Auto.Batch.TokenPeer",
            "Hence.IR.Auto.Batch.CompareReplay", "Hence.IR.Auto.Batch.ServiceLeaves")
-SLICES_MODULES = (*MODULES, *service_network.MODULES, "Hence.Market.Book")
+SLICES_MODULES = (*MODULES, *service_network.MODULES, "Hence.Market.Book",
+                  "Hence.Market.RootInputs")
 
 
 @dataclass(frozen=True)
@@ -116,19 +117,41 @@ def funding_candidate(pairs, balances):
     return sum(balances.values()) < 2**256 and all(0xf4 not in opcodes(code) for _, code in pairs)
 
 
+def participants():
+    """Tie each token origin to its own certified deployment in the common plan."""
+    peers = [i for i, idx in enumerate(ROLES.values()) if idx == 1]
+    tokens = ", ".join(f"site{i}.target" for i in peers)
+    origins = "(List.forall_mem_nil _)"
+    for i in reversed(peers):
+        origin = (f"Market.Replay.Book.tokenOrigin (d := site{i}) cert (cert.deployed settled free) "
+                  f"(List.getElem_mem (l := Request.plan) (n := {i}) (by decide)) tokenImage rfl")
+        origins = f"(List.forall_mem_cons.mpr ⟨{origin}, {origins}⟩)"
+    declarations = f"""def tokenSites := [{tokens}]
+def accountBook := Market.Replay.Book.accounts initial (trace.drop plan.length)
+def workload := FundedInputs.requests (trace.drop plan.length)"""
+    claim = ("Market.Replay.Book.Certified serviceSpec.result serviceRoots plan creator "
+             "tokenSites launched accountBook workload")
+    proof = f"""Market.Replay.Book.certify (result := serviceSpec.result)
+      (cert.deployed settled free).installed linked subset rules
+      {origins} (by native_decide) (by native_decide)"""
+    return peers, origins, declarations, claim, proof
+
+
+def book_report():
+    return dict(
+        theorem="Market.Replay.Book.Certified", check="Market.Replay.Book.check",
+        accounts="Market.Replay.Book.accounts", requests="arbitrary admitted histories",
+        cells=["LP allowances", "token balances", "token allowances"],
+        workloadAccepted=True, conflictFallback=False)
+
+
 def batch(files, directory, *, base, total, compare=False):
     """Bind the replay to the three user-supplied DSL sources, not Candidate.raw."""
     model = "DSL.Service.parse actions (DSL.Exchange.Full.dependencies shares base)"
     pairs, replay, baseline, summary = prepare(files, directory, compare, model)
     values, extra, proof = inputs(pairs, replay, baseline)
     args = f"shares base actions boot body {base} {total}"
-    peers = [i for i, idx in enumerate(ROLES.values()) if idx == 1]
-    tokens = ", ".join(f"site{i}.target" for i in peers)
-    origins = "(List.forall_mem_nil _)"
-    for i in reversed(peers):
-        origin = (f"Market.Replay.tokenOrigin (d := site{i}) cert (cert.deployed settled free) "
-                  f"(List.getElem_mem (l := Request.plan) (n := {i}) (by decide)) tokenImage rfl")
-        origins = f"(List.forall_mem_cons.mpr ⟨{origin}, {origins}⟩)"
+    peers, origins, declarations, book, checked = participants()
     # Keep the more general result for networks with delegation or large allocations.
     target = f"{args} serviceRoots plan creator tokenSites launched"
     claim = f"Market.Replay.Universal {target}"
@@ -146,14 +169,12 @@ def batch(files, directory, *, base, total, compare=False):
         "service.installation.receipt creator {site}.target {site}.limit {site}.access (by decide)",
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
         properties=f"""def serviceSpec := Market.Replay.networkSpec {args}
-def tokenSites := [{tokens}]
-def accountBook := Market.Replay.Book.accounts initial (trace.drop plan.length)
-def workload := FundedInputs.requests (trace.drop plan.length)
+{declarations}
 def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         prove="", root_proof="service.networkRule {site} rfl rfl",
         extension=(f"""Market.Replay.RootSlotAudits {args} serviceRoots plan launched World.Execution.Coverage.Ordinary ∧
   {claim} ∧
-  Market.Replay.Book.Certified {target} accountBook workload ∧
+  {book} ∧
   Market.Replay.Automatic {args} serviceRoots plan creator tokenSites launched workload closingBalances ∧
   ServiceRoots.Decides plan launched ∧
   workload.any (ServiceRoots.admission plan launched) = true""",
@@ -163,8 +184,7 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
       (fun d mem => linked d (subset mem))
       (by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor),
     {term},
-    Market.Replay.Book.certify (cert.deployed settled free).installed linked subset rules
-      {origins} (by native_decide) (by native_decide),
+    {checked},
     Market.Replay.Automatic.withAdmission
       (Market.Replay.automatic (cert.deployed settled free).installed linked subset rules (by native_decide))
       (cert.deployed settled free).installed linked"""))
@@ -177,11 +197,7 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
         admission=dict(theorem="ServiceRoots.Decides", check="ServiceRoots.admission",
                        workloadAccepted=True, inputs=len(replay.rows) - len(ROLES),
                        checkedInputs="Market.Replay.CheckedInputs" if funded else None))
-    summary["serviceNetwork"]["interleaved"]["book"] = dict(
-        theorem="Market.Replay.Book.Certified", check="Market.Replay.Book.check",
-        accounts="Market.Replay.Book.accounts", requests="arbitrary admitted histories",
-        cells=["LP allowances", "token balances", "token allowances"],
-        workloadAccepted=True, conflictFallback=False)
+    summary["serviceNetwork"]["interleaved"]["book"] = book_report()
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
         permits=["getter", "quote", "direct", "routed", "receive"], scope="persistent storage")
