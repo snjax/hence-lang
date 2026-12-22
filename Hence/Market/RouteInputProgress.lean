@@ -1,0 +1,98 @@
+import Hence.Market.Route.InputProgress
+import Hence.Market.NetworkDelivery
+
+/-! Derive definite routed input forecasts from an audited prefix. -/
+namespace Hence.Market.Replay.Next
+open IR.Auto IR.Auto.ServiceReplay Proof World World.Execution
+set_option maxRecDepth 32000
+attribute [local irreducible] run project Route.Costed.execute
+
+/-- Check all potential external calls for an exact-input order against
+    the pools audited at this prefix. For a potentially live purchase,
+    the peer must be separate from the source pool and input token, both
+    token runtimes must be local, and the pooled ETH must fit a word.
+    Early exits need fewer premises. A pass can end in an exception. -/
+def checkRouteInput (registry : Registry.Config) (roots : List Bundle.Item)
+    (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
+  eligible who owner k i && (routeRow i.frame).any fun
+    | .routed kind => Route.SafeInput.check registry (roots.map (·.target)) (i.credit k) i.frame kind
+    | _ => false
+
+def RouteInputs (roots : List Bundle.Item) (who : List Nat) (owner : Address) (k : State) : Prop :=
+  ∀ registry i, checkRouteInput registry roots who owner k i = true →
+    ∃ o, route who owner k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧ Exact.Terminal (i.credit k) o
+
+theorem routeInputs {roots : List Bundle.Item} {who : List Nat} {owner : Address} {k : State}
+    (forecast : Routes who owner k)
+    (valid : ∀ d ∈ roots, Route.SafeInput.Supported k d.target) :
+    RouteInputs roots who owner k := by
+  intro registry i pass
+  obtain ⟨ok,covered⟩ := Bool.and_eq_true_iff.mp pass
+  cases sel : routeRow i.frame with
+  | none => simp [sel] at covered
+  | some op =>
+    rw [sel,Option.any_some] at covered
+    cases op with
+    | routed kind =>
+      have peers : ∀ a ∈ roots.map (·.target), Route.SafeInput.Supported (i.credit k) a := by
+        intro a mem
+        obtain ⟨d,present,rfl⟩ := List.mem_map.mp mem
+        apply Route.SafeInput.keeping (valid d present)
+        simp only [project,i.slots]
+      obtain ⟨o,ran,terminal⟩ := Route.SafeInput.closed
+        (live:=fun a b => (a,b) ∈ AddressBook.pairs who) peers covered
+      have result : route who owner k i = some (some o) := by
+        simp only [route,runForecast,ok,↓reduceIte,evaluateRoute,sel,Option.bind_some,ran]
+      exact ⟨o,result,forecast i (some o) result,terminal⟩
+    | _ => contradiction
+
+/-- Works for both empty installations and populated factory histories.
+    The identities and valid states of potential peers come from the same
+    audited prefix as the source pool. -/
+theorem AfterPrefixesAt.routeInputs {initial : Bundle.Item → DSL.State} {roots plan : List Bundle.Item}
+    {creator : Address} {tokens : List Address} {j : State}
+    (h : AfterPrefixesAt initial roots plan creator tokens j) :
+    ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
+      ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
+        ∀ d ∈ roots, RouteInputs roots who d.target k := by
+  intro xs
+  have facts := h xs
+  generalize ServiceRoots.inspect plan j xs = pair at facts ⊢
+  obtain ⟨qs,k⟩ := pair
+  intro who ready covers d mem
+  obtain ⟨_,_,_,_,_,_,_,_,forecast,_⟩ := facts who ready covers d mem
+  apply Next.routeInputs forecast
+  intro peer present
+  obtain ⟨_,s,_,_,valid,rep,_⟩ := facts who ready covers peer present
+  exact ⟨_,s,rep,valid⟩
+
+/-- Try the input-only route check before the existing next-receipt
+    check, which may execute a whole frame. -/
+def checkNextWith (registry : Registry.Config) (roots : List Bundle.Item)
+    (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
+  checkRouteInput registry roots who owner k i || checkNext who owner k i
+
+theorem AfterPrefixesAt.checkNextWith {initial : Bundle.Item → DSL.State}
+    {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}
+    (h : AfterPrefixesAt initial roots plan creator tokens j) :
+    ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
+      ∀ who, Book.ready who creator = true → Book.covers who roots tokens qs = true →
+        ∀ d ∈ roots, ∀ registry i, Next.checkNextWith registry roots who d.target k i = true →
+          ∃ o, interaction who d.target k i = some (some o) ∧
+            driveJournal k [i] = some ([i.record k o],i.settle k o) := by
+  intro xs
+  have facts := h xs
+  have fast := h.routeInputs xs
+  generalize ServiceRoots.inspect plan j xs = pair at facts fast ⊢
+  obtain ⟨qs,k⟩ := pair
+  intro who ready covers d mem registry i pass
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done,sound⟩ := facts who ready covers d mem
+  rcases Bool.or_eq_true_iff.mp pass with ok | rest
+  · obtain ⟨o,hit,ran,_⟩ := fast who ready covers d mem registry i ok
+    apply sound.definite
+    simp only [interaction,Series.Covers.orElse]
+    exact .inr (.inr (.inr (.inl (.ofReceipt hit ran))))
+  · exact done i rest
+
+end Hence.Market.Replay.Next

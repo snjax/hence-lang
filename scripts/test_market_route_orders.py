@@ -1,4 +1,4 @@
-"""Compare preflight prices and settlements with all eight routed Market methods."""
+"""Check receipt admission, preflight prices and settlement for all eight Market routes."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -8,7 +8,7 @@ import verify_market
 import verify_market_history as market
 
 
-MODULE = "Hence.Market.RouteOrderProgress"
+MODULE = "Hence.Market.RouteInputProgress"
 
 CONTROLS = r"""
 namespace Hence.Request
@@ -24,6 +24,39 @@ private def check (k : State) (i : Request) :=
 
 private def verify (test : Bool) (detail : String) : Except String Unit :=
   unless test do throw detail
+
+private def admitted (k : State) (i : Request) :=
+  Next.checkRouteInput registry serviceRoots accountBook i.frame.owner k i
+
+-- A direct order supplies its own peer address. Token orders use the
+-- immutable registry or a checked getter over one storage slot.
+private def admission (k : State) (i : Request) (kind : Market.Route.Kind) (p : Path) :
+    Except String Unit := do
+  let owner := i.frame.owner
+  let other := {registry with poolA := registry.poolB, poolB := registry.poolA}
+  verify (Next.checkRouteInput other serviceRoots accountBook owner k i == (kind.market == .exchange))
+    "wrong registry"
+  let without := serviceRoots.filter (·.target != p.peer)
+  verify (!Next.checkRouteInput registry without accountBook owner k i) "unaudited peer"
+  let change := fun (addr : Address) (bs : Bytes) =>
+    {k with ledger.code := fun t => if t == addr then bs else k.ledger.code t}
+  verify (!admitted (change p.peer []) i && !admitted (change p.target Market.code) i &&
+    !admitted (change p.source Market.code) i) "unchecked code"
+  let full := {k with ledger.balance := fun t =>
+    if t == p.peer then EVM.modulus - k.ledger.balance owner else k.ledger.balance t}
+  verify (!admitted full i) "possible balance overflow"
+  let low := {i with frame.gas := 0}
+  let some ([q],_) := driveJournal k [low] | throw "unsupported empty budget"
+  verify (admitted k low && q.receipt.exit == .exception && q.receipt.observed.isEmpty)
+    "empty budget"
+  if kind.market == .token then
+    let getter := change site4.target [0x60,4,0x35,0x54,0x5f,0x52,0x60,32,0x5f,0xf3]
+    let load := fun (answer : Nat) => {getter with ledger.state.current := fun t slot =>
+      if t == site4.target && slot == p.target.val then answer else k.ledger.state.current t slot}
+    let linked := load p.peer.val
+    let some ([q],_) := driveJournal linked [i] | throw "unsupported storage getter"
+    verify (admitted linked i && q.receipt.exit.success && !admitted (load 0) i &&
+      !admitted (load (p.peer.val + 2^160)) i) "storage getter"
 
 private def collection (k : State) (i : Request) (kind : Market.Route.Kind)
     (p : Path) (a : Fill) : Except String Unit := do
@@ -101,6 +134,7 @@ private def starve (k : State) (i : Request) (kind : Market.Route.Kind)
     let some ([q],_) := driveJournal k [low] | throw "unsupported gas control"
     let y := q.receipt
     verify (!check k low) s!"budget accepted at child {n}"
+    verify (admitted k low == (kind.exact == .input)) s!"progress at exhausted child {n}"
     if kind.exact == .output && n == 6 then
       -- The quote already warmed the token. This 273-gas balance query
       -- fits the ETH stipend. At this budget the CALL itself cannot start.
@@ -120,10 +154,18 @@ private def routes : Except String Unit := do
   let mut refused := 0
   let mut late := 0
   let mut gasCases := 0
+  let mut inputs := 0
   for (i,n) in xs.zipIdx, t in txs do
     let some ([q],b) := driveJournal k [i] | throw s!"unsupported mixed step {n}"
     if let some (.routed kind) := Next.routeRow i.frame then
       let p := path registry (i.credit k) i.frame kind
+      verify (admitted k i == (kind.exact == .input)) s!"input progress {n}"
+      let next := Next.checkNextWith registry serviceRoots accountBook i.frame.owner k
+      verify (next i && !next {i with frame.codeAt := site4.target}) s!"combined progress {n}"
+      if kind.exact == .input then
+        inputs := inputs + 1
+        verify (!Coverage.Suffix.checks 1 (i.credit k) i.frame) "one instruction unexpectedly enough"
+        if q.receipt.exit.success then admission k i kind p
       let o := q.receipt
       let want := Next.routePrediction registry k i kind
       verify (check k i && decide (Next.OrderForecast.Trace want o)) s!"unconfirmed route {n}"
@@ -150,12 +192,12 @@ private def routes : Except String Unit := do
         if o.observed.any (fun c => c.frame.value != 0) then late := late + 1
     k := b
   verify (selectors.length == 8 && selectors.eraseDups.length == 8 &&
-    refused == 25 && late == 4 && gasCases == 23) "route coverage"
+    refused == 25 && late == 4 && gasCases == 23 && inputs == 17) "route coverage"
 
 #eval show IO Unit from do
   match routes with
   | .error message => throw (IO.userError message)
-  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls"
+  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls, 17 static admissions"
 
 end Hence.Request
 """

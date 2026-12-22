@@ -356,6 +356,7 @@ import Hence.DSL.Fixed.Ramp
 import Hence.Registry.Code
 import Hence.Market.Meter
 import Hence.Market.NetworkDelivery
+import Hence.Market.RouteInputProgress
 import Hence.Market.NextRoute
 import Hence.Market.KernelTail
 import Hence.IR.Auto.ServiceTail
