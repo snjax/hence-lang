@@ -12,13 +12,45 @@ contract ThreePool {
   include singleWithdrawal
 
   include amplification
-  include fees
+
+  external commit_new_fee(rate: UInt, admin: UInt) {
+    require msg.sender == owner && feeDeadline == 0
+    require rate <= maxFee && admin <= maxAdminFee
+    let deadline = block.timestamp + adminDelay
+    feeDeadline = deadline
+    futureFee = rate
+    futureAdminFee = admin
+    emit CommitNewFee(deadline, rate, admin)
+  }
+
+  external apply_new_fee() {
+    require msg.sender == owner && feeDeadline > 0 && feeDeadline <= block.timestamp
+    feeDeadline = 0
+    fee = futureFee
+    adminFee = futureAdminFee
+    emit NewFee(futureFee, futureAdminFee)
+  }
+
   external revert_new_parameters() {
     require msg.sender == owner
     feeDeadline = 0
   }
 
-  include ownership
+  external commit_transfer_ownership(candidate: address) {
+    require msg.sender == owner && ownerDeadline == 0
+    let deadline = block.timestamp + adminDelay
+    ownerDeadline = deadline
+    futureOwner = candidate
+    emit CommitNewAdmin(deadline, candidate)
+  }
+
+  external apply_transfer_ownership() {
+    require msg.sender == owner && ownerDeadline > 0 && ownerDeadline <= block.timestamp
+    ownerDeadline = 0
+    owner = futureOwner
+    emit NewAdmin(futureOwner)
+  }
+
   external revert_transfer_ownership() {
     require msg.sender == owner
     ownerDeadline = 0

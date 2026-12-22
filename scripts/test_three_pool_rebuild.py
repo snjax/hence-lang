@@ -50,10 +50,12 @@ def mutate(root, rename, reorder=False, extend=False):
 
 def builtins := [""")
         replace("State.lean", ",fee,ramp,stop]", ",fee,ramp,stop,postponed]")
-        replace("Contract.lean", "  external apply_new_fee(", """  external postpone_fee(delay: uint256) => do
-    require (msg.sender = s.owner ∧ 0 < s.feeDeadline ∧ 0 < delay)
-    let deadline ← add s.feeDeadline delay
-    emit {s with feeDeadline := deadline} Events.postponed [deadline,delay]
+        replace("Public.hence", "  external apply_new_fee(", """  external postpone_fee(delay: UInt) {
+    require msg.sender == owner && feeDeadline > 0 && delay > 0
+    let deadline = feeDeadline + delay
+    feeDeadline = deadline
+    emit FeePostponed(deadline, delay)
+  }
 
   external apply_new_fee(""")
         replace("Public.hence", "\n}", "\n\n  external view kill_deadline() = killDeadline\n}")

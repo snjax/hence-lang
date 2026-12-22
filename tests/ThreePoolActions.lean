@@ -150,24 +150,33 @@ def tokens : Source.Tokens := by_elab
   match Source.tokenize (edit.toUTF8.data.toList.map UInt8.toNat) with
   | .ok ts => return Lean.toExpr ts
   | .error reason => throwError "{reason}"
-def edited := local_endpoints% ((publicFor tokens).toOption.get (by decide +kernel)).methods
+def editedRows (add : Nat → Nat → Option Nat) :=
+  local_endpoints% ((parsePublic add tokens).toOption.get (by rfl)).methods
+def edited := editedRows Checked.add
 open Lean in
 run_elab do
   let before ← DSL.StaticList.elements (mkConst ``baseMethods)
+  let mut hits := 0
+  for row in before do
+    if let some node := row.find? (fun e => e.isAppOfArity ``DSL.Checked.add 2) then
+      if node.appArg!.isLit then
+        throwError "noncanonical addend in the expanded endpoints"
+      hits := hits + 1
+  unless hits ≥ 2 do throwError "missing checked addends"
   let after ← DSL.StaticList.elements (mkConst ``edited)
   unless before == after do throwError "ABI-equivalent edit changed endpoint expressions"
 example : edited = baseMethods := rfl
 end HeaderEdit
 
-def moved := (shared.replace "include ownership" "").replace
-  "contract ThreePool {" "contract ThreePool { include ownership"
+def moved := (shared.replace "include surplus" "").replace
+  "contract ThreePool {" "contract ThreePool { include surplus"
 #guard match ordered moved with
-  | some ("commit_transfer_ownership" :: "apply_transfer_ownership" :: _) => true
+  | some ("withdraw_admin_fees" :: "donate_admin_fees" :: _) => true
   | _ => false
-#guard ["", "include unknown", "include ownership include ownership",
-        "include ownership external view apply_transfer_ownership() = fee"].all fun replacement =>
-  (ordered (shared.replace "include ownership" replacement)).isNone
-#guard (parse (cancel.replace "external release" "include ownership external release")).toOption.isNone
+#guard ["", "include unknown", "include surplus include surplus",
+        "include surplus external view donate_admin_fees() = fee"].all fun replacement =>
+  (ordered (shared.replace "include surplus" replacement)).isNone
+#guard (parse (cancel.replace "external release" "include surplus external release")).toOption.isNone
 
 def imported (table : Projection.Blocks Pool) : Option (List String) := do
   let tokens := coreBlocks.flatMap (fun (name,_) => ["include", name]) ++ ["}"]
@@ -298,4 +307,52 @@ def parseQuote (src : String) : Option (Endpoint Pool) := do
 #guard (parseQuote (request.replace "j:" "i:")).isNone
 #guard (parseQuote (request.replace "quote" "other")).isNone
 end Forwarding
+
+-- A pending change is read atomically, including the arguments of the log.
+namespace Proposal
+def execute (name : String) (s : Pool) (sender time : Nat) (args : List Nat := [])
+    (ms : List (Endpoint Pool) := baseMethods) : Option (Pool × List (String × List Nat)) := do
+  let m ← ms.find? (·.header.name == name)
+  match m.admit s ⟨sender,7,time⟩ args with
+  | .done r => return (r.state,r.logs.map fun l => (l.event.name,l.values))
+  | _ => none
+
+def idle := {pool with ownerDeadline := 0, feeDeadline := 0}
+def due := 100 + governance.adminDelay
+def rates := {idle with feeDeadline := due, futureFee := 2, futureAdminFee := 3}
+def transfer := {idle with ownerDeadline := due, futureOwner := 99}
+#guard execute "commit_new_fee" idle 77 100 [2,3] == some (rates,[("CommitNewFee",[due,2,3])])
+#guard execute "commit_new_fee" idle 78 100 [2,3] == none
+#guard execute "commit_new_fee" rates 77 100 [4,5] == none
+#guard execute "commit_new_fee" idle 77 100 [governance.maxFee+1,0] == none
+#guard execute "commit_new_fee" idle 77 100 [0,governance.maxAdminFee+1] == none
+#guard (execute "commit_new_fee" idle 77 100 [governance.maxFee,governance.maxAdminFee]).isSome
+#guard execute "apply_new_fee" idle 77 due == none
+#guard execute "apply_new_fee" rates 77 (due-1) == none
+#guard execute "apply_new_fee" rates 77 due ==
+  some ({rates with feeDeadline := 0, fee := 2, adminFee := 3},[("NewFee",[2,3])])
+#guard execute "commit_transfer_ownership" idle 77 100 [99] ==
+  some (transfer,[("CommitNewAdmin",[due,99])])
+#guard execute "commit_transfer_ownership" idle 77 (2^256-governance.adminDelay) [99] == none
+#guard (execute "commit_transfer_ownership" idle 77 (2^256-1-governance.adminDelay) [99]).isSome
+#guard execute "apply_transfer_ownership" transfer 99 due == none
+#guard execute "apply_transfer_ownership" transfer 77 due ==
+  some ({transfer with ownerDeadline := 0, owner := 99},[("NewAdmin",[99])])
+#guard ["owner = futureOwner owner = msg.sender", "owner = fee", "token = futureOwner",
+        "owner = futureOwner + 1", "require owner == msg.sender"].all fun bad =>
+  (ordered (shared.replace "owner = futureOwner" bad)).isNone
+#guard ["NewAdmin(futureFee)", "NewAdmin(futureOwner, futureOwner)", "Unknown(futureOwner)"].all fun bad =>
+  (ordered (shared.replace "NewAdmin(futureOwner)" bad)).isNone
+-- A new declaration may read two fields that it also replaces. All right
+-- sides and log arguments must see the same input record.
+def swapRates := "external exchangeRates() { require msg.sender == owner " ++
+  "fee = adminFee adminFee = fee emit NewFee(adminFee, fee) }"
+def swapped : Option (Pool × List (String × List Nat)) := do
+  let src := shared.replace "include surplus" ("include surplus " ++ swapRates)
+  let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let ext ← (publicFor tokens).toOption
+  execute "exchangeRates" {idle with fee := 4, adminFee := 9} 77 100 [] ext.methods
+#guard swapped == some ({idle with fee := 9, adminFee := 4},[("NewFee",[9,4])])
+#guard (parse ("contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8 " ++ swapRates ++ " }")).toOption.isNone
+end Proposal
 end ThreePoolActions

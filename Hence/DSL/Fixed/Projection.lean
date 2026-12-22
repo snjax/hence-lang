@@ -29,6 +29,142 @@ private def lookupField (schema : List (Projection σ)) (name : String) :
     | throw s!"unknown or ambiguous scalar field {name}"
   return v
 
+/- Scalar actions in an imported module can publish several fields and a log.
+    Tests and right hand sides all read the entry state. Only a successful
+    checked expression can supply a shared intermediate value. -/
+structure ModulePolicy where
+  constants : List (String × Nat)
+  add : Nat → Nat → Option Nat
+
+namespace Publish
+private abbrev Read (σ : Type) := σ → Context → List Nat → Nat → Nat
+
+private structure Guard where
+  p : Prop
+  inst : Decidable p
+
+private def Guard.join (a b : Guard) : Guard :=
+  letI := a.inst
+  letI := b.inst
+  ⟨a.p ∧ b.p,inferInstance⟩
+
+private def Guard.all : List Guard → Guard
+  | [] => ⟨True, inferInstance⟩
+  | [g] => g
+  | g :: rest => g.join (Guard.all rest)
+
+private abbrev Test (σ : Type) := σ → Context → List Nat → Guard
+private abbrev Update (σ : Type) := (σ → Nat → σ) × Read σ
+
+private def reader (schema : List (Projection σ)) (arity : Nat)
+    (checked : Option DSL.Expr) (e : DSL.Expr) : Except String (Read σ) := do
+  match e with
+  | .lit n =>
+    unless Atom.uint.accepts n do throw "literal outside uint256"
+    return fun _ _ _ _ => n
+  | .sender => return fun _ msg _ _ => msg.sender
+  | .arg i =>
+    unless i < arity do throw "unbound argument"
+    return fun _ _ args _ => args[i]?.getD 0
+  | .scalar "$timestamp" => return fun _ msg _ _ => msg.time
+  | .scalar field =>
+    let v ← lookupField schema field
+    unless v.output = .uint ∨ v.output = .address do throw "expected UInt or address"
+    return fun s _ _ _ => v.read s
+  | .add .. =>
+    unless checked = some e do throw "use a checked let for addition"
+    return fun _ _ _ value => value
+  | _ => throw "expected a scalar, argument or checked result"
+
+private def test (read : DSL.Expr → Except String (Read σ)) (rule : Rule) :
+    Except String (Test σ) := do
+  let ⟨[],.require cond none⟩ := rule | throw "expected an unconditional require"
+  match cond with
+  | .eq a b =>
+    let (x,y) := (← read a, ← read b)
+    return fun s msg args => ⟨x s msg args 0 = y s msg args 0,inferInstance⟩
+  | .le a b =>
+    let (x,y) := (← read a, ← read b)
+    return fun s msg args => ⟨x s msg args 0 ≤ y s msg args 0,inferInstance⟩
+  | .lt a b =>
+    let (x,y) := (← read a, ← read b)
+    return fun s msg args => ⟨x s msg args 0 < y s msg args 0,inferInstance⟩
+  | _ => throw "expected ==, < or <="
+
+private def run (add : Nat → Nat → Option Nat) (tests : List (Test σ)) (sum : Option (Read σ × Read σ))
+    (updates : List (Update σ)) (event : Fixed.Event) (values : List (Read σ))
+    (s : σ) (msg : Context) (args : List Nat) : Flow (Result σ) :=
+  let finish := fun t => (show Flow (Result σ) from pure {
+    state := updates.foldl (fun r (put,get) => put r (get s msg args t)) s
+    logs := [⟨event, values.map fun get => get s msg args t⟩] })
+  -- Every test reads the same input and has exactly the same empty revert.
+  -- Keep the conjunction intact until the update planner emits the branches.
+  let guard := Guard.all (tests.map fun test => test s msg args)
+  do
+    @require guard.p guard.inst
+    match sum with
+    | none => finish 0
+    | some (x,y) => do
+      let v ← add (x s msg args 0) (y s msg args 0)
+      finish v
+
+private inductive Input where
+  | amount | account
+
+private def inputs : Ty → Except String Input
+  | .uint => pure .amount
+  | .address => pure .account
+  | _ => throw "expected UInt or address"
+
+private def fields : List Input → List Field
+  | [] => []
+  | .amount :: xs => .scalar .uint :: fields xs
+  | .account :: xs => .scalar .address :: fields xs
+
+private def curry {α : Type} : (xs : List Input) → (List Nat → α) → Args (fields xs) α
+  | [], f => f []
+  | .amount :: xs, f => fun x => curry xs fun rest => f (x :: rest)
+  | .account :: xs, f => fun x => curry xs fun rest => f (x :: rest)
+
+def endpoint (name : String) (xs : List Input)
+    (f : σ → Context → List Nat → Flow (Result σ)) : Endpoint σ :=
+  action name (fields xs) fun s msg => curry xs (f s msg)
+
+def parse (policy : ModulePolicy) (schema : List (Projection σ)) (events : List Fixed.Event)
+    (m : Method) : Except String (Endpoint σ) := do
+  unless m.mutability = .nonpayable ∧ m.output = .unit do throw "expected a nonpayable action"
+  let ⟨[],.require (.eq .sender (.scalar who)) none⟩ :: _ := m.body
+    | throw "expected an authority check"
+  unless (← lookupField schema who).output = .address do throw "expected address authority"
+  let raw := reader schema m.inputs.length none
+  let checks := m.body.takeWhile fun r => match r.clause with
+    | .require .. => true
+    | _ => false
+  let tests ← checks.mapM (test raw)
+  let rest := m.body.drop checks.length
+  let (checked,sum,rest) ← match rest with
+    | ⟨[],.check (.add a b)⟩ :: tail => do
+      pure (some (DSL.Expr.add a b),some (← raw a, ← raw b),tail)
+    | _ => pure (none,none,rest)
+  let read := reader schema m.inputs.length checked
+  let ⟨[],.emit notice⟩ :: writes := rest.reverse | throw "expected a final event"
+  let [event] := events.filter (·.name == notice.name) | throw s!"unknown event {notice.name}"
+  unless fields (← notice.inputs.mapM inputs) = event.inputs.map Prod.fst ∧
+      notice.args.length = event.inputs.length do throw s!"wrong arguments for {notice.name}"
+  if writes.isEmpty then throw "expected at least one assignment"
+  let changes ← writes.reverse.mapM fun r => do
+    let ⟨[],.write (.scalar target) (.assign rhs)⟩ := r | throw "expected a scalar assignment"
+    let dest ← lookupField schema target
+    let some put := dest.write | throw s!"cannot assign {target}"
+    unless dest.output = .uint ∨ dest.output = .address do throw "expected UInt or address"
+    return (target,put,← read rhs)
+  let names := changes.map Prod.fst
+  unless names.eraseDups.length = names.length do throw "duplicate assignment"
+  return endpoint m.name (← m.inputs.mapM inputs)
+    (run policy.add tests sum (changes.map Prod.snd) event (← notice.args.mapM read))
+
+end Publish
+
 /-- Translate a single credit with a sender guard and an active proposal.
     The optional upper bound is a rule of the source, separate from the
     checked addition. An emitted sum reuses that same addition. -/
@@ -212,7 +348,7 @@ end LibraryView
 
 /-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
-    (library : List (LibraryView σ))
+    (library : List (LibraryView σ)) (policy : Option ModulePolicy)
     (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => do
@@ -223,30 +359,43 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
     Source.fresh {} [] name
     let ([(_,rows)],remaining) := blocks.partition (·.1 == name)
       | throw s!"unknown, ambiguous or repeated include {name}"
-    return rows ++ (← additional schema arrays library env events remaining n rest)
+    return rows ++ (← additional schema arrays library policy env events remaining n rest)
   | n+1, "external" :: rest => do
     if let some (row,more) ← indexed? arrays env rest then
-      return row :: (← additional schema arrays library env events blocks n more)
+      return row :: (← additional schema arrays library policy env events blocks n more)
     if let some (row,more) ← LibraryView.parse? library env rest then
-      return row :: (← additional schema arrays library env events blocks n more)
+      return row :: (← additional schema arrays library policy env events blocks n more)
     let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
     if wide then throw "unsupported bytes32 output"
-    return (← endpoint schema events m) :: (← additional schema arrays library env events blocks n more)
+    let row ← match policy with
+      | some config =>
+        if m.body.any (fun r => match r.clause with | .emit .. => true | _ => false) &&
+           m.body.any (fun r => match r.clause with | .write _ (.assign _) => true | _ => false)
+        then Publish.parse config schema events m
+        else endpoint schema events m
+      | none => endpoint schema events m
+    return row :: (← additional schema arrays library policy env events blocks n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
     (methodLimit : Nat := 16) (blocks : Blocks σ := [])
-    (library : List (LibraryView σ) := []) :
+    (library : List (LibraryView σ) := [])
+    (policy : Option ModulePolicy := none) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
   let mut env : Source.Bindings := ("$timestamp",⟨.nat,.scalar "$timestamp",false⟩) :: bindings schema
+  for (name,n) in (policy.map ModulePolicy.constants).getD [] do
+    Source.fresh {} env name
+    unless Atom.uint.accepts n do throw "constant outside uint256"
+    env := (name,⟨.nat,.lit n,false⟩) :: env
   for a in arrays do
     Source.fresh {} env a.field
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
-  let ms ← Source.runParser (additional schema arrays library env events blocks methodLimit rest)
+  let visible := if policy.isSome then known ++ events else events
+  let ms ← Source.runParser (additional schema arrays library policy env visible blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

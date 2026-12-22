@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines all 21 views, two cancellations and the two pause controls. Fourteen views read fields and seven call typed library functions. The other 13 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 29 of them, including all 21 views, six actions for changing fees or ownership and two pause controls. Fourteen views read fields and seven call typed library functions. The other nine methods live in six named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
 
 A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
@@ -31,6 +31,36 @@ external view balances(i: UInt) = balances[i]
 ```
 
 Each getter accepts a single `uint256` index. The model supplies the bounds and the result type. Indices 0 through 2 return an `address` or a `uint256`, respectively. Larger indices revert. To add an alias with an explicit ABI type, write `external view reserve(k: UInt@uint256) = balances[k]` in the importing contract. This exposes a read of the same state without adding storage.
+
+## Schedule and apply a change
+
+The shared module specifies both stages of a fee change.
+
+```text
+external commit_new_fee(rate: UInt, admin: UInt) {
+  require msg.sender == owner && feeDeadline == 0
+  require rate <= maxFee && admin <= maxAdminFee
+  let deadline = block.timestamp + adminDelay
+  feeDeadline = deadline
+  futureFee = rate
+  futureAdminFee = admin
+  emit CommitNewFee(deadline, rate, admin)
+}
+
+external apply_new_fee() {
+  require msg.sender == owner && feeDeadline > 0 && feeDeadline <= block.timestamp
+  feeDeadline = 0
+  fee = futureFee
+  adminFee = futureAdminFee
+  emit NewFee(futureFee, futureAdminFee)
+}
+```
+
+The owner can queue one proposal at a time. Both limits are inclusive. If the deadline overflows, the call reverts without changing any field or emitting a log. The owner can apply the proposal at the exact deadline or later. Clearing the deadline prevents a second application.
+
+All assignments and event arguments read the state at entry. The compiler can rearrange checks if it preserves the complete outcome, including revert data and logs. The same rules apply to ownership changes. Only the current owner can activate the pending owner.
+
+The shared module can write the pending and active values. The importing project can read these fields, cancel or extend deadlines and set the pause flag. Importing the module gives no additional write access.
 
 ## Change the fee or expose a field
 

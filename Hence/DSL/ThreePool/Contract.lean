@@ -1,3 +1,5 @@
+import Lean.Meta.Reduce
+import Lean.Meta.Transform
 import Hence.DSL.StaticList
 import Hence.DSL.Fixed.Projection
 import Hence.DSL.ThreePool.Assets
@@ -115,32 +117,6 @@ def coreBlocks : Projection.Blocks Pool := [
       Events.stop [current,msg.time]
 }),
 
-("fees", api (s, msg) {
-  external commit_new_fee(fee: uint256, admin: uint256) => do
-    require (msg.sender = s.owner ∧ s.feeDeadline = 0)
-    require (fee ≤ governance.maxFee ∧ admin ≤ governance.maxAdminFee)
-    let deadline ← add msg.time governance.adminDelay
-    emit {s with feeDeadline := deadline, futureFee := fee, futureAdminFee := admin}
-      Events.queueFee [deadline,fee,admin]
-
-  external apply_new_fee() => do
-    require (msg.sender = s.owner ∧ 0 < s.feeDeadline ∧ s.feeDeadline ≤ msg.time)
-    emit {s with feeDeadline := 0, fee := s.futureFee, adminFee := s.futureAdminFee}
-      Events.fee [s.futureFee,s.futureAdminFee]
-}),
-
-("ownership", api (s, msg) {
-  external commit_transfer_ownership(candidate: address) => do
-    require (msg.sender = s.owner ∧ s.ownerDeadline = 0)
-    let deadline ← add msg.time governance.adminDelay
-    emit {s with ownerDeadline := deadline, futureOwner := candidate}
-      Events.queueOwner [deadline,candidate]
-
-  external apply_transfer_ownership() => do
-    require (msg.sender = s.owner ∧ 0 < s.ownerDeadline ∧ s.ownerDeadline ≤ msg.time)
-    emit {s with ownerDeadline := 0, owner := s.futureOwner} Events.owner [s.futureOwner]
-}),
-
 ("surplus", api (s, msg) {
   external withdraw_admin_fees() => do
     require (msg.sender = s.owner)
@@ -174,15 +150,28 @@ def pricing : List (Projection.LibraryView Pool) :=
 def collections : List (Projection.Indexed Pool) :=
   [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
 
-def projections : List (Projection Pool) :=
-  [⟨"killDeadline", .uint, Pool.killDeadline,none⟩,
+def publicFields : List (Projection Pool) :=
+  [⟨"killDeadline", .uint, Pool.killDeadline, none⟩,
    ⟨"killed", .bool, fun s => if s.killed then 1 else 0, some fun s v => {s with killed := v == 1}⟩,
-   ⟨"token", .address, Pool.token,none⟩, ⟨"owner", .address, Pool.owner,none⟩, ⟨"fee", .uint, Pool.fee,none⟩,
-   ⟨"adminFee", .uint, Pool.adminFee,none⟩, ⟨"initialA", .uint, Pool.initialA,none⟩,
-   ⟨"futureA", .uint, Pool.futureA,none⟩, ⟨"initialTime", .uint, Pool.initialTime,none⟩,
-   ⟨"futureTime", .uint, Pool.futureTime,none⟩, ⟨"feeDeadline", .uint, Pool.feeDeadline, some fun s d => {s with feeDeadline := d}⟩,
-   ⟨"ownerDeadline", .uint, Pool.ownerDeadline, some fun s d => {s with ownerDeadline := d}⟩, ⟨"futureFee", .uint, Pool.futureFee,none⟩,
-   ⟨"futureAdminFee", .uint, Pool.futureAdminFee,none⟩, ⟨"futureOwner", .address, Pool.futureOwner,none⟩]
+   ⟨"token", .address, Pool.token, none⟩,
+   ⟨"owner", .address, Pool.owner, some fun s v => {s with owner := v}⟩,
+   ⟨"fee", .uint, Pool.fee, some fun s v => {s with fee := v}⟩,
+   ⟨"adminFee", .uint, Pool.adminFee, some fun s v => {s with adminFee := v}⟩,
+   ⟨"initialA", .uint, Pool.initialA, none⟩,
+   ⟨"futureA", .uint, Pool.futureA, none⟩,
+   ⟨"initialTime", .uint, Pool.initialTime, none⟩,
+   ⟨"futureTime", .uint, Pool.futureTime, none⟩,
+   ⟨"feeDeadline", .uint, Pool.feeDeadline, some fun s d => {s with feeDeadline := d}⟩,
+   ⟨"ownerDeadline", .uint, Pool.ownerDeadline, some fun s d => {s with ownerDeadline := d}⟩,
+   ⟨"futureFee", .uint, Pool.futureFee, some fun s v => {s with futureFee := v}⟩,
+   ⟨"futureAdminFee", .uint, Pool.futureAdminFee, some fun s v => {s with futureAdminFee := v}⟩,
+   ⟨"futureOwner", .address, Pool.futureOwner, some fun s v => {s with futureOwner := v}⟩]
+
+-- Only the shared module can activate proposals. Projects may cancel or
+-- extend a deadline and control the pause flag as before.
+def projections : List (Projection Pool) :=
+  publicFields.map fun v =>
+    if ["killed","feeDeadline","ownerDeadline"].contains v.field then v else {v with write := none}
 
 def sourceTail (raw : List Nat) := Checked.Scale.remaining raw "ThreePool" "lpRate"
 
@@ -201,17 +190,27 @@ def publicTokens : Source.Tokens := by_elab
 theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens :=
   by decide +kernel
 
-def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Pool) := do
+-- Keep addition abstract when checking the normalized table. This avoids
+-- reducing open additions by recursion on a large delay. The exported
+-- parser and implementation both instantiate it with checked addition.
+def parsePublic (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
+    Except String (Projection.Extension Pool) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
-  Projection.resolve projections [] Events.builtins rest collections
+  Projection.resolve publicFields [] Events.builtins rest collections
     (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing)
+    (policy := some ⟨[("adminDelay",governance.adminDelay),
+      ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee)],add⟩)
 
-def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
+def publicFor := parsePublic Checked.add
+def symbolicAPI (add : Nat → Nat → Option Nat) :=
+  (parsePublic add publicTokens).toOption.get (by rfl)
+def publicAPI := symbolicAPI Checked.add
 
 -- Reduce header projections once so unchanged methods share terms across
--- edits. Keep the dependent body intact except for the library adapter.
+-- edits. Expose scalar updates to inference while keeping their tests,
+-- checked operations and control flow intact.
 -- In publicRealized, the kernel checks the whole list against the parser.
 open Lean Meta Elab in
 elab "local_endpoints% " table:term : term => do
@@ -221,8 +220,31 @@ elab "local_endpoints% " table:term : term => do
   let ty ← whnf (← inferType ds)
   let rows ← (← DSL.StaticList.elements ds).mapM fun e => do
     let row ← withCanUnfoldPred (fun cfg info =>
-        if [``DSL.Fixed.action, ``DSL.Fixed.query].contains info.name then pure false else canUnfoldDefault cfg info)
+        if [``DSL.Fixed.action, ``DSL.Fixed.query, ``DSL.Fixed.Projection.Publish.endpoint].contains info.name
+        then pure false else canUnfoldDefault cfg info)
       (whnf e)
+    if row.isAppOf ``DSL.Fixed.Projection.Publish.endpoint then
+      let keep := [``LE.le, ``LT.lt, ``Eq, ``DSL.Fixed.require, ``DSL.Fixed.action,
+        ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.add,
+        ``DSL.Fixed.Context.sender, ``DSL.Fixed.Context.time]
+      let body ← withCanUnfoldPred (fun cfg info =>
+        if keep.contains info.name then pure false else canUnfoldDefault cfg info)
+        (reduce row (skipTypes := false))
+      -- The operation is a parameter here. Use the same numeral syntax
+      -- as the bytecode traces before instantiating it with Checked.add.
+      -- Otherwise equality can unfold an open sum once per unit of delay.
+      let body := body.replace fun e => do
+        guard (e.isApp && e.getAppFn.isFVar && e.getAppNumArgs == 2 && e.getAppArgs.any (·.isLit))
+        return mkAppN e.getAppFn (e.getAppArgs.map fun arg => match arg with
+          | .lit (.natVal n) => mkNatLit n
+          | _ => arg)
+      -- Reduction skips instances. Rebuild the decision procedure from
+      -- the normalized predicate to keep argument projections in sync.
+      return ← Meta.transform body (pre := fun e => do
+        if e.isAppOfArity ``DSL.Fixed.require 2 then
+          let inst ← synthInstance (mkApp (mkConst ``Decidable) e.appFn!.appArg!)
+          return .done (mkApp e.appFn! inst)
+        return .continue)
     let query := row.isAppOfArity ``DSL.Fixed.query 5
     unless query || row.isAppOfArity ``DSL.Fixed.action 4 do return row
     let args := row.getAppArgs
@@ -235,7 +257,10 @@ elab "local_endpoints% " table:term : term => do
     return mkApp head body
   mkListLit ty.appArg! rows.toList
 
-def baseMethods := local_endpoints% publicAPI.methods
+def symbolicMethods (add : Nat → Nat → Option Nat) := local_endpoints% (symbolicAPI add).methods
+theorem symbolicCorrect (add : Nat → Nat → Option Nat) :
+    symbolicMethods add = (symbolicAPI add).methods := rfl
+def baseMethods := symbolicMethods Checked.add
 
 def PublicRealized (raw : List Nat) : Prop :=
   ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
@@ -243,7 +268,9 @@ def PublicRealized (raw : List Nat) : Prop :=
     baseMethods = ext.methods
 
 theorem publicRealized : PublicRealized publicBytes :=
-  ⟨publicTokens, publicAPI, publicLexed, (Option.some_get _).symm, rfl, rfl⟩
+  ⟨publicTokens, publicAPI, publicLexed,
+    (Option.some_get (x := (publicFor publicTokens).toOption) (by rfl)).symm,
+    rfl, symbolicCorrect Checked.add⟩
 
 def extensionFor (raw : List Nat) :=
   (sourceTail raw).bind fun ts => Projection.resolve projections baseMethods Events.builtins ts collections
