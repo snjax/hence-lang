@@ -1,5 +1,9 @@
 contract ThreePool {
+  external view A() = currentAmp()
   include deposits
+
+  external view get_dy(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)
+  external view get_dy_underlying(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, true)
   include trades
   include withdrawals
   include amplification

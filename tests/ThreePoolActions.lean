@@ -206,4 +206,50 @@ def reads (m : Endpoint Pool) (i : Nat) (expected : Option Nat) : Bool :=
 #guard (parse (cancel.replace "feeDeadline" "balances")).toOption.isNone
 #guard (parse ((cancel.replace "release()" "release(i: UInt)").replace
   "feeDeadline" "balances[i]")).toOption.isNone
+
+-- A library view can only consume its declared runtime inputs and typed
+-- constant suffix. No implicit cast and no argument reordering.
+namespace Forwarding
+def scaled (n : Nat) (s : Nat) (_ : DSL.Fixed.Context) (x : Nat) : Flow Nat :=
+  pure (s + n * x)
+
+def read (src : String) : Option (Endpoint Nat) := do
+  let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let ext ← (Projection.resolve [] [] [] tokens (library :=
+    [⟨"scale",[.scalar .uint],[.scalar .uint],.uint,scaled⟩])).toOption
+  let [row] := ext.methods | none
+  return row
+
+def call := "external view price(amount: UInt) = scale(amount, 3) }"
+def returned (src : String) : Option (List Nat) := do
+  let row ← read src
+  let .done receipt := row.admit 7 ⟨1,2,3⟩ [12] | none
+  return receipt.values
+#guard returned call == some [43]
+#guard returned (call.replace "3" "4") == some [55]
+#guard returned (call.replace "UInt" "UInt@uint256") == some [43]
+#guard (read (call.replace "UInt" "address")).isNone
+#guard (read (call.replace "amount, 3" "3, amount")).isNone
+#guard (read (call.replace "3" (toString (2^256 : Nat)))).isNone
+#guard (read (call.replace "3" "true")).isNone
+#guard (read (call.replace "3" "amount")).isNone
+#guard (read (call.replace "amount" "scale")).isNone
+#guard (read (call.replace "3" "3, 4")).isNone
+#guard (read (call.replace ", 3" "")).isNone
+
+def request := "view f(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)"
+def parseQuote (src : String) : Option (Endpoint Pool) := do
+  let ts ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let some (m,[]) ← (Projection.LibraryView.parse? pricing [] ts).toOption | none
+  return m
+
+#guard (parseQuote request).isSome
+#guard (parseQuote (request.replace "Int@int128" "UInt")).isNone
+#guard (parseQuote (request.replace "Int@int128" "Int")).isNone
+#guard (parseQuote (request.replace "false" "0")).isNone
+#guard (parseQuote (request.replace "i, j" "j, i")).isNone
+#guard (parseQuote (request.replace "i, j" "i, i")).isNone
+#guard (parseQuote (request.replace "j:" "i:")).isNone
+#guard (parseQuote (request.replace "quote" "other")).isNone
+end Forwarding
 end ThreePoolActions

@@ -1,10 +1,19 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, two cancellations and the two pause controls. The other 20 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 14 getters, three pricing views, two cancellations and the two pause controls. The other 17 methods live in named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
 
 A declaration determines the signature, argument checks and return type. For example, `amounts: uint256[3]` takes one ABI argument and three words of calldata. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.
+
+The public module specializes one library function for two ABI entries.
+
+```text
+external view get_dy(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)
+external view get_dy_underlying(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, true)
+```
+
+Both accept exactly three arguments. The last Boolean in each expression selects the conversion rule at compile time. The [pricing library](../../Hence/DSL/ThreePool/Assets.lean) decodes the signed indices, checks the coin bounds and reads the current amplification factor using the frame timestamp. Negative indices, indices above 2 and equal indices revert. The compiler checks the parameter types and order before applying the constants. The verifier binds both definitions to the approved module bytes. This import is part of the shared model. User extensions currently expose only the fields and transitions documented below.
 
 The pool model declares three assets. These two lines expose each asset address and its reserve.
 

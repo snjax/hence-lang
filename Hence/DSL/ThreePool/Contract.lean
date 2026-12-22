@@ -16,8 +16,6 @@ def governance : Governance := by_elab
 -- Public.hence chooses where each block appears in the ABI.
 def coreBlocks : Projection.Blocks Pool := [
 ("deposits", api (s, msg) {
-  view A() : uint256 => do return ← s.amp msg.time
-
   view get_virtual_price() : uint256 => do
     let d ← getD_mem s.balances (← s.amp msg.time)
     return ← mulDiv d precision (← s.supply)
@@ -47,9 +45,6 @@ def coreBlocks : Projection.Blocks Pool := [
 }),
 
 ("trades", api (s, msg) {
-  view get_dy(i: int128, j: int128, dx: uint256) : uint256 => s.quote msg i j dx false
-  view get_dy_underlying(i: int128, j: int128, dx: uint256) : uint256 => s.quote msg i j dx true
-
   external exchange(i: int128, j: int128, dx: uint256, minimum: uint256) => do
     require (!s.killed)
     let i ← index i 3
@@ -171,6 +166,11 @@ def coreBlocks : Projection.Blocks Pool := [
     commit {s with balances}
 })]
 
+def pricing : List (Projection.LibraryView Pool) :=
+  [⟨"quote", [.scalar .int128,.scalar .int128,.scalar .uint], [.scalar .bool], .uint,
+    fun underlying s msg i j dx => s.quote msg i j dx underlying⟩,
+   ⟨"currentAmp", [], [], .uint, fun s msg => show Flow Nat from do return ← s.amp msg.time⟩]
+
 def collections : List (Projection.Indexed Pool) :=
   [⟨"coins",.address,3,fun s => s.coins.get⟩, ⟨"balances",.uint,3,fun s => s.balances.get⟩]
 
@@ -206,7 +206,7 @@ def publicFor (tokens : Source.Tokens) : Except String (Projection.Extension Poo
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
   Projection.resolve projections [] Events.builtins rest collections
-    (methodLimit := rest.length) (blocks := coreBlocks)
+    (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing)
 
 def publicAPI := (publicFor publicTokens).toOption.get (by decide +kernel)
 
@@ -218,10 +218,13 @@ elab "local_endpoints% " table:term : term => do
   Term.synthesizeSyntheticMVarsNoPostponing
   let ds ← instantiateMVars ds
   let ty ← whnf (← inferType ds)
-  let rows ← (← DSL.StaticList.elements ds).mapM fun e =>
-    withCanUnfoldPred (fun cfg info =>
+  let rows ← (← DSL.StaticList.elements ds).mapM fun e => do
+    let row ← withCanUnfoldPred (fun cfg info =>
         if [``DSL.Fixed.action, ``DSL.Fixed.query].contains info.name then pure false else canUnfoldDefault cfg info)
       (whnf e)
+    if row.isAppOfArity ``DSL.Fixed.query 5 && row.appArg!.isAppOf ``DSL.Fixed.applyArgs then
+      return mkApp row.appFn! (← whnf row.appArg!)
+    return row
   mkListLit ty.appArg! rows.toList
 
 def baseMethods := local_endpoints% publicAPI.methods

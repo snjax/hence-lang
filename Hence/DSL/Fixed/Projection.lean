@@ -147,8 +147,63 @@ private def indexed? (arrays : List (Indexed σ)) (env : Source.Bindings)
     once in the source. Their order in this table has no ABI significance. -/
 abbrev Blocks (σ : Type) := List (String × List (Endpoint σ))
 
+/-- A library view has a typed ABI prefix and optional static arguments.
+    Configuration specializes the function before any runtime input is decoded.
+    The body cannot emit an event or replace the host state. -/
+structure LibraryView (σ : Type) where
+  name : String
+  inputs : List Field
+  config : List Field
+  output : Atom
+  body : Args config (σ → Context → Args inputs (Flow Nat))
+
+namespace LibraryView
+private def parameter : Source.Tokens → Except String ((String × Field) × Source.Tokens)
+  | x :: ":" :: "Int" :: "@" :: "int128" :: ts => pure ((x,.scalar .int128),ts)
+  | x :: ":" :: "UInt" :: "@" :: "uint256" :: ts => pure ((x,.scalar .uint),ts)
+  | x :: ":" :: "UInt" :: ts => pure ((x,.scalar .uint),ts)
+  | x :: ":" :: "address" :: ts => pure ((x,.scalar .address),ts)
+  | x :: ":" :: "bool" :: ts => pure ((x,.scalar .bool),ts)
+  | _ => throw "expected a typed scalar parameter"
+
+private def argument : Source.Tokens → Except String (String × Source.Tokens)
+  | x :: ts => pure (x,ts)
+  | [] => throw "expected an argument"
+
+private def constant : Field → String → Except String Nat
+  | .scalar .bool, "true" => pure 1
+  | .scalar .bool, "false" => pure 0
+  | .scalar .uint, x => do
+    let n ← Source.literal x
+    unless Atom.uint.accepts n do throw "expected a uint256 literal"
+    return n
+  | _, _ => throw "expected a matching bool or UInt literal"
+
+def parse? (library : List (LibraryView σ)) (env : Source.Bindings)
+    (ts : Source.Tokens) : Except String (Option (Endpoint σ × Source.Tokens)) := do
+  let "view" :: name :: rest := ts | return none
+  let ")" :: "=" :: _ :: "(" :: _ := rest.dropWhile (· != ")") | return none
+  let (ps,"=" :: fn :: args) ← Source.arguments parameter rest
+    | throw "expected a library view application"
+  let [f] := library.filter (·.name == fn) | throw s!"unknown or ambiguous library view {fn}"
+  Source.fresh {} [] name
+  let mut scope := env
+  for (x,_) in ps do
+    Source.fresh {} scope x
+    if x == fn then throw s!"parameter shadows {fn}"
+    scope := (x,⟨.nat,.lit 0,false⟩) :: scope
+  unless ps.map Prod.snd == f.inputs do throw s!"wrong parameter types for {fn}"
+  let (xs,more) ← Source.arguments argument args
+  unless xs.take ps.length == ps.map Prod.fst && xs.length == ps.length + f.config.length do
+    throw s!"pass each parameter to {fn} once in order, followed by its constants"
+  let cfg ← (f.config.zip (xs.drop ps.length)).mapM fun (t,x) => constant t x
+  let row := query name f.inputs f.output (applyArgs f.config f.body cfg)
+  return some (row,more)
+end LibraryView
+
 /-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
+    (library : List (LibraryView σ))
     (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => do
@@ -159,18 +214,21 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
     Source.fresh {} [] name
     let ([(_,rows)],remaining) := blocks.partition (·.1 == name)
       | throw s!"unknown, ambiguous or repeated include {name}"
-    return rows ++ (← additional schema arrays env events remaining n rest)
+    return rows ++ (← additional schema arrays library env events remaining n rest)
   | n+1, "external" :: rest => do
     if let some (row,more) ← indexed? arrays env rest then
-      return row :: (← additional schema arrays env events blocks n more)
+      return row :: (← additional schema arrays library env events blocks n more)
+    if let some (row,more) ← LibraryView.parse? library env rest then
+      return row :: (← additional schema arrays library env events blocks n more)
     let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
     if wide then throw "unsupported bytes32 output"
-    return (← endpoint schema events m) :: (← additional schema arrays env events blocks n more)
+    return (← endpoint schema events m) :: (← additional schema arrays library env events blocks n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
-    (methodLimit : Nat := 16) (blocks : Blocks σ := []) :
+    (methodLimit : Nat := 16) (blocks : Blocks σ := [])
+    (library : List (LibraryView σ) := []) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
@@ -179,7 +237,7 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     Source.fresh {} env a.field
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
-  let ms ← Source.runParser (additional schema arrays env events blocks methodLimit rest)
+  let ms ← Source.runParser (additional schema arrays library env events blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)
