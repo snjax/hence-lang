@@ -45,6 +45,17 @@ On clean revision `7efadc82`, all eight variants passed each of the six stages i
 
 Proof generation took 5,056 seconds in aggregate and independent verification took 4,778 seconds on a shared machine. These totals cover eight packages. They identify a build-time cost to track. This test exercises the ten-method Stable model. The separate historical 3pool gate remains open.
 
+### Independent specifications
+
+An offline installation of the dev archive at `b7719caa` (SHA-256 `9b1a4bbc94462ade2e649d2c9e1610d77da417b69cc821df442c4fe62ba3c52f`) accepted both [second-round projects](tests/auto/holdout-2/README.md) without a compiler change. Each ran through `explain`, source-only `prove`, `build --qualify`, package relocation, `verify --qualify` and `prove --check --package` in kernel mode. The certificates apply to finite direct frames after installation at fixed addresses. Creation and funded outcomes have explicit gas premises.
+
+| Project | Methods reached | Creation / runtime bytes | Anvil deploy gas | Property carried to bytecode |
+|---|---:|---:|---:|---|
+| ExitVault | 8/8 | 611 / 578 | 244,769 | Backing per share cannot decrease while shares remain positive. Zero supply is terminal. |
+| RevolvingMarket | 12/12 | 845 / 827 | 254,063 | The sum of idle funds, standby funds and principal stays constant. |
+
+The [first pair](tests/auto/holdout-1/README.md) exposed an automation failure on StagedVault. Both property checks passed after the fix, including transfer to the original packages. Across all four projects [Anvil](scripts/test_auto_holdouts.py) checked six deployments, 50 successes, 41 expected reverts, 1,478 getter results and 30 invalid addresses. Rerun the [installed CLI regression](npm/holdouts.sh) on future builds. These are now known cases. The release gate still needs unseen projects after the last compiler change.
+
 ### Historical protocol checks
 
 The historical generators implement a narrower set of changes than Auto. These results cover the supplied models and their deployed dependencies. They do not establish equivalence to every historical deployment.
@@ -54,6 +65,7 @@ The historical generators implement a narrower set of changes than Auto. These r
 | Market | [Five creations and both pools](examples/historical/Exchange.md), reference rate 997/1000 | 168 further requests, 190 child calls, 8,162,608 gas including creation |
 | Market | [Rebuild at 768/1024](scripts/test_market_fee.py) with the same transaction inputs | 173 transactions, 190 child calls, 8,162,416 gas |
 | ThreePool | [Reference linked model](examples/historical/ThreePool.md) with LP and three coins | 64 transactions, 47 child calls, 6,117,185 gas |
+| ThreePool | [Two deadline changes, event and getter](examples/historical/ThreePoolActions.hence) | 41/41 successful entries, 78 transactions, 47 child calls, 6,528,103 gas. Runtime 8,776 bytes |
 | ThreePool | [Eight-decimal pair](examples/historical/ThreePoolUnits.hence) on a different workload | 41 transactions, 45 child calls, 5,683,079 gas. Runtime shrank from 8,553 to 8,532 bytes |
 
 An admitted Market history has an execution in request order. [ServiceRoots.Prefixes](Hence/IR/Auto/ServicePrefixes.lean) also describes the ledger and first obstruction for arbitrary lists. [JointHistory](Hence/IR/Auto/Batch/JournalPrefix.lean) ties pool, LP and token results to a common execution in ThreePool. The universal results allow an explicit collision witness for distinct storage keys. A concrete `--requests` check verifies the required separation for that sequence. Keep these scopes separate in release claims.
