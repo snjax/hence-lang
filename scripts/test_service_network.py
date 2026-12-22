@@ -91,7 +91,10 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
     ∃ s, Market.Replay.Next.Direct accountBook d.target (ServiceRoots.inspect plan launched xs).2 s ∧
       Market.Replay.Next.Swaps accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Routes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
-      Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 := by
+      Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
+        (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
@@ -248,8 +251,7 @@ private def compareExchanges (k : World.Execution.State) :
   | i::rest => do
     let f := i.frame
     let prediction := if serviceRoots.any (fun d => d.target == f.owner)
-      then Next.swap accountBook f.owner k i <|> Next.route accountBook f.owner k i <|>
-        Next.liquidity accountBook f.owner k i
+      then Next.interaction accountBook f.owner k i
       else none
     let ([q],actual) ← driveJournal k [i] | none
     match prediction with
@@ -276,10 +278,11 @@ private def allExchanges : Bool :=
       let passed := (selected.filter (·.2.1)).map Prod.fst
       selected.length == total && passed.length == wins && (selected.map (·.2.2)).sum == children &&
         tags.all passed.contains
-    rows.length == 90 &&
+    rows.length == 111 &&
       group (0 :: Next.swapRows.map (·.row.tag)) 39 11 41 &&
       group (Next.routeRows.map (·.row.tag)) 33 8 109 &&
-      group (Next.liquidityRows.map (·.row.tag)) 18 7 22
+      group (Next.liquidityRows.map (·.row.tag)) 18 7 22 &&
+      group (Next.quoteRows.map (fun q => (Next.quoteOp q).row.tag)) 21 8 16
 
 example : allExchanges = true := by native_decide
 
@@ -363,6 +366,9 @@ def main():
         assert swap["rule"] == "Market.Replay.Next.Swaps" and swap["theorem"] == next_local["theorem"]
         assert swap["requires"] == ["directPoolEntry", "Request.payable", "Replay.inBook",
                                     "swapSelectorOrEmptyData"]
+        quotes = inputs["participants"]["nextQuote"]
+        assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
+        assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")

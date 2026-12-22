@@ -54,7 +54,8 @@ def main():
         assert swap["forecast"] == "Market.Replay.Next.swap"
         assert swap["parent"] == "Market.Direct.execute" and swap["children"] == "World.Execution.run"
         assert swap["outcomes"] == ["declined", "unsupported", "exactReceiptAndSettlement"]
-        for key, name, count in (("nextRoute", "route", 8), ("nextLiquidity", "liquidity", 2)):
+        for key, name, count in (("nextRoute", "route", 8), ("nextLiquidity", "liquidity", 2),
+                                 ("nextQuote", "quote", 4)):
             prediction = participants[key]
             assert prediction["methods"] == count and not prediction["receive"]
             assert prediction["forecast"] == "Market.Replay.Next." + name

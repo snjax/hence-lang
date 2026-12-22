@@ -602,6 +602,7 @@ Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.JournalBudget
 Hence.IR.Auto.ServiceAuto
+Hence.IR.Auto.ServiceForecast
 Hence.IR.Auto.ServiceFunds
 Hence.IR.Auto.ServiceJournal
 Hence.IR.Auto.ServiceLocalInputs
@@ -621,6 +622,7 @@ Hence.IR.Auto.TokenPeers
 Hence.IR.Auto.TokenReceipts
 Hence.IR.Auto.UniqueCells
 Hence.IR.Bucket
+Hence.IR.BucketGate
 Hence.IR.BucketHead
 Hence.IR.Dispatch
 Hence.IR.GatedBucket
@@ -697,8 +699,10 @@ Hence.Market.LiveInputs
 Hence.Market.LocalSpec
 Hence.Market.Meter
 Hence.Market.NetworkDelivery
-Hence.Market.NextLocal
+Hence.Market.NextInteraction
 Hence.Market.NextLiquidity
+Hence.Market.NextLocal
+Hence.Market.NextQuote
 Hence.Market.NextRoute
 Hence.Market.NextSwap
 Hence.Market.Operation

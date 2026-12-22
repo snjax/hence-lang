@@ -1,7 +1,5 @@
 import Hence.Market.Delivery
-import Hence.Market.NextLocal
-import Hence.Market.NextRoute
-import Hence.Market.NextLiquidity
+import Hence.Market.NextInteraction
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -28,7 +26,7 @@ theorem Delivery.rootRule (h : Delivery lp base actions boot body)
 namespace Replay.Next
 
 /-- For the longest executable prefix, every covered pool has one audited
-    state for local forecasts, direct and routed swaps, and liquidity changes. -/
+    state for the local and interacting methods, including quotes. -/
 def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
     (tokens : List Address) (j : State) : Prop :=
   ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs
@@ -39,7 +37,9 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
           (calls.map (RecordedCall.pack Exchange.Invocation.mk)) s ∧
         DSL.Exchange.Valid s ∧
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
-        Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧ LiquidityCalls who d.target k
+        Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
+        LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
+        Series.Sound k (interaction who d.target k)
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
@@ -59,9 +59,12 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have img := (audit.1.2.1.1 d (subset mem)).trans (images d mem)
   have native := (linked d (subset mem)).native
   have sep := audit.1.1.valid d mem
+  have trades := swaps img native valid clean atSite sep
+  have routed := routes img native valid clean atSite sep
+  have liquidity := liquidityCalls img native valid clean atSite sep
+  have prices := quotes img native valid clean atSite sep
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    swaps img native valid clean atSite sep, routes img native valid clean atSite sep,
-    liquidityCalls img native valid clean atSite sep⟩
+    trades,routed,liquidity,prices,combined trades routed liquidity prices⟩
 
 end Replay.Next
 

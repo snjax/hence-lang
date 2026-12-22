@@ -21,6 +21,7 @@ LOCAL_FRAME_GAS = 76115
 SWAP_METHODS = 8
 ROUTE_METHODS = 8
 LIQUIDITY_METHODS = 2
+QUOTE_METHODS = 4
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
 # Otherwise Lean can lose their inferred values before evaluating the checks.
@@ -77,7 +78,11 @@ def network_literals(files):
         f"\nexample : Market.Replay.Next.gas = {LOCAL_FRAME_GAS} := rfl\n"
         f"example : Market.Replay.Next.swapRows.length = {SWAP_METHODS} := rfl\n"
         f"example : Market.Replay.Next.routeRows.length = {ROUTE_METHODS} := rfl\n"
-        f"example : Market.Replay.Next.liquidityRows.length = {LIQUIDITY_METHODS} := rfl\n")
+        f"example : Market.Replay.Next.liquidityRows.length = {LIQUIDITY_METHODS} := rfl\n"
+        f"example : Market.Replay.Next.quoteRows.length = {QUOTE_METHODS} := rfl\n"
+        "example : Market.Replay.Next.methods.length = 34 := rfl\n"
+        "example : (Market.Replay.Next.methods.map Market.Operation.endpoint).Perm "
+        "DSL.Exchange.Full.program.endpoints := Market.Replay.Next.surface\n")
 
 
 def static_proof(model):
@@ -148,7 +153,8 @@ def participant_report():
                           receive=True),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
-                               "Market.Liquidity.routeResult"))
+                               "Market.Liquidity.routeResult"),
+        nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"))
 
 
 def history_report():
