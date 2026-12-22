@@ -1,4 +1,5 @@
-import Hence.IR.Auto.Batch.JournalBook
+import Hence.IR.Auto.Batch.JournalClosed
+import Hence.IR.Auto.ServiceForecast
 import Hence.IR.Auto.Batch.ReadEstimates
 
 /-! Use a checked history as the starting point for a funded Fixed call.
@@ -177,19 +178,18 @@ private theorem nextRows {selected : List (DSL.Fixed.Endpoint σ)}
       obtain ⟨⟨_,proof,price⟩,rest⟩ := rows
       exact ⟨nextRead closed narrow gated effects native image start initial proof price,ih rest⟩
 
-/-- The selected run determines only a finite address set. For *every*
-    direct request list, inspect its executed prefix. Whenever that prefix
-    fits the set, all priced methods can start from the same client and
-    token models. No successful receipt or final journal is an input. -/
+/-- The selected run exhibits one checked book. Every separated book
+    supports the same next-call claims after each covered direct prefix,
+    including histories with new owners and spenders. -/
 def PrefixResult (init rt : Bytes) (encode : σ → List Nat) (pre : σ → EVM.Storage.State → Prop)
     (peers : Images) (txs : List Transaction) (roots : List Root)
     (token : Address) (books : List Book) (requests : List Request)
     (claim : List Nat → List RecordedCall → Address → State → σ → Prop) : Prop :=
   ∃ a trace last, deploy ((init,rt)::peers) txs roots = some a ∧
     driveJournal a.entry requests = some (trace,last) ∧
-    let who := infer token books trace
-    ready who books = true ∧ direct a requests = true ∧ inBook who token books trace = true ∧
-    ∀ xs, direct a xs = true →
+    let selected := infer token books trace
+    ready selected books = true ∧ direct a requests = true ∧ inBook selected token books trace = true ∧
+    ∀ who, ready who books = true → ∀ xs, direct a xs = true →
       let (qs,k) := inspect a.entry xs
       inBook who token books qs = true →
       ∃ s, pre s (project k a.client.target) ∧
@@ -215,6 +215,61 @@ variable {scope : Type} {token : Address} {catalog : Catalogs} {initial : DSL.St
   {targets : σ → List Nat} {codes : List Bytes} {accounted : Accounting}
   {indices : List Nat} {ts : List Remote.Hint}
 
+private theorem inBook.prefix {who : List Nat} {token : Address} {books : List Book}
+    {qs rs : List RecordedCall} (ok : inBook who token books (qs ++ rs) = true) :
+    inBook who token books qs = true := by
+  simp only [inBook,Leaf.Ledger.collect,visits,List.flatMap_append,List.filter_append,
+    List.filterMap_append,Bool.and_eq_true,AddressBook.covers,TokenPeers.calls,
+    List.all_eq_true,List.mem_eraseDups,List.mem_append] at ok ⊢
+  exact ⟨fun p h => ok.1 _ (.inl h),fun b h call m => ok.2 b h _ (.inl m)⟩
+
+private theorem driveJournal.cut {j z : State} {xs ys : List Request} {all : List RecordedCall}
+    (ran : driveJournal j (xs ++ ys) = some (all,z)) :
+    ∃ qs rs k, all = qs ++ rs ∧ driveJournal j xs = some (qs,k) ∧ driveJournal k ys = some (rs,z) := by
+  rw [driveJournal_append] at ran
+  cases before : driveJournal j xs with
+  | none => simp [before] at ran
+  | some t =>
+    obtain ⟨qs,k⟩ := t
+    cases after : driveJournal k ys with
+    | none => simp [before,after] at ran
+    | some u =>
+      obtain ⟨rs,f⟩ := u
+      simp only [before,after,bind,Option.bind,pure,Pure.pure,Option.some.injEq,Prod.mk.injEq] at ran
+      exact ⟨qs,rs,k,ran.1.symm,rfl,ran.2 ▸ after⟩
+
+/-- Compose a priced table with *any* admission policy certified for the
+    same deployment. Split an accepted request list anywhere, including
+    before handoff or after the last call. Both pieces reconstruct the
+    actual journal. In particular the next-call claim needs no observed
+    receipts, touched-key assumptions or successful-prefix hypothesis. -/
+theorem PrefixResult.admitted
+    {claim : List Nat → List RecordedCall → Address → State → σ → Prop}
+    [DecidablePred accepts] {policy : Admission}
+    (result : PrefixResult init rt encode pre peers txs roots token books requests claim)
+    (history : Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
+      catalog initial p accepts rejection policy)
+    {a : Deployment} (deployed : deploy ((init,rt)::peers) txs roots = some a)
+    {who : List Nat} (domain : ready who books = true) {xs ys : List Request}
+    (ok : policy.check a who token books p.key accepts (xs ++ ys) = true) :
+    ∃ qs rs k z, driveJournal a.entry (xs ++ ys) = some (qs ++ rs,z) ∧
+      driveJournal a.entry xs = some (qs,k) ∧ qs.length = xs.length ∧
+      driveJournal k ys = some (rs,z) ∧
+      ∃ s, pre s (project k a.client.target) ∧
+        Timed.Exact (encode s) (project k a.client.target) ∧ claim who qs a.client.target k s := by
+  obtain ⟨_,_,_,image,_,_,_,_,all⟩ := result
+  obtain ⟨_,_,activation,_,complete⟩ := history
+  cases Option.some.inj (deployed.symm.trans image)
+  cases Option.some.inj (deployed.symm.trans activation)
+  obtain ⟨trace,z,ran,_,_,covered,_⟩ := complete who domain _ ok
+  obtain ⟨qs,rs,k,rfl,before,after⟩ := driveJournal.cut ran
+  have inputs := Admission.isDirect ok
+  rw [direct,List.all_append,Bool.and_eq_true] at inputs
+  have next := all who domain xs inputs.1
+  rw [inspect.ofRun before] at next
+  refine ⟨qs,rs,k,z,ran,before,?_,after,next (inBook.prefix covered)⟩
+  simpa only [List.length_map] using congrArg List.length (ServiceRoots.journalOrder before)
+
 theorem prefixResult
     {claim : List Nat → List RecordedCall → Address → State → σ → Prop}
     (active : FromActivation init rt plan ctor encode inv router ds groups pre
@@ -232,7 +287,7 @@ theorem prefixResult
         ∃ t, Extended l accepts (Authored p) initial qs t ∧ l.ready k t) →
       claim who qs d.request.addr k s) :
     PrefixResult init rt encode pre peers txs roots token books requests claim := by
-  obtain ⟨a,item,image,network,trace,last,ran,valid,directRun,coveredRun,_,all⟩ := past
+  obtain ⟨a,item,image,network,trace,last,ran,valid,directRun,coveredRun,all⟩ := past
   obtain ⟨d,t,fee,_,found,native,created,_⟩ := active
   have links : a.client.target = d.request.addr ∧ item = client d init rt t fee := by
     have deployed := image
@@ -244,13 +299,13 @@ theorem prefixResult
     cases Option.some.inj deployed
     exact ⟨rfl,(List.cons.inj network).1.symm⟩
   refine ⟨a,trace,last,image,ran,valid,directRun,coveredRun,?_⟩
-  intro xs directAll
+  intro who domain xs directAll
   cases seen : inspect a.entry xs with
   | mk qs k =>
     intro covered
     obtain ⟨past,_,eq,played,_⟩ := inspect.sound seen
     rw [eq,direct,List.all_append,Bool.and_eq_true] at directAll
-    obtain ⟨projected,accounts,leaf⟩ := all past qs k directAll.1 played covered
+    obtain ⟨projected,accounts,leaf⟩ := (all who domain).2 past qs k directAll.1 played covered
     have live := projected.2.1.1 item (by rw [network]; exact .head _)
     obtain ⟨_,_,_,_,result,same⟩ := projected.2.2 item (.head _)
     obtain ⟨_,_,_,s,_,_,_,_,_,_,_,rep,exactEnd,_⟩ := result

@@ -334,6 +334,10 @@ def inputs(work, package, rows):
     assert book["theorem"] == "JournalReplay.Participants.Certified"
     assert book["completion"]["scope"] == "JournalReplay.setupScope"
     assert book["lpPairsVisited"] == 1 and f"0x{150:040x}" in book["addresses"]
+    for name in ("localFrames", "coinReads", "lpReads", "moveFrames"):
+        assert extra[name]["admitted"] == dict(
+            rule="JournalReplay.Participants.PrefixResult.admitted", book=domain["book"],
+            histories=["closedHistories", "ordinaryHistories"], cut="any request boundary")
     assert book["pairs"] == len(book["addresses"])**2
     assert book["cellsPerCoin"] == book["pairs"] + len(book["addresses"])
     assert "JournalReplay.Participants.Certified boot body" in proof.read_text()

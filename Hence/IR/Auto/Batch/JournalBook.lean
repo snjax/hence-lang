@@ -1,10 +1,9 @@
 import Hence.IR.Auto.AddressBook
 import Hence.IR.Auto.Batch.JournalWhole
 
-/-! One certified address set for the client, its writable ledger and every
-    token book. A selected run builds the set. The theorem also covers any
-    completed direct history whose entered frames fit it, with no alternative
-    for a collision. No assumption about global slot injectivity is needed. -/
+/-! The selected run exhibits one separated address set. For every checked
+    set, the same journal covers the client, its writable ledger and every
+    token book. No assumption about global slot injectivity is needed. -/
 namespace Hence.IR.Auto.Batch.JournalReplay.Participants
 open World World.Execution ServiceReplay ProjectReplay AddressBook
 attribute [local irreducible] World.Execution.run Creation.run project Token.Cell.key Token.Cell.slot
@@ -89,8 +88,9 @@ def Certified (init rt : Bytes) (plan : Timed.Plan) (ctor : DSL.Fixed.Constructo
   ∃ a item, deploy ((init,rt)::peers) txs roots = some a ∧
     a.network = item :: roots.map (peer a.entry) ∧
     ∃ trace last, driveJournal a.entry requests = some (trace,last) ∧
-    let who := infer token books trace
-    ready who books = true ∧ direct a requests = true ∧ inBook who token books trace = true ∧
+    let selected := infer token books trace
+    ready selected books = true ∧ direct a requests = true ∧ inBook selected token books trace = true ∧
+    ∀ who, ready who books = true →
     (∀ xs, setupScope (some a) token p.key xs = true →
       inBook who token books (inspect a.entry xs).1 = true →
       direct a xs = true ∧ driveJournal a.entry xs = some (inspect a.entry xs) ∧
@@ -124,19 +124,20 @@ theorem certify
   cases Option.some.inj deployed
   simp only [tested,Bool.and_eq_true] at checks
   obtain ⟨⟨_,valid⟩,sample⟩ := checks
-  refine ⟨rfl,trace,last,ran,valid,(Bool.and_eq_true_iff.mp checked).1,sample,
-    fun _ => completes role image valid,?_⟩
+  refine ⟨rfl,trace,last,ran,valid,(Bool.and_eq_true_iff.mp checked).1,sample,?_⟩
+  intro who separated
+  refine ⟨fun _ => completes role image separated,?_⟩
   intro xs qs k inputs played access
   obtain ⟨_,_,exec,fit,self,_⟩ := automaticOfRun (providers := [token]) (books := [])
     image played (direct.iff.mp inputs)
   cases Option.some.inj (exec.symm.trans played)
   obtain ⟨_,_,run,_,_,_,projected⟩ := (all {}).2 xs fit
   cases Option.some.inj (played.symm.trans run)
-  simp only [inBook,ready,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem] at access valid
-  refine ⟨projected,?_,⟨_,valid.1.1⟩,rfl,family _ image xs qs k inputs fit played self _ (fun _ h => access.1 _ h)⟩
+  simp only [inBook,ready,Bool.and_eq_true,List.all_eq_true,List.contains_iff_mem] at access separated
+  refine ⟨projected,?_,⟨_,separated.1.1⟩,rfl,family _ image xs qs k inputs fit played self _ (fun _ h => access.1 _ h)⟩
   intro b m
   exact TokenPeers.fromOriginOn ((origins _ found s {}).1 b m) played self
-    (TokenPeers.separate.sound valid.1.2) (List.mem_append_left _ (List.mem_map_of_mem (valid.2 b m)))
+    (TokenPeers.separate.sound separated.1.2) (List.mem_append_left _ (List.mem_map_of_mem (separated.2 b m)))
     (AddressBook.covers.iff.mp (access.2 b m))
 
 end Hence.IR.Auto.Batch.JournalReplay.Participants

@@ -62,4 +62,27 @@ example {scope : Type} {token : World.Address} {catalog : Catalogs} {initial : D
       token books requests selected listed :=
   afterPrefix active past (by native_decide)
 
+-- A certificate for one sample must price the next method on any
+-- ready domain, at any cut of a separately admitted history.
+open Participants ServiceReplay World.Execution in
+example {scope : Type} {token : World.Address} {catalog : Catalogs} {initial : DSL.State}
+    {p : Dynamic.TextSource scope} {accepts : ExceptionSet} [DecidablePred accepts]
+    {rejection : Rejects catalog accepts} {policy : Participants.Admission}
+    {peers : Images} {txs : List Transaction} {roots : List Root} {books : List Book}
+    {sample xs ys : List Request} {a : Deployment} {who : List Nat}
+    (table : LocalAfter ThreePool.init code methods groups storage Ready peers txs roots
+      token books sample selected listed)
+    (complete : Participants.Closed ThreePool.init code creationPlan DSL.ThreePool.init storage Bounds
+      plan methods groups Ready peers txs roots token books catalog initial p accepts rejection policy)
+    (image : deploy ((ThreePool.init,code)::peers) txs roots = some a)
+    (domain : ready who books = true)
+    (accepted : policy.check a who token books p.key accepts (xs ++ ys) = true) :
+    ∃ qs rs k z, driveJournal a.entry (xs ++ ys) = some (qs ++ rs,z) ∧
+      driveJournal a.entry xs = some (qs,k) ∧ qs.length = xs.length ∧
+      driveJournal k ys = some (rs,z) ∧
+      ∃ s, Ready s (project k a.client.target) ∧
+        Timed.Exact (storage s) (project k a.client.target) ∧
+        obligations (NextLocal a.client.target k s) (pick methods selected) listed :=
+  PrefixResult.admitted table.2 complete image domain accepted
+
 end Hence.TestLocalFrames

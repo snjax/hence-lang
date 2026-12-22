@@ -87,7 +87,7 @@ def test : IO Unit := do
   let available := fun x => j.ledger.balance x - if x == {first["from"]} then {reserve} else 0
   let reduced : State := {{j with ledger := {{j.ledger with balance := available}}}}
   unless ordinary {{a with entry := reduced}} rest do throw <| IO.userError "exact reserve rejected"
-  let some (unlinked,_) := ServiceReplay.driveJournal reduced rest | throw <| IO.userError "ordinary history stopped"
+  let some (unlinked,other) := ServiceReplay.driveJournal reduced rest | throw <| IO.userError "ordinary history stopped"
   if unlinked.length != rest.length then throw <| IO.userError "missing receipt"
   for (start,requests) in [(j,xs),(reduced,rest)] do
     for (sender,_) in bills do
@@ -102,6 +102,29 @@ def test : IO Unit := do
   for (sender,n) in bills do
     unless k.ledger.balance sender + n == j.ledger.balance sender do
       throw <| IO.userError "settled fee mismatch"
+  -- Split the extended history at the end of the selected run, reusing
+  -- the actual journal. A spender seen only in a discarded call still
+  -- has to be checked, even though no committed LP allowance uses it.
+  let selected := Participants.infer lp books qs
+  let approve := fun (spender : Nat) keep => JournalReplay.call 0xabcd lp
+    (EVM.write 4 0x095ea7b3 ++ EVM.write 32 spender ++ EVM.write 32 7) 90000 1700000800 keep
+  let owner := JournalReplay.call 0xabcd a.client.target (EVM.write 4 0x8da5cb5b) 2324 1700000801 true
+  let extra := [approve 0xcafe true, approve 0xbeef false, owner, {{owner with frame := {{owner.frame with gas := 0}}}}]
+  for (setup,d,base,past,last) in [(true,a,xs,qs,k), (false,{{a with entry := reduced}},rest,unlinked,other)] do
+    let ys := base ++ extra
+    let chosen := Participants.derive lp books ys
+    let ordinary := fun users => Participants.admitDecoded (Dynamic.fields DSL.CurveLP.rename.params)
+      (CurveLP.price .set_name + 214) d users lp books (CurveLP.Accepts .set_name) ys
+    let locked := Participants.admit d chosen lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) ys
+    unless Participants.ready chosen books && ordinary chosen && locked == setup &&
+        !ordinary (chosen.erase 0xbeef) do throw <| IO.userError "wrong extended input scope"
+    let some (rs,endState) := ServiceReplay.driveJournal last extra | throw <| IO.userError "continuation stopped"
+    unless rs.map (·.receipt.exit.success) == [true,true,true,false] &&
+        endState.ledger.state.current lp (LP.limit 0xabcd 0xcafe) == 7 &&
+        endState.ledger.state.current lp (LP.limit 0xabcd 0xbeef) == 0 &&
+        !Participants.inBook selected lp books (past ++ rs) &&
+        !Participants.inBook (chosen.erase 0xbeef) lp books (past ++ rs) &&
+        Participants.inBook chosen lp books (past ++ rs) do throw <| IO.userError "wrong journal scope"
   IO.println s!"paid={{qs.length}} beforeSetup={{unlinked.length}} children={{nested}} payers={{bills.length}} charges={{bills.map Prod.snd}}"
 #eval test
 end Hence.Tests.PaidPool

@@ -344,6 +344,15 @@ def Admission.check (policy : Admission) (a : Deployment) (who : List Nat) (toke
   | .ordinary => admitOrdinary a who token books accepts
   | .decoded fs cost => admitDecoded fs cost a who token books accepts
 
+theorem Admission.isDirect {policy : Admission} [DecidablePred accepts]
+    (ok : policy.check a who token books key accepts xs = true) :
+    direct a xs = true := by
+  cases policy with
+  | handoff => exact (prepare ok).2.1
+  | ordinary | decoded _ _ =>
+    simp only [check,admitOrdinary,admitDecoded,screen,Bool.and_eq_true] at ok
+    exact ok.1.1.1
+
 def Admission.post (policy : Admission) (a : Deployment) (token : Address) (key : Nat) (k : State) :=
   match policy with
   | .handoff => (project k token).current key = a.client.target.val
