@@ -287,7 +287,7 @@ def participant_report():
             checkRunsFrames=True, replayGroups=["route"], mayRunEntireFrame=True, sufficientOnly=True,
             guarantees=["exactReceiptAndSettlement"]),
         nextSchedule=dict(
-            theorem="Market.Replay.Next.AfterPrefixes.schedule",
+            theorem="Market.Replay.Next.AfterPrefixesAt.schedule",
             deployed="Market.NetworkHistories.Deployed.schedule", rule="Market.Replay.Next.Schedule",
             check="Market.Replay.Next.checkSchedule", forecast="Market.Replay.Next.withPeers",
             requires=["Book.ready", "ServiceRoots.inPlan plan", "Request.payable", "stepCoverage",
@@ -296,6 +296,13 @@ def participant_report():
             peerPrefixFuelPerPath=1024, checkRunsFrames=True, mayRunEntireFrame=True,
             finalForecastRequired=False, sufficientOnly=True,
             guarantees=["definiteStepReceipts", "completeJournal"]),
+        nextCovered=dict(
+            theorem="Market.Replay.Next.Schedule.covered",
+            deployed="Market.NetworkHistories.Deployed.covered", rule="Market.Replay.Next.Covered",
+            check="Market.Replay.Next.checkCovered", requires=["nextSchedule", "finalFrameCoverage"],
+            finalCheck="Market.Replay.Book.checkFrames", prefixFuelPerPath=1024,
+            mayRunEntireFrame=True, finalForecastRequired=False, sufficientOnly=True,
+            guarantees=["definiteStepReceipts", "completeJournal", "Market.Replay.Book.Audited"]),
         nextSeries=series(False), nextMixed=series(True))
 
 

@@ -202,4 +202,10 @@ theorem NetworkHistories.Deployed.schedule {roots plan : List Bundle.Item} {toke
     Replay.Next.Schedule roots plan creator tokens j :=
   Replay.Next.AfterPrefixesAt.schedule h.2.2.2.1
 
+/-- Check the entire participant footprint, including the final step, from inputs. -/
+theorem NetworkHistories.Deployed.covered {roots plan : List Bundle.Item} {tokens : List Address}
+    {creator : Address} {j : State} (h : NetworkHistories.Deployed roots plan creator tokens j) :
+    Replay.Next.Covered serviceSpec.result roots plan creator tokens j :=
+  h.schedule.covered (fun who ready => (h.2.2.1 who ready).2.2)
+
 end Hence.Market

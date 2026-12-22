@@ -124,8 +124,9 @@ example :
      {i with frame.codeAt := coin.target},{i with frame.data := []},{i with frame.data := [0]},
      sample .getEthToTokenInputPrice].all (fun r => !accepts [r]) = true := by native_decide
 
--- The last request needs a step check, with no forecast or record check.
--- Every earlier step needs both to advance the ledger for its successor.
+-- An unlisted token key can only pass the execution-only check at the
+-- last step. Auditing also checks discarded frames and runs out of fuel
+-- on nonlocal code if there is no budget for the probe.
 open Market.Replay in
 private def schedules : Bool := Id.run do
   let j := Bundle.result initial [coin,market]
@@ -136,8 +137,12 @@ private def schedules : Bool := Id.run do
   let admit := fun who k =>
     Next.checkSchedule who [market] [coin,market] sender [coin.target] k
   let check := admit addresses j
+  let full := Next.checkCovered addresses [market] [coin,market] sender [coin.target] j
   return series [pool] && !series [pool,token] && check [] && check [pool,token,pool] &&
     check [pool,missing] && !check [pool,missing,pool] &&
+    full [] && full [pool,token,pool] && full [pool,token] &&
+    !full [missing] && !full [pool,missing] && !full [{missing with keep := false}] &&
+    !full [pool,missing,pool] && !Book.checkFrames addresses [market] [coin.target] 0 j pool &&
     !admit [owner.val] j [pool] && !check [token,{pool with frame.value := 1}] &&
     !check [pool,{token with frame.value := 1}] && !check [pool,{token with frame.codeAt := owner}] &&
     !check [pool,sample .approve owner.val sender] &&

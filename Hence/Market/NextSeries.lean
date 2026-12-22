@@ -1,6 +1,7 @@
 import Hence.IR.Auto.ServiceSchedule
 import Hence.IR.Auto.Batch.JournalWhole
 import Hence.Market.NextProgress
+import Hence.Market.BookFrames
 
 /-! Forecast a sequence of interacting Market calls after a checked prefix.
     Only the proof uses prefix inspection. The executable driver starts
@@ -187,11 +188,39 @@ def checkSchedule (who : List Nat) (roots plan : List Bundle.Item) (creator : Ad
   Book.ready who creator && Series.checks (withPeers who roots) (checkStep who roots plan)
     (fun q => Book.covers who roots tokens [q]) j xs
 
+/-- Inspect the final footprint as well, without asking for a receipt.
+    Completed sibling calls can require execution. -/
+def checkCovered (who : List Nat) (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) (xs : List Request) : Bool :=
+  Book.ready who creator && Series.checksWith (withPeers who roots) (checkStep who roots plan)
+    (fun q => Book.covers who roots tokens [q]) (Book.checkFrames who roots tokens 1024) j xs
+
 def Schedule (roots plan : List Bundle.Item) (creator : Address) (tokens : List Address)
     (j : State) : Prop :=
   ∀ who xs, checkSchedule who roots plan creator tokens j xs = true →
     Series.Scheduled (withPeers who roots) (checkStep who roots plan) j xs ∧
     ∃ qs k, driveJournal j xs = some (qs,k)
+
+def Covered (result : HistoryResult) (roots plan : List Bundle.Item) (creator : Address)
+    (tokens : List Address) (j : State) : Prop :=
+  ∀ who xs, checkCovered who roots plan creator tokens j xs = true →
+    Series.Scheduled (withPeers who roots) (checkStep who roots plan) j xs ∧
+    ∃ qs k, driveJournal j xs = some (qs,k) ∧
+      Book.Audited result roots plan creator tokens j who xs qs k
+
+theorem Schedule.covered {result : HistoryResult}
+    (h : Schedule roots plan creator tokens j)
+    (audit : Book.Executed result roots plan creator tokens j) :
+    Covered result roots plan creator tokens j := by
+  intro who xs yes
+  obtain ⟨ready,ok⟩ := Bool.and_eq_true_iff.mp yes
+  have steps := (h who xs (Bool.and_eq_true_iff.mpr ⟨ready,Series.checksWith.basic ok⟩)).1
+  obtain ⟨qs,k,ran,inside,seen⟩ := steps.records (accept := ServiceRoots.inPlan plan) ok
+    (fun _ _ admit => (Bool.and_eq_true_iff.mp admit).1)
+    (fun _ _ _ last done => Book.checkFrames.covers last done)
+  refine ⟨steps,qs,k,ran,audit who ready _ _ _ ran inside ?_⟩
+  simpa using joinedCoverage (prev:=[]) (who:=who) (roots:=roots) (tokens:=tokens)
+    (by simp [Book.covers,ServiceRoots.Checks.footprint,AddressBook.covers,TokenPeers.calls]) seen
 
 theorem schedule
     (h : ∀ xs, let (qs,k) := ServiceRoots.inspect plan j xs

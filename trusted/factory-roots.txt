@@ -175,6 +175,7 @@ Hence.Market.Advance
 Hence.Market.Baseline
 Hence.Market.Behavior
 Hence.Market.Book
+Hence.Market.BookFrames
 Hence.Market.Boot
 Hence.Market.Code
 Hence.Market.Decode

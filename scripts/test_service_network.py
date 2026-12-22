@@ -193,15 +193,17 @@ example (h : NetworkDelivery) :
 -- Check the real mixed requests from the post-CREATE ledger. Only the
 -- deployment guarantee is needed, independently of replay and admission.
 private theorem schedulePassed :
-    workload.any (Market.Replay.Next.checkSchedule accountBook serviceRoots plan creator tokenSites launched)
+    workload.any (Market.Replay.Next.checkCovered accountBook serviceRoots plan creator tokenSites launched)
       = true := by native_decide
 
 theorem scheduleRuns
     (h : Market.NetworkHistories.Deployed serviceRoots plan creator tokenSites launched) :
-    ∃ xs qs k, workload = some xs ∧ driveJournal launched xs = some (qs,k) := by
+    ∃ xs qs k, workload = some xs ∧ driveJournal launched xs = some (qs,k) ∧
+      Market.Replay.Book.Audited serviceSpec.result serviceRoots plan creator tokenSites
+        launched accountBook xs qs k := by
   obtain ⟨xs,input,pass⟩ := (Option.any_eq_true _ _).mp schedulePassed
-  obtain ⟨_,qs,k,ran⟩ := h.schedule accountBook xs pass
-  exact ⟨xs,qs,k,input,ran⟩
+  obtain ⟨_,qs,k,ran,audit⟩ := h.covered accountBook xs pass
+  exact ⟨xs,qs,k,input,ran,audit⟩
 
 -- Run the actual CREATE images. Keep separate allowances on the pool and
 -- token, discard a successful overwrite and read both original amounts.
@@ -977,7 +979,7 @@ def main():
         assert definite["replayGroups"] == ["route"]
         assert definite["guarantees"] == ["exactReceiptAndSettlement"]
         schedule = inputs["participants"]["nextSchedule"]
-        assert schedule["theorem"] == definite["theorem"] + ".schedule"
+        assert schedule["theorem"] == definite["theorem"] + "At.schedule"
         assert schedule["deployed"] == "Market.NetworkHistories.Deployed.schedule"
         assert schedule["rule"] == "Market.Replay.Next.Schedule"
         assert schedule["check"] == "Market.Replay.Next.checkSchedule"
@@ -989,6 +991,16 @@ def main():
         assert schedule["requires"] == ["Book.ready", "ServiceRoots.inPlan plan", "Request.payable",
                                         "stepCoverage", "Book.covers each nonfinal record"]
         assert schedule["guarantees"] == ["definiteStepReceipts", "completeJournal"]
+        covered = inputs["participants"]["nextCovered"]
+        assert covered["theorem"] == schedule["rule"] + ".covered"
+        assert covered["deployed"] == "Market.NetworkHistories.Deployed.covered"
+        assert covered["check"] == "Market.Replay.Next.checkCovered"
+        assert covered["finalCheck"] == "Market.Replay.Book.checkFrames"
+        assert covered["prefixFuelPerPath"] == 1024
+        assert covered["mayRunEntireFrame"] and covered["sufficientOnly"]
+        assert not covered["finalForecastRequired"]
+        assert covered["requires"] == ["nextSchedule", "finalFrameCoverage"]
+        assert covered["guarantees"] == schedule["guarantees"] + ["Market.Replay.Book.Audited"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]

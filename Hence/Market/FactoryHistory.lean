@@ -75,6 +75,8 @@ structure Progress (net : Profile) (k : State) (xs : List Issue)
   mixed : Next.Mixed (serviceSpecAt (initial net)).result
     (roots k xs) (plan k xs tokens) creator tokens k
   schedule : Next.Schedule (roots k xs) (plan k xs tokens) creator tokens k
+  covered : Next.Covered (serviceSpecAt (initial net)).result
+    (roots k xs) (plan k xs tokens) creator tokens k
 
 def Result (net : Profile) (j : State) (xs : List Issue) (tokens : List Address)
     (creator : Address) (who : List Nat) (trades : Option (List Request)) : Prop :=
@@ -125,7 +127,7 @@ theorem certify (h : Delivery lp base actions net.boot net.runtime)
     (fun d hd => (image d hd).trans h.image.2) atToken audit
   have series := Next.installSeriesAt subset after audit
   exact ⟨fun x hx => (assets x hx).2,k,ran,published,
-    ⟨participants,after,series.1,series.2,after.schedule⟩,
+    ⟨participants,after,series.1,series.2,after.schedule,after.schedule.covered audit⟩,
     Book.certifyAt (installed k xs tokens) start subset atRoot atToken ready used⟩
 
 open Batch.ValueReplay

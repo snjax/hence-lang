@@ -262,7 +262,7 @@ class Inventories(unittest.TestCase):
             roots = closure.policy(profile)
             for key, name in ((claim, "Hence.Market.FactoryHistory"), (claim, "Hence.IR.Auto.FactoryLink"),
                               (claim, "Hence.IR.Auto.FactoryStart"), (claim, "Hence.IR.Auto.FactorySeries"),
-                              (claim, "Hence.IR.GatedServiceTail"),
+                              (claim, "Hence.IR.GatedServiceTail"), (claim, "Hence.Market.BookFrames"),
                               (abi, "Hence.IR.Auto.AtomicFactory"), (abi, "Hence.DSL.Service.Json")):
                 with self.subTest(profile=profile, missing=name):
                     self.assertIn(name, roots[key])
