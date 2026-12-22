@@ -1,0 +1,71 @@
+contract StagedVault {
+  entity Holder(owner: address) { shares: UInt claim: UInt }
+  state backing, supply, pending: UInt
+  const cap = 10^18
+
+  invariant sum(Holder.shares) = supply
+  invariant sum(Holder.claim) = pending
+  invariant backing <= cap
+  invariant supply <= cap
+  invariant pending <= cap
+
+  constructor() {
+    let h = Holder(msg.sender)
+    backing = 29
+    supply = 11
+    h.shares = 11
+  }
+
+  external deposit(amount: UInt, minShares: UInt) {
+    let h = Holder(msg.sender)
+    require amount > 0 && amount <= cap - backing
+    let minted = max ? { minted * backing <= amount * supply }
+    require minted > 0 && minted >= minShares
+    require minted <= cap - supply
+    backing += amount
+    supply += minted
+    h.shares += minted
+    return minted
+  }
+
+  external requestCash(amount: UInt, maxShares: UInt) {
+    let h = Holder(msg.sender)
+    require amount > 0 && amount <= backing
+    let cost = min ? { cost * backing >= amount * supply }
+    require cost < supply && cost <= maxShares
+    require amount <= cap - pending
+    h.shares -= cost
+    supply -= cost
+    backing -= amount
+    h.claim += amount
+    pending += amount
+    return cost
+  }
+
+  external requestExit(count: UInt, minCash: UInt) {
+    let h = Holder(msg.sender)
+    require count > 0 && count <= supply
+    let payout = max ? { payout * supply <= count * backing }
+    require payout > 0 && payout >= minCash
+    require payout <= cap - pending
+    h.shares -= count
+    supply -= count
+    backing -= payout
+    h.claim += payout
+    pending += payout
+    return payout
+  }
+
+  external collect(amount: UInt) {
+    let h = Holder(msg.sender)
+    require amount > 0
+    h.claim -= amount
+    pending -= amount
+  }
+
+  external view activeAssets() = backing
+  external view totalShares() = supply
+  external view totalPending() = pending
+  external view sharesOf(h: Holder) = h.shares
+  external view claimOf(h: Holder) = h.claim
+}

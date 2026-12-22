@@ -1,0 +1,61 @@
+contract ReserveCredit {
+  entity Account(owner: address) { pledge: UInt debt: UInt }
+  state posted, cash, loans: UInt
+  const capital = 500
+  const buffer = 50
+  const capacity = 10^15
+  const loanUnits = 4
+  const pledgeUnits = 7
+  const feeScale = 40
+
+  invariant sum(Account.pledge) = posted
+  invariant sum(Account.debt) = loans
+  invariant each a: Account, a.debt * pledgeUnits <= a.pledge * loanUnits
+  invariant posted <= capacity
+  invariant cash + loans == capital
+  invariant cash >= buffer
+
+  constructor() { cash = capital }
+
+  external post(amount: UInt) {
+    let a = Account(msg.sender)
+    require amount > 0 && amount <= capacity - posted
+    a.pledge += amount
+    posted += amount
+  }
+
+  external borrow(principal: UInt, minNet: UInt) {
+    let a = Account(msg.sender)
+    require principal > 0 && principal <= cash - buffer
+    let line = max ? { line * pledgeUnits <= a.pledge * loanUnits }
+    require principal <= line - a.debt
+    let fee = min ? { fee * feeScale >= principal }
+    let net = principal - fee
+    require net > 0 && net >= minNet
+    a.debt += principal
+    loans += principal
+    cash -= principal
+    return net
+  }
+
+  external repayFor(borrower: Account, amount: UInt) {
+    require amount > 0
+    borrower.debt -= amount
+    loans -= amount
+    cash += amount
+  }
+
+  external unlock(amount: UInt) {
+    let a = Account(msg.sender)
+    require amount > 0
+    require a.debt * pledgeUnits <= (a.pledge - amount) * loanUnits
+    a.pledge -= amount
+    posted -= amount
+  }
+
+  external view pledged() = posted
+  external view cashBalance() = cash
+  external view totalDebt() = loans
+  external view collateralOf(a: Account) = a.pledge
+  external view debtOf(a: Account) = a.debt
+}

@@ -1,0 +1,68 @@
+contract RevolvingMarket {
+  entity Facility(owner: address) { pledged: UInt line: UInt debt: UInt }
+  state idle, standby, principal, committed, posted: UInt
+  const capital = 100
+  const collateralCap = 1000
+
+  invariant sum(Facility.pledged) = posted
+  invariant sum(Facility.line) = committed
+  invariant sum(Facility.debt) = principal
+  invariant each f: Facility, f.line * 5 <= f.pledged * 3
+  invariant each f: Facility, f.debt <= f.line
+  invariant posted <= collateralCap
+  invariant committed == standby + principal
+  invariant idle + committed <= capital
+
+  constructor() { idle = capital }
+
+  external expand(lock: UInt, extra: UInt) {
+    let f = Facility(msg.sender)
+    require lock > 0 && lock <= collateralCap - posted
+    require extra > 0 && extra <= idle
+    require (f.line + extra) * 5 <= (f.pledged + lock) * 3
+    f.pledged += lock
+    f.line += extra
+    posted += lock
+    committed += extra
+    idle -= extra
+    standby += extra
+  }
+
+  external draw(amount: UInt) {
+    let f = Facility(msg.sender)
+    require amount > 0 && amount <= f.line - f.debt
+    f.debt += amount
+    standby -= amount
+    principal += amount
+  }
+
+  external repay(amount: UInt) {
+    let f = Facility(msg.sender)
+    require amount > 0
+    f.debt -= amount
+    principal -= amount
+    standby += amount
+  }
+
+  external trim(cut: UInt, unlock: UInt) {
+    let f = Facility(msg.sender)
+    require cut <= f.line - f.debt && unlock <= f.pledged
+    require cut + unlock > 0
+    require (f.line - cut) * 5 <= (f.pledged - unlock) * 3
+    f.pledged -= unlock
+    f.line -= cut
+    posted -= unlock
+    committed -= cut
+    standby -= cut
+    idle += cut
+  }
+
+  external view freeCash() = idle
+  external view reservedCash() = standby
+  external view totalDebt() = principal
+  external view totalLines() = committed
+  external view totalPledged() = posted
+  external view collateralOf(f: Facility) = f.pledged
+  external view lineOf(f: Facility) = f.line
+  external view debtOf(f: Facility) = f.debt
+}

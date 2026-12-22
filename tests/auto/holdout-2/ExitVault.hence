@@ -1,0 +1,56 @@
+contract ExitVault {
+  entity Holder(owner: address) { units: UInt claim: UInt }
+  state backing, shares, queued: UInt
+  const capacity = 1000
+
+  invariant sum(Holder.units) = shares
+  invariant sum(Holder.claim) = queued
+  invariant backing + queued <= capacity
+  invariant shares <= capacity
+
+  constructor() {
+    let founder = Holder(msg.sender)
+    backing = 103
+    shares = 40
+    founder.units = 40
+  }
+
+  external subscribe(payment: UInt, minUnits: UInt) {
+    let h = Holder(msg.sender)
+    require shares > 0 && backing > 0
+    require payment > 0 && payment <= capacity - (backing + queued)
+    let minted = max ? { minted * backing <= payment * shares }
+    require minted > 0 && minted >= minUnits
+    require minted <= capacity - shares
+    h.units += minted
+    shares += minted
+    backing += payment
+    return minted
+  }
+
+  external queueExit(units: UInt, minAssets: UInt) {
+    let h = Holder(msg.sender)
+    require units > 0 && units <= shares
+    let due = max ? { due * shares <= units * backing }
+    require due > 0 && due >= minAssets
+    h.units -= units
+    shares -= units
+    backing -= due
+    h.claim += due
+    queued += due
+    return due
+  }
+
+  external collect(amount: UInt) {
+    let h = Holder(msg.sender)
+    require amount > 0
+    h.claim -= amount
+    queued -= amount
+  }
+
+  external view activeAssets() = backing
+  external view totalShares() = shares
+  external view unpaidAssets() = queued
+  external view unitsOf(h: Holder) = h.units
+  external view claimOf(h: Holder) = h.claim
+}
