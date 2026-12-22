@@ -1,4 +1,4 @@
-"""Run one GitHub Actions job locally. Reports are test evidence, never proof inputs."""
+"""Run a beta check or reconcile all checks on one clean revision. Reports are never proof inputs."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
+ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
+INSTALLED = {"protocols", "holdouts"}
 SUITES = {
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
@@ -19,7 +21,7 @@ SUITES = {
     ],
     "engine": [(*PY, "scripts/engine_suite.py")],
     "cancun": [
-        (*PY, "bench/toolchain.py", "--only", "anvil"),
+        ANVIL,
         (*PY, "scripts/test_auto_gas_evm.py"),
         (*PY, "scripts/test_auto_constructor_evm.py"),
         (*PY, "scripts/test_partial_arithmetic.py", "--anvil"),
@@ -28,6 +30,9 @@ SUITES = {
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
+    "holdouts": [ANVIL, ("bash", "npm/holdouts.sh")],
+    "stable": [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", ".work/beta-full")],
+    "gas": [(*PY, "website/gas.py", "--qualify")],
 }
 
 
@@ -42,10 +47,12 @@ def checkout():
     return dict(commit=git("rev-parse", "HEAD"), dirty=bool(git("status", "--porcelain")))
 
 
-def run(suite, commands, out, archive=None):
+def run(suite, commands, out, archive=None, expected=None):
     out.mkdir(parents=True, exist_ok=True)
     report = dict(suite=suite, source=checkout(), status="running",
                   stages=[dict(command=list(args), status="pending") for args in commands])
+    if expected is not None:
+        report["archive"] = expected
 
     def save():
         target = out / f"{suite}.json"
@@ -54,7 +61,7 @@ def run(suite, commands, out, archive=None):
         tmp.replace(target)
 
     env = os.environ.copy()
-    if suite == "cancun":
+    if ANVIL in commands:
         env["PATH"] = str(ROOT / ".work/bench") + os.pathsep + env["PATH"]
     for i, row in enumerate(report["stages"]):
         log = out / f"{suite}-{i}.log"
@@ -94,19 +101,63 @@ def run(suite, commands, out, archive=None):
     save()
 
 
-def reviewed_archive(archive, report, current):
-    try:
-        prior = json.loads(report.read_text())
-        return (not current["dirty"] and prior.get("suite") == "archive" and
-                prior.get("status") == "passed" and prior.get("source") == prior.get("end") == current and
-                prior.get("archive") == dict(name=archive.name, sha256=digest(archive)))
-    except (OSError, ValueError, AttributeError):
-        return False
+def archive_name():
+    version = json.loads((ROOT / "package.json").read_text())["version"]
+    return f"hence-lang-cli-{version}.tgz"
+
+
+def validate(path, current):
+    suite = path.stem
+    if current["dirty"] or suite not in SUITES or path.suffix != ".json":
+        raise ValueError("expected a known check on a clean checkout")
+    data = json.loads(path.read_text())
+    if (not isinstance(data, dict) or data.get("suite") != suite or data.get("status") != "passed"
+            or data.get("source") != current or data.get("end") != current):
+        raise ValueError(f"{path} did not pass on the current clean revision")
+    rows = data.get("stages")
+    if not isinstance(rows, list) or len(rows) != len(SUITES[suite]):
+        raise ValueError(f"{path} has an incomplete stage list")
+    for i, (row, command) in enumerate(zip(rows, SUITES[suite])):
+        log = path.with_name(f"{suite}-{i}.log")
+        if (not isinstance(row, dict) or row.get("status") != "passed" or row.get("exit") != 0
+                or row.get("log") != log.name or row.get("sha256") != digest(log)):
+            raise ValueError(f"{log} is missing, failed or changed")
+        # Python lives at different absolute paths on different runners.
+        actual = row.get("command")
+        if (command[:2] == PY and isinstance(actual, list) and actual and
+                isinstance(actual[0], str) and Path(actual[0]).name.startswith("python")):
+            actual = [sys.executable, *actual[1:]]
+        if actual != list(command):
+            raise ValueError(f"{path} stage {i} command changed")
+    if suite in INSTALLED or suite == "archive":
+        archive = path.parent.parent / archive_name()
+        if data.get("archive") != dict(name=archive.name, sha256=digest(archive)):
+            raise ValueError(f"{path} archive digest mismatch")
+        return data["archive"]
+
+
+def reconcile(paths, current):
+    reports = {}
+    archive = None
+    for path in paths:
+        if path.stem in reports:
+            raise ValueError(f"duplicate check for {path.stem}")
+        package = validate(path, current)
+        if package is not None:
+            if archive is not None and package != archive:
+                raise ValueError("checks used different npm archives")
+            archive = package
+        reports[path.stem] = digest(path)
+    missing = SUITES.keys() - reports.keys()
+    if missing:
+        raise ValueError("missing checks for " + ", ".join(sorted(missing)))
+    return dict(source=current, archive=archive, report_sha256=reports)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=SUITES)
+    parser.add_argument("suite", choices=[*SUITES, "summary"])
+    parser.add_argument("reports", type=Path, nargs="*", help="explicit suite JSON files for summary")
     args = parser.parse_args()
     if not __debug__:
         parser.error("test assertions must be enabled")
@@ -114,13 +165,22 @@ def main():
     os.environ.setdefault("HENCE_REPLAY_THREADS", "2")
     os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    archive = None
-    if args.suite in {"archive", "protocols"}:
-        version = json.loads((ROOT / "package.json").read_text())["version"]
-        archive = ROOT / f"dist/hence-lang-cli-{version}.tgz"
-    if args.suite == "protocols" and not reviewed_archive(archive, ROOT / "dist/checks/archive.json", checkout()):
-        parser.error("Run the archive suite on this clean revision before testing protocols")
-    run(args.suite, SUITES[args.suite], ROOT / "dist/checks", archive)
+    out = ROOT / "dist/checks"
+    archive = expected = None
+    try:
+        if args.suite == "summary":
+            paths = args.reports or [out / f"{suite}.json" for suite in SUITES]
+            print(json.dumps(reconcile(paths, checkout()), indent=2, sort_keys=True))
+            return
+        if args.reports:
+            parser.error("only summary accepts reports")
+        if args.suite in INSTALLED or args.suite == "archive":
+            archive = ROOT / "dist" / archive_name()
+        if args.suite in INSTALLED:
+            expected = validate(out / "archive.json", checkout())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    run(args.suite, SUITES[args.suite], out, archive, expected)
 
 
 if __name__ == "__main__":

@@ -31,26 +31,77 @@ class Evidence(unittest.TestCase):
             self.assertEqual(log, b"denied\n")
             self.assertEqual(failure["sha256"], hashlib.sha256(log).hexdigest())
 
-    def test_protocol_inputs(self):
+    def reports(self, dist, current):
+        out = dist / "checks"
+        out.mkdir(parents=True)
+        archive = dist / beta_ci.archive_name()
+        archive.write_bytes(b"trial")
+        paths = []
+        for suite, commands in beta_ci.SUITES.items():
+            data = dict(suite=suite, status="passed", source=current, end=current, stages=[])
+            if suite == "archive" or suite in beta_ci.INSTALLED:
+                data["archive"] = dict(name=archive.name, sha256=beta_ci.digest(archive))
+            for i, cmd in enumerate(commands):
+                log = out / f"{suite}-{i}.log"
+                log.write_bytes(b"ok")
+                data["stages"].append(dict(command=cmd, status="passed", exit=0, log=log.name,
+                                           sha256=beta_ci.digest(log)))
+            path = out / f"{suite}.json"
+            path.write_text(json.dumps(data))
+            paths.append(path)
+        return paths
+
+    def test_reconcile(self):
+        current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "cli.tgz"
-            report = Path(tmp) / "archive.json"
-            archive.write_bytes(b"trial")
-            current = dict(commit="f00", dirty=False)
-            def accepted():
-                return beta_ci.reviewed_archive(archive, report, current)
-            self.assertFalse(accepted())
-            saved = dict(suite="archive", status="passed", source=current, end=current,
-                         archive=dict(name=archive.name, sha256=beta_ci.digest(archive)))
-            report.write_text(json.dumps(saved))
-            self.assertTrue(accepted())
+            paths = self.reports(Path(tmp), current)
+            result = beta_ci.reconcile(paths, current)
+            self.assertEqual(set(result["report_sha256"]), set(beta_ci.SUITES))
+            for bad in (paths[:-1], [*paths, paths[0]]):
+                with self.assertRaises(ValueError):
+                    beta_ci.reconcile(bad, current)
+            with self.assertRaises(ValueError):
+                beta_ci.reconcile(paths, dict(current, dirty=True))
+            path = Path(tmp) / "checks/archive.json"
+            saved = path.read_text()
             for change in (dict(status="failed"), dict(end=dict(current, dirty=True)),
-                           dict(source=dict(current, commit="abc")), dict(suite="engine")):
-                report.write_text(json.dumps(saved | change))
-                self.assertFalse(accepted())
-            report.write_text(json.dumps(saved))
-            archive.write_bytes(b"replacement")
-            self.assertFalse(accepted())
+                           dict(source=dict(current, commit="abc")), dict(suite="engine"), dict(stages=[])):
+                path.write_text(json.dumps(json.loads(saved) | change))
+                with self.assertRaises(ValueError):
+                    beta_ci.reconcile(paths, current)
+            for change in (dict(status="running"), dict(exit=1), dict(log="other.log"), dict(command=["true"])):
+                data = json.loads(saved)
+                data["stages"][0].update(change)
+                path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    beta_ci.reconcile(paths, current)
+            path.write_text(saved)
+            log = path.with_name("archive-0.log")
+            log.write_bytes(b"other")
+            with self.assertRaises(ValueError):
+                beta_ci.validate(path, current)
+            log.unlink()
+            with self.assertRaises(FileNotFoundError):
+                beta_ci.validate(path, current)
+
+    def test_distinct_archives(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            other = Path(tmp) / "second"
+            self.reports(other, current)
+            archived = other / beta_ci.archive_name()
+            path = other / "checks/protocols.json"
+            paths = [path if p.stem == "protocols" else p for p in paths]
+            beta_ci.reconcile(paths, current)
+            archived.write_bytes(b"different")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                beta_ci.reconcile(paths, current)
+            data = json.loads(path.read_text())
+            data["archive"]["sha256"] = beta_ci.digest(archived)
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "different npm archives"):
+                beta_ci.reconcile(paths, current)
 
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:

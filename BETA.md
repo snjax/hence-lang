@@ -161,3 +161,19 @@ Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working
 These are development checks. Release qualification still requires linked regressions, the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
 
 After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. Its result is recorded in `dist/checks/protocols.json`.
+
+### Reconcile a candidate
+
+Run the four jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. The full Stable run uses its own output directory. The gas check evaluates the measurements tracked by that commit. It does not regenerate them.
+
+```sh
+python3 -B untrusted/beta_ci.py protocols
+python3 -B untrusted/beta_ci.py holdouts
+python3 -B untrusted/beta_ci.py stable
+python3 -B untrusted/beta_ci.py gas
+python3 -B untrusted/beta_ci.py summary
+```
+
+For jobs in separate checkouts, pass the eight JSON paths after `summary`. Keep each log beside its JSON file and the tested npm archive one directory above the corresponding reports. The command requires the current clean revision at both ends of each run, the complete stage commands, successful exits, matching log digests and a single archive digest for all three npm checks. It outputs the commit, archive identity and report digests. A missing or duplicate suite fails the check.
+
+This is a consistency check for local test evidence. It cannot authenticate the runner, certify an untested path, turn the existing holdouts into unseen challenges or replace independent bytecode verification.
