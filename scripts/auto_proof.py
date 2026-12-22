@@ -18,6 +18,7 @@ from auto_trust import Tactics
 
 
 LEAF_IMPORT = "import Hence.IR.Auto.Leaf"
+POSITIVE_DEBIT = "-- Recheck debit equations after positive guards"
 
 
 def storage_map(image):
@@ -1344,8 +1345,16 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
     # can delay Frame.close until its guard is proved. Expose the debit
     # equations before splitting the resulting conjunction.
     clauses = [r["clause"] for r in m["body"]]
-    deferred = kind == "write" and any("check" in c for c in clauses) and any(
+    debits = kind == "write" and any(
         "debit" in c.get("write", {}).get("effect", {}) for c in clauses)
+    deferred = debits and any("check" in c for c in clauses)
+    # The router may check x != 0 for the source condition 0 < x.
+    # Proving that condition can expose a debit only on the second pass.
+    if (debits and not deferred and not image.banks and getattr(image, "positive_debits", False)
+            and any("require" in c and expr(c["require"]["condition"])[:2] == ("lt", ("lit", 0))
+                    for c in clauses)):
+        proofs.append(pad + POSITIVE_DEBIT)
+        deferred = True
     proofs.extend(discharge(j, kind, pad, hints, image.slots.values(), factors, sorted(biases), deferred))
     params = " ".join(argument(n) for n in range(len(args)))
     proof = f"({lemma} s e {params} good {' '.join(actuals)})"
@@ -1672,7 +1681,7 @@ def constructor_update(key, value):
 
 
 def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_limit=None,
-             leaves=True, instructions=True):
+             leaves=True, instructions=True, positive_debits=True):
     tactics = Tactics(trust)
     closed = tactics.closed
     if fees is not None:
@@ -1693,6 +1702,7 @@ def generate(raw, data, image, init=None, *, trust=None, fees=None, creation_lim
         yield "import Hence.Automation.Solver"
     contract = data["ast"]["contract"]
     image = replace(image)
+    image.positive_debits = positive_debits
     enabled = instructions and leaves and any(m["body"] for m in contract["methods"])
     image.replay = auto_instruction.Replay(contract) if enabled else None
     image.totals = tuple(i["sum"] for i in contract["invariants"] if "sum" in i)

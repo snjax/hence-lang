@@ -11,7 +11,7 @@ import auto_instruction
 import auto_pack
 import lake_build
 from auto_ast import Image, body_offset, formula
-from auto_proof import LEAF_IMPORT, generate
+from auto_proof import LEAF_IMPORT, POSITIVE_DEBIT, generate
 from verify_fixed import ROOT, run, unique
 from verify_inventory import WORK, literal, obj
 
@@ -311,8 +311,9 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, dire
         else:
             leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
             instructions = create or (auto_instruction.IMPORT + "\n").encode() in supplied
+            positive_debits = create or (POSITIVE_DEBIT + "\n").encode() in supplied
             parts = generate(raw, parsed, image, init, trust=trust, leaves=leaves,
-                             instructions=instructions, **(prices or {}))
+                             instructions=instructions, positive_debits=positive_debits, **(prices or {}))
         proof = ("\n".join(parts) + "\n").encode()
     except (IndexError, KeyError, UnboundLocalError) as ex:
         raise ValueError("unsupported code path in candidate") from ex
