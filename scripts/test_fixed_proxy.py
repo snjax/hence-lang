@@ -205,6 +205,10 @@ def run(folder, packages=None, rpc=None):
     audit = json.loads(out.with_suffix(".lean.trust.json").read_text())
     assert any(r["name"].startswith("Hence.FixedUpgrade.proxyChecked.") for r in audit["additional"])
     program = out.read_text()
+    delivery = program.split("def Delivery : Prop :=", 1)[1].split("#eval", 1)[0]
+    for version in ("Earlier", "Later"):
+        assert (f"IR.FixedEntry.TailIndependent {version}Image "
+                f"(_root_.{version}DSL.{SOURCE.stem}.methods.map DSL.Fixed.Endpoint.header)") in delivery
     assert "PairProxy.Delivered proxyScenario proxyInit pE" in program
     assert "PairProxy.Universal proxyScenario.config proxyInit pE" in program
     assert "PairProxy.Delivered.generalize" in program
