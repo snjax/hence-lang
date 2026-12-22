@@ -217,6 +217,10 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must be enabled")
+    # Audit source coverage before starting the expensive proof jobs.
+    import check
+    check.check_imports([ROOT / "Hence.lean", *sorted((ROOT / "Hence").rglob("*.lean"))])
+    run(sys.executable, "-B", "scripts/test_audit_output.py")
     work = ROOT / ".work"
     work.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=work) as tmp:

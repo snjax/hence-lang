@@ -28,6 +28,7 @@ import Hence.IR.Auto.Batch.QuoteCoverage
 import Hence.IR.Auto.Batch.GuardedNetwork
 import Hence.IR.Auto.Batch.GuardedUpgrade
 import Hence.IR.Auto.Batch.JournalCheck
+import Hence.IR.Auto.Batch.JournalCoverage
 import Hence.IR.Auto.Batch.JournalReport
 import Hence.IR.Auto.Batch.PairExtension
 import Hence.IR.Auto.Batch.PairGas
@@ -251,6 +252,8 @@ import Hence.IR.Auto.Relation.World
 import Hence.IR.Auto.Relation.Join
 import Hence.IR.Auto.Relation.Blocks
 import Hence.IR.Auto.Relation.MigrationCalls
+import Hence.IR.Auto.Relation.MigrationBatchDeploy
+import Hence.IR.Auto.Relation.MigrationSeries
 import Hence.IR.Auto.OffsetQuery
 import Hence.IR.Auto.Projection
 import Hence.ThreePool.Kernels
