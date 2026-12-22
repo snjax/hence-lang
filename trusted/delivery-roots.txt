@@ -1784,14 +1784,17 @@ Hence.IR.Auto.Batch.JournalCoverage
 [three-history-cover Required abi-three]
 +three-history
 Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalInputAudit
 
 [three-history-requests-cover Required abi-three]
 +three-history-requests
 Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalInputAudit
 
 [three-create-cover Required abi-three]
 +three-create
 Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalInputAudit
 
 [upgrade-ReplacementFor Delivery abi-auto]
 +model

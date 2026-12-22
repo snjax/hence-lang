@@ -14,7 +14,7 @@ from fixed_project_replay import gas_column
 from verify_three_pool import ROOT, scenario
 
 ARCHIVE = ROOT / "bench/results/three_pool/access"
-IMPORTS = ("Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalClosed",
+IMPORTS = ("Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalInputAudit",
            "Hence.ThreePool.Code", "Hence.CurveLP.Text", "Hence.CurveLP.Headers",
            "Hence.CurveLP.Code", "Hence.CurveLP.Replay", "Hence.Token.Image")
 IMAGES = "(ThreePool.init,ThreePool.code),(Token.init,Token.code),(CurveLP.init,CurveLP.code)"
@@ -71,14 +71,21 @@ def test : IO Unit := do
   let some a := deploy [{IMAGES}] trace roots | throw <| IO.userError "deployment failed"
   let who := Participants.derive lp books xs
   let admit := fun d => Participants.admit d who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) xs
-  unless xs.length == {len(calls)} && Participants.ready who books && admit a do
+  let audit := fun d => Participants.inputCheck (some d) lp books CurveLP.textSource.key
+    (CurveLP.Accepts .set_name) (Dynamic.fields DSL.CurveLP.rename.params) (CurveLP.price .set_name + 214)
+  unless xs.length == {len(calls)} && Participants.ready who books && admit a && audit a xs do
     throw <| IO.userError "paid history rejected"
   let ordinary := fun d => Participants.admitDecoded (Dynamic.fields DSL.CurveLP.rename.params)
     (CurveLP.price .set_name + 214) d who lp books (CurveLP.Accepts .set_name)
   -- Keep all paid requests except the initial handoff. The following
   -- calls may now revert but must still yield a receipt per request.
   let rest := xs.drop 1
-  if !ordinary a xs || !ordinary a rest ||
+  -- A discarded dynamic writer is admissible only after handoff.
+  let writer := JournalReplay.call 0xabcd lp
+    (EVM.write 4 0xe1430e06 ++ [64,96,0,0].flatMap (EVM.write 32)) 90000 1700000800 false
+  if !audit a (xs ++ [writer]) || audit a (writer :: xs) then
+    throw <| IO.userError "writer admitted outside handoff policy"
+  if !ordinary a xs || !ordinary a rest || !audit a rest ||
       Participants.admit a who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) rest then
     throw <| IO.userError "wrong input scope"
   let j := a.entry
@@ -109,7 +116,8 @@ def test : IO Unit := do
     for (sender,_) in bills do
       let balance := fun x => start.ledger.balance x - if x == sender then 1 else 0
       let short : State := {{start with ledger := {{start.ledger with balance}}}}
-      if ServiceReplay.Budget.check short requests || ordinary {{a with entry := short}} requests then
+      if ServiceReplay.Budget.check short requests || ordinary {{a with entry := short}} requests ||
+          audit {{a with entry := short}} requests then
         throw <| IO.userError "underfunded payer admitted"
   let some (qs,k) := ServiceReplay.driveJournal j xs | throw <| IO.userError "execution failed"
   let exits := qs.map (fun q => q.receipt.exit.success)
@@ -132,7 +140,7 @@ def test : IO Unit := do
     let ordinary := fun users => Participants.admitDecoded (Dynamic.fields DSL.CurveLP.rename.params)
       (CurveLP.price .set_name + 214) d users lp books (CurveLP.Accepts .set_name) ys
     let locked := Participants.admit d chosen lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) ys
-    unless Participants.ready chosen books && ordinary chosen && locked == setup &&
+    unless audit d ys && Participants.ready chosen books && ordinary chosen && locked == setup &&
         !ordinary (chosen.erase 0xbeef) do throw <| IO.userError "wrong extended input scope"
     let some (rs,endState) := ServiceReplay.driveJournal last extra | throw <| IO.userError "continuation stopped"
     unless rs.map (·.receipt.exit.success) == [true,true,true,false] &&

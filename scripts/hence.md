@@ -150,6 +150,10 @@ For Market, `--cover` also requires [an input audit](../Hence/Market/InputBook.l
 
 A nested call may use an address absent from those inputs. [The schedule check](../Hence/Market/NextSeries.lean) inspects actual frames, including reverted and discarded calls, and rejects an uncovered cell. It can execute entire frames. A passing proof ties the forecasts, the journal and the pool and token audits to the same execution. This sufficient check can reject an executable journal. Omit `--cover` to check a partial workload using observed participants.
 
+For ThreePool, [the input audit](../Hence/IR/Auto/Batch/JournalInputAudit.lean) uses the same `journalInputs` as the coverage proof. Lean derives the participants from the deployment and root requests, checks storage key separation and reserves the full gas limit and value for each payer. A successful journal alone does not meet these conditions. In particular, future refunds cannot fund the reserve.
+
+The field `coverage.inputAudit.policy` reports which admission rule applies. The verifier prefers `decoded` when no direct LP metadata update can reach its external call. Otherwise `handoff` requires the first kept LP request to give the pool control before any such update. This also covers discarded requests, even though they cannot witness coverage. The [rules for prefixes](../Hence/IR/Auto/Batch/JournalFunding.lean) apply at any cut of the admitted sequence. Neither rule turns a failed call into a success.
+
 With `--requests`, only your sequence can supply witnesses. Market still needs the deployment from `--replay`. ThreePool also accepts a standalone request file containing its deployment. A successful witness rules out a method that always reverts on every path. It says nothing about how often other calls succeed. The delivery theorem checks the behavior of those calls within its specified domain.
 
 ### Cancun receipts and gas comparison

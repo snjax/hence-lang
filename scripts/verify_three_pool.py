@@ -1002,12 +1002,18 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     claim += constraint
     proof += binding
 
+    cover_proof = ""
     if cover:
         if history is None:
             raise ValueError("coverage requires an execution journal")
-        imports += coverage.IMPORT
+        imports += coverage.IMPORT + "import Hence.IR.Auto.Batch.JournalInputAudit\n"
         defs += coverage.THREE
-        claim = coverage.CLAIM + claim
+        claim = coverage.CLAIM + """  JournalReplay.Participants.InputAudit deployment lpAddress books
+    CurveLP.textSource.key (CurveLP.Accepts .set_name) (Dynamic.fields DSL.CurveLP.rename.params)
+    (CurveLP.price .set_name + 214) journalInputs ∧
+""" + claim
+        cover_proof = coverage.PROVE + (
+            "  refine And.intro (IR.Auto.Batch.JournalReplay.Participants.inputAudit (by native_decide)) ?_\n")
 
     expected = f"""import {MODULE}
 import Hence.ThreePool.Solvers
@@ -1053,7 +1059,7 @@ set_option maxHeartbeats 80000000
   have bootBytes : boot = ThreePool.init := by {compare}
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
-{coverage.PROVE if cover else ""}  rw [bootBytes,bodyBytes]
+{cover_proof}  rw [bootBytes,bodyBytes]
 {proof}  have invEq := ThreePool.Math.Auto.reuse ThreePool.invUpdate (raw := invSource) (by decide +kernel)
   have outEq := ThreePool.Math.Auto.reuse ThreePool.outUpdate (raw := reserveSource) (by decide +kernel)
   have d := ThreePool.checkInv
@@ -1177,7 +1183,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
     expected, binding = request(files, peers=peers, native_images=native_images, history=history,
                                 requests=requests, cover=cover)
     if cover:
-        lake_build.build(coverage.MODULE)
+        lake_build.build(coverage.MODULE, "Hence.IR.Auto.Batch.JournalInputAudit")
     audit = None
     if peers is not None:
         import auto_trust
@@ -1207,6 +1213,13 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                 or len(set(roots[1])) != len(roots[1])):
             raise ValueError("invalid input participant book")
         (history.input_admitted, history.ordinary_admitted), history.input_participants = roots
+        if cover:
+            if not (history.input_admitted or history.ordinary_admitted):
+                raise ValueError("journal has no certified input admission policy")
+            history.coverage["inputAudit"] = dict(
+                theorem="JournalReplay.Participants.InputAudit", source="journalInputs",
+                participants="JournalReplay.Participants.derive", check="JournalReplay.Participants.inputCheck",
+                policy="decoded" if history.ordinary_admitted else "handoff")
         reader, = (json.loads(x.removeprefix("HENCE_READER ")) for x in report.splitlines()
                    if x.startswith("HENCE_READER "))
         if reader != [290, 64, 32]:

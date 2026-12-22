@@ -85,6 +85,22 @@ class Inventories(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "inventory mismatch"):
                         closure.validate(log, profile)
 
+    def test_three_pool_input_audit(self):
+        groups, _ = closure.policies()
+        claim = "Hence.Request.Required"
+        name = "Hence.IR.Auto.Batch.JournalInputAudit"
+        for base in ("three-history", "three-history-requests", "three-create"):
+            profile = base + "-cover"
+            roots = closure.policy(profile)
+            with self.subTest(profile=profile):
+                self.assertNotIn(name, groups[base])
+                self.assertEqual(groups[profile], groups[base] | {name, "Hence.IR.Auto.Batch.JournalCoverage"})
+                changed = {**roots, claim: roots[claim] - {name}}
+                log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                              for k, v in changed.items())
+                with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                    closure.validate(log, profile)
+
     def test_book_history(self):
         groups, _ = closure.policies()
         for base in ("book", "book-local"):

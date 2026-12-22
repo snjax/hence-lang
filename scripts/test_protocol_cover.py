@@ -108,7 +108,10 @@ def check(report, expected, engine, source):
             theorem="Market.Replay.Book.InputAudit", source=source,
             participants="Market.Replay.Book.fromInputs", check="Market.Replay.Next.checkCovered")
     else:
-        assert "inputAudit" not in cover
+        assert cover["inputAudit"] == dict(
+            theorem="JournalReplay.Participants.InputAudit", source="journalInputs",
+            participants="JournalReplay.Participants.derive", check="JournalReplay.Participants.inputCheck",
+            policy="decoded")
     assert cover["required"] == cover["covered"] == len(entries(expected))
     assert cover["missing"] == [] and len(cover["targets"]) == len(expected)
     got = {t["address"]: t for t in cover["targets"]}

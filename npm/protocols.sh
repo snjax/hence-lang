@@ -99,6 +99,9 @@ if (model === 'market') {
   assert.deepEqual(selected.execution.slice(0,4).map(x=>BigInt(x.summary.output)),[1n,81n,1n,81n]);
 } else {
   assert.equal(b.scope, 'ThreePool.Linked+Lifetime+TotalWithChecks');
+  assert.deepEqual(c.inputAudit, {theorem:'JournalReplay.Participants.InputAudit', source:'journalInputs',
+    participants:'JournalReplay.Participants.derive', check:'JournalReplay.Participants.inputCheck',
+    policy:'decoded'});
   assert.deepEqual(counts, [64,47,6117185]);
   assert.deepEqual(b.lpRate, {numerator:3,denominator:8});
   assert.match(b.sha256['Public.hence'],/^[0-9a-f]{64}$/);
