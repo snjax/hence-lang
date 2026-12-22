@@ -153,10 +153,10 @@ def controls(linked):
     if linked:
         modules.extend(["IR.Auto.Batch.PairReasonGas", "IR.Auto.Remote.Sequence.PairGuard",
                         "Market.Code", "Exchange.State", "DSL.Exchange.Program", "CurveLP.Text", "CurveLP.Catalog", "CurveLP.Replay", "ThreePool.Storage",
-                        "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalBook", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])
+                        "IR.Auto.Batch.JournalCheck", "IR.Auto.Batch.JournalBook", "IR.Auto.Batch.JournalFunding", "IR.Auto.Batch.JournalHandoff", "CurveLP.Wire", "DSL.Exchange.Fee"])
         probes.append("TextAudit")
         probes.extend(["JournalABI", "JournalSelfProbe", "Protected", "SwapFee", "LedgerClosure", "LedgerMiss", "LedgerWire"])
-        probes.extend(["JournalBook", "JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget", "TreeBudget", "ServiceBudget"])
+        probes.extend(["JournalBook", "JournalFunding", "JournalWriter", "JournalPartition", "JournalShortGas", "JournalDirect", "JournalProbe", "LeafBudget", "TreeBudget", "ServiceBudget"])
         modules.extend(["IR.Auto.Batch.TokenEstimates", "IR.Auto.Batch.RoleSeed",
                         "IR.Auto.ServiceNetwork", "IR.Auto.ServiceRoots", "Market.Delivery", "Market.Network"])
         modules.extend(["IR.Auto.Batch.ServiceLeaves", "Market.Book"])

@@ -93,6 +93,37 @@ def write(work, rows, gas):
         (work / name).write_text(value)
 
 
+def coin_requests(rows):
+    """Spend a new surplus twice, discarding the first donation."""
+    create = {t["role"]: t for t in rows if t["type"] == "CREATE"}
+    pool = create["pool"]["to"]
+    owner = create["pool"]["from"]
+
+    def call(data, budget, keep=True, to=pool):
+        return {"input": data, "frameGas": budget, "keep": keep, "to": to,
+                "timestamp": rows[-1]["timestamp"], "from": owner}
+
+    pay = call(f"0xa9059cbb{int(pool, 16):064x}{37:064x}", 100000, to=create["coin0"]["to"])
+    read = call(f"0xe2e7d264{0:064x}", 9505)
+    donate = call("0x524c3901", 90134)
+    return [pay, read, donate | {"keep": False}, read, donate, read]
+
+
+def check_coin_reads(extra, calls):
+    prices = extra["coinReads"]
+    assert prices["theorem"] == "JournalReplay.Participants.ReadAfter"
+    assert prices["rule"] == "JournalReplay.Participants.NextRead"
+    balance = ["balanceOf(address)"]
+    assert prices["rows"] == [
+        dict(signature="admin_balances(uint256)", reads=balance, body=9298, frame=9505),
+        dict(signature="donate_admin_fees()", reads=balance * 3, body=89833, frame=90134)]
+    assert all(t["status"] == "returned" for t in calls)
+    assert [t["children"] for t in calls] == [0, 1, 3, 1, 3, 1]
+    assert [t["keep"] for t in calls] == [True, True, False, True, True, True]
+    assert [int(t["output"], 16) for t in calls[1::2]] == [37, 37, 0]
+    assert calls[2]["output"] == calls[4]["output"] == "0x"
+
+
 def inputs(work, package, rows):
     """No receipts after activation. Discard one successful write and read again."""
     def call(i, data=None, keep=True):
@@ -122,6 +153,8 @@ def inputs(work, package, rows):
     xs[4:4] = [call(14, f"0x095ea7b3{150:064x}{123:064x}"),
                call(14, f"0x095ea7b3{150:064x}{567:064x}", False),
                call(14, f"0xdd62ed3e{owner:064x}{150:064x}")]
+    coins = coin_requests(rows)
+    xs.extend(coins)
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -172,6 +205,8 @@ def inputs(work, package, rows):
     assert book["cellsPerCoin"] == book["pairs"] + len(book["addresses"])
     assert "JournalReplay.Participants.Certified boot body" in proof.read_text()
     assert "JournalReplay.Participants.certify journals origins family stable completed" in proof.read_text()
+    assert "JournalReplay.Participants.ReadAfter boot body" in proof.read_text()
+    assert "JournalReplay.Participants.readAfter active seedsOK prior" in proof.read_text()
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
@@ -204,7 +239,9 @@ def inputs(work, package, rows):
     dialogue = extra["lp"]["dialogues"]
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2
-    attempts = extra["execution"]["calls"]
+    calls = extra["execution"]["calls"]
+    check_coin_reads(extra, calls[-len(coins):])
+    attempts = calls[:-len(coins)]
     assert all(t["status"] == "reverted" and t["output"] == "0x" and not t["logs"] and
                not t["children"] for t in attempts[:4])
     assert int(attempts[6]["output"], 16) == 123

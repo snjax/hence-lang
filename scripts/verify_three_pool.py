@@ -146,7 +146,7 @@ def build_replay():
                      "Hence.IR.Auto.Batch.JournalCheck", "Hence.IR.Auto.Batch.JournalBook", "Hence.CurveLP.Text",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalReport",
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
-                     "Hence.CurveLP.Wire")
+                     "Hence.CurveLP.Wire", "Hence.IR.Auto.Batch.JournalFunding", "Hence.ThreePool.ReadGas")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -343,6 +343,8 @@ def replay_report(history, trust, requests=None):
         inputs["addressBook"].update(
             addresses=[f"0x{a:040x}" for a in history.participants],
             pairs=n*n, cellsPerCoin=n*n+n, lpPairsVisited=history.lp_pairs)
+    if hasattr(history, "read_prices"):
+        inputs["coinReads"] = read_guarantee(history.read_prices)
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -414,6 +416,54 @@ def replay_report(history, trust, requests=None):
                   scope="supplied trace only, direct and nested, sampled and written slots")
     return dict(**history.report(), activation=activation, lpModel=lp, tokenModel=tokens, journals=journals,
                 certificateSHA256=trust["sourceProofSHA256"])
+
+
+# Pair the participant certificate with the gas rule for every inferred coin
+# read row. An absent or partial table cannot satisfy the delivery statement.
+READ_CLAIM = """    ∃ prices, JournalReplay.Participants.ReadAfter boot body plan DSL.ThreePool.methods
+      ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      ThreePool.coinMethods ThreePool.remoteRows ThreePool.ReadGas.Coins.traces prices"""
+
+READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
+    have priced : (ThreePool.ReadGas.Coins.table ThreePool.code Token.code).isSome = true := by native_decide
+    obtain ⟨prices,measured⟩ := Option.isSome_iff_exists.mp priced
+    exact ⟨prior,prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
+      ThreePool.Ready.closed (by intro a t h; pool_widths h) ThreePool.installed.screened
+      ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩
+"""
+
+READ_REPORT = """  let some prices := ThreePool.ReadGas.Coins.table body coinImage | return ()
+  let rows := prices.map fun b => Lean.Json.mkObj [
+    ("signature", Lean.toJson b.signature), ("reads", Lean.toJson (b.methods.map (·.canonical))),
+    ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)]
+  IO.println ("HENCE_READ_PRICES " ++ (Lean.toJson rows).compress)
+"""
+
+
+def read_prices(report):
+    line, = (x for x in report.splitlines() if x.startswith("HENCE_READ_PRICES "))
+    rows = json.loads(line.removeprefix("HENCE_READ_PRICES "), object_pairs_hook=verify.unique)
+    if (not isinstance(rows, list) or not rows or any(
+            not isinstance(row, dict) or row.keys() != {"signature", "reads", "body", "frame"}
+            or not isinstance(row["signature"], str) or not row["signature"]
+            or not isinstance(row["reads"], list) or not row["reads"]
+            or not all(isinstance(x, str) and x for x in row["reads"])
+            or type(row["body"]) is not int or type(row["frame"]) is not int
+            or not 0 < row["body"] <= row["frame"] for row in rows)
+            or len({row["signature"] for row in rows}) != len(rows)):
+        raise ValueError("invalid coin read budgets")
+    return rows
+
+
+def read_guarantee(rows):
+    return dict(
+        theorem="JournalReplay.Participants.ReadAfter", rule="JournalReplay.Participants.NextRead",
+        scope="next direct pool call after any executed direct prefix covered by the address book",
+        requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
+                  "writable frame for a state change", "at least the listed frame gas",
+                  "successful DSL prediction using covered coin cells and the listed reads in order"],
+        result="successful journal receipt returning the predicted ABI bytes",
+        unit="gas excluding transaction intrinsic and access list charges", rows=rows)
 
 
 def trace_binding(history, requests=None, *, image=literal):
@@ -537,10 +587,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) journalInputs ∧
-  JournalReplay.Participants.Certified boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+  (JournalReplay.Participants.Certified boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
     plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) journalInputs ∧
+{READ_CLAIM}) ∧
   JournalReplay.Catalogued deployment lpAddress books CurveLP.External.withKeys journalInitial ∧
   JournalReplay.Partitioned deployment journalInputs lpAddress CurveLP.External.withKeys journalInitial
     DSL.CurveLP.program (EVM.methodID "set_name(string,string)") {journal_queries(history, requests)} ∧
@@ -585,9 +636,11 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
       [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 = true := by native_decide
   have journals := IR.Auto.Batch.ProjectReplay.networkFromActivation
     (IR.Auto.Batch.Timed.FixedNetwork.deployments ThreePool.certified) active checked access
+  have seedsOK : IR.Auto.Batch.ProjectReplay.seeds
+      [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 books = true := by native_decide
   have origins : IR.Auto.Batch.ProjectReplay.BooksFromActivation ThreePool.init ThreePool.code
       [(init1,image1),(init2,image2)] trace0 books :=
-    IR.Auto.Batch.ProjectReplay.booksFromActivation (by native_decide)
+    IR.Auto.Batch.ProjectReplay.booksFromActivation seedsOK
   have mixed := IR.Auto.Batch.ProjectReplay.mixedFromActivation
       (roots := roots) ThreePool.certified ThreePool.fixedPeers routes
       (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
@@ -711,8 +764,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     have accepted := selectedJournal.eligible
     unfold deployment init0 image0 at completed accepted
     rw [bootBytes,bodyBytes] at completed accepted
-    exact IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
-  · unfold deployment init0 image0 at combined ⊢
+""" + READ_PROOF + """  · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
@@ -740,7 +792,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.IR.Auto.Batch.JournalWhole\n"
             "import Hence.CurveLP.Wire\n"
             "import Hence.IR.Auto.Batch.JournalCheck\n"
-            "import Hence.IR.Auto.Batch.JournalBook\n"
+            "import Hence.IR.Auto.Batch.JournalFunding\nimport Hence.ThreePool.ReadGas\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -886,7 +938,7 @@ end Hence.Request
         lpAddress CurveLP.textSource.key then
       IO.println ("HENCE_PROBE " ++ toString [idx,owner.val,selector,issuer])
     return ()
-  let accounts := (trace0.head?.map (·.initialFunds) |>.getD [])
+""" + READ_REPORT + """  let accounts := (trace0.head?.map (·.initialFunds) |>.getD [])
   let afterDeployment := accounts.map fun b => a.entry.ledger.balance b.1
   IO.println ("HENCE_ACTIVATED " ++ (Lean.toJson afterDeployment).compress)
   let finalBalances := accounts.map fun b => last.ledger.balance b.1
@@ -981,6 +1033,7 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                 or entries[0] > (len(entries) - 1)**2 or len(set(entries[1:])) != len(entries)-1):
             raise ValueError("invalid journal address book")
         history.lp_pairs, history.participants = entries[0], entries[1:]
+        history.read_prices = read_prices(report)
         part, = (x for x in report.splitlines() if x.startswith("HENCE_PARTITION "))
         counts = json.loads(part.removeprefix("HENCE_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or
