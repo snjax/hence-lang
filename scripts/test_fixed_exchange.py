@@ -13,7 +13,7 @@ from backend import checked, fixed, fixed_exchange, generate, lift_graph, three_
 VARIANT = """
 open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
-def adjusted : Event := {Events.swap with name := "Adjusted"}
+def adjusted : Event := ⟨"Adjusted",[(.scalar .address,true),(.scalar .int128,false),(.scalar .uint,false),(.scalar .int128,false),(.scalar .uint,false)]⟩
 def trades : List (Endpoint Pool) := api (s,msg) {
   external exchange(i: int128, j: int128, minimum: uint256, dx: uint256) => do
     require (!s.killed)
@@ -116,7 +116,7 @@ example : obligations
       Assets.balanceOf]
     arith_rules exchange [exchangeBlocks,Math.mulDiv,Math.unit,Math.rate,Math.precision,
       Math.Triple.get,Math.charge,Math.payout,Math.feeDenominator]
-    post_rules [Pool.pay,Assets.move,Assets.transfer,emit,adjusted,Events.swap,Math.Triple.set,Math.Triple.get]
+    post_rules [Pool.pay,Assets.move,Assets.transfer,emit,adjusted,Math.Triple.set,Math.Triple.get]
 end Hence.ThreePool
 """
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)

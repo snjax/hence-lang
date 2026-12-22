@@ -133,6 +133,45 @@ def inverted := switches.replace "killed = true" "killed = false"
 #guard (parse (switches.replace "require msg.sender == futureOwner" "")).toOption.isNone
 
 -- Source order determines the ABI.
+-- The whole reference log ABI, including topic positions, is fixed independently of the parser.
+namespace Expected
+private def account : Field × Bool := (.scalar .address,true)
+private def deadline : Field × Bool := (.scalar .uint,true)
+private def u : Field × Bool := (.scalar .uint,false)
+private def i : Field × Bool := (.scalar .int128,false)
+private def amounts : Field × Bool := (.vector .uint 3,false)
+
+def swap : Fixed.Event := ⟨"TokenExchange",[account,i,u,i,u]⟩
+def deposit : Fixed.Event := ⟨"AddLiquidity",[account,amounts,amounts,u,u]⟩
+def withdraw : Fixed.Event := ⟨"RemoveLiquidity",[account,amounts,amounts,u]⟩
+def withdrawOne : Fixed.Event := ⟨"RemoveLiquidityOne",[account,u,u]⟩
+def imbalance : Fixed.Event := ⟨"RemoveLiquidityImbalance",[account,amounts,amounts,u,u]⟩
+def queueOwner : Fixed.Event := ⟨"CommitNewAdmin",[deadline,account]⟩
+def owner : Fixed.Event := ⟨"NewAdmin",[account]⟩
+def queueFee : Fixed.Event := ⟨"CommitNewFee",[deadline,u,u]⟩
+def fee : Fixed.Event := ⟨"NewFee",[u,u]⟩
+def ramp : Fixed.Event := ⟨"RampA",[u,u,u,u]⟩
+def stop : Fixed.Event := ⟨"StopRampA",[u,u]⟩
+
+def builtins := [swap,deposit,withdraw,withdrawOne,imbalance,queueOwner,owner,queueFee,fee,ramp,stop]
+end Expected
+#guard Events.builtins == Expected.builtins
+
+def eventsFor (src : String) : Option (List Fixed.Event) := do
+  let ts ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
+  let (es,[]) ← (Projection.Wire.declarations 17 ts).toOption | none
+  return es
+def eventSample := "event Converted(indexed address, UInt[2], Int@int128, UInt@uint256)"
+#guard eventsFor eventSample == some [⟨"Converted",[(.scalar .address,true),(.vector .uint 2,false),
+    (.scalar .int128,false),(.scalar .uint,false)]⟩]
+#guard (eventsFor (eventSample ++ " " ++ eventSample)).isNone
+#guard ["indexed UInt[2]", "UInt[0]", "UInt[3][2]", "Int", "UInt@uint8", "indexed address, indexed UInt, indexed bool",
+    "indexed indexed bool", "UInt,", "indexed", "indexed UInt[1]"].all fun t =>
+  (eventsFor (eventSample.replace "UInt[2]" t)).isNone
+#guard (eventsFor "event if(UInt)").isNone
+#guard eventsFor "event Changed(indexed bool) event Idle()" ==
+  some [⟨"Changed",[(.scalar .bool,true)]⟩,⟨"Idle",[]⟩]
+
 def shared := include_str "../Hence/DSL/ThreePool/Public.hence"
 def ordered (src : String) : Option (List String) := do
   let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
@@ -149,9 +188,14 @@ def tokens : Source.Tokens := by_elab
   match Source.tokenize (edit.toUTF8.data.toList.map UInt8.toNat) with
   | .ok ts => return Lean.toExpr ts
   | .error reason => throwError "{reason}"
+def parts : List Fixed.Event × Source.Tokens := by_elab
+  match Events.split tokens with
+  | .ok e => return Lean.toExpr e
+  | .error reason => throwError "{reason}"
+example : (Events.split tokens).toOption = some parts := by decide +kernel
 def editedRows (price : Price) (add : Nat → Nat → Option Nat)
     (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) :=
-  local_endpoints% ((parsePublic price add inv mintFn burnFn tokens).toOption.get (by rfl)).methods
+  local_endpoints% ((entries price add inv mintFn burnFn parts).toOption.get (by rfl)).methods
 def edited := editedRows Math.exchange Checked.add Math.getD_mem Math.mint Math.burn
 open Lean in
 run_elab do
@@ -227,7 +271,7 @@ def ok (flow : Flow (Result Pool)) (newBalances : Hence.DSL.ThreePool.Math.Tripl
       | .call b kb =>
         b == ⟨target,Assets.transfer,[77,6]⟩ && match kb (.returned [1]) with
           | .done r => r.state == {testPool with balances := newBalances} && r.values == [] &&
-              r.logs == [⟨Events.swap,[77,0,5,1,6]⟩]
+              r.logs == [⟨Expected.swap,[77,0,5,1,6]⟩]
           | _ => false
       | _ => false
   | _ => false
@@ -272,7 +316,7 @@ def collected (after : Nat) : Flow (Result Pool) :=
 #guard match collected 34 with
   | .call a k => a == ⟨101,Assets.transfer,[77,5]⟩ && match k (.returned [1]) with
     | .done r => r.state == {testPool with balances := ⟨10,13,34⟩} &&
-        r.logs == [⟨Events.swap,[77,2,5,1,5]⟩]
+        r.logs == [⟨Expected.swap,[77,2,5,1,5]⟩]
     | _ => false
   | _ => false
 #guard match collected 29 with
@@ -282,12 +326,13 @@ def collected (after : Nat) : Flow (Result Pool) :=
 #guard (ordered (shared.replace "target" "int128")).isSome
 #guard ["pay","minRampTime","killed"].all fun x =>
   (ordered (shared.replace "external exchange(" ("external " ++ x ++ "("))).isNone
-#guard (ordered (shared.replace "contract ThreePool {" "contract ThreePool {
+#guard (ordered (shared.replace "external view A()" "
   external f(int128: UInt) {
     require killed == false
     redeem(int128)
     emit RemoveLiquidityOne(msg.sender, int128, int128)
-  }")).isNone
+  }
+  external view A()")).isNone
 end Indexed
 
 -- Optional imports remain available for other modules.

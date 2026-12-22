@@ -34,7 +34,7 @@ theorem depositMeaning : obligations
     arith_rules mint [lpRate,lpQuote,settle,getD_mem,norm,zipCoins,perCoin,Triple.get,mulDiv,
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.issue,Assets.issue,Assets.move]
-    events [emit,DSL.ThreePool.words,Events.deposit]
+    events [emit,DSL.ThreePool.words,DSL.Fixed.Event.named]
 
 theorem deposited : depositSet code plan := by
   apply Remote.Sequence.certify (ts := [depositBody]) (indices := depositRows) entries rfl allTags

@@ -15,7 +15,7 @@ MODULE = "Hence.ThreePool.Storage"
 VARIANT = """
 open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
-def adjusted : Event := {Events.deposit with name := "Contributed"}
+def adjusted : Event := ⟨"Contributed",[(.scalar .address,true),(.vector .uint 3,false),(.vector .uint 3,false),(.scalar .uint,false),(.scalar .uint,false)]⟩
 def deposits : List (Endpoint Pool) := api (s,msg) {
   external add_liquidity(amounts: uint256[3], minimum: uint256) => do
     require (!s.killed)
@@ -119,7 +119,7 @@ example : obligations (Remote.Sequence.Semantics (Eventful.Ready singleWriteWord
     arith_rules mint [lpRate,lpQuote,settle,getD_mem,norm,zipCoins,perCoin,Triple.get,mulDiv,
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.issue,Assets.issue,Assets.move]
-    events [emit,DSL.ThreePool.words,adjusted,Events.deposit]
+    events [emit,DSL.ThreePool.words,adjusted]
 end Hence.ThreePool
 """
     fixed._lake("env", "lean", "--trust=0", "--stdin", source=source)

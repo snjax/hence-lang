@@ -35,6 +35,7 @@ def integrated(helpers, linked):
 SOURCE = """
 open Hence DSL.Fixed DSL.ThreePool
 open scoped DSL.Fixed
+def expectedWithdrawOne : Event := ⟨"RemoveLiquidityOne",[(.scalar .address,true),(.scalar .uint,false),(.scalar .uint,false)]⟩
 def slots (s : Pool) :=
   [s.coins.x,s.coins.y,s.coins.z,s.balances.x,s.balances.y,s.balances.z,
    s.fee,s.adminFee,s.owner,s.token]
@@ -55,7 +56,7 @@ def entries : List (Endpoint Pool) := api (s,msg) {
     let after ← DSL.Checked.sub (s.balances.get k) (← DSL.Checked.add paid cut)
     s.redeem msg n
     s.pay msg k paid
-    emit {s with balances := s.balances.set k after} Events.withdrawOne [msg.sender,n,paid]
+    emit {s with balances := s.balances.set k after} expectedWithdrawOne [msg.sender,n,paid]
 }
 def plan := infer_indexed_payout entries selecting [0,1] using slots kernels []
 #eval IR.Auto.IndexedPayout.exportPlan plan

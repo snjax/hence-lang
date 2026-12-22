@@ -26,6 +26,21 @@ def rejects (edit : String × String) : Bool :=
         ("pay(i, amounts[i])","pay(maximum, amounts[i])"),
         ("amounts[i] != 0", "amounts[i] == 0")].all rejects
 
+#guard [("event AddLiquidity(indexed address", "event AddLiquidity(indexed UInt"),
+        ("event RemoveLiquidity(indexed address, UInt[3]", "event RemoveLiquidity(indexed address, UInt[2]"),
+        ("event TokenExchange", "event AddLiquidity")].all rejects
+#guard match parse (src.replace "event AddLiquidity(indexed address" "event AddLiquidity(address") with
+  | .ok ext => ext.events != Events.builtins &&
+    (ext.events.find? (·.name == "AddLiquidity")).any fun e =>
+      e.inputs.head? == some (.scalar .address,false)
+  | _ => false
+
+def expectedImbalance : Fixed.Event :=
+  ⟨"RemoveLiquidityImbalance",[(.scalar .address,true),(.vector .uint 3,false),(.vector .uint 3,false),(.scalar .uint,false),(.scalar .uint,false)]⟩
+def expectedWithdraw : Fixed.Event :=
+  ⟨"RemoveLiquidity",[(.scalar .address,true),(.vector .uint 3,false),(.vector .uint 3,false),(.scalar .uint,false)]⟩
+def expectedDeposit : Fixed.Event :=
+  ⟨"AddLiquidity",[(.scalar .address,true),(.vector .uint 3,false),(.vector .uint 3,false),(.scalar .uint,false),(.scalar .uint,false)]⟩
 def q : Nat := 10^12
 def pool : Pool :=
   {owner := 77, coins := ⟨10,11,12⟩, token := 13, fee := 0,
@@ -70,7 +85,7 @@ def issue (n : Nat) : Step := (13, Assets.issue, [77,n], [1])
 -- the requested amounts while the mint and committed balances use the credit.
 def start := [supply 0, collect 10 q, collect 11 1, read 50, collect 12 2, read 51]
 def deposit (minimum : Nat) := run "add_liquidity" [q,1,2,minimum] pool
-#guard passed {pool with balances := ⟨q,1,1⟩} Events.deposit [77,q,1,2,0,0,0,3*q,3*q]
+#guard passed {pool with balances := ⟨q,1,1⟩} expectedDeposit [77,q,1,2,0,0,0,3*q,3*q]
   (replay (deposit (3*q)) (start ++ [issue (3*q)]))
 #guard rejected "Slippage screwed you" (replay (deposit (3*q+1)) start)
 #guard fails (replay (run "add_liquidity" [0,1,1,0] pool) [supply 0])
@@ -79,7 +94,7 @@ def deposit (minimum : Nat) := run "add_liquidity" [q,1,2,minimum] pool
 
 def payout := [supply (30*q), send 10 q, send 11 1, send 12 1, redeem (3*q)]
 def takeThree (rows := baseMethods) := run "remove_liquidity" [3*q,q,1,1] funded rows
-#guard passed {funded with balances := ⟨9*q,9,9⟩} Events.withdraw [77,q,1,1,0,0,0,27*q]
+#guard passed {funded with balances := ⟨9*q,9,9⟩} expectedWithdraw [77,q,1,1,0,0,0,27*q]
   (replay (takeThree) payout)
 #guard rejected "Withdrawal resulted in fewer coins than expected"
   (replay (run "remove_liquidity" [3*q,q,2,1]) [supply (30*q),send 10 q])
@@ -88,28 +103,28 @@ def takeThree (rows := baseMethods) := run "remove_liquidity" [3*q,q,1,1] funded
 
 -- The burn rounds up, precedes the payments and skips exactly the zero legs.
 def exit := run "remove_liquidity_imbalance" [q,1,1,3*q+1]
-#guard passed {funded with balances := ⟨9*q,9,9⟩} Events.imbalance [77,q,1,1,0,0,0,27*q,27*q-1]
+#guard passed {funded with balances := ⟨9*q,9,9⟩} expectedImbalance [77,q,1,1,0,0,0,27*q,27*q-1]
   (replay exit [supply (30*q), redeem (3*q+1),send 10 q,send 11 1,send 12 1])
 #guard rejected "Slippage screwed you"
   (replay (run "remove_liquidity_imbalance" [q,1,1,3*q]) [supply (30*q)])
 #guard match Math.burn funded.balances ⟨0,1,0⟩ 100 0 0 (30*q) with
   | none => false
-  | some net => passed {funded with balances := ⟨10*q,9,10⟩} Events.imbalance
+  | some net => passed {funded with balances := ⟨10*q,9,10⟩} expectedImbalance
       [77,0,1,0,0,0,0,net.invariant,30*q-net.shares]
       (replay (run "remove_liquidity_imbalance" [0,1,0,net.shares])
         [supply (30*q),redeem net.shares,send 11 1])
 
 -- Edits to the source must change the emitted event, amount and final state.
 #guard match parse (src.replace "amounts, zeros, total" "amounts, amounts, total") with
-  | .ok ext => passed {funded with balances := ⟨9*q,9,9⟩} Events.withdraw [77,q,1,1,q,1,1,27*q]
+  | .ok ext => passed {funded with balances := ⟨9*q,9,9⟩} expectedWithdraw [77,q,1,1,q,1,1,27*q]
       (replay (takeThree ext.methods) payout)
   | _ => false
 #guard match parse (src.replace "pay(i, n)" "pay(i, shares)") with
-  | .ok ext => passed {funded with balances := ⟨9*q,9,9⟩} Events.withdraw [77,q,1,1,0,0,0,27*q]
+  | .ok ext => passed {funded with balances := ⟨9*q,9,9⟩} expectedWithdraw [77,q,1,1,0,0,0,27*q]
       (replay (takeThree ext.methods) [supply (30*q),send 10 (3*q),send 11 (3*q),send 12 (3*q),redeem (3*q)])
   | _ => false
 #guard match parse (src.replace "balances = remaining" "balances = amounts") with
-  | .ok ext => passed {funded with balances := ⟨q,1,1⟩} Events.withdraw [77,q,1,1,0,0,0,27*q]
+  | .ok ext => passed {funded with balances := ⟨q,1,1⟩} expectedWithdraw [77,q,1,1,0,0,0,27*q]
       (replay (takeThree ext.methods) payout)
   | _ => false
 
@@ -160,5 +175,45 @@ def exampleRows (source : String) : Option (Endpoint (Nat × Nat)) := do
       | _ => false) &&
     (match run [6,0,1] with | .fail => true | _ => false) &&
     (match run [0,0,2^256-1] with | .fail => true | _ => false)
+
+-- One terminal statement and ten zero tests cost 2047 nodes in the
+-- expanded term. One more ordinary statement is allowed, two are not.
+def chain (prefixName : String) (n : Nat) :=
+  String.join ((List.range n).map fun i =>
+    "let " ++ prefixName ++ toString i ++ " = if delta == 0 then 0 else delta + delta ")
+def linear := "require delta <= delta "
+def nested := "let vs = each pos in rows { " ++ chain "a" 9 ++
+  "return changes[pos] } " ++ chain "b" 9
+def ts (block : String) : Source.Tokens :=
+  let action := "external update(changes: UInt[2], delta: UInt) { " ++ block ++
+    " entries = changes emit Changed(msg.sender, changes, delta) } }"
+  (Source.tokenize (action.toUTF8.data.toList.map UInt8.toNat)).toOption.getD []
+
+set_option maxRecDepth 8192
+-- Always elaborate through the same normalizer as the actual methods.
+def t0 : Source.Tokens := by_elab return Lean.toExpr (ts (linear ++ chain "a" 10))
+def r0 := local_endpoints% ((Projection.resolve [] [] [accepted] t0
+   (policy := some ⟨[],Checked.add,[]⟩) (vectors := some library)).toOption.get (by rfl)).methods
+
+def t1 : Source.Tokens := by_elab return Lean.toExpr (ts (linear ++ linear ++ chain "a" 10))
+/-- error: vector action expands to 2049 continuations (limit 2048) -/
+#guard_msgs in
+def r1 := local_endpoints% ((Projection.resolve [] [] [accepted] t1
+   (policy := some ⟨[],Checked.add,[]⟩) (vectors := some library)).toOption.get (by rfl)).methods
+
+-- Each symbolic traversal can itself be unrolled by the library.
+def t2 : Source.Tokens := by_elab return Lean.toExpr (ts nested)
+/-- error: vector action expands to 3073 continuations (limit 2048) -/
+#guard_msgs in
+def r2 := local_endpoints% ((Projection.resolve [] [] [accepted] t2
+   (policy := some ⟨[],Checked.add,[]⟩) (vectors := some library)).toOption.get (by rfl)).methods
+
+-- This sequence would have 262143 continuation nodes even without
+-- unrolling a traversal. It must be rejected while still shared.
+def t3 : Source.Tokens := by_elab return Lean.toExpr (ts (chain "a" 17))
+/-- error: vector action expands to 262143 continuations (limit 2048) -/
+#guard_msgs in
+def r3 := local_endpoints% ((Projection.resolve [] [] [accepted] t3
+   (policy := some ⟨[],Checked.add,[]⟩) (vectors := some library)).toOption.get (by rfl)).methods
 
 end OtherVector

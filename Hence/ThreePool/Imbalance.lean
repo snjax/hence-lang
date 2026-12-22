@@ -26,7 +26,7 @@ theorem imbalanceMeaning : obligations
     arith_rules burn [lpRate,lpQuote,settle,getD_mem,norm,zipCoins,perCoin,Triple.get,mulDiv,
       unit,rate,precision,charge,feeDenominator]
     post_rules [Pool.redeem,Assets.redeem,Assets.move,allCoins,Pool.pay,Assets.transfer,Triple.get]
-    events [emit,DSL.ThreePool.words,Events.imbalance]
+    events [emit,DSL.ThreePool.words,DSL.Fixed.Event.named]
 
 theorem unbalanced : imbalanceSet code plan := by
   apply Remote.Sequence.certify (ts := [imbalanceBody]) (indices := imbalanceRows) entries rfl allTags

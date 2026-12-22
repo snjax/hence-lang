@@ -274,6 +274,8 @@ private def emission (events : List Fixed.Event) (field : String) :
   | [⟨[],.emit ⟨name,[.uint,.uint],[.add (.scalar x) (.arg 0),.arg 0]⟩⟩] => do
     let [event] := events.filter (·.name == name)
       | throw s!"unknown or ambiguous event {name}"
+    unless event.inputs == [(.scalar .uint,true),(.scalar .uint,false)] do
+      throw s!"expected event {name}(indexed UInt, UInt)"
     unless field = x do throw "event sum must use the updated field"
     return some event
   | _ => throw "expected an optional event with the sum and increment"
@@ -405,23 +407,50 @@ structure LibraryView (σ : Type) where
   output : Atom
   body : Args config (σ → Context → Args inputs (Flow Nat))
 
-namespace LibraryView
-private def scalar : Source.Tokens → Except String ((String × Field) × Source.Tokens)
-  | x :: ":" :: "Int" :: "@" :: "int128" :: ts => pure ((x,.scalar .int128),ts)
-  | x :: ":" :: "UInt" :: "@" :: "uint256" :: ts => pure ((x,.scalar .uint),ts)
-  | x :: ":" :: "UInt" :: ts => pure ((x,.scalar .uint),ts)
-  | x :: ":" :: "address" :: ts => pure ((x,.scalar .address),ts)
-  | x :: ":" :: "bool" :: ts => pure ((x,.scalar .bool),ts)
-  | _ => throw "expected a typed scalar parameter"
+namespace Wire
+private def scalar : Source.Tokens → Except String (Field × Source.Tokens)
+  | "Int" :: "@" :: "int128" :: ts => pure (.scalar .int128,ts)
+  | "UInt" :: "@" :: "uint256" :: ts => pure (.scalar .uint,ts)
+  | "UInt" :: ts => pure (.scalar .uint,ts)
+  | "address" :: ts => pure (.scalar .address,ts)
+  | "bool" :: ts => pure (.scalar .bool,ts)
+  | _ => throw "expected an ABI type"
 
-private def parameter (tokens : Source.Tokens) : Except String ((String × Field) × Source.Tokens) := do
-  let ((name,field),rest) ← scalar tokens
-  let "[" :: size :: "]" :: tail := rest | return ((name,field),rest)
+private def abiType (tokens : Source.Tokens) : Except String (Field × Source.Tokens) := do
+  let (field,rest) ← scalar tokens
+  let "[" :: size :: "]" :: tail := rest | return (field,rest)
   let .scalar kind := field | throw "expected a scalar element type"
   let n ← Source.literal size
   unless 0 < n do throw "an ABI array must have positive length"
   -- Still symbolic here. Only a match with the imported signature enables decoding.
-  return ((name,.vector kind n),tail)
+  return (.vector kind n,tail)
+
+private def component (ts : Source.Tokens) : Except String ((Field × Bool) × Source.Tokens) := do
+  let (indexed,ts) := match ts with
+    | "indexed" :: rest => (true,rest)
+    | _ => (false,ts)
+  let (field,ts) ← abiType ts
+  return ((field,indexed),ts)
+
+def declarations : Nat → Source.Tokens → Except String (List Fixed.Event × Source.Tokens)
+  | 0, _ => throw "too many event declarations"
+  | n+1, "event" :: name :: ts => do
+    Source.fresh {} [] name
+    let (args,ts) ← Source.arguments component ts
+    let e : Fixed.Event := ⟨name,args⟩
+    unless e.valid do throw s!"invalid indexed fields in {name}"
+    let (es,rest) ← declarations n ts
+    if es.any (·.name == name) then throw s!"duplicate event {name}"
+    return (e :: es,rest)
+  | _, ts => pure ([],ts)
+end Wire
+
+namespace LibraryView
+private def parameter : Source.Tokens → Except String ((String × Field) × Source.Tokens)
+  | x :: ":" :: ts => do
+    let (field,tail) ← Wire.abiType ts
+    return ((x,field),tail)
+  | _ => throw "expected a typed parameter"
 
 private def argument : Source.Tokens → Except String (String × Source.Tokens)
   | x :: ts => pure (x,ts)
@@ -593,8 +622,9 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (actions : Option (Actions σ) := none)
     (vectors : Option (VectorAction.Library σ) := none) :
     Except String (Extension σ) := do
-  let (decls,rest) ← Source.events 17 tokens
-  let events ← decls.mapM eventOf
+  let (events,rest) ← if policy.isSome then Wire.declarations (tokens.length+1) tokens else do
+    let (decls,rest) ← Source.events 17 tokens
+    pure (← decls.mapM eventOf,rest)
   let mut env : Source.Bindings := ("$timestamp",⟨.nat,.scalar "$timestamp",false⟩) :: bindings schema
   for (name,n) in (policy.map ModulePolicy.constants).getD [] do
     Source.fresh {} env name

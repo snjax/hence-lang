@@ -1,3 +1,4 @@
+import Lean.Elab.Deriving.ToExpr
 import Lean.Meta.Reduce
 import Lean.Meta.Transform
 import Hence.DSL.StaticList
@@ -131,16 +132,34 @@ def publicTokens : Source.Tokens := by_elab
 theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens :=
   by decide +kernel
 
--- Keep pricing and addition abstract when checking the normalized table.
--- This avoids evaluating the solver and recursing on a large delay.
--- publicRealized instantiates both functions with the checked model.
-def parsePublic (price : Price) (add : Nat → Nat → Option Nat)
-    (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) (tokens : Source.Tokens) :
-    Except String (Projection.Extension Pool) := do
+-- Freeze the declarations before specializing any method. Repeating the
+-- event parser under each symbolic lambda makes reduction expensive.
+namespace Events
+deriving instance Lean.ToExpr for Fixed.Atom
+deriving instance Lean.ToExpr for Fixed.Field
+deriving instance Lean.ToExpr for Fixed.Event
+
+def split (tokens : Source.Tokens) : Except String (List Fixed.Event × Source.Tokens) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
+  Projection.Wire.declarations (rest.length+1) rest
+
+def parsed : List Fixed.Event × Source.Tokens := by_elab
+  match split publicTokens with
+  | .ok parts => return Lean.toExpr parts
+  | .error reason => throwError "{reason}"
+
+theorem parsed_ok : (split publicTokens).toOption = some parsed := by decide +kernel
+
+def builtins := parsed.1
+end Events
+
+def entries (price : Price) (add : Nat → Nat → Option Nat)
+    (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn)
+    (parts : List Fixed.Event × Source.Tokens) : Except String (Projection.Extension Pool) := do
+  let (events,rest) := parts
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
-  Projection.resolve publicFields [] Events.builtins rest collections
+  let ext ← Projection.resolve publicFields [] events rest collections
     (methodLimit := rest.length) (library := pricing) (series := series)
     (actions := some (indexedActions price))
     (vectors := some (vectors inv mintFn burnFn))
@@ -149,12 +168,34 @@ def parsePublic (price : Price) (add : Nat → Nat → Option Nat)
       ("minRampTime",day),("maxAmp",10^6),("maxAmpChange",10)],add,
       [("currentAmp",fun s msg => s.amp msg.time)]⟩)
 
+  return ⟨ext.methods,events⟩
+
+def parsePublic (price : Price) (add : Nat → Nat → Option Nat)
+    (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) (tokens : Source.Tokens) :
+    Except String (Projection.Extension Pool) :=
+  (Events.split tokens).bind (entries price add inv mintFn burnFn)
+
 def publicFor := parsePublic Math.exchange Checked.add getD_mem mint burn
 
 section
 variable (price : Price) (add : Nat → Nat → Option Nat) (inv : LiquidityFn)
     (mintFn : MintFn) (burnFn : BurnFn)
-def symbolicAPI := (parsePublic price add inv mintFn burnFn publicTokens).toOption.get (by rfl)
+def symbolicAPI := (entries price add inv mintFn burnFn Events.parsed).toOption.get (by rfl)
+
+open Lean in
+/-- Bound the continuation tree seen by inference. A zero shortcut expands
+    into two binds which both contain the rest of the action. Do this while
+    both branches still share one continuation. -/
+private def vectorCost (e : Lean.Expr) : Nat :=
+  match e with
+  | .app f a =>
+    if e.isAppOfArity ``VectorAction.onZero 4 then 1 + vectorCost f + 2 * vectorCost a
+    else if e.isAppOfArity ``Bind.bind 6 then 1 + vectorCost f + vectorCost a
+    else if e.isAppOfArity ``Pure.pure 4 then 1
+    else vectorCost f + vectorCost a
+  | .mdata _ body | .lam _ _ body _ | .proj _ _ body => vectorCost body
+  | .letE _ _ v body _ => vectorCost v + vectorCost body
+  | _ => 0
 
 -- Reduce header projections once so unchanged methods share terms across
 -- edits. Expose scalar updates to inference while keeping their tests,
@@ -192,7 +233,7 @@ elab "local_endpoints% " table:term : term => do
         ``DSL.Fixed.Context.sender, ``DSL.Fixed.Context.time, ``Pool.killed, ``Pool.amp,
         ``Pool.collect, ``Pool.one, ``Pool.pay, ``Pool.redeem, ``Pool.balances,
         ``Pool.adminFee, ``Pool.fee, ``Math.Triple.get, ``Math.Triple.set,
-        ``Math.charge, ``DSL.Checked.add, ``DSL.Checked.sub, ``Events.swap, ``Events.withdrawOne]
+        ``Math.charge, ``DSL.Checked.add, ``DSL.Checked.sub, ``DSL.Fixed.Event.named]
       let body ← withCanUnfoldPred (fun cfg info =>
         if keep.contains info.name then pure false else canUnfoldDefault cfg info)
         (reduce row (skipTypes := false))
@@ -216,6 +257,8 @@ elab "local_endpoints% " table:term : term => do
       let r ← withCanUnfoldPred (fun cfg info =>
         if keep.contains info.name then pure false else canUnfoldDefault cfg info)
         (reduce core (skipTypes := false))
+      let cost := vectorCost r
+      if cost > 2048 then throwError "vector action expands to {cost} continuations (limit 2048)"
       -- Reduction skips instances. Rebuild decisions on the normalized
       -- arguments so an equivalent source edit retains the same term.
       return ← Meta.transform r (pre := fun e => do
@@ -285,14 +328,23 @@ end
 def publicAPI := symbolicAPI Math.exchange Checked.add getD_mem mint burn
 def baseMethods := symbolicMethods Math.exchange Checked.add getD_mem mint burn
 
+theorem publicBound : (publicFor publicTokens).toOption = some publicAPI := by
+  have h : Events.split publicTokens = .ok Events.parsed := by
+    have e := Events.parsed_ok
+    cases h : Events.split publicTokens <;> simp [h,Except.toOption] at e
+    exact congrArg Except.ok e
+  unfold publicFor parsePublic
+  rw [h]
+  exact (Option.some_get (x := (entries Math.exchange Checked.add getD_mem mint burn Events.parsed).toOption) (by rfl)).symm
+
 def PublicRealized (raw : List Nat) : Prop :=
   ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
-    (publicFor tokens).toOption = some ext ∧ ext.events = [] ∧
+    (publicFor tokens).toOption = some ext ∧ Events.builtins = ext.events ∧
     baseMethods = ext.methods
 
 theorem publicRealized : PublicRealized publicBytes :=
   ⟨publicTokens, publicAPI, publicLexed,
-    (Option.some_get (x := (publicFor publicTokens).toOption) (by rfl)).symm,
+    publicBound,
     rfl, symbolicCorrect Math.exchange Checked.add getD_mem mint burn⟩
 
 def extensionFor (raw : List Nat) :=

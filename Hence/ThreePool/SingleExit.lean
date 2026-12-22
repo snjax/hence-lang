@@ -24,7 +24,7 @@ theorem singleWriteAdmitted : ∀ n, n < 3 → singleWriteCase n := by
     arith_rules single [single,norm,lpRate,perCoin,mulDiv,getYD,Triple.get,unit,rate,
       charge,precision,feeDenominator]
     post_rules [Pool.redeem,Assets.redeem,Pool.pay,Assets.move,Assets.transfer,emit,
-      Events.withdrawOne,Triple.set,Triple.get]
+      DSL.Fixed.Event.named,Triple.set,Triple.get]
 
 theorem singleRemoved : singleWriteSet code plan := singleWriteOfMachine singleWriteAdmitted
 

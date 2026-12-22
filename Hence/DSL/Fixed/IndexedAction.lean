@@ -165,7 +165,7 @@ private def finish (events : List Event) (locals : Locals) (name : String)
   let kinds := Field.scalar .address :: fields (args.map Prod.fst)
   unless kinds == e.inputs.map Prod.fst do throw s!"invalid log signature {name}"
   return (fun s msg vs next => pure {state := next, logs :=
-    [⟨e,msg.sender :: args.map fun (_,r) => r s vs⟩]},rest)
+    [⟨e.named,msg.sender :: args.map fun (_,r) => r s vs⟩]},rest)
 
 private def fresh (lib : Library σ) (env : Source.Bindings) (locals : Locals) (x : String) :
     Except String Unit := do

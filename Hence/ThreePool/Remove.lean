@@ -11,7 +11,7 @@ theorem removeMeaning : obligations
     (pick methods removeRows) [removeBody] := by
   replay_sequence_math [removeBody,storage,removeWords,remoteWords,Math.Triple.Fits,Math.Triple.get,
     Pool.supply,Pool.redeem,Pool.pay,Assets.read,Assets.totalSupply,Assets.redeem,Assets.move,
-    Assets.transfer,each,triple,DSL.ThreePool.words,emit,Math.zipCoins,Math.mulDiv,DSL.Fixed.insist] model [Events.withdraw]
+    Assets.transfer,each,triple,DSL.ThreePool.words,emit,Math.zipCoins,Math.mulDiv,DSL.Fixed.insist] model [DSL.Fixed.Event.named]
 
 theorem removal : removeSet code plan := by
   apply removeSetOf [removeBody] entries rfl removePaths

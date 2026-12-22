@@ -38,6 +38,7 @@ def integrated(helpers, amp, linked):
 SOURCE = """
 open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
+def expectedImbalance : Event := ⟨"RemoveLiquidityImbalance",[(.scalar .address,true),(.vector .uint 3,false),(.vector .uint 3,false),(.scalar .uint,false),(.scalar .uint,false)]⟩
 def entries : List (Endpoint Pool) := api (s,msg) {
   external cancel(raw: uint256[3], cap: uint256) => do
     require (!s.killed)
@@ -50,7 +51,7 @@ def entries : List (Endpoint Pool) := api (s,msg) {
     allCoins fun i => do
       if amounts.get i ≠ 0 then s.pay msg i (amounts.get i)
     let total ← sub supply net.shares
-    emit {s with balances := net.reserves} Events.imbalance
+    emit {s with balances := net.reserves} expectedImbalance
       ([msg.sender] ++ words v ++ words net.fees ++ [net.invariant,total])
 }
 def plan := infer_imbalance entries selecting [0] using ThreePool.storage with_kernels Math.ramp, Math.burn

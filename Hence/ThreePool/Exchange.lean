@@ -26,7 +26,7 @@ theorem tradeAdmitted : ∀ u v, distinct 3 u v → tradeCase u v := by
         Assets.balanceOf]
       arith_rules exchange [exchangeBlocks,Math.mulDiv,Math.unit,Math.rate,Math.precision,
         Math.Triple.get,Math.charge,Math.payout,Math.feeDenominator]
-      post_rules [Pool.pay,Assets.move,Assets.transfer,emit,Events.swap,Math.Triple.set,Math.Triple.get]
+      post_rules [Pool.pay,Assets.move,Assets.transfer,emit,DSL.Fixed.Event.named,Math.Triple.set,Math.Triple.get]
 
 theorem swapped : tradeSet code plan := tradeOfMachine tradeRejected tradeAdmitted
 

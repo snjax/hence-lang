@@ -13,6 +13,8 @@ SAMPLE = """
 namespace Hence.Sample
 open DSL.Fixed DSL.ThreePool IR.Auto EVM
 open scoped DSL.Fixed
+def expectedStop : Event := ⟨"StopRampA",[(.scalar .uint,false),(.scalar .uint,false)]⟩
+def expectedRamp : Event := ⟨"RampA",[(.scalar .uint,false),(.scalar .uint,false),(.scalar .uint,false),(.scalar .uint,false)]⟩
 set_option maxRecDepth 32000
 set_option maxHeartbeats 8000000
 
@@ -36,12 +38,12 @@ def entries : List (Endpoint Pool) := api (s, msg) {
     else require (x ≤ (← DSL.Checked.mul target 7))
     emit {s with initialA := x, futureA := target,
                  initialTime := msg.time, futureTime := untilTime}
-      Events.ramp [x,target,msg.time,untilTime]
+      expectedRamp [x,target,msg.time,untilTime]
   external pauseRate() => do
     require (msg.sender = s.owner)
     let x ← s.amp msg.time
     emit {s with initialA := x, futureA := x, initialTime := msg.time, futureTime := msg.time}
-      Events.stop [x,msg.time]
+      expectedStop [x,msg.time]
 }
 
 def group := infer_kernel entries selecting [0,1,2] using cells with_fn DSL.ThreePool.Math.ramp

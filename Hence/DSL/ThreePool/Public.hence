@@ -1,4 +1,16 @@
 contract ThreePool {
+  event TokenExchange(indexed address, Int@int128, UInt, Int@int128, UInt)
+  event AddLiquidity(indexed address, UInt[3], UInt[3], UInt, UInt)
+  event RemoveLiquidity(indexed address, UInt[3], UInt[3], UInt)
+  event RemoveLiquidityOne(indexed address, UInt, UInt)
+  event RemoveLiquidityImbalance(indexed address, UInt[3], UInt[3], UInt, UInt)
+  event CommitNewAdmin(indexed UInt, indexed address)
+  event NewAdmin(indexed address)
+  event CommitNewFee(indexed UInt, UInt, UInt)
+  event NewFee(UInt, UInt)
+  event RampA(UInt, UInt, UInt, UInt)
+  event StopRampA(UInt, UInt)
+
   external view A() = currentAmp()
   external view get_virtual_price() = virtualPrice()
   external view calc_token_amount(amounts: UInt[3], deposit: bool) = liquidityQuote(amounts, deposit)

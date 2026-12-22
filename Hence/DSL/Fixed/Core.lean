@@ -90,6 +90,10 @@ structure Event where
   inputs : List (Field × Bool)
   deriving Repr, DecidableEq
 
+/-- Keep the complete ABI declaration available to the event checker even
+    when a literal declaration is reconstructed from the source. -/
+def Event.named (e : Event) : Event := e
+
 def Event.canonical (e : Event) := signature e.name (e.inputs.map Prod.fst)
 def Event.valid (e : Event) : Bool :=
   !e.name.isEmpty && (e.inputs.filter Prod.snd).length ≤ 3 &&

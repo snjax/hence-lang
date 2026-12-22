@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 35 of them, including all 21 views, six actions for changing fees or ownership, two surplus actions, two amplification controls, two pause controls, the swap and the single-coin withdrawal. Fourteen views read fields and seven call typed library functions. The other three methods live in two named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+[Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines the 38 entry points and 11 events in ABI order. Fourteen views read fields and seven call typed library functions. The 17 actions cover trading, liquidity, fees, ownership, amplification and emergency controls. Extra methods declared in `ThreePool.hence` follow the shared methods. The [elaborator](../../Hence/DSL/ThreePool/Contract.lean) checks event argument types, vector dimensions and the allowed calls for each action.
 
 A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
@@ -26,6 +26,32 @@ external exchange(i: Int@int128, j: Int@int128, dx: UInt, minimum: UInt) {
 For example, if a trader sends 100 units of the third coin and the pool receives 99, the price and reserve increase use 99. The event records the requested 100. A decrease in the measured balance fails checked subtraction.
 
 The [indexed action parser](../../Hence/DSL/Fixed/IndexedAction.lean) checks the two signed indices against the size of the declared reserve array. Each right-hand side reads the reserves at entry. Two writes to the same array require a prior guard proving that their keys differ. A repeated key or a missing guard is a source error. The action can call only the typed operations of the imported model. The shared model also uses this rule for `remove_liquidity_one_coin`, where it deducts both the payout and the admin share from one reserve.
+
+## Withdraw a share of every reserve
+
+A holder of 10 out of 100 shares can withdraw 10, 20 and 30 units from reserves of 105, 200 and 301. Each payout rounds down independently. Asking for 11 units of the first coin reverts the entire withdrawal.
+
+```text
+external remove_liquidity(shares: UInt, minima: UInt[3]) {
+  let supply = totalSupply()
+  let amounts = each i in coins {
+    let n = mulDiv(balances[i], shares, supply)
+    require n >= minima[i] else "Withdrawal resulted in fewer coins than expected"
+    require n <= balances[i]
+    pay(i, n)
+    return n
+  }
+  let remaining = balances - amounts
+  redeem(shares)
+  let total = supply - shares
+  balances = remaining
+  emit RemoveLiquidity(msg.sender, amounts, zeros, total)
+}
+```
+
+`each` traverses the fixed set of coins and collects one checked amount per coin. The resulting vector determines the reserve changes and the event payload. A failed payment or burn rolls back the earlier payments. The compiler rejects a vector expression whose expansion would exceed 2,048 continuations.
+
+## Estimate a deposit
 
 For a deposit estimate, the caller supplies the three asset amounts and a flag that selects a deposit or withdrawal.
 

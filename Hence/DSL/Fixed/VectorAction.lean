@@ -11,10 +11,6 @@ arguments, guards, assignment and final event.
 -/
 namespace Hence.DSL.Fixed
 
-/-- Keep the complete ABI declaration available to the event checker even
-    when a literal declaration is reconstructed from the source. -/
-def Event.named (e : Event) : Event := e
-
 namespace VectorAction
 
 open Source (Tokens)
@@ -68,7 +64,7 @@ private inductive Ref (lib : Library σ) (Γ : Type) where
 private structure Scope (lib : Library σ) (Γ : Type) where
   state : Γ → σ
   msg : Γ → Context
-  env : List (String × Ref lib Γ)
+  lookup : String → Option (Ref lib Γ)
   reserved : List String
 
 private def Ref.map (f : Δ → Γ) : Ref lib Γ → Ref lib Δ
@@ -77,16 +73,18 @@ private def Ref.map (f : Δ → Γ) : Ref lib Γ → Ref lib Δ
   | .index x => .index (x ∘ f)
   | .change x => .change (x ∘ f)
 
+-- Project only the selected binding. Mapping the entire list on each let
+-- makes kernel reduction of a long scope unnecessarily expensive.
 private def Scope.extend (p : Scope lib Γ) (x : String) (a : Ref lib (Γ × T)) :
     Scope lib (Γ × T) :=
   ⟨p.state ∘ Prod.fst,p.msg ∘ Prod.fst,
-   (x,a) :: p.env.map (fun (k,v) => (k,v.map Prod.fst)),p.reserved⟩
+   fun y => if y == x then some a else (p.lookup y).map (Ref.map Prod.fst),p.reserved⟩
 
 private abbrev Parse (α : Type) := Tokens → Except String (α × Tokens)
 
 private def Scope.fresh (p : Scope lib Γ) (x : String) : Except String Unit := do
   Source.fresh {} [] x
-  if (p.env.lookup x).isSome || p.reserved.contains x then throw s!"shadowed name {x}"
+  if (p.lookup x).isSome || p.reserved.contains x then throw s!"shadowed name {x}"
 
 private def expect : (k : Kind) → Ref lib Γ → Except String (Γ → Denote lib.V k)
   | .word, .word x => pure x
@@ -107,17 +105,17 @@ private def call : (ks : List Kind) → (Γ → Signature lib.V T ks) →
 private def Scope.atom (p : Scope lib Γ) : Parse (Ref lib Γ)
   | "0" :: rest => pure (.word fun _ => 0,rest)
   | name :: "[" :: i :: "]" :: ts => do
-    let some (.vec v) := p.env.lookup name | throw s!"unknown vector {name}"
-    let some (.index ix) := p.env.lookup i | throw "expected the loop index"
+    let some (.vec v) := p.lookup name | throw s!"unknown vector {name}"
+    let some (.index ix) := p.lookup i | throw "expected the loop index"
     return (.word (fun c => lib.atIndex (v c) (ix c)),ts)
   | name :: "." :: field :: ts => do
-    let some (.change r) := p.env.lookup name | throw s!"unknown result {name}"
+    let some (.change r) := p.lookup name | throw s!"unknown result {name}"
     match lib.scalars.lookup field, lib.vectors.lookup field with
     | some f,none => return (.word (fun c => f (r c)),ts)
     | none,some f => return (.vec (fun c => f (r c)),ts)
     | _,_ => throw s!"unknown or ambiguous result field {field}"
   | name :: ts => do
-    let some v := p.env.lookup name | throw s!"unknown vector action value {name}"
+    let some v := p.lookup name | throw s!"unknown vector action value {name}"
     return (v,ts)
   | [] => throw "expected a value"
 
@@ -303,9 +301,9 @@ def parse? (lib : Library σ) (events : List Fixed.Event) (env : Source.Bindings
     Source.fresh {} env x
     if x == name || v == n || reserved.contains x then throw s!"shadowed parameter {x}"
   let p : Scope lib (Input lib) := ⟨Prod.fst,(·.2.1),
-    [(v,.vec (·.2.2.1)),(n,.word (·.2.2.2)),("zeros",.vec (fun _ => lib.zero)),
+    fun key => List.lookup key ([(v,.vec (·.2.2.1)),(n,.word (·.2.2.2)),("zeros",.vec (fun _ => lib.zero)),
       (lib.column,.vec (fun a => lib.get a.1))] ++
-      lib.words.map (fun (field,get) => (field,.word (fun a => get a.1))),
+      lib.words.map (fun (field,get) => (field,.word (fun a => get a.1))) : List (String × Ref lib (Input lib))),
     name :: reserved ++ env.map Prod.fst⟩
   let (f,tail) ← body 48 p (finish events) false more
   return some (endpoint lib name vectorFirst f,tail)

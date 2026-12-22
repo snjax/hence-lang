@@ -136,7 +136,7 @@ macro "settle_receipts" hist:ident off:ident layout:ident supplyBound:ident cond
           simp [*,reducedWord,quotientBound,-Nat.reducePow]
           sequence_simp [$[$limits:ident],*,$hist:ident,$off:ident,$layout:ident,quotientBound,$[$logRules:ident],*]
           all_goals repeat' apply And.intro
-          all_goals first | sequence_payload | decide +kernel | rfl)]))
+          all_goals sequence_event_field)]))
 
 /-- Replay initial funding and subsequent deposits from a word-indexed batch.
 Zero inputs are rejected during initial funding. In the active case, each

@@ -24,6 +24,11 @@ The number of calls is inferred by matching the next guarded transfer. -/
 macro "scheduled_payouts" "[" rules:ident,* "]" : tactic => `(tactic|
   (repeat sequence_pay [$[$rules:ident],*]))
 
+/-- Normalizing an event declaration can expose word bounds before
+    sequence_payload sees the ABI tuple. Reuse the checked arithmetic facts. -/
+macro "sequence_event_field" : tactic => `(tactic|
+  first | assumption | (apply quotientBound; assumption) | sequence_payload | decide +kernel | rfl)
+
 /-- Replay a batch withdrawal with a remote supply read, a nonempty guard,
 a slippage check, one mandatory call and zero or more optional transfers.
 No assumptions on their return values are introduced by this tactic. -/
@@ -84,7 +89,7 @@ macro "replay_batch_exit" flag:ident "using" trace:ident layout:ident
                  simp [*,reducedWord,quotientBound,-Nat.reducePow]
                  sequence_simp [bound,bounds,hv,history,killed,$layout:ident,quotientBound,$[$logRules:ident],*]
                  all_goals repeat' apply And.intro
-                 all_goals first | sequence_payload | decide +kernel | rfl)]))
+                 all_goals sequence_event_field)]))
 
 end Hence.IR.Auto.FrameProof.Remote.Sequence
 

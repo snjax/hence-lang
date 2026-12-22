@@ -136,6 +136,10 @@ def controls(package):
             raise AssertionError(f"Control did not mutate {name}")
         rejected(lambda: pool.certify({**files, name: changed}), "decide")
         print(f"Lean rejected {name}", flush=True)
+    topic = files[pool.PUBLIC].replace(b"event AddLiquidity(indexed address", b"event AddLiquidity(address", 1)
+    assert topic != files[pool.PUBLIC]
+    rejected(lambda: pool.certify({**files, pool.PUBLIC: topic}), "decide")
+    print("Lean rejected a changed event topic layout", flush=True)
     # Bypass the inventory comparison and exercise the statement itself.
     for name in pool.RECURRENCES:
         bad = files[name].replace(b"255", b"254", 1)

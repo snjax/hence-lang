@@ -42,15 +42,13 @@ def mutate(root, rename, reorder=False, extend=False):
         path.write_text(text.replace(old, new))
 
     replace("ThreePool.hence", "fee * 3 / 8", "fee * 301 / 800")
-    replace("State.lean", '"AddLiquidity"', '"Contributed"')
+    replace("Public.hence", "event AddLiquidity(", "event Contributed(")
     replace("Public.hence", "emit AddLiquidity(", "emit Contributed(")
     if rename:
         replace("Public.hence", "external add_liquidity(", "external contribute(")
     if extend:
-        replace("State.lean", "def builtins := [", """def postponed : Fixed.Event := ⟨"FeePostponed",[deadline,u]⟩
-
-def builtins := [""")
-        replace("State.lean", ",fee,ramp,stop]", ",fee,ramp,stop,postponed]")
+        replace("Public.hence", "  event StopRampA(UInt, UInt)",
+                "  event StopRampA(UInt, UInt)\n  event FeePostponed(indexed UInt, UInt)")
         replace("Public.hence", "  external apply_new_fee(", """  external postpone_fee(delay: UInt) {
     require msg.sender == owner && feeDeadline > 0 && delay > 0
     let deadline = feeDeadline + delay
