@@ -1,4 +1,4 @@
-"""Regenerate a short ThreePool history on Cancun Anvil and verify the LP's static queries."""
+"""Verify LP static queries and the pool frame budgets against a fresh Cancun history."""
 import argparse
 from hashlib import sha256
 import subprocess
@@ -12,7 +12,8 @@ from test_hence_replay import POOL, ROOT, THREE, hence
 from test_three_pool_limits import curve, toolchain
 from anvil_history import record, serialize
 from fixed_project_history import read as read_history
-from verify_three_pool import FILES, LABEL, PROVIDERS, ROLES, receipts, read_requests
+from verify_three_pool import (FILES, LABEL, PROVIDERS, ROLES, check_frame_coverage, frame_prices,
+                               receipts, read_requests)
 
 
 def rename(title, ticker):
@@ -110,7 +111,7 @@ def share_requests(rows):
     create, pool, call = pool_requests(rows)
     approval = f"0x095ea7b3{int(pool, 16):064x}{2**256-1:064x}"
     approve = [call(approval, 100000, to=create[f"coin{i}"]["to"]) for i in range(3)]
-    add = call(f"0x4515cef3{10**21:064x}{10**9:064x}{10**9:064x}{0:064x}", 2000000)
+    add = call(f"0x4515cef3{10**21:064x}{10**9:064x}{10**9:064x}{0:064x}", 2791432)
     view = call("0xbb7b8b80", 271948)
     estimate = call(f"0x3883e119{10**18:064x}{10**6:064x}{10**6:064x}{1:064x}", 447779)
     single = call(f"0xcc2b27d7{10**18:064x}{0:064x}", 445477)
@@ -132,6 +133,59 @@ def check_share_reads(extra, calls):
     assert calls[3]["output"] == calls[4]["output"] == calls[5]["output"] == "0x"
     # Confirmed independently by replay on Cancun Anvil with the same frame limits.
     assert [int(t["output"], 16) for t in calls[-3:]] == [10**18, 3 * 10**18, 999799833399041497]
+
+
+def move_requests(rows):
+    """Trade before collecting admin fees, then exercise all three withdrawal paths."""
+    _, _, call = pool_requests(rows)
+    exchange = call(f"0x3df02124{0:064x}{1:064x}{10**18:064x}{0:064x}", 427147)
+    withdraw = call("0x30c54085", 153289)
+    remove = call(f"0xecb586a5{10**18:064x}{0:0192x}", 488022)
+    imbalance = call(f"0x9fdaea0c{10**18:064x}{0:0128x}{10**20:064x}", 1035415)
+    single = call(f"0x1a4d01d2{10**18:064x}{0:0128x}", 637934)
+    return [exchange, withdraw, remove, imbalance, single]
+
+
+def check_move_frames(extra, calls):
+    prices = extra["moveFrames"]
+    assert prices["theorem"] == "ThreePool.MoveFrames.After"
+    assert prices["rule"] == "ThreePool.MoveFrames.afterPrefix"
+    assert prices["rows"] == [
+        dict(signature="withdraw_admin_fees()", body=152966, frame=153289),
+        dict(signature="exchange(int128,int128,uint256,uint256)", body=426813, frame=427147),
+        dict(signature="add_liquidity(uint256[3],uint256)", body=2791120, frame=2791432),
+        dict(signature="remove_liquidity(uint256,uint256[3])", body=487710, frame=488022),
+        dict(signature="remove_liquidity_imbalance(uint256[3],uint256)", body=1035081, frame=1035415),
+        dict(signature="remove_liquidity_one_coin(uint256,int128,uint256)", body=637622, frame=637934)]
+    # The mint and its discarded twin are checked in check_share_reads.
+    assert all(t["status"] == "returned" and t["output"] == "0x" and t["keep"] for t in calls)
+    assert [t["children"] for t in calls] == [2, 4, 5, 3, 3]
+    assert [t["logs"] for t in calls] == [3, 1, 5, 3, 3]
+
+
+def reject_invalid_tables(extra, abi):
+    from types import SimpleNamespace
+    from unittest import TestCase
+
+    rows = extra["moveFrames"]["rows"]
+    marker = "HENCE_MOVE_PRICES "
+    reject = TestCase().assertRaises
+    expected = marker + json.dumps(rows)
+    assert frame_prices(expected, marker, mode=None) == rows
+    for damaged in (rows + rows[:1], [rows[0] | {"body": True}], [rows[0] | {"write": True}],
+                    [rows[0] | {"frame": rows[0]["body"] - 1}]):
+        with reject(ValueError):
+            frame_prices(marker + json.dumps(damaged), marker, mode=None)
+    for report in ("", expected + "\n" + expected):
+        with reject(ValueError):
+            frame_prices(report, marker, mode=None)
+    tables = SimpleNamespace(local_prices=extra["localFrames"]["rows"], read_prices=extra["coinReads"]["rows"],
+                             lp_prices=extra["lpReads"]["rows"], move_prices=rows)
+    check_frame_coverage(tables, abi)
+    for damaged in (rows[1:], [rows[0] | {"signature": tables.read_prices[0]["signature"]}] + rows[1:]):
+        with reject(ValueError):
+            tables.move_prices = damaged
+            check_frame_coverage(tables, abi)
 
 
 def local_requests(rows):
@@ -219,6 +273,8 @@ def inputs(work, package, rows):
     xs.extend(coins)
     local = local_requests(rows)
     xs.extend(local)
+    moves = move_requests(rows)
+    xs.extend(moves)
     path.write_text(json.dumps(xs))
     standalone = work / "pool"
     standalone.mkdir()
@@ -281,6 +337,11 @@ def inputs(work, package, rows):
     assert "JournalReplay.Participants.readAfter active seedsOK prior" in proof.read_text()
     assert "JournalReplay.Participants.LocalAfter boot body" in proof.read_text()
     assert "ThreePool.LocalFrames.afterPrefix active prior" in proof.read_text()
+    source = proof.read_text()
+    assert "import Hence.ThreePool.MoveFrames" in source
+    assert "ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
+    assert "journalInitial ThreePool.MoveFrames.listed ∧" in source
+    assert "ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) (by native_decide)" in source
     joint = extra["jointHistory"]
     assert joint["theorem"] == "JournalReplay.JointHistory"
     assert joint["onlyAt"] == {"target": "lp", "method": "set_name", "issuer": "different from pool"}
@@ -314,6 +375,9 @@ def inputs(work, package, rows):
     assert dialogue["theorem"] == "JournalReplay.Dialogues" and dialogue["count"] == 3
     assert dialogue["rejectedBeforeQuery"] == 2
     calls = extra["execution"]["calls"]
+    check_move_frames(extra, calls[-len(moves):])
+    reject_invalid_tables(extra, (package / "abi.json").read_bytes())
+    calls = calls[:-len(moves)]
     check_local_frames(extra, calls[-len(local):])
     calls = calls[:-len(local)]
     check_coin_reads(extra, calls[-len(coins):])

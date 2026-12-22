@@ -162,7 +162,8 @@ def build_replay():
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.IR.Auto.Batch.JournalReport",
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
                      "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
-                     "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames")
+                     "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames",
+                     "Hence.ThreePool.MoveFrames")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -385,6 +386,10 @@ def replay_report(history, trust, requests=None):
                                             "using the prefix LP ledger and the listed reads in order")
         inputs["localFrames"] = frame_guarantee(history.local_prices, "LocalAfter", "NextLocal",
                                                 "using the prefix pool state with no external calls")
+        inputs["moveFrames"] = frame_guarantee(
+            history.move_prices, "After", "afterPrefix",
+            "using the prefix pool state and covered coin and LP ledger entries in call order",
+            namespace="ThreePool.MoveFrames.")
     inputs["stableRole"] = dict(
         theorem="JournalReplay.StableRole", domain="JournalReplay.afterHandoff",
         setup="successful retained LP call assigning issuer to pool after activation",
@@ -458,11 +463,13 @@ def replay_report(history, trust, requests=None):
                 certificateSHA256=trust["sourceProofSHA256"])
 
 
-# Bind all local methods to a literal list, alongside the coin and LP read rows.
+# Bind local and transfer methods to literal lists alongside the coin and LP read rows.
 # An absent or partial table cannot satisfy the delivery statement.
 READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePool.methods groups
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       ThreePool.LocalFrames.selected ThreePool.LocalFrames.listed ∧
+    ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
+      journalInitial ThreePool.MoveFrames.listed ∧
     (∃ prices, JournalReplay.Participants.ReadAfter boot body plan DSL.ThreePool.methods
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       ThreePool.coinMethods ThreePool.remoteRows ThreePool.ReadGas.Coins.traces prices) ∧
@@ -478,6 +485,7 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
     have shares : (ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code).isSome = true := by native_decide
     obtain ⟨fees,quoted⟩ := Option.isSome_iff_exists.mp shares
     exact ⟨prior,ThreePool.LocalFrames.afterPrefix active prior (by native_decide),
+      ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) (by native_decide),
       ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
       ThreePool.Ready.closed (by intro a t h; pool_widths h) ThreePool.installed.screened
       ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩,
@@ -496,17 +504,23 @@ READ_REPORT = """  let some prices := ThreePool.ReadGas.Coins.table body coinIma
   IO.println ("HENCE_LOCAL_PRICES " ++ (Lean.toJson (ThreePool.LocalFrames.listed.map fun b => Lean.Json.mkObj [
     ("signature", Lean.toJson b.signature), ("write", Lean.toJson b.write),
     ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)])).compress)
+  IO.println ("HENCE_MOVE_PRICES " ++ (Lean.toJson (ThreePool.MoveFrames.listed.map fun b => Lean.Json.mkObj [
+    ("signature", Lean.toJson b.signature), ("body", Lean.toJson b.body), ("frame", Lean.toJson b.frame)])).compress)
 """
 
 
-def frame_prices(report, marker, *, local=False):
+def frame_prices(report, marker, *, mode="reads"):
     def valid_mode(row):
-        if local:
+        if mode is None:
+            return True
+        if mode == "write":
             return type(row["write"]) is bool
         return (isinstance(row["reads"], list) and row["reads"] and
                 all(isinstance(x, str) and x for x in row["reads"]))
 
-    fields = {"signature", "write" if local else "reads", "body", "frame"}
+    fields = {"signature", "body", "frame"}
+    if mode is not None:
+        fields.add(mode)
     line, = (x for x in report.splitlines() if x.startswith(marker))
     rows = json.loads(line.removeprefix(marker), object_pairs_hook=verify.unique)
     if (not isinstance(rows, list) or not rows or any(
@@ -520,10 +534,22 @@ def frame_prices(report, marker, *, local=False):
     return rows
 
 
-def frame_guarantee(rows, theorem, rule, prediction):
+def check_frame_coverage(history, abi):
+    """Each pool method must occur in exactly one of the four certified tables."""
+    methods = {m["name"] + "(" + ",".join(p["type"] for p in m["inputs"]) + ")": m["stateMutability"]
+               for m in json.loads(abi, object_pairs_hook=verify.unique) if m["type"] == "function"}
+    rows = history.local_prices + history.read_prices + history.lp_prices + history.move_prices
+    if (len(history.move_prices) != 6 or len(rows) != len(methods)
+            or {row["signature"] for row in rows} != methods.keys()
+            or any(methods[row["signature"]] != "nonpayable" for row in history.move_prices)
+            or any((methods[row["signature"]] == "nonpayable") != row["write"] for row in history.local_prices)):
+        raise ValueError("journal frame budgets do not cover the pool ABI exactly")
+
+
+def frame_guarantee(rows, theorem, rule, prediction, *, namespace="JournalReplay.Participants."):
     return dict(
-        theorem="JournalReplay.Participants." + theorem,
-        rule="JournalReplay.Participants." + rule,
+        theorem=namespace + theorem,
+        rule=namespace + rule,
         scope="next direct pool call after any executed direct prefix covered by the address book",
         requires=["fresh transaction opening, payable request, zero value and valid ABI envelope",
                   "writable frame for a state change", "at least the listed frame gas",
@@ -871,6 +897,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.ThreePool.AddressArguments\n"
             "import Hence.ThreePool.ShareReads\n"
             "import Hence.ThreePool.LocalFrames\n"
+            "import Hence.ThreePool.MoveFrames\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 
@@ -1125,7 +1152,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
         history.input_admitted, history.input_participants = roots
         history.read_prices = frame_prices(report, "HENCE_READ_PRICES ")
         history.lp_prices = frame_prices(report, "HENCE_LP_PRICES ")
-        history.local_prices = frame_prices(report, "HENCE_LOCAL_PRICES ", local=True)
+        history.local_prices = frame_prices(report, "HENCE_LOCAL_PRICES ", mode="write")
+        history.move_prices = frame_prices(report, "HENCE_MOVE_PRICES ", mode=None)
         part, = (x for x in report.splitlines() if x.startswith("HENCE_PARTITION "))
         counts = json.loads(part.removeprefix("HENCE_PARTITION "))
         if (not isinstance(counts, list) or len(counts) != 9 or
@@ -1197,6 +1225,8 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                              "On a verified deployment this indicates a precompile in the call tree.") from None
     if "abi.json" in files and files["abi.json"] != abi:
         raise ValueError("ABI differs from the canonical DSL interface")
+    if history is not None:
+        check_frame_coverage(history, abi)
     if audit and (publish or history is not None):
         proof = expected + binding.removeprefix("import Expected\n")
         if not publish:
