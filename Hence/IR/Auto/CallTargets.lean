@@ -58,28 +58,51 @@ private def masked {α : Type} (both : α → (Unit → α) → α) (xs : Stack)
   | some (some m) => if m < 32 then splitMask both (xs.drop 2) go m else go (none :: xs.drop 2)
   | _ => go (none :: xs.drop 2)
 
--- Track at most one 32-byte word in memory. It is known only after a
--- successful CODECOPY with all operands known. Only PUSH preserves the
--- fact, so no writes, jumps or returned child frames can carry it over.
-private abbrev Saved := Option (Nat × Nat)
+-- Last pass tracks a small scratch table of known target words. A
+-- partial overlap invalidates the whole entry, including at offset +31.
+private abbrev Saved := List (Nat × Nat)
+private inductive Mode where
+  | base | operands | memory
+  deriving BEq
 
-private def FitsWord (slot : Saved) (mem : EVM.Bytes) :=
-  ∀ dst value, slot = some (dst,value) → EVM.read 32 (mem.drop dst) = value
+private def load (slot : Saved) (xs : Stack) :=
+  match xs with
+  | some off :: _ => (slot.find? fun (e : Nat × Nat) => e.1 == off).map Prod.snd
+  | _ => none
+
+private def apart (off : Nat) (slot : Saved) :=
+  slot.filter fun (dst,_) => decide (dst + 32 ≤ off ∨ off + 32 ≤ dst)
+
+private def scratch (keys : List Address) (store : Bool) (xs : Stack) (slot : Saved) : Saved :=
+  match xs with
+  | some off :: tail =>
+    let rest := apart off slot
+    if store then
+      match tail with
+      | some x :: _ =>
+        if keys.contains (Fin.ofNat _ x) then (off,x % EVM.modulus) :: rest.take 3 else rest
+      | _ => rest
+    else rest
+  | _ => []
+
+private abbrev clean (op : Nat) : Prop :=
+  op = 0x30 ∨ op = 0x33 ∨
+    ((EVM.fixedOpcode op = true ∨ 0 < EVM.width op ∨ 0x80 ≤ op ∧ op ≤ 0x9f) ∧
+      op ≠ 0x39 ∧ op ≠ 0x51 ∧ op ≠ 0x52)
 
 private def codeWord (code : EVM.Bytes) (xs : Stack) : Saved :=
   match xs with
-  | some dst :: some src :: some 32 :: _ => some (dst, EVM.read 32 (EVM.slice code src 32))
-  | _ => none
+  | some dst :: some src :: some 32 :: _ => [(dst, EVM.read 32 (EVM.slice code src 32))]
+  | _ => []
 
-private def load (slot : Saved) (xs : Stack) :=
-  match slot, xs with
-  | some (dst, word), some fromAddr :: _ => if dst = fromAddr then some word else none
-  | _, _ => none
-
-private def remember (code : Bytes) (op : Nat) (xs : Stack) (slot : Saved) : Saved :=
-  if op = 0x39 then codeWord code xs
+private def remember (keys : List Address) (mode : Mode) (code : Bytes)
+    (op : Nat) (xs : Stack) (slot : Saved) : Saved :=
+  if mode == .memory then
+    if op = 0x52 ∨ op = 0x51 then scratch keys (op == 0x52) xs slot
+    else if clean op then slot else []
+  else if op = 0x39 then codeWord code xs
   else if op = 0x5f ∨ 0 < EVM.width op then slot
-  else none
+  else []
 
 private def successors {α : Type} (status : Bool → α) (both : α → (Unit → α) → α)
     (code : Bytes) (pc op : Nat) (xs : Stack) (slot : Saved) (k : Nat → Stack → α) : α :=
@@ -87,6 +110,15 @@ private def successors {α : Type} (status : Bool → α) (both : α → (Unit �
   | 0x51 => k (pc+1) (load slot xs :: xs.drop 1)
   | 0x16 => masked both xs (k (pc+1))
   | 0x1a => k (pc+1) (fold EVM.byteAt xs :: xs.drop 2)
+  | 0x1b => k (pc+1) (fold (fun x y => if x < 256 then (y <<< x) % EVM.modulus else 0) xs :: xs.drop 2)
+  | 0x10 =>
+    match fold (fun x y => EVM.flag (x < y)) xs with
+    | some n => k (pc+1) (some n :: xs.drop 2)
+    | none => flagWith both (xs.drop 2) (k (pc+1))
+  | 0x57 =>
+    match xs with
+    | some dst :: some c :: rest => k (if c = 0 then pc+1 else dst) rest
+    | _ => basic status both code pc op xs k
   | _ => basic status both code pc op xs k
 
 private def graphBranch := successors id (fun x y => x && y ())
@@ -102,14 +134,14 @@ private def walk (keys : List Address) (code : Bytes) : Nat → Nat → Nat → 
     permits keys op xs && decide (charge op ≤ splits) &&
       branch code pc op xs (walk keys code depth (splits - charge op))
 
--- A point includes the PC, stack and last copied word. Different targets at
+-- A point includes the PC, stack and recorded words. Different targets at
 -- the same PC generate distinct obligations, even inside a loop.
 attribute [local instance] lexOrd
 private abbrev Point := Nat × Stack × Saved
 private abbrev Table := Std.TreeSet Point
 private structure Keep where
   known : Std.TreeSet Nat
-  operands : Bool
+  mode : Mode
 
 -- First retain only jump destinations and installed low-160 targets at
 -- joins. On retry, retain two known operands before PUSH or a folded
@@ -117,10 +149,13 @@ private structure Keep where
 private def normalize (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) :=
   if code[pc]? == some 0x5b then
     let next := (code[pc+1]?.getD 0).toNat
-    let operands := keep.operands && (next == 1 || next == 2 || next == 0x1a ||
+    let operands := keep.mode == .operands && (next == 1 || next == 2 || next == 0x1a ||
       next == 0x5f || 0 < EVM.width next)
+    -- Retain word offsets and small bounds, forget the flag 1 on
+    -- unrelated joins. Each surviving constant still needs a proof.
     xs.mapIdx fun i x => x.filter fun n =>
-      (operands && i < 2) || keep.known.contains n || keep.known.contains (n % 2^160)
+      (operands && i < 2) || (keep.mode == .memory && (n % 32 == 0 || 1 < n && n < 32)) ||
+      keep.known.contains n || keep.known.contains (n % 2^160)
   else xs
 
 private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) (slot : Saved) : Point :=
@@ -128,35 +163,42 @@ private def point (code : Bytes) (keep : Keep) (pc : Nat) (xs : Stack) (slot : S
 
 -- Untrusted proposal. Incomplete search, unknown instruction or a
 -- spurious collision cannot discharge a missing successor in validate.
-private def collect (code : Bytes) (keep : Keep) : Nat → Table → List Point → Table
-  | _, seen, [] => seen
-  | 0, seen, _ => seen
-  | fuel+1, seen, pt :: todo =>
-    if seen.contains pt then collect code keep fuel seen todo
-    else if pt.2.1.length > 96 then seen
+-- Charge queued points as well as popped points. If a limit is reached,
+-- return the empty proposal, which cannot even certify the entry state.
+private def collect (keys : List Address) (code : Bytes) (keep : Keep) :
+    Nat → Nat → Table → List Point → Table
+  | _, _, seen, [] => seen
+  | 0, _, _, _ => {}
+  | fuel+1, budget, seen, pt :: todo =>
+    if seen.contains pt then collect keys code keep fuel budget seen todo
+    else if pt.2.1.length > 96 then {}
     else
       let op := (code[pt.1]?.getD 0).toNat
-      let slot := remember code op pt.2.1 pt.2.2
+      if !permits keys op pt.2.1 then {} else
+      let slot := remember keys keep.mode code op pt.2.1 pt.2.2
       let more := successors (fun _ => []) (fun xs ys => xs ++ ys ()) code pt.1 op
         pt.2.1 pt.2.2 (fun pc xs => [point code keep pc xs slot])
-      collect code keep fuel (seen.insert pt) (more ++ todo)
+      if more.length > budget then {} else
+      collect keys code keep fuel (budget - more.length) (seen.insert pt) (more ++ todo)
 
 private def validate (keys : List Address) (code : Bytes) (keep : Keep) (states : Table) : Bool :=
-  states.contains (0,[],none) && states.toList.all fun (pc,xs,slot) =>
+  states.contains (0,[],[]) && states.toList.all fun (pc,xs,slot) =>
     let op := (code[pc]?.getD 0).toNat
     permits keys op xs &&
       graphBranch code pc op xs slot (fun i ys =>
-        states.contains (point code keep i ys (remember code op xs slot)))
+        states.contains (point code keep i ys (remember keys keep.mode code op xs slot)))
 
-private def graph (keys : List Address) (code : Bytes) (operands : Bool) : Bool :=
-  let retain : Keep := ⟨.ofList (EVM.jumpdests code ++ keys.map Fin.val), operands⟩
-  validate keys code retain (collect code retain 32768 {} [(0,[],none)])
+private def graph (keys : List Address) (code : Bytes) (mode : Mode) : Bool :=
+  if mode == .memory && !(code.contains 0x52 && code.contains 0x51) then false else
+  let retain : Keep := ⟨.ofList (EVM.jumpdests code ++ keys.map Fin.val), mode⟩
+  let budget := 32768
+  validate keys code retain (collect keys code retain budget budget {} [(0,[],[])])
 
 /-- The literal scan and short bounded walk avoid materializing a graph
     on small programs. For larger paths, prove a finite invariant. -/
 def checks (keys : List Address) (code : Bytes) :=
   Coverage.Direct.checks keys code || FrameSupport.localOnly code ||
-    (walk keys code 64 8 0 [] || [false,true].any (graph keys code))
+    (walk keys code 64 8 0 [] || [Mode.base,.operands,.memory].any (graph keys code))
 
 /-- Check the entire installed table, including unreachable peers. Duplicate
     entries could make the installation premise contradictory. -/
@@ -285,22 +327,49 @@ private theorem masked_ok {xs : Stack} {x y : Nat} {ys : List Nat} {go : Stack �
     exact ⟨_,ok,(fit.drop 2).unknown _⟩
   exact ⟨_,ok,(fit.drop 2).unknown _⟩
 
+attribute [local irreducible] EVM.read EVM.write
+
+private def FitsWord (slot : Saved) (mem : Bytes) :=
+  ∀ off value, (off,value) ∈ slot →
+    off + 32 ≤ mem.length ∧ EVM.read 32 (mem.drop off) = value
+
+private theorem empty (m : Bytes) : FitsWord [] m := by simp [FitsWord]
+
 private theorem sized (data : EVM.Bytes) (off n : Nat) : (EVM.slice data off n).length = n := by
   simp only [EVM.slice,List.length_append,List.length_replicate,List.length_take]
   omega
 
-private theorem readCopy (mem code : EVM.Bytes) (dst src : Nat) :
-    EVM.read 32 ((EVM.put mem dst (EVM.slice code src 32)).drop dst) =
-      EVM.read 32 (EVM.slice code src 32) := by
-  have nonempty : (EVM.slice code src 32).isEmpty = false := by
-    rw [List.isEmpty_eq_false_iff]
-    intro zero
-    have h := sized code src 32
-    rw [zero] at h
-    contradiction
-  rw [EVM.put,nonempty,ite_eq_right (by decide),List.append_assoc,
-      List.drop_append_of_le_length (by simp [sized]),List.drop_of_length_le (by simp [sized]),
-      List.nil_append,IR.Region.readAppend _ (by simp [sized])]
+private theorem putWord {data : Bytes} (m : Bytes) (off : Nat) (size : data.length = 32) :
+    off + 32 ≤ (EVM.put m off data).length ∧
+      EVM.read 32 ((EVM.put m off data).drop off) = EVM.read 32 data := by
+  simp only [EVM.put,show data.isEmpty = false from List.isEmpty_eq_false_iff.mpr (by rintro rfl; contradiction),
+    Bool.false_eq_true,ite_false,List.length_append,sized,size]
+  exact ⟨by omega,by
+    rw [List.append_assoc,List.drop_append_of_le_length (by simp [sized]),
+      List.drop_of_length_le (by simp [sized]),List.nil_append,IR.Region.readAppend _ (by omega)]⟩
+
+-- A disjoint write may also expand memory. For an old, fully backed
+-- word, either the prefix or the suffix must still contain all its bytes.
+private theorem apartPut {data m : Bytes} {slot : Saved} (word : FitsWord slot m)
+    (off : Nat) (size : data.length = 32) : FitsWord (apart off slot) (EVM.put m off data) := by
+  intro dst v mem
+  obtain ⟨hit,disjoint⟩ := List.mem_filter.mp mem
+  obtain ⟨backed,eq⟩ := word dst v hit
+  simp only [EVM.put,show data.isEmpty = false from List.isEmpty_eq_false_iff.mpr (by rintro rfl; contradiction),
+    Bool.false_eq_true,ite_false,List.length_append,sized,size,List.length_drop]
+  refine ⟨by omega,?_⟩
+  rcases of_decide_eq_true disjoint with left|right
+  · have room : dst + 32 ≤ (m.take off).length := by rw [List.length_take]; omega
+    rw [List.append_assoc,EVM.slice,List.drop_zero,List.append_assoc,
+      List.drop_append_of_le_length (by omega),
+      IR.Region.readAppend _ (by rw [List.length_drop]; omega)]
+    rw [← List.take_append_drop off m,List.drop_append_of_le_length (by omega),
+      IR.Region.readAppend _ (by rw [List.length_drop]; omega)] at eq
+    exact eq
+  · rw [List.drop_append,List.drop_of_length_le (by simp [sized,size]; omega),
+      List.nil_append,List.drop_drop,List.length_append,sized,size,
+      Nat.add_sub_of_le right]
+    exact eq
 
 private theorem readWord {xs : Stack} {off : Nat} {ys : List Nat} {slot : Saved} {m : Bytes}
     (fit : Fits xs (off::ys)) (ready : FitsWord slot m) :
@@ -309,13 +378,105 @@ private theorem readWord {xs : Stack} {off : Nat} {ys : List Nat} {slot : Saved}
   · change some (load slot xs) = some (some n) at h
     unfold load at h
     split at h <;> try (cases Option.some.inj h; done)
-    split at h <;> try (cases Option.some.inj h; done)
-    next dst value fromAddr rest eq =>
-      cases eq
-      obtain rfl := Option.some.inj (fit 0 _ rfl)
-      cases Option.some.inj h
-      exact congrArg some (ready _ _ rfl)
+    obtain rfl := Option.some.inj (fit 0 _ rfl)
+    obtain ⟨⟨dst,v⟩,hit,rfl⟩ := Option.map_eq_some_iff.mp (Option.some.inj h)
+    have same := List.find?_some hit
+    change (dst == off) = true at same
+    replace same := beq_iff_eq.mp same
+    subst dst
+    exact congrArg some (ready _ _ (List.mem_of_find?_eq_some hit)).2
   exact fit.drop 1 i n h
+
+private theorem scratchStore {xs : Stack} {off x : Nat} {ys : List Nat}
+    {slot : Saved} {m : Bytes} {keys : List Address}
+    (fit : Fits xs (off::x::ys)) (word : FitsWord slot m) :
+    FitsWord (scratch keys true xs slot) (EVM.put m off (EVM.write 32 x)) := by
+  have old := apartPut word off (EVM.write_length 32 x)
+  unfold scratch
+  split <;> try exact empty _
+  obtain rfl := Option.some.inj (fit 0 _ rfl)
+  simp only [ite_true]
+  split <;> try exact old
+  obtain rfl := Option.some.inj (fit 1 _ rfl)
+  split <;> try exact old
+  intro d v mem
+  rcases List.mem_cons.mp mem with h|h
+  · cases h
+    simpa only [EVM.read_write] using putWord m off (EVM.write_length 32 x)
+  exact old _ _ (List.mem_of_mem_take h)
+
+private theorem scratchLoad {xs : Stack} {off : Nat} {ys : List Nat}
+    {slot : Saved} {m : Bytes} {keys : List Address}
+    (fit : Fits xs (off::ys)) (word : FitsWord slot m) :
+    FitsWord (scratch keys false xs slot) (EVM.put m off (EVM.slice m off 32)) := by
+  unfold scratch
+  split <;> try exact empty _
+  obtain rfl := Option.some.inj (fit 0 _ rfl)
+  exact apartPut word off (sized m off 32)
+
+private def untouched (op : Nat) (m : Bytes) : EVM.Action → Prop
+  | .next _ b => b.memory = m
+  | .unsupported => EVM.fixedOpcode op = false ∧ EVM.width op = 0 ∧ (op < 0x80 ∨ 0x9f < op)
+  | _ => True
+
+-- Derive the no-write rule from the actual local instruction semantics.
+set_option maxHeartbeats 1000000 in
+private theorem untouchedStep (code : Bytes) (i : EVM.Input) (f : EVM.Frame)
+    (skip : (code[f.pc]?.getD 0).toNat ≠ 0x39 ∧
+      (code[f.pc]?.getD 0).toNat ≠ 0x51 ∧ (code[f.pc]?.getD 0).toNat ≠ 0x52) :
+    untouched (code[f.pc]?.getD 0).toNat f.memory (EVM.step code i f) := by
+  unfold EVM.step
+  dsimp only
+  generalize (code[f.pc]?.getD 0).toNat = op at *
+  obtain ⟨_,_,_⟩ := skip
+  split <;> repeat' first | contradiction | exact True.intro | rfl | split
+  exact ⟨Bool.eq_false_iff.mpr (by assumption),by omega,by omega⟩
+
+private theorem noWrite {p q : Process} (safe : clean (opcode p)) (move : step p = .next q) :
+    q.cpu.memory = p.cpu.memory := by
+  rcases safe with op|op|⟨ordinary,skip⟩
+  · rw [step_address op,advance] at move
+    split at move <;> cases move
+    rfl
+  · unfold opcode at op
+    rw [step,EVM.Storage.step,EVM.step] at move
+    dsimp only at move
+    rw [op] at move
+    change advance p 2 0 ⟨p.cpu.pc+1, (context p.journal p.env).caller :: p.cpu.stack,p.cpu.memory⟩
+      (patch p.journal p.env.owner (project p.journal p.env.owner)) = .next q at move
+    rw [advance] at move
+    split at move <;> cases move
+    rfl
+  · unfold opcode at skip
+    have h := untouchedStep (image p) (Pure.input p.env) p.cpu skip
+    rw [step,EVM.Storage.step] at move
+    cases act : EVM.step (image p) (Pure.input p.env) p.cpu <;>
+      rw [act] at h move <;> try contradiction
+    · simp only [advance] at move
+      split at move <;> cases move
+      exact h
+    · simp only at move
+      split at move <;> contradiction
+    obtain ⟨fixed,width,range⟩ := h
+    unfold opcode at ordinary
+    rcases ordinary with one|more|stack
+    · exact Bool.noConfusion (one.symm.trans fixed)
+    · exact False.elim (Nat.not_lt.mpr (Nat.le_of_eq width) more)
+    omega
+
+private theorem scratchMove {xs : Stack} {slot : Saved} {p q : Process} {keys : List Address}
+    (fit : Fits xs p.cpu.stack) (word : FitsWord slot p.cpu.memory)
+    (move : step p = .next q) (op : opcode p = 0x52 ∨ opcode p = 0x51) :
+    FitsWord (scratch keys (opcode p == 0x52) xs slot) q.cpu.memory := by
+  unfold opcode at *
+  rcases op with op|op <;> rw [op] <;>
+    rcases st : p.cpu.stack with _|⟨x,_|⟨y,ys⟩⟩ <;> rw [st] at fit <;>
+    (rw [step,EVM.Storage.step,EVM.step] at move; dsimp only at move; rw [op,st] at move) <;>
+    try contradiction
+  all_goals
+    simp only [advance] at move
+    split at move <;> cases move
+    first | exact scratchStore fit word | exact scratchLoad fit word
 
 private theorem saved {xs : Stack} {p q : Process} (op : opcode p = 0x39)
     (fit : Fits xs p.cpu.stack) (move : step p = .next q) :
@@ -324,7 +485,7 @@ private theorem saved {xs : Stack} {p q : Process} (op : opcode p = 0x39)
   unfold codeWord at h
   split at h <;> try contradiction
   next d s rest =>
-    cases h
+    cases List.mem_singleton.mp h
     have hd := fit 0 _ rfl
     have mid := fit 1 _ rfl
     have last := fit 2 _ rfl
@@ -344,12 +505,21 @@ private theorem saved {xs : Stack} {p q : Process} (op : opcode p = 0x39)
     rw [actual,advance] at move
     split at move <;> try contradiction
     cases move
-    exact readCopy _ _ _ _
+    exact putWord _ _ (sized _ _ 32)
+
+variable {mode : Mode} {peers : List Address}
 
 private theorem remembers {xs : Stack} {slot : Saved} {p q : Process}
     (fit : Fits xs p.cpu.stack) (word : FitsWord slot p.cpu.memory) (move : step p = .next q) :
-    FitsWord (remember (image p) (opcode p) xs slot) q.cpu.memory := by
+    FitsWord (remember peers mode (image p) (opcode p) xs slot) q.cpu.memory := by
   unfold remember
+  split
+  · split
+    · exact scratchMove fit word move (by assumption)
+    split
+    · rw [noWrite (by assumption) move]
+      exact word
+    exact empty _
   split
   · exact saved (by assumption) fit move
   split
@@ -361,14 +531,14 @@ private theorem remembers {xs : Stack} {slot : Saved} {p q : Process}
     · rw [Coverage.Direct.push literal,advance] at move
       split at move <;> cases move
       exact word
-  exact fun _ _ h => by contradiction
+  exact empty _
 
 private theorem forget {xs : Stack} {slot : Saved} {p : Process} {t : Call} (a : Outcome)
     (move : step p = .enter t) :
-    FitsWord (remember (image p) (opcode p) xs slot) (resume t a).cpu.memory := by
+    FitsWord (remember peers mode (image p) (opcode p) xs slot) (resume t a).cpu.memory := by
   have op := (Coverage.Direct.target_stack move).1
   simp only [Bool.or_eq_true,beq_iff_eq] at op
-  rcases op with (h|h)|h <;> rw [h] <;> exact fun _ _ h => by contradiction
+  rcases op with (h|h)|h <;> rw [h] <;> cases mode <;> exact empty _
 
 private theorem graphProgress {slot : Saved}
     (ok : graphBranch (image p) p.cpu.pc (opcode p) xs slot k = true) (word : FitsWord slot p.cpu.memory)
@@ -377,6 +547,28 @@ private theorem graphProgress {slot : Saved}
   split at ok
   rotate_right 1
   · exact progress ok fit
+  rotate_right 1
+  · rename_i op
+    split at ok
+    · rename_i dest c rest
+      have destination := fit 0 _ rfl
+      have cond := fit 1 _ rfl
+      unfold opcode at op
+      rcases eq : p.cpu.stack with _|⟨x,_|⟨y,ys⟩⟩ <;>
+        rw [eq] at fit destination cond <;> try contradiction
+      obtain rfl := Option.some.inj destination
+      obtain rfl := Option.some.inj cond
+      rw [step,EVM.Storage.step,EVM.step]
+      dsimp only
+      rw [op,eq]
+      cases y
+      · exact Tail.advanced ok (fit.drop 2)
+      by_cases legal : x ∈ EVM.jumpdests (image p)
+      · simp only [legal,ite_true]
+        exact Tail.advanced ok (fit.drop 2)
+      simp only [legal,ite_false]
+      exact True.intro
+    exact progress ok fit
   all_goals
     rename_i op
     unfold opcode at op
@@ -387,7 +579,14 @@ private theorem graphProgress {slot : Saved}
   iterate 2 exact Tail.advanced ok (readWord fit word)
   · obtain ⟨zs,pass,fits⟩ := masked_ok ok fit
     exact Tail.advanced pass fits
-  exact Tail.advanced ok (folded EVM.byteAt fit)
+  · exact Tail.advanced ok (folded EVM.byteAt fit)
+  · exact Tail.advanced ok (folded (fun x y => if x < 256 then (y <<< x) % EVM.modulus else 0) fit)
+  have less := folded (fun x y => EVM.flag (x < y)) fit
+  split at ok
+  · rename_i n known
+    rw [known] at less
+    exact Tail.advanced ok less
+  exact advanceFlag ok (fit.drop 2)
 
 variable {keys : List Address} {j : State} {f : Frame} {ticket : Call}
 
@@ -448,7 +647,7 @@ private theorem graphSeen {keep : Keep} {states : Table}
     obtain ⟨xs,slot,mem,fit,_⟩ := this
     exact ⟨_,(row path mem).1,fit⟩
   induction path with
-  | start => exact ⟨[],none,Std.TreeSet.contains_iff_mem.mp root,by simp [Fits],by simp [FitsWord]⟩
+  | start => exact ⟨[],[],Std.TreeSet.contains_iff_mem.mp root,by simp [Fits],by simp [FitsWord]⟩
   | @next prev q before move ih | @returned prev t a before move _ ih =>
     obtain ⟨xs,slot,mem,fit,word⟩ := ih
     have ready := graphProgress (row before mem).2 word fit
@@ -458,7 +657,7 @@ private theorem graphSeen {keep : Keep} {states : Table}
     first | exact remembers fit word move | exact forget _ move
 
 private theorem traced (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true ∨
-    ∃ operands, graph keys (j.ledger.code f.codeAt) operands = true)
+    ∃ policy, graph keys (j.ledger.code f.codeAt) policy = true)
     (path : Coverage.Reached (start j f) p) :
     ∃ xs, permits keys (opcode p) xs = true ∧ Fits xs p.cpu.stack := by
   rcases ok with walked | loop
@@ -467,6 +666,8 @@ private theorem traced (ok : walk keys (j.ledger.code f.codeAt) 64 8 0 [] = true
     rw [walk] at h
     exact ⟨xs,(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1,fit⟩
   obtain ⟨_,loop⟩ := loop
+  unfold graph at loop
+  split at loop <;> try contradiction
   exact graphSeen loop path
 
 theorem target (checked : checks keys (j.ledger.code f.codeAt) = true)

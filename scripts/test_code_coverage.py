@@ -202,6 +202,49 @@ example :
     !targets (literal [0x5f] [0x60,32,0x60,54,0x5f,0x39,0x5f] ++ EVM.write 32 41)
     := by native_decide
 
+-- Four independent, aligned words and an unaligned scratch word. A
+-- one-byte overlap in either direction destroys the old fact. Memory
+-- after any kind of call is unknown, including a refused child.
+def scratch (mid : Bytes) (offset : UInt8 := 32) : Bytes :=
+  invoke 0xf4 ([0x60,30,0x60,offset,0x52] ++ mid ++ [0x60,offset,0x51])
+def spill (v off : UInt8) : Bytes := [0x60,v,0x60,off,0x52]
+def resident := spill 40 64 ++ spill 40 96 ++ spill 40 128
+example : targets (scratch []) && targets (scratch [] 17) &&
+    targets (scratch ([0x33,0x5f,0x52] ++ resident)) &&
+    !targets (scratch (resident ++ spill 40 160)) &&
+    (List.range 63).all (fun i => !targets (scratch [0x33,0x60,(i+1).toUInt8,0x52])) &&
+    !targets (scratch [0x33,0x33,0x52]) && !targets (scratch [0x60,30,0x33,0x52]) &&
+    !targets (scratch [0x5f,0x35,0x60,32,0x52]) && !targets (scratch (spill 41 32)) &&
+    !targets (scratch [0x60,1,0x5f,0x60,63,0x5e]) &&
+    !targets (scratch [0x60,1,0x5f,0x60,63,0x37]) &&
+    ([0xf1,0xf4,0xfa] : Bytes).all fun op =>
+      !targets (scratch ([0x60,32,0x60,32] ++ (args op).drop 2 ++ [0x60,30,0x5a,op,0x50])) := by native_decide
+
+-- The first visit sees address 30, then falls through with flag 0.
+-- The second visit has flag 1 and uses the newly stored word.
+def back (source : Bytes) : Bytes :=
+  spill 30 32 ++ [0x5f,0x5b,0x60,20,0x57] ++ source ++
+    [0x60,32,0x52,0x60,1,0x60,6,0x56,0x5b] ++ invoke 0xf4 [0x60,32,0x51]
+example : targets (back [0x60,40]) &&
+    !targets (back [0x5f,0x35]) && !targets (back [0x5f,0x54]) := by native_decide
+
+-- A known LT controls JUMPI. SHL follows EVM semantics even at the
+-- full-word shift boundary. The other branch contains an unknown call.
+def compare (rhs : Bytes) : Bytes :=
+  [0x60,2] ++ rhs ++ [0x10,0x60,16,0x57] ++ invoke 0xf4 [0x33] ++ [0x5b] ++
+    invoke 0xf4 [0x60,15,0x60,1,0x1b]
+example : targets (compare [0x60,1]) && !targets (compare [0x60,2]) &&
+    !targets (compare [0x5f,0x35]) &&
+    targets (invoke 0xf4 [0x60,3,0x61,1,0,0x1b,0x60,30,1]) &&
+    !targets (invoke 0xf4 [0x60,3,0x60,1,0x1b,0x60,30,1]) := by native_decide
+
+-- Each AND has 32 possible outputs. Recovering a literal address at the
+-- end never justifies accepting a truncated prefix of the state graph.
+def branching (n : Nat) : Bytes :=
+  (List.replicate 32 [0x5f,0x50]).flatten ++
+    (List.replicate n [0x33,0x60,31,0x16]).flatten ++ invoke 0xf4 [0x60,30]
+example : targets (branching 2) && !targets (branching 4) := by native_decide
+
 -- Both the return PC and an offset are live at the first join. After
 -- return the ADD selects the target. Padding forces graph analysis.
 def offsetCode (delta : Bytes) : Bytes :=
@@ -322,12 +365,11 @@ def pool_controls(toolchain):
     lines = ["namespace PoolControls", "open World World.Execution"]
     for i, token in enumerate(tokens):
         lines.append(literal(f"token{i}", "EVM.Bytes", token))
-    excluded = {"lithe/prague"}
     for name, peers in (("V1", 2), ("Stable", 3)):
         variants = {label: bytes.fromhex(rt.removeprefix("0x"))
                     for label, (_, rt, _) in toolchain.builds(name)}
         variants["metadata"] = with_metadata(toolchain, name)
-        if len(variants) != 18 or not excluded <= variants.keys():
+        if len(variants) != 18 or "lithe/prague" not in variants:
             raise ValueError(f"Unexpected {name} compiler matrix")
         table = f"table{name}"
         rows = [f"({30+10*i}, token{i})" for i in range(peers)]
@@ -335,10 +377,9 @@ def pool_controls(toolchain):
         for i, (label, image) in enumerate(variants.items()):
             key = f"{name}_{i}"
             lines.append(literal(key, "EVM.Bytes", image))
-            expected = "false" if label in excluded else "true"
             lines.append(f"-- {name} {label}")
-            lines.append(f"example : CallTargets.closed ({table} {key}) = {expected} := by native_decide")
-            if label == "solc/viaIR/200":
+            lines.append(f"example : CallTargets.closed ({table} {key}) = true := by native_decide")
+            if label in {"solc/viaIR/200", "lithe/prague"}:
                 for peer in rows:
                     missing = ",".join(row for row in rows if row != peer)
                     lines.append(f"example : CallTargets.closed [(400,{key}),{missing}] = false := by native_decide")
@@ -356,14 +397,17 @@ example {{j : State}} {{f : Frame}} (installed : Coverage.Direct.Installed ({tab
     assert addresses[:2] == [FIRST, SECOND]
     for name, peers in (("V1", 2), ("Stable", 3)):
         source = (toolchain.HERE / f"{name}.sol").read_text()
+        lithe = (toolchain.HERE / f"{name}.lithe").read_text()
         for i in range(peers):
+            lithe = lithe.replace(f"0x{30+10*i:040x}", addresses[i].lower())
             source = source.replace(f"address({30+10*i})", f"address(0x00{addresses[i][2:]})")
         rows = [f"({addresses[i]},token{i})" for i in range(peers)]
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / f"{name}.sol").write_text(source)
-            variants = list(islice(toolchain.builds(name, folder), 16))
-        if len(variants) != 16:
+            (folder / f"{name}.lithe").write_text(lithe)
+            variants = list(toolchain.builds(name, folder))
+        if len(variants) != 17 or variants[-1][0] != "lithe/prague":
             raise ValueError(f"Missing {name} compiler variants after linking")
         for i, (label, (_, runtime, _)) in enumerate(variants):
             key = f"linked{name}_{i}"
@@ -372,7 +416,7 @@ example {{j : State}} {{f : Frame}} (installed : Coverage.Direct.Installed ({tab
             lines.append(f"-- {name} at CREATE addresses, {label}")
             table = f"[({addresses[peers]},{key}),{','.join(rows)}]"
             lines.append(f"example : CallTargets.closed {table} = true := by native_decide")
-            if label in {"solc/viaIR/1", "solar/gas/1"}:
+            if label in {"solc/viaIR/1", "solar/gas/1", "lithe/prague"}:
                 for peer in rows:
                     missing = ",".join(row for row in rows if row != peer)
                     lines.append(f"example : CallTargets.closed [({addresses[peers]},{key}),{missing}] = false := by native_decide")
@@ -400,7 +444,7 @@ def main():
     parser.add_argument("--bundle", action="store_true",
                         help="also prove and independently replay a three-image proxy deployment (includes --solc)")
     parser.add_argument("--pools", action="store_true",
-                        help="check 68 V1/Stable images and replay a V1 deployment with native runtime coverage")
+                        help="check 70 V1/Stable images and replay a V1 deployment with native runtime coverage")
     args = parser.parse_args()
     with_proxy = args.solc or args.bundle
     lake_build.build(*MODULES)
@@ -431,7 +475,7 @@ def main():
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
           (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else "") +
-          (", 34/36 benchmark and 32/32 CREATE-address V1/Stable networks accepted" if args.pools else ""))
+          (", 36/36 benchmark and 34/34 CREATE-address V1/Stable networks accepted" if args.pools else ""))
 
 
 if __name__ == "__main__":
