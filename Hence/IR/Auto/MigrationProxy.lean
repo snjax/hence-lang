@@ -9,6 +9,49 @@ open EVM IR IR.Auto
 set_option maxHeartbeats 500000
 set_option maxRecDepth 6000
 
+def loadVersion (c : Bytes) (pc : Nat) :=
+  Region.sees c pc [.op 0x5f,.op 0x19,.op 0x54,.lit 1 (pc+10),.op 0x56]
+
+def testVersion (c : Bytes) (pc fail : Nat) :=
+  Region.sees c (pc+10) [.op 0x5b,.lit 1 fail,.op 0x57]
+
+/-- One-time version check at a relocated branch. The jump skips any
+    typed-error return block, whose instructions are checked separately. -/
+theorem version {c : Bytes} {pc fail admin : Nat} {i : Input} {e : Storage.Env} {s : Storage.State}
+    (reject : Region.reject c fail = true)
+    (load : loadVersion c pc = true)
+    (dest : pc+10 ∈ jumpdests c)
+    (test : testVersion c pc fail = true)
+    (h : Storage.Plain c i e {} s 60
+      ⟨if admin = e.caller ∧ i.value = 0 then pc else fail,[],[]⟩ s) :
+    if admin = e.caller ∧ i.value = 0 ∧ s.current tag = 0 then
+      Reached c i e s 2190 ⟨pc+14,[],[]⟩ (s.touch tag)
+    else Finished c i e s 2195 true [] s := by
+  simp only [loadVersion,testVersion,Region.sees,Bool.and_eq_true,decide_eq_true_eq] at load test
+  obtain ⟨z,n,read,⟨p,addr⟩,jump,_⟩ := load
+  obtain ⟨label,⟨push,deny⟩,branch,_⟩ := test
+  by_cases auth : admin = e.caller ∧ i.value = 0
+  · rw [ite_eq_left auth] at h
+    have a := Reached.start h (Nat.le_refl _)
+    have b := instruction a _ [0] (Region.op5f z) (by simp)
+    have key := instruction b _ [tag] (Region.op19 n) (by simp)
+    have loaded := key.load read (by simp)
+    have q := instruction loaded _ _ (Storage.step_next (Steps.push1 p addr)) (by simp)
+    have j := instruction q _ _ (Storage.jump jump dest) (by simp)
+    have f := instruction j _ _ (Region.op5b label) (by simp)
+    have g := instruction f _ _ (Storage.step_next (Steps.push1 push deny)) (by simp)
+    have k := instruction g _ _ (Storage.branchWord branch (rejectDestination reject)) (by simp)
+    by_cases empty : s.current tag = 0
+    · rw [ite_eq_left empty] at k
+      rw [ite_eq_left ⟨auth.1,auth.2,empty⟩]
+      exact k
+    · rw [ite_eq_right empty] at k
+      rw [ite_eq_right (fun h => empty h.2.2)]
+      exact k.abort reject (by decide) (by decide)
+  · rw [ite_eq_right auth] at h
+    rw [ite_eq_right (fun h => auth ⟨h.1,h.2.1⟩)]
+    exact (Reached.start h (Nat.le_refl _)).abort reject (by decide) (by decide)
+
 theorem allowed (d : Image) (i : Input) (e : Storage.Env) (s : Storage.State)
     (hit : read 4 i.data = Proxy.selector) :
     if d.admin.val = e.caller ∧ i.value = 0 ∧ s.current tag = 0 then
@@ -20,33 +63,13 @@ theorem allowed (d : Image) (i : Input) (e : Storage.Env) (s : Storage.State)
     · simp only [Region.reject,Region.sees,d.jumps]
       rcases d with ⟨⟨_,_,_,w⟩,_⟩
       cases w <;> rfl
-  have h := authorize d i e s hit
-  by_cases auth : d.admin.val = e.caller ∧ i.value = 0
-  · rw [ite_eq_left auth] at h
-    have a := Reached.start h (Nat.le_refl _)
-    have b := instruction a 114 [0] (Region.op5f rfl) (by simp)
-    have c := instruction b 115 [tag] (Region.op19 rfl) (by simp)
-    have p := c.load rfl (by simp)
-    have q := instruction p 118 [123,s.current tag] (Storage.step_next (Steps.push1 rfl rfl)) (by simp)
-    have dest : 123 ∈ jumpdests d.runtime := by
-      apply Region.destAppend
-      rw [d.jumps]
-      split <;> decide
-    have j := instruction q 123 [s.current tag] (Storage.jump rfl dest) (by simp)
-    have f := instruction j 124 [s.current tag] (Region.op5b rfl) (by simp)
-    have g := instruction f 126 [79,s.current tag] (Storage.step_next (Steps.push1 rfl rfl)) (by simp)
-    have dest2 := rejectDestination reject
-    have k := instruction g (if s.current tag = 0 then 127 else 79) [] (Storage.branchWord rfl dest2) (by simp)
-    by_cases empty : s.current tag = 0
-    · rw [ite_eq_left empty] at k
-      rw [ite_eq_left ⟨auth.1,auth.2,empty⟩]
-      exact k
-    · rw [ite_eq_right empty] at k
-      rw [ite_eq_right (fun h => empty h.2.2)]
-      exact k.abort reject (by decide) (by decide)
-  · rw [ite_eq_right auth] at h
-    rw [ite_eq_right (fun h => auth ⟨h.1,h.2.1⟩)]
-    exact (Reached.start h (Nat.le_refl _)).abort reject (by decide) (by decide)
+  apply version (pc := 113) (fail := 79) reject _ _ _ (authorize d i e s hit)
+  · rfl
+  · apply Region.destAppend
+    rw [d.jumps]
+    split <;> decide
+  · rfl
+
 end Hence.Proof.Account.Proxy.Recode
 
 namespace Hence.IR.Auto
@@ -68,12 +91,15 @@ structure Isolated (d : DSL.Contract) (l : Layout) : Prop where
 def Active (d : DSL.Contract) (l : Layout) (s : Storage.State) : Prop :=
   Good d l s ∧ s.current tag = 1 ∧ ∀ k, k ≠ tag → ¬ Allocated l k → s.current k = 0
 
-def Activates (p : Plan) (l : Layout) (d : Image) (cap : Nat) : Prop :=
+def ActivatesAt (p : Plan) (l : Layout) (d : Proof.Account.Proxy.Config) (code : Bytes) (cap : Nat) : Prop :=
   ∀ s : Storage.State, s.Valid → (∀ w ∈ p, Encoding.Safe (state l s) w.2) →
   ∀ (i : Input) (e : Storage.Env), read 4 i.data = Proof.Account.Proxy.selector →
     d.admin.val = e.caller ∧ i.value = 0 ∧ s.current tag = 0 →
-    if e.static then ∀ gas, Storage.run d.runtime i e gas s = (.exception,s)
-    else ∃ t, Finished d.runtime i e s cap false [] (t.store e tag 1) ∧ Applied p l s t
+    if e.static then ∀ gas, Storage.run code i e gas s = (.exception,s)
+    else ∃ t, Finished code i e s cap false [] (t.store e tag 1) ∧ Applied p l s t
+
+def Activates (p : Plan) (l : Layout) (d : Image) (cap : Nat) : Prop :=
+  ActivatesAt p l d d.runtime cap
 
 variable {p : Plan} {a b : DSL.Contract} {l l' : Layout} {d : Image} {cap : Nat}
   {j : State} {f : World.Frame} {s t : Storage.State}
@@ -104,8 +130,9 @@ theorem denied (h : WorldReady a l d.runtime j f)
 
 /-- The exact threshold includes the last store and its stipend check.
     Lower budgets revert all writes to the entry snapshot. -/
-theorem Activates.world (exec : Activates p l d cap) (m : Migrates p a l b l')
-    (stable : Durable l') (reserve : Isolated b l') (h : WorldReady a l d.runtime j f)
+theorem ActivatesAt.world {d : Proof.Account.Proxy.Config} {code : Bytes}
+    (exec : ActivatesAt p l d code cap) (m : Migrates p a l b l')
+    (stable : Durable l') (reserve : Isolated b l') (h : WorldReady a l code j f)
     (free : Vacant l (project j f.owner)) (hit : read 4 f.data = Proof.Account.Proxy.selector)
     (auth : d.admin = f.sender ∧ f.value = 0 ∧ j.ledger.state.current f.owner tag = 0) :
     if f.readOnly then ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩
@@ -123,6 +150,16 @@ theorem Activates.world (exec : Activates p l d cap) (m : Migrates p a l b l')
     obtain ⟨t,path,moved⟩ := out
     obtain ⟨post,kept⟩ := moved.active m stable reserve ready (World.Execution.context j f)
     exact ⟨_,h.tariff path,post,kept,moved.2⟩
+
+theorem Activates.world (exec : Activates p l d cap) (m : Migrates p a l b l')
+    (stable : Durable l') (reserve : Isolated b l') (h : WorldReady a l d.runtime j f)
+    (free : Vacant l (project j f.owner)) (hit : read 4 f.data = Proof.Account.Proxy.selector)
+    (auth : d.admin = f.sender ∧ f.value = 0 ∧ j.ledger.state.current f.owner tag = 0) :
+    if f.readOnly then ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩
+    else ∃ u, Gate.Tariff j f cap false [] u ∧
+      Active b l' u ∧ RetainedAcross a l b l' (project j f.owner) u ∧
+      u.logs = j.ledger.state.logs :=
+  ActivatesAt.world (d := d.toConfig) exec m stable reserve h free hit auth
 
 /-- A finite proof over all names plus a disjoint bank proof covers even
     unspecified keys. A derived field may depend on many source words. -/
