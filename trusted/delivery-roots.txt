@@ -62,6 +62,7 @@ Hence.DSL.Fixed.IndexedAction
 Hence.DSL.Fixed.Json
 Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol
+Hence.DSL.Fixed.VectorAction
 Hence.DSL.Source.Blocks
 Hence.DSL.Source.Curve
 Hence.DSL.Source.Expressions
@@ -1364,6 +1365,7 @@ Hence.DSL.Fixed.Preservation
 Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol
 Hence.DSL.Fixed.Trace
+Hence.DSL.Fixed.VectorAction
 Hence.DSL.Source.Blocks
 Hence.DSL.Source.Curve
 Hence.DSL.Source.Expressions

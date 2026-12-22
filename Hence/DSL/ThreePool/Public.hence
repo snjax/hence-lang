@@ -2,7 +2,25 @@ contract ThreePool {
   external view A() = currentAmp()
   external view get_virtual_price() = virtualPrice()
   external view calc_token_amount(amounts: UInt[3], deposit: bool) = liquidityQuote(amounts, deposit)
-  include deposits
+
+  external add_liquidity(amounts: UInt[3], minimum: UInt) {
+    require killed == false
+    let rate = lpRate(fee)
+    let amp = currentAmp()
+    let supply = totalSupply()
+    let previous = if supply == 0 then 0 else liquidity(balances, amp)
+    let updated = each i in coins {
+      if supply == 0 { require amounts[i] > 0 }
+      let received = if amounts[i] == 0 then 0 else collect(i, amounts[i])
+      return balances[i] + received
+    }
+    let net = mint(balances, updated, amp, rate, adminFee, supply, previous)
+    require net.shares >= minimum else "Slippage screwed you"
+    issue(net.shares)
+    let total = supply + net.shares
+    balances = net.reserves
+    emit AddLiquidity(msg.sender, amounts, net.fees, net.invariant, total)
+  }
 
   external view get_dy(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, false)
   external view get_dy_underlying(i: Int@int128, j: Int@int128, dx: UInt) = quote(i, j, dx, true)
@@ -20,7 +38,37 @@ contract ThreePool {
     emit TokenExchange(msg.sender, i, dx, j, dy)
   }
 
-  include withdrawals
+  external remove_liquidity(shares: UInt, minima: UInt[3]) {
+    let supply = totalSupply()
+    let amounts = each i in coins {
+      let n = mulDiv(balances[i], shares, supply)
+      require n >= minima[i] else "Withdrawal resulted in fewer coins than expected"
+      require n <= balances[i]
+      pay(i, n)
+      return n
+    }
+    let remaining = balances - amounts
+    redeem(shares)
+    let total = supply - shares
+    balances = remaining
+    emit RemoveLiquidity(msg.sender, amounts, zeros, total)
+  }
+
+  external remove_liquidity_imbalance(amounts: UInt[3], maximum: UInt) {
+    require killed == false
+    let supply = totalSupply()
+    let amp = currentAmp()
+    let net = burn(balances, amounts, amp, fee, adminFee, supply)
+    require net.shares <= maximum else "Slippage screwed you"
+    redeem(net.shares)
+    for i in coins {
+      if amounts[i] != 0 { pay(i, amounts[i]) }
+    }
+    let total = supply - net.shares
+    balances = net.reserves
+    emit RemoveLiquidityImbalance(msg.sender, amounts, net.fees, net.invariant, total)
+  }
+
   external view calc_withdraw_one_coin(shares: UInt, i: Int@int128) = withdrawalQuote(shares, i)
 
   external remove_liquidity_one_coin(shares: UInt, i: Int@int128, minimum: UInt) {

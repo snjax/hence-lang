@@ -15,57 +15,41 @@ def governance : Governance := by_elab
   | .ok g => return Lean.toExpr g
   | .error reason => Lean.throwError reason
 
--- Public.hence chooses where each block appears in the ABI.
-def coreBlocks : Projection.Blocks Pool := [
-("deposits", api (s, msg) {
-  external add_liquidity(amounts: uint256[3], minimum: uint256) => do
-    require (!s.killed)
-    let rate ← lpRate s.fee
-    let amp ← s.amp msg.time
-    let supply ← s.supply
-    let d0 ← if supply = 0 then some 0 else getD_mem s.balances amp
-    let amounts := triple amounts
-    let balances ← each fun i => do
-      let n := amounts.get i
-      require (supply ≠ 0 ∨ n > 0)
-      let received ← if n = 0 then pure 0 else s.collect msg i n
-      return ← add (s.balances.get i) received
-    let net ← mint s.balances balances amp rate s.adminFee supply d0
-    insist (net.shares ≥ minimum) "Slippage screwed you"
-    s.issue msg net.shares
-    let total ← add supply net.shares
-    emit {s with balances := net.reserves} Events.deposit
-      ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
-}),
+abbrev LiquidityFn := Triple → Nat → Option Nat
+abbrev MintFn := Triple → Triple → Nat → Nat → Nat → Nat → Nat → Option Math.Change
+abbrev BurnFn := Triple → Triple → Nat → Nat → Nat → Nat → Option Math.Change
 
-("withdrawals", api (s, msg) {
-  external remove_liquidity(shares: uint256, minima: uint256[3]) => do
-    let supply ← s.supply
-    let amounts ← each fun i => do
-      let reserve := s.balances.get i
-      let n ← mulDiv reserve shares supply
-      insist (n ≥ (triple minima).get i) "Withdrawal resulted in fewer coins than expected"
-      require (n ≤ reserve)
-      s.pay msg i n
-      return n
-    let balances ← zipCoins sub s.balances amounts
-    s.redeem msg shares
-    let total ← sub supply shares
-    emit {s with balances} Events.withdraw ([msg.sender] ++ words amounts ++ [0,0,0,total])
-
-  external remove_liquidity_imbalance(amounts: uint256[3], maximum: uint256) => do
-    require (!s.killed)
-    let amounts := triple amounts
-    let supply ← s.supply
-    let net ← burn s.balances amounts (← s.amp msg.time) s.fee s.adminFee supply
-    insist (net.shares ≤ maximum) "Slippage screwed you"
-    s.redeem msg net.shares
-    allCoins fun i => do
-      if amounts.get i ≠ 0 then s.pay msg i (amounts.get i)
-    let total ← sub supply net.shares
-    emit {s with balances := net.reserves} Events.imbalance
-      ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
-})]
+def vectors (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) : VectorAction.Library Pool where
+  width := 3
+  V := Math.Triple
+  R := Math.Change
+  domain := "coins"
+  column := "balances"
+  get := Pool.balances
+  put := fun s xs => {s with balances := xs}
+  atIndex := Math.Triple.get
+  decode := triple
+  encode := DSL.ThreePool.words
+  zero := zeros
+  subtract := Math.zipCoins Checked.sub
+  gather := each
+  visit := allCoins
+  flags := [("killed",Pool.killed)]
+  words := [("fee",Pool.fee),("adminFee",Pool.adminFee)]
+  scalars := [("shares",Math.Change.shares),("invariant",Math.Change.invariant)]
+  vectors := [("fees",Math.Change.fees),("reserves",Math.Change.reserves)]
+  ops := [
+    ("issue", .effect [.word] Pool.issue),
+    ("collect", .read [.index,.word] Pool.collect),
+    ("currentAmp", .read [] fun s msg => liftM (s.amp msg.time)),
+    ("lpRate", .read [.word] fun _ _ fee => liftM (Math.lpRate fee)),
+    ("liquidity", .read [.vec,.word] fun _ _ xs a => liftM (inv xs a)),
+    ("mint", .change [.vec,.vec,.word,.word,.word,.word,.word] mintFn),
+    ("burn", .change [.vec,.vec,.word,.word,.word,.word] burnFn),
+    ("totalSupply", .read [] (fun s _ => s.supply)),
+    ("redeem", .effect [.word] Pool.redeem),
+    ("pay", .effect [.index,.word] Pool.pay),
+    ("mulDiv", .read [.word,.word,.word] (fun _ _ x y d => liftM (Math.mulDiv x y d)))]
 
 -- Verify normalization parametrically so it cannot unfold the pricing
 -- recursion on symbolic input. The exported model instantiates it below.
@@ -150,23 +134,27 @@ theorem publicLexed : (Source.tokenize publicBytes).toOption = some publicTokens
 -- Keep pricing and addition abstract when checking the normalized table.
 -- This avoids evaluating the solver and recursing on a large delay.
 -- publicRealized instantiates both functions with the checked model.
-def parsePublic (price : Price) (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
+def parsePublic (price : Price) (add : Nat → Nat → Option Nat)
+    (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) (tokens : Source.Tokens) :
     Except String (Projection.Extension Pool) := do
   let "contract" :: "ThreePool" :: "{" :: rest := tokens
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
   Projection.resolve publicFields [] Events.builtins rest collections
-    (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing) (series := series)
+    (methodLimit := rest.length) (library := pricing) (series := series)
     (actions := some (indexedActions price))
+    (vectors := some (vectors inv mintFn burnFn))
     (policy := some ⟨[("adminDelay",governance.adminDelay),
       ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee),
       ("minRampTime",day),("maxAmp",10^6),("maxAmpChange",10)],add,
       [("currentAmp",fun s msg => s.amp msg.time)]⟩)
 
-def publicFor := parsePublic Math.exchange Checked.add
-def symbolicAPI (price : Price) (add : Nat → Nat → Option Nat) :=
-  (parsePublic price add publicTokens).toOption.get (by rfl)
-def publicAPI := symbolicAPI Math.exchange Checked.add
+def publicFor := parsePublic Math.exchange Checked.add getD_mem mint burn
+
+section
+variable (price : Price) (add : Nat → Nat → Option Nat) (inv : LiquidityFn)
+    (mintFn : MintFn) (burnFn : BurnFn)
+def symbolicAPI := (parsePublic price add inv mintFn burnFn publicTokens).toOption.get (by rfl)
 
 -- Reduce header projections once so unchanged methods share terms across
 -- edits. Expose scalar updates to inference while keeping their tests,
@@ -194,7 +182,8 @@ elab "local_endpoints% " table:term : term => do
   let rows ← (← DSL.StaticList.elements ds).mapM fun e => do
     let row ← withCanUnfoldPred (fun cfg info =>
         if [``DSL.Fixed.action, ``DSL.Fixed.query, ``DSL.Fixed.Projection.Publish.endpoint,
-            ``DSL.Fixed.Projection.Series.endpoint, ``DSL.Fixed.IndexedAction.endpoint].contains info.name
+            ``DSL.Fixed.Projection.Series.endpoint, ``DSL.Fixed.IndexedAction.endpoint,
+            ``DSL.Fixed.VectorAction.endpoint].contains info.name
         then pure false else canUnfoldDefault cfg info)
       (whnf e)
     if row.isAppOf ``DSL.Fixed.IndexedAction.endpoint then
@@ -211,6 +200,37 @@ elab "local_endpoints% " table:term : term => do
         | .lit (.natVal n) => some (mkNatLit n)
         | _ => none
       return ← normalizeGuards body
+    -- Expose the individual binds and conditionals for the existing call
+    -- inference rules. The kernel checks the entire result below.
+    if row.isAppOf ``VectorAction.endpoint then
+      let core ← withCanUnfoldPred (fun cfg info =>
+        if info.name == ``DSL.Fixed.action then pure false else canUnfoldDefault cfg info) (whnf row)
+      let keep := [``DSL.Fixed.action, ``DSL.Fixed.require, ``DSL.Fixed.insist, ``LE.le, ``LT.lt,
+        ``ite, ``Bool.not, ``Or, ``Ne, ``Not, ``Pool.amp, ``Pool.collect, ``Pool.issue, ``allCoins,
+        ``Math.mint, ``Math.burn, ``Math.lpRate, ``Math.getD_mem, ``DSL.Checked.add,
+        ``DSL.Fixed.Context.time, ``GT.gt, ``GE.ge, ``Eq, ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.sub,
+        ``Math.mulDiv, ``Math.zipCoins, ``Pool.supply, ``Pool.pay, ``Pool.redeem, ``each,
+        ``Math.Triple.get, ``triple, ``words, ``DSL.Fixed.Context.sender,
+        ``VectorAction.onZero, ``DSL.Fixed.Event.named, ``Pool.killed, ``Pool.balances, ``Pool.fee, ``Pool.adminFee, ``Math.Change.shares,
+        ``Math.Change.invariant, ``Math.Change.reserves, ``Math.Change.fees]
+      let r ← withCanUnfoldPred (fun cfg info =>
+        if keep.contains info.name then pure false else canUnfoldDefault cfg info)
+        (reduce core (skipTypes := false))
+      -- Reduction skips instances. Rebuild decisions on the normalized
+      -- arguments so an equivalent source edit retains the same term.
+      return ← Meta.transform r (pre := fun e => do
+        if e.isAppOfArity ``VectorAction.onZero 4 then
+          return .continue (← unfoldDefinition? e)
+        if e.isAppOf ``VectorAction.Library.V || e.isAppOf ``VectorAction.Library.R then
+          return .done (← whnf e)
+        if let .lit (.natVal n) := e then return .done (mkNatLit n)
+        if e.isAppOfArity ``DSL.Fixed.require 2 || e.isAppOfArity ``DSL.Fixed.insist 3 ||
+            e.isAppOfArity ``ite 5 then
+          let args := e.getAppArgs
+          let p := if e.isAppOf ``ite then 1 else 0
+          let inst ← synthInstance (mkApp (mkConst ``Decidable) args[p]!)
+          return .continue (some (mkAppN e.getAppFn (args.set! (p + 1) inst)))
+        return .continue)
     -- Unroll the bounded traversal once. Keep peer calls symbolic for
     -- inference, and represent indices as ordinary Lean numerals for replay.
     if row.isAppOf ``DSL.Fixed.Projection.Series.endpoint then
@@ -257,10 +277,13 @@ elab "local_endpoints% " table:term : term => do
     return mkApp head body
   mkListLit ty.appArg! rows.toList
 
-def symbolicMethods (price : Price) (add : Nat → Nat → Option Nat) := local_endpoints% (symbolicAPI price add).methods
-theorem symbolicCorrect (price : Price) (add : Nat → Nat → Option Nat) :
-    symbolicMethods price add = (symbolicAPI price add).methods := rfl
-def baseMethods := symbolicMethods Math.exchange Checked.add
+def symbolicMethods := local_endpoints% (symbolicAPI price add inv mintFn burnFn).methods
+theorem symbolicCorrect :
+    symbolicMethods price add inv mintFn burnFn = (symbolicAPI price add inv mintFn burnFn).methods := rfl
+end
+
+def publicAPI := symbolicAPI Math.exchange Checked.add getD_mem mint burn
+def baseMethods := symbolicMethods Math.exchange Checked.add getD_mem mint burn
 
 def PublicRealized (raw : List Nat) : Prop :=
   ∃ tokens ext, (Source.tokenize raw).toOption = some tokens ∧
@@ -270,7 +293,7 @@ def PublicRealized (raw : List Nat) : Prop :=
 theorem publicRealized : PublicRealized publicBytes :=
   ⟨publicTokens, publicAPI, publicLexed,
     (Option.some_get (x := (publicFor publicTokens).toOption) (by rfl)).symm,
-    rfl, symbolicCorrect Math.exchange Checked.add⟩
+    rfl, symbolicCorrect Math.exchange Checked.add getD_mem mint burn⟩
 
 def extensionFor (raw : List Nat) :=
   (sourceTail raw).bind fun ts => Projection.resolve projections baseMethods Events.builtins ts collections

@@ -1,6 +1,7 @@
 import Hence.DSL.Checked
 import Hence.DSL.Fixed.Protocol
 import Hence.DSL.Fixed.IndexedAction
+import Hence.DSL.Fixed.VectorAction
 import Hence.DSL.Source.Methods
 
 namespace Hence.DSL.Fixed
@@ -547,7 +548,7 @@ end Series
 /-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
     (library : List (LibraryView σ)) (policy : Option (ModulePolicy σ))
-    (series : List (Series σ)) (actions : Option (IndexedAction.Library σ))
+    (series : List (Series σ)) (actions : Option (IndexedAction.Library σ)) (vectors : Option (VectorAction.Library σ))
     (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => do
@@ -558,16 +559,19 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
     Source.fresh {} [] name
     let ([(_,rows)],remaining) := blocks.partition (·.1 == name)
       | throw s!"unknown, ambiguous or repeated include {name}"
-    return rows ++ (← additional schema arrays library policy series actions env events remaining n rest)
+    return rows ++ (← additional schema arrays library policy series actions vectors env events remaining n rest)
   | n+1, "external" :: rest => do
     if let some (row,more) ← indexed? arrays env rest then
-      return row :: (← additional schema arrays library policy series actions env events blocks n more)
+      return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
     if let some (row,more) ← LibraryView.parse? library env rest then
-      return row :: (← additional schema arrays library policy series actions env events blocks n more)
+      return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
     if let some (row,more) ← IndexedAction.parse? actions LibraryView.parameter env events rest then
-      return row :: (← additional schema arrays library policy series actions env events blocks n more)
+      return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
+    if let some lib := vectors then
+      if let some (row,more) ← VectorAction.parse? lib events env rest then
+        return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
     if let some (row,more) ← Series.parse? series schema arrays env rest then
-      return row :: (← additional schema arrays library policy series actions env events blocks n more)
+      return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
     let types := (policy.map ModulePolicy.catalog).getD {}
     let ((m,wide),more) ← Source.externalMethodP types false env [] rest true
     if wide then throw "unsupported bytes32 output"
@@ -578,7 +582,7 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
         then Publish.parse config schema events m
         else endpoint schema events m
       | none => endpoint schema events m
-    return row :: (← additional schema arrays library policy series actions env events blocks n more)
+    return row :: (← additional schema arrays library policy series actions vectors env events blocks n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
@@ -586,7 +590,8 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (methodLimit : Nat := 16) (blocks : Blocks σ := [])
     (library : List (LibraryView σ) := [])
     (policy : Option (ModulePolicy σ) := none) (series : List (Series σ) := [])
-    (actions : Option (Actions σ) := none) :
+    (actions : Option (Actions σ) := none)
+    (vectors : Option (VectorAction.Library σ) := none) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
@@ -608,7 +613,7 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     views := ⟨name,[],[],.uint, fun s msg => show Flow Nat from do return ← f s msg⟩ :: views
   let actions ← actions.mapM fun a => a.resolve schema arrays env reads
   let visible := if policy.isSome then known ++ events else events
-  let ms ← Source.runParser (additional schema arrays views policy series actions env visible blocks methodLimit rest)
+  let ms ← Source.runParser (additional schema arrays views policy series actions vectors env visible blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

@@ -132,8 +132,7 @@ def inverted := switches.replace "killed = true" "killed = false"
   (parse (switches.replace "killed = true" bad)).toOption.isNone
 #guard (parse (switches.replace "require msg.sender == futureOwner" "")).toOption.isNone
 
--- The shared source places each imported block exactly once. Moving a block
--- changes the ABI, while reordering the import table has no effect.
+-- Source order determines the ABI.
 def shared := include_str "../Hence/DSL/ThreePool/Public.hence"
 def ordered (src : String) : Option (List String) := do
   let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
@@ -150,9 +149,10 @@ def tokens : Source.Tokens := by_elab
   match Source.tokenize (edit.toUTF8.data.toList.map UInt8.toNat) with
   | .ok ts => return Lean.toExpr ts
   | .error reason => throwError "{reason}"
-def editedRows (price : Price) (add : Nat → Nat → Option Nat) :=
-  local_endpoints% ((parsePublic price add tokens).toOption.get (by rfl)).methods
-def edited := editedRows Math.exchange Checked.add
+def editedRows (price : Price) (add : Nat → Nat → Option Nat)
+    (inv : LiquidityFn) (mintFn : MintFn) (burnFn : BurnFn) :=
+  local_endpoints% ((parsePublic price add inv mintFn burnFn tokens).toOption.get (by rfl)).methods
+def edited := editedRows Math.exchange Checked.add Math.getD_mem Math.mint Math.burn
 open Lean in
 run_elab do
   let before ← DSL.StaticList.elements (mkConst ``baseMethods)
@@ -213,7 +213,7 @@ namespace Indexed
 def testPool := {pool with balances := ⟨10,20,30⟩, coins := ⟨100,101,102⟩}
 def quote : Price := fun _ _ _ _ _ _ received => some (received + 1, 2)
 def edited (src : String) (args : List Nat) (s : Pool := testPool) : Flow (Result Pool) :=
-  match (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).bind (parsePublic quote Checked.add) with
+  match (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).bind (parsePublic quote Checked.add Math.getD_mem Math.mint Math.burn) with
   | .ok ext => match ext.methods[6]? with
     | some m => m.admit s ⟨77,7,100⟩ args
     | none => .fail
@@ -290,22 +290,18 @@ def collected (after : Nat) : Flow (Result Pool) :=
   }")).isNone
 end Indexed
 
-def moved := (shared.replace "include withdrawals" "").replace
-  "contract ThreePool {" "contract ThreePool { include withdrawals"
-#guard match ordered moved with
-  | some ("remove_liquidity" :: "remove_liquidity_imbalance" :: _) => true
-  | _ => false
-#guard ["", "include unknown", "include withdrawals include withdrawals",
-        "include withdrawals external view donate_admin_fees() = fee"].all fun replacement =>
-  (ordered (shared.replace "include withdrawals" replacement)).isNone
-#guard (parse (cancel.replace "external release" "include withdrawals external release")).toOption.isNone
-
-def imported (table : Projection.Blocks Pool) : Option (List String) := do
-  let tokens := coreBlocks.flatMap (fun (name,_) => ["include", name]) ++ ["}"]
-  let ext ← (Projection.resolve [] [] [] tokens (blocks := table)).toOption
+-- Optional imports remain available for other modules.
+def table : Projection.Blocks Pool := [("firstBlock",baseMethods.take 1),("rest",baseMethods.drop 1)]
+def imported (blocks : Projection.Blocks Pool) (names : List String) : Option (List String) := do
+  let tokens := names.flatMap (fun name => ["include", name]) ++ ["}"]
+  let ext ← (Projection.resolve [] [] [] tokens (blocks := blocks)).toOption
   return ext.methods.map (·.header.name)
-#guard imported coreBlocks.reverse == some ((coreBlocks.flatMap Prod.snd).map (·.header.name))
-#guard (imported (coreBlocks ++ coreBlocks)).isNone
+#guard imported table.reverse ["firstBlock","rest"] == some (baseMethods.map (·.header.name))
+#guard imported table ["rest","firstBlock"] == some ((baseMethods.drop 1 ++ baseMethods.take 1).map (·.header.name))
+#guard (imported (table ++ table) ["firstBlock","rest"]).isNone
+#guard [["firstBlock"], ["firstBlock","rest","rest"], ["firstBlock","unknown"]].all fun names =>
+  (imported table names).isNone
+#guard (parse (cancel.replace "external release" "include withdrawals external release")).toOption.isNone
 
 -- Shared declarations do not consume or increase the user extension budget.
 def withViews (n : Nat) := parse ("contract ThreePool { checked lpRate(x: UInt) = x * 3 / 8 " ++
@@ -494,7 +490,7 @@ def transfer := {idle with ownerDeadline := due, futureOwner := 99}
 def swapRates := "external exchangeRates() { require msg.sender == owner " ++
   "fee = adminFee adminFee = fee emit NewFee(adminFee, fee) }"
 def swapped : Option (Pool × List (String × List Nat)) := do
-  let src := shared.replace "include withdrawals" ("include withdrawals " ++ swapRates)
+  let src := shared.replace "external view A()" (swapRates ++ " external view A()")
   let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
   let ext ← (publicFor tokens).toOption
   execute "exchangeRates" {idle with fee := 4, adminFee := 9} 77 100 [] ext.methods

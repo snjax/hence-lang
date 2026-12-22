@@ -43,8 +43,9 @@ def mutate(root, rename, reorder=False, extend=False):
 
     replace("ThreePool.hence", "fee * 3 / 8", "fee * 301 / 800")
     replace("State.lean", '"AddLiquidity"', '"Contributed"')
+    replace("Public.hence", "emit AddLiquidity(", "emit Contributed(")
     if rename:
-        replace("Contract.lean", "external add_liquidity(", "external contribute(")
+        replace("Public.hence", "external add_liquidity(", "external contribute(")
     if extend:
         replace("State.lean", "def builtins := [", """def postponed : Fixed.Event := ⟨"FeePostponed",[deadline,u]⟩
 
@@ -60,37 +61,16 @@ def builtins := [""")
   external apply_new_fee(""")
         replace("Public.hence", "\n}", "\n\n  external view kill_deadline() = killDeadline\n}")
     if reorder or extend:
-        # Read the declaration order independently of the compiler. Reversing
-        # both each included block and the outer declarations reverses the ABI.
-        blocks = {}
-
-        def ordered(text):
-            rows = list(re.finditer(r"(?m)^  (?:(?:external (?:view )?|view )(\w+)\(|include (\w+)$)", text))
-            names = []
-            for row in rows:
-                names.extend(blocks.pop(row[2]) if row[2] else [row[1]])
-            if reorder:
-                bounds = [r.start() for r in rows] + [len(text)]
-                parts = [text[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
-                text = text[:bounds[0]] + "\n\n".join(reversed(parts))
-            return names, text
-
-        def methods(match):
-            header, name, body = match.groups()
-            assert name not in blocks
-            blocks[name], changed = ordered(body)
-            return header + changed
-
-        contract = root / SOURCE / "Contract.lean"
+        # Track ABI order independently of the source compiler.
         public = root / SOURCE / "Public.hence"
-        code = re.sub(r'(?ms)^(\("(\w+)", api \([^)]+\) \{\n)(.*?)(?=\n\}\))',
-                      methods, contract.read_text())
         body, end = public.read_text().rsplit("\n}", 1)
-        order, changed = ordered(body)
-        assert not blocks and len(order) == (40 if extend else 38)
+        rows = list(re.finditer(r"(?m)^  external (?:view )?(\w+)\(", body))
+        order = [row[1] for row in rows]
+        assert len(order) == (40 if extend else 38)
         if reorder:
-            contract.write_text(code)
-            public.write_text(changed + "\n}" + end)
+            bounds = [r.start() for r in rows] + [len(body)]
+            parts = [body[a:b].rstrip() for a, b in zip(bounds, bounds[1:])]
+            public.write_text(body[:bounds[0]] + "\n\n".join(reversed(parts)) + "\n}" + end)
             order.reverse()
         return order
     return None
