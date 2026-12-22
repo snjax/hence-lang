@@ -55,6 +55,35 @@ Host prices are in `meter.json`. The linked success and arithmetic failure price
 
 Repeat the method, deployment options and `--peer-package` at verification. Omitting `--peer-package` in both commands builds the default library from the same source. With a pin, the verifier reconstructs the approved library from source, matches the package and checks the two ABIs against Lean. It rejects a different implementation with the same signature. Both profiles regenerate proofs privately. Neither executes Lean text from supplied packages. Both use strict kernel replay. The [statement inventory](../../trusted/README.md#statement-and-abi-review-in-the-beta) distinguishes the installed-address and deployment claims and their dispatch variants.
 
+### One proof for both clients
+
+What stops an implementation from rounding a price up? Even two implementations that agree on every output could make that mistake together. Check the rounding rule against the source first. This step needs no deployment or bytecode.
+
+```sh
+src=examples/libraries/PoolMath.hence
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean
+hence prove "$src" --property between-inputs average
+```
+
+Each [law](../../Hence/DSL/Property/Binary.lean) covers all pairs of ABI words. A successful result `q` must fit in `uint256`. The source method leaves state unchanged and emits no events.
+
+| Rule | Required outcome |
+|---|---|
+| `floor-quotient` | Revert on `y = 0`. Otherwise return `q` with `q * y ≤ x < (q + 1) * y`. |
+| `between-inputs` | Always return `q` with `min(x, y) ≤ q ≤ max(x, y)`. This bounds the average without specifying how to round it. |
+
+Now apply the saved rule to **both** clients in the package above.
+
+```sh
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean \
+  --check --package .work/Ratio --peer-package .work/PoolMath \
+  --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+```
+
+The [transfer theorem](../../Hence/Proof/LibraryProperty.lean) connects the same source claim to the returned bytes of both clients on decoded calls. Each client needs sufficient gas and its own installed code. The linked case additionally requires the verified library at the specified address and room for the child frame. You can reuse the source proof with another placement by changing the package and its deployment options.
+
+`--check` compares the file byte for byte with a freshly generated proof. Replay checks the regenerated proof, source, two ABIs, library and host images together. A mismatch stops the check. Failure to find a proof by itself says nothing about whether the law holds.
+
 ### Reproduce the checks
 
 From the repository, run the following after setting up the [benchmark tools](../../bench/toolchain.py).
@@ -63,7 +92,7 @@ From the repository, run the following after setting up the [benchmark tools](..
 python3 -B scripts/test_placement.py --wide --anvil
 ```
 
-The test builds two unrelated libraries, checks both deployment modes, rejects changed source, stale certificates, altered ABIs and substituted dependencies, and runs the [Anvil comparison](../../bench/placement.py). The comparison measures the deployed bytes independently and checks the child traces.
+The test builds two unrelated libraries, checks both deployment modes, transfers source laws to both clients and rejects incorrect laws, changed source, stale certificates, altered ABIs and substituted dependencies. The [Anvil comparison](../../bench/placement.py) measures the deployed bytes independently and checks the child traces.
 
 ## Selection of method
 

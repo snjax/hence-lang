@@ -611,6 +611,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Proof.LibraryRouter.Linked.package", "Proof.LibraryRouter.Linked.unexposed",
     "Proof.LibraryCall.checked", "Proof.LibraryCall.short", "Proof.LibraryClient.execute",
     "Proof.LibraryClient.pair", "Proof.LibraryClient.Paired.agree",
+    "DSL.Property.Binary.prove", "DSL.Property.Binary.Claim.resolve", "Proof.LibraryClient.Delivery.lift",
     "Proof.LibraryClient.Ready.history", "Proof.LibraryClient.report_unchanged",
     "Proof.LibraryClient.Delivery.deploy", "Proof.LibraryClient.Delivery.program",
     "Proof.Binary.substitute", "Proof.Binary.closedABI", "Proof.Inline.encode",

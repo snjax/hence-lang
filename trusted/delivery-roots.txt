@@ -486,6 +486,34 @@ Hence.World.Series
 +placement-create
 +library-routing
 
+[property-binary Delivery abi-binary]
+Hence.DSL.BinarySource
+Hence.DSL.BinarySource.Header
+Hence.DSL.Boundary
+Hence.DSL.Check
+Hence.DSL.Core
+Hence.DSL.Equations
+Hence.DSL.Property.Binary
+Hence.DSL.Pure
+Hence.DSL.Semantics
+
+[placement-property Delivery abi-placement]
++placement
++property-binary
+Hence.Proof.LibraryProperty
+
+[placement-routing-property Delivery abi-placement]
++placement-property
++placement-routing
+
+[placement-create-property Delivery abi-placement]
++placement-property
++placement-create
+
+[placement-create-routing-property Delivery abi-placement]
++placement-property
++placement-create-routing
+
 [market Required abi-market]
 +model
 Hence.DSL.Ambient

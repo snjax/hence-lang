@@ -48,6 +48,90 @@ def flags(work):
         run(work, "build", POOL, "X", *opts, success=False, contains=message)
     if (work / "X").exists():
         raise AssertionError("a rejected CLI policy created a package")
+    model = ("--property", "floor-quotient", "ratio")
+    for opts, message in [
+        (("--property", "missing", "ratio"), "unknown --property"),
+        (("--property", "floor-quotient", 'a"'), "unsupported identifier"),
+        (model + ("--engine", "fixed"), "requires strict pure library"),
+        (model + ("--trust", "native"), "requires strict pure library"),
+        (model + ("--capacity", "2"), "requires strict pure library"),
+        (model + ("--check",), "--check requires --out"),
+        (model + ("--at", FIRST), "require --property and --package"),
+        (model + ("--package", "X", "--at", FIRST, "--nonce", "0"), "--nonce requires --sender"),
+        (model + ("--package", "X"), "exactly one"),
+        (model + ("--nondecreasing", "x"), "not allowed with"),
+        (("--constant", "x", "--at", FIRST), "require --property and --package"),
+    ]:
+        run(work, "prove", POOL, *opts, success=False, contains=message)
+
+
+def source_property(work, source, out, options):
+    method = options[3]
+    rule = "between-inputs" if method == "average" else "floor-quotient"
+    path = work / f"{method}.lean"
+    model = ["prove", source, "--property", rule, method, "--out", path]
+    if not path.exists():
+        run(work, *model, contains="source model")
+    saved = path.read_bytes()
+    if b"Claim target.sourceBytes" not in saved or any(
+            word in saved for word in (b"Hence.Proof", b"Hence.IR", b"Hence.EVM", b"runtime")):
+        raise AssertionError("expected a source-only claim")
+    linked = [*model, "--check", "--package", out, *options[4:]]
+    run(work, *linked, contains="Transferred the same law")
+    if saved != path.read_bytes():
+        raise AssertionError("property replay modified the model proof")
+    return linked
+
+
+def property_controls(work, source, out, peer, linked):
+    path = work / "quote.lean"
+    marker = work / "executed"
+    payload = f'#eval IO.FS.writeFile "{marker}" "untrusted"\n'.encode()
+    with change(path, path.read_bytes() + payload):
+        run(work, *linked, success=False, contains="proof differs")
+    if marker.exists():
+        raise AssertionError("untrusted property proof was executed")
+    with change(source, source.read_bytes() + b"\n"):
+        run(work, *linked, success=False, contains="proof differs")
+    with change(out / "static-runtime.hex", b"00\n"):
+        run(work, *linked, success=False, contains="static-runtime.hex")
+    with change(peer / "runtime.hex", b"00\n"):
+        run(work, *linked, success=False, contains="Placement and --peer-package differ")
+    run(work, "prove", source, "--property", "floor-quotient", "missing",
+        success=False, contains="missing pure method")
+    failed = work / "failed.lean"
+    run(work, "prove", source, "--property", "between-inputs", "quote", "--out", failed,
+        success=False, contains="Could not prove between-inputs")
+    with change(source, PRICE.replace("x / y", "(x + 1) / y").encode()):
+        run(work, "prove", source, "--property", "floor-quotient", "quote", "--out", failed,
+            success=False, contains="Could not prove floor-quotient")
+    if failed.exists():
+        raise AssertionError("a failed proof was published")
+    print("Rejected substituted model, source, proof, dependency, bytecode and invalid laws.", flush=True)
+
+
+def independent_property(work):
+    import binary_property
+
+    source = work / "Weighted.hence"
+    source.write_text("contract Composite { external pure weighted(a: UInt, b: UInt) = (2 * a + b) / 3 }\n")
+    saved = work / "weighted.lean"
+    run(work, "prove", source, "--property", "between-inputs", "weighted", "--out", saved,
+        contains="source model")
+    # Simulate a producer that proves a weaker statement, bypassing file comparison.
+    prefix, sep, _ = saved.read_text().partition("theorem certified : ")
+    if not sep:
+        raise AssertionError("missing source claim")
+    weak = prefix + "theorem certified : True := True.intro\nend Hence.ModelCertificate\n"
+    with TemporaryDirectory(dir=ROOT / ".work") as folder:
+        try:
+            binary_property.certify(source.read_text(), "weighted", "between-inputs", weak, Path(folder))
+        except SystemExit as error:
+            if "type mismatch" not in str(error).lower():
+                raise
+        else:
+            raise AssertionError("accepted a weakened model certificate")
+    print("Proved a weighted mean bound without bytecode and rejected a weaker certificate.", flush=True)
 
 
 def exercise(work, source, method, peer, target):
@@ -66,6 +150,9 @@ def exercise(work, source, method, peer, target):
             if path.name != "Certificate.lean" and path.read_bytes() != (out / ("library-" + path.name)).read_bytes():
                 raise AssertionError(f"changed library file {path.name}")
     run(work, "verify", source, out, *options, contains=message)
+    linked = source_property(work, source, out, options)
+    if method == "quote" and peer:
+        property_controls(work, source, out, peer, linked)
     print(f"Replayed {method} with {target[0]}", flush=True)
     return out, options
 
@@ -125,6 +212,7 @@ def main():
             run(work, "verify", source, peer, "--engine", "library", contains="Verified")
             out, opts = exercise(work, source, "quote", peer, ["--at", FIRST])
             controls(work, source, out, peer, opts)
+            independent_property(work)
             if args.wide:
                 exercise(work, source, "quote", None, ["--sender", SENDER, "--nonce", "3"])
         if args.only != "small":

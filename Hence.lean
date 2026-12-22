@@ -142,6 +142,7 @@ import Hence.IR.Auto.InferArithmetic
 import Hence.DSL.FactoryProperty
 import Hence.DSL.Property.Unique
 import Hence.DSL.Property.Ratio
+import Hence.DSL.Property.Binary
 import Hence.DSL.Property.Ambiguity
 import Hence.IR.Auto.WorldProperty
 import Hence.IR.Auto.Reach
@@ -565,6 +566,7 @@ import Hence.Proof.WireWords
 import Hence.Proof.LibraryCall
 import Hence.Proof.LibraryClient
 import Hence.Proof.LibraryPlacement
+import Hence.Proof.LibraryProperty
 import Hence.Proof.Activate
 import Hence.Proof.LibraryHistory
 import Hence.Proof.LibraryCreate

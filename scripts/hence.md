@@ -1386,6 +1386,20 @@ done
 
 Both hosts return the same word or revert with empty data for admitted calls with sufficient gas and depth. Persistent state stays unchanged. The linked call has a child trace and can warm the library address. See [the placement example](../examples/libraries/README.md#two-clients-of-the-same-formula) for gas, assumptions and negative tests. These profiles always use strict kernel replay. Their frame and deployment costs are part of the certificate and require no optional flags.
 
+### Prove a formula property
+
+`prove SOURCE --property RULE METHOD` checks the parsed source over every pair of `uint256` inputs, including zero. Use `floor-quotient` to require an empty revert on a zero denominator and the unique floor quotient otherwise. Use `between-inputs` to require success with a result between the two inputs, inclusive. Both rules require every returned value to fit the ABI word.
+
+```sh
+src=examples/libraries/PoolMath.hence
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean
+hence prove "$src" --property floor-quotient ratio --out .work/RatioRule.lean \
+  --check --package .work/Ratio --peer-package .work/Math \
+  --sender 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+```
+
+The first command saves a source proof independent of the EVM. The second compares that file with the regenerated proof, verifies the entire placement, and applies the same law to both hosts under the conditions above. Repeat the placement's dependency and deployment options, including `--nonce` when applicable. Supplying `--package` also works without saving a file. See [one proof for both clients](../examples/libraries/README.md#one-proof-for-both-clients) for the exact conditions and limitations.
+
 ## Selecting bytecode under load
 
 With methods 1–64, the `fixed` profile can be [pick up dispatcher](../examples/fixed/README.md#dispatch-gas-costs) based on call prediction. With `--expected-calls 100`, the compiler takes into account the cost of deployment and 100 calls, which are equally likely by default. Indicate the frequency of each expected method. In this example, the probability of `sellX` is 60%, `sellY` is 30%, `supply` is 10%.

@@ -628,6 +628,12 @@ def main():
                          help="prove storage key separation for all direct calls using only pairs in the sample")
     certify.add_argument("--link-token", action="store_true", help="certify every endpoint against the ERC20 image and its ordered effects")
     orders = prop.add_mutually_exclusive_group(required=True)
+    orders.add_argument("--property", nargs=2, metavar=("RULE", "METHOD"),
+                        help="pure library method: floor-quotient or between-inputs, optionally on both placements")
+    prop.add_argument("--at", help="with --property and --package, approved library address")
+    prop.add_argument("--sender", help="with --property and --package, approved three-CREATE sender")
+    prop.add_argument("--nonce", type=int, help="initial nonce for --sender (default 0)")
+    prop.add_argument("--peer-package", type=Path, help="pin the same library as the requested placement")
     orders.add_argument("--nondecreasing-ratio", nargs=2, metavar=("ASSETS", "SHARES"),
                         help="compare two UInt fields exactly across histories, with zero shares terminal")
     orders.add_argument("--indexed-relation", metavar="NAME",
@@ -666,7 +672,7 @@ def main():
     prop.add_argument("--out", type=Path, help="save the Lean proof or select an existing proof for --check")
     prop.add_argument("--check", action="store_true",
                       help="recheck the proof at --out without executing supplied Lean. Auto only, with "
-                           "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio or --indexed-relation")
+                           "--constant, --nondecreasing, --nonincreasing, --nondecreasing-ratio, --property or --indexed-relation")
     prop.add_argument("--package", type=Path, help="also lift the proof to this package")
     up = actions.add_parser("upgrade", help="prove storage compatibility of two packages")
     up.add_argument("--engine", choices=("auto", "fixed"), default="auto",
@@ -990,6 +996,14 @@ def main():
         if args.command == "prove":
             from property_proof import ORDERS, prove
             order = next((k for k in ORDERS if getattr(args, k) is not None), None)
+            if any(v is not None for v in (args.at, args.sender, args.nonce, args.peer_package)) and (
+                    args.property is None or not args.package):
+                raise ValueError("--at, --sender, --nonce and --peer-package require --property and --package")
+            if args.property is not None:
+                if args.assume or args.engine != "auto" or args.trust or args.capacity is not None:
+                    raise ValueError("--property requires strict pure library replay without assumptions or capacity")
+                import binary_property
+                return binary_property.prove(args)
             if args.indexed_relation is not None:
                 if args.assume or args.package or args.engine != "auto" or args.trust not in (None, "native"):
                     raise ValueError("--indexed-relation requires an Auto model without assumptions or package"

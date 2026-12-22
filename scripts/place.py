@@ -130,7 +130,7 @@ end Hence.Certificates.{name}Remote
             "meter.json":json.dumps(report, indent=2, sort_keys=True)+"\n"}
 
 
-def obligation(source, method, address, files, plan=None, *, both_abis=False):
+def obligation(source, method, address, files, plan=None, *, both_abis=False, rule=None):
     """The client selection is supplied by the user, independent of compiler output."""
     intent(method, address)
     name = binary_source.name(source)
@@ -181,10 +181,28 @@ def obligation(source, method, address, files, plan=None, *, both_abis=False):
     Hence.Request.claim.2.2 Hence.Certificates.{name}.certified ?_⟩
   unfold Hence.Proof.LibraryClient.Sites.derived Hence.EVM.Create.Sequence
   decide +kernel"""
+    target = "Claim" + extra
+    imports = ""
+    if rule is not None:
+        import binary_property
+        law = binary_property.law(rule)
+        imports = "import Hence.Proof.LibraryProperty\n"
+        target = f"""({target}) ∧
+  DSL.Property.Binary.Claim target.sourceBytes "{method}" {law} ∧
+  Proof.LibraryClient.Satisfies {law} ⟨{address},by decide⟩
+    {code("library-runtime")} {code("inline-runtime")} {code("static-runtime")}
+    {data["selector"]} {local["successFrame"]} {local["revertFrame"]}
+    {row["successFrame"]} {row["revertFrame"]}"""
+        placement_proof = conclusion.replace("\n", "\n    ")
+        conclusion = f"""by
+  refine ⟨?_, Hence.ModelCertificate.certified, ?_⟩
+  · exact ({placement_proof})
+  · exact Hence.Proof.LibraryClient.Delivery.lift Hence.Request.claim.2.2
+      Hence.Request.claim.1.2.2.2 (Hence.ModelCertificate.certified.resolve Hence.Request.claim.1.1)"""
     report = ("Lean.Json.arr #[DSL.abiJson client.abi, DSL.abiJson target.abi]" if both_abis
               else "DSL.abiJson client.abi")
     return f"""import Hence.Proof.LibraryCreate
-{library_goal}
+{imports}{library_goal}
 def Claim : Prop :=
   Installed ∧
   (∀ j : World.Execution.State, j.warm ⟨{address},by decide⟩ = false →
@@ -200,7 +218,7 @@ def Claim : Prop :=
     {local["creationIntrinsic"]} {local["deployment"]}
     {remote["creationIntrinsic"]} {remote["deployment"]}
 
-def Delivery : Prop := Claim{extra}
+def Delivery : Prop := {target}
 
 def client := Proof.LibraryClient.project target (target.methods[{index}]'(by decide +kernel))
 def exportABI : IO Unit := IO.println ("ABI " ++ ({report}).compress)
@@ -241,7 +259,7 @@ def compare(files, supplied, *, pending=()):
             raise ValueError(f"Placement differs from reconstruction in {key}")
 
 
-def paired(source, folder, method, address, plan, approved, supplied):
+def paired(source, folder, method, address, plan, approved, supplied, *, property_request=None):
     """Build all three images privately. No proof text from a package reaches Lean."""
     import library_forward
     pinned = approved is not None
@@ -264,14 +282,33 @@ def paired(source, folder, method, address, plan, approved, supplied):
     if "routing" in json.loads(lib["meter.json"]):
         inventory += "-routing"
     compare(files, supplied, pending=("abi.json", "library-abi.json"))
-    goal = obligation(source, method, address, files, plan, both_abis=True)
-    client, peer = json.loads(verify.replay(files, folder, *goal, inventory=inventory))
+    proposal, rule = files, None
+    if property_request is not None:
+        rule, model = property_request
+        # Keep both packages intact. Only a locally regenerated proof is appended.
+        head, body = model.split("\n", 1)
+        proposal = {"Certificate.lean": head + "\n" + files["Certificate.lean"] + "\n" + body}
+        inventory += "-property"
+    goal = obligation(source, method, address, files, plan, both_abis=True, rule=rule)
+    client, peer = json.loads(verify.replay(proposal, folder, *goal, inventory=inventory))
     files["abi.json"] = encode_plan(client)
     files["library-abi.json"] = encode_plan(peer)
     if pinned and approved["abi.json"] != files["library-abi.json"]:
         raise ValueError("Independent library ABI differs from --peer-package")
     compare(files, supplied)
     return files
+
+
+def selection(method, address, sender, nonce, peer_package):
+    import library_forward
+    if method is None or (sender is None) == (address is None):
+        raise ValueError("Placement requires --method and exactly one of --at or --sender")
+    if sender is None:
+        if nonce is not None:
+            raise ValueError("--nonce requires --sender")
+        address = address.lower()
+        intent(method, address)
+    return address, None if peer_package is None else library_forward.packet(peer_package)
 
 
 def execute(args, path):
@@ -290,15 +327,7 @@ def execute(args, path):
     plan = supplied = approved = None
     if args.command != "explain":
         if placement:
-            if method is None or (sender is None) == (address is None):
-                raise ValueError("Placement requires --method and exactly one of --at or --sender")
-            if sender is None:
-                if nonce is not None:
-                    raise ValueError("--nonce requires --sender")
-                address = address.lower()
-                intent(method, address)
-            if args.peer_package is not None:
-                approved = library_forward.packet(args.peer_package)
+            address, approved = selection(method, address, sender, nonce, args.peer_package)
         output = args.package
         if args.command == "verify":
             supplied = library_forward.packet(output)
