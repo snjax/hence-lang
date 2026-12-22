@@ -59,7 +59,7 @@ theorem Reached.covered (h : Reached (Execution.start j f) p) (cert : scan allow
     rw [call_destination move a, before.same.trans installed]
     exact advancePC ih
 
-private theorem supported (h : opcode ((image p)[p.cpu.pc]?.getD 0).toNat = true) :
+theorem supported (h : opcode ((image p)[p.cpu.pc]?.getD 0).toNat = true) :
     step p ≠ .unsupported := by
   intro bad
   unfold step at bad

@@ -12,12 +12,14 @@ def routeRows := Operation.all.filter fun
   | .routed .. => true
   | _ => false
 
-private def evaluateRoute (live : LP.Scope) (j : State) (f : Frame) : Option (Option Outcome) :=
-  (routeRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag)).bind fun
+def routeRow (f : Frame) := (routeRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag))
+
+def evaluateRoute (live : LP.Scope) (j : State) (f : Frame) : Option (Option Outcome) :=
+  (routeRow f).bind fun
     | .routed k => some (Route.Costed.execute k (pool live j f (projected j f)) f)
     | _ => none
 
-private theorem projectedRoute {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
+theorem projectedRoute {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
     (h : Ready live j f s) (k : Route.Kind) :
     Route.Costed.execute k (pool live j f s) f =
       Route.Costed.execute k (pool live j f (projected j f)) f := by
@@ -27,7 +29,7 @@ private theorem projectedRoute {live : LP.Scope} {j : State} {f : Frame} {s : DS
 private theorem exactRoute {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
     {r : Option Outcome} (h : Ready live j f s) (pass : evaluateRoute live j f = some r) :
     run j f = r := by
-  unfold evaluateRoute at pass
+  unfold evaluateRoute routeRow at pass
   obtain ⟨op,found,done⟩ := Option.bind_eq_some_iff.mp pass
   cases op with
   | routed k =>

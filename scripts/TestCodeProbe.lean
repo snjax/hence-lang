@@ -1,4 +1,4 @@
-import Hence.World.CodeProbe
+import Hence.World.CodeSuffix
 
 namespace Hence.TestCodeProbe
 open World World.Execution World.Execution.Coverage
@@ -29,6 +29,42 @@ example : ∃ a, run (world (dynamic 0xf1) loopCode) f = some a :=
   Probe.checks 1 (world code [] 1) {f with gas := 0} &&
   !Probe.checks 20 (world (code ++ [0x50]) loopCode) f &&
   !Probe.checks 20 (world (code ++ [0x41]) [0]) f
+
+-- Cover both successors of a conditional on the child's exit. A mutation
+-- on either branch forces bounded replay. The loop cannot finish within
+-- this search budget. A STOP child can still resolve the reachable path.
+private def branch (op : UInt8) : Bytes :=
+  let code := dynamic op
+  code ++ [0x36,0x50,0x60,UInt8.ofNat (code.length + 8),0x57,0x5f,0x5f,0xfd,0x5b,0x00]
+
+#guard ([0xf1,0xf4,0xfa] : Bytes).all fun op =>
+  let code := branch op
+  let n := (dynamic op).length
+  Suffix.checks n (world code loopCode) f &&
+  !Probe.checks (n+20) (world code loopCode) f &&
+  !Suffix.checks (n-1) (world code loopCode) f &&
+  !Suffix.checks n (world code loopCode 1) f &&
+  !Suffix.checks n (world code [0x41]) f &&
+  !Suffix.checks n (world (code.set (n+7) 0x41) loopCode) f &&
+  Suffix.checks (n+10) (world (code.set (n+7) 0x41) [0]) f &&
+  !Suffix.checks n (world (code.set (n+9) 0xf1) loopCode) f
+
+-- Search bounds count the halt and every conditional on one path.
+#guard Suffix.scan [0x60,4,0x57,0,0x5b,0] 0 4 1 0 [none]
+#guard !Suffix.scan [0x60,4,0x57,0,0x5b,0] 0 3 1 0 [none]
+#guard !Suffix.scan [0x60,4,0x57,0,0x5b,0] 0 4 0 0 [none]
+
+-- Two suspended callers, each with a success and a failure continuation.
+private def nested (leaf : Bytes) : State :=
+  let j := world (branch 0xf1)
+  { j with ledger := { j.ledger with code := fun a =>
+      if a == 66 then ((branch 0xfa).set 4 0x60).set 5 67
+      else if a == 67 then leaf else j.ledger.code a } }
+
+#guard Suffix.checks 17 (nested loopCode) f
+#guard !Suffix.checks 17 (nested [0x41]) f
+#guard !Probe.checks 40 (nested loopCode) f
+example : ∃ a, run (nested loopCode) f = some a := Suffix.total (n:=17) (by native_decide)
 
 -- An early child changes what the next SLOAD targets via DELEGATECALL.
 -- A reverted write must leave the original target installed.

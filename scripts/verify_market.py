@@ -135,14 +135,20 @@ def participant_report():
             parent=parent, children="World.Execution.run",
             outcomes=["declined", "unsupported", "exactReceiptAndSettlement"])
 
-    def covered(name, rule, count, selector, check, children, *, receive=False, **extra):
+    def covered(name, rule, count, selector, check, children, *, receive=False, probe=False, **extra):
+        analysis = (
+            dict(coverage="World.Execution.Coverage.Suffix.checks", checkRunsFrames=True,
+                 replay="concretePrefixIncludingCompletedChildren", mayRunEntireFrame=True,
+                 prefixFuelPerPath=1024, suffixInstructionsPerPath=96, suffixConditionalsPerPath=5,
+                 staticCoverage=["supportedCallFreeSubtrees", "bothBranchesOfLocalContinuations"])
+            if probe else
+            dict(coverage="Market.Exact.leaf", ethCoverage="Market.Exact.receiver", checkRunsFrames=False))
         return dict(
             theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
             prefixRequires=["Book.ready", "Book.covers"], rule=f"Market.Replay.Next.{rule}",
             check=f"Market.Replay.Next.check{name.capitalize()}", forecast=f"Market.Replay.Next.{name}",
             requires=["directPoolEntry", "Request.payable", "Replay.inBook", selector, check],
-            children=children, coverage="Market.Exact.leaf", ethCoverage="Market.Exact.receiver",
-            methods=count, receive=receive, sufficientOnly=True, checkRunsFrames=False,
+            children=children, methods=count, receive=receive, sufficientOnly=True, **analysis,
             outcomes=["return", "emptyRevert", "exceptionWithZeroGas"],
             guarantees=["exactReceiptAndSettlement", "rollbackOnFailure"], **extra)
 
@@ -179,6 +185,8 @@ def participant_report():
         coveredSwap=covered("swap", "Transfers", SWAP_METHODS, "swapSelectorOrEmptyData",
                             "earlyExitOrCoveredChildren", ["token", "possibleEthPayoutOrRefund"], receive=True),
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
+        coveredRoute=covered("route", "Routed", ROUTE_METHODS, "routeSelector", "boundedProbe",
+                             ["enteredDynamicTargets"], probe=True),
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
         coveredLiquidity=covered("liquidity", "Positions", LIQUIDITY_METHODS, "liquiditySelector",

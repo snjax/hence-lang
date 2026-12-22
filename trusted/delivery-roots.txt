@@ -580,6 +580,7 @@ Hence.EVM.Machine
 Hence.EVM.Path
 Hence.EVM.Replay
 Hence.EVM.Storage
+Hence.EVM.TailCheck
 Hence.Exchange.Answer
 Hence.Exchange.AtCall
 Hence.Exchange.Decode
@@ -751,6 +752,7 @@ Hence.Market.Route.Guard
 Hence.Market.Route.Order
 Hence.Market.Route.Payment
 Hence.Market.Route.Run
+Hence.Market.RouteProgress
 Hence.Market.Segments
 Hence.Market.Selector
 Hence.Market.Settlement
@@ -791,6 +793,7 @@ Hence.World.CodeImages
 Hence.World.CodeNetwork
 Hence.World.CodeProbe
 Hence.World.CodeProgress
+Hence.World.CodeSuffix
 Hence.World.Execution
 Hence.World.ExecutionHistory
 Hence.World.ExecutionOps

@@ -54,6 +54,19 @@ def Forecast (evaluate : Evaluator) (who : List Nat) (owner : Address) (k : Stat
   ∀ i r, runForecast evaluate who owner k i = some r →
     driveJournal k [i] = r.map (fun o => ([i.record k o],i.settle k o))
 
+theorem readyOfEligible {who : List Nat} {owner : Address} {k : State} {s : DSL.State} {i : Request}
+    (img : k.ledger.code owner = code) (native : World.Calls.precompile owner = false)
+    (valid : DSL.Exchange.Valid s) (clean : DSL.Ambient.Clean s)
+    (rep : Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k owner) s)
+    (sep : LP.Separate (fun a b => (a,b) ∈ AddressBook.pairs who))
+    (ok : eligible who owner k i = true) :
+    i.payable k ∧ Ready (fun a b => (a,b) ∈ AddressBook.pairs who) (i.credit k) i.frame s := by
+  simp only [eligible,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨site,own⟩,pay⟩,book⟩ := ok
+  obtain ⟨bound,used⟩ := inBook.sound book
+  exact ⟨pay,by rw [site,native],by rw [i.images,site,img],site.trans own.symm,
+    bound,valid,clean,rep.same (by simp only [project,i.slots,own]),sep,used⟩
+
 theorem forecasted {who : List Nat} {owner : Address} {k : State} {s : DSL.State}
     {evaluate : Evaluator}
     (img : k.ledger.code owner = code) (native : World.Calls.precompile owner = false)
@@ -67,12 +80,7 @@ theorem forecasted {who : List Nat} {owner : Address} {k : State} {s : DSL.State
   unfold runForecast at pass
   split at pass
   next ok =>
-    simp only [eligible,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
-    obtain ⟨⟨⟨site,own⟩,pay⟩,book⟩ := ok
-    obtain ⟨bound,used⟩ := inBook.sound book
-    have ready : Ready (fun a b => (a,b) ∈ AddressBook.pairs who) (i.credit k) i.frame s :=
-      ⟨by rw [site,native],by rw [i.images,site,img],site.trans own.symm,
-       bound,valid,clean,rep.same (by simp only [project,i.slots,own]),sep,used⟩
+    obtain ⟨pay,ready⟩ := readyOfEligible img native valid clean rep sep ok
     have eq := correct ready pass
     cases r <;> simp [driveJournal,pay,eq]
   next => contradiction

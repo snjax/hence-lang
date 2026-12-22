@@ -3,6 +3,7 @@ import Hence.Market.NextSeries
 import Hence.Market.QuoteProgress
 import Hence.Market.TransferProgress
 import Hence.Market.LiquidityProgress
+import Hence.Market.RouteProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -43,7 +44,7 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
         Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
         LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
         Priced who tokens d.target k ∧ Transfers who d.target k ∧ Positions who d.target k ∧
-        Series.Sound k (interaction who d.target k)
+        Routed who d.target k ∧ Series.Sound k (interaction who d.target k)
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
@@ -65,7 +66,7 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have native := (linked d (subset mem)).native
   have sep := audit.1.1.valid d mem
   have trades := swaps img native valid clean atSite sep
-  have routed := routes img native valid clean atSite sep
+  have forecasts := routes img native valid clean atSite sep
   have liquidity := liquidityCalls img native valid clean atSite sep
   have prices := quotes img native valid clean atSite sep
   have sufficient : Priced who tokens d.target k := by
@@ -74,8 +75,8 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
     exact (audit.2 x present).backed (origins x present).2.1
       (List.mem_append_left _ (List.mem_map.mpr ⟨_,owner,rfl⟩))
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    trades,routed,liquidity,prices,sufficient,transfers trades,positions liquidity,
-    combined img native trades routed liquidity prices⟩
+    trades,forecasts,liquidity,prices,sufficient,transfers trades,positions liquidity,
+    routed img native valid clean atSite sep,combined img native trades forecasts liquidity prices⟩
 
 theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State}
@@ -91,7 +92,7 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
   cases pair with
   | mk qs k =>
     intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
 end Replay.Next

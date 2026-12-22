@@ -96,6 +96,7 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Positions accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Routed accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
@@ -119,6 +120,12 @@ example {k i} (h : Market.Replay.Next.Transfers accountBook site2.target k)
 example {k i} (h : Market.Replay.Next.Positions accountBook site2.target k)
     (pass : Market.Replay.Next.checkLiquidity accountBook site2.target k i = true) :
     ∃ o, Market.Replay.Next.liquidity accountBook site2.target k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧ Market.Exact.Terminal (i.credit k) o :=
+  h i pass
+
+example {k i} (h : Market.Replay.Next.Routed accountBook site2.target k)
+    (pass : Market.Replay.Next.checkRoute accountBook site2.target k i = true) :
+    ∃ o, Market.Replay.Next.route accountBook site2.target k i = some (some o) ∧
       driveJournal k [i] = some ([i.record k o],i.settle k o) ∧ Market.Exact.Terminal (i.credit k) o :=
   h i pass
 
@@ -342,6 +349,7 @@ private def compareAll : Bool := Id.run do
     return false
   let mut k := launched
   let mut covered := 0
+  let mut routedCount := 0
   let mut positions := 0
   let mut initial := 0
   let mut registryRejected := false
@@ -368,6 +376,20 @@ private def compareAll : Bool := Id.run do
           registryRejected := o.exit == .reverted []
       else return false
     if (Bundle.sites serviceRoots).contains f.owner then
+      if (Next.routeRow f).isSome then
+        let check := fun w => Next.checkRoute accountBook f.owner w i
+        if !check k then return false
+        routedCount := routedCount + 1
+        let some (some o) := Next.route accountBook f.owner k i | return false
+        if o.exit != q.receipt.exit || o.gasLeft != q.receipt.gasLeft ||
+            o.observed != q.receipt.observed then return false
+        if o.exit.success then
+          -- These trades actually enter the other pool. Unsupported bytecode
+          -- there or insufficient prefix fuel must invalidate the check.
+          let peer := if f.owner == site2.target then site3.target else site2.target
+          let broken := {k with ledger.code := fun a => if a == peer then [0x41] else k.ledger.code a}
+          if check broken || World.Execution.Coverage.Suffix.checks 1 (i.credit k) f then
+            return false
       if let some (.liquidity add) := Next.liquidityRow f then
         let check := fun w => Next.checkLiquidity accountBook f.owner w i
         if !check k then return false
@@ -396,7 +418,7 @@ private def compareAll : Bool := Id.run do
   let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
     next.ledger.balance a == last.ledger.balance a
-  if positions != 18 || initial != 5 then return false
+  if routedCount != 33 || positions != 18 || initial != 5 then return false
   if !balances || covered != 39 || !rolledBack || !registryRejected then return false
   let summary := pools.map fun p =>
     (IR.Region.sig (World.Pure.input p.frame),p.receipt.exit.success,p.receipt.observed.length)
@@ -549,6 +571,17 @@ def main():
         assert covered["coverage"] == "Market.Exact.leaf"
         assert covered["ethCoverage"] == "Market.Exact.receiver"
         assert covered["guarantees"] == ["exactReceiptAndSettlement", "rollbackOnFailure"]
+        route = inputs["participants"]["nextRoute"]
+        routed = inputs["participants"]["coveredRoute"]
+        assert routed["rule"] == "Market.Replay.Next.Routed" and routed["theorem"] == swap["theorem"]
+        assert routed["requires"] == [*route["requires"], "boundedProbe"]
+        assert routed["check"] == "Market.Replay.Next.checkRoute" and routed["methods"] == 8
+        assert routed["forecast"] == route["forecast"] and not routed["receive"]
+        assert routed["sufficientOnly"] and routed["checkRunsFrames"] and routed["mayRunEntireFrame"]
+        assert routed["coverage"] == "World.Execution.Coverage.Suffix.checks"
+        assert routed["replay"] == "concretePrefixIncludingCompletedChildren"
+        assert routed["prefixFuelPerPath"] == 1024 and routed["suffixInstructionsPerPath"] == 96
+        assert routed["suffixConditionalsPerPath"] == 5 and routed["guarantees"] == covered["guarantees"]
         positions = inputs["participants"]["coveredLiquidity"]
         liquidity = inputs["participants"]["nextLiquidity"]
         assert positions["rule"] == "Market.Replay.Next.Positions" and positions["theorem"] == swap["theorem"]
