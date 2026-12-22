@@ -228,6 +228,23 @@ def checked_package(action, path, directory, trust, files, *, inventory=None):
     return result
 
 
+def announce_direct_pair(result):
+    _, _, updates, _, _, remotes, sends, _ = result
+    if remotes or sends or any(v.fixed_updates.needs_sequence(r) for r in updates.rows.values()):
+        return False
+    print("Local pair storage. Direct entry, no external calls, no transient reads.", flush=True)
+    return True
+
+
+def explain_book(raw, *, guarded):
+    result = v.book_preview(raw)
+    if not guarded:
+        if announce_direct_pair(result):
+            return
+        print("No publication candidate for this method set. Using Fixed.")
+    v.explain_plan(v.fixed_source.NAMESPACE, result, address=True, pairs=True)
+
+
 def run(action, path, directory, trust, closed_peers=None, *, optimize=False, history=None, deploy_only=False):
     v.validate(action, path, directory, trust)
     targets, peers = catalog(closed_peers)
@@ -243,10 +260,8 @@ def run(action, path, directory, trust, closed_peers=None, *, optimize=False, hi
             v.build_modules(*MODULES, "IR.Auto.Batch.PairHistory", *v.address_modules(program))
             source = v.prelude(path)
             proposal = v.Proposal(path.stem, source, v.propose(source, path.stem))
-            _, _, updates, methods, _, remotes, sends, _ = proposal.result
-            if not remotes and not sends and not any(
-                    v.fixed_updates.needs_sequence(r) for r in updates.rows.values()):
-                print("Local pair storage. Direct entry, no external calls, no transient reads.", flush=True)
+            if announce_direct_pair(proposal.result):
+                _, _, updates, methods, _, _, _, _ = proposal.result
                 if action == "explain":
                     return
                 percent = v.fixed_updates.zero_move_percent(updates.rows, methods, history) if history else 0

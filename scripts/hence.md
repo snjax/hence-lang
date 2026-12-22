@@ -14,6 +14,15 @@ In this report, `$1` is the first ABI argument word. A 512-bit input consumes tw
 
 The report is a proposal. Packing, workload tuning and later proof attempts may change it. Use `verify` to check a specific package.
 
+For an account book, compare the proposed entry policy with the guarded method plan.
+
+```sh
+hence explain examples/fixed/Token.hence
+hence explain examples/fixed/Token.hence --guarded
+```
+
+The first command reports whether the compiler can use direct entry. The second shows the selectors, storage tables and effects, including the delegated debit in `transferFrom`. Both infer the plan from the source. The proof of the correspondence with that source and the bytecode checks run during `build` and `verify`.
+
 `build` compiles the contract and checks the proof in Lean before writing the package to a fresh directory. A standard package includes `creation.hex`, `runtime.hex`, `abi.json` and a `.lean` certificate. Additional files and guarantees depend on the profile.
 
 `verify` takes the approved source and the path to an existing package. Supply the source separately even when the package contains a copy. The certificate binds the exact source bytes. Even a whitespace change in a `.hence` file requires a new certificate.

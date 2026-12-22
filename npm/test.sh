@@ -61,6 +61,9 @@ grep -q "Hence.SourceClaim.issuedSupply" issuance.log
 test -s Supply.lean
 hence explain examples/fixed/Token.hence > token.log
 grep -q 'transferFrom' token.log
+grep -Fq 'Direct entry, no external calls, no transient reads.' token.log
+hence explain examples/fixed/Token.hence --guarded > guarded.log
+grep -Fq 'transferFrom 0x23b872dd checked delegated transfer' guarded.log
 hence demo arbitrage | tee arbitrage.log
 grep -q 'A sent 10000000000000000000, A received 9988004194104307008' arbitrage.log
 if hence explain examples/fixed/Count.lean 2>error; then exit 1; fi

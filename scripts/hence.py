@@ -374,19 +374,21 @@ def perform(args, source):
         if getattr(args, "guarded", False) and engine != "book":
             raise ValueError("--guarded requires Fixed or a source account book")
         if engine == "book" and args.engine in (None, "auto"):
+            print(f"Contract  {info['name']}\nMethods  {', '.join(info['methods'])}", flush=True)
+            if args.command == "explain":
+                import publication
+                publication.explain_book(source.read_bytes(), guarded=args.guarded)
+                print("The verifier checks constructor, getter and writer bodies against the source interpreter.")
+                print("Static writers preserve the order of typed guards and the first attempted effect.")
+                return
             import fixed_source
             from verify_fixed import run
             run(ROOT, "build", fixed_source.MODULE)
-            print(f"Contract  {info['name']}\nMethods  {', '.join(info['methods'])}", flush=True)
             result = perform(argparse.Namespace(**(vars(args) | {"engine": "fixed"})),
                              fixed_source.materialize(source))
-            if args.command == "explain":
-                print("The verifier checks constructor, getter and writer bodies against the source interpreter.")
-                print("Static writers preserve the order of typed guards and the first attempted effect.")
-            else:
-                print("STATICCALL entry agrees with the parsed rules for all decoded methods on valid books.")
-                print("Getter bodies agree with the source interpreter.")
-                print("Constructor and non-static writes satisfy source equations, events and errors.")
+            print("STATICCALL entry agrees with the parsed rules for all decoded methods on valid books.")
+            print("Getter bodies agree with the source interpreter.")
+            print("Constructor and non-static writes satisfy source equations, events and errors.")
             return result
         if engine == "static":
             if len(info["methods"]) > 1:

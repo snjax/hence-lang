@@ -5,6 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import fixed_views
 
@@ -21,6 +22,21 @@ def indexed(*, pair=False, delegated=False):
 
 
 class History(unittest.TestCase):
+    def test_preview_imports_only_inference(self):
+        source = fixed_views.fixed_source
+        with patch.object(fixed_views.fixed, "_lake") as lake, \
+                patch.object(fixed_views, "propose") as propose:
+            fixed_views.book_preview(SOURCE.read_bytes())
+        built = lake.call_args.args
+        self.assertEqual(built[0], "build")
+        self.assertIn(source.MODEL_MODULE, built)
+        request, name = propose.call_args.args
+        self.assertEqual(name, source.NAMESPACE)
+        for module in (source.MODULE, "Hence.IR.Auto.Batch.PairNetwork", "Hence.IR.Auto.Batch.PairHistory"):
+            self.assertNotIn(module, built)
+            self.assertNotIn("import " + module, request)
+        self.assertIn(source.declarations(SOURCE.read_bytes(), model_only=True), request)
+
     def test_deployment_price_excludes_other_objectives(self):
         with TemporaryDirectory() as folder:
             package = Path(folder) / "book"
@@ -70,7 +86,10 @@ def check_debit_barrier(code, broken):
     assert extra != original
     for name, raw in (("transfer", original), ("transferFrom", extra)):
         source = fixed_views.fixed_source.declarations(raw)
-        plan, getters, updates, methods, *_ = fixed_views.propose(fixed_views._prelude(ns, source), ns)
+        full = fixed_views.propose(fixed_views._prelude(ns, source), ns)
+        preview = fixed_views.book_preview(raw)
+        assert preview[:2] == full[:2] and preview[2].rows == full[2].rows and preview[3:] == full[3:]
+        plan, getters, updates, methods, *_ = full
         out = fixed_views.fixed_update_image.compile_runtime(
             updates, getters=getters, methods=methods, order=list(methods), guarded=False,
             creation_plan=plan, match_code=code)

@@ -119,13 +119,32 @@ set_option maxRecDepth 64000
 """
 
 
-def propose(source, ns, *, flow_names=False):
+# The same inference request as a book build, without the proof of the
+# source binding or the generated network, deployment and history proofs.
+BOOK_INFERENCE = (
+    "DSL.Fixed.Contract", "DSL.Fixed.Json", "EVM.Keccak",
+    "IR.Auto.Batch.AddressExtension", "IR.Auto.Batch.PairMoves", "IR.Auto.Batch.PairLayout",
+    "IR.Auto.Batch.Infer", "IR.Auto.Batch.AddressMoves", "IR.Auto.InferSends",
+    "IR.Auto.InferRemote", "IR.Auto.ErrorABI", "IR.Auto.InferUpdates", "IR.Auto.FieldRead",
+)
+
+
+def book_preview(raw):
+    modules = ["Hence." + m for m in BOOK_INFERENCE]
+    fixed._lake("build", fixed_source.MODEL_MODULE, *modules)
+    source = "".join(f"import {module}\n" for module in modules)
+    source += fixed_source.declarations(raw, model_only=True)
+    source += declarations(fixed_source.NAMESPACE, address=True, pairs=True)
+    return propose(source, fixed_source.NAMESPACE, preview_book=True)
+
+
+def propose(source, ns, *, flow_names=False, preview_book=False):
     helpers = "\n".join("section\n" + "\n".join(
         line for line in path.read_text().splitlines() if not line.startswith("import "))
         + "\nend\n" for path in (fixed.CONSTRUCTOR, fixed.DRIVER, fixed.GETTERS, fixed_updates.DRIVER))
-    address = bool(address_modules(source))
-    pairs = pair_layout(source)
-    source_book = fixed_source.profile(source)
+    address = preview_book or bool(address_modules(source))
+    pairs = preview_book or pair_layout(source)
+    source_book = preview_book or fixed_source.profile(source)
     prefix, layout = inference_layout("", address)
     read_rows = "infer_address_reads" if address else "infer_reads"
     select = "def plans := infer_header_updates localActions using " + prefix
@@ -908,6 +927,60 @@ class Proposal:
         return deepcopy(self.result)
 
 
+def explain_plan(namespace, result, *, address, pairs):
+    plan, getters, updates, methods, _, remotes, _, calls = result
+    suffix = " scalar words and one address table" if address else " storage words"
+    if pairs:
+        suffix += " and one pair table"
+    print(f"Fixed {namespace}, {plan['width']}{suffix}")
+    for row in getters.rows:
+        if row.name in getattr(getters, "pairs", ()):
+            print(f"  {row.name} 0x{methods[row.name][0]:08x} pair(address,address) uint256")
+            continue
+        print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
+              f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
+    for name, row in updates.rows.items():
+        transfer = "senderBase" in row or "moveBase" in row
+        effect = "checked balance transfer" if transfer else f"{len(row['writes'])} writes"
+        if "pairBase" in row:
+            effect = "checked delegated transfer" if row["tests"] else "pair assignment"
+        print(f"  {name} 0x{methods[name][0]:08x} {effect}, "
+              f"{len(row['logs'])} events")
+    for r in remotes:
+        dest = "return" if r["output"] is None else f"slot {r['output']}"
+        depth = 0
+        for step in fixed_remote.steps([r]):
+            if "result" in r:
+                depth = explain_checks(step.get("before", []), depth)
+                dest = f"temp{depth}"
+                depth += 1
+            print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {step['target']} "
+                  f"{step['method']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {dest}")
+        if "result" in r:
+            explain_checks(r.get("after", []), depth)
+            print("    return", render_operand(r["result"]))
+        print("    callback policy", "read-only entry snapshot" if methods[r["name"]][2]
+              else "transient guard through commit")
+    for call in calls:
+        depth = 0
+        if call.get("before"):
+            print(f"  {call['name']} before CALL")
+            depth = explain_checks(call["before"])
+        for i, step in enumerate((call, *call.get("following", []))):
+            if i and step.get("before"):
+                depth = explain_checks(step["before"], depth)
+            kind, result = ("STATICCALL", "uint256") if i in call.get("reads", []) else ("CALL", "strict true")
+            if kind == "STATICCALL":
+                result = f"temp{depth} : {result}"
+                depth += 1
+            print(f"  {call['name']} 0x{methods[call['name']][0]:08x} {kind} slot {step['target']} "
+                  f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {result}")
+        if effect := call.get("effect"):
+            explain_checks(effect["tests"], depth)
+            print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
+        print("    callback policy transient guard through commit")
+
+
 def generate_package(action, path, directory, trust, program, *, mixed_built=False, proposal=None,
                      expected_calls=None, call_weights=None, allow_constructor_suffix=False, workload=None,
                      zero_transfer_percent=0, guarded=True, mixed_jumps=False, compact_debits=False,
@@ -980,7 +1053,8 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
                                     allow_constructor_suffix=allow_constructor_suffix,
                                     expected_calls=expected_calls, call_weights=call_weights)
     get_plan = proposal.load if proposal is not None else propose
-    plan, getters, updates, methods, abi, remotes, sends, calls = get_plan(source, path.stem)
+    result = get_plan(source, path.stem)
+    plan, getters, updates, methods, abi, remotes, sends, calls = result
     if workload is not None:
         stats = workload(methods)
         expected_calls = stats["expected_calls"]
@@ -993,56 +1067,7 @@ def generate_package(action, path, directory, trust, program, *, mixed_built=Fal
             call_history = selector_counts(call_history)
         call_weights = {names.get(key, key): value for key, value in call_history.items()}
     if action == "explain":
-        suffix = " scalar words and one address table" if address_modules(program) else " storage words"
-        if pair_layout(program):
-            suffix += " and one pair table"
-        print(f"Fixed {path.stem}, {plan['width']}{suffix}")
-        for row in getters.rows:
-            if row.name in getattr(getters, "pairs", ()):
-                print(f"  {row.name} 0x{methods[row.name][0]:08x} pair(address,address) uint256")
-                continue
-            print(f"  {row.name} 0x{methods[row.name][0]:08x} slot {row.slot} "
-                  f"{row.kind}" + ("" if row.count is None else f"[{row.count}]"))
-        for name, row in updates.rows.items():
-            transfer = "senderBase" in row or "moveBase" in row
-            effect = "checked balance transfer" if transfer else f"{len(row['writes'])} writes"
-            if "pairBase" in row:
-                effect = "checked delegated transfer" if row["tests"] else "pair assignment"
-            print(f"  {name} 0x{methods[name][0]:08x} {effect}, "
-                  f"{len(row['logs'])} events")
-        for r in remotes:
-            dest = "return" if r["output"] is None else f"slot {r['output']}"
-            depth = 0
-            for step in fixed_remote.steps([r]):
-                if "result" in r:
-                    depth = explain_checks(step.get("before", []), depth)
-                    dest = f"temp{depth}"
-                    depth += 1
-                print(f"  {r['name']} 0x{methods[r['name']][0]:08x} STATICCALL slot {step['target']} "
-                      f"{step['method']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {dest}")
-            if "result" in r:
-                explain_checks(r.get("after", []), depth)
-                print("    return", render_operand(r["result"]))
-            print("    callback policy", "read-only entry snapshot" if methods[r["name"]][2]
-                  else "transient guard through commit")
-        for call in calls:
-            depth = 0
-            if call.get("before"):
-                print(f"  {call['name']} before CALL")
-                depth = explain_checks(call["before"])
-            for i, step in enumerate((call, *call.get("following", []))):
-                if i and step.get("before"):
-                    depth = explain_checks(step["before"], depth)
-                kind, result = ("STATICCALL", "uint256") if i in call.get("reads", []) else ("CALL", "strict true")
-                if kind == "STATICCALL":
-                    result = f"temp{depth} : {result}"
-                    depth += 1
-                print(f"  {call['name']} 0x{methods[call['name']][0]:08x} {kind} slot {step['target']} "
-                      f"{step['signature']} 0x{step['tag']:08x}({', '.join(step['args'])}) → {result}")
-            if effect := call.get("effect"):
-                explain_checks(effect["tests"], depth)
-                print(f"    after success: {len(effect['writes'])} writes, {len(effect['logs'])} events")
-            print("    callback policy transient guard through commit")
+        explain_plan(path.stem, result, address=bool(address_modules(program)), pairs=paired)
         return
     if paired:
         import fixed_pair_certificate
