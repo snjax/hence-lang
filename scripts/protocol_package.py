@@ -134,11 +134,14 @@ def cover_inputs(engine, model, trace, requests):
     if engine == "market":
         if trace is None or not model:
             raise ValueError("--cover requires --trust native --replay DIR for --engine market")
+    elif engine == "market-factory":
+        if requests is None:
+            raise ValueError("--cover requires --requests JSON for --engine market-factory")
     elif engine == "three-pool-linked":
         if trace is None and requests is None:
             raise ValueError("--cover requires --replay DIR or --requests JSON for --engine three-pool-linked")
     else:
-        raise ValueError("Protocol --cover requires market or three-pool-linked")
+        raise ValueError("Protocol --cover requires market, market-factory or three-pool-linked")
 
 
 def suffix_independence(theorem):
@@ -192,9 +195,9 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
            requests=None, cover=False):
     if cover:
         cover_inputs(engine, model, trace, requests)
-    if requests is not None and engine != "three-pool-linked":
+    if requests is not None and engine not in ("three-pool-linked", "market-factory"):
         if engine != "market" or not model or trace is None:
-            raise ValueError("--requests requires three-pool-linked or market with --trust native --replay DIR")
+            raise ValueError("--requests requires three-pool-linked, market-factory or market with --trust native --replay DIR")
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -222,7 +225,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         return dispatch(source, folder, create, engine=engine, history=history, trace=trace, compare=compare,
                         requests=requests, cover=cover)
     return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
-                            model=model, requests=requests)
+                            model=model, requests=requests, cover=cover)
 
 
 def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False,
@@ -231,7 +234,7 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
         return linked_pool(source, folder, create, gas=gas, trace=trace, requests=requests, cover=cover)
     if engine == "market-factory":
         import verify_atomic_factory as factory
-        return factory.package(source, folder, create, history=history)
+        return factory.package(source, folder, create, history=history, requests=requests, cover=cover)
     if engine == "market-slices":
         from verify_market_entry import run
         return run(source, folder, export=create, history=history, trace=trace, compare=compare)

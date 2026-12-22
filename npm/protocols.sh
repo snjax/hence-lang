@@ -111,3 +111,39 @@ if (model === 'market') {
 console.log('Verified installed package',model,...counts,'entries',c.covered+'/'+c.required,r.certificateSHA256);
 JS
 done
+
+# A separate scenario uses CREATE from the live factory in place of two
+# externally deployed pools. The two setup hits must be nested.
+factory=(--engine market-factory --trust native --requests "$hist/Factory.full.json" --cover)
+hence build "$hist" factory "${factory[@]}" | tee factory-build.log
+mv factory incoming/factory
+hence verify "$hist" incoming/factory "${factory[@]}" | tee factory-verify.log
+node - <<'JS'
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {createHash} = require('node:crypto');
+const result = op => JSON.parse(fs.readFileSync('factory-'+op+'.log','utf8').trim().split('\n').pop());
+const b = result('verify');
+assert.deepEqual(b, result('build'));
+const digest = path => createHash('sha256').update(fs.readFileSync(path)).digest('hex');
+const dir = 'incoming/factory';
+assert.deepEqual(b.sha256, Object.fromEntries(fs.readdirSync(dir).map(k=>[k,digest(dir+'/'+k)])));
+assert.equal(b.trust.policy,'native');
+assert.equal(b.trust.sourceProofSHA256,b.sha256['Certificate.lean']);
+assert.ok(b.scope.endsWith('+FactoryHistory.Selected+FactoryHistory.Covered'));
+const s = b.replay.selected;
+assert.equal(s.inputAudit,true);
+assert.equal(s.sha256,digest('examples/historical/Factory.full.json'));
+assert.equal(s.sha256,b.sha256['requests.json']);
+assert.deepEqual([s.deployments,s.registrations,s.requests,s.execution.length],[3,2,166,166]);
+const statuses = s.execution.map(r=>r.summary.status);
+assert.equal(statuses.filter(k=>k==='returned').length,80);
+assert.equal(statuses.filter(k=>k==='reverted').length,86);
+const c = b.coverage;
+assert.deepEqual([c.required,c.covered,c.targets.length,c.missing],[35,35,2,[]]);
+for (const pool of c.targets) {
+  assert.ok(pool.nested.includes('0x66d38203'));
+  assert.ok(!pool.direct.includes('0x66d38203'));
+}
+console.log('Verified installed factory',s.requests,'requests',c.covered,'entries',b.trust.sourceProofSHA256);
+JS

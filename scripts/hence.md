@@ -131,6 +131,19 @@ hence build Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust 
 hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust native
 ```
 
+### Verify a factory deployment and the first trades
+
+The [small journal](../examples/historical/Factory.requests.json) includes two token deployments, a factory deployment, two pool registrations and eight calls. Its last two trades differ by one unit of minimum output. The first reverts and the second pays 198801205980194 units.
+
+```bash
+hist=examples/historical
+factory=(--engine market-factory --trust native --requests "$hist/Factory.requests.json")
+hence build "$hist" .work/FactoryTrades "${factory[@]}"
+hence verify "$hist" .work/FactoryTrades "${factory[@]}"
+```
+
+Lean executes the deployment inputs, checks the two CREATE addresses and starts trading on that same ledger. The verifier derives the participants and checks the touched cells and settlement of the entire sequence. It requires the same request file on both commands. Read `replay.selected.execution` for the individual responses. The [factory guide](../examples/historical/Factory.md#from-deployment-to-trades) describes the four input fields and the full workload. Use `--history` separately to check recorded factory receipts, including failed registrations.
+
 ### Check that a journal reaches every pool entry
 
 Pass `--cover` on both build and verify to require a successful invocation of each pool entry in the checked journal. For example, from a checkout with the recorded Cancun inputs, run
@@ -154,7 +167,7 @@ For ThreePool, [the input audit](../Hence/IR/Auto/Batch/JournalInputAudit.lean) 
 
 The field `coverage.inputAudit.policy` reports which admission rule applies. The verifier prefers `decoded` when no direct LP metadata update can reach its external call. Otherwise `handoff` requires the first kept LP request to give the pool control before any such update. This also covers discarded requests, even though they cannot witness coverage. The [rules for prefixes](../Hence/IR/Auto/Batch/JournalFunding.lean) apply at any cut of the admitted sequence. Neither rule turns a failed call into a success.
 
-With `--requests`, only your sequence can supply witnesses. Market still needs the deployment from `--replay`. ThreePool also accepts a standalone request file containing its deployment. A successful witness rules out a method that always reverts on every path. It says nothing about how often other calls succeed. The delivery theorem checks the behavior of those calls within its specified domain.
+With `--requests`, only your sequence can supply witnesses. The `market` engine still needs the deployment from `--replay`. With `market-factory`, `--requests` supplies the deployments as well. A successful child call from the factory can cover `setup`. ThreePool also accepts a standalone request file containing its deployment. A successful witness rules out a method that always reverts on every path. It says nothing about how often other calls succeed. The delivery theorem checks the behavior of those calls within its specified domain.
 
 ### Cancun receipts and gas comparison
 

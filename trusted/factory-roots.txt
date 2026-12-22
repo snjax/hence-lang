@@ -369,3 +369,15 @@ Hence.World.WordReturn
 [market-factory-history Required abi-market-factory]
 +market-factory
 Hence.IR.Auto.Batch.LeafBudget
+
+[market-factory-requests Required abi-market-factory]
++market-factory
+Hence.IR.Auto.Batch.ProjectInputs
+Hence.Market.FactoryInputs
+Hence.Market.FactoryJournal
+Hence.Market.InputBook
+
+[market-factory-requests-cover Required abi-market-factory]
++market-factory-requests
+Hence.IR.Auto.Batch.JournalCoverage
+Hence.IR.Auto.Batch.JournalReplay

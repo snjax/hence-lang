@@ -18,6 +18,8 @@ from textwrap import indent
 import auto_trust
 import auto_entry
 import gas_meter
+import factory_requests
+import protocol_cover as coverage
 import lake_build
 import verify
 import verify_market as market
@@ -133,7 +135,7 @@ def schema(files):
     return dict(zip(("lookup", "create", "setup"), names, strict=True)), tuple(map(int, ids))
 
 
-def request(files, boot, code, report=None, *, plan=None):
+def request(files, boot, code, report=None, *, plan=None, selected=None, cover=False):
     names, ids = plan or schema(files)
     cfg = "⟨" + ",".join(json.dumps(name) for name in names.values()) + "⟩"
     sites, entry = auto_entry.factory(code, *ids)
@@ -141,6 +143,23 @@ def request(files, boot, code, report=None, *, plan=None):
     lookup_base = paid + auto_entry.read_fee(code, pc)
     get, make = ('⟨%d,%d⟩' % sites[k] for k in ('lookup', 'create'))
     factory, rows, history, concrete = "0", "", "", ""
+    extra, chosen, diagnostics = (), "", ""
+    if (report is not None and selected is not None) or (cover and selected is None):
+        raise ValueError("choose --requests alone for a factory journal and --cover")
+    if selected is not None:
+        extra = factory_requests.MODULES
+        _, factory, chosen, _ = selected
+        args = f"initFactory ⟨net.cfg,codeFactory,boot,body,{make},net.factory⟩ chosen"
+        history = f" ∧\n  Market.FactoryHistory.Selected {args}"
+        concrete = f""",
+      Market.FactoryHistory.selected {args}
+        (Market.FactoryHistory.supports service.certified link) (by native_decide)"""
+        diagnostics = factory_requests.diagnostics(make)
+        if cover:
+            history += f" ∧\n  Market.FactoryHistory.Covered {args}"
+            concrete += ",by unfold Market.FactoryHistory.Covered; native_decide"
+            chosen += f"def entryCoverage := Market.FactoryHistory.inspect {args}\n"
+            diagnostics += coverage.REPORT
     if report is not None:
         rows = records(report, boot, code)
         sender = quantity(report["sender"], 160)
@@ -151,7 +170,7 @@ def request(files, boot, code, report=None, *, plan=None):
   checked net {sender} boot records = true"""
         concrete = """,
       IR.Auto.CreateBoot.deploy_zero parent _ _ (by native_decide) (by decide),by native_decide"""
-    expected = "".join(f"import {m}\n" for m in MODULES) + f"""
+    expected = "".join(f"import {m}\n" for m in (*MODULES, *extra)) + f"""
 namespace Hence.Request
 open IR.Auto.AtomicFactory
 set_option maxRecDepth 160000
@@ -162,7 +181,7 @@ set_option maxHeartbeats 80000000
 {market.literal("codeFactory", "EVM.Bytes", code)}
 def net : Network := ⟨{cfg},{factory},codeFactory,body,0,3*2^159⟩
 def records : List Row := [
-  {rows}]
+  {rows}]{chosen}
 def Required : Prop :=
   declared = some net.cfg ∧
   net.cfg.lookupABI = Exchange.Factory.signature ∧
@@ -216,19 +235,44 @@ STATIC_PROOF
 #print axioms delivered
 end Hence.Request
 """
+    if diagnostics:
+        binding = binding.replace("theorem delivered", diagnostics + "theorem delivered")
     binding = binding.replace("CREATE_PC", str(sites["create"][0])).replace("MAKE_SITE", make)
     binding = binding.replace("STATIC_PROOF", indent(market.static_proof(True), "  ").rstrip())
     return expected, binding.replace("MODEL_PROOF", market.MODEL_PROOF).replace("CONCRETE", concrete)
 
 
-def replay(files, boot, code, report=None, *, plan=None):
-    expected, binding = request(files, boot, code, report, plan=plan)
+def replay(files, boot, code, report=None, *, plan=None, selected=None, cover=False, summary=None):
+    expected, binding = request(files, boot, code, report, plan=plan, selected=selected, cover=cover)
     proof = expected + binding.removeprefix("import Expected\n")
     instrumented, audit = auto_trust.instrument(binding, "native", ("Request",))
-    with TemporaryDirectory(dir=ROOT / ".work") as tmp:
-        abi = verify.replay({"Certificate.lean": "import Expected\n"}, Path(tmp),
-                            expected, instrumented, trust_audit=audit,
-                            inventory="market-factory-history" if report is not None else "market-factory")
+    profile = "market-factory-history" if report is not None else "market-factory"
+    if selected is not None:
+        profile += "-requests-cover" if cover else "-requests"
+
+    if summary is None:
+        summary = {}
+
+    def collect(output):
+        chosen = selected[3]
+        summary["replay"] = dict(selected=dict(chosen, execution=factory_requests.execution(
+            output, chosen["requests"])))
+        if not cover:
+            return
+        summary["coverage"] = coverage.report(output)
+        summary["coverage"]["inputAudit"] = dict(
+            theorem="Market.FactoryHistory.Selected", source="selected",
+            participants="Market.Replay.Book.fromAddresses", check="Market.FactoryHistory.admitsInputs")
+
+    try:
+        with TemporaryDirectory(dir=ROOT / ".work") as tmp, coverage.diagnostics(cover):
+            abi = verify.replay({"Certificate.lean": "import Expected\n"}, Path(tmp),
+                                expected, instrumented, trust_audit=audit, inventory=profile,
+                                diagnostics=collect if selected is not None else None)
+    except SystemExit as exc:
+        if selected is not None and factory_requests.MARKER in str(exc).splitlines():
+            raise ValueError("factory input audit failed") from exc
+        raise
     auto_trust.bind_proof(proof, audit.report)
     return proof, audit.report, json.loads(abi)
 
@@ -244,17 +288,23 @@ def encoded(value):
     return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
 
 
-def package(source, folder, create, *, history=None):
+def package(source, folder, create, *, history=None, requests=None, cover=False):
     """Rebuild the obligation from frozen sources and both supplied pairs of images.
 
     The package certificate is evidence to compare, never input to Lean.
-    A history, when requested, is pinned by the caller independently of the package.
+    A history or request file is pinned by the caller independently of the package.
     """
     report = json.loads(history, object_pairs_hook=verify.unique) if history is not None else None
     if history is not None and not isinstance(report, dict):
         raise ValueError("Expected a factory history object")
     artifacts = market.read(source, SOURCES)
     plan = None
+    summary = {}
+    if history is not None and requests is not None:
+        raise ValueError("choose either --history or --requests")
+    selected = factory_requests.parse(requests) if requests is not None else None
+    if selected is not None:
+        artifacts["requests.json"] = selected[0]
     if history is not None:
         artifacts["history.json"] = history
     if create:
@@ -272,7 +322,8 @@ def package(source, folder, create, *, history=None):
                  "abi.json", "exchange.abi.json", "Certificate.lean", "Certificate.lean.trust.json"}
         if {p.name for p in folder.iterdir()} != names:
             raise ValueError("Unexpected factory package contents")
-        snapshot = {k: market.bounded(folder / k, 8_000_000 if k.startswith("Certificate.") else 1_000_000)
+        snapshot = {k: market.bounded(folder / k, 8_000_000 if k.startswith("Certificate.") else
+                                       4 * 1024 * 1024 if k == "requests.json" else 1_000_000)
                     for k in names}
         for name, data in artifacts.items():
             if data != snapshot[name]:
@@ -283,8 +334,9 @@ def package(source, folder, create, *, history=None):
             files[name] = artifacts["exchange." + name] = snapshot["exchange." + name]
         boot, code = market.images(artifacts)
     _, body = market.images(files)
-    lake_build.build(*MODULES)
-    proof, audit, abi = replay(files, boot, code, report, plan=plan)
+    lake_build.build(*MODULES, *(factory_requests.MODULES if selected else ()))
+    proof, audit, abi = replay(files, boot, code, report, plan=plan, selected=selected,
+                               cover=cover, summary=summary)
     artifacts.update({"abi.json": encoded(abi["factory"]), "exchange.abi.json": encoded(abi["exchange"]),
                       "Certificate.lean": proof.encode(), "Certificate.lean.trust.json": encoded(audit)})
     if create:
@@ -293,8 +345,13 @@ def package(source, folder, create, *, history=None):
         for name, data in artifacts.items():
             if data != snapshot[name]:
                 raise ValueError(f"Different factory artifact {name}")
-    return dict(scope="Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports", trust=audit,
-                transactions=len(report["calls"]) if report is not None else 0,
+    scope = "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
+    if selected:
+        scope += "+FactoryHistory.Selected" + ("+FactoryHistory.Covered" if cover else "")
+    transactions = len(report["calls"]) if report is not None else 0
+    if selected:
+        transactions = selected[3]["registrations"] + selected[3]["requests"]
+    return dict(scope=scope, trust=audit, **summary, transactions=transactions,
                 sha256={k: hashlib.sha256(v).hexdigest() for k, v in artifacts.items()},
                 runtimeSHA256=dict(factory=hashlib.sha256(code).hexdigest(),
                                    exchange=hashlib.sha256(body).hexdigest()))

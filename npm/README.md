@@ -38,6 +38,9 @@ The npm examples include the exact Cancun inputs for the two-pool exchange and t
 hist=examples/historical
 market=(--engine market --trust native --replay "$hist/market" --compare)
 pool=(--engine three-pool-linked --trust native --replay "$hist/three-pool" --cover)
+factory=(--engine market-factory --trust native --requests "$hist/Factory.full.json" --cover)
+hence build "$hist" LiveFactory "${factory[@]}"
+hence verify "$hist" LiveFactory "${factory[@]}"
 hence build "$hist" Exchange "${market[@]}" --cover
 hence verify "$hist" Exchange "${market[@]}" --cover
 hence verify "$hist" Exchange "${market[@]}" --requests "$hist/Exchange.requests.json"
@@ -46,6 +49,8 @@ hence verify "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
 ```
 
 Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. With `--cover`, the `coverage` report should show all 35 entries across both Market pools (including `receive`) and all 38 on ThreePool.
+
+The live factory example checks three deployments, two registrations and 166 requests in one certificate. The two successful factory calls to `setup` count toward the 35 exchange entries. The shorter `Factory.requests.json` works without `--cover`.
 
 The five calls in `Exchange.requests.json` target token A starting immediately after deployment. Verify them separately without `--cover`. The recorded histories cover specific inputs. Read the separate history theorems and their assumptions in the [CLI guide](../scripts/hence.md#which-histories-does-the-certificate-cover).
 

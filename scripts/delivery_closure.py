@@ -4,7 +4,7 @@ from pathlib import Path
 
 TRUSTED = Path(__file__).resolve().parents[1] / "trusted"
 PREFIX = "HENCE_ROOT "
-FACTORY = ("market-factory", "market-factory-history")
+FACTORY = ("market-factory", "market-factory-history", "market-factory-requests", "market-factory-requests-cover")
 # Each pair is one Lean And, preserving order and nesting in the actual type.
 CLAIMS = {
     "Delivery": "Delivery",
@@ -101,7 +101,9 @@ def instrument(binding, profile):
   let exports := [`Hence.Request.exportABI]"""
         if profile in FACTORY:
             shape = (TRUSTED / "FactoryClaim.lean.in").read_text()
-            subject += "\n" + shape.replace("@HISTORY@", "true" if profile == "market-factory-history" else "false")
+            shape = shape.replace("@HISTORY@", str(profile == "market-factory-history").lower())
+            shape = shape.replace("@SELECTED@", str(profile.startswith("market-factory-requests")).lower())
+            subject += "\n" + shape.replace("@COVER@", str(profile.endswith("-cover")).lower())
     probe = (TRUSTED / "DeliveryClosure.lean.in").read_text()
     return ("import Lean.Meta.Basic\nimport Lean.Util.FoldConsts\n" + binding + "\n" +
             probe.replace("@SUBJECT@", subject))

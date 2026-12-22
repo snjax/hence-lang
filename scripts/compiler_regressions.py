@@ -249,6 +249,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_market_floor.py")
     run(sys.executable, "-B", "scripts/test_market_requests.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_cover_flags.py")
+    run(sys.executable, "-B", "scripts/test_factory_requests.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_protocol_cover.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_checked_relation.py")
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])

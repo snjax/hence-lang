@@ -107,6 +107,10 @@ def check(report, expected, engine, source):
         assert cover["inputAudit"] == dict(
             theorem="Market.Replay.Book.InputAudit", source=source,
             participants="Market.Replay.Book.fromInputs", check="Market.Replay.Next.checkCovered")
+    elif engine == "market-factory":
+        assert cover["inputAudit"] == dict(
+            theorem="Market.FactoryHistory.Selected", source=source,
+            participants="Market.Replay.Book.fromAddresses", check="Market.FactoryHistory.admitsInputs")
     else:
         assert cover["inputAudit"] == dict(
             theorem="JournalReplay.Participants.InputAudit", source="journalInputs",

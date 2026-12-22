@@ -39,6 +39,10 @@ def flags(work):
     hence(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native", "--replay", POOL,
         "--requests", requests, reject="--requests expects only")
     for action in ("build", "verify"):
+        factory = (action, SOURCE, out, "--engine", "market-factory", "--trust", "native")
+        hence(work, *factory, "--cover", reject="--cover requires --requests JSON")
+        hence(work, *factory, "--history", requests, "--requests", requests,
+              reject="choose either --history or --requests")
         fixed = (action, ROOT / "examples/fixed/Token.lean", out, "--engine", "fixed", "--requests", requests)
         hence(work, *fixed, "--trust", "native", reject="--requests requires --gas")
         for policy in ((), ("--trust", "z3"), ("--trust", "cvc5")):

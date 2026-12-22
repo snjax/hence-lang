@@ -78,8 +78,10 @@ import sys
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "scripts"))
 from protocol_package import snapshot_trace
+from test_factory_requests import encode, workload
 
 out = root / "examples/historical"
+(out / "Factory.full.json").write_bytes(encode(workload(Path("bench/results/v1-market/replay"))[0]))
 snapshot_trace("market", Path("bench/results/v1-market/replay"), out / "market", True)
 snapshot_trace("three-pool-linked", Path("bench/results/three_pool"), out / "three-pool", False)
 (out / "three-pool/ThreePool.hence").write_bytes((root / "Hence/DSL/ThreePool/ThreePool.hence").read_bytes())

@@ -22,7 +22,15 @@
   body := body.appArg!
   let tail := mkApp2 (mkConst `Hence.IR.GatedService.TailIndependent)
     (mkConst `Hence.Request.body) (mkConst `Hence.DSL.Exchange.Full.program)
-  if @HISTORY@ then
+  if @SELECTED@ then
+    let site := mkApp (mkConst `Hence.IR.Auto.AtomicFactory.Network.factory) (mkConst `Hence.Request.net)
+    let net := mkAppN (mkConst `Hence.IR.Auto.FactorySeries.Profile.mk) (support.getAppArgs.extract 1 6 |>.push site)
+    let selected := mkApp3 (mkConst `Hence.Market.FactoryHistory.Selected) boot net (mkConst `Hence.Request.chosen)
+    let covered := mkApp3 (mkConst `Hence.Market.FactoryHistory.Covered) boot net (mkConst `Hence.Request.chosen)
+    let claims := if @COVER@ then mkApp2 (mkConst `And) selected covered else selected
+    unless body == mkApp2 (mkConst `And) tail claims do
+      throwError "wrong selected factory journal"
+  else if @HISTORY@ then
     unless body.isAppOfArity `And 2 && body.appFn!.appArg! == tail &&
         body.appArg!.isAppOfArity `And 2 do throwError "wrong factory history claim"
     let launch := body.appArg!.appFn!.appArg!

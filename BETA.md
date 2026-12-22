@@ -100,6 +100,8 @@ In the mixed history, the combined check admitted all 160 pool calls, including 
 
 [FactoryHistory.Supports](Hence/Market/FactoryHistory.lean) passes the settled ledger through token and factory deployment and a successful series of pool registrations. From there the caller can choose a fresh participant set and request sequence. Local workloads admit free and paid requests by preflight. A mixed workload passing `checkCovered` yields the completed journal, each pool's DSL history and the tracked token cells. The proof covers initial LP balances and allowances over all keys. Registration precedes trading. The input checks are sufficient and may reject executable workloads.
 
+The [factory journal](Hence/Market/FactoryJournal.lean) binds that theorem to one set of deployment and request inputs. The [full workload](scripts/test_factory_requests.py) uses two tokens, a factory, two registrations and 166 subsequent requests. Both `setup` hits come from successful child calls. Replacing the ETH payment with the named swap keeps the trading outcomes but removes `receive` coverage. Lean must reject a coverage claim for the modified workload. A finite journal leaves the universal progress requirement open.
+
 The [live factory test](scripts/test_market_factory_history.py) instantiates this theorem with a Cancun Anvil workload at zero gas price. It creates two pools, checks ten transactions and exercises five live registry reads. The two first deposits and three routed orders include a slippage revert. A stale address map or a nonzero high bit in a lookup fails the order check. [Deployment](scripts/test_factory_start.py) and [series](scripts/test_factory_series.py) controls also exercise invalid launches, four publications, duplicate tokens, occupied addresses and insufficient funding.
 
 [ThreePool's shared source](Hence/DSL/ThreePool/Public.hence) declares all 38 methods and 11 events in ABI order. The compiler checks vector dimensions, indexed reads and event payloads. Deposits and both multi-coin exits use typed calls into the [liquidity library](Hence/DSL/ThreePool/Liquidity.lean). Those math functions remain Lean definitions. Moving the actions and events into the shared file preserved all 8,734 creation bytes and 8,553 runtime bytes.
@@ -163,7 +165,7 @@ ThreePool requires [input admission](Hence/IR/Auto/Batch/JournalInputAudit.lean)
 The native Market, Market slices and linked ThreePool deliveries require [suffix independence](docs/conformance.md#trailing-calldata) on every complete static request. This covers 34 named Market methods and all 38 pool methods at equal frame gas. For [modified Market sources](Hence/IR/Auto/ServiceTail.lean) the verifier derives widths from each parsed endpoint and checks the bound target in the actual dispatcher. Market's remaining entry, `receive()`, has empty calldata. The [graph tests](tests/TailGraph.lean) exercise loops, shared return paths, omitted successors and a one-byte overread. This proof alone does not establish the expected behavior on short input.
 
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 95 delivery and property profiles plus source-only issuance. Three
+checks 97 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.
@@ -207,7 +209,7 @@ Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working
 
 These are development checks. Release qualification still requires linked regressions, the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
 
-After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. Its result is recorded in `dist/checks/protocols.json`.
+After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. It also checks a separate journal with live factory creation and requires the selected certificate and coverage of all 35 exchange entries after moving the package. Its result is recorded in `dist/checks/protocols.json`.
 
 ### Reconcile a candidate
 

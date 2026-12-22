@@ -598,7 +598,7 @@ def main():
             coverage = cmd.add_mutually_exclusive_group()
             coverage.add_argument("--cover", action="store_true", default=argparse.SUPPRESS,
                                   help="Auto: require a certified success path to every entry. "
-                                       "market and three-pool-linked: require every pool entry to succeed "
+                                       "market, market-factory and three-pool-linked: require every pool entry to succeed "
                                        "in the retained --requests journal or, if omitted, --replay")
             coverage.add_argument("--paths", type=Path, dest="cover", metavar="JSON", default=argparse.SUPPRESS,
                                   help="Auto: certify supplied entry paths instead of searching")
@@ -614,6 +614,7 @@ def main():
                                   "(no shared kernels or live chain data). "
                                   "three-pool-linked: execute deployments and requests, or a request "
                                   "array from the --replay CREATE prefix. "
+                                  "market-factory: check deployments, registrations and trading inputs together. "
                                   "market: replay a fresh array from the five verified deployments with --replay DIR")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
                              help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
@@ -857,8 +858,8 @@ def main():
         if getattr(args, "cover", None) is not None and args.engine not in (None, "auto"):
             if args.cover is not True:
                 parser.error("--paths requires an Auto contract")
-            if args.engine not in ("market", "three-pool-linked"):
-                parser.error("--cover requires an Auto contract, market or three-pool-linked")
+            if args.engine not in ("market", "three-pool-linked", "market-factory"):
+                parser.error("--cover requires an Auto contract, market, market-factory or three-pool-linked")
         if args.closed_peers and args.engine != "fixed":
             parser.error("--closed-peers requires Fixed")
         if args.guarded and args.engine not in (None, "auto", "fixed"):
@@ -882,8 +883,11 @@ def main():
         elif args.engine == "market":
             if not getattr(args, "replay", None):
                 parser.error("--requests requires --replay DIR for --engine market")
+        elif args.engine == "market-factory":
+            if getattr(args, "history", None):
+                parser.error("choose either --history or --requests")
         elif args.engine != "three-pool-linked":
-            parser.error("--requests requires --engine three-pool-linked, market or fixed")
+            parser.error("--requests requires --engine three-pool-linked, market, market-factory or fixed")
     if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
         parser.error("--compare requires market or market-slices with --replay DIR")
     if getattr(args, "history", None) is not None and args.engine not in ("market-slices", "market-factory"):

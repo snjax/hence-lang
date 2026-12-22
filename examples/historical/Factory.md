@@ -49,11 +49,35 @@ The `scope` field contains `Market.ModelDelivery+AtomicFactory.AllCreates+Factor
 2. [FactorySeries](../../Hence/IR/Auto/FactorySeries.lean) checks a sequence of successful registrations. The token and pool addresses must be distinct within their respective lists. The factory installs the selected pool image and initializes the token, factory, metadata, zero supply, zero balances and zero allowances. Later registrations preserve these initializations. The registry, factory balance and creation nonce are tracked throughout.
 3. [Book](../../Hence/Market/Book.lean) validates subsequent requests at the tokens and pools. The factory can service nested lookups. More registrations require a new deployment prefix. For every continuation accepted from this state with the same participant set, Lean relates the journal to the pool models and accounts for the tracked token cells.
 
-You can pass an empty trading list to certify publication. From that same ledger, `FactoryHistory.Progress` lets you choose a different participant set and new requests. Use `Book.preflight` or `Book.budgeted` for free or paid local calls. For a mixed workload, [Next.checkCovered](../../Hence/Market/NextSeries.lean) checks participants through the last nested call and yields the joint audit. It takes no observed receipts. The check may execute complete frames and can reject executable workloads.
+The general Lean theorem accepts an empty trading list for publication alone. The CLI requires at least one trading request. From that same ledger, `FactoryHistory.Progress` lets you choose a different participant set and new requests. Use `Book.preflight` or `Book.budgeted` for free or paid local calls. For a mixed workload, [Next.checkCovered](../../Hence/Market/NextSeries.lean) checks participants through the last nested call and yields the joint audit. It takes no observed receipts. The check may execute complete frames and can reject executable workloads.
 
 When a trading list is supplied, `Book.check` also runs that journal and checks all reached frames, including children that revert. The trading result uses the [Exchange assumptions](Exchange.md#all-34-methods-and-eth-reception), including key separation and the linked token models. Native evaluation is trusted.
 
 Run `python3 -B scripts/test_market_factory_history.py` to instantiate the packaged theorem with two tokens, two pools and ten trading requests on a private Cancun chain. The regression also checks the raw receipts, gas and balances against Anvil. The optional `--history` input below covers factory transactions only.
+
+### Supply inputs without receipts
+
+Use `--requests` for a single proof covering all three stages. Start with [Factory.requests.json](Factory.requests.json). The [CLI example](../../scripts/hence.md#verify-a-factory-deployment-and-the-first-trades) shows the short run.
+
+| Field | What to supply |
+|---|---|
+| `balances` | Opening ETH balances in wei, indexed by lowercase addresses. Include the deployment accounts with zero for empty accounts. |
+| `deployments` | Token deployments followed by the factory. For each, supply `from`, predicted `to`, `gasLimit`, `timestamp`, `gasPrice` and optionally `accessList`. The creator begins at nonce zero. The bytecode comes from the verifier. |
+| `registrations` | One or more successful calls to the factory. Use the request fields below with `keep: true` and the predicted `pool`. The asset is decoded from calldata. Lean checks the CREATE destination and the setup call. |
+| `requests` | Calls to the deployed tokens and pools. Supply `from`, `to`, `input`, `frameGas`, `timestamp` and `keep`. With `gasPrice`, also allow `value` and `accessList`. Priced calls require `keep: true`. Frame gas excludes the intrinsic charge. |
+
+The two-pool coverage example is included as `Factory.full.json` in `hence examples` from the npm package. From a checkout, generate it and replay it as follows.
+
+```bash
+python3 -B scripts/test_factory_requests.py --write .work
+args=(--engine market-factory --trust native --requests .work/Factory.full.json --cover)
+hence build examples/historical .work/MarketTrades "${args[@]}"
+hence verify examples/historical .work/MarketTrades "${args[@]}"
+```
+
+[Selected](../../Hence/Market/FactoryJournal.lean) ties the input audit and trading proof to the same factory, creation code, pool runtime and requests. With `--cover`, the verifier also requires a successful committed invocation of each exchange entry. The factory must actually call the newly deployed pool for its `setup` invocation to count. The two pools share the ABI. Look at `coverage.targets` for the direct and nested hits at each address. `transactions` counts registrations and subsequent requests. The deployment count is separate in `replay.selected`.
+
+A valid journal proves the checked executions under the model assumptions. It does not establish that every future transaction will succeed. Changing even the whitespace of the input file requires a new package because the file is pinned by digest.
 
 ## Verification of a specific history
 

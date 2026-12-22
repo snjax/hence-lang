@@ -26,15 +26,42 @@ def encode(data):
     return (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
+def input_controls(work, data):
+    from factory_requests import parse
+    from unittest import TestCase
+
+    raw, target, _, summary = parse(EXAMPLE)
+    assert target == data["deployments"][-1]["to"]
+    assert summary["sha256"] == sha256(raw).hexdigest()
+    path = work / "invalid.json"
+
+    def reject(buf):
+        path.write_bytes(buf)
+        with TestCase().assertRaises(ValueError):
+            parse(path)
+
+    reject(b'{"requests":[],' + encode(data)[1:])
+    reject(encode(data | {"receipts": []}))
+    for section, edits in (
+        ("deployments", ({"ok": True}, {"gasLimit": 2**64}, {"accessList": 0})),
+        ("registrations", ({"keep": False}, {"children": []}, {"pool": "0x01"})),
+        ("requests", ({"output": "0x"}, {"logs": []}, {"frameGas": True})),
+    ):
+        reject(encode(data | {section: []}))
+        first, *rest = data[section]
+        for edit in edits:
+            reject(encode(data | {section: [first | edit, *rest]}))
+
+
 def retarget(data, words):
     """Only replace complete zero-padded address words after the selector."""
     chunks = (data[i:i+64] for i in range(10, len(data), 64))
     return data[:10] + "".join(words.get(chunk, chunk) for chunk in chunks)
 
 
-def workload():
-    history = [json.loads(line) for line in (MARKET / "history.jsonl").read_text().splitlines()]
-    opening = json.loads((MARKET / "inputs.json").read_bytes())["initialBalances"]
+def workload(source=MARKET):
+    history = [json.loads(line) for line in (source / "history.jsonl").read_text().splitlines()]
+    opening = json.loads((source / "inputs.json").read_bytes())["initialBalances"]
     assert [t["role"] for t in history[:5]] == ["tokenA", "tokenB", "poolA", "poolB", "registry"]
     a, b, factory, other, registry = [t["to"] for t in history[:5]]
     moved = {factory: POOLS[0], other: POOLS[1], registry: factory}
@@ -102,10 +129,21 @@ def linked(work, path, data, expected=None):
         assert selected["inputAudit"] is True
         for key in ("deployments", "registrations", "requests"):
             assert selected[key] == len(data[key])
+        assert report["transactions"] == len(data["requests"]) + len(data["registrations"])
+        results = [r["summary"] for r in selected["execution"]]
+        assert [row["keep"] for row in results] == [q["keep"] for q in data["requests"]]
+        statuses = [r["status"] for r in results]
         if expected:
+            history = [json.loads(line) for line in (MARKET / "history.jsonl").read_text().splitlines()]
+            assert statuses == ["returned" if t["ok"] else "reverted" for t in history[5:]
+                                if t["role"] != "registry"]
             check(report, expected, "market-factory", "selected")
         else:
             assert "coverage" not in report
+            assert statuses == ["returned"] * 6 + ["reverted", "returned"]
+            assert int(results[-1]["output"], 16) == 198801205980194
+            assert results[-2]["logs"] == 0
+    assert built == verified
     if expected:
         hence(work, "verify", SOURCE, moved, *FLAGS, "--requests", EXAMPLE, "--cover",
               reject="Different factory input requests.json")
@@ -134,6 +172,7 @@ def main():
         frame_inputs(case["requests"], b"")
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
+        input_controls(work, short)
         dest = args.write.resolve() if args.write else work
         dest.mkdir(parents=True, exist_ok=True)
         full = dest / "Factory.full.json"

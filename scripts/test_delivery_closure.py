@@ -317,13 +317,17 @@ class Inventories(unittest.TestCase):
           Registry.Setup.Adapter.Creates""".split()
         defs = "".join(f"def {name} : Prop := True\n" for name in atoms)
         defs += "".join(f"def Request.{name} : Nat := 0\n"
-                        for name in ("initFactory", "codeFactory", "boot", "body", "net", "records"))
+                        for name in ("initFactory", "codeFactory", "boot", "body", "net", "records", "chosen"))
         template = """namespace Hence
 """ + defs + """
 def DSL.Exchange.Full.program : Nat := 0
 def IR.GatedService.TailIndependent (_ _ : Nat) : Prop := True
 def IR.Auto.FactoryLink.Refines (_ _ _ _ _ : Nat) : Prop := True
 def Market.FactoryHistory.Supports (_ _ _ _ _ _ : Nat) : Prop := True
+def IR.Auto.FactorySeries.Profile.mk (_ _ _ _ _ _ : Nat) := 0
+def IR.Auto.AtomicFactory.Network.factory (_ : Nat) := 0
+def Market.FactoryHistory.Selected (_ _ _ : Nat) : Prop := True
+def Market.FactoryHistory.Covered (_ _ _ : Nat) : Prop := True
 def EVM.Deployment.run (_ _ _ _ _ _ : Nat) := 0
 def EVM.Deployment.Receipt.created (_ _ _ : Nat) := 0
 def IR.Auto.AtomicFactory.checked (_ _ _ _ : Nat) := true
@@ -345,8 +349,18 @@ namespace Hence.Request
 theorem delivered : Required := by repeat constructor
 end Hence.Request
 """
-        plain, extended = closure.FACTORY
+        plain, extended, journal, cover = closure.FACTORY
+        args = ("initFactory (IR.Auto.FactorySeries.Profile.mk net codeFactory boot body 0 "
+                "(IR.Auto.AtomicFactory.Network.factory net)) chosen")
+        selected = complete + " ∧ Market.FactoryHistory.Selected " + args
+        covered = selected + " ∧ Market.FactoryHistory.Covered " + args
+        wrong = "wrong selected factory journal"
         cases = [(plain, complete, None), (extended, history, None),
+                 (journal, selected, None), (cover, covered, None),
+                 (journal, complete, wrong), (cover, selected, wrong),
+                 (journal, selected.replace("factory net", "factory body"), wrong),
+                 (cover, covered.removesuffix("chosen") + "net", wrong),
+                 (cover, covered.replace("body 0 (", "body 1 ("), wrong),
                  (plain, complete.replace(support, "True"), "wrong factory support claim"),
                  (plain, complete.replace("boot body", "body boot"), "wrong factory support claim"),
                  (plain, complete.replace("Independent body", "Independent codeFactory"), "wrong exchange tail claim"),
