@@ -833,6 +833,15 @@ Hence.IR.Auto.Batch.CompareReplay
 +market-replay-model
 Hence.IR.Auto.Batch.CompareReplay
 
+[market-replay-model-requests Required abi-market]
++market-replay-model
+Hence.Market.Selected
+Hence.IR.Auto.Batch.JournalReplay
+
+[market-replay-model-compare-requests Required abi-market]
++market-replay-model-requests
+Hence.IR.Auto.Batch.CompareReplay
+
 [market-entry Required abi-service]
 +model
 Hence.DSL.Ambient

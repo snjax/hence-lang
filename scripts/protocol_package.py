@@ -154,7 +154,8 @@ def linked_pool(source, folder, create, *, gas=False, trace=None, requests=None)
 def replay(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False, model=False,
            requests=None):
     if requests is not None and engine != "three-pool-linked":
-        raise ValueError("--requests requires --engine three-pool-linked")
+        if engine != "market" or not model or trace is None:
+            raise ValueError("--requests requires three-pool-linked or market with --trust native --replay DIR")
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
@@ -177,9 +178,10 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         return report
     if engine == "market-slices" or model:
         from market_fee import dispatch
-        return dispatch(source, folder, create, engine=engine, history=history, trace=trace, compare=compare)
+        return dispatch(source, folder, create, engine=engine, history=history, trace=trace, compare=compare,
+                        requests=requests)
     return replay_reference(engine, source, folder, create, history=history, trace=trace, compare=compare,
-                            model=model)
+                            model=model, requests=requests)
 
 
 def replay_reference(engine, source, folder, create, *, gas=False, history=None, trace=None, compare=False,
@@ -199,7 +201,8 @@ def replay_reference(engine, source, folder, create, *, gas=False, history=None,
             from verify_market_history import certify
             # The joint statement covers the model, images and network.
             files = market.emit(source) if create else market.load(source, folder)
-            abi, summary, trust = certify(files, trace, None, compare=compare, model=model)
+            abi, summary, trust = certify(files, trace, None, compare=compare, model=model,
+                                          requests=requests)
             if create:
                 files["abi.json"] = abi
                 market.write(files, folder)

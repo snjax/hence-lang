@@ -54,7 +54,8 @@ def configure(root, wanted, local):
     return hashlib.sha256(original).hexdigest()
 
 
-def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, trace=None, compare=False):
+def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, trace=None, compare=False,
+             requests=None):
     if engine not in ("market", ENGINE):
         raise ValueError("Expected a Market fee profile")
     model = engine == "market"
@@ -67,7 +68,7 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             print(f"Swap fee  1 - {wanted[0]}/{wanted[1]}")
             return package.explain(engine, files)
         report = package.replay_reference(engine, source, folder, create, model=model, history=history,
-                                          trace=trace, compare=compare)
+                                          trace=trace, compare=compare, requests=requests)
         report["swapFee"] = fee
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
@@ -94,6 +95,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
                 args.extend(["--history", path])
             if trace is not None:
                 args.extend(["--replay", trace.absolute()])
+            if requests is not None:
+                args.extend(["--requests", requests.absolute()])
             if compare:
                 args.append("--compare")
         output = run("scripts/hence.py", command, source.absolute(), *args,

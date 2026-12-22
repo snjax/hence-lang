@@ -1,11 +1,13 @@
 """Certify a Market delivery and replay an ETH workload against its exact linked images."""
 import argparse
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import auto_trust
 import lake_build
 import service_network
+from service_requests import read_requests
 import verify
 import service_receipts as receipts
 from service_receipts import ROLES
@@ -13,6 +15,7 @@ from verify_market import MODEL, MODEL_PROOF, literals, load
 
 MODULES = ("Hence.Market.Delivery", "Hence.DSL.Service.Json", *receipts.MODULES,
            "Hence.Market.Book", *service_network.MODULES)
+FRESH = ("Hence.Market.Selected", "Hence.IR.Auto.Batch.TransactionReport")
 OPTIONS = """namespace Hence.Request
 open IR.Auto.Batch
 set_option maxRecDepth 160000
@@ -20,20 +23,45 @@ set_option maxHeartbeats 80000000
 """
 
 
-def network(replay):
+def fresh_input(terms):
+    return """
+open IR.Auto
+def selected : Option (List ServiceReplay.Request) :=
+  ([""" + ",\n    ".join(terms) + """] : List (Option ServiceReplay.Request)).mapM id
+"""
+
+
+REPORT = """
+#eval show IO Unit from do
+  let some xs := selected | throw (IO.userError "Invalid Market request")
+  let some (samples,_) := JournalReplay.play launched xs
+    | throw (IO.userError "Unfunded or unsupported Market request sequence")
+  let rows := samples.map fun q =>
+    Lean.Json.mkObj [("summary", ProjectReplay.summaryTx q.tx q.keep),
+      ("receipt", ProjectReplay.receiptTx q.tx)]
+  IO.println ("HENCE_MARKET_CALLS " ++ (Lean.toJson rows).compress)
+"""
+
+
+def network(replay, fresh=None):
     _, origins, declarations, book, checked = receipts.participants()
     # The fixed five images and post-CREATE balances must discharge funding.
     # A hint from the producer cannot weaken the expected theorem.
     claim, term = receipts.histories(origins, True)
+    extra = f"""{book} ∧ ServiceRoots.Decides plan launched ∧
+  workload.any (ServiceRoots.admission plan launched) = true"""
+    proof = f"""Market.Replay.Book.Certified.withAdmission ({checked})
+      (cert.deployed settled free).installed linked"""
+    if fresh is not None:
+        declarations += fresh_input(fresh[0])
+        extra = f"""({extra}) ∧
+  Market.Replay.Book.Selected serviceSpec.result serviceRoots plan creator tokenSites launched selected"""
+        proof += f""",
+    Market.Replay.Book.Certified.selected ({checked})"""
     return service_network.market(replay, ROLES,
         "(Market.deploy creator.val {site}.target.val {site}.access {site}.limit (by decide) (fun _ _ => False)).1",
         extra=" (tokenImage : image1 = Token.code)",
-        extension=(f"""{claim} ∧
-  {book} ∧ ServiceRoots.Decides plan launched ∧
-  workload.any (ServiceRoots.admission plan launched) = true""",
-                   f"""{term},
-    Market.Replay.Book.Certified.withAdmission ({checked})
-      (cert.deployed settled free).installed linked"""),
+        extension=(f"{claim} ∧\n  {extra}", f"{term},\n    {proof}"),
         properties="""
 def serviceSpec : ServiceRoots.Interface LP.Scope where
   valid := LP.Separate
@@ -53,9 +81,9 @@ theorem rootRule (d : Bundle.Item)
 """, root_proof="rootRule {site} rfl rfl (by decide)")
 
 
-def request(files, pairs, replay, baseline=None, *, model=False):
-    plan, link = network(replay)
-    imports = "".join(f"import {module}\n" for module in MODULES)
+def request(files, pairs, replay, baseline=None, *, model=False, fresh=None):
+    plan, link = network(replay, fresh)
+    imports = "".join(f"import {module}\n" for module in MODULES + (FRESH if fresh is not None else ()))
     if model:
         imports += f"import {MODEL}\n"
     claim = "Market.ModelDelivery" if model else "Market.Delivery"
@@ -93,7 +121,7 @@ theorem delivered : Required := by
     native_decide
   · {proof}
 #print axioms delivered
-end Hence.Request
+{REPORT if fresh is not None else ""}end Hence.Request
 """
     return expected, binding
 
@@ -102,13 +130,25 @@ def run(source, package, directory, out, *, compare=False):
     return certify(load(source, package), directory, out, compare=compare)
 
 
-def certify(files, directory, out, *, compare=False, model=False):
+def certify(files, directory, out, *, compare=False, model=False, requests=None):
     """Check the same in-memory source, ABI and images as the package verifier."""
+    if requests is not None and not model:
+        raise ValueError("Market requests require model delivery")
+    fresh = read_requests(requests) if requests is not None else None
     auto_trust.check_output(out, "native")
     pairs, replay, baseline, summary = receipts.prepare(files, directory, compare, "DSL.Exchange.Full.program")
-    expected, binding = request(files, pairs, replay, baseline, model=model)
+    expected, binding = request(files, pairs, replay, baseline, model=model, fresh=fresh)
     verify.WORK.mkdir(exist_ok=True)
-    lake_build.build(*MODULES, *((MODEL,) if model else ()))
+    lake_build.build(*MODULES, *((MODEL,) if model else ()), *(FRESH if fresh is not None else ()))
+
+    def collect(output):
+        line, = (s for s in output.splitlines() if s.startswith("HENCE_MARKET_CALLS "))
+        rows = json.loads(line.removeprefix("HENCE_MARKET_CALLS "), object_pairs_hook=verify.unique)
+        if not isinstance(rows, list) or len(rows) != len(fresh[0]):
+            raise ValueError("Missing computed Market responses")
+        summary["selected"] = dict(theorem="Market.Replay.Book.Selected", sha256=fresh[1],
+                                   start="post-CREATE", conflictFallback=False, execution=rows)
+
     checked, audit = auto_trust.instrument(binding, "native", ("Request",))
     inputs = {"Certificate.lean": "import Expected\n"}
     if "abi.json" in files:
@@ -116,7 +156,8 @@ def certify(files, directory, out, *, compare=False, model=False):
     with TemporaryDirectory(dir=verify.WORK) as tmp:
         abi = verify.replay(inputs, Path(tmp), expected, checked, trust_audit=audit,
                             inventory="market-replay" + ("-model" if model else "") +
-                            ("-compare" if compare else ""))
+                            ("-compare" if compare else "") + ("-requests" if fresh is not None else ""),
+                            diagnostics=collect if fresh is not None else None)
     proof = expected + binding.removeprefix("import Expected\n")
     if out is None:
         auto_trust.bind_proof(proof, audit.report)

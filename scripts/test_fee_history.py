@@ -64,12 +64,15 @@ def exercise(package: Path, *, verify=False, fee=FEE, engine="market-slices"):
 
         if verify:
             market.write(source, work / "source")
+            from test_market_requests import EXAMPLE, example
+            extra = ["--requests", EXAMPLE] if engine == "market" else []
             output = hence(work, "verify", work / "source", package, "--engine", engine,
-                         "--trust", "native", "--replay", trace)
+                         "--trust", "native", "--replay", trace, *extra)
             result = json.loads(output.splitlines()[-1])
             assert result["swapFee"] == dict(net=fee[0], scale=fee[1])
             assert result["trust"]["policy"] == "native"
             if engine == "market":
+                example(result)
                 assert result["scope"] == "Market.ModelDelivery"
                 for name in ("transactions", "nested", "gasUsed", "addresses", "tokenModel"):
                     assert result["replay"][name] == summary[name]

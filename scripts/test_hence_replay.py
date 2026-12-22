@@ -33,6 +33,9 @@ def flags(work):
     hence(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native",
         "--requests", requests, reject="--requests requires")
     hence(work, *args, "market-slices", "--requests", requests, "--replay", MARKET, reject="--requests requires")
+    hence(work, *args, "market", "--trust", "native", "--requests", requests, reject="--requests requires --replay")
+    hence(work, *args, "market", "--trust", "native", "--replay", MARKET, "--requests", requests,
+        reject="--requests expects only")
     hence(work, "build", THREE, out, "--engine", "three-pool-linked", "--trust", "native", "--replay", POOL,
         "--requests", requests, reject="--requests expects only")
     for action in ("build", "verify"):
@@ -71,10 +74,13 @@ def specialization(work):
         (root / ws.SOURCE / pool.RATE).write_bytes((THREE / pool.RATE).read_bytes())
 
     detached = snapshot_trace("three-pool-linked", POOL, work / "pool", False)
-    rates = {(SOURCE / pool.RATE).read_bytes(): (301, 800), (THREE / pool.RATE).read_bytes(): (3, 8)}
+    # Parse before mocking subprocess.run, which Lean itself needs.
+    configs = {raw: pool.parse_config(raw) for raw in
+               ((folder / pool.RATE).read_bytes() for folder in (SOURCE, THREE))}
+    assert [config[:2] for config in configs.values()] == [(301, 800), (3, 8)]
     with (patch.object(ws, "ROOT", work), patch.object(ws, "_sources", sources),
           patch.object(ws, "_seed", return_value=True),
-          patch.object(pool, "parse_rate", side_effect=rates.__getitem__),
+          patch.object(pool, "parse_config", side_effect=configs.__getitem__),
           patch.object(ws.subprocess, "run") as invoke):
         invoke.return_value.returncode = 0
         invoke.return_value.stdout = "{}"

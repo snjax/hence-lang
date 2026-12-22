@@ -64,13 +64,15 @@ hence verify "$src" .work/V1Book --engine market-slices --trust native --replay 
 
 Pass `--engine market` to both commands to check the full Market model with the same participant guarantee. The [Lean rule](../../Hence/Market/Book.lean) fixes the participants once per deployment. This replay has nine addresses including zero. Each pool has 81 possible LP allowance pairs. Each ERC-20 has 90 tracked cells, including nine balances. A spender can enter this set through calldata alone. The number of partners in the supplied replay does not limit how many later transactions the theorem covers.
 
-For every history admitted by `Book.check`, both pool projections and both token histories use this same set. The checker considers entered calls under reverted parents as well. It validates the original workload as a witness and never accepts a storage conflict as an alternative conclusion. It does not establish separation for addresses outside the set or prove progress for all inputs. To extend the set, include the new addresses in the opening balances, even with zero ETH, and regenerate the replay.
+For every history admitted by `Book.check`, both pool projections and both token histories use this same set. The checker considers entered calls under reverted parents as well. It validates the original workload as a witness and never accepts a storage conflict as an alternative conclusion. It does not establish separation for addresses outside the set or prove progress for all inputs. To extend this fixed set, add the new addresses to the opening balances and regenerate the replay. For a separate sequence on the same deployment, use the input-only option below.
 
 ### Checking a new transaction sequence
 
 What if Carol approves Dave after both pools have traded, but neither address appears in the original trace? Both profiles also prove [a result for arbitrary admitted requests](../../Hence/Market/Histories.lean). For a funded deployment, the inputs are just the requests. No one supplies Carol's expected result or the final state.
 
 The theorem guarantees execution, including the possibility of a revert. It checks the actual LP and token keys used in this sequence. Separate keys give a model audit on the shared journal. Any failure of separation requires two different keys with the same storage slot. See the [input and funding conditions](../../scripts/hence.md#which-histories-does-the-certificate-cover).
+
+For one concrete sequence, `--engine market` can discharge the separation checks for a new participant set. Add `--requests examples/historical/Exchange.requests.json` to either full-model command above. The [five calls](Exchange.requests.json) start at the five deployments. The spender appears only in calldata. A discarded approval produces a candidate event but leaves the prior allowance intact. See [inputs, outputs and fee settlement](../../scripts/hence.md#run-a-different-sequence-on-the-same-market-images).
 
 ### Re-examination of expansion changes
 

@@ -230,6 +230,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/GuardLimits.lean", check=True)
     controls(args.linked)
     run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
+    run(sys.executable, "-B", "scripts/test_market_requests.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_checked_relation.py")
     upgrade = (["--packages", *(p.resolve() for p in args.upgrade_projects)] if args.upgrade_projects else [])
     run(sys.executable, "-B", "scripts/test_project_upgrade.py", *upgrade,

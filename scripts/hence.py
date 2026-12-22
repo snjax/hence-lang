@@ -590,7 +590,8 @@ def main():
                                   "client constructor result and seeded Token.code balances and allowances "
                                   "(no shared kernels or live chain data). "
                                   "three-pool-linked: execute deployments and requests, or a request "
-                                  "array from the --replay CREATE prefix")
+                                  "array from the --replay CREATE prefix. "
+                                  "market: replay a fresh array from the five verified deployments with --replay DIR")
             cmd.add_argument("--compare", action="store_true", default=argparse.SUPPRESS,
                              help="for market and market-slices with --replay, also check the historical V1 run and prefix costs")
             cmd.add_argument("--history", type=Path, default=argparse.SUPPRESS,
@@ -844,8 +845,11 @@ def main():
                 parser.error("--requests requires --gas for --engine fixed")
             if args.trust != "native":
                 parser.error("--requests requires --trust native for --engine fixed")
+        elif args.engine == "market":
+            if not getattr(args, "replay", None):
+                parser.error("--requests requires --replay DIR for --engine market")
         elif args.engine != "three-pool-linked":
-            parser.error("--requests requires --engine three-pool-linked or --engine fixed")
+            parser.error("--requests requires --engine three-pool-linked, market or fixed")
     if getattr(args, "compare", False) and (args.engine not in ("market", "market-slices") or not getattr(args, "replay", None)):
         parser.error("--compare requires market or market-slices with --replay DIR")
     if getattr(args, "history", None) is not None and args.engine not in ("market-slices", "market-factory"):

@@ -154,6 +154,19 @@ Execution results and exact gas cost are set for specified transactions. Other s
 
 Both `market` and `market-slices` verify the five CREATE operations in `--replay`. The two pools have identical code and independent storage. The first token transfer can succeed and then roll back if the second transfer fails. [ServiceTrace.withLeaves](../Hence/IR/Auto/Batch/ServiceLeaves.lean) checks the recorded calls, nested results, events and selected slots against each token's own model. The comparison with the external trace applies only to that trace.
 
+#### Run a different sequence on the same Market images
+
+```sh
+hence verify examples/historical .work/MarketTrace --engine market --trust native \
+  --replay bench/results/v1-market/replay --requests examples/historical/Exchange.requests.json
+```
+
+Both `build` and `verify` accept a nonempty array. The [example](../examples/historical/Exchange.requests.json) gives a spender an allowance of 81, tries 87 with `keep: false`, and reads back 81. The final call reverts. The input contains only `from`, `to`, `input`, `frameGas`, `timestamp` and `keep`. Supply `gasPrice` with `keep: true` for fee settlement and optional `value` and `accessList`. Frame gas excludes the transaction base cost, calldata and access list charges. Funded calls need enough ETH, including the fee at the declared limit.
+
+The new sequence starts **immediately after the five CREATEs**. Lean still checks the original replay separately. The additional [Selected theorem](../Hence/Market/Selected.lean) links the new requests to a single machine journal, the two pool audits and both token accounts. It checks storage separation over the discovered addresses, including discarded calls. It rejects an out-of-network target, an unpayable request, missing key coverage or a conflict. A revert is a valid execution result.
+
+`replay.selected.execution` displays the machine responses in order with logs, child calls and gas. Those JSON fields are diagnostic projections. The theorem names the Lean samples and final ledger. `replay.selected.sha256` identifies the input file. The historical totals and optional `--compare` always refer to the original replay.
+
 #### Which histories does the certificate cover?
 
 Read `replay.serviceNetwork.interleaved.universal` for the [theorem about arbitrary finite request sequences](../Hence/Market/Histories.lean). The verifier chooses the pool model, checks the code and takes the initial ETH balances from the last CREATE receipt. Any of the five contracts can be called next. The checker includes calls under reverted parents, gas prepayment and refunds. A transaction signature, the sender's nonce sequence and validator payments are outside this model.
