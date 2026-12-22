@@ -71,12 +71,15 @@ theorem refuseCredit {x n : Nat} (bad : (n+x)%EVM.modulus < n) (hx : x < EVM.mod
 
 /-- Direct calls may need bounds projected from the admitted arguments.
     Pair replay supplies them as hypotheses. Avoid searching for bounds
-    among its (potentially very large) key and log expressions. -/
+    among its (potentially very large) key and log expressions.
+
+    A skipped credit has no carry test. Apply the bounded zero rule before
+    rawCredit can turn it into a modular write to an unchanged cell. -/
 macro "normalize_credit " bounds:tactic : tactic => `(tactic|
   (simp (disch := first | assumption | exact Nat.mod_lt _ (by decide) |
     (apply (splitLimit _ _ _ _).mpr; constructor <;> intro <;> first | assumption | exact Nat.mod_lt _ (by decide)) |
     $bounds:tactic) only
-    [rawCredit, refuseCredit, DSL.Fixed.Normalize.liftNone,
+    [↓noCredit, rawCredit, refuseCredit, DSL.Fixed.Normalize.liftNone,
      DSL.Fixed.Normalize.liftSome, DSL.Fixed.Flow.bind, true_and, and_true]))
 
 /-- Resolve the credit against the result of the debit. The coincidence

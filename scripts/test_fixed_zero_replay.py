@@ -25,6 +25,22 @@ def wrong_predicate(code, offset):
     return code[:pc] + b"\x84" + code[pc+1:]
 
 
+def check_credit_bounds():
+    # Exercise both replay strategies independently of the method or its ABI.
+    views.fixed._lake("env", "lean", "--trust=0", "--stdin", source="""
+import Hence.IR.Auto.Batch.AddressLocal
+open Hence IR.Auto.Batch.AddressTail
+
+example (x : Nat) (h : x < 2^256) : DSL.Checked.add x 0 = some x := by
+  normalize_credit (grind only)
+example (x : Nat) (h : x < 2^256) : DSL.Checked.add x 0 = some x := by
+  normalize_credit (fail)
+example : DSL.Checked.add (2^256) 0 = none := by
+  try normalize_credit (grind only)
+  decide +kernel
+""")
+
+
 def check(package):
     program = SOURCE.read_text()
     proposal = views.propose(views.prelude(SOURCE), SOURCE.stem)
@@ -47,6 +63,7 @@ def check(package):
                                           allow_constructor_suffix=suffix)
 
     good = regenerate(original)
+    check_credit_bounds()
     for name, contents in good.items():
         assert contents == (package / name).read_text(), name
     assert views.replay(good, "native")["theorem"] == "Hence.Request.delivered"
@@ -62,7 +79,8 @@ def check(package):
             lines = wrong["Certificate.lean"].splitlines()
             # A replay timeout or a failed byte/trace check is not a semantic rejection.
             message = str(exc)
-            if "obligations" not in message or ".Implements" not in message or "timeout" in message:
+            if (f'replay failed for method "{method}"' not in message or
+                    "unresolved obligations" not in message or "timeout" in message):
                 raise
             errors = re.findall(r"(\w+\.lean):(\d+):\d+: error:", message)
             if not errors or any(file != "Certificate.lean" or
