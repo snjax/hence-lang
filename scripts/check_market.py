@@ -15,7 +15,7 @@ def main():
     sys.argv = [str(path)]
     if name in {"surface", "segments"}:
         sys.argv.append("--linked")
-    if name in {"lp_limits", "trade", "word_bounds", "floor"} and os.environ.get("FIXED_ANVIL") == "1":
+    if name in {"lp_limits", "trade", "word_bounds", "floor", "input_limit"} and os.environ.get("FIXED_ANVIL") == "1":
         sys.argv.append("--anvil")
     with lake_build.prebuilt_imports():
         runpy.run_path(str(path), run_name="__main__")
