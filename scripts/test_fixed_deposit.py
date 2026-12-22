@@ -10,14 +10,33 @@ sys.path.insert(0, str(ROOT))
 from backend import fixed, fixed_deposit, lift_graph, lift_kernel, regions, three_pool
 
 MODULE = "Hence.ThreePool.Storage"
-SOURCE = (ROOT / "Hence/DSL/ThreePool/Contract.lean").read_text()
-ENTRY = SOURCE[SOURCE.index("  external add_liquidity("):SOURCE.index("  view get_dy(")]
+# Keep an independent model for inference tests. The production plan comes
+# from ThreePool.storage and the source may use different method ordering.
 VARIANT = """
 open Hence DSL.Fixed DSL.ThreePool DSL.ThreePool.Math
 open scoped DSL.Fixed
 def adjusted : Event := {Events.deposit with name := "Contributed"}
 def deposits : List (Endpoint Pool) := api (s,msg) {
-""" + ENTRY.replace("lpRate s.fee", "mulDiv s.fee 7 8").replace("Events.deposit", "adjusted") + "}\n"
+  external add_liquidity(amounts: uint256[3], minimum: uint256) => do
+    require (!s.killed)
+    let rate ← mulDiv s.fee 7 8
+    let amp ← s.amp msg.time
+    let supply ← s.supply
+    let d0 ← if supply = 0 then some 0 else getD_mem s.balances amp
+    let amounts := triple amounts
+    let balances ← each fun i => do
+      let n := amounts.get i
+      require (supply ≠ 0 ∨ n > 0)
+      let received ← if n = 0 then pure 0 else s.collect msg i n
+      return ← add (s.balances.get i) received
+    let net ← mint s.balances balances amp rate s.adminFee supply d0
+    insist (net.shares ≥ minimum) "Slippage screwed you"
+    s.issue msg net.shares
+    let total ← add supply net.shares
+    emit {s with balances := net.reserves} adjusted
+      ([msg.sender] ++ words amounts ++ words net.fees ++ [net.invariant,total])
+}
+"""
 INFER = """
 #eval writeDeposit (infer_deposit deposits selecting [0] using ThreePool.storage
     with_kernels Math.ramp, Math.getD_mem, Math.mint)
@@ -41,7 +60,8 @@ def proposals(helpers, ramp):
         ("words net.fees", "words net.reserves"),
         ("balances := net.reserves", "balances := net.fees"),
     ]
-    rows = variants([("", ""), ("amounts.get i", "amounts.get (2-i)"), *incompatible]).splitlines()
+    reverse = "amounts.get (if i == 0 then 2 else if i == 1 then 1 else 0)"
+    rows = variants([("", ""), ("amounts.get i", reverse), *incompatible]).splitlines()
     plan, reordered = (fixed_deposit.Deposit.parse(json.loads(row), helpers, ramp) for row in rows[:2])
     assert plan.amounts == (0, 1, 2) and reordered.amounts == (2, 1, 0)
     for row, change in zip(rows[2:], incompatible, strict=True):
