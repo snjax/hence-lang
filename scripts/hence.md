@@ -285,6 +285,8 @@ Success requires a sender distinct from the pool. A successful sale also needs a
 
 Run `Next.checkRouteOrder registry accountBook tokenSites pool k i` after a covered prefix. The eight routed methods name either a target token or its exchange. A token lookup requires a matching registry. A direct exchange address skips the lookup. A valid trading pair needs two unlocked pools with installed code and distinct tokens from the certified list.
 
+For a first deposit or a token route, [Next.registryMatches](../Hence/Market/ShareProgress.lean) accepts either the exact read-only registry image or a verified lookup in a live factory. For the latter, the analyzer follows the bytecode for this request, checks the token address used as the storage key and compares the entire current word with the expected pool address. Changing a high bit invalidates the check. This establishes one lookup. Other keys and the origin of the stored address need separate evidence.
+
 For exact input, `Next.routePrediction registry k i kind` prices the source tokens in ETH, then prices that ETH in the target token. For exact output it works backwards from the requested token amount. Once the check passes, read `fill` to distinguish two outcomes.
 
 * A fill fixes `sold`, `bought`, the returned ABI word `result` and the intermediate amount `ether` in wei. Gas charges are separate.

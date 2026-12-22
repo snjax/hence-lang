@@ -940,6 +940,9 @@ def main():
         assert orders["fields"] == ["sold", "bought", "result", "ether"]
         assert orders["sufficientOnly"] and orders["replayChild"] and not orders["replayParent"]
         assert orders["effect"] == "Market.Route.Trade.Delivered"
+        assert "confirmedRegistryLookupOnTokenRoute" in orders["requires"]
+        assert orders["registryCheck"] == "Market.Replay.Next.registryMatches"
+        assert orders["registryAlternatives"] == ["immutableRuntime", "tokenKeyAndCurrentWord"]
         positions = inputs["participants"]["coveredLiquidity"]
         liquidity = inputs["participants"]["nextLiquidity"]
         assert positions["rule"] == "Market.Replay.Next.Positions" and positions["theorem"] == swap["theorem"]

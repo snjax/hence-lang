@@ -1,6 +1,6 @@
 import Hence.Market.OrderForecast
 import Hence.Market.NextRoute
-import Hence.Registry.Code
+import Hence.Market.ShareProgress
 
 /-! Economic results for the eight routed methods. Predict both prices,
     the intermediate ETH payment and all observable child replies from
@@ -40,8 +40,8 @@ def linked (tokens : List Address) (registry : Registry.Config) (j : State) (f :
   let asset := fun x => tokens.contains x && !Calls.precompile x && j.ledger.code x == Hence.Token.code
   asset p.source && (project j f.owner).current 0 == p.source.val &&
     j.ledger.state.transient f.owner 0 == 0 &&
-    (d.market == .exchange || (decide registry.Valid && !Calls.precompile (factory j f) &&
-      j.ledger.code (factory j f) == registry.runtime)) &&
+    (d.market == .exchange ||
+      Replay.Next.registryMatches registry j (factory j f) (Costed.address d.address)) &&
     (p.peer == 0 || p.peer == f.owner ||
       (!Calls.precompile p.peer && j.ledger.code p.peer == code &&
         j.ledger.state.transient p.peer 0 == 0 && asset p.target && p.source != p.target &&

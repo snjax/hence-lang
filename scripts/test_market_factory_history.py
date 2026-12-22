@@ -20,7 +20,8 @@ from test_atomic_factory import (
 )
 
 MODULES = ("Hence.IR.Auto.AtomicFactory", "Hence.IR.Auto.FactoryLink",
-           "Hence.IR.Auto.Batch.FundedInputs", "Hence.Market.NextSeries")
+           "Hence.IR.Auto.Batch.FundedInputs", "Hence.Market.NextSeries",
+           "Hence.Market.RouteOrderProgress")
 LIMIT = 1_000_000
 
 
@@ -228,10 +229,29 @@ private def history : Except String Unit := do
     Book.ready accountBook creator && check accountBook && TokenPeers.deployed creator tokenSites j qs &&
     !check (accountBook.erase creator.val)) "book or forecast coverage"
   let mut before := j
+  let [a,b] := tokenSites | throw "token count"
+  let [x,y] := pools | throw "pool count"
+  let cfg : Registry.Config := ⟨a,b,x,y⟩
+  let stale := {cfg with poolA := y, poolB := x}
+  let mut deposits := 0
+  let mut orders := 0
   let mut reads := 0
   for t in activity, q in qs, r in rs, i in xs, n in [:xs.length] do
     let (after,some (.frame _ f o _ _)) ← ValueReplay.checkTx images accounts before t | throw "missing frame"
     expect (onChain after (n+2)) s!"storage mismatch {n}"
+    let owner := i.frame.owner
+    if let some (.liquidity true) := Next.liquidityRow i.frame then
+      deposits := deposits + 1
+      let change := fun c => Next.checkChange c accountBook tokenSites owner before i
+      expect (change cfg && !change stale) s!"first deposit {n}"
+    if let some (.routed kind) := Next.routeRow i.frame then
+      orders := orders + 1
+      let check := fun c s => Next.checkRouteOrder c accountBook tokenSites owner s i
+      let p := Market.Route.Trade.path cfg (i.credit before) i.frame kind
+      let dirty := {before with ledger.state.current := fun addr key =>
+        if addr == factorySite && key == p.target.val then p.peer.val + 2^160
+        else before.ledger.state.current addr key}
+      expect (check cfg before && !check stale before && !check cfg dirty) s!"trade route {n}"
     for b in o.observed do
       if b.frame.codeAt == factorySite then
         reads := reads+1
@@ -244,6 +264,7 @@ private def history : Except String Unit := do
       expect (c.frame == f && u.exit == o.exit && u.gasLeft == o.gasLeft && u.observed == o.observed &&
         settled.ledger.state.logs == t.logs && samples settled after) s!"Anvil mismatch {n}"
     before := after
+  expect (deposits == 2 && orders == 3) "first deposits or order coverage"
   expect (reads == 5 && samples before k) "factory read count or closing ledger"
   let some more := ServiceReplay.Request.funded creator factorySite 0
     (EVM.write 4 0x1648f38e ++ EVM.write 32 0xabcd) 1000000 0 0 | throw "CREATE control"
@@ -253,7 +274,7 @@ private def history : Except String Unit := do
 #eval show IO Unit from do
   match history with
   | .error msg => throw (IO.userError msg)
-  | .ok _ => IO.println "2 CREATE + setup, 10 Anvil receipts, 5 live registry reads, journal and forecast agree"
+  | .ok _ => IO.println "2 CREATE + setup, 10 Anvil receipts, 5 live registry reads, 2 deposits, 3 orders, journal and forecast agree"
 end Hence.Request
 """
 
