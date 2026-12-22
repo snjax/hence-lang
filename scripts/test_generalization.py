@@ -10,7 +10,9 @@ Default smoke covers 3 programs. Extended covers 12, plus matching
 when a trusted SMT solver is explicitly selected. Each integer seed
 reproduces the same source. Keep --out for sources, packages, changed
 candidates, timings and complete diagnostics. Discover includes parsing
-and Lake dependencies. Bind compares the discovered bytes with the source.
+and parser imports. Bind compares the discovered bytes with the source.
+Setup and reject_setup include Lake imports within the relevant audit
+and can overlap the reported replay or rejection time.
 Replay includes the independent ABI and deployment statement, generated
 proof, final binding and leanchecker.
 Use --family matching separately to exercise nonlinear reasoning. A
@@ -255,15 +257,22 @@ def init_worker(lock):
 
 @contextmanager
 def time_dependencies(record):
-    """Solver policies can add a Lake build in either audit, after parsing."""
+    """Each audit can request imports after generating its local proof."""
     run = checker.run
 
     def observe(root, command, *args):
         if command != "build" or record["stage"] == "bind":
             return run(root, command, *args)
         phase = "reject_setup" if "mutate" in record["seconds"] else "setup"
+        parent = record["stage"]
+        previous = record["seconds"].get(phase, 0)
         with frontend, stage(record, phase):
-            return run(root, command, *args)
+            result = run(root, command, *args)
+        record["seconds"][phase] = round(previous + record["seconds"][phase], 4)
+        # Only a successful setup returns to its caller. Preserve setup as
+        # the failure stage when Lake itself rejected the request.
+        record["stage"] = parent
+        return result
 
     with patch.object(checker, "run", observe):
         yield
@@ -301,14 +310,14 @@ def build(source, package, record):
         return call
 
     args = argparse.Namespace(command="build", engine="auto", package=package, smt=None,
-                              layout=None, layout_from=None, router=None, workload=None,
+                              layout=None, layout_from=None, router=None, workload=None, auto_pack=False, pack=False,
                               at=None, peer=None, trust=record["trust"])
     with ExitStack() as stack:
         # The build must reuse discovery exactly once. Independent verification
         # still parses fresh source via verify_auto.parse.
         fresh = stack.enter_context(patch.object(checker, "parse", wraps=checker.parse))
         for owner, attr, name in [(hence, "discover", "discover"), (auto, "frontend", "bind"),
-                                  (auto, "prepare", "compile"), (checker, "evidence", "lift"),
+                                  (auto, "prepare", "compile"), (checker, "_evidence", "lift"),
                                   (checker, "certify", "replay")]:
             stack.enter_context(patch.object(owner, attr, timed(getattr(owner, attr), name)))
         hence.perform(args, source)
@@ -389,7 +398,7 @@ def negative(case, parsed, good, bad, record):
         record.update(changed_byte=pc, operand=case.change, runtime_bytes=len(rt),
                       creation_bytes=len(init), router=image.mode)
     # Intercept the actual regeneration to distinguish it from Lean's refusal.
-    generate_proof = checker.evidence
+    generate_proof = checker._evidence
     replay = checker.certify
 
     def relift(*args, **kwargs):
@@ -403,7 +412,7 @@ def negative(case, parsed, good, bad, record):
         with stage(record, "reject"):
             return replay(*args, **kwargs)
 
-    with patch.object(checker, "evidence", relift), patch.object(checker, "certify", reject):
+    with patch.object(checker, "_evidence", relift), patch.object(checker, "certify", reject):
         try:
             checker.audit(bad, raw, parsed, create=True, trust=record["trust"])
         except SystemExit as exc:

@@ -37,9 +37,11 @@ def dependencies(*modules):
         run(ROOT, "build", *modules)
 
 
-def parse(raw):
+def parse(raw, *, direct=False):
     require_source(raw)
-    dependencies(*SUPPORT, "Hence.IR.Auto.Export")
+    # Linked claims can combine proofs beyond the individual package.
+    # For a direct replay the regenerated input determines all dependencies.
+    dependencies(*(() if direct else SUPPORT), "Hence.IR.Auto.Export")
     with TemporaryDirectory(dir=WORK) as tmp:
         path = Path(tmp) / "source.hence"
         path.write_bytes(raw)
@@ -146,6 +148,26 @@ def checked_fees(abi, fees):
     return seq(f"({quote(name)}, {k})" for name, k in zip(names, fees))
 
 
+def replay_targets(expected, certificate):
+    """Read the two locally generated import prefixes, never the supplied package."""
+    allowed = {*SUPPORT, "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
+               "Hence.IR.Auto.FrameGas", "Hence.IR.Auto.Fulfillment", "Hence.IR.Auto.CreationGas",
+               "Hence.IR.Auto.ConstructorGas",
+               "Hence.DSL.Source.Json", "Hence.DSL.Determinism", "Hence.Automation.Solver"}
+    targets = set()
+    for text in (expected, certificate):
+        if not text.startswith("import "):
+            raise ValueError("missing generated Auto imports")
+        for line in text.splitlines():
+            if not line.startswith("import "):
+                break
+            module = line.removeprefix("import ")
+            if module not in allowed:
+                raise ValueError("unsupported generated Auto import")
+            targets.add(module)
+    return sorted(targets)
+
+
 def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation_limit=None):
     # The request is elaborated first. The proof producer never supplies
     # any part of this statement or the ABI emitted by the Lean parser.
@@ -218,8 +240,10 @@ theorem delivered : Delivery :=
 #print axioms delivered
 end Hence.Request
 """
+    certificate = proof.decode()
+    dependencies(*replay_targets(expected, certificate))
     with TemporaryDirectory(dir=WORK) as tmp:
-        return auto_trust.check({"Certificate.lean": proof.decode(), "abi.json": abi},
+        return auto_trust.check({"Certificate.lean": certificate, "abi.json": abi},
                                 Path(tmp), expected, binding, trust, ("Generated",),
                                 inventory="auto-" + dependency + ("-gas" if fees is not None else ""))
 
@@ -347,7 +371,7 @@ def linked_evidence(package, raw, parsed, trust):
 
 def verify(source: Path, bundle: Path, *, trust=None, gas=False, cover=None):
     raw = Path(source).read_bytes()
-    audit(Path(bundle), raw, parse(raw), trust=trust, gas=gas, cover=cover)
+    audit(Path(bundle), raw, parse(raw, direct=True), trust=trust, gas=gas, cover=cover)
 
 
 if __name__ == "__main__":

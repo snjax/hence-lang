@@ -30,6 +30,8 @@ Inspect `creation.hex`, `runtime.hex`, `abi.json`, hashes and certificate premis
 
 ## Measuring rebuilds
 
+For direct Auto packages, the CLI asks Lake for the parser first. After regenerating the certificate it requests the imports of that certificate and the independent delivery statement, including the matching constructor rules. Only local module names on the verifier's allowlist are eligible. Lake can reuse unchanged project modules. Every verification still reads the approved source, reconstructs the proof from the package and checks the complete delivery theorem. Linked proofs can require additional modules.
+
 On Linux, compare the first build, an unchanged rebuild and an edit to one method with the same ABI. Each stage runs a fresh build and an independent verification under `--trust native`. The Auto examples change one arithmetic coefficient. The Token variant spends even an unlimited allowance.
 
 ```sh

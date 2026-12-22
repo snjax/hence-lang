@@ -50,10 +50,14 @@ def delivery_profiles():
             abi.append({"type": "constructor", "inputs": [{}] * count})
         for priced in (False, True):
             options = dict(fees=[2000], creation_limit=90000) if priced else {}
-            with patch.object(checker.auto_trust, "check") as gate:
-                checker.certify(b"", b"\x01", b"\x02", checker.obj(abi), b"",
+            with patch.object(checker.auto_trust, "check") as gate, patch.object(checker, "dependencies") as deps:
+                checker.certify(b"", b"\x01", b"\x02", checker.obj(abi), b"import Hence.IR.Auto.Deploy\n",
                                 batch=count == 2, **options)
             gate.assert_called_once()
+            deps.assert_called_once()
+            targets = set(deps.call_args.args)
+            assert {n for n in targets if ".Lifecycle." in n} == {"Hence.IR.Auto.Lifecycle." + profile}
+            assert ("Hence.IR.Auto.Fulfillment" in targets) == priced
             expected, binding = gate.call_args.args[2:4]
             assert gate.call_args.kwargs["inventory"] == "auto-" + profile + ("-gas" if priced else "")
             assert f"import Hence.IR.Auto.Lifecycle.{profile}\n" in expected

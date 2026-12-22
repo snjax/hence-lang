@@ -32,13 +32,10 @@ ENGINES = {
 def discover(source: Path, *, candidate=False, engine=None, explain=False):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
-    support = ()
-    if candidate and engine == "auto":
-        from verify_auto import SUPPORT
-        support = SUPPORT
+    # Direct Auto proofs select their own imports after code generation.
     run(ROOT, "build", "Hence.DSL.Fixed.Source", "Hence.DSL.Source.CheckedUpdate", "Hence.DSL.Inventory.Source",
         "Hence.DSL.Ledger.Core", "Hence.IR.Auto.Export", "Hence.DSL.LibraryForward",
-        "Hence.Proof.ViewRouter.Report", *support)
+        "Hence.Proof.ViewRouter.Report")
     opts = ["--candidate"] if candidate or explain else []
     info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
     if "unsupportedBook" in info:
@@ -55,10 +52,6 @@ def discover(source: Path, *, candidate=False, engine=None, explain=False):
                          f"  Static  {info['static']}\n"
                          "For a deployment manifest, pass --engine bundle.")
     if candidate and info["engine"] == "auto":
-        # With no forced profile, defer building proof modules until a match.
-        if not support:
-            from verify_auto import SUPPORT
-            run(ROOT, "build", *SUPPORT)
         contract = info["candidate"]["parsed"]["ast"]["contract"]
         if (info["name"] != contract["name"] or
                 info["methods"] != [method["name"] for method in contract["methods"]]):
