@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 33 of them, including all 21 views, six actions for changing fees or ownership, two surplus actions, two amplification controls and two pause controls. Fourteen views read fields and seven call typed library functions. The other five methods live in four named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 35 of them, including all 21 views, six actions for changing fees or ownership, two surplus actions, two amplification controls, two pause controls, the swap and the single-coin withdrawal. Fourteen views read fields and seven call typed library functions. The other three methods live in two named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
 
 A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
