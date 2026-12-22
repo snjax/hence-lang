@@ -247,7 +247,7 @@ The verifier reports this rule in `participants.nextDefinite`. It checks a busy 
 
 The check requires `Book.ready` and direct entry to planned addresses. Pools use `Next.checkNext`. Other targets require `Request.payable` and `Coverage.Suffix.checks` on the credited state with 1,024 steps of prefix fuel per path. The checker forecasts each nonfinal call to advance the ledger and checks `Book.covers` on its record. Peer forecasts execute the EVM. Pool forecasts may execute children. The last call needs only its step check, which can still run an entire route or peer frame.
 
-This sufficient check can decline an executable sequence. It skips participant coverage for the final record, so use `Next.mixed` below for a joint audit through the last call.
+To audit the last request too, use `Next.checkCovered` with the same arguments. The report lists this rule in `participants.nextCovered`. [Book.checkFrames](../Hence/Market/BookFrames.lean) checks the final frame and its descendants, including calls that revert. It checks the LP pairs and token cells accessed under each storage owner with 1,024 steps of prefix fuel per path. The last receipt need not be supplied. [Deployed.covered](../Hence/Market/NetworkDelivery.lean) gives the schedule, completed journal and `Book.Audited` for the entire list. Both checks can decline an executable sequence. For example, omitting an address used only by the last request may leave the schedule valid while blocking this audit.
 
 ### Predict several Market calls
 
