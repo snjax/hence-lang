@@ -101,11 +101,12 @@ def configure(root, wanted, local):
 
 def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, trace=None, compare=False,
              requests=None, cover=False):
-    if engine not in ("market", ENGINE):
+    if engine not in ("market", "market-factory", ENGINE):
         raise ValueError("Expected a Market fee profile")
-    model = engine == "market"
+    model = engine != ENGINE
+    factory = engine == "market-factory"
     import protocol_package as package
-    files = market.read(source, market.SOURCES)
+    files = package.selected(engine, source, model=model)
     wanted, local = operands(files, model=model)
     fee = dict(net=wanted[0], scale=wanted[1])
     if model:
@@ -130,7 +131,9 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
         raise ValueError("Rebuilt Market model disagrees with selected parameters")
 
-    with pool_workspace.isolated(engine, folder, lambda root: configure(root, wanted, local)) as (root, run):
+    # Factory and direct histories use the same local exchange templates.
+    workspace = "market" if factory else engine
+    with pool_workspace.isolated(workspace, folder, lambda root: configure(root, wanted, local)) as (root, run):
         args = ["--engine", engine]
         if folder is None:
             command = "explain"
@@ -166,6 +169,9 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             return
         report = json.loads(output.splitlines()[-1])
         scope = "Market.ModelDelivery" if model else "market-linked-slices"
+        if factory:
+            import verify_atomic_factory
+            scope = verify_atomic_factory.scope(requests is not None, cover)
         if report["swapFee"] != fee or report["scope"] != scope or report["trust"]["policy"] != "native":
             raise ValueError("Unexpected specialized verifier result")
         if model and report["initialPayment"] != payment:

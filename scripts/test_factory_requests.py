@@ -2,6 +2,7 @@
 
 --write DIR keeps the complete request file. --linked exercises the CLI on
 both workloads, checks the moved packages and tests three independent failures.
+--edit rebuilds the factory and its exchanges after a fee change.
 """
 import argparse
 from hashlib import sha256
@@ -159,14 +160,59 @@ def linked(work, path, data, expected=None):
               reject="factory input audit failed")
 
 
+def routed(short, net):
+    """Replay two consecutive routed swaps against the smoke deposits."""
+    x, y, z, w = 500 * 10**18, 5 * 10**18, 10 * 10**18, 200 * 10**18
+
+    def buy(n, reserve, available):
+        return n * net * available // (1000 * reserve + n * net)
+
+    for request in short["requests"][-2:]:
+        data = request["input"]
+        amount, minimum, lower = (int(data[i:i + 64], 16) for i in (10, 74, 138))
+        eth = buy(amount, x, y)
+        value = buy(eth, z, w)
+        if eth < lower or value < minimum:
+            yield None
+        else:
+            x, y, z, w = x + amount, y - eth, z + eth, w - value
+            yield value
+
+
+def edit(work, short):
+    from verify_atomic_factory import SOURCES
+    source = work / "edited"
+    source.mkdir()
+    for name in SOURCES:
+        raw = (SOURCE / name).read_bytes()
+        if name == "Exchange.hence":
+            raw = raw.replace(b"997", b"998")
+        (source / name).write_bytes(raw)
+    flags = (*FLAGS, "--requests", EXAMPLE)
+    out = work / "edited-package"
+    built = hence(work, "build", source, out, *flags)
+    moved = out.rename(work / "edited-moved")
+    assert built == hence(work, "verify", source, moved, *flags)
+    assert built["swapFee"] == {"net": 998, "scale": 1000}
+    assert built["trust"]["policy"] == "native"
+    rows = built["replay"]["selected"]["execution"]
+    results = [row["summary"] for row in rows]
+    assert [r["status"] for r in results] == ["returned"] * 8
+    assert [int(r["output"], 16) for r in results[-2:]] == list(routed(short, 998))
+    hence(work, "verify", SOURCE, moved, *flags, reject="Different factory input Exchange.hence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", type=Path, metavar="DIR")
     parser.add_argument("--linked", action="store_true")
+    parser.add_argument("--edit", action="store_true")
     args = parser.parse_args()
     data, expected, calls = workload()
     short = smoke(data, calls)
     assert json.loads(EXAMPLE.read_bytes()) == short
+    assert list(routed(short, 997)) == [None, 198801205980194]
+    assert list(routed(short, 998)) == [199200203992177, 199199010789305]
     frame_inputs([{k: v for k, v in r.items() if k != "pool"} for r in data["registrations"]], b"")
     for case in (short, data, without_receive(data)):
         frame_inputs(case["requests"], b"")
@@ -178,6 +224,8 @@ def main():
         full = dest / "Factory.full.json"
         full.write_bytes(encode(data))
         print("Factory, 3 deployments, 2 registrations, 8 smoke and 166 full requests, 35 entries", flush=True)
+        if args.edit:
+            edit(work, short)
         if args.linked:
             linked(work, EXAMPLE, short)
             linked(work, full, data, expected)

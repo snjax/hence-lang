@@ -265,7 +265,8 @@ def replay(files, boot, code, report=None, *, plan=None, selected=None, cover=Fa
             participants="Market.Replay.Book.fromAddresses", check="Market.FactoryHistory.admitsInputs")
 
     try:
-        with TemporaryDirectory(dir=ROOT / ".work") as tmp, coverage.diagnostics(cover):
+        verify.WORK.mkdir(exist_ok=True)
+        with TemporaryDirectory(dir=verify.WORK) as tmp, coverage.diagnostics(cover):
             abi = verify.replay({"Certificate.lean": "import Expected\n"}, Path(tmp),
                                 expected, instrumented, trust_audit=audit, inventory=profile,
                                 diagnostics=collect if selected is not None else None)
@@ -286,6 +287,13 @@ def certify(files, boot, code, report, out):
 
 def encoded(value):
     return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def scope(selected, cover):
+    result = "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
+    if selected:
+        result += "+FactoryHistory.Selected" + ("+FactoryHistory.Covered" if cover else "")
+    return result
 
 
 def package(source, folder, create, *, history=None, requests=None, cover=False):
@@ -345,13 +353,10 @@ def package(source, folder, create, *, history=None, requests=None, cover=False)
         for name, data in artifacts.items():
             if data != snapshot[name]:
                 raise ValueError(f"Different factory artifact {name}")
-    scope = "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
-    if selected:
-        scope += "+FactoryHistory.Selected" + ("+FactoryHistory.Covered" if cover else "")
     transactions = len(report["calls"]) if report is not None else 0
     if selected:
         transactions = selected[3]["registrations"] + selected[3]["requests"]
-    return dict(scope=scope, trust=audit, **summary, transactions=transactions,
+    return dict(scope=scope(selected is not None, cover), trust=audit, **summary, transactions=transactions,
                 sha256={k: hashlib.sha256(v).hexdigest() for k, v in artifacts.items()},
                 runtimeSHA256=dict(factory=hashlib.sha256(code).hexdigest(),
                                    exchange=hashlib.sha256(body).hexdigest()))

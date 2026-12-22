@@ -153,6 +153,8 @@ hence verify "$hist" .work/FactoryTrades "${factory[@]}"
 
 Lean executes the deployment inputs, checks the two CREATE addresses and starts trading on that same ledger. The verifier derives the participants and checks the touched cells and settlement of the entire sequence. It requires the same request file on both commands. Read `replay.selected.execution` for the individual responses. The [factory guide](../examples/historical/Factory.md#from-deployment-to-trades) describes the four input fields and the full workload. Use `--history` separately to check recorded factory receipts, including failed registrations.
 
+To [change the fee](../examples/historical/Factory.md#change-the-swap-fee), edit both quote directions in `Exchange.hence`. The factory uses the same fee and payment guards as the standalone Market. The report includes `swapFee`, `initialPayment` and `ethInputPayout`. Rebuild the factory because its runtime contains the exchange creation code.
+
 ### Check atomic settlement
 
 The Market, factory and ThreePool reports with `--cover` include `coverage.settlement`.

@@ -220,7 +220,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         report["reserveMultipliers"] = [1, scale, scale]
         report["proposals"] = dict(maxFee=fee, maxAdminFee=admin, adminDelay=delay)
         return report
-    if engine == "market-slices" or model:
+    if engine in ("market-slices", "market-factory") or model:
         from market_fee import dispatch
         return dispatch(source, folder, create, engine=engine, history=history, trace=trace, compare=compare,
                         requests=requests, cover=cover)
@@ -309,7 +309,7 @@ def perform(args):
     print(f"Trust    {policy or 'kernel'}", flush=True)
     files = selected(engine, args.source, model=model)
     if args.command == "explain":
-        if engine == "market-slices" or model:
+        if engine in ("market-slices", "market-factory") or model:
             from market_fee import dispatch
             with TemporaryDirectory() as tmp:
                 for name, data in files.items():

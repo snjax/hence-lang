@@ -30,7 +30,30 @@ hence verify examples/historical .work/Factory --engine market-factory --trust n
 | Factory | `abi.json` | `creation.hex` | `runtime.hex` |
 | Exchange | `exchange.abi.json` | `exchange.creation.hex` | `exchange.runtime.hex` |
 
-You can create an [name](../../scripts/test_factory_variants.py) method, its parameter and local variable. The method selector will be recalculated. The exchanger uses `getExchange(address)` when first depositing liquidity and searching for a second pool, so this name is fixed. [Disassembly of the factory](../../Hence/DSL/AtomicFactorySource.lean) requires a specified atomic form and a compatible `setup(address)`. Changes to three exchanger files require [Market model equivalence](../../Hence/Market/Equivalent.lean).
+You can [rename the creation method](../../scripts/test_factory_variants.py), its parameter and the local variable. The compiler recomputes its selector. The exchange calls `getExchange(address)` on the first deposit and when it locates a second pool, so that name is fixed. The [factory parser](../../Hence/DSL/AtomicFactorySource.lean) requires atomic deployment and a compatible `setup(address)`.
+
+### Change the swap fee
+
+The factory embeds the exchange creation code. Changing the fee in [Exchange.hence](Exchange.hence) therefore changes both runtimes. Keep the same multiplier in the exact-input and exact-output quotes. The compiler reads both directions and the payment guards from the model. It rebuilds the exchange and checks [equivalence](../../Hence/Market/Equivalent.lean) against the selected sources before certifying the factory.
+
+```bash
+hist=examples/historical
+project=$(mktemp -d)
+cp "$hist"/{Factory,Exchange,ExchangeActions,LiquidityToken}.hence "$project/"
+sed 's/997/998/g' "$hist/Exchange.hence" > "$project/Exchange.hence"
+flags=(--engine market-factory --trust native --requests "$hist/Factory.requests.json")
+hence build "$project" "$project/result" "${flags[@]}"
+hence verify "$project" "$project/result" "${flags[@]}"
+```
+
+The [same eight requests](Factory.requests.json) end with two trades through both pools. Read the last two outputs in `replay.selected.execution`. A successful first trade changes the reserves for the second.
+
+| Fee | First trade | Second trade |
+|---|---:|---:|
+| 0.3% | Revert | 198,801,205,980,194 |
+| 0.2% | 199,200,203,992,177 | 199,199,010,789,305 |
+
+The values are base units of the output token. The original source cannot verify the edited package. The [regression test](../../scripts/test_factory_requests.py) calculates both quotes independently with integer division and checks the package again after moving it.
 
 ## What the certificate guarantees
 

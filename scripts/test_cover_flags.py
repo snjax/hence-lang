@@ -161,6 +161,45 @@ class CoverFlags(unittest.TestCase):
                 self.assertEqual(argv[argv.index("--requests") + 1], calls)
                 self.assertEqual(argv[argv.index("--replay") + 1], trace)
 
+    def test_factory_specialization(self):
+        run = Mock()
+        calls = self.work / "requests.json"
+        base = "Market.ModelDelivery+AtomicFactory.AllCreates+FactoryHistory.Supports"
+        selected = base + "+FactoryHistory.Selected"
+        payload = dict(swapFee=dict(net=990, scale=1000), trust=TRUST, ethInputPayout=">=",
+                       initialPayment=dict(comparison=">=", amount=10**9, effectiveMinimum=10**9))
+
+        def build(**opts):
+            return package.replay("market-factory", SOURCE, self.out, True, **opts)
+
+        with (patch("pool_workspace.isolated") as isolated,
+              patch("market_fee.operands", return_value=((990, 1000, 0, 10**9, 0), (997, 1000, 0, 10**9, 0))) as fee):
+            isolated.return_value.__enter__.return_value = self.work, run
+            run.return_value = json.dumps(dict(**payload, scope=base))
+            build(history=b"{}")
+            self.assertIn("Factory.hence", fee.call_args.args[0])
+            self.assertTrue(fee.call_args.kwargs["model"])
+            self.assertEqual(isolated.call_args.args[0], "market")
+            argv = run.call_args.args
+            self.assertEqual(argv[argv.index("--engine") + 1], "market-factory")
+            self.assertEqual(argv[argv.index("--history") + 1].read_bytes(), b"{}")
+            with self.assertRaisesRegex(ValueError, "Unexpected specialized verifier result"):
+                build(requests=calls)
+            run.return_value = json.dumps(dict(**payload, scope=selected))
+            build(requests=calls)
+            self.assertNotIn("--cover", run.call_args.args)
+            with self.assertRaisesRegex(ValueError, "Unexpected specialized verifier result"):
+                build(requests=calls, cover=True)
+            covered = dict(**payload, scope=selected + "+FactoryHistory.Covered")
+            run.return_value = json.dumps(covered)
+            with self.assertRaisesRegex(ValueError, "Missing or incomplete protocol coverage"):
+                build(requests=calls, cover=True)
+            run.return_value = json.dumps(dict(**covered, coverage=COVER))
+            self.assertEqual(build(requests=calls, cover=True)["coverage"], COVER)
+            argv = run.call_args.args
+            self.assertIn("--cover", argv)
+            self.assertEqual(argv[argv.index("--requests") + 1], calls)
+
     def test_incomplete(self):
         for changes in (dict(required=0, covered=0), dict(covered=True), dict(required=2),
                         dict(missing=["selector"]), dict(targets=[])):
