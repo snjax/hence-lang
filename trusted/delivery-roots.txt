@@ -704,6 +704,7 @@ Hence.Market.NextLiquidity
 Hence.Market.NextLocal
 Hence.Market.NextQuote
 Hence.Market.NextRoute
+Hence.Market.NextSeries
 Hence.Market.NextSwap
 Hence.Market.Operation
 Hence.Market.Participants

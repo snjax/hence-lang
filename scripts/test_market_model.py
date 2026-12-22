@@ -61,6 +61,11 @@ def main():
             assert prediction["forecast"] == "Market.Replay.Next." + name
             assert prediction["outcomes"] == swap["outcomes"]
             assert prediction["prefixRequires"] == next_local["prefixRequires"]
+        series = participants["nextSeries"]
+        assert series["theorem"] == "Market.Replay.Next.Sequences"
+        assert series["forecast"] == "Market.Replay.Next.series"
+        assert series["methods"] == 22 and series["receive"] and not series["replayParent"]
+        assert series["outcomes"] == ["declined", "unsupported", "exactJournalAndSettlement"]
         trust = report["trust"]
         assert trust["policy"] == "native" and len(trust["additional"]) == 4
         assert report["suffixIndependence"]["theorem"] == "IR.GatedService.TailIndependent"

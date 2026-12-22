@@ -154,7 +154,14 @@ def participant_report():
         nextRoute=forecast("route", "Routes", ROUTE_METHODS, "routeSelector", "Market.Route.Costed.execute"),
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
-        nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"))
+        nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"),
+        nextSeries=dict(
+            theorem="Market.Replay.Next.Sequences", forecast="Market.Replay.Next.series",
+            prefixRequires=["Book.ready", "driveJournal", "ServiceRoots.inPlan", "Book.covers"],
+            requires=["directPoolEntry", "ServiceRoots.inPlan roots", "Book.covers each record"],
+            methods=SWAP_METHODS + ROUTE_METHODS + LIQUIDITY_METHODS + QUOTE_METHODS,
+            receive=True, replayParent=False, children="World.Execution.run",
+            outcomes=["declined", "unsupported", "exactJournalAndSettlement"]))
 
 
 def history_report():

@@ -95,9 +95,13 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
-  have prediction := h.2.2.2.2.2.2.2.1.2.2.2 xs
+  have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
+
+example (h : NetworkDelivery) :
+    Market.Replay.Next.Sequences serviceSpec.result serviceRoots plan creator tokenSites launched :=
+  h.2.2.2.2.2.2.2.1.2.2.2.2
 
 -- Run the actual CREATE images. Keep separate allowances on the pool and
 -- token, discard a successful overwrite and read both original amounts.
@@ -243,34 +247,45 @@ private def staticWrite : Bool := Id.run do
 
 #guard invalidNext && staticWrite
 
--- Insert the parent evaluators into the actual five-CREATE workload. For covered
--- requests compare exits, gas and child observations, then apply the predicted settlement.
-private def compareExchanges (k : World.Execution.State) :
-    List IR.Auto.ServiceReplay.Request → Option (List (Nat × Bool × Nat))
-  | [] => some []
-  | i::rest => do
-    let f := i.frame
-    let prediction := if serviceRoots.any (fun d => d.target == f.owner)
-      then Next.interaction accountBook f.owner k i
-      else none
-    let ([q],actual) ← driveJournal k [i] | none
-    match prediction with
-    | none => compareExchanges actual rest
-    | some none => none
-    | some (some o) =>
-      guard (o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
-        o.observed == q.receipt.observed)
-      let next := i.settle k o
-      guard (next.ledger.balance f.sender == actual.ledger.balance f.sender &&
-        next.ledger.balance f.owner == actual.ledger.balance f.owner)
-      let storage := fun (a : World.Execution.State) => a.ledger.state.current f.owner
-      guard (storage next 1 == storage actual 1 &&
-        storage next (LP.units f.sender.val) == storage actual (LP.units f.sender.val))
-      let tail ← compareExchanges next rest
-      return (IR.Region.sig (World.Pure.input f),o.exit.success,o.observed.length)::tail
+-- Compare two continuous intervals of the five-CREATE journal. All local
+-- calls in the gaps run normally. Only predictions advance the pool series.
+private def interactions (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :=
+  Next.series accountBook serviceRoots tokenSites k xs
+
+private def compareBatch (k : World.Execution.State) (xs : List IR.Auto.ServiceReplay.Request) :
+    Option (List (Nat × Bool × Nat) × World.Execution.State) := do
+  let some (rows,next) ← interactions k xs | none
+  let (actual,last) ← driveJournal k xs
+  guard (rows.length == xs.length && rows.length == actual.length)
+  let checked ← (rows.zip actual).mapM fun (p,q) => do
+    let f := p.frame
+    guard (p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
+      p.receipt.observed == q.receipt.observed && p.keep == q.keep)
+    let slots := [1,LP.units f.sender.val]
+    guard (slots.all fun slot => p.after.current slot == q.after.current slot)
+    return (IR.Region.sig (World.Pure.input f),p.receipt.exit.success,p.receipt.observed.length)
+  guard (accountBook.all fun addr =>
+    let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
+    next.ledger.balance a == last.ledger.balance a)
+  return (checked,next)
+
+private def compareExchanges (xs : List IR.Auto.ServiceReplay.Request) := do
+  let (prev,k) ← driveJournal launched (xs.take 28)
+  guard (Book.covers accountBook serviceRoots tokenSites prev)
+  let (first,k') ← compareBatch k ((xs.drop 28).take 19)
+  let gap := (xs.drop 47).take 28
+  guard ((interactions k' gap).isNone)
+  let (middle,z) ← driveJournal k' gap
+  guard (Book.covers accountBook serviceRoots tokenSites middle)
+  let batch := (xs.drop 75).take 92
+  let (second,last) ← compareBatch z batch
+  let ([final],_) ← driveJournal last (xs.drop 167) | none
+  guard (!final.receipt.exit.success)
+  return first ++ second
+
 
 private def allExchanges : Bool :=
-  match workload.bind (compareExchanges launched) with
+  match workload.bind compareExchanges with
   | none => false
   | some rows =>
     let group := fun (tags : List Nat) (total wins children : Nat) =>
@@ -298,13 +313,16 @@ private def swapControls : Bool := Id.run do
   let some (some o) := predict low | return false
   let some ([q],_) := driveJournal k [low] | return false
   let some none := predict high | return false
+  let some none := interactions k [low,high] | return false
+  let some (some ([cheap],_)) := interactions k [low] | return false
   let some method := Next.swapRows.head? | return false
   let short := {setup with frame.data := EVM.write 4 method.row.tag}
   let some (some malformed) := predict short | return false
   let some ([bad],_) := driveJournal k [short] | return false
   return qs.length == 1 && qs.all (·.receipt.exit.success) &&
     Book.covers accountBook serviceRoots tokenSites qs && decide (high.payable k) &&
-    (driveJournal k [high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
+    cheap.receipt.exit == q.receipt.exit && (interactions k [low,setup]).isNone &&
+    (driveJournal k [low,high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
     o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
     malformed.exit == .reverted [] && malformed.exit == bad.receipt.exit &&
     malformed.gasLeft == bad.receipt.gasLeft && (predict setup).isNone &&
@@ -369,6 +387,9 @@ def main():
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]
+        series = inputs["participants"]["nextSeries"]
+        assert series["theorem"] == "Market.Replay.Next.Sequences"
+        assert series["methods"] == 22 and series["receive"] and not series["replayParent"]
         assert inputs["funded"]["checked"] == "Market.Replay.fundingCheck"
         assert inputs["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inputs="allFiniteLists",
             checked="ServiceRoots.inspect", stop="ServiceRoots.Blocked")

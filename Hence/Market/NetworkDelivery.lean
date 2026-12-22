@@ -1,5 +1,5 @@
 import Hence.Market.Delivery
-import Hence.Market.NextInteraction
+import Hence.Market.NextSeries
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -66,6 +66,21 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
     trades,routed,liquidity,prices,combined trades routed liquidity prices⟩
 
+theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
+    {creator : Address} {j : State}
+    (sub : roots ⊆ plan) (after : AfterPrefixes roots plan creator tokens j)
+    (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
+    Sequences serviceSpec.result roots plan creator tokens j := by
+  apply sequences sub _ participants
+  intro xs
+  have h := after xs
+  generalize ServiceRoots.inspect plan j xs = pair at h ⊢
+  cases pair with
+  | mk qs k =>
+    intro who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
+    exact done
+
 end Replay.Next
 
 /-- The pool roots use the delivered runtime and fresh storage. A token audit
@@ -84,7 +99,8 @@ def NetworkHistories (body : EVM.Bytes) : Prop :=
       Replay.CheckedInputs serviceSpec.result roots plan creator tokens j ∧
       ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
       Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
-      Replay.Next.AfterPrefixes roots plan creator tokens j)
+      Replay.Next.AfterPrefixes roots plan creator tokens j ∧
+      Replay.Next.Sequences serviceSpec.result roots plan creator tokens j)
 
 theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHistories body := by
   intro roots plan creator tokens j installed linked subset images origins
@@ -97,8 +113,9 @@ theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHist
     refine Replay.Book.participants installed linked subset models origins codeAt ?_ small safe
     rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
     exact ⟨s,valid,rep⟩
+  have next := Replay.Next.afterPrefixes linked subset codeAt participants
   exact ⟨funded,funded.checkedInputs installed linked,ServiceRoots.prefixes installed linked funded,
-    participants,Replay.Next.afterPrefixes linked subset codeAt participants⟩
+    participants,next,Replay.Next.installSeries subset next participants⟩
 
 /-- Specialize the same network guarantee at the verified CREATE boundary.
     No new installation, balance, origin or funding proof is needed per input. -/
@@ -109,7 +126,8 @@ def NetworkHistories.Deployed (roots plan : List Bundle.Item) (creator : Address
    Replay.CheckedInputs serviceSpec.result roots plan creator tokens j) ∧
   ServiceRoots.Prefixes plan j (Replay.Results serviceSpec.result roots plan creator tokens j) ∧
   Replay.Book.Participants serviceSpec.result roots plan creator tokens j ∧
-  Replay.Next.AfterPrefixes roots plan creator tokens j
+  Replay.Next.AfterPrefixes roots plan creator tokens j ∧
+  Replay.Next.Sequences serviceSpec.result roots plan creator tokens j
 
 theorem NetworkHistories.deployed (h : NetworkHistories body)
     {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address} {j : State}

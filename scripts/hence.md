@@ -218,7 +218,23 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
 
 * **Adding and removing liquidity.** [Next.liquidity](../Hence/Market/NextLiquidity.lean) covers both selectors in `participants.nextLiquidity`. It reads the LP supply and the caller's units from the credited ledger. The proof equates those reads and the configured addresses to the corresponding fields of the audited DSL state. Both evaluators use the same input checks, child execution and result conventions as `Next.swap`, with a matching selector required.
 
-With `--replay`, [NetworkHistories.Deployed](../Hence/Market/NetworkDelivery.lean) specializes the participant checks to the verified post-CREATE state. The verifier already proves `Book.ready` for `accountBook`. The [five-contract test](test_service_network.py) compares 90 predictions to EVM execution, including 39 direct trades or receipts of ETH, 33 routed trades and 18 liquidity calls. It feeds each predicted settlement into the next step and checks exits, gas, child observations, ETH balances, LP supply and sender units. The test also exercises a discarded LP approval, separate allowances after a reverted payment and a reverted price query that reads the token balance in a child call.
+* **Quoting a trade.** [Next.quote](../Hence/Market/NextQuote.lean) handles the four price queries in `participants.nextQuote`. It charges for the parent's dispatch, any token balance query and the reply. A zero amount can revert before the query. If the query runs, its observations survive even when the parent reverts.
+
+### Predict several Market calls
+
+[Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix any of the 22 methods above and ETH reception across pools. The 12 local methods use the separate `nextLocal` rule. Setup and token calls may occur in the preceding journal.
+
+Start from a prefix executed by `driveJournal` with `ServiceRoots.inPlan` on every request, `Book.ready` for the participant list and `Book.covers` for the prefix. With `--replay`, [NetworkHistories.Deployed](../Hence/Market/NetworkDelivery.lean) supplies the network premises at the verified post-CREATE state and the verifier checks `Book.ready` for `accountBook`.
+
+For each request the driver chooses the pool by address, checks direct entry and the selected forecast's preconditions, then checks participant coverage of the new record. It settles the request before predicting the next one. Nested calls run in the EVM interpreter. The `participants.nextSeries` report names three possible outcomes.
+
+| Result | Meaning under `Next.Sequences` |
+|---|---|
+| `none` | The model declines the sequence. This can happen for an unknown participant, even in a reverted child. No execution claim follows. |
+| `some none` | The interpreter cannot complete the journal. For example, a child reaches an unsupported precompile. |
+| `some (some (records, ledger))` | The interpreter gives exactly these records and final ledger, including reverts, rollback and fee settlement. The combined prefix and extension have a joint audit and can be reused as a covered prefix. |
+
+The [five-contract regression](test_service_network.py) predicts two continuous runs of 19 and 92 requests. They include 39 direct trades or receipts of ETH, 33 routed trades, 18 liquidity calls and 21 price queries. The test compares exit bytes, remaining gas, 188 child observations, LP supply, sender units and final ETH balances against a separate interpreter run.
 
 The older `interleaved.auditRequires` fields describe a separate projection using [Stable](../Hence/IR/Auto/ServiceRoots.lean). The universal theorem includes writes through other contracts and needs no separate stability premise. Without a recording, `market-slices` exposes the [deployment rule](../Hence/Market/Universal.lean) under `coverage.networks`. It requires verified installation, initial storage and issuance.
 
