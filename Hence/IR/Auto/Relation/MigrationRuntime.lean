@@ -40,7 +40,7 @@ theorem protects {a l name cap code} (cert : Routed a l code (Post a l name cap 
 
 /-- A successful direct deployment, followed by any finite number of
     entered calls, establishes all storage preconditions for migration. -/
-def Installed (a : DSL.Contract) (l : Layout) (name : String) (cap limit : Nat)
+def CreatedHistory (a : DSL.Contract) (l : Layout) (name : String) (cap limit : Nat)
     (init code : Bytes) : Prop :=
   ∀ {sender addr value gas access c s paid t}, sender < 2^160 →
     Deployment.run init sender addr value gas access = .created c s paid →
@@ -53,7 +53,7 @@ def Package (raw : List Nat) (l : Layout) (name : String) (cap limit : Nat)
     (init code : Bytes) : Prop :=
   ∃ a, Version.decoded false raw = some ⟨a,[]⟩ ∧
     Verified raw a l name cap ⟨[],[],[]⟩ init code ∧ Protected a l name cap code ∧
-    Installed a l name cap limit init code
+    CreatedHistory a l name cap limit init code
 
 theorem Verified.package {raw a l name cap init code limit}
     (v : Verified raw a l name cap ⟨[],[],[]⟩ init code) : Package raw l name cap limit init code := by

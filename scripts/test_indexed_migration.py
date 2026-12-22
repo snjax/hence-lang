@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 
 from test_hence import ROOT, run
@@ -15,6 +16,16 @@ def request(folder, old, new, name, admin, *, native=False):
     if native:
         args.extend(("--trust", "native"))
     return code, proof, args
+
+
+def combined_imports():
+    """The application and migration packages must coexist in one Lean environment."""
+    import verify_auto
+    imports = ("Hence.IR.Auto.Relation.MigrationRuntime", "Hence.IR.Auto.Relation.Mixed")
+    verify_auto.dependencies(*imports)
+    source = "".join(f"import {module}\n" for module in imports)
+    subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
+                   input=source, text=True, check=True)
 
 
 def controls(folder):
@@ -231,4 +242,5 @@ if __name__ == "__main__":
         else:
             token(folder, 303)
         if args.packages:
+            combined_imports()
             histories(folder, args.anvil)
