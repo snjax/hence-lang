@@ -11,7 +11,7 @@ from backend.atomic_factory import _deploy_gas, _setup_fee, build
 
 
 MODULES = tuple("Hence.IR.Auto." + name for name in (
-    "FactoryCreate", "CheckCreated", "SetupPayload", "EmptyReply", "WriteWord"))
+    "FactoryCreate", "CheckCreated", "SetupPayload", "EmptyReply", "WriteWord", "ReadBranch"))
 SETUP = 0x66d38203
 
 
@@ -46,10 +46,25 @@ def bytesOf (s : String) : EVM.Bytes := (s.splitOn " ").map fun v => v.toNat!.to
 def flip (code : EVM.Bytes) (pc : Nat) := code.set pc ((code[pc]?.getD 0) ^^^ 1)
 
 def probe (name : String) (init code boot : EVM.Bytes) (make : FactoryEntry.Site)
-    (deploy setupCost : Nat)
+    (selector load readGas deploy setupCost : Nat)
     (sig : Nat) (expected : Option Nat) (shared : Bool) : IO Unit := do
   let check : String → Bool → IO Unit := fun label ok => do
     unless ok do throw (IO.userError (name ++ " failed " ++ label))
+  let query := EVM.write 4 0x06f2bf62 ++ EVM.write 32 1234
+  let read := fun image data => ReadWord.analyze image ⟨data,0⟩
+  let bill := some (ReadWord.Charge.mk 1234 readGas)
+  check "static coverage" (!World.Execution.Coverage.staticInput code query &&
+    World.Execution.Coverage.staticRead code query)
+  check "lookup" (read code query == bill && read code (query ++ [99]) == bill)
+  let renamed := flip code selector
+  check "renamed lookup" ((read renamed query).isNone && read renamed (flip query 0) == bill)
+  check "key offset" (read (code.set 1 5) query == some ⟨1234*256,readGas⟩)
+  check "short" (read code (query.take 35)).isNone
+  check "dirty address" (read code (query.set 4 1)).isNone
+  check "nonpayable" (ReadWord.analyze code ⟨query,1⟩).isNone
+  check "create" (read code (EVM.write 4 0x1648f38e ++ query.drop 4)).isNone
+  check "SLOAD" (read (code.set load 0x55) query).isNone
+  check "bad reply" (read (flip code (load+1)) query).isNone
   let copyPC := GuardSlot.after code make.pc
   let created := CopyInit.after code copyPC + 1
   let second := CheckCreated.second code created
@@ -105,10 +120,14 @@ def source(name, boot, compact, offset, shared):
     setup = _setup_fee(len(boot), SETUP, offset)
     sites, _ = auto_entry.factory(code, 0x06f2bf62, 0x1648f38e)
     pc, cost = sites["create"]
+    load, paid = sites["lookup"]
+    read_gas = paid + auto_entry.read_fee(code, load)
+    selector = code.index((0x06f2bf62).to_bytes(4, "big"))
     expected = "none" if offset is None else f"(some {offset})"
     return f"""
 #eval probe "{name}" (bytesOf "{' '.join(map(str, init))}") (bytesOf "{' '.join(map(str, code))}")
-  (bytesOf "{' '.join(map(str, boot))}") ⟨{pc},{cost}⟩ {deploy} {setup} {SETUP} {expected} {str(shared).lower()}
+  (bytesOf "{' '.join(map(str, boot))}") ⟨{pc},{cost}⟩ {selector} {load} {read_gas}
+  {deploy} {setup} {SETUP} {expected} {str(shared).lower()}
 """
 
 
