@@ -93,11 +93,24 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.Routes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
+
+-- A successful price compels actual execution with that exact ABI word.
+example {k d e i n}
+    (h : Market.Replay.Next.Priced accountBook tokenSites site2.target k)
+    (pass : Market.Replay.Next.checkQuote accountBook tokenSites site2.target k d e i = true)
+    (want : Market.Replay.Next.quotePrice k d e i = .success n) :
+    ∃ o, driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      o.exit = .returned (EVM.write 32 n) ∧
+      i.frame.gas ≤ o.gasLeft + Market.Replay.Next.quoteGas := by
+  obtain ⟨o,ran,ex,spent⟩ := h _ _ _ pass
+  rw [want] at ex
+  exact ⟨o,ran,ex,spent⟩
 
 example (h : NetworkDelivery) :
     Market.Replay.Next.Sequences serviceSpec.result serviceRoots plan creator tokenSites launched ∧
@@ -196,6 +209,45 @@ private def localRows := (Exchange.rows.take 12).map fun m =>
 
 private def priced (m : Exchange.Method) (args : List Nat) (cap : Nat) :=
   fundedCall creator site2 m args (Request.intrinsic (payload m args) + cap) 2
+
+-- Both pools have just accepted initial liquidity. The prefix includes
+-- nested setups, earlier failed quotes, approvals and token transfers.
+private def prices : Bool := Id.run do
+  let some xs := workload | return false
+  let (qs,k) := ServiceRoots.inspect plan launched (xs.take 36)
+  if qs.length != 36 || !Book.covers accountBook serviceRoots tokenSites qs then return false
+  for site in [site2,site3] do
+    let eligible := Next.checkQuote accountBook tokenSites site.target k
+    for (d,e) in Next.quoteRows do
+      for (amount,success) in [(10,true),(0,false),(2^256-1,false)] do
+        let data := payload (Exchange.quoteMethod d e) [amount]
+        for (bytes,cap) in [(data,Next.quoteGas),(data ++ [19,23],Next.quoteGas*2)] do
+          let some i := Request.funded creator site.target 0 bytes
+            (Request.intrinsic bytes + cap) 2 0 | return false
+          if !eligible d e i then return false
+          let want := Exchange.Answer.discharge (some (Next.quotePrice k d e i))
+          let some ([q],_) := driveJournal k [i] | return false
+          if !(want.success == success && q.receipt.exit == want &&
+              q.receipt.observed.length == (if amount == 0 then 0 else 1) &&
+              cap ≤ q.receipt.gasLeft + Next.quoteGas) then return false
+  let some i := priced .getEthToTokenInputPrice [10] Next.quoteGas | return false
+  let check := fun who tokens j => Next.checkQuote who tokens site2.target j .ethToToken .input
+  let eligible := check accountBook tokenSites k
+  let smaller := {i with frame.gas := Next.quoteGas - 1}
+  let low := {i with frame.gas := 6000}
+  let some ([paid],_) := driveJournal k [smaller] | return false
+  let some ([poor],_) := driveJournal k [low] | return false
+  return eligible i && !eligible smaller && paid.receipt.exit.success &&
+    !eligible low && !poor.receipt.exit.success &&
+    !check [] tokenSites k i && !check accountBook [site1.target] k i &&
+    !check accountBook tokenSites launched i &&
+    !check accountBook tokenSites {k with ledger.balance := fun _ => 0} i &&
+    !Next.checkQuote accountBook tokenSites site2.target k .ethToToken .output i &&
+    !eligible {i with fee := none, opening := none} &&
+    !eligible {i with frame.value := 1} && !eligible {i with frame.data := i.frame.data.take 35} &&
+    !eligible {i with fee := none, frame.codeAt := site3.target}
+
+example : prices = true := by native_decide
 
 -- Advance the DSL and EVM independently, comparing every exit and charge.
 private def agrees (cap : Nat) (k : World.Execution.State) (s : DSL.State) :
@@ -384,6 +436,12 @@ def main():
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]
+        priced = inputs["participants"]["pricedQuote"]
+        assert priced["theorem"] == next_local["theorem"] and priced["methods"] == 4
+        assert priced["rule"] == "Market.Replay.Next.Priced" and priced["sufficientFrameGas"] == 7549
+        assert not priced["minimumClaimed"] and not priced["replayChild"] and not priced["replayParent"]
+        assert "tokenInCertifiedList" in priced["requires"] and "poolInBook" in priced["requires"]
+        assert priced["outcomes"] == ["exactReturnBytes", "emptyRevert"]
         series = inputs["participants"]["nextSeries"]
         assert series["theorem"] == "Market.Replay.Next.Sequences"
         assert series["methods"] == 34 and series["receive"] and not series["replayParent"]

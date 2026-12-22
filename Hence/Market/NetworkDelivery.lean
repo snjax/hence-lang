@@ -1,5 +1,6 @@
 import Hence.Market.Delivery
 import Hence.Market.NextSeries
+import Hence.Market.QuoteProgress
 
 /-! Lift the full bytecode delivery to input histories on any linked installation.
     The standalone and concrete CREATE-plan verifiers share the same pool rule. -/
@@ -39,11 +40,12 @@ def AfterPrefixes (roots plan : List Bundle.Item) (creator : Address)
         Exchange.Represents (fun a b => (a,b) ∈ AddressBook.pairs who) (project k d.target) s ∧
         Direct who d.target k s ∧ Swaps who d.target k ∧ Routes who d.target k ∧
         LiquidityCalls who d.target k ∧ Quotes who d.target k ∧
-        Series.Sound k (interaction who d.target k)
+        Priced who tokens d.target k ∧ Series.Sound k (interaction who d.target k)
 
 theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {tokens : List Address}
     {j : State} (linked : ∀ d ∈ plan, ServiceNetwork d plan j Coverage.Ordinary)
     (subset : roots ⊆ plan) (images : ∀ d ∈ roots, d.image = code)
+    (origins : ∀ x ∈ tokens, TokenPeers.Origin x creator j)
     (participants : Book.Participants serviceSpec.result roots plan creator tokens j) :
     AfterPrefixes roots plan creator tokens j := by
   intro xs
@@ -63,8 +65,13 @@ theorem afterPrefixes {roots plan : List Bundle.Item} {creator : Address} {token
   have routed := routes img native valid clean atSite sep
   have liquidity := liquidityCalls img native valid clean atSite sep
   have prices := quotes img native valid clean atSite sep
+  have sufficient : Priced who tokens d.target k := by
+    refine priced img native valid clean atSite ?_
+    intro owner x present
+    exact (audit.2 x present).backed (origins x present).2.1
+      (List.mem_append_left _ (List.mem_map.mpr ⟨_,owner,rfl⟩))
   exact ⟨calls,s,extract,proof,valid,atSite,direct img native valid atSite sep,
-    trades,routed,liquidity,prices,combined img native trades routed liquidity prices⟩
+    trades,routed,liquidity,prices,sufficient,combined img native trades routed liquidity prices⟩
 
 theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
     {creator : Address} {j : State}
@@ -80,7 +87,7 @@ theorem installSeries {roots plan : List Bundle.Item} {tokens : List Address}
   cases pair with
   | mk qs k =>
     intro who ready covers d mem
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,done⟩ := h who ready covers d mem
     exact done
 
 end Replay.Next
@@ -116,7 +123,7 @@ theorem Delivery.networks (h : Delivery lp base actions boot body) : NetworkHist
     refine Replay.Book.participants installed linked subset models origins codeAt ?_ small safe
     rintro _ _ _ _ ⟨s,_,valid,_,rep⟩
     exact ⟨s,valid,rep⟩
-  have next := Replay.Next.afterPrefixes linked subset codeAt participants
+  have next := Replay.Next.afterPrefixes linked subset codeAt origins participants
   exact ⟨funded,funded.checkedInputs installed linked,ServiceRoots.prefixes installed linked funded,
     participants,next,Replay.Next.installSeries subset next participants⟩
 

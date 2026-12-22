@@ -220,6 +220,9 @@ With `--replay`, read `replay.serviceNetwork.interleaved.universal` for the [the
 
 * **Quoting a trade.** [Next.quote](../Hence/Market/NextQuote.lean) handles the four price queries in `participants.nextQuote`. It charges for the parent's dispatch, any token balance query and the reply. A zero amount can revert before the query. If the query runs, its observations survive even when the parent reverts.
 
+  * **Checking a price against an installed token.** Under the same network, funding and prefix conditions, [Next.Priced](../Hence/Market/QuoteProgress.lean) in `participants.pricedQuote` covers exact-input and exact-output prices in both directions. `Next.checkQuote` requires the pool in the participant book and the address in its current token slot in the certified token list. It checks fresh direct entry, `Request.payable`, a full matching ABI request with zero value and a credited ETH balance that fits one word.
+  * A **7,549 gas** frame budget suffices, excluding intrinsic and access-list charges. Smaller budgets may work. On acceptance, `Next.quotePrice` uses the checked DSL arithmetic and the actual reserves. It runs neither frame. Execution returns the exact 32-byte price on success, including a rounded price of zero. Zero input or a failed arithmetic check gives an empty revert. Both outcomes consume at most 7,549 frame gas.
+
 ### Predict several Market calls
 
 [Next.series](../Hence/Market/NextSeries.lean) takes a participant list, the deployed pool roots, token addresses, a starting ledger and a list of requests. Mix all 34 methods and ETH reception across pools. The 12 local methods, including setup, use [generated summaries of storage paths](../Hence/Market/LocalSegments.lean) for exact gas, logs and rollback. The separate `nextLocal` rule still supplies a sufficient gas bound.

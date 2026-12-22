@@ -611,6 +611,7 @@ Hence.IR.Auto.ServiceLocalInputs
 Hence.IR.Auto.ServicePeers
 Hence.IR.Auto.ServicePrefixes
 Hence.IR.Auto.ServiceProjection
+Hence.IR.Auto.ServiceQuoteGas
 Hence.IR.Auto.ServiceRootAudits
 Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceRoots
@@ -621,6 +622,7 @@ Hence.IR.Auto.ServiceVisits
 Hence.IR.Auto.SlotIndex
 Hence.IR.Auto.TokenOrigins
 Hence.IR.Auto.TokenPeers
+Hence.IR.Auto.TokenQuery
 Hence.IR.Auto.TokenReceipts
 Hence.IR.Auto.UniqueCells
 Hence.IR.Bounded
@@ -725,6 +727,7 @@ Hence.Market.QueryReturn
 Hence.Market.QuoteBody
 Hence.Market.QuoteFinish
 Hence.Market.QuotePrice
+Hence.Market.QuoteProgress
 Hence.Market.QuoteSpec
 Hence.Market.QuoteStart
 Hence.Market.Refusal

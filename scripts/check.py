@@ -241,6 +241,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "Market.Allowed.base", "Market.Allowed.liquidity", "Market.Allowed.direct", "Market.Allowed.routed",
     "IR.Auto.ServiceReplay.ServiceRoots.LocalInputs.execute",
     "IR.Auto.ServiceReplay.ServiceRoots.LocalInputs.executeBudgeted", "Market.Replay.Book.participants",
+    "IR.Auto.TokenPeers.Backed.query", "Market.Replay.Next.priced",
     "Market.Replay.Next.predict", "Market.Replay.Next.direct", "Market.Replay.Next.afterPrefixes",
     "Market.Replay.fundingCheck.sound", "Market.NetworkHistories.deployed",
     "Market.delivery", "Market.Delivery.networks", "Market.runtime", "Market.lifetime", "Market.Conforms.advances", "Market.iterate",

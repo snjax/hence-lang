@@ -22,6 +22,7 @@ SWAP_METHODS = 8
 ROUTE_METHODS = 8
 LIQUIDITY_METHODS = 2
 QUOTE_METHODS = 4
+QUOTE_FRAME_GAS = 7549
 MODEL = "Hence.Market.Equivalent"
 # Pin all three source arguments even when the supplied image is wrong.
 # Otherwise Lean can lose their inferred values before evaluating the checks.
@@ -79,6 +80,7 @@ def network_literals(files):
         f"example : Market.Replay.Next.swapRows.length = {SWAP_METHODS} := rfl\n"
         f"example : Market.Replay.Next.routeRows.length = {ROUTE_METHODS} := rfl\n"
         f"example : Market.Replay.Next.liquidityRows.length = {LIQUIDITY_METHODS} := rfl\n"
+        f"example : Market.Replay.Next.quoteGas = {QUOTE_FRAME_GAS} := rfl\n"
         f"example : Market.Replay.Next.quoteRows.length = {QUOTE_METHODS} := rfl\n"
         "example : Market.Replay.Next.methods.length = 34 := rfl\n"
         "example : (Market.Replay.Next.methods.map Market.Operation.endpoint).Perm "
@@ -167,6 +169,16 @@ def participant_report():
         nextLiquidity=forecast("liquidity", "LiquidityCalls", LIQUIDITY_METHODS, "liquiditySelector",
                                "Market.Liquidity.routeResult"),
         nextQuote=forecast("quote", "Quotes", QUOTE_METHODS, "quoteSelector", "Exchange.Answer.answer"),
+        pricedQuote=dict(
+            theorem="Market.Replay.Next.AfterPrefixes", prefix="ServiceRoots.inspect",
+            prefixRequires=["Book.ready", "Book.covers"], rule="Market.Replay.Next.Priced",
+            check="Market.Replay.Next.checkQuote", forecast="Market.Replay.Next.quotePrice",
+            requires=["directPoolEntry", "freshOpening", "Request.payable", "decodedQuote",
+                      "zeroValue", "creditedBalanceFits", "poolInBook", "tokenInCertifiedList",
+                      "sufficientFrameGas"],
+            methods=QUOTE_METHODS, sufficientFrameGas=QUOTE_FRAME_GAS, minimumClaimed=False,
+            excludes=["intrinsicGas", "accessListGas"], replayParent=False, replayChild=False,
+            outcomes=["exactReturnBytes", "emptyRevert"]),
         nextSeries=series(False), nextMixed=series(True))
 
 
