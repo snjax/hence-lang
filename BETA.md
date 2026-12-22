@@ -86,7 +86,7 @@ Extend the [independent target construction](scripts/verify_auto.py) and [confor
 For local Auto contracts use [`--qualify`](scripts/hence.md#a-successful-path-to-each-auto-method) in both build and independent verification. Save the [conformance record](docs/conformance.md#reading-an-auto-conformance-record), including the gas premises. Record the entry witnesses or supply them with `--paths`. Each path starts with the same deployment and ends in a successful invocation of its target. This checks reachability for one input per method. The universal obligations above still apply.
 
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 70 delivery and property profiles plus source-only issuance. Three
+checks 71 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.
