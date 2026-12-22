@@ -318,8 +318,8 @@ theorem prefixResult
     obtain ⟨past,_,eq,played,_⟩ := inspect.sound seen
     rw [eq,direct,List.all_append,Bool.and_eq_true] at directAll
     obtain ⟨projected,accounts,leaf⟩ := (all who domain).2 past qs k directAll.1 played covered
-    have live := projected.2.1.1 item (by rw [network]; exact .head _)
-    obtain ⟨_,_,_,_,result,same⟩ := projected.2.2 item (.head _)
+    have live := projected.observed.1 item (by rw [network]; exact .head _)
+    obtain ⟨_,_,_,_,result,same⟩ := projected.history item (.head _)
     obtain ⟨_,_,_,s,_,_,_,_,_,_,_,rep,exactEnd,_⟩ := result
     have owner : item.target = a.client.target := by rw [links.1,links.2]; rfl
     have code : item.image = rt := by rw [links.2]; rfl

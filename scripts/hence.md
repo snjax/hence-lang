@@ -144,6 +144,17 @@ hence verify "$hist" .work/FactoryTrades "${factory[@]}"
 
 Lean executes the deployment inputs, checks the two CREATE addresses and starts trading on that same ledger. The verifier derives the participants and checks the touched cells and settlement of the entire sequence. It requires the same request file on both commands. Read `replay.selected.execution` for the individual responses. The [factory guide](../examples/historical/Factory.md#from-deployment-to-trades) describes the four input fields and the full workload. Use `--history` separately to check recorded factory receipts, including failed registrations.
 
+### Check atomic settlement
+
+The Market, factory and ThreePool reports with `--cover` include `coverage.settlement`.
+The [network certificate](../Hence/IR/Auto/ServiceAuto.lean) proves
+[atomicity](../Hence/IR/Auto/JournalRollback.lean) for every admitted call sequence after deployment and pool registration.
+Every failed frame restores its entry journal. If the outer transaction fails after a successful payment, all provisional transfers, storage writes and logs disappear. The next request sees that settled state.
+
+For example, a failed request with a limit of 100,000 gas, 47,194 gas left and a price of 13 wei per gas costs its sender 686,478 wei. An exceptional halt uses the full limit. The verifier checks every other address's ETH balance for equality. Transaction opening and sender liveness remain in effect. The model leaves signing, nonce sequencing and fee recipients to the transaction layer. Frame-only replay charges no fee.
+
+This guarantee applies to completed executions, including `REVERT` and exceptions. An unsupported instruction or child produces no receipt and cannot witness a rollback. A child can also revert while its caller continues and commits other effects.
+
 ### Check that a journal reaches every pool entry
 
 Pass `--cover` on both build and verify to require a successful invocation of each pool entry in the checked journal. For example, from a checkout with the recorded Cancun inputs, run

@@ -75,11 +75,11 @@ theorem afterPrefixesAt {initial : Bundle.Item → DSL.State} {roots plan : List
   rw [List.all_append,Bool.and_eq_true] at ok
   intro who ready covers d mem
   have audit := participants who ready past qs k ran ok.1 covers
-  obtain ⟨calls,last,extract,_,⟨s,proof,valid,clean,rep⟩,slots⟩ := audit.1.2.2 d mem
+  obtain ⟨calls,last,extract,_,⟨s,proof,valid,clean,rep⟩,slots⟩ := audit.1.history d mem
   have atSite := rep.same (u := project k d.target) slots
-  have img := (audit.1.2.1.1 d (subset mem)).trans (images d mem)
+  have img := (audit.1.observed.1 d (subset mem)).trans (images d mem)
   have native := ordinary d mem
-  have sep := audit.1.1.valid d mem
+  have sep := audit.1.admitted.valid d mem
   have trades := swaps img native valid clean atSite sep
   have forecasts := routes img native valid clean atSite sep
   have liquidity := liquidityCalls img native valid clean atSite sep

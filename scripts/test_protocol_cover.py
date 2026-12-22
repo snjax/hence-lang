@@ -103,6 +103,11 @@ def three_pool(rows, addresses):
 
 def check(report, expected, engine, source):
     cover = report["coverage"]
+    assert cover["settlement"] == dict(
+        theorem="ServiceRoots.Checks.Projected.atomic",
+        scope="admitted call journal after deployment and registration",
+        failedFrames="Rollback.OnFailure", failedRequests="Request.Uncommitted",
+        senderDebit="(gasLimit - gasLeft) * effectiveGasPrice", frameOnlyDebit=0)
     if engine == "market":
         assert cover["inputAudit"] == dict(
             theorem="Market.Replay.Book.InputAudit", source=source,

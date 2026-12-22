@@ -117,9 +117,11 @@ Hence.IR.Auto.FactorySeries
 Hence.IR.Auto.FactoryStart
 Hence.IR.Auto.GuardSlot
 Hence.IR.Auto.JournalBudget
+Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.JournalTree
 Hence.IR.Auto.ReadBranch
 Hence.IR.Auto.ReadWord
+Hence.IR.Auto.Rollback
 Hence.IR.Auto.SegmentForecast
 Hence.IR.Auto.ServiceAdmits
 Hence.IR.Auto.ServiceAuto

@@ -69,6 +69,8 @@ function visit(call, kind) {
 for (const row of rows) if (row.type === 'CALL') visit(row, 'direct');
 const c = b.coverage, total = model === 'market' ? 35 : 38;
 assert.ok(c, 'Missing --cover report');
+assert.equal(c.settlement.theorem,'ServiceRoots.Checks.Projected.atomic');
+assert.equal(c.settlement.failedRequests,'Request.Uncommitted');
 assert.deepEqual([c.required,c.covered,c.missing], [total,total,[]]);
 assert.deepEqual(c.targets.map(t=>t.address).sort(), [...expected.keys()].sort());
 for (const t of c.targets) {
@@ -140,6 +142,8 @@ const statuses = s.execution.map(r=>r.summary.status);
 assert.equal(statuses.filter(k=>k==='returned').length,80);
 assert.equal(statuses.filter(k=>k==='reverted').length,86);
 const c = b.coverage;
+assert.equal(c.settlement.theorem,'ServiceRoots.Checks.Projected.atomic');
+assert.equal(c.settlement.failedRequests,'Request.Uncommitted');
 assert.deepEqual([c.required,c.covered,c.targets.length,c.missing],[35,35,2,[]]);
 for (const pool of c.targets) {
   assert.ok(pool.nested.includes('0x66d38203'));

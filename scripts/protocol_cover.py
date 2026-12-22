@@ -51,7 +51,13 @@ def report(output):
     missing = [key for key in required if key not in seen]
     if missing:
         raise ValueError("missing coverage: " + ", ".join(missing))
-    return dict(required=len(required), covered=len(required), missing=[], targets=targets)
+    return dict(required=len(required), covered=len(required), missing=[], targets=targets,
+                settlement=dict(theorem="ServiceRoots.Checks.Projected.atomic",
+                                scope="admitted call journal after deployment and registration",
+                                failedFrames="Rollback.OnFailure",
+                                failedRequests="Request.Uncommitted",
+                                senderDebit="(gasLimit - gasLeft) * effectiveGasPrice",
+                                frameOnlyDebit=0))
 
 
 @contextmanager

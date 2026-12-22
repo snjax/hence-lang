@@ -1,5 +1,6 @@
 import Hence.IR.Auto.ServiceRootAudits
 import Hence.IR.Auto.JournalTree
+import Hence.IR.Auto.JournalRollback
 import Hence.IR.Auto.ServiceProjection
 import Hence.World.CodeObservations
 
@@ -166,11 +167,14 @@ theorem scan.sound (installed : Bundle.Installed ds j)
     (fun d mem => c.valid (separate d mem))
 
 /-- The calls delivered to each single-contract rule include visits through
-    committed parents. Reentrant subtrees stay inside their entry's rule. -/
-def Projected (c : Checks spec) (items ds : List Bundle.Item)
-    (j : State) (xs : List Request) (qs : List RecordedCall) (k : State) : Prop :=
-  c.Admitted items ds j xs qs ∧ ServiceNetwork.Observed ds qs k ∧
-    ∀ d ∈ items, ∃ calls last,
+    committed parents. Reentrant subtrees stay inside their entry's rule.
+    Atomicity covers the entire network, including discarded branches. -/
+structure Projected (c : Checks spec) (items ds : List Bundle.Item)
+    (j : State) (xs : List Request) (qs : List RecordedCall) (k : State) : Prop where
+  admitted : c.Admitted items ds j xs qs
+  observed : ServiceNetwork.Observed ds qs k
+  atomic : Atomic j xs qs k
+  history : ∀ d ∈ items, ∃ calls last,
       Projection.Extracts d.target qs calls ∧
       Recorded d.image d.target (spec.allowed (c.scope (footprint d.target qs))) d.post calls last ∧
       spec.result (c.scope (footprint d.target qs)) d calls last ∧
@@ -184,7 +188,7 @@ theorem projectAdmittedAt (installed : Bundle.Installed ds j)
     (played : driveJournal j xs = some (qs,k)) (fit : c.Admitted items ds j xs qs) :
     c.Projected items ds j xs qs k := by
   have seen := ServiceNetwork.observe installed played
-  refine ⟨fit,seen,?_⟩
+  refine ⟨fit,seen,atomic played,?_⟩
   intro d mem
   obtain ⟨calls,last,ex,record,final⟩ := Projection.recorded (subset mem)
     (start d mem) seen played (fit.direct d mem)

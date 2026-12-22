@@ -349,6 +349,7 @@ Hence.IR.Auto.FieldRead
 Hence.IR.Auto.FrameLink
 Hence.IR.Auto.GroupReady
 Hence.IR.Auto.History
+Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.Narrow
 Hence.IR.Auto.Pricing
 Hence.IR.Auto.ProjectionWidths
@@ -370,6 +371,7 @@ Hence.IR.Auto.Remote.Sequence.Meter
 Hence.IR.Auto.Remote.Support
 Hence.IR.Auto.Remote.Token
 Hence.IR.Auto.Remote.TokenFold
+Hence.IR.Auto.Rollback
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceJournal
 Hence.IR.Auto.ServiceProjection
@@ -607,8 +609,10 @@ Hence.IR.Auto.Access
 Hence.IR.Auto.AddressBook
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.JournalBudget
+Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.ReadBranch
 Hence.IR.Auto.ReadWord
+Hence.IR.Auto.Rollback
 Hence.IR.Auto.SegmentForecast
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceForecast
@@ -980,6 +984,7 @@ Hence.IR.Auto.FrameSearch
 Hence.IR.Auto.FrameSupport
 Hence.IR.Auto.InstructionScan
 Hence.IR.Auto.Journal
+Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.QuoteReplay
 Hence.IR.Auto.Remote.Reserve
 Hence.IR.Auto.Rollback
@@ -1432,6 +1437,7 @@ Hence.IR.Auto.InferQueries
 Hence.IR.Auto.InferSeries
 Hence.IR.Auto.InferUpdates
 Hence.IR.Auto.Interfaces
+Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.Narrow
 Hence.IR.Auto.Pricing
 Hence.IR.Auto.ProjectionWidths
@@ -1453,6 +1459,7 @@ Hence.IR.Auto.Remote.Sequence.Meter
 Hence.IR.Auto.Remote.Support
 Hence.IR.Auto.Remote.Token
 Hence.IR.Auto.Remote.TokenFold
+Hence.IR.Auto.Rollback
 Hence.IR.Auto.ServiceAuto
 Hence.IR.Auto.ServiceJournal
 Hence.IR.Auto.ServiceProjection
@@ -1709,7 +1716,6 @@ Hence.IR.Auto.Remote.Reserve
 Hence.IR.Auto.Remote.Segment
 Hence.IR.Auto.Remote.Table
 Hence.IR.Auto.Remote.Trace
-Hence.IR.Auto.Rollback
 Hence.IR.Auto.ServicePeers
 Hence.IR.Auto.SlotIndex
 Hence.IR.Auto.Spec

@@ -152,15 +152,15 @@ theorem result (cert : PairCertificate boot code plan ctor slots pairs safe p ev
     reqAddr.trans addr,made,source,exactSlots,good,zero,framesEq,past,history,initial,
     ServiceReplay.linkAt l initial ran ?_ ?_ ?_ ?_⟩
   · intro q m own
-    have valid := prior.1.direct item (.head _) q m own
+    have valid := prior.admitted.direct item (.head _) q m own
     exact ⟨valid.1.trans own,valid.2.2⟩
   · intro q m o h own
     exact PairNetwork.includes (List.mem_append_right fs
       (List.mem_flatMap.mpr ⟨q,m,List.mem_filter.mpr
         ⟨.tail _ (List.mem_map.mpr ⟨o,h,rfl⟩),beq_iff_eq.mpr own⟩⟩))
   · intro q m own
-    exact (prior.1.direct item (.head _) q m own).2.1
+    exact (prior.admitted.direct item (.head _) q m own).2.1
   · intro q m away u f own visit
-    exact (prior.1.nested item (.head _) q m away own visit).1
+    exact (prior.admitted.nested item (.head _) q m away own visit).1
 
 end Hence.IR.Auto.Batch.ProjectReplay.Bootstrap

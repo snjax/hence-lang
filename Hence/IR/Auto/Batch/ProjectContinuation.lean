@@ -196,7 +196,7 @@ theorem resume
     intro z mem
     cases List.mem_singleton.mp mem
     exact boundary.1
-  obtain ⟨calls,last,ex,_,path,slotsEq⟩ := (projected separated).2.2 d (.head _)
+  obtain ⟨calls,last,ex,_,path,slotsEq⟩ := (projected separated).history d (.head _)
   have next : Resume.Follows slots' pairs' safe' p' events' ds' gs' r' w'
       live item.target start rs final := by
     refine ⟨calls,ex,?_⟩

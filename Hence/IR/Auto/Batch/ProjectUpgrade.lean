@@ -103,7 +103,7 @@ theorem migrateProjected {j k : State} {net xs}
     (sep : LP.Separate (PairScope.scope (prefixKeys ds r w item qs ++ extra))) :
     migrationAt init p0 ctor slots pairs safe p events ds gs r w migrate slots' pairs' safe'
       extra j item net xs qs k := by
-  obtain ⟨calls,last,extracted,record,_,final⟩ := prior.2.2.2 item (.head _)
+  obtain ⟨calls,last,extracted,record,_,final⟩ := prior.2.history item (.head _)
   refine ⟨sep,?_⟩
   intro req data _ eq made
   rw [eq] at made

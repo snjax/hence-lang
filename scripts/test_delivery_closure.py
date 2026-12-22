@@ -67,6 +67,26 @@ class Inventories(unittest.TestCase):
         self.assertEqual(groups["book-local"], groups["book-local-stored"])
         self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
 
+    def test_network_settlement(self):
+        groups, profiles = closure.policies()
+        required = {"Hence.IR.Auto.JournalRollback", "Hence.IR.Auto.Rollback"}
+        for profile in ("book", "market", "market-factory-requests-cover", "three-history-cover"):
+            self.assertIn(profile, profiles)
+            self.assertLessEqual(required, groups[profile])
+        self.assertTrue(required.isdisjoint(groups["property-model"]))
+        for profile in profiles:
+            roots = closure.policy(profile)
+            for claim, modules in roots.items():
+                if "Hence.IR.Auto.ServiceAuto" not in modules:
+                    continue
+                with self.subTest(profile=profile, claim=claim):
+                    self.assertLessEqual(required, modules)
+                    changed = {**roots, claim: modules - {"Hence.IR.Auto.JournalRollback"}}
+                    log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                                  for k, v in changed.items())
+                    with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                        closure.validate(log, profile)
+
     def test_market_input_audit(self):
         groups, _ = closure.policies()
         claim = "Hence.Request.Required"

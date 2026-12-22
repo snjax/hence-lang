@@ -38,7 +38,7 @@ private def probes : Except String Unit := do
       let data := EVM.write 4 (if exactOut then 0xd4e4841d else 0x7237e031) ++
         [10^15,limit,2^64,dst.val].flatMap (EVM.write 32)
       let some i := ServiceReplay.Request.funded creator owner 0 data
-        (ServiceReplay.Request.intrinsic data + gas) 0 last.now | throw "envelope"
+        (ServiceReplay.Request.intrinsic data + gas) 13 last.now | throw "envelope"
       let who := Book.fromInputs creator pl (xs ++ [i])
       let check := Next.checkNext who owner z
       let context := s!"exactOut={exactOut} dst={dst.val} gas={gas} slippage={slippage}"
@@ -62,6 +62,12 @@ private def probes : Except String Unit := do
       admitted := admitted ++ [i]
       expect (!check {i with frame.codeAt := peer} &&
         !check {i with frame.value := z.ledger.balance creator + 1}) "eligibility"
+      let some ([row],post) := driveJournal z [i] | throw "settlement"
+      let bill := (i.limit - actual.gasLeft) * 13
+      expect (!row.receipt.exit.success && bill > 0 &&
+        post.ledger.balance creator + bill == z.ledger.balance creator &&
+        [owner,peer,1].all (fun a => post.ledger.balance a == z.ledger.balance a) &&
+        post.ledger.state.logs.isEmpty) s!"net rollback {context}"
       if dst == peer then
         let [_,child] := o.observed | throw "payment"
         expect (child.frame.owner == peer && child.frame.gas == 2300 && child.exit == .exception &&

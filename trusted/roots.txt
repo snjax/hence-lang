@@ -101,6 +101,7 @@ IR/Auto/GroupEffect
 IR/Auto/GroupReady
 IR/Auto/History
 IR/Auto/Journal
+IR/Auto/JournalRollback
 IR/Auto/Narrow
 IR/Auto/Pricing
 IR/Auto/ProjectionWidths
@@ -125,6 +126,7 @@ IR/Auto/Remote/Support
 IR/Auto/Remote/Token
 IR/Auto/Remote/TokenFold
 IR/Auto/Remote/Window
+IR/Auto/Rollback
 IR/Auto/ServiceAuto
 IR/Auto/ServiceJournal
 IR/Auto/ServiceProjection

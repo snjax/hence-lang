@@ -73,14 +73,14 @@ private theorem nextRoot {Scope : Type} {accepts : ExceptionSet} {c : Leaf.Catal
   split at deployed <;> try contradiction
   cases Option.some.inj deployed
   let entry := Creation.activate d.request.addr rt s d.peers {}
-  obtain ⟨_,_,prefixRan,_,images,_,_,_,result⟩ := (all {}).2 past admit
+  obtain ⟨_,_,prefixRan,_,images,_,checkedHistory⟩ := (all {}).2 past admit
   cases Option.some.inj (ran.symm.trans prefixRan)
   have sameCode : (i.credit mid).ledger.code = entry.ledger.code := (i.images _).trans images
   have selected : publicRoles roots (i.credit mid).ledger.code = true := by
     rw [sameCode]
     exact exposed
   by_cases clientCall : i.frame.owner = d.request.addr
-  · obtain ⟨_,_,_,record,_,slots⟩ := result _ (.head _)
+  · obtain ⟨_,_,_,record,_,slots⟩ := checkedHistory.history _ (.head _)
     obtain ⟨_,_,_,a,iv,_,wf,_⟩ := cert.constructor.deployed created
     rw [invoked] at iv
     cases iv

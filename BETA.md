@@ -116,6 +116,8 @@ python3 -B scripts/test_three_pool_rebuild.py --rename --reverse --extend --nati
 
 For the linked ThreePool model, [four sets of frame budgets](scripts/hence.md#threepool-histories) cover all 38 methods. [MoveFrames](Hence/ThreePool/MoveFrames.lean) checks the ABI partition. For 27 local methods, [NextLocal](Hence/IR/Auto/Batch/JournalLocal.lean) certifies the next receipt and settlement after an admitted prefix at every frame budget. This includes out-of-gas exceptions, DSL rejections and address-width failures. The 11 methods with external calls still require sufficient gas and successful predictions with the linked peers for their return-value guarantees. All four groups require the documented entry and participant checks. Arbitrary third-party implementations and callbacks remain outside this result.
 
+[Atomic settlement](Hence/IR/Auto/JournalRollback.lean) is part of each projected network history. For every completed, admitted request after deployment and registration, the verifier checks rollback across the whole call tree. A failed outer call undoes even successful child payments. The sender pays for gas and every other modeled ETH balance stays unchanged. Sender liveness at transaction opening is retained. The theorem excludes nonce processing and fee recipients. Unsupported executions yield no certificate. The [Cancun check](scripts/test_value_replay.py) compared 179 failed requests across four histories with Anvil, including 90 with a successful child.
+
 ## Work in dependency order
 
 | Step | Deliverable | Exit test |

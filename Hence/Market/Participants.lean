@@ -228,14 +228,14 @@ theorem participantsAt (installed : Bundle.Installed plan j)
     intro past qs k ran fit quiet d mem i own direct entry
     have certified := executed who ok _ _ _ ran fit
       (quietCovers quiet)
-    obtain ⟨_,_,_,_,model,slots⟩ := certified.1.2.2 d mem
+    obtain ⟨_,_,_,_,model,slots⟩ := certified.1.history d mem
     obtain ⟨s,v,rep⟩ := state model
     have here : i.frame.owner ∈ Bundle.sites roots := List.mem_map.mpr ⟨d,mem,own.symm⟩
     simp only [permits,List.contains_iff_mem.mpr here,Bool.not_true,Bool.false_or,
       Bool.and_eq_true] at entry
     have current := (ServiceNetwork.observe installed ran).1 d (subset mem)
     refine poolStep (who := who) ?_ ?_ v (rep.same ?_)
-      (certified.1.1.valid d mem) entry.1.1 entry.1.2
+      (certified.1.admitted.valid d mem) entry.1.1 entry.1.2
     · rw [i.images,direct,own,current,images d mem]
     · rw [direct,own]; exact native d (subset mem)
     · simpa only [project,i.slots,own] using slots

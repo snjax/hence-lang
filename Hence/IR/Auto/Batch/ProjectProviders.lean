@@ -74,14 +74,14 @@ private theorem segment {j k : State} {net : List Bundle.Item} {item : Bundle.It
     (by intros; exact fun _ _ _ _ _ => trivial) domain
   cases Option.some.inj (played.symm.trans ran)
   have admitted := ok (fun _ _ => trivial)
-  obtain ⟨calls,last,ex,record,_,same⟩ := admitted.2.2 item (.head _)
+  obtain ⟨calls,last,ex,record,_,same⟩ := admitted.history item (.head _)
   rw [image,post] at record
   refine ⟨images,(installed item member).trans image,⟨xs,ran⟩,?_,?_,calls,last,ex,record,same⟩
   · intro q m own
-    have valid := admitted.1.direct item (.head _) q m own
+    have valid := admitted.admitted.direct item (.head _) q m own
     exact ⟨valid.1,valid.2.1⟩
   · intro q m away u f own node
-    exact (admitted.1.nested item (.head _) q m away own node).1
+    exact (admitted.admitted.nested item (.head _) q m away own node).1
 
 private theorem Segment.link {j k : State} {qs} {all : List Frame} {a : σ}
     (seg : Segment guarded x code j qs k)

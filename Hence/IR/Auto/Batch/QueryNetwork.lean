@@ -151,9 +151,9 @@ theorem queriesFromActivation {policy : State → Frame → Address → σ → P
   refine ⟨d,s,fee,found,created,?_⟩
   intro op entry network xs fit
   obtain ⟨_,rule⟩ := all op
-  obtain ⟨qs,k,ran,_,same,_,_,_,result⟩ := rule xs fit
+  obtain ⟨qs,k,ran,_,same,_,checkedHistory⟩ := rule xs fit
   obtain ⟨_,last,_,record,_,slots⟩ :=
-    result _ (.head _)
+    checkedHistory.history _ (.head _)
   obtain ⟨_,_,_,a,invoked,initial,valid,good⟩ := v.constructor.deployed created
   obtain ⟨b,path,pre,exactSlots⟩ := FixedNetwork.audit v record (v.establish good initial.fits valid) initial
   have current : (project k d.request.addr).current = last.current := slots
