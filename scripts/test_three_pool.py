@@ -156,14 +156,16 @@ def peer_controls(package, proof, *, native_images=False):
     prefix = list(init[:-len(runtime)])
     compact = body + f"\ndef boot : EVM.Bytes := {prefix} ++ body\n"
     assert full in expected and statement == expected.replace(full, compact)
-    assert base.count("native_decide") == 1
+    assert "IR.FixedEntry.TailIndependent body DSL.ThreePool.abi.methods" in expected
+    assert "ThreePool.staticTail (by native_decide)" in base
+    assert base.count("native_decide") == 2
     # Only the four byte comparisons may change. All source equations remain
     # checked by the kernel, even with native image checks.
     assert fast.count("(by decide +kernel)") == 7
     assert "publicSource = DSL.ThreePool.publicBytes := (by decide +kernel)" in fast
     assert "Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel)" in fast
     assert fast == base.replace(":= by decide +kernel", ":= by native_decide")
-    assert fast.count("native_decide") == 5
+    assert fast.count("native_decide") == 6
     assert "native_decide" not in pool.request(files)[1]
     rejected(lambda: pool.run(pool.APPROVED, package, coin=proof), "require --link-peers")
     rejected(lambda: pool.run(pool.APPROVED, package, link=package / "bad"), "outside")

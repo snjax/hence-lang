@@ -942,12 +942,14 @@ def request(files, *, peers=None, native_images=False, history=None, requests=No
     imports = defs = claim = proof = ""
     if peers is not None:
         lp, coin = peers
-        imports = "import Hence.ThreePool.Linked\n"
+        imports = "import Hence.ThreePool.Linked\nimport Hence.ThreePool.StaticTail\n"
         defs = image("lpImage", lp) + image("coinImage", coin)
-        claim = "  ThreePool.Linked boot body lpImage coinImage ∧\n"
+        claim = ("  IR.FixedEntry.TailIndependent body DSL.ThreePool.abi.methods ∧\n"
+                 "  ThreePool.Linked boot body lpImage coinImage ∧\n")
         proof = f"""  have lpBytes : lpImage = CurveLP.code := by {compare}
   have coinBytes : coinImage = Token.code := by {compare}
   rw [lpBytes,coinBytes]
+  refine ⟨ThreePool.staticTail (by native_decide), ?_⟩
 """
         if history is None:
             proof += "  refine ⟨ThreePool.link (by native_decide), ?_⟩\n"
@@ -1256,7 +1258,7 @@ def build(*, linked=False):
     verify.WORK.mkdir(exist_ok=True)
     modules = [MODULE, "Hence.DSL.Fixed.Json", "Hence.ThreePool.Solvers", "Hence.IR.Auto.Batch.FixedNetwork"]
     if linked:
-        modules.append("Hence.ThreePool.Linked")
+        modules.extend(("Hence.ThreePool.Linked", "Hence.ThreePool.StaticTail"))
     lake_build.build(*modules)
 
 

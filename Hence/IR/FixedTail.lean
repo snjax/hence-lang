@@ -1,5 +1,5 @@
 import Hence.IR.FixedEntry
-import Hence.World.TailCheck
+import Hence.World.TailBody
 
 /-! Public noninterference obligation over arbitrary runtime calldata. The
 prefix may itself have a suffix, a dirty argument or a nonzero call value.
@@ -48,8 +48,11 @@ private theorem fee_eq (p : Bucket.Plan) (bs : Bytes) (full : 4 ≤ f.data.lengt
     World.Pure.input,Region.sig,Region.readAppend bs full,full,large,true_or,↓reduceIte]
   rfl
 
-theorem Checked.tails {fuel : Nat} (ok : Checked c plan hs rows guarded)
-    (body : checkedBodies c rows fuel = true) : TailIndependent c hs := by
+def sites (rows : List Row) : List (Nat × Nat) :=
+  rows.map fun r => (r.2, Bucket.body r.1.pc r.2)
+
+theorem Checked.suffixes (ok : Checked c plan hs rows guarded)
+    (body : ∀ site ∈ sites rows, Tail.Body c site.1 site.2) : TailIndependent c hs := by
   intro j f h code mem hit full bs
   let g := {f with data := f.data ++ bs}
   by_cases native : World.Calls.precompile f.codeAt = false
@@ -74,12 +77,10 @@ theorem Checked.tails {fuel : Nat} (ok : Checked c plan hs rows guarded)
       · simp only [show g.value = f.value from rfl,landing,valid,↓reduceIte] at a b
         by_cases paid : fee plan f h guarded ≤ f.gas
         · rw [a.paid paid,b.paid paid]
-          apply Tail.checked (bs := bs) (fuel := fuel) (size := h.size) (xs := [])
-          · have pass := List.all_eq_true.mp body _ member
-            rw [← code] at pass
-            exact pass
-          · simp [TailCheck.Fits]
-          · exact full
+          have good : Tail.Body c h.size (Bucket.body m.pc h.size) :=
+            body _ (List.mem_map_of_mem (f := fun r : Row => (r.2,Bucket.body r.1.pc r.2)) member)
+          exact good (p := next (start j f) (fee plan f h guarded)
+            ⟨Bucket.body m.pc h.size,[],[]⟩ j) code rfl full j bs
         · rw [a.low (Nat.lt_of_not_ge paid),b.low (Nat.lt_of_not_ge paid)]; rfl
       · simp only [show g.value = f.value from rfl,landing,valid,↓reduceIte] at a b
         have deny := GatedBucket.rejection ok.router
@@ -99,5 +100,18 @@ theorem Checked.tails {fuel : Nat} (ok : Checked c plan hs rows guarded)
         (installed.run_locked (f := g) native busy).symm
   · have yes : World.Calls.precompile f.codeAt = true := by cases v : World.Calls.precompile f.codeAt <;> simp_all
     simp only [World.Execution.run,yes,↓reduceIte]
+
+theorem Checked.tails {fuel : Nat} (ok : Checked c plan hs rows guarded)
+    (body : checkedBodies c rows fuel = true) : TailIndependent c hs := by
+  apply ok.suffixes
+  intro site mem
+  obtain ⟨r,member,rfl⟩ := List.mem_map.mp mem
+  intro p code pc full j bs
+  have pass := List.all_eq_true.mp body _ member
+  apply Tail.checked j bs (size := r.2) (fuel := fuel) (xs := [])
+  · rw [code,pc]
+    exact pass
+  · simp [TailCheck.Fits]
+  · exact full
 
 end Hence.IR.FixedEntry

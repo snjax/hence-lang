@@ -1499,6 +1499,7 @@ Hence.World.StaticRead
 
 [three-linked Required abi-three]
 +three
+Hence.IR.FixedTail
 Hence.CurveLP.Arguments
 Hence.CurveLP.Code
 Hence.CurveLP.Dispatch

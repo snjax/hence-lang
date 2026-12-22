@@ -121,6 +121,8 @@ def check_linked_trust(proof, native_images):
     assert report["theorem"] == "Hence.Request.delivered" and report["policy"] == "native"
     assert report["sourceProofSHA256"] == digest(proof.read_bytes())
     expected = {
+        "decide (Hence.World.Execution.Tail.Graph.all Hence.World.Execution.Tail.Graph.plain "
+        "Hence.ThreePool.code (Hence.IR.FixedEntry.sites Hence.ThreePool.rows) = true) = true",
         "decide (Hence.IR.Auto.FrameProof.Remote.networkChecks Hence.ThreePool.code "
         "Hence.ThreePool.roles "
         "[Hence.CurveLP.code, Hence.Token.code, Hence.Token.code, Hence.Token.code] "
