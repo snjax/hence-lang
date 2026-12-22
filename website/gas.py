@@ -173,6 +173,7 @@ def pool_prices(run):
     history = (folder / "history.jsonl").read_bytes()
     if (inputs["historySHA256"] != hashlib.sha256(history).hexdigest()
             or inputs["trainingSHA256"] != selected["historySHA256"]
+            or inputs["trainingSHA256"] != hashlib.sha256((folder.parent / "history.jsonl").read_bytes()).hexdigest()
             or inputs["selectionSHA256"] != hashlib.sha256((training / "settings.tsv").read_bytes()).hexdigest()
             or any(inputs[k] != selected[k] for k in ("images", "versions", "sources", "hardfork"))):
         raise ValueError("Pool history or frozen programs changed")

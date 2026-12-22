@@ -31,6 +31,22 @@ class Performance(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "book/receipts.tsv"):
                     gas.check_evidence()
 
+    def test_training_history_must_match_the_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pool = Path(tmp) / "project_pool"
+            shutil.copytree(gas.RESULTS / "project_pool", pool)
+            with patch.object(gas, "RESULTS", Path(tmp)):
+                run = gas.Run("project_pool/holdout")
+                gas.pool_prices(run)
+                # Both metadata files still agree with each other.
+                path = pool / "history.jsonl"
+                raw = path.read_bytes()
+                changed = raw.replace(b'"gasLimit":1000000', b'"gasLimit":999999', 1)
+                self.assertNotEqual(raw, changed)
+                path.write_bytes(changed)
+                with self.assertRaisesRegex(ValueError, "Pool history"):
+                    gas.pool_prices(run)
+
     def test_independent_minima_and_ties(self):
         # A wins total, B wins calls, C wins deployment. Only comparing with A would pass.
         rivals = [peer("A", 101, 102), peer("B", 150, 99), peer("C", 100, 150)]
