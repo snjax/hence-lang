@@ -1,4 +1,4 @@
-"""Execute linked ThreePool view, fee and proposal examples on the pinned Cancun node."""
+"""Execute linked ThreePool view, fee, unit and proposal examples on the pinned Cancun node."""
 import argparse
 from contextlib import contextmanager
 from itertools import permutations
@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "experiment/curve"), str(ROOT / "bench")]
@@ -94,32 +95,70 @@ def proposals(folder):
         print("Checked both fee caps and both proposal delays at their exact Cancun boundaries")
 
 
-def charges(folder):
-    assert len(methods_for(folder, "ThreePoolCharge.hence")) == 38
+def save_history(node, folder, out):
+    from anvil_history import record, serialize
+    from three_pool_history import artifacts, ROLES, INDICES
+
+    images, _ = artifacts(folder)
+    codes = {role: images[i] for role, i in zip(ROLES, INDICES, strict=True)}
+    signatures = [
+        "set_minter(address)", "approve(address,uint256)", "add_liquidity(uint256[3],uint256)",
+        "commit_new_fee(uint256,uint256)", "exchange(int128,int128,uint256,uint256)",
+        "remove_liquidity_one_coin(uint256,int128,uint256)", "get_dy(int128,int128,uint256)",
+        "get_dy_underlying(int128,int128,uint256)", "calc_withdraw_one_coin(uint256,int128)",
+    ]
+    methods = {curve.data(sig): sig.split("(")[0] for sig in signatures}
+    rows, gas = record(node.rpc, ROLES, codes, methods)
+    assert len(rows) == 41 and sum(not r["ok"] for r in rows) == 7
+    out.mkdir(parents=True)
+    for name, content in serialize(rows, gas, "ThreePool").items():
+        (out / name).write_text(content)
+    print(f"Saved {len(rows)} transactions and {sum(gas)} gas for --replay {out}")
+
+
+def charges(folder, history=None):
+    trades(folder, "ThreePoolCharge.hence", 2, history)
+
+
+def units(folder, history=None):
+    with patch.object(curve, "UNIT", [10**18, 10**8, 10**8]):
+        trades(folder, "ThreePoolUnits.hence", 1, history)
+
+
+def trades(folder, example, divisor, history):
+    assert len(methods_for(folder, example)) == 38
     with deployed(folder) as (node, pool, lp):
+        coins = [f"0x{node.read(pool, 'coins(uint256)', i):040x}" for i in range(3)]
+        node.tx(lp, curve.data("set_minter(address)", pool))
         # The proposal cap keeps its original numerator, even though it used
         # to coincide with the denominator. Changing both would miss this test.
         node.tx(pool, curve.data("commit_new_fee(uint256,uint256)", 0, 10**10 + 1), success=False)
-        coins = [f"0x{node.read(pool, 'coins(uint256)', i):040x}" for i in range(3)]
-        node.tx(lp, curve.data("set_minter(address)", pool))
         for coin in coins:
             node.tx(coin, curve.data("approve(address,uint256)", pool, curve.MAX))
         amounts = [500_000 * unit for unit in curve.UNIT]
         node.tx(pool, curve.data("add_liquidity(uint256[3],uint256)", *amounts, 0))
         state = curve.observe(node, pool, coins, lp)
         # Exact change of units for the independent reference with divisor 10^10.
-        assert curve.FEE % 2 == curve.ADMIN_FEE % 2 == 0
+        assert state["lpSupply"] == state["lpBalance"] == 1_500_000 * 10**18
+        assert node.read(pool, "get_virtual_price()") == 10**18
+        assert curve.FEE % divisor == curve.ADMIN_FEE % divisor == 0
         for i, j in permutations(range(3), 2):
             dx = 1000 * curve.UNIT[i] + 11
-            expected = curve.quote(state["reserves"], curve.A, curve.FEE // 2,
-                                   curve.ADMIN_FEE // 2, i, j, dx)
+            expected = curve.quote(state["reserves"], curve.A, curve.FEE // divisor,
+                                   curve.ADMIN_FEE // divisor, i, j, dx)
             for name in ("get_dy", "get_dy_underlying"):
-                assert node.read(pool, name + "(int128,int128,uint256)", i, j, dx) == expected["quote"]
+                sig = name + "(int128,int128,uint256)"
+                assert node.read(pool, sig, i, j, dx) == expected["quote"]
+                if history:
+                    node.tx(pool, curve.data(sig, i, j, dx))
             swap = "exchange(int128,int128,uint256,uint256)"
             dy = expected["exchange"]
             node.tx(pool, curve.data(swap, i, j, dx, dy + 1), success=False)
             assert state == curve.observe(node, pool, coins, lp)
-            node.tx(pool, curve.data(swap, i, j, dx, dy))
+            # A permissive minimum exposes an independently mis-scaled payment
+            # even if the quote and the slippage-rejection test both passed.
+            minimum = 1 if example == "ThreePoolUnits.hence" else dy
+            node.tx(pool, curve.data(swap, i, j, dx, minimum))
             after = curve.observe(node, pool, coins, lp)
             delta = [0, 0, 0]
             delta[i], delta[j] = dx, -dy
@@ -130,7 +169,19 @@ def charges(folder):
                 assert after["reserves"][k] == state["reserves"][k] + change - admin
             assert node.read(pool, "admin_balances(uint256)", j) == after["inPool"][j] - after["reserves"][j]
             state = after
-        print("Checked the proposal cap, both quotes, payment, reserves, admin fees and rollback in six directions")
+        for j in range(3):
+            sig = "calc_withdraw_one_coin(uint256,int128)"
+            out = node.read(pool, sig, 10**18, j)
+            if history:
+                node.tx(pool, curve.data(sig, 10**18, j))
+            node.tx(pool, curve.data("remove_liquidity_one_coin(uint256,int128,uint256)", 10**18, j, out))
+            after = curve.observe(node, pool, coins, lp)
+            assert after["wallet"][j] - state["wallet"][j] == out > 0
+            assert after["lpSupply"] == state["lpSupply"] - 10**18
+            state = after
+        if history:
+            save_history(node, folder, history)
+        print("Checked both quotes, transfers, admin fees and rollback in six directions and three exits")
 
 
 if __name__ == "__main__":
@@ -141,6 +192,13 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--policy", dest="run", action="store_const", const=proposals)
     modes.add_argument("--charge", dest="run", action="store_const", const=charges)
+    modes.add_argument("--units", dest="run", action="store_const", const=units)
     parser.set_defaults(run=check)
+    parser.add_argument("--history", type=Path, help="save a fresh --charge or --units workload for --replay")
     options = parser.parse_args()
-    options.run(options.package)
+    if options.history:
+        if options.run not in (charges, units):
+            parser.error("--history requires --charge or --units")
+        options.run(options.package, options.history)
+    else:
+        options.run(options.package)

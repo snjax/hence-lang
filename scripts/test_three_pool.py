@@ -30,13 +30,15 @@ def checked_rate(files, source, package):
     # Same rate, different public methods. Even a forged build hint
     # must not allow this declaration to certify a 38-method runtime.
     extra = rate.replace(b"}", b"external view started() = initialTime }")
-    with patch.object(pool, "parse_config", return_value=(3, 8, (), (5000000000, 10000000000, 259200, 10000000000))):
+    with patch.object(pool, "parse_config", return_value=(3, 8, (), (5000000000, 10000000000, 259200, 10000000000, 10**12))):
         rejected(lambda: pool.certify({**priced, pool.RATE: extra}), "rfl")
         policy = rate.replace(b"{", b"{ const maxFee = 4999999999 ")
         rejected(lambda: pool.certify({**priced, pool.RATE: policy}), "decide")
         charge = rate.replace(b"}", b"checked charge(a: UInt, b: UInt) = a * b / 20000000000 }")
         rejected(lambda: pool.certify({**priced, pool.RATE: charge}), "decide")
-    print("Checked commuted lpRate and rejected forged rate, charge, views and proposal policy", flush=True)
+        units = rate.replace(b"{", b"{ const pairedDecimals = 8 ")
+        rejected(lambda: pool.certify({**priced, pool.RATE: units}), "decide")
+    print("Checked commuted lpRate and rejected forged rate, charge, views, units and proposal policy", flush=True)
 
 
 def selected_formulas(files, folder):

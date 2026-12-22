@@ -406,6 +406,8 @@ contract ThreePool {
 }
 ```
 
+Set `const pairedDecimals = 8` before `lpRate` for assets with 18, 8 and 8 decimal places. The default is 18, 6 and 6. The compiler derives `reserveMultipliers` for prices and settlement. See [reserve units and a replayable exchange history](../examples/historical/ThreePool.md#change-reserve-units).
+
 An optional second rule, `checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000`, changes the denominator used for quotes, settlements, liquidity fees and admin accrual. See the [six-direction exchange test](../examples/historical/ThreePool.md#change-the-fee-denominator). The CLI reports this divisor in `charge.denominator`.
 
 To expose an existing field, add a line such as `external view paused() = killed` after the rule and before the closing brace. The [extended example](../examples/historical/ThreePoolViews.hence) exports a deadline, the LP token address and the pause bit. The model supplies the return types. Both profiles support up to 16 extra scalar projections. Unknown fields, duplicate names and selector collisions fail validation. See the [complete example](../examples/historical/ThreePool.md#change-the-fee-or-expose-a-field).

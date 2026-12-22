@@ -17,7 +17,8 @@ theorem otherCoin {i j : Nat} (h : valid i j) :
   omega
 
 theorem rawRate (i : Nat) :
-    rate i = if i = 0 then 10^18 else 10^30 := by
+    rate i = if i = 0 then 10^18 else
+      (by_elab return Lean.toExpr (pairedScale * precision)) := by
   unfold rate unit
   split <;> rfl
 

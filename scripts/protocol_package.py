@@ -40,9 +40,10 @@ def explain(engine, files):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = files[pool.RATE]
-        n, d, _, (fee, admin, delay, divisor) = pool.parse_config(raw)
+        n, d, _, (fee, admin, delay, divisor, scale) = pool.parse_config(raw)
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
         print(f"Internal charge(amount, rate) = amount * rate / {divisor}")
+        print(f"Reserve multipliers [1, {scale}, {scale}]")
         print(f"Proposals maxFee = {fee}, maxAdminFee = {admin}, adminDelay = {delay} seconds")
         if files.keys() == {pool.RATE}:
             files = pool.approved(pool.APPROVED)
@@ -160,7 +161,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
         config = pool.parse_config(raw)
-        n, d, _, (fee, admin, delay, divisor) = config
+        n, d, _, (fee, admin, delay, divisor, scale) = config
         # Reuse only identical policy, projections and operands. Reducing the
         # fraction here would silently change the multiplication boundary.
         # The delivery still proves equality to the unmodified input AST.
@@ -174,6 +175,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests)
         report["lpRate"] = {"numerator": n, "denominator": d}
         report["charge"] = dict(denominator=divisor)
+        report["reserveMultipliers"] = [1, scale, scale]
         report["proposals"] = dict(maxFee=fee, maxAdminFee=admin, adminDelay=delay)
         return report
     if engine == "market-slices" or model:

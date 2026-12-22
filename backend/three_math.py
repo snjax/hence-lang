@@ -88,12 +88,12 @@ def emit_ramp(image, *, reject="reject", label="ramp", live_only=False):
     image.emit(f"{label}.up: DEST DUP4 SWAP1 SUB {checked('MUL!', reject)} DIV SWAP1 ADD SWAP1 JUMP")
 
 
-def emit_quote(image, *, fee_denominator=10**10, reject="reject", d="getD", y="solveY"):
+def emit_quote(image, *, fee_denominator=10**10, precision=10**18, unit=10**12, reject="reject", d="getD", y="solveY"):
     """[x,y,z,amp,fee,i,j,dx,ret,...] -> [dy,...]. Raw reserves, distinct i,j < 3.
     gross omits fee and returns scaled output before fees. All preserve memory.
     Emit both solvers separately to share them with the other operations.
     """
-    p, rate, unit = 10**18, 10**30, 10**12
+    p, rate = precision, unit * precision
     for suffix in ("", "Underlying"):
         quote, gross = "getDy"+suffix, "gross"+suffix
         price = f"{unit} 1" if suffix else f"{rate} {p}"

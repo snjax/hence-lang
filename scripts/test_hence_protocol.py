@@ -96,7 +96,17 @@ def main():
         policy = hence("explain", original / "ThreePoolPolicy.hence", *flags)
         assert "maxFee = 3000000, maxAdminFee = 7000000000, adminDelay = 172800" in policy
         assert policy.split("Methods  ")[1].strip().split(", ") == public
+        assert "Reserve multipliers [1, 1000000000000, 1000000000000]" in policy
+        for decimals, scale in (("0", 10**18), ("4 + 4", 10**10), ("18", 1)):
+            changed.write_bytes(expected.replace(b"{", f"{{ const pairedDecimals = {decimals} ".encode()))
+            result = hence("explain", changed, *flags)
+            assert f"Reserve multipliers [1, {scale}, {scale}]" in result
+            assert result.split("Methods  ")[1].strip().split(", ") == public
         for declaration, reason in (
+            (b"pairedDecimals = 19", "pairedDecimals must be at most 18"),
+            (b"pairedDecimals = 3 - 5", "undefined constant"),
+            (b"pairedDecimals = 3 / 0", "undefined constant"),
+            (b"pairedDecimals = 8 const pairedDecimals = 6", "duplicate constant"),
             (b"maxFees = 1", "unknown governance constant"),
             (b"maxFee = 3 const maxFee = 4", "duplicate constant"),
             (b"adminDelay = 0", "positive adminDelay"),
@@ -107,7 +117,7 @@ def main():
         ):
             changed.write_bytes(expected.replace(b"{", b"{ const " + declaration + b" "))
             hence("explain", changed, *flags, reject=reason)
-        print("Checked proposal limits, unchanged ABI and seven malformed constants", flush=True)
+        print("Checked proposal limits, unchanged ABI and malformed constants", flush=True)
         views = original / "ThreePoolViews.hence"
         more = hence("explain", views, *flags).split("Methods  ")[1].strip().split(", ")
         assert more == public + ["deadline", "lp", "paused"]
@@ -115,7 +125,7 @@ def main():
             (b"external view x() = sender", "unknown or ambiguous scalar field"),
             (b"external view fee() = token", "method fee already exists"),
             (b"external view x() = fee external view x() = token", "duplicate view"),
-            (b"external view x() = fee + 1", "optional views"),
+            (b"external view x() = fee + 1", "expected a view or the end"),
         ):
             changed.write_bytes(expected.replace(b"}", new + b" }"))
             hence("explain", changed, *flags, reject=reason)
@@ -134,13 +144,13 @@ def main():
             (expr, b"{ let z = 1 / 0 return fee * 301 / 800 }", "unused local binding"),
             (b"fee * 301 / 800", b"fee / 800 * 301", "multiplied and divided"),
             (expr, b"= 301 * (fee / 800)", "multiplied and divided"),
-            (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "multiplied and divided"),
+            (b"}", b"checked x(fee: Nat) = fee * 3 / 8 }", "two parameters"),
         ):
             assert expected.count(old) == 1
             changed.write_bytes(expected.replace(old, new))
             hence("build", changed, "bad", *flags, reject=reason)
             assert not (cwd / "bad").exists()
-        print("Checked lpRate folding, ABI and twelve invalid source edits", flush=True)
+        print("Checked lpRate folding, reserve units, ABI and invalid source edits", flush=True)
         if opts.specialize:
             package = cwd / "specialized"
             built = json.loads(hence("build", rule, package, *flags).splitlines()[-1])
@@ -182,6 +192,7 @@ def main():
                 report = json.loads(out.splitlines()[-1])
                 assert report["scope"] == scope
                 if source == pool:
+                    assert report["reserveMultipliers"] == [1, 10**12, 10**12]
                     assert report["lpRate"] == {"numerator": 3, "denominator": 8}
                     assert (folder / three.RATE).read_bytes() == (pool / three.RATE).read_bytes()
                 assert report["trust"]["policy"] == ("native" if native else "kernel")

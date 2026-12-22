@@ -21,6 +21,7 @@ def governanceFor (raw : List Nat) : Except String Governance := do
   let mut g : Governance := {}
   for (key, value) in args do
     match key with
+    | "pairedDecimals" => discard (pairedScaleFor raw)
     | "maxFee" => g := { g with maxFee := value }
     | "maxAdminFee" => g := { g with maxAdminFee := value }
     | "adminDelay" => g := { g with adminDelay := value }

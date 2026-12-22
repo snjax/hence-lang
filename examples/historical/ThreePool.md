@@ -50,6 +50,31 @@ python3 -B scripts/test_three_pool_views.py --charge .work/Charge
 
 The checkout test uses the pinned Anvil node and benchmark constructor values. It checks both quotes, the minimum payout, rollback, actual token transfers, reserves and admin accrual in all six directions.
 
+## Change reserve units
+
+[ThreePoolUnits.hence](ThreePoolUnits.hence) sets both secondary assets to eight decimal places. Coin 0 always has 18. The pool holds and pays native units. For the invariant it multiplies coins 1 and 2 by `10^(18 - pairedDecimals)`. An eight-decimal token amount of 100,000,000 therefore contributes the same normalized reserve as 10¹⁸ units of coin 0.
+
+```text
+contract ThreePool {
+  const pairedDecimals = 8
+
+  checked lpRate(fee: UInt) = fee * 3 / 8
+}
+```
+
+The default is 6. Lean accepts a checked constant expression from 0 through 18 and binds the reserve multipliers to the approved source. This is a denomination assumption about the assets. The pool never reads an ERC-20 metadata string or calls `decimals()` to infer it. Assigning the wrong denomination changes the economics.
+
+```sh
+src=examples/historical/ThreePoolUnits.hence
+hence build "$src" .work/Eight --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py --units .work/Eight --history .work/Trades
+hence verify "$src" .work/Eight --engine three-pool-linked --trust native --replay .work/Trades
+```
+
+Use fresh output paths in a checkout with the pinned Anvil. The test checks the initial LP price, both quote methods, actual receipts and rollback on every route, then redeems LP shares separately for each asset. Each successful swap accepts a minimum of one base unit. A bad conversion can pass both quote checks yet pay only a fraction of the quoted amount. The test measures wallet and pool deltas against an independent calculation.
+
+The last command binds the five deployments and those transactions to the verified model. For the fee example, use `--charge` in place of `--units` with the corresponding source and package. A recorded history covers the calls in that history.
+
 ## Set limits on proposals
 
 In [ThreePoolPolicy.hence](ThreePoolPolicy.hence) the owner can propose a swap fee up to 0.03% and an admin share up to 70% of the fee. The owner must wait two days before applying a fee change or transferring ownership.
@@ -82,7 +107,7 @@ python3 -B scripts/test_three_pool_views.py --policy .work/Policy
 
 The last command uses the checkout and pinned Anvil. It tries both caps plus one, queues both caps exactly, then tests both actions one second before their deadlines and at the deadlines. The ABI stays at 38 methods. Lean parses the approved bytes again and checks all three parameters against the model used in the bytecode proof.
 
-The file extends a local model. It accepts the three optional constants, the required `lpRate` rule, an optional `charge` rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
+The file extends a local model. It accepts the optional denomination and three proposal constants, the required `lpRate` rule, an optional `charge` rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
 
 ## What the certificate covers
 

@@ -32,9 +32,29 @@ def Triple.set (b : Triple) (i n : Nat) : Triple :=
 def Triple.Fits (b : Triple) : Prop := b.x < 2^256 ∧ b.y < 2^256 ∧ b.z < 2^256
 
 def precision : Nat := 10^18
-def unit (i : Nat) : Nat := if i = 0 then 1 else 10^12
-def rate (i : Nat) : Nat := unit i * precision
 def ruleBytes := (include_str "ThreePool.hence").toUTF8.data.toList.map UInt8.toNat
+
+/-- Coin 0 uses 18 decimals. The two other assets share a denomination.
+    Keep reserves in native units and normalize them only for pricing. -/
+def pairedExponent (raw : List Nat) : Except String Nat := do
+  let (params, _) ← Checked.Scale.parameters raw "ThreePool"
+  let d := (params.lookup "pairedDecimals").getD 6
+  if h : d ≤ 18 then return UInt.subExact 18 d h
+  else throw "pairedDecimals must be at most 18"
+
+def pairedScaleFor (raw : List Nat) : Except String Nat :=
+  (pairedExponent raw).map (10 ^ ·)
+
+-- Replay orients checked products of powers before eliminating binds.
+-- Keep the power explicit so a new denomination uses the same proof rule.
+def unit (i : Nat) : Nat :=
+  if i = 0 then 1 else 10 ^ (by_elab
+    match pairedExponent ruleBytes with
+    | .ok e => return Lean.toExpr e
+    | .error reason => Lean.throwError reason)
+
+def pairedScale : Nat := unit 1
+def rate (i : Nat) : Nat := unit i * precision
 
 def chargeSource (raw : List Nat) :=
   Checked.ProductRate.source raw "ThreePool" "lpRate" "charge" (10^10)
