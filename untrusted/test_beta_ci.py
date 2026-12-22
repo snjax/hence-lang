@@ -103,6 +103,21 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different npm archives"):
                 beta_ci.reconcile(paths, current)
 
+    def test_saved_measurements_alone_do_not_qualify(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            path = Path(tmp) / "checks/gas.json"
+            data = json.loads(path.read_text())
+            self.assertIn([*beta_ci.PY, "bench/beta_performance.py", ".work/beta-gas"],
+                          [stage["command"] for stage in data["stages"]])
+            data["stages"] = data["stages"][:1]
+            self.assertEqual(data["stages"][0]["command"],
+                             [*beta_ci.PY, "website/gas.py", "--qualify"])
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
+                beta_ci.reconcile(paths, current)
+
     def test_incomplete_holdout_run(self):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:

@@ -33,7 +33,12 @@ SUITES = {
     "protocols": [("npm", "test", "--", "--protocols")],
     "holdouts": [ANVIL, ("bash", "npm/holdouts.sh"), ("bash", "npm/holdouts.sh", "--third")],
     "stable": [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", ".work/beta-full")],
-    "gas": [(*PY, "website/gas.py", "--qualify")],
+    "gas": [
+        (*PY, "website/gas.py", "--qualify"),
+        (*PY, "bench/test_beta_performance.py"),
+        (*PY, "bench/toolchain.py"),
+        (*PY, "bench/beta_performance.py", ".work/beta-gas"),
+    ],
 }
 
 

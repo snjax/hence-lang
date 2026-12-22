@@ -194,7 +194,7 @@ After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally i
 
 ### Reconcile a candidate
 
-Run the four jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. The full Stable run uses its own output directory. The gas check evaluates the measurements tracked by that commit. It does not regenerate them.
+Run the four jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. Use fresh output directories for Stable (`.work/beta-full`) and gas (`.work/beta-gas`). The gas job checks the published inputs, verifies the pinned toolchain, rebuilds the token and four pool packages and replays the Cancun comparisons. It requires the new token receipts, pool measurements and evidence manifest to match the frozen data. The evidence includes the hashes of the Lean proofs and their native trust reports. A previous report that only checked saved measurements cannot qualify a new candidate.
 
 ```sh
 python3 -B untrusted/beta_ci.py protocols
