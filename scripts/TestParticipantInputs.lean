@@ -1,3 +1,4 @@
+import Hence.CurveLP.Arguments
 import Hence.IR.Auto.Batch.JournalClosed
 import Hence.ThreePool.Linked
 import Hence.CurveLP.Wire
@@ -46,6 +47,8 @@ example : Participants.abiOK ThreePool.roles CurveLP.textSource.owner = true := 
 example : Participants.abiOK [[⟨"transfer",[.scalar .uint,.scalar .uint],[],false⟩]]
     CurveLP.textSource.owner = false := by decide +kernel
 
+attribute [local irreducible] Dynamic.Installed
+
 abbrev images := [CurveLP.code,Token.code,Token.code,Token.code]
 example {peers : Images} {txs : List Transaction} {roots : List Root}
     {books : List Book} {initial : DSL.State}
@@ -56,6 +59,7 @@ example {peers : Images} {txs : List Transaction} {roots : List Root}
     (family : AuthoredOn (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp
       CurveLP.External.withKeys initial CurveLP.textSource (CurveLP.Accepts .set_name)
       (fun _ => CurveLP.External.rejection))
+    (present : installed ThreePool.init ThreePool.code peers txs lp CurveLP.External.catalog = true)
     (total : ExceptTotal (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp
       (CurveLP.Accepts .set_name))
     (stable : StableRole (deploy ((ThreePool.init,ThreePool.code)::peers) txs roots) lp CurveLP.textSource.key)
@@ -74,7 +78,18 @@ example {peers : Images} {txs : List Transaction} {roots : List Root}
     Participants.Closed ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
       ThreePool.storage ThreePool.Bounds ThreePool.plan DSL.ThreePool.methods ThreePool.groups
       ThreePool.Ready peers txs roots lp books CurveLP.External.withKeys initial
-      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) .ordinary :=
-  ⟨Participants.closed network origins family stable query frames exposed ordinary (by decide +kernel),
-   Participants.closedOrdinary network origins family stable query frames exposed ordinary (by decide +kernel) total⟩
+      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) .ordinary ∧
+    Participants.Closed ThreePool.init ThreePool.code ThreePool.creationPlan DSL.ThreePool.init
+      ThreePool.storage ThreePool.Bounds ThreePool.plan DSL.ThreePool.methods ThreePool.groups
+      ThreePool.Ready peers txs roots lp books CurveLP.External.withKeys initial
+      CurveLP.textSource (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection)
+      (.decoded (Dynamic.fields DSL.CurveLP.rename.params) (CurveLP.price .set_name + 214)) :=
+  by
+    have abi : Participants.abiOK ThreePool.roles CurveLP.textSource.owner = true := by decide +kernel
+    have reader := CurveLP.installedArguments
+    unfold CurveLP.InstalledArguments at reader
+    have withoutSetup := Participants.closedDecoded network origins family stable query frames exposed ordinary abi total present reader
+    exact ⟨Participants.closed network origins family stable query frames exposed ordinary abi,
+      Participants.closedOrdinary network origins family stable query frames exposed ordinary abi total,
+      withoutSetup⟩
 end Hence.Tests.ParticipantInputs

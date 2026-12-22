@@ -324,11 +324,12 @@ def inputs(work, package, rows):
     assert "JournalReplay.Participants.Closed boot body" in proof.read_text()
     assert "JournalReplay.Participants.closed journals origins family stable query" in proof.read_text()
     ordinary = extra["ordinaryHistories"]
-    assert ordinary["domain"] == "JournalReplay.Participants.admitOrdinary"
+    assert ordinary["domain"] == "JournalReplay.Participants.admitDecoded"
     assert ordinary["appliesToInputs"] is False
-    assert ordinary["excluded"] == dict(target="lp", selector="0xe1430e06", minBytes=68, value=0)
-    assert "JournalReplay.Participants.closedOrdinary journals origins family stable query" in proof.read_text()
-    assert "CurveLP.External.rejection) .ordinary ∧" in proof.read_text()
+    assert ordinary["excluded"] == dict(target="lp", selector="0xe1430e06", minBytes=68,
+                                        value=0, minFrameGas=290, validTextBounds=[64, 32])
+    assert "JournalReplay.Participants.closedDecoded journals origins family stable query" in proof.read_text()
+    assert "(.decoded (Dynamic.fields DSL.CurveLP.rename.params) (CurveLP.price .set_name + 214)) ∧" in proof.read_text()
     book = extra["addressBook"]
     assert book["theorem"] == "JournalReplay.Participants.Certified"
     assert book["completion"]["scope"] == "JournalReplay.setupScope"

@@ -1,5 +1,6 @@
 import Hence.IR.Auto.Batch.ParticipantInputs
 import Hence.IR.Auto.JournalBudget
+import Hence.IR.Auto.DynamicFrame
 
 /-! Admission independent of later receipts or storage keys. A retained
     ordinary handoff is checked on the activation ledger. Every subsequent
@@ -33,12 +34,42 @@ def admit (a : Deployment) (who : List Nat) (token : Address) (books : List Book
     Budget.check a.entry (i::rest) &&
     preflight who token books (i::rest)
 
-/-- With no required setup, the only excluded dispatch on a known site
-    is the provider's exceptional entry. This never runs a request. -/
-def admitOrdinary (a : Deployment) (who : List Nat) (token : Address) (books : List Book)
+/-- A bounded reader has two ways to stop before the first interaction.
+    At exactly the quoted cost a well-formed request can reach the body. -/
+def stops (fs : List Dynamic.Field) (cost : Nat) (f : Frame) : Bool :=
+  f.gas < cost || (Dynamic.stack (f.data.drop 4) fs []).isNone
+
+theorem stops.sound {fs : List Dynamic.Field} {cost pc : Nat} {f : Frame} {j : State}
+    (reader : Dynamic.Installed code accepts pc cost fs)
+    (native : Calls.precompile f.codeAt = false) (same : j.ledger.code f.codeAt = code)
+    (hit : accepts (Pure.input f)) (early : stops fs cost f = true) :
+    ∃ o, World.Execution.run j f = some o ∧ o.observed = [] := by
+  have path := reader j f native same hit
+  unfold stops at early
+  cases result : Dynamic.stack (f.data.drop 4) fs [] <;> rw [result] at path early
+  · obtain ⟨gas,done⟩ := path
+    exact ⟨_,done,by split <;> rfl⟩
+  · have low : f.gas < cost := by simpa using early
+    refine ⟨⟨j,.exception,0,[]⟩,?_,rfl⟩
+    unfold World.Execution.run
+    rw [ite_eq_right (by simp [native])]
+    exact Straight.low path low j
+
+/-- No setup is needed. Screen the exceptional dispatch on its frame alone.
+    The selected early-exit predicate needs a certificate in ordinaryRun. -/
+private def screen (early : Frame → Bool) (a : Deployment) (who : List Nat) (token : Address) (books : List Book)
     (accepts : ExceptionSet) [DecidablePred accepts] (xs : List Request) : Bool :=
-  direct a xs && xs.all (fun i => i.frame.owner != token || !decide (accepts (Pure.input i.frame))) &&
+  direct a xs && xs.all (fun i => i.frame.owner != token ||
+    !decide (accepts (Pure.input i.frame)) || early i.frame) &&
     Budget.check a.entry xs && preflight who token books xs
+
+def admitOrdinary (a : Deployment) (who : List Nat) (token : Address) (books : List Book)
+    (accepts : ExceptionSet) [DecidablePred accepts] :=
+  screen (fun _ => false) a who token books accepts
+
+def admitDecoded (fs : List Dynamic.Field) (cost : Nat) (a : Deployment) (who : List Nat)
+    (token : Address) (books : List Book) (accepts : ExceptionSet) [DecidablePred accepts] :=
+  screen (stops fs cost) a who token books accepts
 
 section Inputs
 variable [DecidablePred accepts]
@@ -159,7 +190,8 @@ private theorem provider
     contradiction
 
 /-- Lift the top-level domain to all observed frames. A provider entry
-    outside the ordinary dispatch must find the client in the control slot. -/
+    outside ordinary dispatch must find the client in the control slot
+    or terminate without any children. -/
 private theorem covered {d : Option Deployment}
     (frames : ParticipantFrames d token roles codes)
     (writer : Provider d token key sig accepts) (abi : abiOK roles sig = true)
@@ -167,7 +199,8 @@ private theorem covered {d : Option Deployment}
     (domain : ∀ i ∈ xs, audience token books i.frame ⊆ who)
     (authorized : ∀ before (i : Request) rest qs k, xs = before ++ i :: rest →
       driveJournal a.entry before = some (qs,k) → i.frame.owner = token →
-      ¬ accepts (Pure.input i.frame) ∨ (project k token).current key = a.client.target.val) :
+      (¬ accepts (Pure.input i.frame) ∨ (project k token).current key = a.client.target.val) ∨
+      ∀ o, World.Execution.run (i.credit k) i.frame = some o → o.observed = []) :
     inBook who token books (inspect a.entry xs).1 = true := by
   generalize seen : inspect a.entry xs = pair
   obtain ⟨qs,k⟩ := pair
@@ -188,9 +221,13 @@ private theorem covered {d : Option Deployment}
   · intro q h own
     obtain ⟨before,i,after,earlier,mid,o,eq,admitted,ran,_,site,_,actual,rfl⟩ :=
       callPrefix fit played h
-    apply writer a image before earlier mid admitted ran i own site _ o actual
     have joined : xs = before ++ i :: (after ++ later) := by rw [splitPast,eq,List.append_assoc]; rfl
-    exact authorized _ _ _ _ _ joined ran own
+    rcases authorized _ _ _ _ _ joined ran own with auth | silent
+    · exact writer a image before earlier mid admitted ran i own site auth o actual
+    · intro x mem
+      have empty : x ∈ o.observed := mem
+      rw [silent o actual] at empty
+      contradiction
 
 /-- Use strictly shorter actual prefixes when resolving a dynamic call.
     In particular, the ledger used to justify a query never includes the
@@ -206,6 +243,7 @@ private theorem carried {xs : List Request} [DecidablePred accepts] {d : Option 
   obtain ⟨setup,all,domain⟩ := prepare ok
   have included := covered frames writer abi image all domain (by
     intro before i rest earlier mid joined ran _
+    left
     rcases prefixOK (show admit a who token books key accepts (before ++ i :: rest) = true
       from joined ▸ ok) with first | prefixAdmitted
     · exact .inl first.2
@@ -217,17 +255,44 @@ private theorem carried {xs : List Request} [DecidablePred accepts] {d : Option 
 termination_by xs.length
 decreasing_by rw [joined,List.length_append,List.length_cons]; omega
 
+private def Silent (d : Option Deployment) (token : Address) (accepts : ExceptionSet)
+    (early : Frame → Bool) :=
+  ∀ a, d = some a → ∀ xs qs k, direct a xs = true → driveJournal a.entry xs = some (qs,k) →
+    ∀ i : Request, i.frame.codeAt = i.frame.owner → i.frame.owner = token →
+      accepts (Pure.input i.frame) → early i.frame = true →
+      ∃ o, World.Execution.run (i.credit k) i.frame = some o ∧ o.observed = []
+
+private theorem silentReader {fs : List Dynamic.Field} {cost pc : Nat} {τ : Type} {c : Leaf.Catalog τ}
+    (query : QueriesFromActivation init rt plan ctor encode inv router ds groups pre peers txs roots
+      token code (Dynamic.Policy accepts key sig field))
+    (present : installed init rt peers txs token c = true)
+    (reader : Dynamic.Installed code accepts pc cost fs) :
+    Silent (deploy ((init,rt)::peers) txs roots) token accepts (stops fs cost) := by
+  obtain ⟨d,s,fee,found,made,policies⟩ := query
+  simp only [installed,found,Option.any_some,decide_eq_true_eq] at present
+  intro a image xs qs k inputs played i site own hit early
+  have fit := ServiceRoots.Admits.of_run played (direct.iff.mp inputs)
+  simp only [deploy,bind,Option.bind,pure,Pure.pure,found,made] at image
+  split at image <;> try contradiction
+  split at image <;> try contradiction
+  cases Option.some.inj image
+  obtain ⟨_,_,_,_,ran,_,_,_,_,_,same,_⟩ := policies {} xs fit
+  cases Option.some.inj (played.symm.trans ran)
+  exact stops.sound reader (by rw [site,own]; exact present.2.1)
+    (by rw [Request.images,site,own]; exact same) hit early
+
 /-- Any obstruction to further execution contradicts either the budget
     or the dispatch check. The proof uses the maximal prefix internally. -/
 private theorem ordinaryRun {d : Option Deployment} [DecidablePred accepts]
     (total : ExceptTotal d token accepts) (frames : ParticipantFrames d token roles codes)
     (writer : Provider d token key sig accepts) (abi : abiOK roles sig = true)
-    (image : d = some a) (ok : admitOrdinary a who token books accepts xs = true) :
+    {early : Frame → Bool} (silent : Silent d token accepts early)
+    (image : d = some a) (ok : screen early a who token books accepts xs = true) :
     direct a xs = true ∧ driveJournal a.entry xs = some (inspect a.entry xs) ∧
     inBook who token books (inspect a.entry xs).1 = true := by
-  simp only [admitOrdinary,Bool.and_eq_true] at ok
+  simp only [screen,Bool.and_eq_true] at ok
   obtain ⟨⟨⟨inputs,ordinary⟩,funded⟩,scope⟩ := ok
-  have safe : ∀ i ∈ xs, i.frame.owner = token → ¬ accepts (Pure.input i.frame) := by
+  have safe : ∀ i ∈ xs, i.frame.owner = token → ¬ accepts (Pure.input i.frame) ∨ early i.frame = true := by
     intro i m own
     simpa [own] using List.all_eq_true.mp ordinary i m
   refine ⟨inputs,?_,covered frames writer abi image inputs (domainOf scope) ?_⟩
@@ -247,26 +312,42 @@ private theorem ordinaryRun {d : Option Deployment} [DecidablePred accepts]
         exact direct.iff.mp inputs i m)
       have paid := Budget.payable funded (fun r h => (direct.iff.mp prior r h).1) played
       obtain ⟨own,hit⟩ := total _ image _ _ _ prior played i single (stop i tail rfl paid)
-      exact absurd hit (safe i m own)
-  · intro before i rest _ _ joined _ own
-    exact .inl (safe i (joined.symm ▸ List.mem_append_right _ (.head _)) own)
+      obtain ⟨_,ran,_⟩ := silent _ image _ _ _ prior played i (direct.iff.mp inputs i m).1
+        own hit ((safe i m own).resolve_left (fun h => h hit))
+      rw [stop i tail rfl paid] at ran
+      contradiction
+  · intro before i rest qs k joined ran own
+    by_cases hit : accepts (Pure.input i.frame)
+    · right
+      subst xs
+      have prior : direct a before = true := direct.iff.mpr
+        (fun r h => direct.iff.mp inputs r (List.mem_append_left _ h))
+      have m : i ∈ before ++ i :: rest := List.mem_append_right _ (.head _)
+      obtain ⟨_,done,empty⟩ := silent _ image _ _ _ prior ran i (direct.iff.mp inputs i m).1
+        own hit ((safe i m own).resolve_left (fun h => h hit))
+      intro o actual
+      cases Option.some.inj (actual.symm.trans done)
+      exact empty
+    · exact .inl (.inl hit)
 
 /-- Only handoff mode fixes the issuer. Ordinary mode allows successful
     updates to addresses outside the modeled execution domain. -/
 inductive Admission where
   | handoff
   | ordinary
+  | decoded (fs : List Dynamic.Field) (cost : Nat)
 
 def Admission.check (policy : Admission) (a : Deployment) (who : List Nat) (token : Address)
     (books : List Book) (key : Nat) (accepts : ExceptionSet) [DecidablePred accepts] :=
   match policy with
   | .handoff => admit a who token books key accepts
   | .ordinary => admitOrdinary a who token books accepts
+  | .decoded fs cost => admitDecoded fs cost a who token books accepts
 
 def Admission.post (policy : Admission) (a : Deployment) (token : Address) (key : Nat) (k : State) :=
   match policy with
   | .handoff => (project k token).current key = a.client.target.val
-  | .ordinary => True
+  | .ordinary | .decoded .. => True
 
 /-- The user chooses the participants and checks the whole domain once.
     Every future series accepted by the input-only predicate has a complete
@@ -354,7 +435,19 @@ theorem closedOrdinary (total : ExceptTotal (deploy ((init,rt)::peers) txs roots
     Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
       catalog initial p accepts rejection .ordinary :=
   establish network origins family role .ordinary fun _ image _ _ _ ok => by
-    obtain ⟨inputs,played,book⟩ := ordinaryRun total frames (provider network query exposed ordinary) abi image ok
+    obtain ⟨inputs,played,book⟩ := ordinaryRun total frames (provider network query exposed ordinary) abi
+      (early := fun _ => false) (by simp [Silent]) image ok
+    exact ⟨inputs,played,trivial,book⟩
+
+theorem closedDecoded {fs : List Dynamic.Field} {cost pc : Nat} {τ : Type} {c : Leaf.Catalog τ}
+    (total : ExceptTotal (deploy ((init,rt)::peers) txs roots) token accepts)
+    (present : installed init rt peers txs token c = true)
+    (reader : Dynamic.Installed code accepts pc cost fs) :
+    Closed init rt plan ctor encode inv router ds groups pre peers txs roots token books
+      catalog initial p accepts rejection (.decoded fs cost) :=
+  establish network origins family role (.decoded fs cost) fun _ image _ _ _ ok => by
+    obtain ⟨inputs,played,book⟩ := ordinaryRun total frames (provider network query exposed ordinary) abi
+      (silentReader query present reader) image ok
     exact ⟨inputs,played,trivial,book⟩
 
 end Close

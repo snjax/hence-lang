@@ -25,7 +25,7 @@ def main(package):
     assert domain["appliesToInputs"] and domain["pairs"] == len(domain["addresses"])**2
     assert domain["cellsPerCoin"] == domain["pairs"] + len(domain["addresses"])
     ordinary = replay["journals"]["inputs"]["ordinaryHistories"]
-    assert ordinary["policy"] == "ordinary" and ordinary["appliesToInputs"]
+    assert ordinary["policy"] == "decoded" and ordinary["appliesToInputs"]
     assert ordinary["addresses"] == domain["addresses"] and ordinary["solvency"] == domain["solvency"]
     assert not ordinary["requiresSetup"] and not ordinary["guaranteesSuccess"]
     frames = replay["journals"]["inputs"]["participantFrames"]

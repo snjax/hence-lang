@@ -1,3 +1,4 @@
+import Hence.CurveLP.Arguments
 import Hence.IR.Auto.Batch.JournalClosed
 import Hence.DSL.ThreePool.Contract
 import Hence.CurveLP.Headers
@@ -90,6 +91,23 @@ private def ordinary (a : Deployment) : Except String Unit := do
   for bad in [req rename false, req rename true 0, call 101 404 [] 400000 1 true,
       {getter with frame.sender := 777}, {getter with frame.codeAt := 202}] do
     if check (mixed ++ [bad]) then throw "invalid envelope or exceptional writer admitted"
+  let cost := CurveLP.price .set_name + 214
+  let checked := Participants.admitDecoded (Dynamic.fields DSL.CurveLP.rename.params) cost
+    a who 303 books (CurveLP.Accepts .set_name)
+  -- A retained call moved the issuer to a system address. Both invalid
+  -- tails and valid data below the reader cost must stop before STATICCALL.
+  let broken := [rename.take 68,rename.take 131,
+    EVM.write 4 renameID ++ EVM.write 32 (2^64) ++ rename.drop 36,
+    EVM.write 4 renameID ++ EVM.write 32 64 ++ EVM.write 32 64 ++ EVM.write 32 65 ++ List.replicate 65 65]
+  let early := [req rename true (cost-1),req rename false 0] ++ broken.map (fun bs => req bs)
+  if cost != 290 || !checked (mixed ++ early) then throw "early exits excluded"
+  let some (history,_) := driveJournal a.entry (mixed ++ early) | throw "early exits failed to complete"
+  let suffix := history.drop mixed.length
+  unless suffix.length == early.length && suffix.all (fun q =>
+      q.receipt.observed.isEmpty && !q.receipt.exit.success) do throw "unexpected child or success"
+  for r in [req rename true cost,req rename false,req (rename ++ [0]),
+            req (EVM.write 4 renameID ++ EVM.write 32 64 ++ EVM.write 32 64 ++ EVM.write 32 0)] do
+    if checked (mixed ++ [r]) then throw "potential dynamic call admitted"
   let some (qs,k) := driveJournal a.entry mixed | throw "ordinary history stopped"
   let rs := qs.take pool.length
   if pool.length != 38 || qs.length != mixed.length || (project k 303).current 0 != 1 ||

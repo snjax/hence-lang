@@ -73,7 +73,8 @@ def test : IO Unit := do
   let admit := fun d => Participants.admit d who lp books CurveLP.textSource.key (CurveLP.Accepts .set_name) xs
   unless xs.length == {len(calls)} && Participants.ready who books && admit a do
     throw <| IO.userError "paid history rejected"
-  let ordinary := fun d => Participants.admitOrdinary d who lp books (CurveLP.Accepts .set_name)
+  let ordinary := fun d => Participants.admitDecoded (Dynamic.fields DSL.CurveLP.rename.params)
+    (CurveLP.price .set_name + 214) d who lp books (CurveLP.Accepts .set_name)
   -- Keep all paid requests except the initial handoff. The following
   -- calls may now revert but must still yield a receipt per request.
   let rest := xs.drop 1

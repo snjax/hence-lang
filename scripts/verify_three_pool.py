@@ -385,9 +385,10 @@ def replay_report(history, trust, requests=None):
         suffix="root inputs only, including discarded requests",
         result="complete execution, projected pool, token and LP histories and unchanged issuer")
     inputs["ordinaryHistories"] = dict(
-        **closed, policy="ordinary", domain="JournalReplay.Participants.admitOrdinary",
+        **closed, policy="decoded", domain="JournalReplay.Participants.admitDecoded",
         requiresSetup=False, preflight="activation ledger and root inputs only, including discarded requests",
-        excluded=dict(target="lp", selector="0xe1430e06", minBytes=68, value=0),
+        excluded=dict(target="lp", selector="0xe1430e06", minBytes=68, value=0,
+                      minFrameGas=290, validTextBounds=[64, 32]),
         result="one receipt per request, projected pool, token and LP histories",
         issuer="unrestricted", guaranteesSuccess=False)
     if hasattr(history, "input_participants"):
@@ -690,7 +691,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
     (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
   {closed_claim} ∧
-  {closed_claim} .ordinary ∧
+  {closed_claim}
+    (.decoded (Dynamic.fields DSL.CurveLP.rename.params) (CurveLP.price .set_name + 214)) ∧
   JournalReplay.ParticipantFrames deployment lpAddress ThreePool.roles
     [lpImage, coinImage, coinImage, coinImage] ∧
   JournalReplay.StableRole deployment lpAddress CurveLP.textSource.key ∧
@@ -859,8 +861,10 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     by decide +kernel
   have closed := IR.Auto.Batch.JournalReplay.Participants.closed journals origins family stable query
     participants access ordinary abi
-  have withoutSetup := IR.Auto.Batch.JournalReplay.Participants.closedOrdinary journals origins family stable query
-    participants access ordinary abi foreign.2
+  have reader := CurveLP.installedArguments
+  unfold CurveLP.InstalledArguments at reader
+  have withoutSetup := IR.Auto.Batch.JournalReplay.Participants.closedDecoded journals origins family stable query
+    participants access ordinary abi foreign.2 present reader
   refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, closed, withoutSetup, participants, ?_,
     IR.Auto.Batch.JournalReplay.afterSetup joint stable,
@@ -916,7 +920,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     return (materialize + report + "import Hence.CurveLP.Replay\nimport Hence.CurveLP.Text\n"
             "import Hence.IR.Auto.Batch.ServiceLeaves\n"
             "import Hence.IR.Auto.Batch.JournalWhole\n"
-            "import Hence.CurveLP.Wire\n"
+            "import Hence.CurveLP.Wire\nimport Hence.CurveLP.Arguments\n"
             "import Hence.IR.Auto.Batch.JournalCheck\n"
             "import Hence.IR.Auto.Batch.JournalClosed\n"
             "import Hence.ThreePool.AddressArguments\n"
@@ -1024,11 +1028,14 @@ def exportABI : IO Unit := do
 #eval exportABI
 end Hence.Request
 """
+    # Keep the decoder abstract during theorem application. Unification
+    # otherwise unfolds the installed image and every bounded ABI slice.
+    reader_guard = "attribute [local irreducible] IR.Auto.Dynamic.Installed\n" if history is not None else ""
     binding = f"""import Expected
 namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
-{coverage.REPORT if cover else ""}theorem delivered : Required := by
+{reader_guard}{coverage.REPORT if cover else ""}theorem delivered : Required := by
   have bootBytes : boot = ThreePool.init := by {compare}
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required
@@ -1086,8 +1093,11 @@ end Hence.Request
   let domain := IR.Auto.Batch.JournalReplay.Participants.derive lpAddress books journalInputs
   let accepts := IR.Auto.Batch.JournalReplay.Participants.admit a domain lpAddress books
     CurveLP.textSource.key (CurveLP.Accepts .set_name) journalInputs
-  let eligible := IR.Auto.Batch.JournalReplay.Participants.admitOrdinary a domain lpAddress books
-    (CurveLP.Accepts .set_name) journalInputs
+  let fields := IR.Auto.Dynamic.fields DSL.CurveLP.rename.params
+  let price := CurveLP.price .set_name + 214
+  let eligible := IR.Auto.Batch.JournalReplay.Participants.admitDecoded fields price
+    a domain lpAddress books (CurveLP.Accepts .set_name) journalInputs
+  IO.println ("HENCE_READER " ++ (Lean.toJson (price :: fields.map (·.capacity))).compress)
   let ready := IR.Auto.Batch.JournalReplay.Participants.ready domain books
   IO.println ("HENCE_ROOTS " ++ (Lean.toJson ([ready && accepts, ready && eligible], domain)).compress)
   let inScope := IR.Auto.Batch.JournalReplay.setupScope (some a) lpAddress CurveLP.textSource.key journalInputs
@@ -1183,6 +1193,10 @@ def replay(files, *, peers=None, out=None, native_images=False, publish=False, h
                 or len(set(roots[1])) != len(roots[1])):
             raise ValueError("invalid input participant book")
         (history.input_admitted, history.ordinary_admitted), history.input_participants = roots
+        reader, = (json.loads(x.removeprefix("HENCE_READER ")) for x in report.splitlines()
+                   if x.startswith("HENCE_READER "))
+        if reader != [290, 64, 32]:
+            raise ValueError("unexpected LP reader price or text bounds")
         history.read_prices = frame_prices(report, "HENCE_READ_PRICES ")
         history.lp_prices = frame_prices(report, "HENCE_LP_PRICES ")
         history.local_prices = frame_prices(report, "HENCE_LOCAL_PRICES ", mode="write")
