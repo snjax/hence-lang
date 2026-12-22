@@ -46,9 +46,9 @@ def mutate(root, rename, reorder=False, extend=False):
     if rename:
         replace("Contract.lean", "external add_liquidity(", "external contribute(")
     if extend:
-        replace("State.lean", "def all := [", """def postponed : Event := ⟨"FeePostponed",[deadline,u]⟩
+        replace("State.lean", "def builtins := [", """def postponed : Fixed.Event := ⟨"FeePostponed",[deadline,u]⟩
 
-def all := [""")
+def builtins := [""")
         replace("State.lean", ",fee,ramp,stop]", ",fee,ramp,stop,postponed]")
         replace("Contract.lean", "  external apply_new_fee(", """  external postpone_fee(delay: uint256) => do
     require (msg.sender = s.owner ∧ 0 < s.feeDeadline ∧ 0 < delay)

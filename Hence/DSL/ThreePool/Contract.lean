@@ -194,30 +194,49 @@ def baseMethods : List (Endpoint Pool) := api (s, msg) {
 }
 
 def projections : List (Projection Pool) :=
-  [⟨"killDeadline", .uint, Pool.killDeadline⟩, ⟨"killed", .bool, fun s => if s.killed then 1 else 0⟩,
-   ⟨"token", .address, Pool.token⟩, ⟨"owner", .address, Pool.owner⟩, ⟨"fee", .uint, Pool.fee⟩,
-   ⟨"adminFee", .uint, Pool.adminFee⟩, ⟨"initialA", .uint, Pool.initialA⟩,
-   ⟨"futureA", .uint, Pool.futureA⟩, ⟨"initialTime", .uint, Pool.initialTime⟩,
-   ⟨"futureTime", .uint, Pool.futureTime⟩, ⟨"feeDeadline", .uint, Pool.feeDeadline⟩,
-   ⟨"ownerDeadline", .uint, Pool.ownerDeadline⟩, ⟨"futureFee", .uint, Pool.futureFee⟩,
-   ⟨"futureAdminFee", .uint, Pool.futureAdminFee⟩, ⟨"futureOwner", .address, Pool.futureOwner⟩]
+  [⟨"killDeadline", .uint, Pool.killDeadline,none⟩, ⟨"killed", .bool, fun s => if s.killed then 1 else 0,none⟩,
+   ⟨"token", .address, Pool.token,none⟩, ⟨"owner", .address, Pool.owner,none⟩, ⟨"fee", .uint, Pool.fee,none⟩,
+   ⟨"adminFee", .uint, Pool.adminFee,none⟩, ⟨"initialA", .uint, Pool.initialA,none⟩,
+   ⟨"futureA", .uint, Pool.futureA,none⟩, ⟨"initialTime", .uint, Pool.initialTime,none⟩,
+   ⟨"futureTime", .uint, Pool.futureTime,none⟩, ⟨"feeDeadline", .uint, Pool.feeDeadline, some fun s d => {s with feeDeadline := d}⟩,
+   ⟨"ownerDeadline", .uint, Pool.ownerDeadline, some fun s d => {s with ownerDeadline := d}⟩, ⟨"futureFee", .uint, Pool.futureFee,none⟩,
+   ⟨"futureAdminFee", .uint, Pool.futureAdminFee,none⟩, ⟨"futureOwner", .address, Pool.futureOwner,none⟩]
 
-def publicViews (raw : List Nat) := Checked.Scale.views raw "ThreePool" "lpRate"
+def sourceTail (raw : List Nat) := Checked.Scale.remaining raw "ThreePool" "lpRate"
+
+def extensionFor (raw : List Nat) :=
+  (sourceTail raw).bind (Projection.resolve projections baseMethods Events.builtins)
 
 def interfaceFor (raw : List Nat) : Except String Fixed.Interface := do
-  let views ← publicViews raw
-  let extra ← Projection.resolve projections baseMethods views
-  return Fixed.Interface.mk init.inputs ((baseMethods ++ extra).map Endpoint.header) Events.all
+  let ext ← extensionFor raw
+  return Fixed.Interface.mk init.inputs ((baseMethods ++ ext.methods).map Endpoint.header)
+    (Events.builtins ++ ext.events)
 
-def extension := (publicViews ruleBytes).bind (Projection.resolve projections baseMethods)
+set_option maxRecDepth 64000
+set_option maxHeartbeats 16000000
 
-set_option maxRecDepth 16000 in
-def methods := static_list% (baseMethods ++ extension.toOption.get (by decide +kernel))
+def extension := (extensionFor ruleBytes).toOption.get (by decide +kernel)
+
+-- Expose just the head constructors to structural inference. The delivery
+-- proof checks the complete bodies against extensionFor by reduction.
+open Lean Meta Elab in
+elab "local_endpoints% " table:term : term => do
+  let ds ← Term.elabTerm table none
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let ds ← instantiateMVars ds
+  let ty ← whnf (← inferType ds)
+  let rows ← (← DSL.StaticList.elements ds).mapM fun e =>
+    withCanUnfoldPred (fun cfg info =>
+        if [``DSL.Fixed.action, ``DSL.Fixed.query].contains info.name then pure false else canUnfoldDefault cfg info)
+      (whnf e)
+  mkListLit ty.appArg! rows.toList
+
+def methods := static_list% (baseMethods ++ (local_endpoints% extension.methods))
+
+def Events.all := static_list% (Events.builtins ++ extension.events)
 
 def abi : Fixed.Interface := ⟨init.inputs,methods.map (·.header),Events.all⟩
 
-set_option maxRecDepth 16000 in
-set_option maxHeartbeats 3000000 in
 theorem valid : abi.valid = true := by decide +kernel
 
 end Hence.DSL.ThreePool

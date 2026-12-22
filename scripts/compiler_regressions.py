@@ -229,6 +229,8 @@ def main():
     lake_build.build("Hence.IR.Auto.EventReplay", "Hence.IR.Auto.Batch.JournalCoverage")
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/JournalCoverage.lean", check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/GuardLimits.lean", check=True)
+    lake_build.build("Hence.DSL.ThreePool.Contract", "Hence.DSL.Fixed.Json")
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     controls(args.linked)
     run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_market_requests.py", *(["--linked"] if args.linked else []))

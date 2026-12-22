@@ -121,11 +121,16 @@ def main():
         views = original / "ThreePoolViews.hence"
         more = hence("explain", views, *flags).split("Methods  ")[1].strip().split(", ")
         assert more == public + ["deadline", "lp", "paused"]
+        actions = original / "ThreePoolActions.hence"
+        extra = hence("explain", actions, *flags).split("Methods  ")[1].strip().split(", ")
+        assert extra == public + ["postpone_fee", "defer_owner", "deadline"]
+        changed.write_bytes(expected.replace(b"}", b"external view token() = token }"))
+        assert hence("explain", changed, *flags).split("Methods  ")[1].strip().split(", ") == public + ["token"]
         for new, reason in (
-            (b"external view x() = sender", "unknown or ambiguous scalar field"),
-            (b"external view fee() = token", "method fee already exists"),
-            (b"external view x() = fee external view x() = token", "duplicate view"),
-            (b"external view x() = fee + 1", "expected a view or the end"),
+            (b"external view x() = sender", "unbound name sender"),
+            (b"external view fee() = token", "duplicate method"),
+            (b"external view x() = fee external view x() = token", "duplicate method"),
+            (b"external view x() = fee + 1", "expected a scalar view"),
         ):
             changed.write_bytes(expected.replace(b"}", new + b" }"))
             hence("explain", changed, *flags, reject=reason)

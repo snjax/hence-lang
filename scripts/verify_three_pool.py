@@ -43,14 +43,14 @@ set_option maxRecDepth 64000
   let raw := {list(raw)}
   match DSL.Checked.Scale.parse raw "ThreePool" "lpRate" with
   | .ok s =>
-    match DSL.ThreePool.publicViews raw, DSL.ThreePool.interfaceFor raw, DSL.ThreePool.Math.governanceFor raw with
-    | .ok views, .ok abi, .ok g =>
+    match DSL.ThreePool.sourceTail raw, DSL.ThreePool.interfaceFor raw, DSL.ThreePool.Math.governanceFor raw with
+    | .ok tokens, .ok abi, .ok g =>
       unless abi.valid do throw (IO.userError "Invalid pool ABI")
       let .ok divisor := DSL.Checked.ProductRate.divisor (DSL.ThreePool.Math.chargeSource raw)
         | throw (IO.userError "Invalid fee rule")
       let .ok scale := DSL.ThreePool.Math.pairedScaleFor raw
         | throw (IO.userError "Invalid coin precision")
-      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, views,
+      IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, tokens,
         [g.maxFee, g.maxAdminFee, g.adminDelay, divisor, scale])).compress)
     | .error e, _, _ | _, .error e, _ | _, _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
@@ -58,10 +58,10 @@ set_option maxRecDepth 64000
     result = lake_build.run(ROOT, "env", "lean", "--stdin", text=True, input=query, capture_output=True)
     if result.returncode:
         raise ValueError((result.stdout + result.stderr).strip())
-    (n, (d, (views, policy))), = (json.loads(x[7:]) for x in result.stdout.splitlines() if x.startswith("CONFIG "))
+    (n, (d, (tokens, policy))), = (json.loads(x[7:]) for x in result.stdout.splitlines() if x.startswith("CONFIG "))
     if not (0 <= n < 2**256 and 0 < d < 2**256):
         raise ValueError("Invalid lpRate operands")
-    return n, d, tuple((name, field) for name, field in views), tuple(policy)
+    return n, d, tuple(tokens), tuple(policy)
 
 
 def parse_rate(raw):
@@ -78,14 +78,17 @@ def rate_binding(raw):
             '  (DSL.ThreePool.Math.governanceFor rateSource).toOption = some DSL.ThreePool.governance ∧\n'
             '  (DSL.ThreePool.Math.pairedScaleFor rateSource).toOption = some DSL.ThreePool.Math.pairedScale ∧\n'
             '  (∀ i, DSL.ThreePool.Math.unit i = if i = 0 then 1 else DSL.ThreePool.Math.pairedScale) ∧\n'
-            '  DSL.Fixed.Projection.Realizes DSL.ThreePool.projections DSL.ThreePool.baseMethods\n'
-            '    (DSL.ThreePool.publicViews rateSource) DSL.ThreePool.methods ∧\n',
+            '  DSL.Fixed.Projection.Realizes (DSL.ThreePool.extensionFor rateSource)\n'
+            '    DSL.ThreePool.baseMethods DSL.ThreePool.methods\n'
+            '    DSL.ThreePool.Events.builtins DSL.ThreePool.Events.all ∧\n'
+            '  (DSL.ThreePool.interfaceFor rateSource).toOption = some DSL.ThreePool.abi ∧\n',
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
             "  refine ⟨DSL.Checked.ProductRate.realizes (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨fun _ => rfl, ?_⟩\n"
-            "  refine ⟨DSL.Fixed.Projection.realizes _ _ _ _ (by decide +kernel) rfl, ?_⟩\n")
+            "  refine ⟨DSL.Fixed.Projection.realizes _ _ _ _ _ (by decide +kernel) rfl rfl, ?_⟩\n"
+            "  refine ⟨rfl, ?_⟩\n")
 
 
 def literal(name, bs):
@@ -827,7 +830,10 @@ set_option maxHeartbeats 80000000
     inv.source = invSource ∧ res.source = reserveSource ∧
     ThreePool.Math.Auto.Certified body pc start out reject inv res
 
-def exportABI : IO Unit := IO.println ("ABI " ++ DSL.ThreePool.abi.json.compress)
+def exportABI : IO Unit := do
+  match DSL.ThreePool.interfaceFor rateSource with
+  | .ok declared => IO.println ("ABI " ++ declared.json.compress)
+  | .error reason => throw (IO.userError reason)
 #eval exportABI
 end Hence.Request
 """

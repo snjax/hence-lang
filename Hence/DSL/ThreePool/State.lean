@@ -47,24 +47,24 @@ private def u : Field × Bool := (.scalar .uint,false)
 private def i : Field × Bool := (.scalar .int128,false)
 private def amounts : Field × Bool := (.vector .uint 3,false)
 
-def swap : Event := ⟨"TokenExchange",[account,i,u,i,u]⟩
-def deposit : Event := ⟨"AddLiquidity",[account,amounts,amounts,u,u]⟩
-def withdraw : Event := ⟨"RemoveLiquidity",[account,amounts,amounts,u]⟩
-def withdrawOne : Event := ⟨"RemoveLiquidityOne",[account,u,u]⟩
-def imbalance : Event := ⟨"RemoveLiquidityImbalance",[account,amounts,amounts,u,u]⟩
-def queueOwner : Event := ⟨"CommitNewAdmin",[deadline,account]⟩
-def owner : Event := ⟨"NewAdmin",[account]⟩
-def queueFee : Event := ⟨"CommitNewFee",[deadline,u,u]⟩
-def fee : Event := ⟨"NewFee",[u,u]⟩
-def ramp : Event := ⟨"RampA",[u,u,u,u]⟩
-def stop : Event := ⟨"StopRampA",[u,u]⟩
+def swap : Fixed.Event := ⟨"TokenExchange",[account,i,u,i,u]⟩
+def deposit : Fixed.Event := ⟨"AddLiquidity",[account,amounts,amounts,u,u]⟩
+def withdraw : Fixed.Event := ⟨"RemoveLiquidity",[account,amounts,amounts,u]⟩
+def withdrawOne : Fixed.Event := ⟨"RemoveLiquidityOne",[account,u,u]⟩
+def imbalance : Fixed.Event := ⟨"RemoveLiquidityImbalance",[account,amounts,amounts,u,u]⟩
+def queueOwner : Fixed.Event := ⟨"CommitNewAdmin",[deadline,account]⟩
+def owner : Fixed.Event := ⟨"NewAdmin",[account]⟩
+def queueFee : Fixed.Event := ⟨"CommitNewFee",[deadline,u,u]⟩
+def fee : Fixed.Event := ⟨"NewFee",[u,u]⟩
+def ramp : Fixed.Event := ⟨"RampA",[u,u,u,u]⟩
+def stop : Fixed.Event := ⟨"StopRampA",[u,u]⟩
 
-def all := [swap,deposit,withdraw,withdrawOne,imbalance,queueOwner,owner,queueFee,fee,ramp,stop]
+def builtins := [swap,deposit,withdraw,withdrawOne,imbalance,queueOwner,owner,queueFee,fee,ramp,stop]
 end Events
 
 abbrev Transition := Flow (Result Pool)
 def commit (s : Pool) : Transition := pure {state := s}
-def emit (s : Pool) (event : Event) (data : List Nat) : Transition :=
+def emit (s : Pool) (event : Fixed.Event) (data : List Nat) : Transition :=
   pure {state := s, logs := [⟨event,data⟩]}
 
 end Hence.DSL.ThreePool

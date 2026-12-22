@@ -153,14 +153,17 @@ private def forward (types : Catalog) (base : Bindings) (defs : List Transition)
   let b ← blockP types base inputs.length 63 i.bindings i.earlier 0 i.body
   return (inputs,{b with rules := i.checked b,rest := i.rest})
 
-private def method (types : Catalog) (transient : Bool) (base : Bindings) (defs : List Transition) (ts : Tokens) :
+def externalMethodP (types : Catalog) (transient : Bool) (base : Bindings)
+    (defs : List Transition) (ts : Tokens) (separateViews := false) :
     Parsing ((Method × Bool) × Tokens) := do
   let (mutability,ts) := match ts with
     | "view" :: more => (Mutability.view,more)
     | "pure" :: more => (Mutability.pure,more)
     | _ => (Mutability.nonpayable,ts)
   let name :: ts := ts | throw "expected an external method name"
-  fresh types base name
+  -- Imported models may expose a getter with its field's name. Parameters
+  -- and the body still resolve against the full set of state bindings.
+  fresh types (if separateViews && mutability == .view then [] else base) name
   let short := match ts with
     | "(" :: _ :: "," :: _ | "(" :: _ :: ")" :: _ => true
     | _ => false
@@ -198,7 +201,7 @@ def methodTableP (types : Catalog) (transient : Bool) (base : Bindings) : Nat �
     let tr : Transition := ⟨name,ps,more.take (more.length - b.rest.length)⟩
     methodTableP types transient base n (tr :: defs) b.rest
   | n+1, defs, "external" :: ts => do
-    let (m,rest) ← method types transient base defs ts
+    let (m,rest) ← externalMethodP types transient base defs ts
     let (ms,defs) ← methodTableP types transient base n defs rest
     return (m :: ms,defs)
   | _, _, _ => throw "expected a transition, external method or end of contract"

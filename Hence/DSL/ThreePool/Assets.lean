@@ -31,13 +31,13 @@ end Assets
 
 def Pool.supply (s : Pool) := Assets.read ⟨s.token,Assets.totalSupply,[]⟩
 
-def Pool.funds (s : Pool) (msg : Context) (i : Nat) :=
+def Pool.funds (s : Pool) (msg : Fixed.Context) (i : Nat) :=
   Assets.read ⟨s.coins.get i,Assets.balanceOf,[msg.self]⟩
 
-def Pool.pay (s : Pool) (msg : Context) (i n : Nat) :=
+def Pool.pay (s : Pool) (msg : Fixed.Context) (i n : Nat) :=
   Assets.move ⟨s.coins.get i,Assets.transfer,[msg.sender,n]⟩ true
 
-def Pool.collect (s : Pool) (msg : Context) (i n : Nat) : Flow Nat := do
+def Pool.collect (s : Pool) (msg : Fixed.Context) (i n : Nat) : Flow Nat := do
   let debit := Assets.move ⟨s.coins.get i,Assets.transferFrom,[msg.sender,msg.self,n]⟩ true
   if i = 2 then
     let start ← s.funds msg i
@@ -46,10 +46,10 @@ def Pool.collect (s : Pool) (msg : Context) (i n : Nat) : Flow Nat := do
   debit
   return n
 
-def Pool.issue (s : Pool) (msg : Context) (n : Nat) :=
+def Pool.issue (s : Pool) (msg : Fixed.Context) (n : Nat) :=
   Assets.move ⟨s.token,Assets.issue,[msg.sender,n]⟩ false
 
-def Pool.redeem (s : Pool) (msg : Context) (n : Nat) :=
+def Pool.redeem (s : Pool) (msg : Fixed.Context) (n : Nat) :=
   Assets.move ⟨s.token,Assets.redeem,[msg.sender,n]⟩ false
 
 def each (f : Nat → Flow Nat) : Flow Triple := do
@@ -60,16 +60,16 @@ def allCoins (f : Nat → Flow Unit) : Flow Unit := do
   f 1
   f 2
 
-def Pool.quote (s : Pool) (msg : Context) (i j : Int) (dx : Nat) (underlying : Bool) :
+def Pool.quote (s : Pool) (msg : Fixed.Context) (i j : Int) (dx : Nat) (underlying : Bool) :
     Flow Nat := do
   return ← getDy s.balances (← s.amp msg.time) s.fee (← index i 3) (← index j 3) dx underlying
 
-def Pool.one (s : Pool) (msg : Context) (shares i : Nat) : Flow (Nat × Nat) := do
+def Pool.one (s : Pool) (msg : Fixed.Context) (shares i : Nat) : Flow (Nat × Nat) := do
   let amp ← s.amp msg.time
   let rate ← lpRate s.fee
   return ← single s.balances amp rate (← s.supply) shares i
 
-def Pool.surplus (s : Pool) (msg : Context) (i : Nat) : Flow Nat := do
+def Pool.surplus (s : Pool) (msg : Fixed.Context) (i : Nat) : Flow Nat := do
   require (i < 3)
   return ← sub (← s.funds msg i) (s.balances.get i)
 

@@ -50,16 +50,30 @@ Hence.DSL.Service.Json
 Hence.DSL.Source
 
 [abi-three]
+Hence.DSL.BinarySource.Header
+Hence.DSL.Check
 Hence.DSL.Checked
+Hence.DSL.Checked.Scale
+Hence.DSL.Checked.Source
+Hence.DSL.Core
 Hence.DSL.Fixed.Core
 Hence.DSL.Fixed.Json
+Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol
+Hence.DSL.Source.Blocks
+Hence.DSL.Source.Curve
+Hence.DSL.Source.Expressions
+Hence.DSL.Source.Formula
+Hence.DSL.Source.Methods
+Hence.DSL.Source.Round
+Hence.DSL.Source.Work
 Hence.DSL.ThreePool.Assets
 Hence.DSL.ThreePool.Contract
 Hence.DSL.ThreePool.Liquidity
 Hence.DSL.ThreePool.Math
 Hence.DSL.ThreePool.State
 Hence.DSL.UInt
+Hence.DSL.Width
 
 [abi-book]
 Hence.DSL.Checked
@@ -1286,6 +1300,7 @@ Hence.DSL.Property.Order
 
 [three Required abi-three]
 Hence.DSL.BinarySource.Header
+Hence.DSL.Check
 Hence.DSL.Checked
 Hence.DSL.Checked.Fold
 Hence.DSL.Checked.Scale
@@ -1297,12 +1312,20 @@ Hence.DSL.Fixed.Preservation
 Hence.DSL.Fixed.Projection
 Hence.DSL.Fixed.Protocol
 Hence.DSL.Fixed.Trace
+Hence.DSL.Source.Blocks
+Hence.DSL.Source.Curve
+Hence.DSL.Source.Expressions
+Hence.DSL.Source.Formula
+Hence.DSL.Source.Methods
+Hence.DSL.Source.Round
+Hence.DSL.Source.Work
 Hence.DSL.ThreePool.Assets
 Hence.DSL.ThreePool.Contract
 Hence.DSL.ThreePool.Liquidity
 Hence.DSL.ThreePool.Math
 Hence.DSL.ThreePool.State
 Hence.DSL.UInt
+Hence.DSL.Width
 Hence.EVM.Bytes
 Hence.EVM.Deployment
 Hence.EVM.InstructionSet

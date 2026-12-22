@@ -191,7 +191,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         raw = pool.bounded(source / pool.RATE, 4096)
         config = pool.parse_config(raw)
         n, d, _, (fee, admin, delay, divisor, scale) = config
-        # Reuse only identical policy, projections and operands. Reducing the
+        # Reuse only identical policy, source tokens and operands. Reducing the
         # fraction here would silently change the multiplication boundary.
         # The delivery still proves equality to the unmodified input AST.
         if config != pool.parse_config(pool.bounded(pool.APPROVED / pool.RATE, 4096)):

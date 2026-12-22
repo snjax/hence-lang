@@ -95,7 +95,92 @@ def proposals(folder):
         print("Checked both fee caps and both proposal delays at their exact Cancun boundaries")
 
 
-def save_history(node, folder, out):
+def actions(folder, history=None):
+    # The 38-method reference supplies transaction inputs and independent
+    # expected statuses. Re-execute every call against the new deployment.
+    reference = ROOT / "bench/results/three_pool/history.jsonl"
+    baseline = [json.loads(line) for line in reference.read_text().splitlines()]
+    methods = methods_for(folder, "ThreePoolActions.hence")
+    assert len(methods) == 41
+    assert [m["name"] for m in methods[-3:]] == ["postpone_fee", "defer_owner", "deadline"]
+    for method in methods[-3:-1]:
+        assert method["stateMutability"] == "nonpayable" and not method["outputs"]
+        assert [arg["type"] for arg in method["inputs"]] == ["uint256"]
+    view = methods[-1]
+    assert view["stateMutability"] == "view" and not view["inputs"]
+    assert [o["type"] for o in view["outputs"]] == ["uint256"]
+    abi = json.loads((folder / "abi.json").read_bytes())
+    event, = [e for e in abi if e["type"] == "event" and e["name"] == "FeePostponed"]
+    assert not event["anonymous"]
+    assert [(a["type"], a["indexed"]) for a in event["inputs"]] == [("uint256", True), ("uint256", False)]
+    rows = {t["input"][:10]: t["method"] for t in baseline[5:]}
+    with deployed(folder) as (node, pool, _):
+        assert [t["type"] for t in baseline[:5]] == ["CREATE"] * 5 and baseline[4]["to"] == pool
+        fee, owner = "postpone_fee(uint256)", "defer_owner(uint256)"
+        read_fee, read_owner = "admin_actions_deadline()", "transfer_ownership_deadline()"
+        other = node.rpc("eth_accounts")[1]
+        topic = "0x" + curve.keccak256(b"FeePostponed(uint256,uint256)").hex()
+        for sig in (fee, owner, "deadline()"):
+            rows[curve.data(sig)] = sig.split("(")[0]
+
+        def snapshot():
+            return node.rpc("eth_getProof", pool, [], "latest")["storageHash"]
+
+        def rejected(sig, amount, foreign=False):
+            before = snapshot()
+            with patch.object(node, "sender", other if foreign else node.sender):
+                receipt = node.tx(pool, curve.data(sig, amount), success=False, seconds=1)
+            assert not receipt["logs"] and snapshot() == before
+
+        def extend(sig, getter, value):
+            start = node.read(pool, getter)
+            assert start > 0
+            rejected(sig, value, foreign=True)
+            rejected(sig, 0)
+            rejected(sig, curve.MAX + 1 - start if sig == fee else 86401)
+            receipt = node.tx(pool, curve.data(sig, value) + "feed", seconds=1)
+            assert node.read(pool, getter) == start + value
+            if sig == fee:
+                log, = receipt["logs"]
+                assert log["address"] == pool and log["topics"] == [topic, curve.hexword(start + value)]
+                assert log["data"] == curve.hexword(value)
+            else:
+                assert not receipt["logs"]
+            return start + value
+
+        shifts = 0
+        for t in baseline[5:]:
+            assert t["from"] == node.sender and t["value"] == 0
+            name = t["method"]
+            when = t["timestamp"] + shifts
+            if name == "commit_new_fee" and not shifts:
+                rejected(fee, 1)
+            if name in ("apply_new_fee", "apply_transfer_ownership"):
+                is_fee = name == "apply_new_fee"
+                method, getter = (fee, read_fee) if is_fee else (owner, read_owner)
+                delta = 43200 if is_fee else 86400
+                assert node.read(pool, getter) == when
+                deadline = extend(method, getter, delta)
+                assert node.read(pool, read_owner if is_fee else read_fee) == 0
+                node.tx(pool, t["input"], success=False, seconds=when - node.timestamp)
+                assert node.read(pool, getter) == deadline
+                shifts += delta
+                when = deadline
+            assert when > node.timestamp
+            node.tx(t["to"], t["input"], success=t["ok"], seconds=when - node.timestamp)
+            if name == "apply_new_fee":
+                assert node.read(pool, read_fee) == 0 and node.read(pool, "fee()") == 3000000
+            if name == "apply_transfer_ownership":
+                assert node.read(pool, read_owner) == 0 and node.read(pool, "owner()") == int(other, 16)
+        assert node.read(pool, "deadline()") == baseline[4]["timestamp"] + 60 * 86400
+        node.tx(pool, curve.data("deadline()"))
+        rejected(owner, 1, foreign=True)
+        if history:
+            save_history(node, folder, history, rows)
+        print("Checked both deadlines, fee log, rollback and activation for the 41-method pool")
+
+
+def save_history(node, folder, out, selectors=None):
     from anvil_history import record, serialize
     from three_pool_history import artifacts, ROLES, INDICES
 
@@ -108,8 +193,9 @@ def save_history(node, folder, out):
         "get_dy_underlying(int128,int128,uint256)", "calc_withdraw_one_coin(uint256,int128)",
     ]
     methods = {curve.data(sig): sig.split("(")[0] for sig in signatures}
-    rows, gas = record(node.rpc, ROLES, codes, methods)
-    assert len(rows) == 41 and sum(not r["ok"] for r in rows) == 7
+    rows, gas = record(node.rpc, ROLES, codes, selectors or methods)
+    counts = (len(rows), sum(not r["ok"] for r in rows))
+    assert counts == ((78, 15) if selectors is not None else (41, 7)), counts
     out.mkdir(parents=True)
     for name, content in serialize(rows, gas, "ThreePool").items():
         (out / name).write_text(content)
@@ -193,12 +279,13 @@ if __name__ == "__main__":
     modes.add_argument("--policy", dest="run", action="store_const", const=proposals)
     modes.add_argument("--charge", dest="run", action="store_const", const=charges)
     modes.add_argument("--units", dest="run", action="store_const", const=units)
+    modes.add_argument("--actions", dest="run", action="store_const", const=actions)
     parser.set_defaults(run=check)
-    parser.add_argument("--history", type=Path, help="save a fresh --charge or --units workload for --replay")
+    parser.add_argument("--history", type=Path, help="save a fresh --actions, --charge or --units workload for --replay")
     options = parser.parse_args()
     if options.history:
-        if options.run not in (charges, units):
-            parser.error("--history requires --charge or --units")
+        if options.run not in (charges, units, actions):
+            parser.error("--history requires --actions, --charge or --units")
         options.run(options.package, options.history)
     else:
         options.run(options.package)

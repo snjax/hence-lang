@@ -1,5 +1,6 @@
 import Hence.DSL.Checked.Source
 import Hence.DSL.Checked.Fold
+import Hence.DSL.Source.Expressions
 import Lean.Elab.BuiltinTerm
 
 /-! A checked, internal scaling rule in an imported contract. The parser
@@ -11,19 +12,6 @@ structure Scale where
   numerator : Nat
   denominator : Nat
   deriving DecidableEq, Repr
-
-/-- A checked rule followed by optional read-only projections. Keep the
-    source order. An unknown declaration is never treated as a comment. -/
-private def parseViews : Nat → List String → Except String (List (String × String))
-  | _, ["}"] => pure []
-  | 0, _ => throw "too many additional views"
-  | fuel+1, "external" :: "view" :: name :: "(" :: ")" :: "=" :: field :: rest => do
-      unless BinarySource.identifier name && BinarySource.identifier field do
-        throw "expected a method name and a state field"
-      let more ← parseViews fuel rest
-      if more.any (fun v => v.1 == name) then throw s!"duplicate view {name}"
-      return (name,field) :: more
-  | _, _ => throw "expected a view or the end of the contract"
 
 /-- Closed constants for an imported model. The model must resolve every
     name and bind its selected values in the delivery statement. -/
@@ -41,14 +29,15 @@ private def constants : Nat → List String →
 
 def Scale.parameters (raw : List Nat) (model : String) :
     Except String (List (String × Nat) × List String) := do
-  let (name,ts) ← BinarySource.header raw
+  unless raw.length ≤ 4096 do throw "contract exceeds 4096 bytes"
+  let "contract" :: name :: "{" :: ts ← DSL.Source.tokenize raw | throw "expected contract Name { ... }"
   unless name = model do throw s!"expected contract {model}"
   constants 16 ts
 
-/-- One unary scale, an optional binary fee rule and simple projections.
+/-- One unary scale, an optional binary fee rule and the remaining source tokens.
     The importing model checks the second rule's name and semantics. -/
 def Scale.declarations (raw : List Nat) (model rule : String) :
-    Except String (Expr × Option (String × Expr) × List (String × String)) := do
+    Except String (Expr × Option (String × Expr) × List String) := do
   let (_,ts) ← parameters raw model
   let (fn,[_],e,rest) ← internalRule ts
     | throw s!"expected checked {rule}(fee: UInt) = expression"
@@ -57,13 +46,13 @@ def Scale.declarations (raw : List Nat) (model rule : String) :
     let (name,[_,_],f,tail) ← internalRule rest
       | throw "expected two parameters in the second rule"
     unless name != rule do throw s!"duplicate rule {name}"
-    return (e,some (name,f), ← parseViews 16 tail)
-  return (e,none, ← parseViews 16 rest)
+    return (e,some (name,f), tail)
+  return (e,none, rest)
 
 def Scale.source (raw : List Nat) (model rule : String) : Except String Expr :=
   Prod.fst <$> declarations raw model rule
 
-def Scale.views (raw : List Nat) (model rule : String) : Except String (List (String × String)) :=
+def Scale.remaining (raw : List Nat) (model rule : String) : Except String (List String) :=
   (fun row => row.2.2) <$> declarations raw model rule
 
 namespace ProductRate

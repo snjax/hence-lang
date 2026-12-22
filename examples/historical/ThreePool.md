@@ -26,6 +26,33 @@ hence verify "$src" .work/Views --engine three-pool-linked --trust native
 
 The 41-method ABI now includes `deadline() → uint256`, `lp() → address` and `paused() → bool`. Each reads the selected field. For instance, `deadline()` returns the deployment timestamp plus 60 days. The getter declarations contain no slot numbers. The compiler derives the reads from the layout. The verifier checks the entire ordered method list against the approved source, including each getter body.
 
+## Postpone a pending proposal
+
+[ThreePoolActions.hence](ThreePoolActions.hence) adds two writes and a getter to the original 38 methods. The owner can postpone a fee change or a transfer of ownership. Only the second operation limits the extension to one day per call.
+
+```text
+external defer_owner(extra: UInt) {
+  require msg.sender == owner
+  require ownerDeadline > 0
+  require extra > 0
+  require extra <= 86400
+  ownerDeadline += extra
+}
+```
+
+All expressions refer to the state on entry. The other method uses `emit FeePostponed(feeDeadline + delay, delay)` to put the resulting deadline in an indexed topic and the increment in the data. A reverted call keeps the previous state and emits nothing. For instance, a deadline of 100 and a delay of 60 produce the topic 160 and data 60. The pool rejects activation at 100 and allows it at 160.
+
+The extension accepts one positive checked increment of `feeDeadline` or `ownerDeadline` guarded by a sender comparison to an address field and an active proposal. Choose the address field carefully. The example explicitly requires the current owner. A literal upper bound and one event with the above argument order are optional. A getter does not grant write access. The historic model stores deadlines in one word, so an increment beyond the largest representable deadline reverts. The certificate checks the guard, resulting state and event along with the ABI.
+
+```sh
+src=examples/historical/ThreePoolActions.hence
+hence build "$src" .work/Actions --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py .work/Actions --actions --history .work/ActionsHistory
+hence verify "$src" .work/Actions --engine three-pool-linked --trust native --replay .work/ActionsHistory --cover
+```
+
+The middle command needs the checkout and pinned Anvil. It deploys the pool and its four dependencies, exercises each entry point and checks the deadlines, unauthorized callers, overflow, event encoding and rollback. The final command verifies coverage for that journal. Coverage by itself makes no claim about other call sequences.
+
 ## Change the fee denominator
 
 [ThreePoolCharge.hence](ThreePoolCharge.hence) halves the effective swap rate and the admin fraction for the same stored fee values. The optional second rule sets the units for both.
@@ -107,7 +134,7 @@ python3 -B scripts/test_three_pool_views.py --policy .work/Policy
 
 The last command uses the checkout and pinned Anvil. It tries both caps plus one, queues both caps exactly, then tests both actions one second before their deadlines and at the deadlines. The ABI stays at 38 methods. Lean parses the approved bytes again and checks all three parameters against the model used in the bytecode proof.
 
-The file extends a local model. It accepts the optional denomination and three proposal constants, the required `lpRate` rule, an optional `charge` rule and up to 16 views of [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
+The file extends a local model. It accepts the optional denomination and three proposal constants, the required `lpRate` rule, an optional `charge` rule, up to 16 event declarations and up to 16 additional methods on [declared scalar fields](../../Hence/DSL/ThreePool/Contract.lean). Adding a new kind of swap or an arbitrary computed view still requires extending the compiler. See the [CLI guide](../../scripts/hence.md#verification-of-formulas-and-external-contracts) for the formula grammar.
 
 ## What the certificate covers
 
