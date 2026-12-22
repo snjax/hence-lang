@@ -1613,6 +1613,7 @@ Hence.IR.Auto.Batch.JournalLedger
 Hence.IR.Auto.Batch.JournalParticipants
 Hence.IR.Auto.Batch.JournalClosed
 Hence.IR.Auto.Batch.JournalLocal
+Hence.IR.Auto.Batch.JournalMoves
 Hence.IR.Auto.Batch.JournalPartition
 Hence.IR.Auto.Batch.JournalPolicy
 Hence.IR.Auto.Batch.JournalPrefix
@@ -1621,8 +1622,11 @@ Hence.IR.Auto.Batch.JournalReplay
 Hence.IR.Auto.Batch.JournalWhole
 Hence.IR.Auto.Batch.JournalWriter
 Hence.IR.Auto.Batch.LeafBudget
+Hence.IR.Auto.Batch.LeafMoves
 Hence.IR.Auto.Batch.LeafRead
 Hence.IR.Auto.Batch.LeafReplay
+Hence.IR.Auto.Batch.MoveEstimates
+Hence.IR.Auto.Batch.MovePlan
 Hence.IR.Auto.Batch.LedgerCatalog
 Hence.IR.Auto.Batch.LedgerClosure
 Hence.IR.Auto.Batch.ParticipantFrames
@@ -1649,6 +1653,7 @@ Hence.IR.Auto.Batch.TokenPlan
 Hence.IR.Auto.Batch.TypedResult
 Hence.IR.Auto.Emit
 Hence.IR.Auto.Journal
+Hence.IR.Auto.JournalBudget
 Hence.IR.Auto.Kernel
 Hence.IR.Auto.Progress
 Hence.IR.Auto.Remote.LocalBound
@@ -1676,7 +1681,9 @@ Hence.LP.History
 Hence.ThreePool.Code
 Hence.ThreePool.EstimateHints
 Hence.ThreePool.KernelHints
+Hence.ThreePool.LiquidityGas
 Hence.ThreePool.LocalFrames
+Hence.ThreePool.MoveFrames
 Hence.ThreePool.Math.Kernel
 Hence.ThreePool.Math.Limits
 Hence.ThreePool.Math.Ramp

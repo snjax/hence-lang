@@ -365,7 +365,10 @@ def replay_report(history, trust, requests=None):
         domain="JournalReplay.Participants.admit", book="JournalReplay.Participants.ready",
         scope="every finite list of admitted root requests from activation",
         setup="first retained ordinary LP request hands control to pool",
-        excludes=["pool as direct LP sender after handoff", "nonzero call value", "external fee debit"],
+        excludes=["pool as direct LP sender after handoff"],
+        solvency=dict(check="ServiceReplay.Budget.check", source="balances after activation",
+                      reserve="sum of value + gas limit * gas price per sender",
+                      credits="no future income or refunds"),
         separation="one check for all LP pairs and token cells over the chosen addresses",
         suffix="root inputs only, including discarded requests",
         result="complete execution, projected pool, token and LP histories and unchanged issuer")

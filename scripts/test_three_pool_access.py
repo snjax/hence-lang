@@ -17,6 +17,11 @@ def main(package):
     assert replay["journals"]["inputs"]["selectedNetwork"]["theorem"] == "JournalReplay.SelectedNetwork"
     domain = replay["journals"]["inputs"]["closedHistories"]
     assert domain["theorem"] == "JournalReplay.Participants.Closed"
+    assert domain["excludes"] == ["pool as direct LP sender after handoff"]
+    assert domain["solvency"] == dict(
+        check="ServiceReplay.Budget.check", source="balances after activation",
+        reserve="sum of value + gas limit * gas price per sender",
+        credits="no future income or refunds")
     assert domain["appliesToInputs"] and domain["pairs"] == len(domain["addresses"])**2
     assert domain["cellsPerCoin"] == domain["pairs"] + len(domain["addresses"])
     frames = replay["journals"]["inputs"]["participantFrames"]

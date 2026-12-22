@@ -71,6 +71,8 @@ The historical generators implement a narrower set of changes than Auto. These r
 
 An admitted Market history has an execution in request order. [ServiceRoots.Prefixes](Hence/IR/Auto/ServicePrefixes.lean) also describes the ledger and first obstruction for arbitrary lists. [JointHistory](Hence/IR/Auto/Batch/JournalPrefix.lean) ties pool, LP and token results to a common execution in ThreePool. The universal results allow an explicit collision witness for distinct storage keys. A concrete `--requests` check verifies the required separation for that sequence. Keep these scopes separate in release claims.
 
+For the linked ThreePool model, [four sets of frame budgets](scripts/hence.md) cover 27 local methods, two coin queries, three LP queries and six transfer paths. [MoveFrames](Hence/ThreePool/MoveFrames.lean) checks their ABI partition. After an executed direct prefix within the verified address book, a valid, payable next call with zero call value, enough frame gas and a successful DSL prediction returns the predicted bytes. The prediction includes any required token and LP responses. It does not assume a successful EVM receipt. The separate [history admission check](Hence/IR/Auto/Batch/JournalClosed.lean) reserves value and maximum gas charges for each payer from the activated balances. Neither guarantee covers arbitrary third-party implementations or callbacks.
+
 ## Work in dependency order
 
 | Step | Deliverable | Exit test |
