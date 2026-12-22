@@ -70,6 +70,18 @@ git ls-files -z -- Hence Hence.lean scripts backend examples lean-toolchain lake
     experiment/dispatch/erc20.selectors.json experiment/curve/abi.json experiment/uniswap/original.hex \
     experiment/uniswap/upstream/exchange.txt experiment/uniswap/upstream/uniswap_exchange.json \
     ':!*.md' | tar -cf - --null -T - | tar -xf - -C "$root"
+# Include exactly the bounded receipt inputs accepted by the public verifier.
+"$python" -IB - "$root" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+from protocol_package import snapshot_trace
+
+out = root / "examples/historical"
+snapshot_trace("market", Path("bench/results/v1-market/replay"), out / "market", True)
+snapshot_trace("three-pool-linked", Path("bench/results/three_pool"), out / "three-pool", False)
+PY
 for solver in z3 cvc5; do
     "$python" -IB "$root/scripts/solver_query.py" "$solver" '(assert false)' | grep -qx unsat
 done

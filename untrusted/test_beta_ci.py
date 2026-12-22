@@ -31,6 +31,27 @@ class Evidence(unittest.TestCase):
             self.assertEqual(log, b"denied\n")
             self.assertEqual(failure["sha256"], hashlib.sha256(log).hexdigest())
 
+    def test_protocol_inputs(self):
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "cli.tgz"
+            report = Path(tmp) / "archive.json"
+            archive.write_bytes(b"trial")
+            current = dict(commit="f00", dirty=False)
+            def accepted():
+                return beta_ci.reviewed_archive(archive, report, current)
+            self.assertFalse(accepted())
+            saved = dict(suite="archive", status="passed", source=current, end=current,
+                         archive=dict(name=archive.name, sha256=beta_ci.digest(archive)))
+            report.write_text(json.dumps(saved))
+            self.assertTrue(accepted())
+            for change in (dict(status="failed"), dict(end=dict(current, dirty=True)),
+                           dict(source=dict(current, commit="abc")), dict(suite="engine")):
+                report.write_text(json.dumps(saved | change))
+                self.assertFalse(accepted())
+            report.write_text(json.dumps(saved))
+            archive.write_bytes(b"replacement")
+            self.assertFalse(accepted())
+
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "cli.tgz"

@@ -27,6 +27,7 @@ SUITES = {
         (*PY, "scripts/test_book_history.py", "--linked"),
     ],
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
+    "protocols": [("npm", "test", "--", "--protocols")],
 }
 
 
@@ -93,6 +94,16 @@ def run(suite, commands, out, archive=None):
     save()
 
 
+def reviewed_archive(archive, report, current):
+    try:
+        prior = json.loads(report.read_text())
+        return (not current["dirty"] and prior.get("suite") == "archive" and
+                prior.get("status") == "passed" and prior.get("source") == prior.get("end") == current and
+                prior.get("archive") == dict(name=archive.name, sha256=digest(archive)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=SUITES)
@@ -104,9 +115,11 @@ def main():
     os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     archive = None
-    if args.suite == "archive":
+    if args.suite in {"archive", "protocols"}:
         version = json.loads((ROOT / "package.json").read_text())["version"]
         archive = ROOT / f"dist/hence-lang-cli-{version}.tgz"
+    if args.suite == "protocols" and not reviewed_archive(archive, ROOT / "dist/checks/archive.json", checkout()):
+        parser.error("Run the archive suite on this clean revision before testing protocols")
     run(args.suite, SUITES[args.suite], ROOT / "dist/checks", archive)
 
 

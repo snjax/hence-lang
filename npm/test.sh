@@ -2,12 +2,13 @@
 # Exercise the installed product outside the checkout, with no global Python.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+checkout="$PWD"
 version=$(node -p "require('./package.json').version")
 package="$PWD/dist/hence-lang-cli-$version.tgz"
 if [[ $# == 0 ]]; then
     npm run bundle
-elif [[ $1 != --packed ]]; then
-    echo "usage: npm test [-- --packed]" >&2
+elif [[ $1 != --packed && $1 != --protocols ]]; then
+    echo "usage: npm test [-- --packed | --protocols]" >&2
     exit 2
 fi
 tmp=$(mktemp -d)
@@ -29,6 +30,17 @@ export ELAN_TOOLCHAIN=invalid LEAN_PATH=/missing LEAN_SRC_PATH=/missing
 hence --help > help.txt
 grep -q 'hence build' help.txt
 hence examples
+hist=examples/historical
+for file in inputs.json gas.tsv history.jsonl v1/inputs.json v1/gas.tsv v1/history.jsonl registry.{creation,runtime}.hex; do
+    cmp "$checkout/bench/results/v1-market/replay/$file" "$hist/market/$file"
+done
+for file in gas.tsv history.jsonl; do
+    cmp "$checkout/bench/results/three_pool/$file" "$hist/three-pool/$file"
+done
+if [[ ${1:-} == --protocols ]]; then
+    bash "$checkout/npm/protocols.sh"
+    exit
+fi
 src=examples/auto/Allocation.hence
 cp "$src" original.hence
 if hence examples 2>error; then exit 1; fi

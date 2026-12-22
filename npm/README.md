@@ -30,6 +30,22 @@ The first build compiles Lean modules and can take several minutes. `hence examp
 
 Lean files can run code. Review them and their imports before passing `--engine fixed`. The default verification policy uses the Lean kernel. Pass the same `--trust z3` or `--trust cvc5` to both build and verify to admit solver results. Inspect `trust.json` for actual dependencies. The separate Anvil benchmarks and workload tools require a source checkout and the benchmark toolchain.
 
+## Replay two deployed systems
+
+The npm examples include the exact Cancun inputs for the two-pool exchange and the three-coin pool. After `hence examples` the following commands work outside the checkout. The initial Lean compilation can take several minutes.
+
+```bash
+hist=examples/historical
+market=(--engine market --trust native --replay "$hist/market" --compare --requests "$hist/Exchange.requests.json")
+pool=(--engine three-pool-linked --trust native --replay "$hist/three-pool")
+hence build "$hist" Exchange "${market[@]}"
+hence verify "$hist" Exchange "${market[@]}"
+hence build "$hist/ThreePool.hence" Pool "${pool[@]}"
+hence verify "$hist/ThreePool.hence" Pool "${pool[@]}"
+```
+
+Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. The five extra exchange calls start from the state immediately after deployment. The recorded histories cover specific inputs. Read the separate history theorems and their assumptions in the [CLI guide](../scripts/hence.md#which-histories-does-the-certificate-cover).
+
 ## Cache and removal
 
 On first use the launcher checks the bundled engine's SHA-256 and extracts it into `$XDG_CACHE_HOME/hence/<digest>` or `~/.cache/hence/<digest>`. Each revision has its own writable Lake workspace. Keep this directory private. An absolute `XDG_CACHE_HOME` overrides the default. Run `npm uninstall --global @hence-lang/cli` to remove the command. You can delete unused cache directories while Hence is stopped.

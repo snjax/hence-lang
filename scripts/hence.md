@@ -133,7 +133,7 @@ hence verify Hence/DSL/ThreePool .work/Linked --engine three-pool-linked --trust
 
 In the history of Market, ThreePool, or Fixed, each CREATE and CALL transaction may contain an RPC field of `accessList`. Without him, the list is empty. Specify for each element `address` (20 bytes) and `storageKeys` (an array of 32 byte keys). Each address costs 2 400 gas, each 1 900 key. Repeats are paid every time. Warm-up is valid until the end of the transaction, including embedded calls. The enclosed call does not accept its own list. In [ThreePool history with access lists](../bench/results/three_pool/access/README.md), you can compare the gas cost on the same calls. For Fixed inputs with `gasLimit`, the rules are the same. For ThreePool requests with `frameGas`, the access list is allowed together with `gasPrice`.
 
-To check the specific history, enter the catalog of receipts in both teams. The package retains the usual format. The same check can be run for a previously assembled package. Without `--replay`, the command only checks the regular certificate of the selected profile.
+Pass the same receipt directory to both commands. Without `--replay` the verifier checks the base delivery certificate only. In the npm distribution, run `hence examples` in an empty directory and use `market=examples/historical/market` and `pool=examples/historical/three-pool`. The following paths are for a Git checkout.
 
 ```sh
 market=bench/results/v1-market/replay
@@ -141,8 +141,8 @@ pool=bench/results/three_pool
 hence build examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
 hence verify examples/historical .work/MarketTrace --engine market --trust native --replay "$market" --compare
 hence build examples/historical .work/MarketSlices --engine market-slices --trust native --replay "$market" --compare
-hence build Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
-hence verify Hence/DSL/ThreePool .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+hence build examples/historical/ThreePool.hence .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
+hence verify examples/historical/ThreePool.hence .work/PoolTrace --engine three-pool-linked --trust native --replay "$pool"
 ```
 
 In field `replay` of the final JSON, the number of transactions, the number of enclosed calls and the total gas on receipts are indicated. Child Gas Calls are already included in transactions. The `replay.certificateSHA256` field is the same as `trust.sourceProofSHA256` and contains SHA-256 text of the newly built Lean certificate. When you recheck with the same data and tool version, compare this hash and `sha256` field to the build report. The `trust.additional` lists the facts accepted through `native_decide`. To save the certificate, run [verify_market_history.py](verify_market_history.py) with the same receipts and comparison mode, or [verify_three_pool.py](verify_three_pool.py) with `--link-peers`, `--native-images` and `--replay`.
