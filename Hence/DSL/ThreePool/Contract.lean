@@ -115,21 +115,11 @@ def coreBlocks : Projection.Blocks Pool := [
     emit {s with initialA := current, futureA := current,
                  initialTime := msg.time, futureTime := msg.time}
       Events.stop [current,msg.time]
-}),
-
-("surplus", api (s, msg) {
-  external withdraw_admin_fees() => do
-    require (msg.sender = s.owner)
-    allCoins fun i => do
-      let n ← s.surplus msg i
-      if n > 0 then s.pay msg i n
-    commit s
-
-  external donate_admin_fees() => do
-    require (msg.sender = s.owner)
-    let balances ← each (s.funds msg)
-    commit {s with balances}
 })]
+
+def series : List (Projection.Series Pool) :=
+  [⟨"coins", [("adminBalance",Pool.surplus),("funds",Pool.funds)], [("pay",Pool.pay)],
+    [⟨"balances", Math.Triple, Pool.balances, Math.Triple.set, fun s xs => {s with balances := xs}⟩]⟩]
 
 def pricing : List (Projection.LibraryView Pool) :=
   [⟨"virtualPrice", [], [], .uint, fun s msg => show Flow Nat from do
@@ -199,7 +189,7 @@ def parsePublic (add : Nat → Nat → Option Nat) (tokens : Source.Tokens) :
     | throw "expected contract ThreePool"
   -- The shared module has its own bytes. The user extension keeps the 16-method budget.
   Projection.resolve publicFields [] Events.builtins rest collections
-    (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing)
+    (methodLimit := rest.length) (blocks := coreBlocks) (library := pricing) (series := series)
     (policy := some ⟨[("adminDelay",governance.adminDelay),
       ("maxFee",governance.maxFee),("maxAdminFee",governance.maxAdminFee)],add⟩)
 
@@ -220,9 +210,22 @@ elab "local_endpoints% " table:term : term => do
   let ty ← whnf (← inferType ds)
   let rows ← (← DSL.StaticList.elements ds).mapM fun e => do
     let row ← withCanUnfoldPred (fun cfg info =>
-        if [``DSL.Fixed.action, ``DSL.Fixed.query, ``DSL.Fixed.Projection.Publish.endpoint].contains info.name
+        if [``DSL.Fixed.action, ``DSL.Fixed.query, ``DSL.Fixed.Projection.Publish.endpoint,
+            ``DSL.Fixed.Projection.Series.endpoint].contains info.name
         then pure false else canUnfoldDefault cfg info)
       (whnf e)
+    -- Unroll the bounded traversal once. Keep peer calls symbolic for
+    -- inference, and represent indices as ordinary Lean numerals for replay.
+    if row.isAppOf ``DSL.Fixed.Projection.Series.endpoint then
+      let keep := [``DSL.Fixed.action, ``DSL.Fixed.require, ``LE.le, ``LT.lt, ``GT.gt, ``Eq,
+        ``ite, ``Bind.bind, ``Pure.pure, ``DSL.Fixed.Context.sender,
+        ``Pool.surplus, ``Pool.funds, ``Pool.pay]
+      let body ← withCanUnfoldPred (fun cfg info =>
+        if keep.contains info.name then pure false else canUnfoldDefault cfg info)
+        (reduce row (skipTypes := false))
+      return body.replace fun e => match e with
+        | .lit (.natVal n) => some (mkNatLit n)
+        | _ => none
     if row.isAppOf ``DSL.Fixed.Projection.Publish.endpoint then
       let keep := [``LE.le, ``LT.lt, ``Eq, ``DSL.Fixed.require, ``DSL.Fixed.action,
         ``Bind.bind, ``Pure.pure, ``liftM, ``DSL.Checked.add,

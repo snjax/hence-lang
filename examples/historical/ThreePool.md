@@ -1,6 +1,6 @@
 # Curve 3pool
 
-The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 29 of them, including all 21 views, six actions for changing fees or ownership and two pause controls. Fourteen views read fields and seven call typed library functions. The other nine methods live in six named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
+The pool has 38 entry points. [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines 31 of them, including all 21 views, six actions for changing fees or ownership, two surplus actions and two pause controls. Fourteen views read fields and seven call typed library functions. The other seven methods live in five named blocks in the [pool model](../../Hence/DSL/ThreePool/Contract.lean). Each `include` in `Public.hence` places a block at that point in the ABI. Every block must appear exactly once. Any extra methods declared in `ThreePool.hence` follow the shared methods.
 
 A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
@@ -31,6 +31,29 @@ external view balances(i: UInt) = balances[i]
 ```
 
 Each getter accepts a single `uint256` index. The model supplies the bounds and the result type. Indices 0 through 2 return an `address` or a `uint256`, respectively. Larger indices revert. To add an alias with an explicit ABI type, write `external view reserve(k: UInt@uint256) = balances[k]` in the importing contract. This exposes a read of the same state without adding storage.
+
+## Withdraw or donate the surplus
+
+`adminBalance(i)` reads the token balance of the pool and subtracts the recorded reserve. The subtraction is checked. A deficit cannot silently turn into a zero fee.
+
+```text
+external withdraw_admin_fees() {
+  require msg.sender == owner
+  for i in coins {
+    let amount = adminBalance(i)
+    if amount > 0 { pay(i, amount) }
+  }
+}
+
+external donate_admin_fees() {
+  require msg.sender == owner
+  for i in coins { balances[i] = funds(i) }
+}
+```
+
+The index follows the declared order of the collection, starting at zero. A withdrawal sends each positive difference to the caller and keeps the recorded reserves unchanged. A donation reads all three token balances and replaces the reserves together. It can also record a deficit. A failed read or payment reverts the entire operation, including earlier payments.
+
+The module explicitly supplies the indexed reads, payments and writable columns. The compiler rejects a different index in a payment, a mismatched column length or a write to the asset addresses. A project importing the pool only gets the indexed getters. These two bounded forms do not enable arbitrary loops or external calls.
 
 ## Schedule and apply a change
 

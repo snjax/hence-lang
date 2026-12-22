@@ -168,15 +168,54 @@ run_elab do
 example : edited = baseMethods := rfl
 end HeaderEdit
 
-def moved := (shared.replace "include surplus" "").replace
-  "contract ThreePool {" "contract ThreePool { include surplus"
-#guard match ordered moved with
-  | some ("withdraw_admin_fees" :: "donate_admin_fees" :: _) => true
+namespace Loop
+def funded := {pool with coins := ⟨10,11,12⟩, balances := ⟨50,40,30⟩, futureOwner := 88}
+def run (name : String) (sender : Nat) (ms := baseMethods) : Flow (Result Pool) :=
+  match ms.find? (·.header.name == name) with
+  | some m => m.body funded ⟨sender,7,100⟩ []
+  | none => .fail
+
+-- Consume all expected calls in order, including zero-transfer skips.
+def check : Flow (Result Pool) → List (Nat × Header × List Nat × Reply) → Option Pool → Bool
+  | .call req next, (target,method,args,reply) :: tail, expected =>
+    req.target == target && req.method == method && req.args == args && check (next reply) tail expected
+  | .done r, [], some s => r.state == s && r.logs.isEmpty && r.values.isEmpty
+  | .fail, [], none => true
+  | _, _, _ => false
+
+def read (coin n : Nat) := (coin, Assets.balanceOf, [7], Reply.returned [n])
+def send (coin n : Nat) (reply : List Nat) := (coin, Assets.transfer, [77,n], Reply.returned reply)
+def withdraw := run "withdraw_admin_fees" 77
+def donate := run "donate_admin_fees" 77
+#guard check withdraw [read 10 53, send 10 3 [1], read 11 40, read 12 33, send 12 3 []] (some funded)
+#guard check withdraw [read 10 49] none
+#guard check withdraw [read 10 51, send 10 1 [0]] none
+#guard check donate [read 10 53, read 11 40, read 12 33] (some {funded with balances := ⟨53,40,33⟩})
+#guard check donate [read 10 53, read 11 40, (12,Assets.balanceOf,[7],.returned [])] none
+#guard ["donate_admin_fees","withdraw_admin_fees"].all fun method => check (run method 88) [] none
+
+def changed := (shared.replace "withdraw_admin_fees" "sweep").replace
+  "require msg.sender == owner\n    for i in coins" "require msg.sender == futureOwner\n    for i in coins"
+#guard match (Source.tokenize (changed.toUTF8.data.toList.map UInt8.toNat)).bind publicFor with
+  | .ok ext => check (run "sweep" 77 ext.methods) [] none &&
+    check (run "sweep" 88 ext.methods) [read 10 50, read 11 40, read 12 30] (some funded)
   | _ => false
-#guard ["", "include unknown", "include surplus include surplus",
-        "include surplus external view donate_admin_fees() = fee"].all fun replacement =>
-  (ordered (shared.replace "include surplus" replacement)).isNone
-#guard (parse (cancel.replace "external release" "include surplus external release")).toOption.isNone
+#guard [("in coins","in balances"), ("amount > 0","amount >= 0"), ("pay(i, amount)","pay(i, i)"),
+        ("adminBalance(i)","adminBalance(j)"), ("balances[i] = funds(i)","coins[i] = funds(i)"),
+        ("balances[i] = funds(i)","balances[j] = funds(i)"), ("funds(i)","unknown(i)"),
+        ("for i in coins","for owner in coins"), ("let amount","let i")].all fun (before,after) =>
+  (ordered (shared.replace before after)).isNone
+end Loop
+
+def moved := (shared.replace "include trades" "").replace
+  "contract ThreePool {" "contract ThreePool { include trades"
+#guard match ordered moved with
+  | some ("exchange" :: _) => true
+  | _ => false
+#guard ["", "include unknown", "include trades include trades",
+        "include trades external view donate_admin_fees() = fee"].all fun replacement =>
+  (ordered (shared.replace "include trades" replacement)).isNone
+#guard (parse (cancel.replace "external release" "include trades external release")).toOption.isNone
 
 def imported (table : Projection.Blocks Pool) : Option (List String) := do
   let tokens := coreBlocks.flatMap (fun (name,_) => ["include", name]) ++ ["}"]
@@ -348,7 +387,7 @@ def transfer := {idle with ownerDeadline := due, futureOwner := 99}
 def swapRates := "external exchangeRates() { require msg.sender == owner " ++
   "fee = adminFee adminFee = fee emit NewFee(adminFee, fee) }"
 def swapped : Option (Pool × List (String × List Nat)) := do
-  let src := shared.replace "include surplus" ("include surplus " ++ swapRates)
+  let src := shared.replace "include trades" ("include trades " ++ swapRates)
   let tokens ← (Source.tokenize (src.toUTF8.data.toList.map UInt8.toNat)).toOption
   let ext ← (publicFor tokens).toOption
   execute "exchangeRates" {idle with fee := 4, adminFee := 9} 77 100 [] ext.methods

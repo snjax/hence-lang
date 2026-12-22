@@ -57,7 +57,20 @@ contract ThreePool {
   }
 
   external view admin_balances(i: UInt) = adminBalance(i)
-  include surplus
+
+  external withdraw_admin_fees() {
+    require msg.sender == owner
+    for i in coins {
+      let amount = adminBalance(i)
+      if amount > 0 { pay(i, amount) }
+    }
+  }
+
+  external donate_admin_fees() {
+    require msg.sender == owner
+    for i in coins { balances[i] = funds(i) }
+  }
+
   external kill_me() {
     require msg.sender == owner
     require block.timestamp < killDeadline

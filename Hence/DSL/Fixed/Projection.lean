@@ -346,10 +346,97 @@ def parse? (library : List (LibraryView σ)) (env : Source.Bindings)
   return some (row,more)
 end LibraryView
 
+/-- Per-index capabilities of a fixed collection. Reads observe the entry
+    state. A write gathers every reply before publishing a single column. -/
+structure Column (σ : Type) where
+  field : String
+  carrier : Type
+  get : σ → carrier
+  set : carrier → Nat → Nat → carrier
+  put : σ → carrier → σ
+
+structure Series (σ : Type) where
+  domain : String
+  reads : List (String × (σ → Context → Nat → Flow Nat))
+  sends : List (String × (σ → Context → Nat → Nat → Flow Unit))
+  writes : List (Column σ)
+
+namespace Series
+
+private def visit (f : Nat → Flow Unit) : Nat → Nat → Flow Unit
+  | 0, _ => pure ()
+  | 1, i => f i
+  | n+2, i => do f i; visit f (n+1) (i+1)
+
+private def gather {α : Type} (read : Nat → Flow Nat) (set : α → Nat → Nat → α) :
+    Nat → Nat → α → Flow α
+  | 0, _, a => pure a
+  | n+1, i, a => do
+    let x ← read i
+    gather read set n (i+1) (set a i x)
+
+def endpoint (name : String) (owner : σ → Nat)
+    (body : σ → Context → Flow (Result σ)) : Endpoint σ :=
+  action name [] fun s msg => show Flow (Result σ) from do
+    require (msg.sender = owner s)
+    body s msg
+
+private def sendEach (name : String) (owner : σ → Nat) (length : Nat)
+    (read : σ → Context → Nat → Flow Nat) (send : σ → Context → Nat → Nat → Flow Unit) :
+    Endpoint σ :=
+  endpoint name owner fun s msg => do
+    visit (fun i => do
+      let x ← read s msg i
+      if x > 0 then send s msg i x) length 0
+    pure {state := s}
+
+private def setEach (name : String) (owner : σ → Nat) (length : Nat)
+    (read : σ → Context → Nat → Flow Nat) (col : Column σ) : Endpoint σ :=
+  endpoint name owner fun s msg => do
+    let xs ← gather (read s msg) col.set length 0 (col.get s)
+    pure {state := col.put s xs}
+
+private def localName (env : Source.Bindings) (reserved : List String) (x : String) :
+    Except String Unit := do
+  Source.fresh {} env x
+  if x == "for" || x == "in" || reserved.contains x then throw s!"shadowed series name {x}"
+
+def parse? (series : List (Series σ)) (schema : List (Projection σ))
+    (arrays : List (Indexed σ)) (env : Source.Bindings) (ts : Source.Tokens) :
+    Except String (Option (Endpoint σ × Source.Tokens)) := do
+  let name :: "(" :: ")" :: "{" :: "require" :: "msg" :: "." :: "sender" :: "==" ::
+      auth :: "for" :: i :: "in" :: domain :: "{" :: body := ts | return none
+  Source.fresh {} [] name
+  let a ← lookupField schema auth
+  unless a.output == .address do throw "expected an address for series authorization"
+  let [spec] := series.filter (·.domain == domain) | throw s!"unknown or ambiguous series {domain}"
+  let [src] := arrays.filter (·.field == domain) | throw s!"unknown or ambiguous collection {domain}"
+  let names := spec.reads.map Prod.fst ++ spec.sends.map Prod.fst
+  unless names.eraseDups.length == names.length do throw "ambiguous series operation"
+  localName env names i
+  match body with
+  | "let" :: x :: "=" :: f :: "(" :: j :: ")" ::
+      "if" :: y :: ">" :: "0" :: "{" :: op :: "(" :: k :: "," :: z :: ")" ::
+      "}" :: "}" :: "}" :: rest =>
+    localName env (i :: names) x
+    unless i == j && i == k && x == y && x == z do throw "expected the same index and amount"
+    let [(_,read)] := spec.reads.filter (·.1 == f) | throw s!"unknown or ambiguous read {f}"
+    let [(_,send)] := spec.sends.filter (·.1 == op) | throw s!"unknown or ambiguous send {op}"
+    return some (sendEach name a.read src.length read send,rest)
+  | field :: "[" :: j :: "]" :: "=" :: f :: "(" :: k :: ")" :: "}" :: "}" :: rest =>
+    unless i == j && i == k do throw "expected the loop index on both sides"
+    let [(_,read)] := spec.reads.filter (·.1 == f) | throw s!"unknown or ambiguous read {f}"
+    let [col] := spec.writes.filter (·.field == field) | throw s!"unknown or ambiguous write {field}"
+    let [dst] := arrays.filter (·.field == field) | throw s!"unknown or ambiguous collection {field}"
+    unless dst.output == .uint && dst.length == src.length do throw "expected a matching UInt column"
+    return some (setEach name a.read src.length read col,rest)
+  | _ => throw "expected an indexed assignment or conditional payment"
+end Series
+
 /-- Share the expansion budget across external methods and inclusions. -/
 private def additional (schema : List (Projection σ)) (arrays : List (Indexed σ))
     (library : List (LibraryView σ)) (policy : Option ModulePolicy)
-    (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
+    (series : List (Series σ)) (env : Source.Bindings) (events : List Fixed.Event) (blocks : Blocks σ) :
     Nat → Source.Tokens → Source.Parsing (List (Endpoint σ))
   | _, ["}"] => do
     if let (name,_) :: _ := blocks then throw s!"missing include {name}"
@@ -359,12 +446,14 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
     Source.fresh {} [] name
     let ([(_,rows)],remaining) := blocks.partition (·.1 == name)
       | throw s!"unknown, ambiguous or repeated include {name}"
-    return rows ++ (← additional schema arrays library policy env events remaining n rest)
+    return rows ++ (← additional schema arrays library policy series env events remaining n rest)
   | n+1, "external" :: rest => do
     if let some (row,more) ← indexed? arrays env rest then
-      return row :: (← additional schema arrays library policy env events blocks n more)
+      return row :: (← additional schema arrays library policy series env events blocks n more)
     if let some (row,more) ← LibraryView.parse? library env rest then
-      return row :: (← additional schema arrays library policy env events blocks n more)
+      return row :: (← additional schema arrays library policy series env events blocks n more)
+    if let some (row,more) ← Series.parse? series schema arrays env rest then
+      return row :: (← additional schema arrays library policy series env events blocks n more)
     let ((m,wide),more) ← Source.externalMethodP {} false env [] rest true
     if wide then throw "unsupported bytes32 output"
     let row ← match policy with
@@ -374,14 +463,14 @@ private def additional (schema : List (Projection σ)) (arrays : List (Indexed �
         then Publish.parse config schema events m
         else endpoint schema events m
       | none => endpoint schema events m
-    return row :: (← additional schema arrays library policy env events blocks n more)
+    return row :: (← additional schema arrays library policy series env events blocks n more)
   | _, _ => throw "expected external method or end of contract"
 
 def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     (known : List Fixed.Event) (tokens : List String) (arrays : List (Indexed σ) := [])
     (methodLimit : Nat := 16) (blocks : Blocks σ := [])
     (library : List (LibraryView σ) := [])
-    (policy : Option ModulePolicy := none) :
+    (policy : Option ModulePolicy := none) (series : List (Series σ) := []) :
     Except String (Extension σ) := do
   let (decls,rest) ← Source.events 17 tokens
   let events ← decls.mapM eventOf
@@ -395,7 +484,7 @@ def resolve (schema : List (Projection σ)) (base : List (Endpoint σ))
     unless 0 < a.length do throw "expected a nonempty collection"
     env := (a.field,⟨.nat,.scalar a.field,false⟩) :: env
   let visible := if policy.isSome then known ++ events else events
-  let ms ← Source.runParser (additional schema arrays library policy env visible blocks methodLimit rest)
+  let ms ← Source.runParser (additional schema arrays library policy series env visible blocks methodLimit rest)
   let names := (base ++ ms).map (·.header.name)
   unless names.eraseDups.length = names.length do throw "duplicate method"
   let logs := (known ++ events).map (·.name)

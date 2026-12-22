@@ -19,7 +19,9 @@ def checked_rate(files, source, package):
                           (b"fee = futureFee", b"fee = futureAdminFee"),
                           (b"feeDeadline <= block.timestamp", b"feeDeadline < block.timestamp"),
                           (b"emit NewAdmin(futureOwner)", b"emit NewAdmin(owner)"),
-                          (b"include surplus", b"include surplus include surplus")):
+                          (b"pay(i, amount)", b"pay(i, i)"),
+                          (b"balances[i] = funds(i)", b"balances[i] = adminBalance(i)"),
+                          (b"include trades", b"include trades include trades")):
         redirected = files[pool.PUBLIC].replace(before, after)
         assert redirected != files[pool.PUBLIC]
         rejected(lambda: pool.certify({**files, pool.PUBLIC: redirected}), "Packaged DSL differs")
