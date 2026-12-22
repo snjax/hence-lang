@@ -224,14 +224,23 @@ private theorem codeAt {parent child : Frame} {kind target args gas}
   · split at h <;> cases h; rfl
   all_goals cases h; rfl
 
+/-- What a static target checker must establish for an entered call.
+    The program address can differ from the storage owner. -/
+theorem target_stack {ticket : Call} (move : step p = .enter ticket) :
+    (Execution.opcode p == 0xf1 || Execution.opcode p == 0xf4 ||
+      Execution.opcode p == 0xfa) = true ∧
+    ∃ x, p.cpu.stack[1]? = some x ∧ ticket.child.codeAt = Fin.ofNat _ x := by
+  have enter := entered (entered_step move)
+  obtain ⟨called, x, stack, arg⟩ := parsed enter.opcode
+  exact ⟨called, x, stack, (codeAt enter.dispatch).trans arg⟩
+
 theorem target {j : State} {f : Frame} {ticket : Call}
     (cert : checks keys (j.ledger.code f.codeAt) = true)
     (reached : Reached (start j f) p) (move : step p = .enter ticket) :
     ticket.child.codeAt ∈ keys := by
   obtain ⟨t, h, safe⟩ := tagged (rule := targets keys) cert reached
-  have enter := entered (entered_step move)
-  obtain ⟨called, x, stack, arg⟩ := parsed enter.opcode
-  rw [codeAt enter.dispatch, arg]
+  obtain ⟨called, x, stack, arg⟩ := target_stack move
+  rw [arg]
   exact List.contains_iff_mem.mp (safe.2 ((read h).1 called) x stack)
 
 /-- Check every call instruction and every reachable or unreachable image

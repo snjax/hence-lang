@@ -78,6 +78,8 @@ In [PublishBatch](../examples/fixed/PublishBatch.lean), the invariant fixes `ser
 
 The manifest is a **deployment assumption**. The runtime skips code comparisons. Check the installed code, owner, network revision and stability of these bindings before relying on a certificate. Replacing a dependency requires rechecking. Pinning only a proxy with dynamic `DELEGATECALL` is insufficient. An explicit `--closed-peers` requires a certificate and prevents silent fallback to another profile.
 
+The [bundle checker](../Hence/Proof/Bundle/README.md) can also prove that a proxy always calls one of several installed implementations, including a choice controlled by a storage flag. Its `Executes` certificate guarantees a defined outcome for each invocation, including reverts. It allows recursive calls and delegation. Use a separate isolation or callback proof before removing a lock.
+
 ### Locks and exceptions
 
 With a full lock, [Gate](../Hence/World/Gate.lean) checks transient slot 0 before dispatch. [GateTree](../Hence/World/GateTree.lean) propagates rejection through the call tree. Response checks and dependent updates occur under the lock. `STATICCALL` prevents writes but still permits inconsistent reads. A `TLOAD` check enforces the lock for static calls too. [EIP-1153](https://eips.ethereum.org/EIPS/eip-1153) specifies ownership, rollback and clearing of transient storage.

@@ -366,6 +366,7 @@ ROOTS = [f"Certificates.{op}.certified" for op in OPS] + [
     "IR.Auto.InstructionScan.Direct.reached", "IR.Auto.InstructionScan.reachedImage",
     "IR.Auto.FrameSupport.precise", "IR.Auto.FrameSupport.missing_iff", "IR.Auto.FrameSupport.covers",
     "IR.Auto.FrameSupport.external", "IR.Auto.FrameSupport.leaf", "IR.Auto.FrameSupport.images",
+    "IR.Auto.CallTargets.target", "IR.Auto.CallTargets.included", "IR.Auto.CallTargets.total", "IR.Auto.CallTargets.execute",
     "IR.Auto.ServiceLocalRefusal.covers",
     "IR.Auto.StackLimit.reached", "IR.Auto.StackLimit.refused", "IR.Auto.StackLimit.returned",
     "World.Execution.Transfer.Guard.rejects",

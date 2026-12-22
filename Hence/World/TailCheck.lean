@@ -19,7 +19,7 @@ def After (p : Process) (k : Nat → Stack → Bool) : Action → Prop
 
 variable {k : Nat → Stack → Bool} {p : Process} {size fuel : Nat} {xs : Stack}
 
-private theorem advanced {cost guard : Nat} {b : EVM.Frame} {j : State}
+theorem advanced {cost guard : Nat} {b : EVM.Frame} {j : State}
     (ok : k b.pc xs = true) (fits : Fits xs b.stack) :
     After p k (advance p cost guard b j) := by
   unfold advance
@@ -27,13 +27,13 @@ private theorem advanced {cost guard : Nat} {b : EVM.Frame} {j : State}
   · trivial
   · exact ⟨rfl,xs,ok,fits⟩
 
-private def callAction : Begin Accounts Observation → Action
+def callAction : Begin Accounts Observation → Action
   | .exception => .halt .exception 0
   | .refused q => .next q
   | .entered t => .enter t
   | .unsupported => .unsupported
 
-private theorem invoked (m : Message)
+theorem invoked (m : Message)
     (ok : k (p.cpu.pc+1) (none::xs) = true)
     (fit : Fits xs m.rest) :
     After p k (callAction (invoke p m)) := by

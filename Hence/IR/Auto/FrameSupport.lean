@@ -126,7 +126,7 @@ def localOnly (code : Bytes) := InstructionScan.accepts (fun _ => Coverage.local
 
 variable {code body : Bytes}
 
-private theorem supported (h : Coverage.opcode (opcode p) = true) :
+theorem supported (h : Coverage.opcode (opcode p) = true) :
     step p ≠ .unsupported := by
   intro bad
   unfold step at bad

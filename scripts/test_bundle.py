@@ -87,12 +87,20 @@ def implicit_calls(folder):
     image.write_text("5f5f5f5f73" + FIRST[2:] + "5afa00")
     cycle = bundle.generate(path, folder / "recursive")
     assert cycle["closed"] and not cycle["links"]
+    # A real target survives DUP, POP and JUMPDEST. The direct scan alone
+    # cannot prove this. Keep the same Executes conclusion.
+    image.write_text("5f5f5f5f73" + FIRST[2:] + "80505b5af400")
+    output = folder / "stack"
+    stacked = bundle.generate(path, output)
+    assert stacked["closed"] and not stacked["links"]
+    assert "CallTargets.execute certified closed" in (output / "BundleRequest.lean").read_text()
+    assert bundle.generate(path, output, check=True) == stacked
     image.write_text("5f5f5f5f335afa00")
     rejected = folder / "rejected"
     try:
         bundle.generate(path, rejected)
     except ValueError as exc:
-        assert "Lean rejected deployment plan" in str(exc) and "Closed" in str(exc), str(exc)
+        assert "Lean rejected deployment plan" in str(exc) and "CallTargets.closed" in str(exc), str(exc)
         assert not rejected.exists()
     else:
         raise AssertionError("Implicit dynamic call passed as closed")
@@ -117,6 +125,7 @@ def main():
         path, out = fixture(folder), folder / "package"
         config = bundle.generate(path, out)
         assert config["closed"] and "theorem executes" in (out / "BundleRequest.lean").read_text()
+        assert "Proof.Bundle.Closed plan" in (out / "BundleRequest.lean").read_text()
         assert config["items"][1]["address"] == SECOND
         assert len(config["links"]) == 3
         assert bundle.generate(path, out, check=True) == config

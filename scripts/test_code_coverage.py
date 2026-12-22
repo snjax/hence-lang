@@ -1,12 +1,16 @@
 """Check opcode coverage of repository runtimes, including the ThreePool Lean image."""
 import argparse
+import json
 import re
 import sys
+from itertools import islice
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import lake_build
 from verify_market import literal
 
-MODULES = ("Hence.IR.Auto.FrameSupport", "Hence.ThreePool.Code")
+MODULES = ("Hence.IR.Auto.CallTargets", "Hence.ThreePool.Code")
 LEAVES = {"backend/lp", "backend/token", "Hence/Upgrade/quota",
           "Hence/Upgrade/quota2", "Hence/Upgrade/quota3"}
 
@@ -103,10 +107,57 @@ def returnsBytes (code result : EVM.Bytes) : Bool :=
 example : returnsBytes [0x38,0x5f,0x52,0x60,32,0x5f,0xf3,0x5b,0x41] (EVM.write 32 9) &&
     returnsBytes [0x60,2,0x60,10,0x5f,0x39,0x60,2,0x5f,0xf3,0x5b,0x41] [0x5b,0x41] := by native_decide
 end DirectControls
+
+namespace TargetControls
+open World World.Execution
+
+def pair (code : Bytes) : List (Address × Bytes) := [(400,code),(66,[0])]
+def valid (code : Bytes) := CallTargets.closed (pair code)
+def args (op : UInt8) : Bytes := List.replicate (if op == 0xf1 then 5 else 4) 0x5f
+def invoke (op : UInt8) (dest : Bytes) := args op ++ dest ++ [0x5b,0x5a,op]
+
+-- Every opcode can enter another frame and resume. Neither a prior call
+-- returning nor a refused call can hide an unsafe second destination.
+example : ([0xf1,0xf4,0xfa] : Bytes).all (fun op =>
+    let a := invoke op [0x60,66,0x80,0x50]
+    let high := [0x7f] ++ List.replicate 12 0xff ++ List.replicate 19 0 ++ [66]
+    !Coverage.Direct.closed (pair a) && valid a &&
+      valid (a ++ invoke op high) && valid (a ++ invoke op [0x60,11,0x60,6,0x02]) &&
+      !valid (a ++ invoke op [0x33]) && !valid (a ++ invoke op [0x5f,0x35]) &&
+      !valid (a ++ invoke op [0x60,67]) &&
+      !valid (a ++ [0x41]) && !valid (invoke op [0x60,66,0x33,0x56])) = true := by native_decide
+
+-- Select one of two implementations using a flag, multiplication and
+-- addition, with both outcomes possible for arbitrary storage.
+def selectCode (cmp : UInt8) : Bytes :=
+  invoke 0xf4 ([0x5f,0x54] ++ (if cmp == 0x15 then [] else [0x60,1]) ++
+    [cmp,0x60,2,0x02,0x60,66,0x01])
+
+example : ([0x10,0x11,0x12,0x13,0x14,0x15] : Bytes).all (fun cmp =>
+    let c := selectCode cmp
+    CallTargets.closed ((68,[0]) :: pair c) &&
+      !valid c && !CallTargets.closed [(400,c),(68,[0])] &&
+      !CallTargets.closed ((68,[0x41]) :: pair c)) = true := by native_decide
+
+-- The carry out of bit 255 is dropped. A table cannot smuggle in any
+-- precompile even when it is given an empty image.
+example : valid (invoke 0xfa ([0x7f] ++ List.replicate 32 0xff ++ [0x60,67,0x01])) &&
+    !CallTargets.closed ((66,[]) :: pair [0]) &&
+    (List.range 10).all (fun i =>
+      let c := invoke 0xf4 [0x60,(i+1).toUInt8]
+      !valid c && !CallTargets.closed ((Fin.ofNat _ (i+1),[]) :: pair c)) := by native_decide
+
+-- The bounded path must reject an unfinished search. These controls
+-- require the stack analysis since GAS is preceded by JUMPDEST.
+def padded (n : Nat) := List.replicate n 0x5b ++ invoke 0xf4 [0x60,66] ++ [0]
+def flags (n : Nat) := [0x33] ++ List.replicate n 0x15 ++ invoke 0xf4 [0x60,66]
+example : valid (padded 55) && !valid (padded 56) && valid (flags 8) && !valid (flags 9) &&
+    !valid ([0x5b,0x33,0x5f,0x57] ++ invoke 0xf4 [0x60,66]) := by native_decide
+end TargetControls
 """
 
 
-def proxy_controls():
+def proxy_controls(*, package=False):
     """Compile with default metadata. A legal JUMPDEST in CBOR starts a rejected block."""
     sys.path.insert(0, str(lake_build.ROOT / "bench"))
     import toolchain
@@ -134,7 +185,40 @@ def proxy_controls():
         pc += 1 + (op-0x5f if 0x60 <= op <= 0x7f else 0)
     if pc != end or not pcs or not jumps or len(code) > 256:
         raise ValueError("Proxy fixture shape changed")
-    return literal("proxy", "EVM.Bytes", code) + f"""
+    # Exercise solc legacy/viaIR and Solar gas/size at four optimization
+    # settings. builds() also supports a Lithe source where one exists.
+    variants = [code]
+    for _, (_, runtime, _) in islice(toolchain.builds("TokenProxy"), 16):
+        variants.append(bytes.fromhex(runtime.removeprefix("0x")))
+    if len(variants) != 17:
+        raise ValueError("Missing TokenProxy compiler variants")
+    tokens = [bytes.fromhex(rt.removeprefix("0x"))
+              for _, (_, rt, _) in islice(toolchain.builds("FixedToken"), 3)]
+    if package:
+        proxy_bundle(tokens[0], tokens[2], code)
+    samples = literal("impl1", "EVM.Bytes", tokens[0]) + literal("impl2", "EVM.Bytes", tokens[2])
+    names = ["proxy"]
+    for i, data in enumerate(variants[1:]):
+        names.append(f"proxy{i}")
+        samples += literal(names[-1], "EVM.Bytes", data)
+    samples += """
+namespace ProxyControls
+open World World.Execution
+def first : Address := 0x5fbdb2315678afecb367f032d93f642f64180aa3
+def second : Address := 0xe7f1725e7734ce288f8367e1bb143e90bb3f0512
+def table (c : Bytes) := [(400,c),(first,impl1),(second,impl2)]
+def covers (c : Bytes) :=
+  !Coverage.Direct.closed (table c) && CallTargets.closed (table c) &&
+    !CallTargets.closed [(400,c),(first,impl1)] &&
+    !CallTargets.closed [(400,c),(second,impl2)]
+
+example {j : State} {f : Frame} (installed : Coverage.Direct.Installed (table proxy) j)
+    (root : f.codeAt ∈ (table proxy).map Prod.fst) : ∃ a, run j f = some a :=
+  CallTargets.total (table:=table proxy) (by native_decide) installed root
+"""
+    samples += f"example : [{','.join(names)}].all covers = true := by native_decide\n"
+    samples += "end ProxyControls\n"
+    return literal("proxy", "EVM.Bytes", code) + samples + f"""
 example : !InstructionScan.blocks (fun _ => Coverage.opcode) proxy &&
     FrameSupport.accepts proxy && !FrameSupport.localOnly proxy := by native_decide
 example : ({jumps} : List Nat).all (fun i =>
@@ -142,6 +226,29 @@ example : ({jumps} : List Nat).all (fun i =>
       let changed := proxy.set i target.toUInt8
       FrameSupport.accepts changed == ({pcs} : List Nat).contains target) = true := by native_decide
 """
+
+
+def proxy_bundle(first, second, proxy):
+    """Prove the actual network from three copying constructors."""
+    import bundle
+
+    bundle.build()
+    with TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        items = []
+        for name, image in (("First", first), ("Second", second), ("Proxy", proxy)):
+            path = folder / f"{name}.hex"
+            path.write_text(image.hex())
+            items.append(dict(name=name, runtime=path.name))
+        manifest = folder / "spec.json"
+        spec = dict(sender="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266", nonce=0, items=items)
+        manifest.write_text(json.dumps(spec))
+        out = folder / "output"
+        plan = bundle.generate(manifest, out)
+        assert plan["closed"] and not plan["links"]
+        assert "CallTargets.execute" in (out / "BundleRequest.lean").read_text()
+        assert bundle.generate(manifest, out, check=True) == plan
+        print(f"Replayed token proxy and two implementations, {plan['total']} gas for copying constructors")
 
 
 def runtimes():
@@ -158,8 +265,11 @@ def runtimes():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--solc", action="store_true", help="also compile and mutate the pinned solc proxy")
+    parser.add_argument("--solc", action="store_true", help="also check solc/Solar proxy networks and mutate solc jumps")
+    parser.add_argument("--bundle", action="store_true",
+                        help="also prove and independently replay a three-image proxy deployment (includes --solc)")
     args = parser.parse_args()
+    with_proxy = args.solc or args.bundle
     lake_build.build(*MODULES)
     images = dict(runtimes())
     if missing := LEAVES - images.keys():
@@ -175,12 +285,12 @@ def main():
             source.append(f"example : FrameSupport.localOnly {key} = true := by native_decide")
             source.append(f"example : Coverage.localOnly {key} = true := by native_decide")
     source.append(CONTROLS)
-    if args.solc:
-        source.append(proxy_controls())
+    if with_proxy:
+        source.append(proxy_controls(package=args.bundle))
     lake_build.run(lake_build.ROOT, "env", "lean", "--trust=0", "--stdin",
                    input="\n".join(source), text=True, check=True)
     print(f"Checked {len(images)} runtimes ({len(LEAVES)} leaves), ThreePool, PUSH1–32 and closed prefixes" +
-          (", including solc TokenProxy target mutations" if args.solc else ""))
+          (", 17 solc/Solar proxy networks and solc jump mutations" if with_proxy else ""))
 
 
 if __name__ == "__main__":

@@ -133,7 +133,19 @@ def plan(path):
                 total=sum(row["paid"] for row in rows))
 
 
-def source(config):
+def direct(rows):
+    """Pick a proof template only. Both templates recheck the whole plan in the kernel."""
+    pairs = ", ".join(f"({row['address']}, {list(bytes.fromhex(row['runtime']))})" for row in rows)
+    probe = ("import Hence.World.CodeDirect\nset_option maxRecDepth 32000\n"
+             f"#eval Hence.World.Execution.Coverage.Direct.closed [{pairs}]\n")
+    proc = lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=probe,
+                          text=True, capture_output=True)
+    if proc.returncode or proc.stdout.strip() not in {"true", "false"}:
+        raise ValueError("Cannot select a runtime coverage proof\n" + proc.stdout + proc.stderr)
+    return proc.stdout.strip() == "true"
+
+
+def source(config, *, stack=False):
     lines = [
         "import Hence.Proof.Bundle", "", "namespace Hence.GeneratedBundle",
         "open Proof.Bundle World World.Execution", "",
@@ -158,9 +170,14 @@ def source(config):
                   f"theorem gas : cost plan = {config['total']} := by rfl"])
     roots = ["certified", "gas"]
     if config["closed"]:
+        if stack:
+            lines.insert(0, "import Hence.IR.Auto.CallTargets")
+            claim, proof = "IR.Auto.CallTargets.closed (images plan)", "IR.Auto.CallTargets.execute certified"
+        else:
+            claim, proof = "Proof.Bundle.Closed plan", "certified.execute"
         lines.extend([
-            "", "theorem closed : Proof.Bundle.Closed plan = true := by decide +kernel",
-            "theorem executes : Executes sender plan := certified.execute closed",
+            "", f"theorem closed : {claim} = true := by decide +kernel",
+            f"theorem executes : Executes sender plan := {proof} closed",
         ])
         roots.extend(["closed", "executes"])
     for n, site in enumerate(config["links"]):
@@ -192,7 +209,7 @@ def replay(code, roots):
                                 path.with_suffix(".olean"), path], env=env, cwd=ROOT,
                                text=True, capture_output=True)
         if proc.returncode:
-            scope = (" (including all runtime opcodes and fixed call targets)"
+            scope = (" (closed runtimes require supported instructions and resolved call targets)"
                      if "closed" in roots else "")
             raise ValueError(f"Lean rejected deployment plan{scope}\n" + proc.stdout + proc.stderr)
         results = re.findall(r"^'Hence\.GeneratedBundle\.(\w+)' "
@@ -209,7 +226,7 @@ def replay(code, roots):
 
 def generate(path, output, check=False):
     config = plan(path)
-    code, roots = source(config)
+    code, roots = source(config, stack=config["closed"] and not direct(config["items"]))
     artifacts = {"BundleRequest.lean": code, "plan.json": json.dumps(config, indent=2, sort_keys=True) + "\n"}
     for row in config["items"]:
         for stem in ("creation", "runtime"):
@@ -230,7 +247,7 @@ def generate(path, output, check=False):
 
 
 def build():
-    lake_build.build("Hence.Proof.Bundle")
+    lake_build.build("Hence.Proof.Bundle", "Hence.IR.Auto.CallTargets")
 
 
 def scope(config):
@@ -249,7 +266,7 @@ def main():
         result = generate(args.manifest, args.output, args.check)
     except (ValueError, OSError) as exc:
         raise SystemExit(str(exc)) from exc
-    print(f"Certified {len(result['items'])} creations, {len(result['links'])} call sites, "
+    print(f"Certified {len(result['items'])} creations, {len(result['links'])} declared links, "
           f"{result['total']} deployment gas")
     print("Execution coverage  " + scope(result))
 
