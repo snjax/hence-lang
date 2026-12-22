@@ -4,6 +4,8 @@
 
 This plan applies the [release requirements](TASK.md) and the [release theorem](ARCHITECTURE.md#proofs) to a documented subset of Cancun. The beta is for developers evaluating Hence. It carries no claim of an independent production audit or equivalence to historical deployments.
 
+**Build status.** The local npm archive `0.1.0-beta.0-dev.1` is a development snapshot. The [alpha release](docs/alpha.md) remains a separate distribution. The release checks below are open until there is matching evidence for the same candidate.
+
 ## First milestone — change the economics of a pool
 
 At `eabb38cf`, the [Stable preflight](scripts/PoolSource.lean) compares the parsed model to a fixed declaration. The [image generator](scripts/pool_project.py) receives the links for Stable. The original [FullStable.hence](examples/pools/projects/FullStable.hence) passed preflight. Only one of six independent edits passed. This measures source acceptance only.
@@ -42,6 +44,19 @@ On clean revision `7efadc82`, all eight variants passed each of the six stages i
 | All six changes | 999,509 | 166 |
 
 Proof generation took 5,056 seconds in aggregate and independent verification took 4,778 seconds on a shared machine. These totals cover eight packages. They identify a build-time cost to track. This test exercises the ten-method Stable model. The separate historical 3pool gate remains open.
+
+### Historical protocol checks
+
+The historical generators implement a narrower set of changes than Auto. These results cover the supplied models and their deployed dependencies. They do not establish equivalence to every historical deployment.
+
+| Model | Check | Observed result |
+|---|---|---|
+| Market | [Five creations and both pools](examples/historical/Exchange.md), reference rate 997/1000 | 168 further requests, 190 child calls, 8,162,608 gas including creation |
+| Market | [Rebuild at 768/1024](scripts/test_market_fee.py) with the same transaction inputs | 173 transactions, 190 child calls, 8,162,416 gas |
+| ThreePool | [Reference linked model](examples/historical/ThreePool.md) with LP and three coins | 64 transactions, 47 child calls, 6,117,185 gas |
+| ThreePool | [Eight-decimal pair](examples/historical/ThreePoolUnits.hence) on a different workload | 41 transactions, 45 child calls, 5,683,079 gas. Runtime shrank from 8,553 to 8,532 bytes |
+
+An admitted Market history has an execution in request order. [ServiceRoots.Prefixes](Hence/IR/Auto/ServicePrefixes.lean) also describes the ledger and first obstruction for arbitrary lists. [JointHistory](Hence/IR/Auto/Batch/JournalPrefix.lean) ties pool, LP and token results to a common execution in ThreePool. The universal results allow an explicit collision witness for distinct storage keys. A concrete `--requests` check verifies the required separation for that sequence. Keep these scopes separate in release claims.
 
 ## Work in dependency order
 
@@ -129,3 +144,5 @@ The [GitHub Actions workflow](.github/workflows/beta.yml) runs four independent 
 Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working-tree status, stage commands, exit codes and SHA-256 digests. A job can pass while optional unittest cases are skipped. Inspect the logs for those counts. The archive digest covers the file before and after installation. CI retains the archive alongside its report. Require clean, matching revisions for release evidence.
 
 These are development checks. Release qualification still requires linked regressions, the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
+
+After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. Its result is recorded in `dist/checks/protocols.json`.
