@@ -198,6 +198,37 @@ class Projects(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "package mismatch"):
                     project.prove(plan, folder, check=True)
 
+    def test_literal_fee(self):
+        for name, n in (("V1", 991), ("Liquidity", 943)):
+            with self.subTest(profile=name), TemporaryDirectory(dir=lp.WORK) as tmp:
+                src = (EXAMPLES / f"Full{name}.hence").read_bytes().replace(b"997", str(n).encode())
+                plan = project.resolve(src)
+                self.assertEqual(plan.net_permille, n)
+                self.assertEqual(plan.pricing, dict(netPermille=n, feePermille=1000-n))
+                images = project.compile_images(plan)
+                self.assertEqual(images, project.compile_images(replace(self.plans[name], net_permille=n)))
+                self.assertNotEqual(images, self.images[name])
+                folder = Path(tmp)
+                project.write(folder, plan, images)
+                top = (folder / "PoolLink.lean").read_text()
+                self.assertIn(f"projectSource : List Nat := {lp.literal(src)}", top)
+                self.assertIn(f"PoolSource.Translation projectSource {lp.literal(plan.addresses)} "
+                              f"DSL.Examples.{name} ∧", top)
+                self.assertIn(f"(by decide +kernel) (netPermille := {n}) ∧", top)
+                self.assertIn(f"(1000 * x + {n} * dx) * dy ≤ {n} * dx * y", top)
+                self.assertIn(f"1000 * (x * dy) < {n} * (dx * (y - dy))", top)
+                if name == "Liquidity":
+                    self.assertIn(f"row.fees = {1000-n} * (dx * (y - dy)) * supply^2", top)
+                    self.assertIn(f"row.rounding = ({n} * (dx * (y - dy)) - 1000 * (x * dy)) * supply^2", top)
+                with patch.object(project, "audit", side_effect=RuntimeError("ready for kernel")), \
+                        patch.object(project, "compile_images", side_effect=AssertionError("assembled in check")):
+                    with self.assertRaisesRegex(RuntimeError, "ready for kernel"):
+                        project.prove(plan, folder, check=True)
+                    with self.assertRaisesRegex(ValueError, "package mismatch"):
+                        project.prove(replace(plan, inferred_rate=False), folder, check=True)
+                    with self.assertRaisesRegex(ValueError, "package mismatch"):
+                        project.prove(replace(plan, net_permille=997), folder, check=True)
+
     def test_fee_grammar(self):
         for name in ("V1", "Liquidity"):
             with self.subTest(profile=name):
@@ -207,18 +238,28 @@ class Projects(unittest.TestCase):
         source = (EXAMPLES / f"Fee{name}.hence").read_bytes()
         fixed = (EXAMPLES / f"Full{name}.hence").read_bytes()
         valid = [343, 995, 997, 999]
-        new = [source.replace(b"995", str(n).encode()) for n in valid]
+        cases = [(source.replace(b"995", str(n).encode()), f"ok {n}") for n in valid]
+        cases.append((source.replace(b"netPermille", b"swapFactor"), "ok 995"))
+        cases.extend((fixed.replace(b"997", str(n).encode()), "ok" if n == 997 else f"ok inferred {n}")
+                     for n in valid)
         bad = [
             *(source.replace(b"995", n) for n in (b"0", b"342", b"1000", b"1001", b"-3", b"995 + 1")),
             source.replace(b"const netPermille = 995", b""),
             source.replace(b"995", b"995 const netPermille = 997"),
             source.replace(b"netPermille * dx", b"997 * dx"),
             source.replace(b"netPermille * (y - dy)", b"997 * (y - dy)"),
-            fixed.replace(b"997", b"995"),
+            source.replace(b"netPermille *", b"997 *"),
+            *(source.replace(b"netPermille", key) for key in
+              (b"pool", b"assetA", b"Provider", b"reserveA", b"require", b"dx")),
+            *(fixed.replace(b"997", n) for n in (b"342", b"1000")),
+            fixed.replace(b"997 * dx", b"995 * dx"),
+            fixed.replace(b"997 * (y - dy)", b"995 * (y - dy)"),
+            fixed.replace(b"997", b"995").replace(b"1000 * x", b"1001 * x"),
+            fixed.replace(b"997", b"995").replace(b"output.transfer(msg.sender", b"output.transfer(pool"),
         ]
-        lines = project.check_contracts(self.plans[name], new + bad)
-        self.assertEqual(lines[:len(valid)], [f"ok {n}" for n in valid])
-        for i, line in enumerate(lines[len(valid):]):
+        lines = project.check_contracts(self.plans[name], [s for s, _ in cases] + bad)
+        self.assertEqual(lines[:len(cases)], [line for _, line in cases])
+        for i, line in enumerate(lines[len(cases):]):
             with self.subTest(index=i):
                 self.assertTrue(line.startswith("error "), line)
 

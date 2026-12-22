@@ -43,9 +43,9 @@ steps respectively.
 
 | Full contract | Short form | Operations | Assets in creation order | Fee rule |
 | --- | --- | --- | --- | --- |
-| [FullV1](FullV1.hence) | [V1](V1.hence) | One initial LP and four trade methods | assetA, assetB | Input factor 997/1000 |
+| [FullV1](FullV1.hence) | [V1](V1.hence) | One initial LP and four trade methods | assetA, assetB | Default input factor 997/1000 |
 | [FeeV1](FeeV1.hence) | Full source only | Same operations as FullV1 | assetA, assetB | Configurable input factor, example 995/1000 |
-| [FullLiquidity](FullLiquidity.hence) | [Liquidity](Liquidity.hence) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Input factor 997/1000 |
+| [FullLiquidity](FullLiquidity.hence) | [Liquidity](Liquidity.hence) | Multiple LPs, transferable units, deposits, withdrawals and trades | assetA, assetB | Default input factor 997/1000 |
 | [FeeLiquidity](FeeLiquidity.hence) | Full source only | Same operations as FullLiquidity | assetA, assetB | Configurable input factor, example 995/1000 |
 | [FullStable](FullStable.hence) | [Stable](Stable.hence) | One initial LP and six directed exchanges | coinA, coinB, coinC | Normalized output divided by 2500, rounded down |
 
@@ -69,9 +69,16 @@ const netPermille = 995
 The fraction of input used for pricing is 995/1000, giving a fee of 0.5%.
 Both `exactInput` and `exactOutput` use this value in both directions.
 The pool receives the entire input. The coefficient is fixed in the
-deployed code and consumes no storage. The default [FullV1](FullV1.hence)
-and [FullLiquidity](FullLiquidity.hence) use 997/1000. Their literal formulas
-still have to match that specification.
+deployed code and consumes no storage. You can rename `netPermille` to
+a fresh identifier such as `swapFactor` at its declaration and both uses.
+
+In [FullV1](FullV1.hence) and [FullLiquidity](FullLiquidity.hence), you can
+also edit the two literal factors directly. For a 0.9% fee, replace
+`997 * dx` with `991 * dx` and `997 * (y - dy)` with `991 * (y - dy)`.
+The compiler infers a single factor from the parsed contract. Lean checks
+the entire source against the specialized contract, including both quote
+directions. A named constant must agree with the formulas even if they use
+literals.
 
 Use a decimal integer from 343 to 999. The lower limit comes from the
 optimized exact-input quote. For positive reserves at most 10^24 and
@@ -90,7 +97,8 @@ python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.hence --out
 python3 scripts/pool_project.py examples/pools/projects/FeeLiquidity.hence --check .work/FeeLiquidity
 ```
 
-The preview and manifest include `netPermille` and `feePermille`.
+The preview and manifest include `netPermille` and `feePermille` for a
+named constant or a nondefault literal factor.
 Each build specializes the rounding, reserve and word-size proofs and
 checks both pricing paths against the actual instructions. To compare
 equivalent implementations on a local Anvil with this example's CREATE

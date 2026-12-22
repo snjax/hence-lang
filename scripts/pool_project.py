@@ -65,6 +65,7 @@ class Plan:
     link: lp.Link | stable.Binding
     declaration: str
     net_permille: int | None = None
+    inferred_rate: bool = False
 
     @property
     def full(self):
@@ -175,8 +176,8 @@ def resolve(source):
         raise ValueError("linked addresses disagree with the requested CREATE sequence")
     if plan.full:
         [result] = check_contracts(plan, [source])
-        if match := re.fullmatch(r"ok ([0-9]{3})", result):
-            plan = replace(plan, net_permille=int(match[1]))
+        if match := re.fullmatch(r"ok (inferred )?([0-9]{3})", result):
+            plan = replace(plan, net_permille=int(match[2]), inferred_rate=bool(match[1]))
         elif plan.stable and result.startswith("ok stable "):
             link = replace(link, **stable_options(result))
             plan = replace(plan, link=link, declaration=link.source + "\n")
@@ -223,8 +224,12 @@ def theorem(plan, images):
         parsed += "\n    fun g _ h => DSL.Examples.StableMath.rounded g h,"
     if plan.net_permille is not None:
         n = plan.net_permille
-        source_claim = f"""DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} DSL.Examples.{plan.profile} {n} ∧
-    (∀ x y dx dy : Nat, 0 < x → (dy ≤ DSL.Examples.V1.exactIn x y dx ↔
+        # Both claims bind the entire specialized AST. The named form also
+        # checks that the parser recovered the explicit coefficient.
+        if not plan.inferred_rate:
+            source_claim = (f"DSL.PoolSource.PricedTranslation projectSource {lp.literal(plan.addresses)} "
+                            f"DSL.Examples.{plan.profile} {n} ∧\n    ")
+        source_claim += f"""(∀ x y dx dy : Nat, 0 < x → (dy ≤ DSL.Examples.V1.exactIn x y dx ↔
       (1000 * x + {n} * dx) * dy ≤ {n} * dx * y)) ∧
     (∀ x y dx dy : Nat, dy < y → (DSL.Examples.V1.exactOut x y dy ≤ dx ↔
       1000 * (x * dy) < {n} * (dx * (y - dy)))) ∧

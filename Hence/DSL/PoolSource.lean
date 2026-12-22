@@ -30,8 +30,10 @@ private def schema (addresses : List Nat) (base : Bindings) (ts : Tokens) :
       "entity" :: provider :: "(" :: "owner" :: ":" :: "address" :: ")" ::
       "{" :: "units" :: ":" :: "UInt" :: "}" :: rest =>
     unless ta == asset && tb == asset do throw ("expected two links of type " ++ asset)
-    let bindings : Bindings := ("pool",⟨.address,.addr pool,false⟩) ::
-      ("assetA",⟨.entity asset,.addr a,false⟩) :: ("assetB",⟨.entity asset,.addr b,false⟩) :: base
+    let links : Bindings := [("pool",⟨.address,.addr pool,false⟩),
+      ("assetA",⟨.entity asset,.addr a,false⟩), ("assetB",⟨.entity asset,.addr b,false⟩)]
+    for (key,_) in base do fresh {} links key
+    let bindings := links ++ base
     fresh {} bindings asset
     let types : Catalog :=
       {entities := [(asset,[])],endpoints := [(asset,Standard.TokenABI,.certified "Token")]}
@@ -56,6 +58,10 @@ private def schema (addresses : List Nat) (base : Bindings) (ts : Tokens) :
     return (types,(scale,factor) :: bindings,rest)
   | _,_ => throw "expected a certified token schema with matching link count"
 
+/-- For smaller multipliers the 2^161 quote cap can alter a price on reserves
+    up to 10^24. Strictly positive fees support strict growth. -/
+def supportedRate (n : Nat) : Bool := 343 ≤ n && n < 1000
+
 /-- Parse the contract after the deployment block and specialize its links.
     Builds an ordinary Contract, independently of all compiled pool models. -/
 def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option Nat) := do
@@ -63,16 +69,14 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
     | throw "expected a pool contract with guard transient"
   fresh {} [] name
   let (rate,ts) ← match name,ts with
-    | "V1","const" :: "netPermille" :: "=" :: rawRate :: rest
-    | "Liquidity","const" :: "netPermille" :: "=" :: rawRate :: rest => do
+    | "V1","const" :: key :: "=" :: rawRate :: rest
+    | "Liquidity","const" :: key :: "=" :: rawRate :: rest => do
       let n ← literal rawRate
-      -- For smaller multipliers the 2^161 quote cap can alter a price
-      -- on reserves up to 10^24. Strictly positive fees support strict growth.
-      unless 343 ≤ n && n < 1000 do throw "netPermille must be between 343 and 999"
-      pure (some n,rest)
+      unless supportedRate n do throw "netPermille must be between 343 and 999"
+      pure (some (key,n),rest)
     | _,_ => pure (none,ts)
   let constants : Bindings := match rate with
-    | some n => [("netPermille",⟨.nat,.lit n,false⟩)]
+    | some (key,n) => [(key,⟨.nat,.lit n,false⟩)]
     | none => []
   let (types,base,ts) ← schema addresses constants ts
   let fields := types.entities.flatMap Prod.snd
@@ -85,7 +89,7 @@ def parseWithRate (raw addresses : List Nat) : Except String (Contract × Option
     {name,scalars := xs,addresses := addrs,fields,invariants := is,
      events := es,methods := ms,transient := true}
   unless c.valid do throw "invalid pool methods, invariants or ABI"
-  return (c,rate)
+  return (c,rate.map Prod.snd)
 
 def parse (raw addresses : List Nat) : Except String Contract := do
   return (← parseWithRate raw addresses).1
@@ -95,8 +99,8 @@ def parse (raw addresses : List Nat) : Except String Contract := do
 structure PricedTranslation (raw addresses : List Nat) (c : Contract) (netPermille : Nat) : Prop where
   decoded : (parseWithRate raw addresses).toOption = some (c,some netPermille)
 
-/-- A fixed-price declaration must omit the override. This remains distinct
-    from an explicit parameter even when the two contracts have equal ASTs. -/
+/-- A source with literal pricing has no named override. Its complete AST
+    still has to match the contract specialized at those exact literals. -/
 structure Translation (raw addresses : List Nat) (c : Contract) : Prop where
   decoded : (parseWithRate raw addresses).toOption = some (c,none)
 

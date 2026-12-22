@@ -9,25 +9,25 @@ open Hence.DSL
 
 /-- Preflight only. The delivered request rechecks the equality at the
     deployment's addresses using the Lean kernel and the literal source. -/
-private def expected (profile : String) (links : List Nat) (rate : Option Nat) : Option Contract := do
+private def expected (profile : String) (links : List Nat) : Option (Option Nat → Contract) := do
   match profile,links with
   | "V1",[pool,a,b] =>
     let cfg : Examples.V1.Links := ⟨pool,a,b⟩
     if h : cfg.valid = true then
-      match rate with
-      | none => some (Examples.V1.bind cfg h)
-      | some n => some (Examples.V1.bind cfg h (netPermille := n))
+      some fun
+      | none => Examples.V1.bind cfg h
+      | some n => Examples.V1.bind cfg h (netPermille := n)
     else none
   | "Liquidity",[pool,a,b] =>
     let cfg : Examples.Liquidity.Links := ⟨pool,a,b⟩
     if h : cfg.valid = true then
-      match rate with
-      | none => some (Examples.Liquidity.bind cfg h)
-      | some n => some (Examples.Liquidity.bind cfg h (netPermille := n))
+      some fun
+      | none => Examples.Liquidity.bind cfg h
+      | some n => Examples.Liquidity.bind cfg h (netPermille := n)
     else none
   | "Stable",[pool,a,b,c] =>
     let cfg : Examples.Stable.Links := ⟨pool,a,b,c⟩
-    if h : cfg.valid = true then some (Examples.Stable.bind cfg h) else none
+    if h : cfg.valid = true then some (fun _ => Examples.Stable.bind cfg h) else none
   | _,_ => none
 
 /-- The returned projection is a hint. The kernel rechecks the original, unprojected model. -/
@@ -64,7 +64,8 @@ private def check (profile : String) (raw : ByteArray) (links : List Nat) : Stri
   match PoolSource.parseWithRate (raw.data.toList.map UInt8.toNat) links with
   | .error e => "error " ++ e
   | .ok (actual,rate) => Id.run do
-    let some declaration := expected profile links rate | return "error unsupported profile or links"
+    let some build := expected profile links | return "error unsupported profile or links"
+    let declaration := build rate
     if actual == declaration then
       return match rate with
       | some n => "ok " ++ toString n
@@ -72,6 +73,11 @@ private def check (profile : String) (raw : ByteArray) (links : List Nat) : Stri
     else
       if profile == "Stable" && rate.isNone then
         if let some result := stablePricing actual links then return result
+      else if rate.isNone then
+        -- Never override an explicit constant when its value disagrees with the model.
+        if let some [n] := Hence.IR.Parameters.infer actual 1 (fun v => build (some (v 0))) then
+          if !PoolSource.supportedRate n then return "error netPermille must be between 343 and 999"
+          return s!"ok inferred {n}"
       let methods := declaration.methods.filter (fun (m : Method) => actual.method m.name != some m)
       let detail := if methods.isEmpty then "schema, ABI, invariants or method order"
                     else String.intercalate ", " (methods.map fun m => m.name)

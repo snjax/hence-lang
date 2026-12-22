@@ -49,8 +49,13 @@ example : PoolSource.Translation edited links pricedPool := ⟨by decide +kernel
                 with module.open("a") as out:
                     out.write(f"""
 def fee : List Nat := {lp.literal(priced)}
+def renamed : List Nat := {lp.literal(priced.replace(b"netPermille", b"swapFactor"))}
+def literal : List Nat := {lp.literal(source.replace(b"997", b"995"))}
 abbrev pricedPool := Examples.{name}.bind Examples.{name}.links Examples.{name}.wiring (netPermille := 995)
 theorem priced : PoolSource.PricedTranslation fee links pricedPool 995 := ⟨by decide +kernel⟩
+example : PoolSource.PricedTranslation renamed links pricedPool 995 := ⟨by decide +kernel⟩
+example : PoolSource.Translation literal links pricedPool := ⟨by decide +kernel⟩
+example : (PoolSource.parse literal links).toOption ≠ some Examples.{name} := by decide +kernel
 example (c : Contract) : ¬PoolSource.Translation fee links c := priced.explicit
 example (c : Contract) (h : PoolSource.PricedTranslation fee links c 997) : False := by
   have eq := (priced.unique h).2
