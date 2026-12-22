@@ -35,25 +35,51 @@ def accepts (d : Contract) (p : Plan) (s : State) (v : Guess) : Bool :=
   valid d t && p.updates.all fun u =>
     fits (equation u.target p.updates) (s u.target) (t u.target)
 
-def different (d : Contract) (name : String) (args : List Nat) (field : String) (x y : Guess) : Bool :=
-  match d.initializer.execute {sender := caller}, d.method name with
-  | some init, some m =>
-    let s := propose init empty []
+abbrev Prior := Option (String × List Nat)
+
+/-- Start only from an accepted deployment and, optionally, one successful
+    call. The candidate search and the kernel replay use the same semantics. -/
+def advance (d : Contract) (m : Method) (s : State) (args : List Nat) : Option State :=
+  match m.execute {sender := caller, read := s, args} with
+  | some p =>
+    match p.result with
+    | .success _ => if d.valid && accepts d p s [] then some (propose p s []) else none
+    | _ => none
+  | _ => none
+
+def starting (d : Contract) (prior : Prior) : Option State := do
+  let s ← advance d d.initializer empty []
+  match prior with
+  | none => return s
+  | some (name,args) => advance d (← d.method name) s args
+
+def Reached (d : Contract) (prior : Prior) (s : State) : Prop :=
+  ∃ o init, d.initializes caller [] o init ∧ (∃ n, o.result = .success n) ∧
+    match prior with
+    | none => s = init
+    | some (name,args) => ∃ out n, d.admits name {sender := caller, args, read := init} [] out s ∧
+        out.result = .success n
+
+def different (d : Contract) (name : String) (args : List Nat) (field : String) (x y : Guess)
+    (prior : Prior := none) : Bool :=
+  match starting d prior, d.method name with
+  | some s, some m =>
     match m.execute {sender := caller, read := s, args} with
     | some p =>
       let k := Key.scalar field
-      match init.result, p.result with
-      | .success _, .success _ =>
-        d.valid && accepts d init empty [] && guess x k != guess y k &&
+      match p.result with
+      | .success _ =>
+        guess x k != guess y k &&
         propose p s x k == guess x k && propose p s y k == guess y k &&
         accepts d p s x && accepts d p s y
-      | _,_ => false
+      | _ => false
     | _ => false
   | _,_ => false
 
-def probe (raw : List Nat) (name : String) (args : List Nat) (field : String) (x y : Guess) : Bool :=
+def probe (raw : List Nat) (name : String) (args : List Nat) (field : String) (x y : Guess)
+    (prior : Prior := none) : Bool :=
   match Source.parse raw with
-  | .ok pr => different pr.contract name args field x y
+  | .ok pr => different pr.contract name args field x y prior
   | _ => false
 
 theorem exactFit {e : Equation} {x y : Nat} (h : fits e x y = true) : e.holds x y := by
@@ -93,37 +119,74 @@ theorem realizes {d : Contract} {p : Plan} {s : State} {v : Guess} {n : Nat}
   · have absent : ∀ u ∈ p.updates, u.target ≠ k := fun u a b => written ⟨u,a,b⟩
     simp [propose,equation_untouched absent,Equation.known,Equation.holds]
 
-def Ambiguous (raw : List Nat) (name : String) (args : List Nat) (field : String) (x y : Nat) : Prop :=
+private theorem advanced {d m s args t} (ok : advance d m s args = some t) :
+    ∃ p n, m.execute {sender := caller, read := s, args} = some p ∧
+      p.result = .success n ∧ d.valid = true ∧ p.realizes d s t ∧ d.invariant t := by
+  unfold advance at ok
+  split at ok <;> try contradiction
+  next p call =>
+    split at ok <;> try contradiction
+    next n pass =>
+      split at ok <;> try contradiction
+      next yes =>
+        cases Option.some.inj ok
+        obtain ⟨valid,accept⟩ := Bool.and_eq_true_iff.mp yes
+        have real := realizes pass accept
+        refine ⟨p,n,call,pass,valid,real,?_⟩
+        rw [Plan.realizes,pass] at real
+        exact real.2
+
+private theorem reached {d prior s} (ok : starting d prior = some s) :
+    Reached d prior s ∧ d.valid = true ∧ d.invariant s := by
+  unfold starting at ok
+  cases h : advance d d.initializer empty [] with
+  | none => rw [h] at ok; contradiction
+  | some init =>
+    obtain ⟨p,n,create,pass,valid,real,inv⟩ := advanced h
+    have boot : d.initializes caller [] p.toOutcome init := ⟨valid,rfl,p,create,rfl,real⟩
+    rw [h] at ok
+    cases prior with
+    | none =>
+      change some init = some s at ok
+      cases ok
+      exact ⟨⟨_,_,boot,⟨n,pass⟩,rfl⟩,valid,inv⟩
+    | some request =>
+      obtain ⟨name,args⟩ := request
+      simp only [bind, Option.bind] at ok
+      split at ok <;> try contradiction
+      next m meth =>
+        obtain ⟨q,k,call,done,_,effect,after⟩ := advanced ok
+        refine ⟨⟨_,_,boot,⟨n,pass⟩,q.toOutcome,k,⟨valid,rfl,inv,?_⟩,done⟩,valid,after⟩
+        rw [meth]
+        exact ⟨q,call,rfl,effect⟩
+
+def Ambiguous (raw : List Nat) (name : String) (args : List Nat) (field : String) (x y : Nat)
+    (prior : Prior := none) : Prop :=
   ∃ pr : Source.Program, Source.Translation raw pr ∧
-  ∃ o s, ∃ out : Outcome, ∃ a b, pr.contract.initializes caller [] o s ∧
-    (∃ n, o.result = .success n) ∧ (∃ n, out.result = .success n) ∧
+  ∃ s, ∃ out : Outcome, ∃ a b, Reached pr.contract prior s ∧
+    (∃ n, out.result = .success n) ∧
     pr.contract.admits name {sender := caller, args, read := s} [] out a ∧
     pr.contract.admits name {sender := caller, args, read := s} [] out b ∧
     a (.scalar field) = x ∧ b (.scalar field) = y ∧ x ≠ y
 
-theorem sound {raw name args field x y} (ok : probe raw name args field x y = true) :
-    Ambiguous raw name args field (guess x (.scalar field)) (guess y (.scalar field)) := by
+theorem sound {raw name args field x y prior} (ok : probe raw name args field x y prior = true) :
+    Ambiguous raw name args field (guess x (.scalar field)) (guess y (.scalar field)) prior := by
   unfold probe at ok
   split at ok
   case _ pr hp =>
     refine ⟨pr, ⟨by rw [hp]; rfl⟩, ?_⟩
     unfold different at ok
     split at ok
-    case _ init m create meth =>
+    case _ s m start meth =>
       dsimp only at ok
       split at ok
       case _ p call =>
         split at ok
-        case _ a b initOk pass =>
+        case _ n pass =>
           simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq] at ok
-          obtain ⟨⟨⟨⟨⟨⟨valid, boot⟩, ne⟩, fx⟩, fy⟩, left⟩, right⟩ := ok
-          have start := realizes initOk boot
-          have inv : pr.contract.invariant (propose init empty []) := by
-            rw [Plan.realizes,initOk] at start
-            exact start.2
-          have booted : pr.contract.initializes caller [] init.toOutcome (propose init empty []) :=
-            ⟨valid, rfl, init, create, rfl, start⟩
-          refine ⟨_, _, p.toOutcome, _, _, booted, ⟨_, initOk⟩, ⟨_, pass⟩, ?_, ?_, fx, fy, ne⟩
+          obtain ⟨⟨⟨⟨ne, fx⟩, fy⟩, left⟩, right⟩ := ok
+          obtain ⟨path,valid,inv⟩ := reached start
+          refine ⟨s,p.toOutcome,_,_,path,⟨n,pass⟩,?_,?_,fx,fy,ne⟩
           · refine ⟨valid, rfl, inv, ?_⟩
             rw [meth]
             exact ⟨p, call, rfl, realizes pass left⟩
@@ -138,59 +201,56 @@ theorem sound {raw name args field x y} (ok : probe raw name args field x y = tr
 /-- Check the facts used for arithmetic refutation independently of the search.
     Only known, unconstrained equations can fix coordinates in this reduction. -/
 def forcedAt (d : Contract) (name : String) (args : List Nat)
-    (invs : List Invariant) (fixed : Guess) : Bool :=
-  match d.initializer.execute {sender := caller}, d.method name with
-  | some init, some m =>
-    let s := propose init empty []
+    (invs : List Invariant) (fixed : Guess) (prior : Prior := none) : Bool :=
+  match starting d prior, d.method name with
+  | some s, some m =>
     match m.execute {sender := caller, read := s, args} with
     | some p =>
-      match init.result, p.result with
-      | .success _, .success _ =>
-        d.valid && accepts d init empty [] && invs == d.invariants &&
+      match p.result with
+      | .success _ =>
+        invs == d.invariants &&
         fixed.all fun pair =>
           let k := Key.scalar pair.1
           let e := equation k p.updates
           decide (none ∉ e.bases) && e.known (s k) == some pair.2
-      | _,_ => false
+      | _ => false
     | _ => false
   | _,_ => false
 
 def obligations (raw : List Nat) (name : String) (args : List Nat)
-    (invs : List Invariant) (fixed : Guess) : Bool :=
+    (invs : List Invariant) (fixed : Guess) (prior : Prior := none) : Bool :=
   match Source.parse raw with
-  | .ok pr => forcedAt pr.contract name args invs fixed
+  | .ok pr => forcedAt pr.contract name args invs fixed prior
   | _ => false
 
-def Impossible (raw : List Nat) (name : String) (args : List Nat) : Prop :=
+def Impossible (raw : List Nat) (name : String) (args : List Nat) (prior : Prior := none) : Prop :=
   ∃ pr : Source.Program, Source.Translation raw pr ∧
-    ∃ o s, pr.contract.initializes caller [] o s ∧ (∃ n, o.result = .success n) ∧
+    ∃ s, Reached pr.contract prior s ∧
       ∀ out t, ¬ pr.contract.admits name {sender := caller, args, read := s} [] out t
 
 def Conflict (invs : List Invariant) (fixed : Guess) : Prop :=
   ∀ t : State, (∀ p ∈ fixed, t (.scalar p.1) = p.2) →
     (∀ i ∈ invs, i.holdsAt t) → False
 
-theorem refute {raw name args invs fixed}
-    (ok : obligations raw name args invs fixed = true)
-    (clash : Conflict invs fixed) : Impossible raw name args := by
+theorem refute {raw name args invs fixed prior}
+    (ok : obligations raw name args invs fixed prior = true)
+    (clash : Conflict invs fixed) : Impossible raw name args prior := by
   unfold obligations at ok
   split at ok
   case _ pr hp =>
     refine ⟨pr, ⟨by rw [hp]; rfl⟩, ?_⟩
     unfold forcedAt at ok
     split at ok
-    case _ init m create meth =>
+    case _ s m start meth =>
       dsimp only at ok
       split at ok
       case _ p call =>
         split at ok
-        case _ a b initOk pass =>
+        case _ n pass =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
             decide_eq_true_eq] at ok
-          obtain ⟨⟨⟨valid, boot⟩, rfl⟩, facts⟩ := ok
-          have booted : pr.contract.initializes caller [] init.toOutcome (propose init empty []) :=
-            ⟨valid, rfl, init, create, rfl, realizes initOk boot⟩
-          refine ⟨_, _, booted, ⟨_, initOk⟩, ?_⟩
+          obtain ⟨rfl,facts⟩ := ok
+          refine ⟨s,(reached start).1,?_⟩
           intro out t admission
           have run := admission.2.2.2
           rw [meth] at run

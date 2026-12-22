@@ -38,18 +38,29 @@ def assignment(pairs):
     return seq(f"({quote(k)}, {number(v)})" for k, v in pairs)
 
 
+def render_call(c):
+    name, args = c
+    args = [number(v, 256) for v in args]
+    return f"({quote(name)}, {args})", f"{name}({', '.join(map(str, args))})"
+
+
+def prefix(prior):
+    if prior is None:
+        return "none", "constructor()"
+    step, label = render_call(prior)
+    return f"(some {step})", f"constructor() → {label}"
+
+
+def origin(prior, path, call):
+    if prior is None:
+        return "as the first call by the deployer (0x10000)."
+    return f"on this DSL path by the deployer (0x10000).\n  {path} → {call}"
+
+
 def width_message(raw, wide, row):
     """Include every displayed fact in a fresh replay of the literal source."""
-    def call(c):
-        name, args = c
-        args = [number(v, 256) for v in args]
-        return f"({quote(name)}, {args})", f"{name}({', '.join(map(str, args))})"
-
-    prior, path = "none", "constructor()"
-    if row["prior"] is not None:
-        step, label = call(row["prior"])
-        prior, path = f"(some {step})", f"{path} → {label}"
-    request, label = call(row["request"])
+    prior, path = prefix(row["prior"])
+    request, label = render_call(row["request"])
     reached = row["reached"] is True
     before, field, value = row["before"], row["field"], number(row["value"], 1024)
     witness = (f"⟨{str(reached).lower()}, {prior}, {assignment(before)}, "
@@ -98,16 +109,17 @@ def width(raw, parsed, package):
         return
 
 
-def explain(raw, candidate):
+def explain(raw, candidate, prior=None):
     """Require the values shown to the developer in the statement of the proof."""
     method, (inputs, (field, (left, right))) = candidate
-    args = [number(v) for v in inputs]
+    args = [number(v, 256) for v in inputs]
+    setup, path = prefix(prior)
     x, y = number(dict(left)[field]), number(dict(right)[field])
     proof = f"""import {MODULE}
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 open Hence.DSL.Diagnostic
-theorem discrepancy : Ambiguous {list(raw)} {quote(method)} {args} {quote(field)} {x} {y} :=
+theorem discrepancy : Ambiguous {list(raw)} {quote(method)} {args} {quote(field)} {x} {y} {setup} :=
   sound (x := {assignment(left)}) (y := {assignment(right)})
     (by first | decide +kernel | fail "invalid witness")
 #print axioms discrepancy
@@ -115,15 +127,16 @@ theorem discrepancy : Ambiguous {list(raw)} {quote(method)} {args} {quote(field)
     if confirm(proof, "state uniqueness"):
         call = f"{method}({', '.join(map(str, args))})"
         return (f"Ambiguous specification. Lean confirmed two valid states after {call} "
-                f"as the first call by the deployer (0x10000).\n"
+                f"{origin(prior, path, call)}\n"
                 f"  {field} = {x} or {field} = {y}\n"
                 f"Constrain {field} so the same call determines a single result.")
 
 
-def refute(raw, parsed, row):
+def refute(raw, parsed, row, prior=None):
     """A missed sample is just a hint. Prove that *all* post-states fail."""
     method, (inputs, fixed) = row
-    args = [number(v) for v in inputs]
+    args = [number(v, 256) for v in inputs]
+    setup, path = prefix(prior)
     invs = parsed["ast"]["contract"]["invariants"]
     if not invs or not fixed:
         return
@@ -135,7 +148,7 @@ def refute(raw, parsed, row):
 set_option maxRecDepth 16000
 set_option maxHeartbeats 4000000
 open Hence.DSL Hence.DSL.Diagnostic
-theorem discrepancy : Impossible {list(raw)} {quote(method)} {args} := by
+theorem discrepancy : Impossible {list(raw)} {quote(method)} {args} {setup} := by
   apply refute (invs := {rendered}) (fixed := {assignment(fixed)})
   · first | decide +kernel | fail "invalid input facts"
   · intro t fixed valid
@@ -149,7 +162,7 @@ theorem discrepancy : Impossible {list(raw)} {quote(method)} {args} := by
         call = f"{method}({', '.join(map(str, args))})"
         values = ", ".join(f"{k} = {v}" for k, v in fixed)
         return (f"Impossible transition. Lean confirmed that {call} passes its guards "
-                f"as the first call by the deployer (0x10000).\n"
+                f"{origin(prior, path, call)}\n"
                 f"  {values}\n"
                 "No final state satisfies the updates and invariants. "
                 "Check the accounting equations and rounding rules.")
@@ -160,11 +173,11 @@ def diagnose(raw, parsed):
         return
     try:
         (ROOT / ".work").mkdir(exist_ok=True)
-        pair, missed = search(raw)
+        pair, missed, prior = search(raw)
         if pair:
-            return explain(raw, pair)
+            return explain(raw, pair, prior)
         if missed:
-            return refute(raw, parsed, missed)
+            return refute(raw, parsed, missed, prior)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
         # An inconclusive probe must never replace the original diagnostic.
         return

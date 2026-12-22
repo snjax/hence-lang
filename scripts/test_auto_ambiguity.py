@@ -39,6 +39,26 @@ FUND = b"""contract Fund {
 }
 """
 
+BACKSTAGE = b"""contract Backstage {
+  state unallocated, queued, paid, fees: UInt
+  constructor() { unallocated = 120 }
+  invariant unallocated + queued + paid + fees == 120
+  external book(n: UInt) {
+    require 0 < n
+    require n <= unallocated
+    unallocated -= n
+    queued += n
+  }
+  external release(n: UInt) {
+    require 0 < n
+    require n <= queued
+    queued -= n
+    paid += n + 1
+    fees = ?
+  }
+}
+"""
+
 COUNTER = b"""contract Counter {
   state total: UInt
   external bump(n: UInt) { total += n }
@@ -136,6 +156,32 @@ def infeasible(folder, linked):
     print("Confirmed three impossible calls and rejected a missed solution and two stale witnesses")
 
 
+def after_setup(folder, linked):
+    path = folder / "Backstage.hence"
+    path.write_bytes(BACKSTAGE)
+    parsed = json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
+    pair, fixed, prior = probe.search(BACKSTAGE)
+    assert pair is None and prior == ["book", [1]]
+    trace = "constructor() → book(1) → release(1)"
+    message = probe.refute(BACKSTAGE, parsed, fixed, prior)
+    assert message and trace in message and "unallocated = 119, queued = 0, paid = 2" in message, message
+    # Disabled setup, successful setup with different balances, or corrected payout.
+    assert probe.refute(BACKSTAGE, parsed, fixed, ["book", [0]]) is None
+    assert probe.refute(BACKSTAGE, parsed, fixed, ["book", [2]]) is None
+    corrected = BACKSTAGE.replace(b"n + 1", b"n - (n / 5)")
+    assert probe.refute(corrected, parsed, fixed, prior) is None
+    assert probe.search(corrected) == [None, None, None]
+    loose = BACKSTAGE.replace(b"n + 1", b"n - 1").replace(b"fees ==", b"fees <=")
+    pair, gap, setup = probe.search(loose)
+    assert gap is None and setup == prior
+    message = probe.explain(loose, pair, setup)
+    assert message and trace in message and "fees = 0 or fees = 1" in message, message
+    assert probe.explain(loose, pair) is None
+    if linked:
+        run_cli(path, "explain", trace, issue="Impossible transition")
+    print("Confirmed impossible and ambiguous payouts after setup and rejected stale witnesses")
+
+
 def main(linked):
     WORK.mkdir(exist_ok=True)
     run(ROOT, "build", probe.MODULE)
@@ -182,6 +228,7 @@ def main(linked):
             run_cli(files[0], "explain", "allocate(0, 1)")
             run_cli(files[1], "build", rows[1][3], folder / "package")
         infeasible(folder, linked)
+        after_setup(folder, linked)
         storage_width(folder, linked)
     print("Confirmed four source ambiguities and rejected a stale source and a disabled branch")
 

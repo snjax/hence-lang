@@ -56,9 +56,11 @@ Impossible transition. Lean confirmed that distribute(1) passes its guards as th
 No final state satisfies the updates and invariants. Check the accounting equations and rounding rules.
 ```
 
-Auto looks for both problems before displaying a plan in `hence explain` and after a failed `hence build`. Lean rechecks the exact source, deployment and call. For ambiguity it checks both final states. For impossibility it proves that the forced field values contradict the invariants for every final state.
+Auto looks for both problems before displaying a plan in `hence explain` and after a failed `hence build`. Lean rechecks the exact source, deployment and every call in the displayed path. For ambiguity it checks both final states. For impossibility it proves that the forced field values contradict the invariants for every final state.
 
-The search tries small arguments and values near the initial reserves. It handles up to two implicit scalar fields, up to four inputs, a no-argument constructor, no peer replies and sources up to 4096 bytes. If it times out or fails to prove a problem, the normal plan or compiler error stands.
+The search starts with small arguments and values near the initial reserves. A withdrawal may need an earlier deposit. For small contracts with only unsigned scalar state and no transient lock, Auto also tries one successful setup call and displays the whole path, such as `constructor() → book(1) → release(1)`. This extra search covers up to eight fields and eight methods, with at most 48 setup attempts and three distinct new states.
+
+Both searches handle up to two implicit scalar fields per call, up to four inputs, a no-argument constructor, no peer replies and sources up to 4096 bytes. If the search times out or fails to prove a problem, the normal plan or compiler error stands.
 
 The build can also fail if the prover cannot establish [uniqueness](conformance.md#unique-results) or the compiler cannot implement the equations. A failed proof alone does not establish that two results are possible.
 
