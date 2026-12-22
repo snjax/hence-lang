@@ -673,6 +673,7 @@ Hence.Market.Direct.Run
 Hence.Market.Dispatch
 Hence.Market.Exact
 Hence.Market.Exact.Meter
+Hence.Market.Exact.Progress
 Hence.Market.Exact.Read
 Hence.Market.Exact.Registry
 Hence.Market.Exact.Send
@@ -756,6 +757,7 @@ Hence.Market.StateHistory
 Hence.Market.Table
 Hence.Market.Token
 Hence.Market.Token.Call
+Hence.Market.TransferProgress
 Hence.Proof.Blocks
 Hence.Proof.Bundle.Calls
 Hence.Proof.Bundle.Launch

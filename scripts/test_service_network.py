@@ -94,11 +94,26 @@ example (h : NetworkDelivery) (xs : List IR.Auto.ServiceReplay.Request)
       Market.Replay.Next.LiquidityCalls accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Quotes accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       Market.Replay.Next.Priced accountBook tokenSites d.target (ServiceRoots.inspect plan launched xs).2 ∧
+      Market.Replay.Next.Transfers accountBook d.target (ServiceRoots.inspect plan launched xs).2 ∧
       IR.Auto.ServiceReplay.Series.Sound (ServiceRoots.inspect plan launched xs).2
         (Market.Replay.Next.interaction accountBook d.target (ServiceRoots.inspect plan launched xs).2) := by
   have prediction := h.2.2.2.2.2.2.2.1.2.2.2.1 xs
   obtain ⟨_,s,_,_,_,_,ready⟩ := prediction accountBook h.2.2.2.2.2.2.2.2.1.1 pass d mem
   exact ⟨s,ready⟩
+
+-- No receipt or success assumption is needed to get a definite outcome.
+example {k i} (h : Market.Replay.Next.Transfers accountBook site2.target k)
+    (pass : Market.Replay.Next.checkSwap accountBook site2.target k i = true) :
+    ∃ o, Market.Replay.Next.swap accountBook site2.target k i = some (some o) ∧
+      driveJournal k [i] = some ([i.record k o],i.settle k o) ∧
+      (o.exit.success = false → o.pending = i.credit k) := by
+  obtain ⟨o,predicted,ran,exit⟩ := h i pass
+  refine ⟨o,predicted,ran,?_⟩
+  intro failed
+  rcases exit with ⟨bs,ret⟩ | ⟨rollback,_⟩
+  · rw [ret] at failed
+    contradiction
+  · exact rollback
 
 -- A successful price compels actual execution with that exact ABI word.
 example {k d e i n}
@@ -318,8 +333,29 @@ private def compareAll : Bool := Id.run do
   let localRows := (pools.map fun p => IR.Region.sig (World.Pure.input p.frame)).filter localTags.contains
   if pools.length != 160 || localRows.length != 49 || !localTags.all localRows.contains then
     return false
-  for (p,q) in rows.zip actual do
+  let mut k := launched
+  let mut covered := 0
+  let mut rolledBack := false
+  for ((p,q),i) in (rows.zip actual).zip xs do
     let f := p.frame
+    if (Bundle.sites serviceRoots).contains f.owner && (Next.swapArm f).isSome then
+      if Next.checkSwap accountBook f.owner k i then
+        covered := covered + 1
+        let some (some o) := Next.swap accountBook f.owner k i | return false
+        if o.exit != q.receipt.exit || o.gasLeft != q.receipt.gasLeft ||
+            o.observed != q.receipt.observed then return false
+        -- The ETH payout succeeded before transferFrom failed.
+        if let [_,paid,failed] := o.observed then
+          if paid.exit.success && !failed.exit.success && o.exit == .reverted [] then
+            let last := i.settle k o
+            let fee := (i.limit - o.gasLeft) * i.fee.getD 0
+            rolledBack := paid.frame.owner == f.sender && paid.frame.value != 0 &&
+              last.ledger.balance f.owner == k.ledger.balance f.owner &&
+              last.ledger.balance f.sender + fee == k.ledger.balance f.sender
+      -- The only uncovered recipient is the registry, which contains a CALL.
+      else if q.receipt.exit != .reverted [] ||
+          !q.receipt.observed.any (fun a => a.frame.codeAt == site4.target) then return false
+    k := i.settle k q.receipt
     if !(p.receipt.exit == q.receipt.exit && p.receipt.gasLeft == q.receipt.gasLeft &&
       p.receipt.observed == q.receipt.observed && p.keep == q.keep) then return false
     let slots := [0,1,Exchange.factorySlot,LP.units f.sender.val]
@@ -329,7 +365,7 @@ private def compareAll : Bool := Id.run do
   let balances := accountBook.all fun addr =>
     let a : World.Address := ⟨addr % 2^160,Nat.mod_lt _ (by decide)⟩
     next.ledger.balance a == last.ledger.balance a
-  if !balances then return false
+  if !balances || covered != 38 || !rolledBack then return false
   let summary := pools.map fun p =>
     (IR.Region.sig (World.Pure.input p.frame),p.receipt.exit.success,p.receipt.observed.length)
   let group := fun (tags : List Nat) (total wins children : Nat) =>
@@ -344,6 +380,37 @@ private def compareAll : Bool := Id.run do
 
 example : compareAll = true := by native_decide
 
+-- Payouts can invoke the ETH recipient. ERC-20 transfers need no recipient
+-- code check. Test a second pool, a precompile and a reverting receiver.
+private def receiverControls : Bool := Id.run do
+  let some xs := workload | return false
+  let (qs,k) := ServiceRoots.inspect plan launched (xs.take 36)
+  if qs.length != 36 || !Book.covers accountBook serviceRoots tokenSites qs then return false
+  let data := fun (op : Market.Operation) (args : List Nat) =>
+    EVM.write 4 op.row.tag ++ args.flatMap (EVM.write 32)
+  let sell := fun dst => data (.direct .tokenToEth .input true) [1000,1,2^256-1,dst]
+  let buy := fun dst => data (.direct .ethToToken .input true) [1,2^256-1,dst]
+  let request := fun value payload => Request.funded creator site2.target value payload 500000 1 0
+  let some bad := request 0 (sell 1) | return false
+  let some pool := request 0 (sell site3.target.val) | return false
+  let some tokenOnly := request 1000 (buy site3.target.val) | return false
+  let some i := request 0 (sell second.val) | return false
+  let check := Next.checkSwap accountBook site2.target
+  let patch := fun (bytes : World.Bytes) =>
+    {k with ledger.code := fun a => if a = second then bytes else k.ledger.code a}
+  let reject := patch [0x5f,0x5f,0xfd]
+  let some ([q],last) := driveJournal reject [i] | return false
+  let some (some o) := Next.swap accountBook site2.target reject i | return false
+  return !check k bad && !check k pool && check k tokenOnly && check k i &&
+    !check (patch [0xf1]) i && check reject i &&
+    q.receipt.observed.length == 2 && q.receipt.exit == .reverted [] &&
+    q.receipt.observed.any (fun a => a.frame.codeAt == second && a.exit == .reverted []) &&
+    q.receipt.exit == o.exit && q.receipt.gasLeft == o.gasLeft &&
+    q.receipt.observed == o.observed &&
+    [second,site2.target].all (fun a => last.ledger.balance a == k.ledger.balance a)
+
+example : receiverControls = true := by native_decide
+
 -- A valid setup may point at a precompile. A cheap failure is still an
 -- execution. Enough frame gas to enter that child exposes the obstruction.
 private def swapControls : Bool := Id.run do
@@ -353,6 +420,7 @@ private def swapControls : Bool := Id.run do
   let some low := pay 21003 | return false
   let some high := pay 1000000 | return false
   let predict := Next.swap accountBook site2.target k
+  let eligible := Next.checkSwap accountBook site2.target k
   let some (some o) := predict low | return false
   let some ([q],_) := driveJournal k [low] | return false
   let some none := predict high | return false
@@ -371,6 +439,9 @@ private def swapControls : Bool := Id.run do
     cheap.receipt.exit == q.receipt.exit && miss.receipt.exit == .reverted [] &&
     [miss,mixed].all (fun z => z.receipt.exit == real.receipt.exit &&
       z.receipt.gasLeft == real.receipt.gasLeft && z.receipt.observed.isEmpty) &&
+    eligible low && eligible short && !eligible high && !eligible setup && !eligible unknown &&
+    !eligible {low with frame.codeAt := site3.target} &&
+    !Next.checkSwap accountBook site2.target {k with ledger.balance := fun _ => 0} low &&
     (driveJournal k [low,high]).isNone && o.exit == .exception && o.gasLeft == 0 &&
     o.exit == q.receipt.exit && o.gasLeft == q.receipt.gasLeft &&
     malformed.exit == .reverted [] && malformed.exit == bad.receipt.exit &&
@@ -433,6 +504,12 @@ def main():
         assert swap["rule"] == "Market.Replay.Next.Swaps" and swap["theorem"] == next_local["theorem"]
         assert swap["requires"] == ["directPoolEntry", "Request.payable", "Replay.inBook",
                                     "swapSelectorOrEmptyData"]
+        covered = inputs["participants"]["coveredSwap"]
+        assert covered["rule"] == "Market.Replay.Next.Transfers" and covered["theorem"] == swap["theorem"]
+        assert covered["forecast"] == swap["forecast"] and covered["methods"] == 8 and covered["receive"]
+        assert covered["requires"] == [*swap["requires"], "earlyExitOrCoveredChildren"]
+        assert covered["sufficientOnly"] and not covered["checkRunsFrames"]
+        assert covered["guarantees"] == ["exactReceiptAndSettlement", "rollbackOnFailure"]
         quotes = inputs["participants"]["nextQuote"]
         assert quotes["rule"] == "Market.Replay.Next.Quotes" and quotes["methods"] == 4
         assert quotes["parent"] == "Exchange.Answer.answer" and not quotes["receive"]

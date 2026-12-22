@@ -37,12 +37,16 @@ end
 
 abbrev Evaluator := State → Frame → Option (Option Outcome)
 
+/-- Shared by forecasts and input-only admission checks. -/
+def eligible (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
+  i.frame.codeAt == owner && i.frame.owner == owner && decide (i.payable k) &&
+    inBook (AddressBook.pairs who) (i.credit k) i.frame
+
 /-- Outer none declines the request. The inner option is the exact execution
     result, including none for unsupported child execution. A revert or an
     exceptional halt instead has a receipt. No minimum gas is required. -/
 def runForecast (evaluate : Evaluator) (who : List Nat) (owner : Address) (k : State) (i : Request) :=
-  if i.frame.codeAt == owner && i.frame.owner == owner && decide (i.payable k) &&
-      inBook (AddressBook.pairs who) (i.credit k) i.frame then
+  if eligible who owner k i then
     evaluate (i.credit k) i.frame
   else none
 
@@ -63,7 +67,7 @@ theorem forecasted {who : List Nat} {owner : Address} {k : State} {s : DSL.State
   unfold runForecast at pass
   split at pass
   next ok =>
-    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+    simp only [eligible,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
     obtain ⟨⟨⟨site,own⟩,pay⟩,book⟩ := ok
     obtain ⟨bound,used⟩ := inBook.sound book
     have ready : Ready (fun a b => (a,b) ∈ AddressBook.pairs who) (i.credit k) i.frame s :=
@@ -78,16 +82,19 @@ def swapRows := Operation.all.filter fun
   | .direct .. => true
   | _ => false
 
-private def evaluate (j : State) (f : Frame) : Option (Option Outcome) :=
-  if f.data = [] then some (Direct.execute .receive j f)
+def swapArm (f : Frame) : Option Direct.Arm :=
+  if f.data = [] then some .receive
   else match swapRows.find? (fun x => IR.Region.sig (Pure.input f) == x.row.tag) with
-    | some (.direct d e send) => some (Direct.execute (Direct.Named.arm d e send) j f)
+    | some (.direct d e send) => some (Direct.Named.arm d e send)
     | _ => none
+
+private def evaluate (j : State) (f : Frame) : Option (Option Outcome) :=
+  (swapArm f).map fun arm => Direct.execute arm j f
 
 private theorem exactResult {live : LP.Scope} {j : State} {f : Frame} {s : DSL.State}
     {r : Option Outcome} (h : Ready live j f s) (pass : evaluate j f = some r) :
     run j f = r := by
-  unfold evaluate at pass
+  unfold evaluate swapArm at pass
   split at pass
   next empty => exact (h.metered.empty empty).trans (Option.some.inj pass)
   · split at pass
@@ -100,6 +107,11 @@ private theorem exactResult {live : LP.Scope} {j : State} {f : Frame} {s : DSL.S
 
 def swap (who : List Nat) (owner : Address) (k : State) (i : Request) :=
   runForecast evaluate who owner k i
+
+theorem swap_selected {who : List Nat} {owner : Address} {k : State} {i : Request} {arm}
+    (ok : eligible who owner k i = true) (sel : swapArm i.frame = some arm) :
+    swap who owner k i = some (Direct.execute arm (i.credit k) i.frame) := by
+  simp only [swap,runForecast,ok,↓reduceIte,evaluate,sel,Option.map_some]
 
 def Swaps (who : List Nat) (owner : Address) (k : State) : Prop :=
   Forecast evaluate who owner k
