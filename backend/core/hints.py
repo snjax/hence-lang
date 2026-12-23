@@ -305,8 +305,15 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     if program.library:
         out["library"] = {name: digest(code) | {"offset": len(runtime)-distance, "size": len(code)}
                           for name, (code, distance) in program.library.items()}
-    bounds, idle = gas.claims(runtime, program, heads, tops, meets,
+    bounds, idle, rounds, arms = gas.claims(runtime, program, heads, tops, meets,
                               {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits)
+    at = {d["id"]: d["pc"] for d in out["cuts"]}
+    for d in out["cuts"]:
+        if "split" in d:
+            d["arms"] = arms.get(d["split"], 0)
+    for loop in out["loops"]:
+        if at[loop["cut"]] in rounds:
+            loop["price"] = rounds[at[loop["cut"]]]
     for m in program.methods:
         r = routines[m.signature]
         out["methods"].append({"name": m.name, "signature": m.signature, "selector": f"0x{m.selector:08x}",
