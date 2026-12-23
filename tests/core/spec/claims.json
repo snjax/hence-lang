@@ -157,7 +157,7 @@
  ],
  "examples/core/Lender.hence": [
   "15 refuted",
-  "16 open",
+  "16 proved",
   "17 proved",
   "19 proved"
  ],
@@ -393,6 +393,10 @@
  ],
  "tests/core/small/TotalBelow.hence": [
   "6 refuted",
+  "7 proved"
+ ],
+ "tests/core/small/Tour.hence": [
+  "6 proved",
   "7 proved"
  ],
  "tests/core/spec/Vault.hence": [

@@ -160,6 +160,17 @@ example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
 -- a common factor of both sides
 example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
 
+/-! Comparisons of factors that follow only from several facts together. -/
+
+-- a payout at a price with virtual shares does not lower the price: here `v < n` is impossible
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a) : b+n ≤ a+v := by core_arith
+example (n v a b c : Nat) (h : n*(a+c) ≤ v*(b+c)) (l : b ≤ a) (p : 0 < c) : b+n ≤ a+v := by core_arith
+-- a parameter that moves from one value to another between two times: the elapsed part is below the whole
+example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
+  0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
+
 /-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
 
 -- 1000 = 125 * 2^3. The rest of a double word is put together from those of its two words.
@@ -177,6 +188,15 @@ example (x : Nat) (h : 7000*x < modulus) : 7781228396747648332463970192583827407
 
 /-! False conditions. -/
 
+-- the assets can exceed the shares by one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a+1) : b+n ≤ a+v := by core_arith
+-- the time may be after the end
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s e now start stop : Nat) (a : 0 < s) (b : s < 10^6) (c : e < 10^6) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
 -- exact division: a wrong unit of the high word
 /-- error: core_arith: no proof -/
 #guard_msgs (error, substring := true) in
