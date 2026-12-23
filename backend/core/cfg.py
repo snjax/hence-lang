@@ -376,8 +376,7 @@ class Builder:
     def loop(self, n):
         line = n.line
         head = self.new("loop", n.attrs["vars"], line=line,
-                        loop={k: n.attrs[k] for k in ("invariant", "measure", "bound", "solver", "scope")
-                              if k in n.attrs})
+                        loop={k: n.attrs[k] for k in (*ir.NOTES, "scope") if k in n.attrs})
         head.depth += 1
         self.block.term = "jump", head.id, n.args
         exit = self.new("exit", n.out, line=line)
@@ -465,6 +464,17 @@ class Graph:
             for t in self.targets(self.blocks[b]) + self.exits(self.blocks[b]):
                 out[t].append(b)
         return out
+
+    def natural(self, head):
+        """Blocks of the natural loop with this head."""
+        order, preds, inside = {b: k for k, b in enumerate(self.order())}, self.preds(), {head}
+        todo = [p for p in preds[head] if order[p] >= order[head]]
+        while todo:
+            b = todo.pop()
+            if b not in inside:
+                inside.add(b)
+                todo += preds[b]
+        return inside
 
     def tidy(self):
         """Merge blocks with one predecessor, forward copies, drop dead code and stores."""

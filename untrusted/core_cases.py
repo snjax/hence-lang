@@ -14,7 +14,8 @@ Each edited source needs a call that it answers differently. Otherwise the old
 package could be right for the new source, and the control would be void. A
 refused source needs a call that breaks its invariants, unless it is no valid
 specification. The original must have no such call. If it relies on an invariant
-of another contract, "relies" in the case says so.
+of a certified contract, "relies" in the case says so. The search respects stated
+assumptions by itself and compares them with the premises of the case.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -56,7 +57,10 @@ def read(case):
             path.write_text(edited(joined(source), item))
             # No specification at all is the clearest refusal.
             edits[item["name"]] = lean(path, refused=item["expect"] == "refused")
-    return lean(source), listed, edits
+    spec = lean(source)
+    premises = [dict(assumption=a["name"], method=a["method"], condition=a["condition"]) for a in spec["assumptions"]]
+    need(premises == case.get("premises", []), f"{case['source']}: the specification assumes {json.dumps(premises)}")
+    return spec, listed, edits
 
 
 def compare(case, listed):

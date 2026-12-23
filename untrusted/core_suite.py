@@ -14,7 +14,10 @@ Both accept --block-gas-limit N and --clock N, which makes block times below 2^N
 a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
-verify also accepts --first to stop at the first open condition.
+verify also accepts --first to stop at the first open condition. build takes two
+options that change the code but not the claim. --runs N sets how many calls are
+expected per deployment. --library ADDRESS moves shared mathematics to a second
+contract, whose files are in PACKAGE/library.
 
 If SOURCE imports other files, the package holds one text: every file behind the
 files it imports, as `core_spec.lean --source` prints it. All hashes of a source
@@ -30,7 +33,8 @@ The last line of stdout is a JSON object. A verified package reports
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
-   "premises": [{"endpoint": NAME, "assumption": TEXT}, ...],
+   "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
+   "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
    "axioms": [...], "native": [...], "solvers": [...]}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
@@ -44,9 +48,12 @@ external calls comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
-where a certified address holds exactly these bytes. "premises" lists the stated
-behavior of contracts that nobody verified, as written in the source. A callee
-known only by its interface adds no premise. A rejection reports
+where a certified address holds exactly these bytes. "libraries" says the same
+of the library, which is a part of the contract: its gas counts in the bounds,
+and asking it does not count as a call. "premises" lists the stated behavior of
+contracts that nobody verified, as "assumptions" of the exported specification
+shows it. A callee known only by its interface adds no premise. A rejection
+reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
@@ -61,11 +68,20 @@ under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
 row of "methods" it reads "signature", "entry" and "gas", and the last two also
 from "receive". "gas.max" is the
 bound the certificate states. The checker proves it or rejects with "gas". The
-suite also reads the "pc" of each row of "calls", and "fail".
+suite also reads the "pc" of each row of "calls", and "fail". For a library it
+updates the hashes under "placement" and in library/hints.json.
 
 A case names the kinds of revert of each method, except "abi" and "gas", which
 belong to all. "impossible" gives the reason for each kind that the specification
 alone cannot exclude. untrusted/core_cases.py compares both with the source.
+
+"variants" lists further options of build, each for another package of the same
+source. It must meet the same expectations with other bytes.
+
+"properties" names a file of properties about the source. scripts/core_property.py
+has to prove them from the source alone, and with --package state them for each
+package of the case. It must leave a claim open after each edit under "false" and
+after each edit of the source that "broken" names.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
 stream that owns the work. It cannot become ready while something is missing.
@@ -91,6 +107,7 @@ MANIFEST = ROOT / "tests/core/milestones.json"
 # The driver must not outlive this program.
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 DRIVER = (sys.executable, "-B", str(ROOT / "scripts/core.py"))
+PROVER = (sys.executable, "-B", str(ROOT / "scripts/core_property.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
@@ -103,6 +120,7 @@ FOUND = REASONS - {"source", "unsupported", "callee"}
 # The checker followed the altered behavior and names what it could not prove.
 BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
+VARIANTS = {"runs", "library"}
 OPCODES = {"ADD": 0x01, "SUB": 0x03, "LT": 0x10, "GT": 0x11, "OR": 0x17, "XOR": 0x18,
            "POP": 0x50, "SSTORE": 0x55, "TSTORE": 0x5d}
 JUMPI = 0x57
@@ -153,8 +171,17 @@ def load(path=MANIFEST):
             others = callees(data, case)
             for name, method in case.get("creates", {}).items():
                 need(name in others and method in case["methods"], f"{case['source']}: unknown creation of {name}")
+            for row in case.get("variants", ()):
+                need(row and row.keys() <= VARIANTS and all(type(v) in (int, str) for v in row.values()),
+                     f"{case['source']}: unknown build option of a variant")
+            if claims := case.get("properties"):
+                need(joined(ROOT / claims["source"]).startswith(source + "\n"), f"{claims['source']} is about another source")
+                need(claims["false"] and claims["broken"], f"{claims['source']}: no control")
+                need(set(claims["broken"]) <= {e["name"] for e in case["edits"]}, f"{claims['source']}: unknown edit of the source")
+                for item in claims["false"]:
+                    edited((ROOT / claims["source"]).read_text(), item)
             for item in case.get("premises", ()):
-                need(set(item) == {"endpoint", "assumption"}, f"{case['source']}: name the endpoint and its assumption")
+                need(set(item) == {"assumption", "method", "condition"}, f"{case['source']}: state the assumption, its method and its condition")
             floors = case["gasFloor"]
             need(floors.keys() - {"comment"} and floors.keys() - {"comment"} <= case["methods"].keys() - {"constructor"},
                  f"{case['source']}: state the least gas of some methods")
@@ -328,6 +355,17 @@ def write_image(package, **images):
     (package / "hints.json").write_text(json.dumps(hints))
 
 
+def write_library(package, code):
+    """Install another library of the same length and name it in the hints of the contract."""
+    folder = package / "library"
+    old, creation = (read_hex(folder / f"{k}.hex") for k in ("runtime", "creation"))
+    need(code != old and len(code) == len(old) and creation.count(old) == 1, "the control does not alter the library in place")
+    write_image(folder, runtime=code, creation=creation.replace(old, code))
+    hints, images = (json.loads((x / "hints.json").read_text()) for x in (package, folder))
+    hints["placement"] |= {k: images[k] for k in ("creation", "runtime")}
+    (package / "hints.json").write_text(json.dumps(hints))
+
+
 def lower_gas(package, signature, bound):
     """Claim BOUND for one method in the hints, whatever its segments add up to."""
     hints = json.loads((package / "hints.json").read_text())
@@ -341,7 +379,11 @@ def lower_gas(package, signature, bound):
 def digests(package):
     """Hashes of the source and of both images, as reports name them."""
     return dict(sourceSha256=sha256((package / "source.hence").read_bytes()).hexdigest(),
-                **{f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")})
+                **image_digests(package))
+
+
+def image_digests(package):
+    return {f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")}
 
 
 def check_package(report, package, source, limit, premises=(), others=()):
@@ -357,6 +399,11 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
+    folder = package / "library"
+    # The address comes from the build option. The hints repeat it for the checker.
+    places = [dict(address=json.loads((package / "hints.json").read_text())["placement"]["address"], **image_digests(folder))
+              ] if folder.exists() else []
+    need(report.get("libraries", []) == places, f"report binds the libraries {report.get('libraries')}, expected {places}")
     need(set(report["axioms"]) <= AXIOMS, f"unexpected axioms: {report['axioms']}")
     need(isinstance(report["native"], list) and isinstance(report["solvers"], list), "incomplete trust report")
     need(report["storage"]["queries"] and report["storage"]["bound"], "report states no storage bound")
@@ -388,6 +435,37 @@ def check_report(report, package, case, limit, others=()):
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
+
+
+def prove(source, premises=(), package=None, limit=None):
+    """Ask for the properties in SOURCE. True means that all are proved, False that a claim is open."""
+    print(f"+ prove {source} {package or ''}\n", end="", flush=True)
+    about = ("--package", str(package), "--block-gas-limit", str(limit)) if package else ()
+    run = subprocess.run([*BOUND, *PROVER, "--json", *about, str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+    need(run.returncode in (0, 3), f"the proof of {source.name} ended with an error, exit code {run.returncode}")
+    try:
+        rows = json.loads(run.stdout)
+        # A refused source prints no report.
+        open_ = [row["name"] for row in rows if row["open"] or row["status"] != "proved"]
+        assumed = [{"assumption": a["name"], "method": a["method"], "condition": a["condition"]} for row in rows for a in row["assumptions"]]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Failure(f"no valid report about {source.name}") from exc
+    need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
+    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+         f"{source.name} is not proved for the bytes of the package")
+    need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
+    return not open_
+
+
+def disprove(name, folder, contract, claims):
+    """Require an open claim for this pair of texts."""
+    folder.mkdir()
+    (folder / "Contract.hence").write_text(contract)
+    text, count = re.subn(r'^import "[^"]*"', 'import "Contract.hence"', claims, flags=re.M)
+    need(count == 1, "a file of properties imports one source")
+    (folder / "Claims.hence").write_text(text)
+    need(not prove(folder / "Claims.hence"), f"negative control '{name}' was accepted")
+    print(f"Rejected '{name}' (claim)\n", end="", flush=True)
 
 
 def run_case(case, data, driver=DRIVER, jobs=JOBS):
@@ -529,6 +607,59 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             shutil.copy(changed, folder / "source.hence")
             rejects(f"callee {name} differs from its source", "verify", source, package,
                     options=replaced((name, changed, folder)), reasons={"callee"})
+
+        seen, packages = {runtime}, [package]
+        for i, variant in enumerate(case.get("variants", ()), 1):
+            name = ", ".join(f"{k} {v}" for k, v in variant.items())
+            folder = root / f"variant{i}"
+            # Only build knows the option. The package has to say the rest.
+            report = accept(driver, "build", source, folder, *linked, *(x for k, v in variant.items() for x in (f"--{k}", v)))
+            need(accept(driver, "verify", source, folder, *linked) == report, f"build and verify reports differ for {name}")
+            check_report(report, folder, case, limit, others)
+            code = read_hex(folder / "runtime.hex")
+            need(code not in seen, f"{name} did not change the code")
+            seen.add(code)
+            packages.append(folder)
+            item = next(e for e in case["edits"] if e["expect"] == "stale")
+            changed, copy = root / f"variant{i}.hence", altered(f"variant{i}-stale", folder)
+            changed.write_text(edited(joined(source), item))
+            shutil.copy(changed, copy / "source.hence")
+            rejects(f"{item['name']}, {name}", "verify", changed, copy, reasons=BEHAVIOR, methods=anywhere)
+            need((folder / "library").exists() == ("library" in variant), f"{name} has the wrong files")
+            if "library" not in variant:
+                continue
+            need([int(x["address"], 16) for x in report["libraries"]] == [int(variant["library"], 16)], f"{name} is bound to another address")
+            shared = read_hex(folder / "library/runtime.hex")
+            for word, new in (("stops", whole(shared, STOP)), ("reverts", whole(shared, REVERT)),
+                              ("is invalid", whole(shared, INVALID)), ("subtracts instead of adding", swap(shared, "ADD", "SUB"))):
+                copy = altered(f"variant{i}-library-{word}".replace(" ", "-"), folder)
+                write_library(copy, new)
+                rejects(f"library {word}", "verify", source, copy, reasons=BEHAVIOR, methods=anywhere)
+            copy = altered(f"variant{i}-elsewhere", folder)
+            hints = json.loads((copy / "hints.json").read_text())
+            hints["placement"]["address"] = f"{int(variant['library'], 16) ^ 1:#042x}"
+            (copy / "hints.json").write_text(json.dumps(hints))
+            rejects("library at another address", "verify", source, copy)
+            copy = altered(f"variant{i}-missing", folder)
+            shutil.rmtree(copy / "library")
+            rejects("library is missing", "verify", source, copy, reasons=FOUND | {"callee"})
+            images = [unchecked(code, row["pc"], hints["fail"]) for row in hints["calls"]]
+            images = list(dict.fromkeys(x for x in images if x))
+            need(images, "found no check of a library call in the runtime")
+            for j, new in enumerate(images, 1):
+                copy = altered(f"variant{i}-ignored{j}", folder)
+                write_image(copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new))
+                rejects(f"failed library call {j} is ignored", "verify", source, copy, reasons=BEHAVIOR, methods=anywhere)
+
+        if row := case.get("properties"):
+            path = ROOT / row["source"]
+            for one in (None, *packages):
+                need(prove(path, case.get("premises", ()), one, limit), f"{row['source']} is not proved")
+            claims, text = path.read_text(), joined(source)
+            for i, item in enumerate(row["false"]):
+                controls.append(partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item)))
+            for i, item in enumerate(e for e in case["edits"] if e["name"] in row["broken"]):
+                controls.append(partial(disprove, f"property after '{item['name']}'", root / f"broken{i}", edited(text, item), claims))
 
         parallel(controls, jobs)
 

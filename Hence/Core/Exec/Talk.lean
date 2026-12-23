@@ -150,6 +150,8 @@ theorem play_fail {why : Failure} : play s xs (.fail why) = .fail why := by
 theorem play_ite {q : Prop} [Decidable q] {a b : Flow} :
     play s xs (if q then a else b) = if q then play s xs a else play s xs b := by split <;> rfl
 
+theorem play_named {v : Nat} {k : Nat → Flow} : play s xs (Spec.named v k) = Spec.named v fun v => play s xs (k v) := rfl
+
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
     play s (⟨a,ok,code,data⟩ :: xs) (.call (.send t v) none k) =
       open Classical in if Agreed a (.call v,t,[]) then

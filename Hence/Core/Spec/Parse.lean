@@ -89,6 +89,8 @@ structure External where
   /-- Every ABI type, and whether an event indexes the value. -/
   inputs : List (Bool × String)
   outputs : Option (List String)
+  /-- `= upgrade`: the method that replaces the code. -/
+  upgrade : Bool := false
   deriving Repr, Inhabited
 
 inductive Law where
@@ -115,6 +117,10 @@ inductive Decl where
   /-- Signatures, and the values that everybody can read under a name. -/
   | abi (lines : List External) (views : List (Nat × String × Term))
   | error (name : String) (inputs : List Param)
+  /-- The address that may replace the code. -/
+  | upgradeable (who : Term)
+  /-- The old version, the views that may change, and the lines `field = value`. -/
+  | upgrade (old : String) (except : List String) (lines : List (Nat × Term × Term))
   | creation (head : Head) (body : List Stmt)
   | transition (name : String) (params : List Param) (body : List Stmt)
   | method (head : Head) (domain : Option Term) (body : List Stmt)
@@ -557,7 +563,9 @@ private def external : P External := do
   let outputs ← if ← accept ":" then
       if ← accept "(" then some <$> items ")" abiType else some <$> List.singleton <$> abiType
     else pure none
-  return ⟨line,event,name,inputs,outputs⟩
+  let upgrade ← accept "="
+  if upgrade then expect "upgrade"
+  return {line, event, name, inputs, outputs, upgrade}
 
 /-- `item` repeated up to the closing brace. -/
 private def many {α} (item : P α) : Nat → P (List α)
@@ -676,6 +684,18 @@ def declaration : P Decl := do
       let line ← here
       if ← accept "view" then return (none,← shownRow line 64) else return (some (← external),[])
     return .abi (rows.filterMap (·.1)) (rows.flatMap (·.2))
+  | "upgradeable" =>
+    expect "by"
+    return .upgradeable (← expression)
+  | "upgrade" =>
+    expect "from"
+    let old ← ident
+    let except ← if ← accept "except" then do expect "("; items ")" ident else pure []
+    return .upgrade old except (← braces do
+      let line ← here
+      let field ← place
+      expect "="
+      return (line,field,← expression))
   | "constructor" =>
     let ps ← params
     let payable ← accept "payable"

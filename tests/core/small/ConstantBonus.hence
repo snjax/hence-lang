@@ -1,0 +1,10 @@
+// OPEN
+// A rounded product with a constant in a sum with a limit.
+contract ConstantBonus {
+  state total: UInt
+  invariant total <= 10^30
+  external grant(points: UInt) {
+    require total + points + points * 7 / 100 <= 10^30
+    total += points + points * 7 / 100
+  }
+}

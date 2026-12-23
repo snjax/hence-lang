@@ -1,0 +1,12 @@
+// VERIFIED
+// The twin of TotalBelow.hence, with the total written out.
+contract LowerTotal {
+  entity Member(owner: address) { points: UInt }
+  state total: UInt
+  invariant sum(Member.points) = total
+  invariant total <= 10^30
+  external spend(points: UInt) {
+    Member(caller).points -= points
+    total -= points
+  }
+}

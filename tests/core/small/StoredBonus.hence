@@ -1,0 +1,11 @@
+// VERIFIED
+// The same with a factor from the state.
+contract StoredBonus {
+  state total, percent: UInt
+  invariant total <= 10^30
+  invariant percent <= 100
+  external grant(points: UInt) {
+    require total + points + points * percent / 100 <= 10^30
+    total += points + points * percent / 100
+  }
+}
