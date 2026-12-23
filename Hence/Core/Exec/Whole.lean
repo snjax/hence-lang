@@ -4,7 +4,8 @@ import Hence.Core.Sound.Likely
 /-! The theorem about a contract among foreign code, from the checks of its bytes.
 
 It covers contracts that call others or create others, and contracts with loops. A contract that
-creates others belongs to a family with the packages of its children. -/
+creates others belongs to a family with the packages of its children, and so does one that relies on
+certified callees. -/
 namespace Hence.Core
 open EVM World.Execution Sound Exec
 
@@ -22,23 +23,37 @@ theorem _root_.Hence.Core.Child.Holds.of {name : String} {P : Package} {init : B
     (wire : Abi.static P.spec = true) (code : P.runtime.isEmpty = false) : Child.Holds ⟨name,P,init,need⟩ :=
   ⟨runtime,built,Package.Alone.of_check alone,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
 
-/-- Computed: names differ, whatever a member creates is a member with the same initcode, and every
+/-- Computed: whatever a member creates is a member with the same initcode. -/
+def _root_.Hence.Core.Child.raised (C : Child) (cs : List Child) : Bool :=
+  C.package.children.all fun x => cs.any fun D => decide ((D.name,D.init) = x)
+
+/-- Computed: every callee whose guarantee the proof used is a member with this specification. -/
+def _root_.Hence.Core.Child.backed (C : Child) (cs : List Child) : Bool :=
+  C.package.peers.all fun x => cs.any fun D => decide (D.name = x.1) && decide (D.package.spec = x.2)
+
+/-- Computed: a contract with such callees stays inside the modelled instructions, even if it was
+deployed with a wrong one. -/
+def _root_.Hence.Core.Child.confined (C : Child) : Bool := C.package.peers.isEmpty || C.package.contained
+
+/-- Computed: names differ, whatever a member creates or relies on is a member too, and every
 operation has room for the constructors of the children. -/
 def _root_.Hence.Core.Child.related (cs : List Child) : Bool :=
   decide (cs.map (·.name)).Nodup &&
-  cs.all fun C => decide (C.package.Endowed C.init C.need cs) &&
-    C.package.children.all fun x => cs.any fun D => decide ((D.name,D.init) = x)
+  cs.all fun C => decide (C.package.Endowed C.init C.need cs) && C.raised cs && C.backed cs && C.confined
 
 /-- Every history of these contracts follows their specifications, whatever other code runs in
 between and between whose calls. The contracts may create each other. From its birth on a child
-follows its own specification, whoever created it. -/
+follows its own specification, whoever created it. A contract that relies on certified callees
+follows its specification while these belong to the family, see `Open.Explained`. -/
 theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C.Holds)
     (related : Child.related cs = true) : Open.Guarantee cs := by
-  simp only [Child.related,Bool.and_eq_true,List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
+  simp only [Child.related,Child.raised,Child.backed,Child.confined,Bool.and_eq_true,Bool.or_eq_true,
+    List.all_eq_true,List.any_eq_true,decide_eq_true_eq,List.isEmpty_iff] at related
   obtain ⟨names,related⟩ := related
   exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
-    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1,
-    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).2⟩
+    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
+    fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
+    fun C m => (related C m).1.2,fun C m => (related C m).2⟩
 
 /-- The contract alone, as a family of one. -/
 def Package.alone (P : Package) (init : Bytes) (need : Nat) : List Child := [⟨P.spec.name,P,init,need⟩]

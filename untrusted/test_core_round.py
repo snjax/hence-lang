@@ -57,7 +57,7 @@ print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem=
     histories="foreign code at any point",
     sourceSha256=digest("source.hence"), creationSha256=image("creation"), runtimeSha256=image("runtime"),
     blockGasLimit=2**24 + (FAULT == "moved" and action == "verify"), constructor=rows[0], methods=rows[1:],
-    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[])))
+    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[], tactics="interpreted")))
 '''
 
 

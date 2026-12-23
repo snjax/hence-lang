@@ -14,6 +14,7 @@ from .interp import arithmetic
 UNKNOWN = None
 STEPS = 400_000
 CALLS = ("call", "staticcall", "create")
+BACK = "back"               # the return from a shared function
 
 
 sys.setrecursionlimit(20000)
@@ -30,21 +31,25 @@ class Cost:
     calls: int = 0
     back: dict = field(default_factory=dict)    # loop head -> (gas, calls) of the worst way back
     size: int = 0
-    leave: tuple = None     # (gas, calls, warm slots) of the worst way out of a shared function
+    leave: dict = field(default_factory=dict)
+    """Ways that end where others go on: the caller of a shared function, or a pc where paths meet.
+    Each has the worst gas and calls, the slots that are warm on every way, and one of the stacks."""
 
     def join(self, other):
         back = dict(self.back)
         for h, v in other.back.items():
             back[h] = max(back.get(h, v), v)
         worst = max((self.gas, self.calls), (other.gas, other.calls))
-        a, b = self.leave, other.leave
-        leave = (*max(a[:2], b[:2]), a[2] & b[2]) if a and b else a or b
+        leave = dict(self.leave)
+        for k, b in other.leave.items():
+            a = leave.get(k, b)
+            leave[k] = *max(a[:2], b[:2]), a[2] & b[2], a[3]
         return Cost(*worst, back, max(self.size, other.size), leave)
 
     def after(self, gas, calls=0, size=0):
         return Cost(self.gas+gas, self.calls+calls, {h: (g+gas, c+calls) for h, (g, c) in self.back.items()},
                     max(self.size, size),
-                    self.leave and (self.leave[0]+gas, self.leave[1]+calls, self.leave[2]))
+                    {k: (g+gas, c+calls, *rest) for k, (g, c, *rest) in self.leave.items()})
 
 
 def memory(size):
@@ -53,12 +58,14 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, joins, functions, top=0):
+    def __init__(self, code, loops, joins, functions, splits, top=0):
         """loops: head pc -> (bound, stack positions that vary). top: end of all arrays.
 
         joins: pc -> stack positions that differ between incoming paths.
         functions: entry pc -> number of parameters, below the return address on the stack.
+        splits: pc of a branch -> the pc where its paths meet and go on as one.
         """
+        self.splits = splits
         self.joins, self.functions, self.summaries, self.top = joins, functions, {}, top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
         self.dests, pc = set(), 0
@@ -109,9 +116,9 @@ class Walk:
             self.summaries[pc, fixed] = self.visit(pc, frame, fixed, ())
         s = self.summaries[pc, fixed]
         out = Cost(s.gas, s.calls, {}, s.size)
-        if s.leave is None:
+        if BACK not in s.leave:
             return out
-        gas, calls, seen = s.leave
+        gas, calls, seen, _ = s.leave[BACK]
         seen = frozenset(x for x in seen if isinstance(x[1], int))
         return out.join(self.visit(back, [self.unknown()]+rest, warm | seen, heads).after(gas, calls))
 
@@ -119,6 +126,8 @@ class Walk:
         gas = calls = 0
         stack, start = list(stack), pc
         while True:
+            if ("until", pc) in heads:
+                return Cost(size=size, leave={pc: (gas, calls, warm, tuple(stack))})
             if pc in self.joins and pc != start:        # entered without a jump
                 return self.visit(pc, stack, warm, heads).after(gas, calls, size)
             self.steps += 1
@@ -161,7 +170,7 @@ class Walk:
                 gas += 8
                 pc = stack.pop(0)
                 if pc == ("leave",):
-                    return Cost(size=size, leave=(gas, calls, warm))
+                    return Cost(size=size, leave={BACK: (gas, calls, warm, ())})
                 if pc in self.functions:
                     return self.invoke(pc, stack, warm, heads).after(gas, calls, size)
                 if pc not in self.dests:
@@ -173,8 +182,15 @@ class Walk:
                 if isinstance(cond, int):
                     pc = to if cond else pc+1
                     continue
-                yes, no = self.visit(to, stack, warm, heads), self.visit(pc+1, stack, warm, heads)
-                return yes.join(no).after(gas, calls, size)
+                meet = self.splits.get(pc)
+                inner = heads if meet is None else (*heads, ("until", meet))
+                both = self.visit(to, stack, warm, inner).join(self.visit(pc+1, stack, warm, inner))
+                if meet in both.leave:
+                    g, c, seen, at = both.leave[meet]
+                    rest = {k: v for k, v in both.leave.items() if k != meet}
+                    both = Cost(both.gas, both.calls, both.back, both.size, rest)
+                    both = both.join(self.visit(meet, list(at), seen, heads).after(g, c))
+                return both.after(gas, calls, size)
             else:
                 _, needs, gives, price = OPS[name]
                 a, stack = stack[:needs], stack[needs:]
@@ -249,9 +265,9 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops, joins=None, functions=None):
+def claims(runtime, program, loops, tops, joins=None, functions=None, splits=None):
     """Bounds per method signature and for all other inputs."""
-    w = Walk(runtime, loops, joins or {}, functions or {})
+    w = Walk(runtime, loops, joins or {}, functions or {}, splits or {})
     out = {}
 
     def bound(selector, top):

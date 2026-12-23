@@ -37,7 +37,8 @@ theorem Spec.Fulfils.reached {P : Package} {cs : List Spec.Claim} {me : Address}
     inputs, and `Open.Guarantee.likely` bounds how likely a collision is. The states are those that the
     storage represents, at the end of the history and at every entry that finds the contract at rest.
     The beginning of a history is a history, so the claims hold between any two transactions. An entry
-    during a call of the contract finds a state in the middle of a method, of which nothing is said. -/
+    during a call of the contract finds a state in the middle of a method, of which nothing is said.
+    A contract with certified callees has to belong to a closed group, as in `Open.Explained`. -/
 structure Carried (source text : String) (P : Package) (init : Bytes) (need : Nat) (skip : List (List Nat))
     (others : List (String × Child)) (xs : List Spec.Property) : Prop where
   verified : VerifiedOpen source P init need skip others
@@ -46,12 +47,23 @@ structure Carried (source text : String) (P : Package) (init : Bytes) (need : Na
   now : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
     Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
-    ∀ a C, (a,C) ∈ w.ours → C.package = P → ∃ s, P.At asked (account a w.state) (.idle s) ∧ P.Shows x.claims a s
+    ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P →
+      ∃ s, P.At asked (account a w.state) (.idle s) ∧ P.Shows x.claims a s
   entered : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
     let family := P.alone init need ++ others.map Prod.snd
     Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
-    ∀ v, .visit v ∈ log → v.contract.package = P → ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧
-      ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
+    ∀ G, Open.Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.contract.package = P →
+      ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
+
+/-- All contracts from a package without certified callees are a closed group. -/
+theorem Open.Closed.free [Hash] {asked : List Bytes} {log : List Open.Deed} {P : Package} (free : P.peers = []) :
+    Open.Closed asked log fun _ C => C.package = P := by
+  intro v _ same φ _
+  refine .always fun q r => ?_
+  unfold Package.bound
+  split
+  · intro p look; rw [same,free] at look; cases look
+  · trivial
 
 theorem carry {source text : String} {P : Package} {init : Bytes} {need : Nat} {skip : List (List Nat)}
     {others : List (String × Child)} {xs : List Spec.Property} (verified : VerifiedOpen source P init need skip others)
@@ -59,12 +71,12 @@ theorem carry {source text : String} {P : Package} {init : Bytes} {need : Nat} {
     Carried source text P init need skip others xs := by
   simp only [Bool.and_eq_true,List.isEmpty_iff,List.all_eq_true,beq_iff_eq] at test
   have fulfils (x) (m : x ∈ xs) : P.spec.Fulfils x.claims := test.2 x m ▸ proved.holds x m
-  refine ⟨verified,proved,test.2,fun x m _ asked j log w past safe a C mem same => ?_,
-    fun x m _ asked j log w past safe v mem same => ?_⟩
-  · obtain ⟨s,reached,at_⟩ := (verified.guarantee.exact asked j log w past safe).now a C mem
+  refine ⟨verified,proved,test.2,fun x m _ asked j log w past safe G closed a C mem inside same => ?_,
+    fun x m _ asked j log w past safe G closed v mem inside same => ?_⟩
+  · obtain ⟨s,reached,at_⟩ := (verified.guarantee.exact asked j log w past safe).now G closed a C mem inside
     subst same
     exact ⟨s,at_,(fulfils x m).reached test.1 reached⟩
-  · obtain ⟨φ,at_,reached⟩ := ((verified.guarantee.exact asked j log w past safe).deeds _ mem).phase
+  · obtain ⟨φ,at_,reached⟩ := ((verified.guarantee.exact asked j log w past safe).visits G closed v mem inside).phase
     subst same
     exact ⟨φ,at_,fun s e => (fulfils x m).reached test.1 (reached s e)⟩
 

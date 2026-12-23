@@ -130,25 +130,6 @@ theorem Later.trans (x : Later j k) (y : Later k entry) : Later j entry :=
   ⟨y.time.trans x.time,Nat.le_trans y.ether x.ether,x.warm.trans y.warm,fun c h =>
     (y.codes c (x.codes c h ▸ h)).trans (x.codes c h)⟩
 
-/-- CREATE installs code only where there was none. -/
-theorem create_codes {value off size : Nat} {rest : List Nat} (h : LocalCreate.create p value off size rest = .next q)
-    {c : Address} (solid : p.journal.ledger.code c ≠ []) : q.journal.ledger.code c = p.journal.ledger.code c := by
-  unfold LocalCreate.create at h
-  dsimp only at h
-  split at h
-  · contradiction
-  split at h
-  · cases h; rfl
-  split at h
-  · cases h; rfl
-  next free =>
-  rcases (finish_next h).2.2.2.2 with same | ⟨code,post,same⟩
-  · rw [same]; rfl
-  · rw [same]
-    change (if c = _ then code else (Ledger.transfer _ _ _ _).code c) = _
-    rw [ite_eq_right fun e : c = _ => free (.inr (by rw [← e]; exact solid))]
-    unfold Ledger.transfer; split <;> rfl
-
 theorem Later.next (h : LocalCreate.step p = .next q) : Later p.journal q.journal := by
   refine ⟨top_time h,Nat.le_of_eq (top_supply h),top_warm h,fun c solid => ?_⟩
   by_cases made : Creates p
