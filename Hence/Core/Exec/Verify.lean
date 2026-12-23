@@ -17,8 +17,24 @@ private unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := eval
 @[implemented_by evalUnsafe]
 private opaque evalAs (α : Type) (type value : Expr) : MetaM α
 
+/-- Adds a declaration that the kernel has accepted. By default Lean checks
+declarations later and turns a rejected theorem into an axiom of the same
+statement, which would leave a certificate that proves nothing. -/
+private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
+  let env ← getEnv
+  try
+    withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
+  catch e => setEnv env; throw e
+
+private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
+  let type ← instantiateMVars type
+  let value ← instantiateMVars value
+  if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
+  if value.hasSyntheticSorry || value.hasSorry then throwError "open"
+  admit (.thmDecl {name, levelParams := [], type, value})
+
 private def define (name : Name) (type value : Expr) : MetaM Expr := do
-  addAndCompile (.defnDecl {
+  admit (compile := true) (.defnDecl {
     name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   enableRealizationsForConst name
   return .const name []
@@ -50,20 +66,24 @@ elab "core_spec " name:ident " := " source:ident : command => do
 
 private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
   let value ← withSynthesize <| elabTermEnsuringType tac type
-  let value ← instantiateMVars value
-  if value.hasSyntheticSorry || value.hasSorry then throwError "open"
-  if value.hasExprMVar then throwError "the proof of {name} has holes"
-  addDecl (.thmDecl {name, levelParams := [], type, value})
+  theorem_ name type value
+
+/-- Assumptions of a certificate: the logic, and evaluations by compiled code
+that are part of the same certificate. -/
+private def audit (root : Name) : MetaM Unit := do
+  let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
+  for a in ← collectAxioms root do
+    if [``propext,``Classical.choice,``Quot.sound].contains a then continue
+    -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
+    if a.components.contains `_native && a.components.contains `native_decide then continue
+    throwError "{root} assumes {a}"
 
 /-- Proves a statement by one run of the prover. -/
 private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
-  let value ← instantiateMVars goal
-  if value.hasSyntheticSorry || value.hasSorry then throwError "open"
-  if value.hasExprMVar then throwError "the proof of {name} has holes"
-  addDecl (.thmDecl {name, levelParams := [], type, value})
+  theorem_ name type goal
 
 private def kindName : Exec.Kind → String
   | .returned => "success"
@@ -89,7 +109,7 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
         (root ++ `invariants,``Spec.invariants,toExpr P.spec.invariants)] do
       let type ← mkEq (← mkAppM proj #[specE]) lit
       let value ← mkEqRefl lit
-      addDecl (.thmDecl {name := n, levelParams := [], type, value})
+      theorem_ n type value
       let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
       addSimpTheorem ext n true false .local 1000
     let mut open_ := 0
@@ -121,7 +141,7 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
             let normal ← instantiateMVars rhs
             let type ← instantiateMVars (← mkForallFVars xs (← mkEq lhs normal))
             let value ← instantiateMVars (← mkLambdaFVars xs goal)
-            addDecl (.thmDecl {name := fn, levelParams := [], type, value})
+            theorem_ fn type value
           pure (m.canonical,mkApp (.const ``Exec.Way.method []) mE,fn)
       match Exec.exec (Exec.Code.ofBytes P.runtime) fuel (w.route P.spec).start with
       | .error e =>
@@ -167,14 +187,18 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
     if open_ > 0 then throwErrorAt name "{open_} open conditions"
     let partsE ← define (root ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
       (← mkListLit (.const ``Exec.Part []) parts.toList)
-    discard <| pure partsE
     let done ← `(fun _ h => nomatch h)
     let each ← proofs.mapM fun ns => ns.foldrM (init := done) fun n rest =>
       `(List.forall_mem_cons.mpr ⟨$(id n),$rest⟩)
     let all ← each.foldrM (init := done) fun p rest => `(List.forall_mem_cons.mpr ⟨$p,$rest⟩)
-    let checked ← elabType (← `(Package.check $(id pkgName) $(quote fuel) $(id (root ++ `parts)) = true))
+    let checked ← mkEq (← mkAppM ``Package.check #[pkgE,mkNatLit fuel,partsE]) (.const ``Bool.true [])
     prove (root ++ `checked) checked (← `(by native_decide))
     prove root (mkApp (.const ``Package.Runtime []) pkgE)
       (← `(Package.check_sound $(id (root ++ `checked)) $all))
+    audit root
+
+/-- `core_audit c` fails when `c` rests on anything that was not proved. -/
+elab "core_audit " name:ident : command => liftTermElabM do
+  audit (← realizeGlobalConstNoOverloadWithInfo name)
 
 end Hence.Core.Verify
