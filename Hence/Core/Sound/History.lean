@@ -301,8 +301,41 @@ theorem child_genuine {p q : Process} {value : Nat} {c : Bytes} (made : Creates 
   exact ⟨rfl,p.env.owner.isLt,Nat.lt_of_le_of_lt (Nat.le_trans funds (le_supply _ _)) ether,held apart,rfl,
     p.journal.ledger.state.timestamp.isLt⟩
 
+/-- From `j` to `k` nothing changed but the account `me`. -/
+structure Apart (me : Address) (j k : State) : Prop where
+  others : ∀ a, a ≠ me → account a k = account a j
+  warm : Warmer j k
+  spent : supply k.ledger.balance = supply j.ledger.balance
+  time : blockTime k = blockTime j
+  code : k.ledger.code = j.ledger.code
+
+/-- A run without calls. -/
+theorem Straight.apart {n : Nat} {entry : State} {p : Process} {a : Outcome} (alone : Straight n p)
+    (ran : drive entry n p = some a) (good : a.exit.success = true) : Apart p.env.owner p.journal a.pending := by
+  induction n generalizing p with
+  | zero => cases ran
+  | succ n ih =>
+    rw [Straight] at alone
+    rw [drive] at ran
+    cases act : step p with
+    | unsupported | enter => rw [act] at alone; exact alone.elim
+    | halt e left =>
+      rw [act] at ran
+      cases ran
+      change e.success = true at good
+      unfold close
+      rw [ite_eq_left good]
+      exact ⟨fun _ _ => rfl,.refl _,rfl,rfl,rfl⟩
+    | next q =>
+      rw [act] at alone ran
+      have ⟨_,ne⟩ := other_than p.env.owner
+      have rest := ih alone ran
+      rw [(foreign_next ne act).2] at rest
+      exact ⟨fun x ne => (rest.others x ne).trans (foreign_next (Ne.symm ne) act).1,(next_warm act).trans rest.warm,
+        rest.spent.trans (supply_next act),rest.time.trans (next_time act),rest.code.trans (next_code act)⟩
+
 /-- A constructor changes the storage of the new account and nothing else. -/
-theorem birth_world {o : Order} (iso : C.package.Isolated C.init) (lawful : o.Lawful)
+theorem birth_world {o : Order} (alone : C.package.Alone C.init) (lawful : o.Lawful)
     (args : Spec.accepts C.package.spec.creation.inputs o.args = true)
     (made : birth o (C.package.initcode C.init o) = some (.created k)) :
     (∀ a, a ≠ o.me → k.ledger.code a = o.world.ledger.code a ∧
@@ -315,46 +348,44 @@ theorem birth_world {o : Order} (iso : C.package.Isolated C.init) (lawful : o.La
   split at made
   · cases made
   next fits =>
-  have known := iso lawful args (by rw [code]; omega)
-  rw [code] at known
-  have ran := Execution.run_storage (j := o.entry c) (f := o.frame c) lawful.native known
-  rw [Execution.run,ite_eq_right (by rw [show precompile (o.frame c).codeAt = false from lawful.native]; nofun)] at ran
-  change eval (o.entry c) (start (o.entry c) (o.frame c)) = _ at ran
+  have straight := alone lawful args (by rw [code]; omega) ((o.frame c).gas+1)
+  rw [code] at straight
+  cases ran : eval (o.entry c) (start (o.entry c) (o.frame c)) with
+  | none => rw [ran] at made; cases made
+  | some b =>
   rw [ran] at made
-  cases eq : localRun (o.entry c) (o.frame c) with
-  | mk res post =>
-  rw [eq] at made known
-  cases res with
-  | unsupported => exact absurd rfl known
-  | exception => cases made
-  | done rev data left =>
-  cases rev with
-  | true => cases made
-  | false =>
+  obtain ⟨j,e,left,seen⟩ := b
+  cases e with
+  | exception | reverted | refused => cases made
+  | returned text =>
   change (if _ then _ else _) = _ at made
   split at made
   next ok =>
     cases made
+    have same : Apart o.me (o.entry c) j := Straight.apart straight ran rfl
     have ⟨state,codes⟩ := transfer_only o.world.ledger o.sender o.me o.value
-    have warm := run_warms eq
-    refine ⟨fun a ne => ⟨?_,?_,?_⟩,⟨fun _ h => h,fun a x h => ?_⟩,?_,?_,fun sized a => ?_⟩
-    · change (if a = o.me then _ else if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).code a) = _
-      rw [ite_eq_right ne,ite_eq_right ne,codes]
-    · change (if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).state.current a) = _
-      rw [ite_eq_right ne,state]
-    · change (o.world.ledger.transfer o.sender o.me o.value).state.transient a = _
-      rw [state]
-    · change (if a = o.me then post.warm else o.world.warmSlot a) x = true
-      split
-      next e => subst e; exact warm x h
-      · exact h
-    · exact Nat.le_of_eq (supply_transfer _ lawful.funds)
-    · change (o.world.ledger.transfer o.sender o.me o.value).state.timestamp.val = _
+    refine ⟨fun a ne => ?_,⟨same.warm.accounts,same.warm.slots⟩,?_,?_,fun sized a => ?_⟩
+    · have := same.others a ne
+      refine ⟨?_,(congrArg Account.storage this).trans ?_,(congrArg Account.transient this).trans ?_⟩
+      · change (if a = o.me then _ else j.ledger.code a) = _
+        rw [ite_eq_right ne,same.code]
+        change (if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).code a) = _
+        rw [ite_eq_right ne,codes]
+      · change (o.world.ledger.transfer o.sender o.me o.value).state.current a = _
+        rw [state]
+      · change (o.world.ledger.transfer o.sender o.me o.value).state.transient a = _
+        rw [state]
+    · exact Nat.le_of_eq (same.spent.trans (supply_transfer _ lawful.funds))
+    · refine same.time.trans ?_
+      change (o.world.ledger.transfer o.sender o.me o.value).state.timestamp.val = _
       rw [state]; rfl
-    · change (if a = o.me then _ else if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).code a).length < _
+    · change (if a = o.me then _ else j.ledger.code a).length < _
       split
       · exact valid_short ok.1
-      · rw [codes]; exact sized a
+      next ne =>
+        rw [same.code]
+        change (if a = o.me then _ else (o.world.ledger.transfer o.sender o.me o.value).code a).length < _
+        rw [ite_eq_right ne,codes]; exact sized a
   · cases made
 
 /-! ### Where a visit starts -/
@@ -553,7 +584,7 @@ theorem Passed.create {o : Order} (cert : Certificate K.cs) (safe : ¬ Collides 
   | invalid | short | failed => exact went
   | done k r flow logs ready =>
     refine went.trans ?_
-    have ⟨others,warm,spent,time,sized⟩ := birth_world (cert.isolated C step.known) step.lawful step.args made
+    have ⟨others,warm,spent,time,sized⟩ := birth_world (cert.alone C step.known) step.lawful step.args made
     have apart (a D) (h : (a,D) ∈ w.ours) : a ≠ o.me := by
       intro e
       subst e
@@ -705,7 +736,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     Seen K asked j r p (.child D args value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s := by
   intro C f φ ws known entry here honors
   obtain ⟨there,less,ev,quiet⟩ := here.step cert loose act asks
-  obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises (cert.isolated D ours.known)
+  obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises
     (fun h => safe (wider (le_width ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
     ours.creates act ours.makes ours.args (here.good.ticks D ours.known) asks (name := "")
   have met : (Deed.child D args value ⟨p,.created q⟩).Fits K asked := ⟨raises,trivial⟩

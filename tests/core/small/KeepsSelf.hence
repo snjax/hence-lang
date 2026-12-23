@@ -1,0 +1,7 @@
+// OPEN
+// A constructor that stores its own address.
+contract KeepsSelf {
+  state me: address
+  constructor() { me = self }
+  external view own(): address { return me }
+}
