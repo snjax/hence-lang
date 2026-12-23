@@ -45,10 +45,10 @@ def settle (j : State) (token : Address) (d : Snapshot) (k : Arm) (n : Nat)
     limit j p (n ≤ d.input.value) 22 22 ⟨2332,[n,to.val],m⟩
       (refund j token n t.amount to)
   | .token .input _ =>
-    limit j p (t.limit ≤ n) 46 26 ⟨Layout.payEth,[t.amount,n,n,to.val],m⟩
+    limit j p (saleOK .input t.limit n) (saleCost .input) (saleFailure .input) ⟨Layout.payEth,[t.amount,n,n,to.val],m⟩
       (payout j token t.amount n n to)
   | .token .output _ =>
-    limit j p (n ≤ t.limit) 38 26 ⟨Layout.payEth,[n,t.amount,n,to.val],m⟩
+    limit j p (saleOK .output n t.limit) (saleCost .output) (saleFailure .output) ⟨Layout.payEth,[n,t.amount,n,to.val],m⟩
       (payout j token n t.amount n to)
 
 def recipient (d : Snapshot) (k : Arm) : Address :=

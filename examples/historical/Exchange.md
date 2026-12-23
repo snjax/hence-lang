@@ -58,6 +58,21 @@ Both exact-input ETH buyers and `receive()` share this check. A payment buying e
 
 Run `python3 -B scripts/test_market_input_limit.py --anvil` to check both comparisons around equality, including rollback across two pools. Add `--model` to rebuild and verify a complete package and reject the old images.
 
+## Changing the token sale bounds
+
+The buyer can set a minimum ETH payout or a maximum token cost. Edit either rule, or both, in the two direct transitions of a copy of [ExchangeActions.hence](ExchangeActions.hence).
+
+| Transition | Default | Exclude equality |
+|---|---|---|
+| `tokenInput` | `require eth >= minEth` | `require eth > minEth` |
+| `tokenOutput` | `require sold <= maxTokens` | `require sold < maxTokens` |
+
+With reserves of one billion units on each side, three tokens buy two wei. A strict minimum of two wei rejects that sale. For a purchase of two wei, a strict maximum of three tokens also rejects the trade. Both rules apply to the swap and transfer variants. The routed transitions have separate bounds. Keep the two direct entry points for each transition consistent in the full Market profile.
+
+Run `hence build` and `hence verify` with `--engine market --trust native`. Read `tokenSaleBounds.minEth` and `tokenSaleBounds.maxTokens` in each report. Each strict bound adds one byte to the runtime and three gas to the comparison. The verifier checks the new branch locations, deployment charge and return paths against the linked bytes.
+
+Run `python3 -B scripts/test_market_sale_limit.py --anvil` to exercise all four combinations at, above and below the quoted price. Add `--model` for the package check with both bounds strict and a replay with stale images.
+
 ## All 34 Methods and ETH Reception
 
 [Market.delivery](../../Hence/Market/Delivery.lean) links the exact text of three files to the creation and execution code. [Market.runtime](../../Hence/Market/Runtime.lean) looks at an arbitrary frame from the first opcode, including empty data, invalid requests, static call and already installed lock. The [Market.lifetime](../../Hence/Market/Runtime.lean) starts with the successful CREATE and gives the [history](../../Hence/Market/History.lean) any finite length with an invariants stake. An external frame can roll back even a successful nested call.

@@ -261,6 +261,7 @@ def main():
     run(sys.executable, "-B", "scripts/test_market_impact.py", *(["--stages"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_market_floor.py")
     run(sys.executable, "-B", "scripts/test_market_input_limit.py")
+    run(sys.executable, "-B", "scripts/test_market_sale_limit.py")
     run(sys.executable, "-B", "scripts/test_market_requests.py", *(["--linked"] if args.linked else []))
     run(sys.executable, "-B", "scripts/test_cover_flags.py")
     run(sys.executable, "-B", "scripts/test_factory_requests.py", *(["--linked"] if args.linked else []))

@@ -68,12 +68,15 @@ attribute [local irreducible] arg Reaches
 
 theorem tokensIn :
     Reaches d ⟨Layout.tiPrice,[result,to],m⟩ ⟨Layout.payEth,[arg d 4,result,result,to],m⟩
-      (decide (arg d 36 ≤ result)) 46 26 := by
+      (decide (saleOK .input (arg d 36) result)) (saleCost .input) (saleFailure .input) := by
   have check : Reaches d ⟨Layout.tiPrice,[result,to],m⟩ ⟨Layout.tiChecked,[result,to],m⟩
-      (decide (arg d 36 ≤ result)) 26 := by
+      (decide (saleOK .input (arg d 36) result)) (saleFailure .input) := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
-    walk dest,dup1,push1 36,arg,gt,push1 63,branch
-    simp only [arg,Proof.flag_zero,gt_iff_lt,Nat.not_lt,decide_eq_true_eq]
+    first
+    | walk dest,dup1,push1 36,arg,gt,push1 63,branch
+      simp only [arg,Proof.flag_zero,gt_iff_lt,Nat.not_lt,decide_eq_true_eq]
+    | walk dest,dup1,push1 36,arg,lt,iszero,push1 63,branch
+      simp only [arg,Proof.flag_zero,Nat.not_lt,Nat.not_le,decide_eq_true_eq]
     exact .refl _
   have path : ReadPath code d ⟨Layout.tiChecked,[result,to],m⟩ 20
       ⟨Layout.payEth,[arg d 4,result,result,to],m⟩ := by
@@ -84,12 +87,15 @@ theorem tokensIn :
 
 theorem tokensOut :
     Reaches d ⟨Layout.toPrice,[result,to],m⟩ ⟨Layout.payEth,[result,arg d 4,result,to],m⟩
-      (decide (result ≤ arg d 36)) 38 26 := by
+      (decide (saleOK .output result (arg d 36))) (saleCost .output) (saleFailure .output) := by
   have check : Reaches d ⟨Layout.toPrice,[result,to],m⟩ ⟨Layout.toChecked,[result,to],m⟩
-      (decide (result ≤ arg d 36)) 26 := by
+      (decide (saleOK .output result (arg d 36))) (saleFailure .output) := by
     refine Reaches.guarded (xs:=[result,to]) (by simp) ?_
-    walk dest,dup1,push1 36,arg,lt,push1 63,branch
-    simp only [arg,Proof.flag_zero,Nat.not_lt,decide_eq_true_eq]
+    first
+    | walk dest,dup1,push1 36,arg,lt,push1 63,branch
+      simp only [arg,Proof.flag_zero,Nat.not_lt,decide_eq_true_eq]
+    | walk dest,dup1,push1 36,arg,gt,iszero,push1 63,branch
+      simp only [arg,Proof.flag_zero,gt_iff_lt,Nat.not_lt,Nat.not_le,decide_eq_true_eq]
     exact .refl _
   have path : ReadPath code d ⟨Layout.toChecked,[result,to],m⟩ 12
       ⟨Layout.payEth,[result,arg d 4,result,to],m⟩ := by

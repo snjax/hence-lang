@@ -35,8 +35,8 @@ private def payoutFill (j : State) (f : Frame) (x dst : Address) (a : Fill) :=
 private def fill (j : State) (f : Frame) (x : Address) (d : Snapshot) (k : Arm) (n : Nat) :=
   let settle := payoutFill j f x (recipient d k)
   if exactOutput k then
-    if n ≤ (k.trade d).limit then settle ⟨n,(k.trade d).amount,n⟩ else none
-  else if (k.trade d).limit ≤ n then settle ⟨(k.trade d).amount,n,n⟩ else none
+    if saleOK .output n (k.trade d).limit then settle ⟨n,(k.trade d).amount,n⟩ else none
+  else if saleOK .input (k.trade d).limit n then settle ⟨(k.trade d).amount,n,n⟩ else none
 
 def predict (j : State) (f : Frame) (x : Address) (d : Snapshot) (k : Arm) (reserve : Nat) :=
   Order.predict d k reserve (fill j f x d k)
@@ -87,8 +87,8 @@ private def ready (j : State) (f : Frame) (x : Address) (d : Snapshot) (k : Arm)
     let t := next q fee ⟨Layout.payEth,[a.sold,a.bought,n,dst.val],q.cpu.memory⟩ q.journal
     decide (fee ≤ q.env.gas) && payoutReady j f x dst a t
   if exactOutput k then
-    if n ≤ (k.trade d).limit then pay 38 ⟨n,(k.trade d).amount,n⟩ else decide (26+5 ≤ q.env.gas)
-  else if (k.trade d).limit ≤ n then pay 46 ⟨(k.trade d).amount,n,n⟩ else decide (26+5 ≤ q.env.gas)
+    if saleOK .output n (k.trade d).limit then pay (saleCost .output) ⟨n,(k.trade d).amount,n⟩ else decide (saleFailure .output + 5 ≤ q.env.gas)
+  else if saleOK .input (k.trade d).limit n then pay (saleCost .input) ⟨(k.trade d).amount,n,n⟩ else decide (saleFailure .input + 5 ≤ q.env.gas)
 
 /-- No parent run. For a successful payout require a code-free non-precompile.
     For a rejecting contract require coverage of the empty calldata path. -/
@@ -130,9 +130,9 @@ private theorem sale (j : State) (x dst : Address) (d : Snapshot) (k : Arm) (n :
     (p : Process) (ok : supported k = true) :
     settle j x d k n dst p =
       if exactOutput k then
-        limit j p (n ≤ (k.trade d).limit) 38 26 ⟨Layout.payEth,[n,(k.trade d).amount,n,dst.val],p.cpu.memory⟩
+        limit j p (saleOK .output n (k.trade d).limit) (saleCost .output) (saleFailure .output) ⟨Layout.payEth,[n,(k.trade d).amount,n,dst.val],p.cpu.memory⟩
           (payout j x n (k.trade d).amount n dst)
-      else limit j p ((k.trade d).limit ≤ n) 46 26
+      else limit j p (saleOK .input (k.trade d).limit n) (saleCost .input) (saleFailure .input)
         ⟨Layout.payEth,[(k.trade d).amount,n,n,dst.val],p.cpu.memory⟩ (payout j x (k.trade d).amount n n dst) := by
   cases k <;> (try cases ‹DSL.Exchange.Exact›) <;>
     simp only [supported,exactOutput,settle,Bool.false_eq_true,↓reduceIte] at ok ⊢
