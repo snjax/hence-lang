@@ -95,7 +95,7 @@ theorem extra_destination {p q : Process} (h : extra p = .next q) :
   rw [width]
   exact dest
 
-theorem call_destination {p : Process} {t : Call} (h : step p = .enter t) (a : Outcome) :
+theorem call_destination [H : EVM.Hash] {p : Process} {t : Call} (h : step p = .enter t) (a : Outcome) :
     (resume t a).cpu.pc = p.cpu.pc + 1 + EVM.width ((image p)[p.cpu.pc]?.getD 0).toNat := by
   have enter : extra p = .enter t := by
     unfold step at h

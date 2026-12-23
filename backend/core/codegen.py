@@ -217,7 +217,7 @@ class Routine:
                 else:
                     queue.append(t[1])
             elif t[0] == "branch":
-                body += [("ref", self.label(t[2])), b"\x57"]
+                body += [("ref", self.label(t[2])), ("at", "branch", cfg.Inst("branch", None), self.label(b)), b"\x57"]
                 used.add(t[2])
                 if t[3] in placed:
                     body += [("ref", self.label(t[3])), b"\x56"]
@@ -298,15 +298,21 @@ def touch(graph):
         return graph
     g = copy(graph)
     g.blocks = dict(graph.blocks)
-    for head in heads:
-        inside = g.natural(head)
-        top = max((i.write[1] for b in inside for i in g.blocks[b].insts if i.write), default=0)
+
+    def fill(ends, blocks):
+        top = max((i.write[1] for b in blocks for i in g.blocks[b].insts if i.write), default=0)
         size = grown(g)
-        for p in g.preds()[head]:
-            if p not in inside and size[p] < top:
+        for p in ends:
+            if size[p] < top:
                 at = (top+31)//32*32 - 32
                 b = g.blocks[p]
                 g.blocks[p] = replace(b, insts=[*b.insts, cfg.Inst("mstore", None, (at, 0), write=(at, at+32))])
+    for head in heads:
+        inside = g.natural(head)
+        fill([p for p in g.preds()[head] if p not in inside], inside)
+    # Paths that meet go on from one state, so they must have grown the memory alike.
+    for split, between, ends in g.shared().values():
+        fill(ends, between)
     return g
 
 

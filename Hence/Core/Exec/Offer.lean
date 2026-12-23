@@ -47,7 +47,7 @@ theorem offers_open {x : Sent} {xs : List Sent} {a : World.Kind × Nat × Bytes}
     {os cs : List Heard} (sent : l.state.sent = x :: xs) (is : x.asks σ = a) (open_ : x.during = ms)
     (old : l.before.map (·.heard σ) = os) (hs : l.since.map (·.heard σ) = cs) (tables : l.tables σ s = u)
     (rs : post σ rows u = t) (long : ¬ tooShort low σ)
-    (agree : passed (fun f => Offered P a ms t (play cs f)) os
+    (agree : passed (fun f => Offered P a ms t (play nothing .stuck cs f)) os
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))) :
     l.Offers P m low rows σ s := by
   subst is open_ old hs tables rs
