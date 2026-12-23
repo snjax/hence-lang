@@ -112,8 +112,8 @@ private theorem square_slope (b : Nat) (q : List Nat) (x : Nat) :
   have : 0 ≤ x*x*(x*deriv q x) := Nat.zero_le _
   grind
 
-/-- Factor of the quadratic error term. A subtracted linear term can cost a factor of two. -/
-def order (f : Convex) (k : Nat) : Nat := if f.m = 0 then k-1 else 2*(k-1)
+/-- Factor of the quadratic error term. A net negative linear term can cost a factor of two. -/
+def order (f : Convex) (k : Nat) : Nat := if f.m ≤ f.p.getD 1 0 then k-1 else 2*(k-1)
 
 /-- Quadratic convergence, relative to the size of the root. -/
 theorem quadratic_order (hk : 1 ≤ k) (deg : f.p.length ≤ k+1) (zero : eval f.p 0 ≤ f.c)
@@ -129,54 +129,46 @@ theorem quadratic_order (hk : 1 ≤ k) (deg : f.p.length ≤ k+1) (zero : eval f
   obtain ⟨G,hG⟩ := Nat.exists_eq_add_of_lt o'
   have eM : f.slope (z+u) = M+1 := by unfold slope; omega
   have eG : f.gap (z+u) = G+1 := by unfold gap; omega
-  -- The core estimate in terms of a bound on the full derivative.
-  have core : ∀ r, r*(M+1) ≥ j*deriv f.p (z+u) →
-      2*(z+u)*(u*(M+1)) ≤ 2*(z+u)*(G+1) + r*(u*u)*(M+1) := by
-    intro r hr
-    have c := curvature f.p (k := j) (by omega) z u
-    have hr := Nat.mul_le_mul_left (u*u) hr
-    rw [hG,hM] at c
-    rw [hM] at hr
-    have o := Nat.mul_le_mul_left (2*(z+u)) (Nat.le_of_lt o)
-    grind
   rw [eM,eG]
-  unfold order
-  by_cases hm : f.m = 0
-  · rw [ite_eq_left hm]
-    exact core j (by rw [hM,hm]; simp)
-  rw [ite_eq_right hm]
   -- Cancel the common linear part first.
   let g := f.cancel
   obtain ⟨ev,dv,cc,len,z0⟩ := cancel_spec f (z+u)
   obtain ⟨ez,_,_,_,_⟩ := cancel_spec f z
   have dg : deriv g.p (z+u) = g.m+M+1 := by change deriv f.cancel.p _ = f.cancel.m+M+1; omega
-  have slopes : j*deriv g.p (z+u) ≤ 2*j*(M+1) := by
+  -- Either no slope is left on the right, or the linear coefficient is zero.
+  have shape : g.m = 0 ∧ f.m ≤ f.p.getD 1 0 ∨ ¬ f.m ≤ f.p.getD 1 0 ∧ ∃ b q, g.p = b::0::q := by
+    rcases f with ⟨p,m,c⟩
+    rcases p with _ | ⟨a,_ | ⟨b,q⟩⟩
+    · simp [eval] at o
+    · simp only [eval,Nat.mul_zero,Nat.add_zero] at o zero
+      omega
+    · change m-b = 0 ∧ m ≤ b ∨ ¬ m ≤ b ∧ ∃ b' q', a::(b-m)::q = b'::0::q'
+      by_cases h : m ≤ b
+      · exact .inl ⟨by omega,h⟩
+      · exact .inr ⟨h,a,q,by rw [show b-m = 0 by omega]⟩
+  have evz : g.m*z + f.c < eval g.p z := by
+    change f.cancel.m*z + f.c < eval f.cancel.p z
+    omega
+  have evx : eval g.p (z+u) = g.m*(z+u)+f.c+G+1 := by
+    change eval f.cancel.p (z+u) = f.cancel.m*(z+u)+f.c+G+1
+    omega
+  have slopes : j*deriv g.p (z+u) ≤ order f (j+1)*(M+1) := by
+    unfold order
+    rcases shape with ⟨none,le⟩ | ⟨gt,b,q,hp⟩
+    · rw [ite_eq_left le,dg,none]
+      simp
+    rw [ite_eq_right gt]
+    -- The slope is at least twice the secant.
     suffices deriv g.p (z+u) ≤ 2*(M+1) by
       have := Nat.mul_le_mul_left j this
+      rw [Nat.add_sub_cancel]
       grind
-    rcases Nat.eq_zero_or_pos g.m with z' | pos
-    · omega
-    -- Here the linear coefficient is zero, so the slope is at least twice the secant.
-    have shape : ∃ b q, g.p = b::0::q := by
-      rcases f with ⟨p,m,c⟩
-      rcases p with _ | ⟨a,_ | ⟨b,q⟩⟩
-      · simp [eval] at o
-      · simp only [eval,Nat.mul_zero,Nat.add_zero] at o zero
-        omega
-      · refine ⟨a,q,?_⟩
-        have : 0 < m-b := pos
-        change a::(b-m)::q = _
-        rw [show b-m = 0 by omega]
-    obtain ⟨b,q,hp⟩ := shape
     have sq := square_slope b q (z+u)
     have b0 : b ≤ f.c := by
       have : eval g.p 0 = b := by rw [hp]; simp [eval]
       have : eval g.p 0 = eval f.p 0 := z0
       omega
     rw [← hp,dg] at sq
-    have big : g.m*(z+u)+f.c < eval g.p (z+u) := by
-      change f.cancel.m*(z+u)+f.c < eval f.cancel.p (z+u)
-      omega
     have lt : 2*(g.m*(z+u)) < (z+u)*(g.m+M+1) := by omega
     have : 2*g.m < g.m+M+1 := by
       apply Nat.lt_of_mul_lt_mul_left (a := z+u)
@@ -184,12 +176,6 @@ theorem quadratic_order (hk : 1 ≤ k) (deg : f.p.length ≤ k+1) (zero : eval f
     omega
   have c := curvature g.p (k := j) (by change f.cancel.p.length ≤ j+2; omega) z u
   have hr := Nat.mul_le_mul_left (u*u) slopes
-  have evz : g.m*z + f.c < eval g.p z := by
-    change f.cancel.m*z + f.c < eval f.cancel.p z
-    omega
-  have evx : eval g.p (z+u) = g.m*(z+u)+f.c+G+1 := by
-    change eval f.cancel.p (z+u) = f.cancel.m*(z+u)+f.c+G+1
-    omega
   have o := Nat.mul_le_mul_left (2*(z+u)) (Nat.le_of_lt evz)
   rw [evx,dg] at c
   rw [dg] at hr

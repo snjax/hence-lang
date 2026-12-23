@@ -85,10 +85,11 @@ theorem shrink_mono {k K W L : Nat} (hk : 0 < k) (hW : 0 < W) (hL : 0 < L) (a b 
 /-- Decidable iteration bound, uniform over all limits below `2^bits`, for a start at most
     `R` times the first infeasible point. -/
 def covers (k K W R bits N : Nat) : Bool :=
-  (List.range bits).all fun i => after (shrink k K W (2^i)) N ((R-1)*2^(i+1)) == 0
+  (List.range bits).all fun i => after (shrink k K W (2^i)) N (min ((R-1)*2^(i+1)) (2^bits)) == 0
 
 theorem covers_steps {k K W R bits N z x : Nat} (hk : 0 < k) (hW : 0 < W) (pos : 0 < z)
-    (h : covers k K W R bits N = true) (small : z < 2^bits) (ratio : x ≤ R*z) :
+    (h : covers k K W R bits N = true) (small : z < 2^bits) (size : x < 2^bits)
+    (ratio : x ≤ R*z) :
     steps (shrink k K W (2^z.log2)) (x-z) ≤ N := by
   have low : 2^z.log2 ≤ z := Nat.log2_self_le (by omega)
   have high : z < 2^(z.log2+1) := Nat.lt_log2_self
@@ -97,6 +98,6 @@ theorem covers_steps {k K W R bits N z x : Nat} (hk : 0 < k) (hW : 0 < W) (pos :
   have fit := steps_le (shrink_cap _ _ _ _) (eq_of_beq fit)
   refine Nat.le_trans (steps_mono (shrink_mono hk hW (Nat.two_pow_pos _)) (shrink_cap _ _ _ _) ?_) fit
   have : x-z ≤ (R-1)*z := by rw [Nat.sub_mul]; omega
-  exact Nat.le_trans this (Nat.mul_le_mul_left _ (Nat.le_of_lt high))
+  exact Nat.le_min.mpr ⟨Nat.le_trans this (Nat.mul_le_mul_left _ (Nat.le_of_lt high)),by omega⟩
 
 end Hence.Core.Math

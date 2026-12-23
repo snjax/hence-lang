@@ -6,14 +6,16 @@ open Poly
 
 namespace Newton
 
-/-- Premises for solving `max ? { p x ≤ m*x + c }` from above. All are checked
-    once per loop. `zero`, `degree`, `precision` and `count` are decidable facts about the
-    shape of the constraint, `top` and `ratio` describe the start. -/
-structure Ready (f : Convex) (k K W R bits N x0 : Nat) : Prop where
+/-- What the form of a constraint must satisfy. `convex_shape` checks it. -/
+structure Shape (f : Convex) (k K W : Nat) : Prop where
   zero : eval f.p 0 ≤ f.c
   degree : 1 ≤ k ∧ f.p.length ≤ k+1
   order : f.order k ≤ K
   precision : 0 < W
+
+/-- Premises for solving `max ? { p x ≤ m*x + c }` from above, checked once per loop. The start is
+    an upper bound within the factor `R` of the first infeasible point. -/
+structure Ready (f : Convex) (k K W R bits N x0 : Nat) : Prop extends Shape f k K W where
   top : ∀ z, f.Below z → z ≤ x0
   ratio : x0 ≤ R*(f.root x0 + 1)
   size : x0 < 2^bits
@@ -77,7 +79,7 @@ theorem rank_start (h : Ready f k K W R bits N x0) : rank f k K W x0 x0 ≤ N+1 
     have ne : t ≠ x0 := fun e => out (e ▸ max.1)
     exact Nat.succ_le_succ
       (covers_steps (by have := h.degree.1; omega) h.precision (Nat.succ_pos t) h.count
-        (by omega) ratio)
+        (by omega) size ratio)
 
 /-- The relation established by the loop body. -/
 def Round (f : Convex) (W x x' : Nat) : Prop := ∃ d, f.Good W x d ∧ x' = x-d
@@ -98,15 +100,6 @@ def loop (h : Ready f k K W R bits N x0) (post : Nat → Prop)
     exact (body h i.1 i.2 out good).2.2
   exit x i done := use x ⟨done,fun z b => Nat.le_trans ((root_isMax h.zero h.top).2 z b) i.1⟩
 
-/-- `max ? { p x ≤ m*x + c }`. -/
-def maximum (h : Ready f k K W R bits N x0) : Loop f.Below (Round f W) (IsMax f.Below) x0 (N+1) :=
-  loop h _ fun _ m => m
-
-/-- `min ? { m*x + c < p x }`: the same loop, then add one. -/
-def minimum (h : Ready f k K W R bits N x0) :
-    Loop f.Below (Round f W) (fun x => IsMin (fun y => f.m*y + f.c < eval f.p y) (x+1)) x0 (N+1) :=
-  loop h _ fun _ m => (m.isMin (Convex.below_down h.zero)).congr fun _ => Convex.not_below
-
 /-- Every point outside the constraint is a valid start. -/
 theorem top_of_above (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x0) : ∀ z, f.Below z → z ≤ x0 := by
   intro z b
@@ -114,11 +107,31 @@ theorem top_of_above (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x0) : ∀ z, 
   intro h
   exact out (Convex.below_down zero x0 z (by omega) b)
 
-/-- A start is within the factor two if half of it is feasible. -/
-theorem ratio_of_half (half : f.Below (x0/2)) (top : ∀ z, f.Below z → z ≤ x0)
-    (zero : eval f.p 0 ≤ f.c) : x0 ≤ 2*(f.root x0 + 1) := by
-  have := (root_isMax zero top).2 _ half
-  omega
+/-- `max ? P` by `while ¬ P x do x := x-d`. The witness `y` is any feasible point near the
+    start, such as `x0/2`, the last feasible power of two, or zero with a large `R`. -/
+def maximum {P : Nat → Prop} {y : Nat} (form : ∀ x, P x ↔ f.Below x) (shape : Shape f k K W)
+    (top : ∀ z, P z → z ≤ x0) (near : P y ∧ x0 ≤ R*(y+1)) (size : x0 < 2^bits)
+    (count : covers k K W R bits N = true) : Loop P (Round f W) (IsMax P) x0 (N+1) :=
+  have top : ∀ z, f.Below z → z ≤ x0 := fun z b => top z ((form z).mpr b)
+  have le := (root_isMax shape.zero top).2 y ((form y).mp near.1)
+  let l := loop ⟨shape,top,Nat.le_trans near.2 (Nat.mul_le_mul_left R (Nat.succ_le_succ le)),size,count⟩
+    (IsMax P) fun _ m => m.congr fun x => (form x).symm
+  { inv := l.inv, rank := l.rank, init := l.init, bound := l.bound
+    keep := fun s s' i d => l.keep s s' i (mt (form s).mpr d)
+    drop := fun s s' i d => l.drop s s' i (mt (form s).mpr d)
+    exit := fun s i d => l.exit s i ((form s).mp d) }
+
+/-- `min ? P` by `while P x do x := x-d`. The answer is `x+1`. The witness `y` is a point outside
+    `P` near the start. -/
+def minimum {P : Nat → Prop} {y : Nat} (form : ∀ x, ¬ P x ↔ f.Below x) (shape : Shape f k K W)
+    (start : P x0) (near : ¬ P y ∧ x0 ≤ R*(y+1)) (size : x0 < 2^bits)
+    (count : covers k K W R bits N = true) :
+    Loop (fun x => ¬ P x) (Round f W) (fun x => IsMin P (x+1)) x0 (N+1) :=
+  have top := top_of_above shape.zero fun b => (form x0).mpr b start
+  let l := maximum (P := fun x => ¬ P x) form shape (fun z p => top z ((form z).mp p)) near size count
+  { l with
+    exit := fun s i d => ((l.exit s i d).isMin fun a b le p => (form a).mpr
+      (Convex.below_down shape.zero a b le ((form b).mp p))).congr fun _ => Classical.not_not }
 
 /-- Quotients of scaled operands. `G'` rounds the excess down, `M'` rounds the slope up. -/
 theorem quotient_of {G' M' S : Nat} (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x)
