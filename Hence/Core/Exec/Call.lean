@@ -37,12 +37,22 @@ def run (o : Operands) (s : Sym) : Move :=
   symCall o.outside s o.static o.gas o.target o.value o.off o.size o.out o.room o.rest
 end Operands
 
+theorem symMake_call {o : Outside} {v i n : W} {r : List W} : symMake c o s v i n r ≠ .call cost t := by
+  intro h
+  unfold symMake at h
+  repeat' first
+    | contradiction
+    | split at h
+
 theorem symSpecial_call {n : Nat} {st : List W} (h : symSpecial c s n st = .call cost t) :
     ∃ o : Operands, c.outside = some o.outside ∧ n = o.opcode ∧ st = o.stack ∧ o.run s = .call cost t := by
   unfold symSpecial at h
   split at h
   all_goals first
     | contradiction
+    | (split at h
+       · exact absurd h symMake_call
+       · contradiction)
     | (split at h
        · next o e => exact ⟨⟨o,false,_,_,_,_,_,_,_,_⟩,e,rfl,rfl,h⟩
        · contradiction)
@@ -69,6 +79,8 @@ theorem symStep_call (h : symStep c s = .call cost t) :
   dsimp only at h
   split at h
   · split at h <;> contradiction
+  split at h
+  · contradiction
   split at h
   · contradiction
   split at h
@@ -107,7 +119,7 @@ variable {o : Operands} (h : Placed o s cost t)
 def memory : Nat := 32 * EVM.words (max s.mem.size (max (endOf h.i h.n) (endOf h.out (32*h.words))))
 
 def sent : Sent := ⟨s.vars,o.static,o.target,if o.static then .lit 0 else o.value,
-  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs⟩
+  (s.mem.slice 0 h.memory).slice h.i h.n,s.logs,none⟩
 
 def price : Nat := memCost h.memory - memCost s.mem.size + 2600 +
   if o.static || o.value.num? = some 0 then 0 else 34000
@@ -585,7 +597,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
         rw [frame]
         exact calm.warm _ (by rw [← frame]; exact links.warm k m)
       · exact links.asks
-      · intro x m
+      · intro x m _
         cases m
         change _ = true ∧ σ.var (s.vars+1) = (_ : List _).length
         rw [show (h.sent).target = o.target from rfl,addr]
