@@ -25,8 +25,9 @@ def Move.Sound (ρ : Val) (p : Process) : Move → Prop
   | .gas => step p = advance p 2 0
       ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal
   | .stop cost k data => Halts ρ p cost k data
-  -- see `Exec.Call`
+  -- see `Exec.Call` and `Exec.Make`
   | .call .. => True
+  | .make .. => True
   | .stuck _ => True
 
 variable {ρ : Val} {s : Sym} {p : Process} {c : Code}
@@ -591,25 +592,31 @@ theorem tstore_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x5d) 
 
 /-- The length of the code that answered last. -/
 theorem size_sound (h : At ρ s p) (op : opcode p = 0x3b) {a : W} {r : List W} (st : s.stack = a :: r)
-    {x : Sent} (last : x ∈ s.sent.head?) (same : x.target = a) :
+    {x : Sent} (last : x ∈ s.sent.head?) (same : x.target = a) (plain : x.made = none) :
     Goes ρ p 100 0 (s.step (.var (x.id+1) :: r)) := by
   have stk : p.cpu.stack = a.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
   have l := h.links
-  obtain ⟨warm,size⟩ := l.peer x last
+  obtain ⟨warm,size⟩ := l.peer x last plain
   rw [same] at warm size
   have act := step_extcodesize op stk
   rw [show p.journal.warm (Fin.ofNat _ (a.den ρ)) = true from warm,ite_eq_left rfl] at act
   refine ⟨100,0,_,_,act,by decide,Nat.le_refl _,Nat.le_refl _,
     regas h.env _,congrArg (·+1) h.pc,?_,h.mem,h.ret,
-    ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,l.logs,l.warm,l.asks,fun y m => ?_⟩⟩
+    ⟨l.code,l.body,l.time,l.depth,l.balance,l.nonce,l.others,l.store,l.tstore,l.logs,l.warm,l.asks,fun y m p => ?_⟩⟩
   · change _ :: _ = _ :: _
     rw [W.den,size]; rfl
-  · obtain ⟨warm,size⟩ := l.peer y m
+  · obtain ⟨warm,size⟩ := l.peer y m p
     exact ⟨(Bool.or_eq_true ..).mpr (.inr warm),size⟩
 
 theorem call_trivial (o : Outside) (static : Bool) (g a v i n out m : W) (r : List W) :
     (symCall o s static g a v i n out m r).Sound ρ p := by
   unfold symCall
+  repeat' first
+    | trivial
+    | split
+
+theorem make_trivial (o : Outside) (v i n : W) (r : List W) : (symMake c o s v i n r).Sound ρ p := by
+  unfold symMake
   repeat' first
     | trivial
     | split
@@ -686,7 +693,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next x xs e =>
       split
-      · next same => exact size_sound h op st (by rw [e]; rfl) same
+      · next same => exact size_sound h op st (by rw [e]; rfl) same.1 same.2
       · trivial
     · trivial
   · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
@@ -778,6 +785,9 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · next m => exact tstore_sound h path op st m
     · trivial
   · split
+    · exact make_trivial ..
+    · trivial
+  · split
     · exact call_trivial ..
     · trivial
   · split
@@ -810,6 +820,14 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     split
     · next st => exact bin_sound h (by rw [op]; exact e) st
     · trivial
+  split
+  · next e =>
+    obtain ⟨code,whole,small⟩ := e
+    obtain ⟨paid,floor,cpu,k,act,pos,le,leg,at'⟩ := nullary_sound h (w := .size .code) (g := 2) (by rw [op,code]; rfl)
+    refine ⟨paid,floor,cpu,k,act,pos,le,leg,at'.env,at'.pc,at'.stack.trans ?_,at'.mem,at'.ret,
+      at'.links.same rfl rfl rfl rfl rfl rfl⟩
+    change W.den ρ (.size .code) :: _ = W.den ρ (.lit c.bytes.size) :: _
+    rw [W.den,W.den,Nat.mod_eq_of_lt small,← img.size whole,h.image]
   split
   · next w g e => exact nullary_sound h (by rw [op]; exact e)
   split

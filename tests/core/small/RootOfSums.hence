@@ -1,0 +1,12 @@
+// OPEN
+// The start of a solver. The sums under the root stay below a cap that the checks before it establish.
+contract RootOfSums {
+  const cap = 10^30
+  state x, y: UInt
+  invariant x <= cap && y <= cap
+  external view after(dx: UInt, dy: UInt) {
+    require x + dx <= cap && y + dy <= cap
+    let s = max ? { s^2 <= (x + dx) * (y + dy) }
+    return s
+  }
+}

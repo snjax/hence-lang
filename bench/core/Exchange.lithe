@@ -1,0 +1,348 @@
+import "std/uint";
+import "std/evm";
+
+interface Asset is {
+  view function balanceOf(owner : address) : uint;
+  function transfer(to : address; amount : uint) : bool;
+  function transferFrom(owner : address; to : address; amount : uint) : bool;
+}
+
+interface Registry is {
+  view function getExchange(token : address) : address;
+}
+
+interface Market is {
+  view function getEthToTokenInputPrice(sold : uint) : uint;
+  view function getEthToTokenOutputPrice(bought : uint) : uint;
+  payable function ethToTokenTransferInput(minTokens : uint; deadline : uint; recipient : address) : uint;
+  payable function ethToTokenTransferOutput(bought : uint; deadline : uint; recipient : address) : uint;
+}
+
+event Transfer of record { indexed from : address; indexed to : address; amount : uint; }
+event Approval of record { indexed owner : address; indexed spender : address; amount : uint; }
+event TokenPurchase of record { indexed buyer : address; indexed sold : uint; indexed bought : uint; }
+event EthPurchase of record { indexed buyer : address; indexed sold : uint; indexed bought : uint; }
+event AddLiquidity of record { indexed provider : address; indexed eth : uint; indexed tokens : uint; }
+event RemoveLiquidity of record { indexed provider : address; indexed eth : uint; indexed tokens : uint; }
+
+(* The market of examples/core/uniswap/Exchange.hence, written by hand for a gas comparison.
+   Exchange.sol lists what it leaves out. Lithe computes a result before the deferred calls,
+   so the routes with an exact input ask the other market for its price first. *)
+immutable is record { token : Asset; factory : Registry; }
+storage is record {
+  shares : uint;
+  units : map(address, uint);
+  limits : map(address, map(address, uint));
+}
+transient storage guard is record { locked : bool; }
+
+pure function check(const ok : bool) raises forwarded is {
+  if not ok then { const reason : bytes := 0x; forward reason; }
+}
+
+view function open() raises forwarded is {
+  check(not transient.guard.locked);
+}
+
+deploy(const asset : address) raises forwarded is {
+  check(asset <> address(0));
+  immutable.token := Asset(asset);
+  immutable.factory := Registry(Evm.sender());
+}
+
+(* Shares *)
+
+external view function name() : bytes32 raises forwarded is { open(); }
+  with bytes32(0x556e697377617020563100000000000000000000000000000000000000000000)
+external view function symbol() : bytes32 raises forwarded is { open(); }
+  with bytes32(0x554e492d56310000000000000000000000000000000000000000000000000000)
+external view function decimals() : uint raises forwarded is { open(); } with 18
+external view function totalSupply() : uint raises forwarded is { open(); } with storage.shares
+external view function balanceOf(const owner : address) : uint raises forwarded is { open(); } with storage.units[owner]
+external view function allowance(const owner : address; const spender : address) : uint raises forwarded is { open(); }
+  with storage.limits[owner][spender]
+external view function tokenAddress() : address raises forwarded is { open(); } with address(immutable.token)
+external view function factoryAddress() : address raises forwarded is { open(); } with address(immutable.factory)
+
+function move(const from : address; const to : address; const amount : uint) raises forwarded is {
+  const owned : uint := storage.units[from];
+  check(amount <= owned);
+  storage.units[from] := Uint.wrappingSub(owned, amount);
+  storage.units[to] := Uint.wrappingAdd(storage.units[to], amount);
+  emit Transfer { from = from; to = to; amount = amount; };
+}
+
+external function transfer(const to : address; const amount : uint) : bool raises forwarded is {
+  open();
+  move(Evm.sender(), to, amount);
+} with true
+
+external function approve(const spender : address; const amount : uint) : bool raises forwarded is {
+  open();
+  storage.limits[Evm.sender()][spender] := amount;
+  emit Approval { owner = Evm.sender(); spender = spender; amount = amount; };
+} with true
+
+external function transferFrom(const owner : address; const to : address; const amount : uint) : bool raises forwarded is {
+  open();
+  const limit : uint := storage.limits[owner][Evm.sender()];
+  check(amount <= limit);
+  storage.limits[owner][Evm.sender()] := Uint.wrappingSub(limit, amount);
+  move(owner, to, amount);
+} with true
+
+(* Prices *)
+
+view function held() : uint is uint(Evm.balance(Evm.self()))
+view function inventory() : uint raises forwarded is query immutable.token.balanceOf(Evm.self())
+pure function sub(const a : uint; const b : uint) : uint is Uint.wrappingSub(a, b)
+pure function mul(const a : uint; const b : uint) : uint is Uint.wrappingMul(a, b)
+pure function add(const a : uint; const b : uint) : uint is Uint.wrappingAdd(a, b)
+
+pure function receives(const x : uint; const y : uint; const sold : uint) : uint raises forwarded is {
+  check((x | y | sold) >> 122 = 0 and x <> 0 and y <> 0 and sold <> 0);
+  const net : uint := mul(997, sold);
+} with mul(net, y) / add(mul(1000, x), net)
+
+pure function costs(const x : uint; const y : uint; const bought : uint) : uint raises forwarded is {
+  check((x | y) >> 122 = 0 and x <> 0 and bought <> 0 and bought < y);
+} with add(sub(mul(mul(1000, x), bought), 1) / mul(997, sub(y, bought)), 1)
+
+external view function getEthToTokenInputPrice(const sold : uint) : uint raises forwarded is { open(); }
+  with receives(held(), inventory(), sold)
+external view function getEthToTokenOutputPrice(const bought : uint) : uint raises forwarded is { open(); }
+  with costs(held(), inventory(), bought)
+external view function getTokenToEthInputPrice(const sold : uint) : uint raises forwarded is { open(); }
+  with receives(inventory(), held(), sold)
+external view function getTokenToEthOutputPrice(const bought : uint) : uint raises forwarded is { open(); }
+  with costs(inventory(), held(), bought)
+
+(* Liquidity *)
+
+function mint(const paid : uint; const minted : uint; const tokens : uint; const supply : uint) raises forwarded is {
+  const user : address := Evm.sender();
+  transient.guard.locked := true;
+  storage.units[user] := add(storage.units[user], minted);
+  storage.shares := add(supply, minted);
+  defer immutable.token.transferFrom(user, Evm.self(), tokens) then (ok : bool) {
+    check(ok);
+    emit AddLiquidity { provider = user; eth = paid; tokens = tokens; };
+    emit Transfer { from = address(0); to = user; amount = minted; };
+    transient.guard.locked := false;
+  };
+}
+
+external payable function addLiquidity(const minLiquidity : uint; const maxTokens : uint; const deadline : uint) : uint
+    raises forwarded is {
+  open();
+  const paid : uint := uint(Evm.value());
+  check(deadline > uint(Evm.blockTimestamp()) and maxTokens <> 0 and paid <> 0);
+  const supply : uint := storage.shares;
+  var minted : uint := held();
+  if supply = 0 then {
+    check(paid >= 1000000000 and query immutable.factory.getExchange(address(immutable.token)) = Evm.self());
+    mint(paid, held(), maxTokens, 0);
+  } else {
+    const eth : uint := sub(held(), paid);
+    const reserve : uint := inventory();
+    check((eth | paid | reserve | supply) >> 122 = 0 and minLiquidity <> 0 and eth <> 0);
+    const tokens : uint := sub(add(mul(paid, reserve), eth), 1) / eth;
+    minted := mul(paid, supply) / eth;
+    check(tokens <= maxTokens and minted >= minLiquidity);
+    mint(paid, minted, tokens, supply);
+  }
+} with minted
+
+external function removeLiquidity(const amount : uint; const minEth : uint; const minTokens : uint; const deadline : uint)
+    : (uint, uint) raises forwarded is {
+  open();
+  check(amount <> 0 and deadline > uint(Evm.blockTimestamp()) and minEth <> 0 and minTokens <> 0);
+  const user : address := Evm.sender();
+  const supply : uint := storage.shares;
+  const owned : uint := storage.units[user];
+  const balance : uint := held();
+  const reserve : uint := inventory();
+  check(amount <= owned and supply <> 0 and (balance | reserve | supply) >> 122 = 0);
+  const eth : uint := mul(balance, amount) / supply;
+  const tokens : uint := mul(reserve, amount) / supply;
+  check(eth >= minEth and tokens >= minTokens);
+  transient.guard.locked := true;
+  storage.units[user] := sub(owned, amount);
+  storage.shares := sub(supply, amount);
+  defer Evm.transfer(user, wei(eth));
+  defer immutable.token.transfer(user, tokens) then (ok : bool) {
+    check(ok);
+    emit RemoveLiquidity { provider = user; eth = eth; tokens = tokens; };
+    emit Transfer { from = user; to = address(0); amount = amount; };
+    transient.guard.locked := false;
+  };
+} with (eth, tokens)
+
+(* Ether to token *)
+
+view function outside(const recipient : address) raises forwarded is {
+  check(recipient <> Evm.self() and recipient <> address(0));
+}
+
+function ethInput(const paid : uint; const minTokens : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  check(deadline >= uint(Evm.blockTimestamp()) and minTokens <> 0);
+  const tokens : uint := receives(sub(held(), paid), inventory(), paid);
+  check(tokens >= minTokens);
+  transient.guard.locked := true;
+  defer immutable.token.transfer(recipient, tokens) then (ok : bool) {
+    check(ok);
+    emit TokenPurchase { buyer = Evm.sender(); sold = paid; bought = tokens; };
+    transient.guard.locked := false;
+  };
+} with tokens
+
+function ethOutput(const paid : uint; const bought : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  check(deadline >= uint(Evm.blockTimestamp()) and paid <> 0);
+  const sold : uint := costs(sub(held(), paid), inventory(), bought);
+  check(sold <= paid);
+  transient.guard.locked := true;
+  if sold < paid then { defer Evm.transfer(Evm.sender(), wei(sub(paid, sold))); }
+  defer immutable.token.transfer(recipient, bought) then (ok : bool) {
+    check(ok);
+    emit TokenPurchase { buyer = Evm.sender(); sold = sold; bought = bought; };
+    transient.guard.locked := false;
+  };
+} with sold
+
+payable receive raises forwarded is {
+  open();
+  const bought : uint := ethInput(uint(Evm.value()), 1, uint(Evm.blockTimestamp()), Evm.sender());
+}
+
+external payable function ethToTokenSwapInput(const minTokens : uint; const deadline : uint) : uint raises forwarded is {
+  open();
+} with ethInput(uint(Evm.value()), minTokens, deadline, Evm.sender())
+external payable function ethToTokenTransferInput(const minTokens : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  open();
+  outside(recipient);
+} with ethInput(uint(Evm.value()), minTokens, deadline, recipient)
+external payable function ethToTokenSwapOutput(const bought : uint; const deadline : uint) : uint raises forwarded is {
+  open();
+} with ethOutput(uint(Evm.value()), bought, deadline, Evm.sender())
+external payable function ethToTokenTransferOutput(const bought : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  open();
+  outside(recipient);
+} with ethOutput(uint(Evm.value()), bought, deadline, recipient)
+
+(* Token to ether *)
+
+function trade(const sold : uint; const eth : uint; const recipient : address) raises forwarded is {
+  transient.guard.locked := true;
+  defer Evm.transfer(recipient, wei(eth));
+  defer immutable.token.transferFrom(Evm.sender(), Evm.self(), sold) then (ok : bool) {
+    check(ok);
+    emit EthPurchase { buyer = Evm.sender(); sold = sold; bought = eth; };
+    transient.guard.locked := false;
+  };
+}
+
+function tokenInput(const sold : uint; const minEth : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  check(deadline >= uint(Evm.blockTimestamp()) and minEth <> 0);
+  const eth : uint := receives(inventory(), held(), sold);
+  check(eth >= minEth);
+  trade(sold, eth, recipient);
+} with eth
+
+function tokenOutput(const bought : uint; const maxTokens : uint; const deadline : uint; const recipient : address) : uint
+    raises forwarded is {
+  check(deadline >= uint(Evm.blockTimestamp()));
+  const sold : uint := costs(inventory(), held(), bought);
+  check(sold <= maxTokens);
+  trade(sold, bought, recipient);
+} with sold
+
+external function tokenToEthSwapInput(const sold : uint; const minEth : uint; const deadline : uint) : uint raises forwarded is {
+  open();
+} with tokenInput(sold, minEth, deadline, Evm.sender())
+external function tokenToEthTransferInput(const sold : uint; const minEth : uint; const deadline : uint; const recipient : address)
+    : uint raises forwarded is {
+  open();
+  outside(recipient);
+} with tokenInput(sold, minEth, deadline, recipient)
+external function tokenToEthSwapOutput(const bought : uint; const maxTokens : uint; const deadline : uint) : uint raises forwarded is {
+  open();
+} with tokenOutput(bought, maxTokens, deadline, Evm.sender())
+external function tokenToEthTransferOutput(const bought : uint; const maxTokens : uint; const deadline : uint;
+    const recipient : address) : uint raises forwarded is {
+  open();
+  outside(recipient);
+} with tokenOutput(bought, maxTokens, deadline, recipient)
+
+(* Token to another token, through the ether of both markets *)
+
+view function checkRoute(const deadline : uint; const recipient : address; const peer : address) raises forwarded is {
+  check(deadline >= uint(Evm.blockTimestamp()) and peer <> Evm.self() and peer <> address(0) and recipient <> Evm.self());
+}
+
+function routeInput(const sold : uint; const minTokens : uint; const minEth : uint; const deadline : uint;
+    const recipient : address; const peer : address) : uint raises forwarded is {
+  checkRoute(deadline, recipient, peer);
+  check(minTokens <> 0 and minEth <> 0);
+  const other : Market := Market(peer);
+  const eth : uint := receives(inventory(), held(), sold);
+  check(eth >= minEth);
+  const expected : uint := query other.getEthToTokenInputPrice(eth);
+  transient.guard.locked := true;
+  defer immutable.token.transferFrom(Evm.sender(), Evm.self(), sold) then (ok : bool) {
+    check(ok);
+    defer other.ethToTokenTransferInput(minTokens, deadline, recipient) with value = eth then (tokens : uint) {
+      check(tokens = expected);
+      emit EthPurchase { buyer = Evm.sender(); sold = sold; bought = eth; };
+      transient.guard.locked := false;
+    };
+  };
+} with expected
+
+function routeOutput(const bought : uint; const maxTokens : uint; const maxEth : uint; const deadline : uint;
+    const recipient : address; const peer : address) : uint raises forwarded is {
+  checkRoute(deadline, recipient, peer);
+  const other : Market := Market(peer);
+  const eth : uint := query other.getEthToTokenOutputPrice(bought);
+  const sold : uint := costs(inventory(), held(), eth);
+  check(sold <= maxTokens and eth <= maxEth);
+  transient.guard.locked := true;
+  defer immutable.token.transferFrom(Evm.sender(), Evm.self(), sold) then (ok : bool) {
+    check(ok);
+    defer other.ethToTokenTransferOutput(bought, deadline, recipient) with value = eth then (spent : uint) {
+      emit EthPurchase { buyer = Evm.sender(); sold = sold; bought = eth; };
+      transient.guard.locked := false;
+    };
+  };
+} with sold
+
+view function market(const asset : address) : address raises forwarded is query immutable.factory.getExchange(asset)
+
+external function tokenToTokenSwapInput(const sold : uint; const minTokens : uint; const minEth : uint; const deadline : uint;
+    const asset : address) : uint raises forwarded is { open(); }
+  with routeInput(sold, minTokens, minEth, deadline, Evm.sender(), market(asset))
+external function tokenToTokenTransferInput(const sold : uint; const minTokens : uint; const minEth : uint; const deadline : uint;
+    const recipient : address; const asset : address) : uint raises forwarded is { open(); }
+  with routeInput(sold, minTokens, minEth, deadline, recipient, market(asset))
+external function tokenToTokenSwapOutput(const bought : uint; const maxTokens : uint; const maxEth : uint; const deadline : uint;
+    const asset : address) : uint raises forwarded is { open(); }
+  with routeOutput(bought, maxTokens, maxEth, deadline, Evm.sender(), market(asset))
+external function tokenToTokenTransferOutput(const bought : uint; const maxTokens : uint; const maxEth : uint; const deadline : uint;
+    const recipient : address; const asset : address) : uint raises forwarded is { open(); }
+  with routeOutput(bought, maxTokens, maxEth, deadline, recipient, market(asset))
+external function tokenToExchangeSwapInput(const sold : uint; const minTokens : uint; const minEth : uint; const deadline : uint;
+    const peer : address) : uint raises forwarded is { open(); }
+  with routeInput(sold, minTokens, minEth, deadline, Evm.sender(), peer)
+external function tokenToExchangeTransferInput(const sold : uint; const minTokens : uint; const minEth : uint; const deadline : uint;
+    const recipient : address; const peer : address) : uint raises forwarded is { open(); }
+  with routeInput(sold, minTokens, minEth, deadline, recipient, peer)
+external function tokenToExchangeSwapOutput(const bought : uint; const maxTokens : uint; const maxEth : uint; const deadline : uint;
+    const peer : address) : uint raises forwarded is { open(); }
+  with routeOutput(bought, maxTokens, maxEth, deadline, Evm.sender(), peer)
+external function tokenToExchangeTransferOutput(const bought : uint; const maxTokens : uint; const maxEth : uint; const deadline : uint;
+    const recipient : address; const peer : address) : uint raises forwarded is { open(); }
+  with routeOutput(bought, maxTokens, maxEth, deadline, recipient, peer)

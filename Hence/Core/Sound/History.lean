@@ -45,13 +45,6 @@ namespace Open
 /- The address is a concrete Keccak hash. Nothing here depends on its value. -/
 attribute [local irreducible] EVM.Create.address
 
-/-- A frame calls others only when its contract is busy, or while it is still in
-    the state it was entered in. So nobody ever sees another state. -/
-def Steady (P : Package) : Prop :=
-  ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
-    Fairly me (P.rules asked me) vs → LocalCreate.step p = .enter t →
-    Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
-
 section
 variable [H : Hash] {cs : List Child} {asked : List Bytes}
 
@@ -696,7 +689,7 @@ theorem Seen.adopt (cert : Certificate K.cs) (safe : ¬ Collides H (width K.cs) 
     grown.2.trans ev',quiet.trans grown.2.kept quiet'⟩
 
 /-- During a call our own contract is in a phase as well. -/
-theorem Stands.inside (steady : Steady C.package) (known : C ∈ K.cs)
+theorem Stands.inside (runtime : Frames C.package) (known : C ∈ K.cs)
     (entry : Entry C.package asked f.owner j f φ) (past : ∀ t, φ = .idle t → K.Holds C f.owner (blockTime j) t)
     (here : Stands K asked C j f φ ws r p) (act : LocalCreate.step p = .enter t) :
     Good K asked Nobody r t.entry ∧ ∀ a D, (a,D) ∈ r → ¬ a = f.owner →
@@ -713,17 +706,17 @@ theorem Stands.inside (steady : Steady C.package) (known : C ∈ K.cs)
   by_cases mine : a = f.owner
   · subst mine
     cases here.good.one _ C D here.mem h
-    obtain ⟨_,χ,at_,same⟩ := steady entry here.path here.fair act
+    obtain ⟨_,χ,at_,same⟩ := runtime.calls entry here.path here.fair act
     exact ⟨known,entry.native,χ,at_,fun u e => by rw [time,here.time]; exact past u (same u e)⟩
   · exact (here.good.each a D h mine).rel (paid a D h mine)
 
-theorem Seen.call (steady : ∀ C ∈ K.cs, Steady C.package) (act : LocalCreate.step p = .enter t)
+theorem Seen.call (runtime : ∀ C ∈ K.cs, Frames C.package) (act : LocalCreate.step p = .enter t)
     (child : Answered K asked r t.entry t.child l b r')
     (rest : Seen K asked j (settle ⟨t.entry,r⟩ r' b).ours (resume t b) l' vs x a s) :
     Seen K asked j r p (l ++ l') (⟨p,.called t b⟩ :: vs) x a s := by
   intro C f φ ws known entry past here
   have go := top_enter act
-  obtain ⟨inside,paid⟩ := here.inside (steady C known) known entry past act
+  obtain ⟨inside,paid⟩ := here.inside (runtime C known) known entry past act
   have sane := here.fit.enter go
   obtain ⟨met,gas,size,world,went⟩ := child inside sane
   have ⟨before,pause⟩ := enter_time go
@@ -889,7 +882,7 @@ end
 
 variable {static : Bool} {l : List Deed} {w v : Chain}
 
-theorem Steps.passed (cert : Certificate K.cs) (steady : ∀ C ∈ K.cs, Steady C.package) (safe : ¬ Collides H (width K.cs) asked)
+theorem Steps.passed (cert : Certificate K.cs) (safe : ¬ Collides H (width K.cs) asked)
     (steps : Steps K.cs asked static w l v) : Passed K asked static w l v := by
   refine Steps.rec (motive_1 := fun j r p l vs x a s _ => Seen K asked j r p l vs x a s)
     (motive_2 := fun r j f l a s _ => Answered K asked r j f l a s)
@@ -899,7 +892,7 @@ theorem Steps.passed (cert : Certificate K.cs) (steady : ∀ C ∈ K.cs, Steady 
   · exact fun act _ => Seen.lost cert act
   · exact fun act asks _ ih => Seen.next cert act asks ih
   · exact fun ours act asks _ ih => Seen.adopt cert safe ours act asks ih
-  · exact fun act _ _ child rest => Seen.call steady act child rest
+  · exact fun act _ _ child rest => Seen.call cert.runtime act child rest
   · exact fun mem code _ ih => Answered.ours cert safe mem code ih
   · exact fun _ _ post gas size ih => Answered.others ih post gas size
   · exact fun _ => Passed.done
@@ -943,7 +936,7 @@ inductive Chronicle (K : Lore) (asked : List Bytes) : Chain → List Deed → Ch
       (ages : K.Ages (blockTime w.state) (blockTime k)) (steps : Steps K.cs asked false ⟨k,w.ours⟩ l v)
       (rest : Chronicle K asked v l' u) : Chronicle K asked w (l ++ l') u
 
-theorem Chronicle.explained (cert : Certificate K.cs) (steady : ∀ C ∈ K.cs, Steady C.package)
+theorem Chronicle.explained (cert : Certificate K.cs)
     (safe : ¬ Collides H (width K.cs) asked) (past : Chronicle K asked w l v) (rested : Rested K asked w) :
     (∀ d ∈ l, d.Fits K asked) ∧ (∀ u, .visit u ∈ l → u.Comes asked l) ∧ Rested K asked v := by
   induction past with
@@ -952,7 +945,7 @@ theorem Chronicle.explained (cert : Certificate K.cs) (steady : ∀ C ∈ K.cs, 
     have now (a C) (h : (a,C) ∈ w.ours) := opens.rests h (rested.each a C h).2.2 ages
     have good : Good K asked Nobody w.ours k := ⟨rested.one,fun a C h _ =>
       (now a C h).fine (rested.each a C h).1 (rested.each a C h).2.1,opens.ticks,opens.sized⟩
-    obtain ⟨met,went⟩ := steps.passed cert steady safe good opens.ether
+    obtain ⟨met,went⟩ := steps.passed cert safe good opens.ether
     have ⟨rest,links,final⟩ := ih ⟨went.good.one,fun a C h => by
       rcases went.moved.new a C h with h | ⟨_,h⟩
       · have ⟨known,native,_⟩ := rested.each a C h
@@ -978,22 +971,22 @@ theorem History.plain (past : History cs asked w l v) : Chronicle (.plain cs) as
   | next opens steps _ ih => exact .next opens trivial steps ih
 
 /-- Every history is explained, if no two of the hashed inputs collide. -/
-theorem Certificate.exact (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) {j : State}
+theorem Certificate.exact (cert : Certificate cs) {j : State}
     (past : History cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) : Explained asked l w :=
-  have ⟨met,_,rested⟩ := past.plain.explained cert steady safe (.none j)
+  have ⟨met,_,rested⟩ := past.plain.explained cert safe (.none j)
   ⟨fun d m => (met d m).meets,fun a C m => (rested.each a C m).2.2⟩
 
 /-- Every visit finds its contract at rest or in a call that is in the log. In
     the second case the state now follows from the state in the call by the
     methods that were open. `Visit.Meets` of the calling visit says which. -/
-theorem Certificate.nested (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) {j : State}
+theorem Certificate.nested (cert : Certificate cs) {j : State}
     (past : History cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) {u : Visit} (mem : .visit u ∈ l) :
     (∃ s, u.contract.package.At asked (account u.frame.owner u.world) (.idle s)) ∨
     ∃ v p t b, .visit v ∈ l ∧ v.contract = u.contract ∧ v.frame.owner = u.frame.owner ∧
       ⟨p,.called t b⟩ ∈ v.talks ∧ ∀ φ, u.contract.package.At asked (account u.frame.owner t.entry) φ →
         ∃ ψ, u.contract.package.At asked (account u.frame.owner u.world) ψ ∧
           u.contract.package.Later u.frame.owner (blockTime t.entry) φ ψ := by
-  have ⟨_,links,_⟩ := past.plain.explained cert steady safe (.none j)
+  have ⟨_,links,_⟩ := past.plain.explained cert safe (.none j)
   cases links u mem with
   | rests s at_ => exact .inl ⟨s,at_⟩
   | within v there contract owner p t b made inside =>

@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Attr
+import Hence.Core.Tactic.Report
 import Hence.Core.Tactic.Word
 
 /-! Rewriting rules for conditions, overflow tests, masks and double words. -/
@@ -27,6 +28,21 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
 @[word_simp] theorem flag_T [d : Decidable True] : flag True = 1 := ite_eq_left trivial
 @[word_simp] theorem flag_F [d : Decidable False] : flag False = 0 := ite_eq_right not_false
 @[word_simp] theorem ite_one_zero (p : Prop) [Decidable p] : (if p then 1 else 0) = flag p := rfl
+/-! A condition with several clauses is a nest of choices between 0 and 1. A clause that was
+rewritten carries another proof that it can be decided, so the rules accept every such proof. -/
+section
+variable {p q : Prop} {dp : Decidable p} {dq : Decidable q}
+@[word_simp] theorem ite_zero_one : (if p then 0 else 1) = flag (¬p) := by
+  unfold flag; by_cases p <;> simp_all
+@[word_simp] theorem ite_zero_flag : (if p then 0 else flag q) = flag (¬p ∧ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_one_flag : (if p then 1 else flag q) = flag (p ∨ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_flag_one : (if p then flag q else 1) = flag (¬p ∨ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+@[word_simp] theorem ite_flag_zero' : (if p then flag q else 0) = flag (p ∧ q) := by
+  unfold flag; by_cases p <;> by_cases q <;> simp_all
+end
 @[word_simp] theorem not_and' (p q : Prop) : (¬(p ∧ q)) = (¬p ∨ ¬q) :=
   propext Classical.not_and_iff_not_or_not
 @[word_simp] theorem not_or' (p q : Prop) : (¬(p ∨ q)) = (¬p ∧ ¬q) := propext not_or
@@ -170,6 +186,36 @@ theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A
     T/m + r = F A/m := by
   rw [Nat.mod_add_div] at h
   rw [← h,Nat.add_mul_div_left _ _ pos]
+
+/-- The carry into the third word: `B` is what the upper parts give, and the rest is less than two
+words. -/
+theorem carry_next {m K X B R : Nat} (pos : 0 < m) (k : Nat.beq (m*m) K = true) (e : X = m*B+R) (small : R < K) :
+    flag (X/m%m < B%m) + B/m = X/K := by
+  have k := Nat.eq_of_beq_eq_true k
+  subst e k
+  have q : (m*B+R)/m = B+R/m := by rw [Nat.add_comm,Nat.add_mul_div_left _ _ pos,Nat.add_comm]
+  have less : R/m < m := Nat.div_lt_of_lt_mul small
+  rw [← Nat.div_div_eq_div_mul,q]
+  have b := Nat.mod_add_div B m
+  have low := Nat.mod_lt B pos
+  generalize R/m = r at *
+  have whole : B+r = (B%m+r)+m*(B/m) := by omega
+  rw [whole,Nat.add_mul_mod_self_left,Nat.add_mul_div_left _ _ pos]
+  unfold flag
+  by_cases c : B%m+r < m
+  · rw [Nat.mod_eq_of_lt c,Nat.div_eq_of_lt c,ite_eq_right (by omega)]
+  · have one : (B%m+r)/m = 1 := Nat.div_eq_of_lt_le (by omega) (by omega)
+    have rest : (B%m+r)%m = B%m+r-m := by
+      rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
+    rw [one,rest,ite_eq_left (by omega)]
+theorem carry_last {m K X B R : Nat} (pos : 0 < m) (k : Nat.beq (m*m) K = true) (e : X = m*B+R) (small : R < K) (b : B < m) :
+    flag (X/m%m < B) = X/K := by
+  have := carry_next pos k e small
+  rwa [Nat.mod_eq_of_lt b,Nat.div_eq_of_lt b,Nat.add_zero] at this
+theorem no_carry {m X B R : Nat} (pos : 0 < m) (e : X = m*B+R) : (X/m < B) = False := by
+  refine eq_false (Nat.not_lt_of_le ?_)
+  rw [Nat.le_div_iff_mul_le pos,Nat.mul_comm,e]
+  exact Nat.le_add_right _ _
 
 /-- A number times a cofactor by its parts. -/
 theorem parts (a m c : Nat) : a*c = m*(a/m*c) + a%m*c := by

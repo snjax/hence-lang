@@ -5,8 +5,9 @@ import Hence.Core.Sound.System
 Only our contracts run on the exact machine. All other code is abstract: it is
 any finite sequence of steps, and no instruction of it is modelled. A step
 changes the world in any way that leaves our accounts alone, calls one of our
-contracts, or creates one. So CREATE2, precompiled contracts and instructions
-of later forks are covered whenever other people use them.
+contracts, or creates one. So the definitions leave room for CREATE2,
+SELFDESTRUCT, precompiled contracts and instructions of later forks in the code
+of others.
 
 What is assumed about other code is written in `Drift`, `Enters`, `Starts` and
 `Opens`, and nowhere else.
@@ -14,7 +15,16 @@ What is assumed about other code is written in `Drift`, `Enters`, `Starts` and
 Two ways to create a contract are not described, and nothing is claimed about
 the result. The first is the initcode of a package with constructor arguments
 that are not well formed. The second is any other initcode, also if it installs
-the same runtime. In both cases the new contract is part of the other code. -/
+the same runtime. In both cases the new contract is part of the other code.
+
+Limits of what is proved. `Runs.lean` shows that the exact machine produces such
+histories, except for this:
+* A contract that other code creates from the initcode of a package is not
+  covered. `Starts` can describe its creation, but `Runs.lean` treats the new
+  contract as other code.
+* CREATE2, SELFDESTRUCT and precompiled contracts in the code of others. The
+  exact machine does not have them, so no proof in Lean compares the definitions
+  with what they do on a chain. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -451,10 +461,15 @@ structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p = .halt e left →
     ∃ ψ, P.Acts asked j f φ vs (close j p e left) ψ ∧ P.At asked (account me (close j p e left).pending) ψ
-  /-- Every call is made in a phase, and never runs other code for the account. -/
+  /-- Every call is made in a phase, and never runs other code for the account.
+      If the contract looks idle meanwhile, its state is the one it was entered
+      in. Without this the theorem would be false (an argument on paper, Lean has
+      not checked it): when gas is low, the code could write a state that the
+      specification never reaches, call somebody without a lock, and fail.
+      `acts` allows that, but whoever enters during the call sees this state. -/
   calls : ∀ [Hash] {asked me j f φ vs p t}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p = .enter t →
-    Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
+    Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ ∧ ∀ s, χ = .idle s → φ = .idle s
   /-- No instruction outside the machine is ever reached. -/
   known : ∀ [Hash] {asked me j f φ vs p}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p ≠ .unsupported
@@ -499,7 +514,7 @@ structure Guarantee (cs : List Child) : Prop where
         ¬ @Explained K ((A.game moves turns).asked K) end_.log ⟨end_.state,end_.ours⟩) ≤
       (((queries + gas/30) * (queries + gas/30 - 1) * 2^width cs : Nat) : Rat) / (2^256 : Nat)
 
-/-- To be proved. -/
+/-- `whole` in `Likely.lean` proves it. -/
 def Theorem : Prop := ∀ cs, Certificate cs → Guarantee cs
 
 end Hence.Core.Open

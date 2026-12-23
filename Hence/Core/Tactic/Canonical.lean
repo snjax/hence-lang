@@ -117,6 +117,16 @@ partial def swap (a b e : Expr) : Expr :=
 /-- The atoms of a polynomial. -/
 def atomsOf (e : Expr) : MetaM (Array Expr) := return (← (reify e).run #[]).2
 
+/-- What the atom `a` is multiplied by in a polynomial, as a whole and then one by one. -/
+def cofactors (e a : Expr) : MetaM (Array Expr) := do
+  let (x,as) ← (reify e).run #[]
+  let some i := as.findIdx? (· == a) | return #[]
+  let own := x.norm.filter fun (_,l) => l.contains i
+  if own.isEmpty || own.any fun (_,l) => l.count i > 1 then return #[]
+  let own := own.map fun (c,l) => (c,l.erase i)
+  let whole := build as own
+  return if own.length = 1 then #[whole] else #[whole] ++ (own.map fun t => build as [t]).toArray
+
 end Mono
 
 theorem same_sub {a b c d : Nat} (h : a = c) (g : b = d) : a-b = c-d := by rw [h,g]
@@ -215,5 +225,119 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | some (_,e',pf) => return .done {expr := e', proof? := pf}
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
+
+/-- The goal with a difference written as in the facts: `k*(a-b)` there may be `k*a - k*b` here. What
+is known about a term is found by its form. -/
+def aligned (t : Expr) : M (Option (Expr × Expr)) := do
+  let sub (e : Expr) : Bool := !e.hasLooseBVars && ((bin? e ``HSub.hSub).any fun (a,_) => (lit? a).isNone) ||
+    !e.hasLooseBVars && (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HSub.hSub).isSome
+  let mine := (heads sub t).toArray
+  if mine.isEmpty then return none
+  let facts ← (← get).facts.mapM fun f => return ← instantiateMVars (← inferType f)
+  let theirs := (facts.foldl (fun (s : ExprSet) p => (heads sub p).toArray.foldl (·.insert ·) s) {}).toArray
+  let vars (e : Expr) := (collectFVars {} e).fvarSet
+  for x in mine do
+    if theirs.contains x then continue
+    let own := vars x
+    let mut form : Option Simp.Result := none
+    for y in theirs do
+      let vs := vars y
+      unless vs.size = own.size && own.all vs.contains do continue
+      let r ← match form with | some r => pure r | none => canonical x true
+      form := some r
+      let r' ← canonical y true
+      unless r.expr == r'.expr do continue
+      let h ← mkEqTrans (← r.getProof) (← mkEqSymm (← r'.getProof))
+      let put (z : Expr) : Expr := t.replace fun e => if e == x then some z else none
+      let F ← withLocalDeclD `n (mkConst ``Nat) fun n => mkLambdaFVars #[n] (put n)
+      let t' := put y
+      return some (t',← mkExpectedTypeHint (← mkCongrArg F h) (← mkEq t t'))
+  return none
+
+theorem le_of_eq_add {a b r : Nat} (h : b = a+r) : a ≤ b := h ▸ Nat.le_add_right a r
+theorem sub_le_product {U V y c d K : Nat} (e : K = c-d) (h : U+y*d ≤ V+y*c) : U-V ≤ y*K := by
+  rw [e,Nat.mul_sub]
+  omega
+theorem quotient_lt {X y K m : Nat} (h : X ≤ y*K) (hy : y < m) (pos : 0 < K) : X/m < K :=
+  Nat.div_lt_of_lt_mul (Nat.lt_of_le_of_lt h (Nat.mul_lt_mul_of_pos_right hy pos))
+theorem quotient_lt_scaled {X y K m s n : Nat} (h : X ≤ y*K) (hy : y < m) (n_eq : Nat.beq (m*s) n = true)
+    (pos : Nat.ble 1 s = true) : X/n < 1+K/s := by
+  have pos := Nat.le_of_ble_eq_true pos
+  rw [← Nat.eq_of_beq_eq_true n_eq,Nat.mul_comm,← Nat.div_div_eq_div_mul]
+  refine Nat.lt_of_le_of_lt (Nat.div_le_div_right (Nat.div_le_div_right h)) ?_
+  refine Nat.div_lt_of_lt_mul ?_
+  refine Nat.div_lt_of_lt_mul ?_
+  have := Nat.lt_mul_div_succ K pos
+  calc y*K ≤ y*(s*(K/s+1)) := Nat.mul_le_mul_left y (Nat.le_of_lt this)
+    _ < m*(s*(K/s+1)) := Nat.mul_lt_mul_of_pos_right hy (Nat.mul_pos pos (Nat.succ_pos _))
+    _ = s*(m*(1+K/s)) := by rw [Nat.add_comm 1,Nat.mul_left_comm]
+
+/-- `(U-V)/m < K` if some `y < m` has `U-V ≤ y*K` by the coefficients alone. A quotient is a word
+then because the step of a solver is not larger than its state. -/
+def byFactor (t : Expr) : M (Option Expr) := do
+  let some (q,k) := rel? t ``LT.lt | return none
+  let some (X,n) := bin? q ``HDiv.hDiv | return none
+  let some N := lit? n | return none
+  if N = 0 || (lit? k).isSome then return none
+  let scaled := match bin? k ``HAdd.hAdd with
+    | some (one,r) => if lit? one == some 1 then (bin? r ``HDiv.hDiv).bind fun (K,s) =>
+        (lit? s).bind fun S => if 0 < S && N%S = 0 then some (K,S) else none else none
+    | none => none
+  let (K,m) := match scaled with | some (K,S) => (K,N/S) | none => (k,N)
+  let (U,V) := match bin? X ``HSub.hSub with | some r => r | none => (X,L 0)
+  let (K',same) ← match ← orderedDivisor K true with
+    | some r => pure r
+    | none => pure (K,← mkEqRefl K)
+  let (c,d,same) := match bin? K' ``HSub.hSub with
+    | some (c,d) => (c,d,same)
+    | none => (K',L 0,same)
+  for y in ← Mono.atomsOf U do
+    unless (← hi y).any (·.1 < m) do continue
+    let some (Y,hy) ← hi y | continue
+    let left := mkNatAdd U (mkNatMul y d)
+    let right := mkNatAdd V (mkNatMul y c)
+    let some r ← Mono.minus? right left | continue
+    let some e ← Mono.equal? right (mkNatAdd left r) | continue
+    let le ← mkExpectedTypeHint (mkAppN (mkConst ``le_of_eq_add) #[left,right,r,e]) (mkNatLE left right)
+    let h ← mkExpectedTypeHint (mkAppN (mkConst ``sub_le_product) #[U,V,y,c,d,K,same,le]) (mkNatLE X (mkNatMul y K))
+    let yes := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+    let below := mkAppN (mkConst ``lt_of_hi) #[L m,y,L Y,hy,yes]
+    match scaled with
+    | some (_,S) =>
+      return some (← mkExpectedTypeHint (mkAppN (mkConst ``quotient_lt_scaled) #[X,y,K,L m,L S,n,h,below,yes,yes]) t)
+    | none =>
+      let (l,p) ← lo K
+      if l = 0 then return none
+      let pos := mkAppN (mkConst ``pos_of_lo) #[K,L l,p,yes]
+      return some (← mkExpectedTypeHint (mkAppN (mkConst ``quotient_lt) #[X,y,K,n,h,below,pos]) t)
+  return none
+
+theorem le_of_same {a b x y : Nat} (e : a+y = b+x) (h : x ≤ y) : a ≤ b := by omega
+
+/-- A comparison that is a known one, except for how sums and products are grouped. The facts have
+their products expanded, and expanding the goal as well can take the solver long. -/
+def known? (a b : Expr) : M (Option Expr) := do
+  let product (e : Expr) := (e.find? fun e => (bin? e ``HMul.hMul).any fun (x,y) => (lit? x).isNone && (lit? y).isNone).isSome
+  unless product a || product b do return none
+  let vars (e : Expr) := (collectFVars {} e).fvarSet
+  let own := vars (mkNatAdd a b)
+  let mut goal : Option (Mono.P × Mono.P × Array Expr) := none
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    let some (x,y) := (rel? p ``LE.le).orElse fun _ => (rel? p ``LT.lt).map fun (x,y) => (mkNatAdd x (L 1),y) | continue
+    unless product x || product y do continue
+    if (vars p).any fun v => !own.contains v then continue
+    let (pa,pb,as) ← match goal with
+      | some g => pure g
+      | none =>
+        let ((pa,pb),as) ← (do return ((← Mono.reify a).norm,(← Mono.reify b).norm) : Mono.R (Mono.P × Mono.P)).run #[]
+        goal := some (pa,pb,as)
+        pure (pa,pb,as)
+    -- An atom that the goal does not have settles the question before anything is expanded.
+    let ((x',y'),as') ← (do return (← Mono.reify x,← Mono.reify y) : Mono.R (Mono.E × Mono.E)).run as
+    if as'.size > as.size then continue
+    unless Mono.addP pa y'.norm == Mono.addP pb x'.norm do continue
+    if let some e ← Mono.equal? (mkNatAdd a y) (mkNatAdd b x) then return some (mkAppN (mkConst ``le_of_same) #[a,b,x,y,e,f])
+  return none
 
 end Hence.Core.Tactic

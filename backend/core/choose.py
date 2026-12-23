@@ -1,0 +1,107 @@
+"""Chooses between compiled forms of each routine by what the contract really costs.
+
+The scheduler works with one price for a byte of code. That is only a guide: it
+sees average paths, while a claim is about the worst one, and a higher price can
+even give longer code. So every routine, a method or a shared function, is
+compiled at several prices and gets the form that pays for itself. Linking takes
+little time, so the combinations are measured as whole contracts.
+
+The target is the sum of all claims and the cost of the code, spread over the
+expected calls. The result for fewer calls is always a candidate, and no other
+one may have a worse claim for any method. So more calls never raise a claim.
+"""
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from multiprocessing import get_context
+import os
+
+from . import codegen
+from .ir import IRError
+
+BYTE = 216              # gas for the creation of one byte of code, with its calldata
+PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
+RUNGS = 50, 200, 1000, 5000, 20000, 100000, 1000000
+
+
+def size(routine):
+    """About as many bytes as the routine takes."""
+    return sum(len(i) if isinstance(i, bytes) else {"ref": 3, "label": 1}.get(i[0], 0) for i in routine.items())
+
+
+def routines(build):
+    """Every routine at every price. A caller leaves room for the largest frame of each function."""
+    options = [replace(build.options, runs=n, search=False) for n in PRICES]
+    methods, shares, frames = {}, {}, {}
+    with ProcessPoolExecutor(min(len(PRICES), os.cpu_count() or 1), mp_context=get_context("fork")) as pool:
+        for name in build.functions:
+            shares[name] = list(pool.map(build.function, [name]*len(options), [frames]*len(options), options))
+            frames[name] = max(r.g.top for r in shares[name])
+        work = {(m, k): pool.submit(build.method, m, frames, o) for m in build.methods for k, o in enumerate(options)}
+        for m in build.methods:
+            methods[m] = [work[m, k].result() for k in range(len(options))]
+    return methods, shares
+
+
+def ladder(build):
+    """The best contract and its claims for each rung up to the expected calls. None if no form can be deployed."""
+    methods, shares = routines(build)
+    parts = {(kind, name): rs for kind, group in (("method", methods), ("share", shares)) for name, rs in group.items()}
+    sizes = {p: [size(r) for r in rs] for p, rs in parts.items()}
+    weight = lambda m: build.options.weights.get(m, 1)
+    forms, linked = range(len(PRICES)), {}
+    build.shortest = float("inf")
+
+    def link(pick, runs):
+        """The contract with these forms and its claims. `runs` sets the price for tails that routines share."""
+        key = tuple(pick.values()), runs
+        if key not in linked:
+            out = build.link({m: rs[pick["method", m]] for m, rs in methods.items()},
+                             {f: rs[pick["share", f]] for f, rs in shares.items()}, replace(build.options, runs=runs).weight)
+            claims = {r["signature"]: r["gas"]["max"] for r in out.hints["methods"]}
+            if "receive" in out.hints:
+                claims["receive"] = out.hints["receive"]["gas"]["max"]
+            build.shortest = min(build.shortest, len(out.runtime))
+            linked[key] = out, claims
+        return linked[key]
+
+    whole = [link(dict.fromkeys(parts, k), PRICES[k]) for k in forms]
+    # What another form of one part alone changes. The sum of such changes is an estimate, the link then measures.
+    base = dict.fromkeys(parts, 1)
+    start = link(base, PRICES[1])[1]
+    known = [m for m, c in start.items() if c is not None]
+    change = lambda claims: {m: claims[m]-start[m] for m in known if claims[m] is not None}
+    alone = [change(link(base | {p: k for p in parts if p[0] == "method"}, PRICES[1])[1]) for k in forms]
+    gain = {p: [change(link(base | {p: k}, PRICES[1])[1]) if p[0] == "share" else {p[1]: alone[k].get(p[1], 0)}
+                for k in forms] for p in parts}
+    best = None
+    for runs in [n for n in RUNGS if n <= max(build.options.runs, RUNGS[0])]:
+        def target(x):
+            out, claims = x
+            return sum(weight(m)*c for m, c in claims.items() if c is not None) + BYTE*len(out.runtime)/runs
+        found = [best] if best else []
+
+        def consider(xs):
+            """Add what can be deployed and has no worse claim than the best contract for fewer calls."""
+            fits = [x for x in xs if len(x[0].runtime) <= codegen.LIMIT]
+            found.extend(x for x in fits if best is None or all(
+                c is None or x[1][m] is not None and x[1][m] <= c for m, c in best[1].items()))
+            return fits
+        consider(whole)
+        price = BYTE/runs
+        while True:         # a higher price of a byte until the code can be deployed
+            value = lambda p, k: (sum(weight(m)*d for m, d in gain[p][k].items()) + price*sizes[p][k], k)
+            pick = {p: min(forms, key=lambda k: value(p, k)) for p in parts}
+            if consider([link(pick, n) for n in {runs, PRICES[0], PRICES[1]}]) or price > 1000:
+                break
+            price *= 1.2
+        if found:
+            best = min(found, key=target)
+        yield runs, best
+
+
+def choose(build):
+    *_, (_, best) = ladder(build)
+    if best is None:
+        raise IRError(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
+                      f"{codegen.LIMIT:,} can be deployed")
+    return best[0]

@@ -80,6 +80,7 @@ theorem creates (c : Spec.Ctx) : spec.create c [] = .done ⟨.empty,[],[]⟩ := 
 theorem build : package.Built init 617 where
   size := by decide
   deposit := by decide
+  wire := by decide
   explored := by
     refine ⟨20,((exec (Code.ofBytes init) 20 {}).toOption.getD []),rfl,?_⟩
     intro l m
@@ -185,7 +186,7 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful args
     (fun _ e => nomatch any.symm.trans e)
     (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
-  have ends := begins.decided (cert.affordable.enough args rfl (by rw [block]; decide))
+  have ends := begins.decided (cert.affordable.enough (by rw [same]; decide) args rfl (by rw [block]; decide))
   unfold Package.Settles at ends
   dsimp only at ends
   rw [same] at ends

@@ -1,0 +1,7 @@
+// VERIFIED
+// A contract that others create. It keeps the number that it was born with.
+contract Box {
+  state content: UInt
+  constructor(first: UInt) { content = first }
+  abi { view value = content }
+}

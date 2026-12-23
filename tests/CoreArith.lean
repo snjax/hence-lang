@@ -210,6 +210,37 @@ example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
 example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
     (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
 
+/-! Conditions that the arguments of a method have to satisfy, and long words. -/
+
+-- the clauses of a condition are nested choices, and each gives a bound
+example (A B C x : Nat) (h : (if A = 0 then 0 else if 10 < B then 0 else if C ≤ 10^6 then 1 else 0) = 1)
+    (hx : x = C*3 % modulus) : 0 < A ∧ B ≤ 10 ∧ x = 3*C := by core_arith
+example (A B : Nat) (h : (if 10 < A then 1 else if B < 7 then 1 else 0) = 0) : A ≤ 10 ∧ 7 ≤ B := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (A : Nat) : (if 10 < A then 0 else 1) = 1 := by core_arith
+
+-- two-word comparisons in any order and negated
+example (u v : Nat) (h : ¬(v/modulus ≤ u/modulus ∧ ¬(u%modulus < v%modulus ∧ u/modulus = v/modulus))) :
+    u < v := by core_arith
+example (u v : Nat) (h : ¬(u/modulus = v/modulus ∧ u%modulus < v%modulus) ∧ v/modulus ≤ u/modulus) :
+    v ≤ u := by core_arith
+
+-- the high word of a product, when the low word groups its factors in another way
+example (A x y z k lo mm : Nat) (hk : k < modulus) (hl : lo = k*A % modulus * (x+(y+z)) % modulus)
+    (hm : mm = A*(x+(y+z)) % modulus * k % (modulus-1)) :
+    ((mm + modulus - lo) % modulus + modulus - (if mm < lo then 1 else 0)) % modulus =
+      A*(x+(y+z)) % modulus * k / modulus := by core_arith
+
+-- what is known, with the factors in other groups
+example (a b c d e : Nat) (h : a*(b*c+d) + a*e ≤ d*(a+b*e)) : a*(d+(e+c*b)) ≤ a*d + d*b*e := by core_arith
+
+-- a word that wraps next to a literal of another size: the linear solver would not end
+example (x y z A p q u v : Nat) (hA : A < modulus) (r : (if A = 0 then 0 else if A ≤ 10^6 then 1 else 0) = 1)
+    (rx : x ≤ 10^30) (ry : y*10^12 ≤ 10^30) (rz : z*10^12 ≤ 10^30) (hp : p = x*y % modulus)
+    (hq : q = z*p % modulus) (hu : u = A*3 % modulus)
+    (hv : v = (u + (modulus-1)) % modulus * q % modulus) : v = (3*A-1)*(x*(y*z)) := by core_arith
+
 /-! A proof may get other terms in place of its numbers later, for example words of the calldata.
 The kernel must not start to compute with them. -/
 
@@ -261,5 +292,47 @@ recheck heavy_xor
 recheck heavy_octave
 recheck heavy_share
 recheck heavy_root
+
+/-! ### Numbers of three words -/
+
+-- A carry and the part above it.
+example (x y : Nat) (_ : x*y/2^256 < 2^256) :
+    EVM.flag ((1+x*y)/2^256%2^256 < x*y/2^256) = (1+x*y)/2^512 := by core_arith
+example (x y : Nat) (_ : x < 2^256) :
+    EVM.flag (x*y/2^256%2^256 < x*(y/2^256)%2^256) + (x*(y/2^256%2^256)/2^256 + x*(y/2^512)) = x*y/2^512 := by
+  core_arith
+-- The same with a common factor.
+example (x y z k : Nat) (_ : x < 2^256) (_ : z < 2^256) :
+    k*EVM.flag ((x*y+z)/2^256%2^256 < x*(y/2^256)%2^256) + k*(x*(y/2^256)/2^256) = k*((x*y+z)/2^512) := by core_arith
+example (a b k c : Nat) : k*((a%2^256*b+c)/2^256) + (c + k*(b*(a/2^256))) = k*((a*b+c)/2^256) + c := by core_arith
+-- A product and its expansion have the same quotient.
+example (d x : Nat) : ((x + (1+(2*d+d*d))%2^256)/2^256) + (1+d)*(1+d)/2^256 = (x+(1+d)^2)/2^256 := by core_arith
+-- The borrow of a difference when one side has no third word.
+example (u v : Nat) (_ : v < 2^512) (_ : v ≤ u) (_ : u < 2^768) :
+    (2^256 + u/2^512 - EVM.flag (u/2^256%2^256 = v/2^256 ∧ u%2^256 < v%2^256 ∨ u/2^256%2^256 < v/2^256)) % 2^256
+      = (u-v)/2^512 := by core_arith
+
+/-! ### A difference and its expansion -/
+
+example (a b c d : Nat) (_ : 2^256 ≤ 27*(a*(b*(1+c-3*d)))) :
+    2^64 < (27*(a*b) + 27*(a*(b*c)) - 81*(a*(b*d)))/2^70 := by core_arith
+-- A quotient is less than its divisor by the coefficients.
+example (x a b c : Nat) (_ : x < 2^256) (_ : a*c < b) : (x*b+7 - (7+x*(a*c)))/2^256 < b-a*c := by core_arith
+example (x a b : Nat) (_ : x < 2^256) : x*a*b/(2^256*1024) < 1 + a*b/1024 := by core_arith
+
+/-! ### Selections -/
+
+-- The solver needs only the bounds of the two selected numbers.
+example (i p q v hi : Nat) (_ : i ≤ 1) (_ : 0 < p) (_ : 0 < q) (_ : p ≤ 10^20) (_ : q*10^6 ≤ 10^20)
+    (_ : ¬q*10^6 = 0) (l : 1 = hi-v)
+    (_ : Math.Octave.Inv (⟨[p ^^^ (p ^^^ q*10^6)*EVM.flag (i = 1),0,1],0,10^12*(p ^^^ (p ^^^ q*10^6)*EVM.flag (i = 1))⟩ : Convex).Below 60 v hi) :
+    v < 60 := by core_arith
+-- A disjunction among the facts is read again after a case distinction.
+example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 ≤ 10^30)
+    (_ : 7*r i%2^256 ≤ 100 ∨ 2^256-1 < r i) : (if i = 1 then r 1 else 0) ≤ 14 := by core_arith
+-- The entries `r i` and `r 0` are the same for `i = 0`, so this has no counterexample.
+/-- error: core_arith: the condition is false for r i = 1, r 0 = 0, i = 1 -/
+#guard_msgs (error, substring := true) in
+example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
 
 end Hence.Core.Tactic.Tests

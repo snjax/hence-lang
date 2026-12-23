@@ -432,11 +432,12 @@ private theorem encoded (ss : List Spec.Slot) (vs : List Nat) (same : ss.length 
       omega
 
 theorem Package.initcode_length {init : Bytes} {o : Order}
+    (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
     (args : Spec.accepts P.spec.creation.inputs o.args = true) :
     (P.initcode init o).length = init.length + 32 * Abi.words P.spec.creation.inputs := by
   unfold Spec.accepts at args
   rw [Bool.and_eq_true,beq_iff_eq] at args
-  rw [Package.initcode,List.length_append,Abi.encode,encoded _ _ args.1]
+  rw [Package.initcode,List.length_append,Abi.encode_static wire,encoded _ _ args.1]
   rfl
 
 theorem base_le (c : Bytes) :
@@ -457,11 +458,12 @@ theorem base_le (c : Bytes) :
 
 /-- The gas of a block always pays for the creation. -/
 theorem Package.Affordable.enough {init : Bytes} {need : Nat} (h : P.Affordable init need)
-    {o : Order} (args : Spec.accepts P.spec.creation.inputs o.args = true) (plain : o.access = [])
+    {o : Order} (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
+    (args : Spec.accepts P.spec.creation.inputs o.args = true) (plain : o.access = [])
     (gas : P.block ≤ o.gas) : o.intrinsic (P.initcode init o) + need ≤ o.gas := by
   have price := base_le (P.initcode init o)
   have fits := h.creation
-  rw [Package.initcode_length args] at price
+  rw [Package.initcode_length wire args] at price
   unfold Order.intrinsic
   rw [plain]
   change EVM.Deployment.base _ + 0 + need ≤ _

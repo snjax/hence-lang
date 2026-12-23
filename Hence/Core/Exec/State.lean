@@ -34,6 +34,11 @@ structure Sent where
   data : Mem
   /-- The logs since the call before. -/
   logs : List SLog
+  /-- The methods that stay open meanwhile. -/
+  during : List String := []
+  /-- The name of the contract that a CREATE makes. Then the variable is its
+  address or zero, `data` are the encoded arguments, and there is no target. -/
+  made : Option String := none
   deriving DecidableEq, Repr, Hashable
 
 /-- `epoch` and `outer` name the journals that own storage and everything else
@@ -106,7 +111,7 @@ structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
   warm : ∀ k ∈ s.warm, j.warmSlot ρ.frame.owner (k.den ρ) = true
   asks : ∀ a ∈ s.asks, a.bytes ρ ∈ ρ.asked
   /-- What is known about the target of the last call. -/
-  peer : ∀ x ∈ s.sent.head?, j.warm (x.target.address ρ) = true ∧
+  peer : ∀ x ∈ s.sent.head?, x.made = none → j.warm (x.target.address ρ) = true ∧
     ρ.var (x.id+1) = (j.ledger.code (x.target.address ρ)).length
 
 /-- Everything but the gas. -/
@@ -202,6 +207,44 @@ theorem Agree.over (h : Agree n ρ σ) {ws : Writes} (ok : ws.within n = true) (
     funext x
     simp only [Writes.over,h.den ok.1.1,h.den ok.1.2,ih ok.2]
 
+omit H in
+theorem over_append [Hash] {ρ : Val} (us ws : Writes) (f : Nat → Nat) :
+    Writes.over ρ (us ++ ws) f = us.over ρ (ws.over ρ f) := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    funext x
+    change (if x = u.1.den ρ then u.2.den ρ else Writes.over ρ (us ++ ws) f x) = _
+    rw [ih]; rfl
+
+/-- Transient storage is what the frame made of that at entry, because others
+never change it. After a call that left methods open storage starts anew. -/
+def Kept (ρ : Val) (s : Sym) : Prop :=
+  s.epoch = 0 ∨ s.twrites ≠ [] ∧ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
+
+omit H in
+theorem Kept.eq [Hash] {ρ : Val} {s : Sym} (h : Kept ρ s) :
+    s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0) := by
+  rcases h with e | h
+  · rw [e]
+  · exact h.2
+
+omit H in
+theorem Kept.grow [Hash] {ρ : Val} {s t : Sym} (h : Kept ρ s) (e : t.epoch = s.epoch)
+    (more : ∃ us, t.twrites = us ++ s.twrites) : Kept ρ t := by
+  obtain ⟨us,more⟩ := more
+  rcases h with h | ⟨some_,h⟩
+  · exact .inl (e.trans h)
+  · refine .inr ⟨by rw [more]; exact fun n => some_ (List.append_eq_nil_iff.mp n).2,?_⟩
+    rw [more,e,over_append,over_append,h]
+
+theorem Agree.kept (h : Agree n ρ σ) (ok : s.within n = true) (k : Kept ρ s) : Kept σ s := by
+  simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_,ts⟩,_⟩,_⟩,_⟩,_⟩,ep⟩,_⟩,_⟩,_⟩ := ok
+  refine k.imp_right fun ⟨some_,k⟩ => ⟨some_,?_⟩
+  rw [h.over ts,h.over ts,Val.tstore,Val.tstore,h.world _ ep,h.world _ h.pos,h.frame]
+  exact k
+
 theorem Agree.log (h : Agree n ρ σ) {l : SLog} (ok : l.within n = true) :
     l.den σ = l.den ρ := by
   simp only [SLog.within,Bool.and_eq_true] at ok
@@ -247,11 +290,11 @@ theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
   · intro a mem
     rw [h.bytes (List.all_eq_true.mp as a mem),h.asked]
     exact l.asks a mem
-  · intro x mem
+  · intro x mem none_
     have ok := List.all_eq_true.mp cs x (List.mem_of_mem_head? mem)
     simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at ok
     rw [W.address,h.den ok.1.1.1.2,h.var _ ok.1.1.1.1]
-    exact l.peer x mem
+    exact l.peer x mem none_
 
 theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) : At σ s p := by
   have all := ok

@@ -165,7 +165,7 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   (match exec (Code.ofBytes init) fuel {} with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
-  part.all fun (l,L?) => l.plain && decide (l.state.need ≤ need) &&
+  part.all fun (l,L?) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
     (match L? with | some L => l.lowers P L | none => true) &&
     (l.kind != .returned || l.carries P init)
@@ -178,7 +178,8 @@ theorem Leaf.Presumes.code (h : l.Presumes P init σ o) : σ.buf .code = P.initc
   rw [h.base,h.frame]
   exact ite_eq_left rfl
 
-theorem Leaf.Presumes.supplied (fits : (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) = true)
+theorem Leaf.Presumes.supplied (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
+    (fits : (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) = true)
     (h : l.Presumes P init σ o) : Exec.supplied P init.length σ = o.args := by
   have ok := h.args
   unfold Spec.accepts at ok
@@ -190,8 +191,7 @@ theorem Leaf.Presumes.supplied (fits : (Spec.flat P.spec.creation.inputs).all (A
   refine Eq.trans ?_ back
   refine congrArg _ (List.map_congr_left fun i _ => ?_)
   unfold Package.initcode
-  rw [← List.drop_drop,List.drop_left]
-  rfl
+  rw [← List.drop_drop,List.drop_left,Abi.encode_static wire]
 
 theorem Leaf.Presumes.blank (h : l.Presumes P init σ o) :
     σ.base.ledger.state.current σ.frame.owner = fun _ => 0 := by
@@ -243,7 +243,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     (all : ∀ y ∈ part, Founding P n y.1 y.2) : P.Built init need := by
   simp only [checkInit,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
-  refine ⟨size,deposit,?_⟩
+  have wire : P.spec.creation.inputs.all Abi.Slot.static = true := by
+    simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
+    exact sane.2.1.1.1.1.1.1.2
+  refine ⟨size,deposit,wire,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
@@ -251,18 +254,22 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     refine ⟨fuel,_,eq,fun l m => ?_⟩
     obtain ⟨⟨l,L⟩,my,rfl⟩ := List.mem_map.mp m
     have here := List.all_eq_true.mp each _ my
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at here
-    obtain ⟨⟨⟨⟨plain,cap⟩,price⟩,low⟩,out⟩ := here
+    simp only [Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.isEmpty_iff] at here
+    obtain ⟨⟨⟨⟨⟨plain,none_⟩,cap⟩,price⟩,low⟩,out⟩ := here
+    have once : l.loops = false := by unfold Leaf.loops; rw [none_.1]
+    have none_ : l.epochs = [] := by
+      unfold Leaf.epochs Leaf.past
+      rw [once,none_.1,none_.2]; rfl
     refine ⟨plain,cap,price,fun {H} σ o h => ?_⟩
     have cond := all _ my
     match L, low, cond with
     | none, _, void => exact (void σ h.wf h.path).elim
     | some L, low, cond =>
     have lk := Leaf.lowers_is low
-    have ⟨eqs,stand⟩ := lower_holds sane h.placed lk
-    have args := h.supplied fits
+    have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
+    have args := h.supplied wire fits
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [h.code]; exact Package.initcode_length h.args) (by rw [args]; exact h.args)
+      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args)
     rw [args] at ask
     unfold Leaf.Founds at ask
     unfold Leaf.Begins
@@ -276,6 +283,13 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
       rw [state]
+      have epoch : l.state.epoch = 0 := by
+        unfold Leaf.plain at plain
+        simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
+        exact plain.1.1
+      have stand := stand once
+      unfold Leaf.tables Val.tables at stand
+      rw [epoch,ite_eq_left rfl] at stand
       rwa [show σ.store 0 = fun _ => 0 from h.blank] at stand
   · cases run
 

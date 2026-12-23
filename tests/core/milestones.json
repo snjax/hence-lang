@@ -90,10 +90,9 @@
       ],
       "missing": {
         "core-checker": [
-          "Prove the loops of the solvers from their bounds in the hints",
+          "Prove the loop that solves for the level (tests/core/small/LevelOfThree)",
           "Accept --callee and bind its address to its bytes",
-          "Reach a verdict. A trial was stopped after 420 seconds",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Reach a verdict. A trial was stopped after 300 seconds"
         ]
       },
       "cases": [
@@ -140,8 +139,8 @@
       "missing": {
         "core-checker": [
           "Everything that slice needs",
-          "Accept String[N] in arguments, results and storage (CurveLP)",
-          "Reach a verdict. A trial was stopped after 420 seconds",
+          "Certify String[N] in the constructor, in arguments and in storage together with calls to other contracts (CurveLP). Texts in answers are done",
+          "Reach a verdict. A trial was stopped after 300 seconds",
           "Accept --clock and print it in the report, also for histories. ThreePool stores now + 60 days"
         ]
       },
@@ -266,14 +265,15 @@
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
       "missing": {
+        "core-backend": [
+          "Give the answer of a call a place at the head of a later loop, or leave it out of the loop's invariant. The hint of getEthToTokenInputPrice names it as v49, and the engine stops with \"no place for v49\" (Exchange)"
+        ],
         "core-checker": [
-          "Certify receive() (Exchange)",
+          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)",
           "Accept --callee and bind its address to its bytes",
-          "Read the lock in a view that asks another contract (tests/core/small/AskPrice)",
           "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
           "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
         ]
       },
       "cases": [
@@ -385,10 +385,8 @@
       ],
       "missing": {
         "core-checker": [
-          "Certify a contract with calls. Every condition of OpenShop is proved, but the engine answers \"unsupported\"",
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop)",
-          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop)",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it",
+          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop). One condition is open without them"
         ]
       },
       "cases": [
@@ -489,10 +487,8 @@
       ],
       "missing": {
         "core-checker": [
-          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 300 seconds",
-          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
-          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Prove the start of the loop for the square root of a sum (tests/core/small/RootOfSums). It is the only open condition of Pot",
+          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
         ]
       },
       "cases": [
@@ -541,10 +537,12 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
+        "core-storage": [
+          "Prove grant(address,uint256) within the budget again (tests/core/small/StoredBonus). Both versions verified at 0eb048ed and now run out of heartbeats"
+        ],
         "core-checker": [
-          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Leave \"no-solution\" out of the report for spend(uint256). The sum of the points falls, so it stays within the invariants. This was the only superfluous kind when both versions verified"
         ],
         "core-backend": [
           "Compile `upgradeable by` and `upgrade from`"
@@ -627,9 +625,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Certify a call with an open window, for every sequence of permitted entries",
-          "Reach a verdict. A trial was stopped after 300 seconds",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Certify a call with an open window, for every sequence of permitted entries. In a trial of Lender eleven conditions stay open: three about borrow, eight about the lock"
         ],
         "core-release": [
           "Altered images that remove the lock, release it early or leave a view open, once the hints name its instructions"
@@ -674,17 +670,12 @@
     {
       "id": "property",
       "title": "One property carried to two implementations",
-      "ready": false,
+      "ready": true,
       "shows": [
         "An economic property is proved once about a specification, for every history including failed calls",
         "The same proof applies to two packages of that source with different bytes, without a new search",
         "Control: a false property is not proved, and the proof does not apply after the rounding in the source changes"
       ],
-      "missing": {
-        "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves the properties for the bytes of a package, and every control is rejected"
-        ]
-      },
       "cases": [
         {
           "source": "examples/auto/ShareLedger.hence",
@@ -734,11 +725,13 @@
         "core-storage": [
           "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
         ],
-        "core-checker": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves Allocation, and every control is rejected"
+        "core-backend": [
+          "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
+          "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
+          "Find why the code of the market is three times as long as Solar's shortest"
         ],
-        "core-release": [
-          "Reference contracts and recorded calls of 3pool and Uniswap V1 with the rounding of the Core specifications"
+        "core-checker": [
+          "Verify the market and 3pool. Their packages are measured without a proof so far"
         ]
       },
       "cases": [

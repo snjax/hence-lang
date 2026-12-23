@@ -1019,6 +1019,7 @@ class Stock:
             for _ in range(s.get("count", 1)):
                 if texts.is_text(s["type"]):
                     n = 1+texts.size(s["type"])
+                    self.fit(p, values[0], s["type"][1])
                     parts.append(values[:n])
                     if st.updates:
                         for v in values[:n]:

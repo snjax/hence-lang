@@ -67,7 +67,7 @@ def activate(names=None):
     return {name: v[0] for name, v in selected.items()}
 
 
-def compile_json(compiler, name, settings, directory=HERE, *, check_abi=None):
+def compile_json(compiler, name, settings, directory=HERE, *, check_abi=None, contract=None):
     lithe = compiler == "lithe"
     source = name + (".lithe" if lithe else ".sol")
     payload = {
@@ -81,7 +81,7 @@ def compile_json(compiler, name, settings, directory=HERE, *, check_abi=None):
     errors = [x for x in output.get("errors", []) if x["severity"] == "error"]
     if errors:
         raise ValueError(errors)
-    contract = output["contracts"][source][name]
+    contract = output["contracts"][source][contract or name]
     if check_abi is not None:
         check_abi(contract["abi"])
     evm = contract["evm"]

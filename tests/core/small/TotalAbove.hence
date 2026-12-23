@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Raise a total through its invariant. If the limit is passed, there is no solution.
 // RaiseTotal.hence says the same with a condition.
 contract TotalAbove {

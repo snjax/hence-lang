@@ -374,9 +374,9 @@ def check(node, name, spec, out, calls, seed):
             result = ref.call(sender, b, m["signature"], *args, value=value)
             want = True, answered(m, result), True
         except Revert as e:
-            if m["view"] and str(e) == "no such method or reentry":
-                # A view asked its own contract. The reference refuses that. `Walk.shut` in Lean also
-                # allows the answer, since a static call cannot change anything.
+            if not m["view"] and str(e) == "no such method or reentry":
+                # A transaction asked a view of its own contract. The reference refuses that. `Walk.shut` in
+                # Lean also allows the answer while nothing has changed.
                 stats["unjudged"] += 1
                 continue
             want = False, *failure(spec, str(e))
@@ -408,9 +408,10 @@ if __name__ == "__main__":
     ap.add_argument("files", nargs="*")
     ap.add_argument("--calls", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--runs", type=int, default=codegen.Options.runs, help="the optimization target")
+    ap.add_argument("--runs", type=int, help="search for the best code for so many calls")
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
+    options = codegen.Options(packing=False) if a.runs is None else codegen.Options(packing=False, runs=a.runs, search=True)
     # Old examples count in their converted form.
     files = [Path(f) for f in a.files] or list(dict.fromkeys(
         current(f) for f in [ROOT/"examples/fixed/Token.hence", *sorted(ROOT.glob("tests/core/*.hence"))]+[
@@ -427,7 +428,7 @@ if __name__ == "__main__":
                 continue
             try:
                 program, _ = stock.lower(spec)
-                out = codegen.compile(program, codegen.Options(packing=False, runs=a.runs))
+                out = codegen.compile(program, options)
             except ir.IRError as e:
                 refused.append((f, str(e)))
                 continue
