@@ -5,16 +5,25 @@ arguments may follow the prefix, so nothing is assumed about later bytes. -/
 namespace Hence.Core.Exec
 open EVM
 
+/-- How a contract closes itself while it calls others: its lock, and the
+values of the lock that leave some methods open. -/
+structure Outside where
+  guard : Option Nat
+  windows : List (Nat × List String)
+  deriving DecidableEq, Repr
+
 structure Code where
   bytes : Array UInt8
   dest : Array Bool
+  /-- Without this the code may not call anybody. -/
+  outside : Option Outside := none
 
 namespace Code
 
 def table (n : Nat) (ds : List Nat) : Array Bool :=
   ds.foldl (fun a d => a.set! d true) (Array.replicate n false)
 
-def ofBytes (bs : Bytes) : Code := ⟨bs.toArray,table bs.length (jumpdests bs)⟩
+def ofBytes (bs : Bytes) : Code := {bytes := bs.toArray, dest := table bs.length (jumpdests bs)}
 
 def fetch (c : Code) (k w : Nat) : Nat := read w (c.bytes.extract k (k+w)).toList
 
@@ -90,6 +99,11 @@ theorem ofBytes_for (bs tail : Bytes) : (ofBytes bs).For (bs ++ tail) where
 
 theorem ofBytes_self (bs : Bytes) : (ofBytes bs).For bs := by
   simpa using ofBytes_for bs []
+
+def facing (c : Code) (o : Outside) : Code := {c with outside := some o}
+
+theorem For.facing {c : Code} {bs : Bytes} (h : c.For bs) (o : Outside) : (c.facing o).For bs :=
+  ⟨h.at_,h.push,h.dest⟩
 
 end Code
 end Hence.Core.Exec

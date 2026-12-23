@@ -19,6 +19,20 @@ structure SLog where
 
 abbrev Writes := List (W × W)
 
+/-- A call to another contract. Everything that comes back is numbered by `id`:
+the variable is the success flag, the reply is the returned data and the world
+is the one after the call. The variable `id+1` is the length of the target's
+code afterwards, and the reply `id+1` is what then stands in the output range. -/
+structure Sent where
+  id : Nat
+  static : Bool
+  target : W
+  value : W
+  data : Mem
+  /-- The logs since the call before. -/
+  logs : List SLog
+  deriving DecidableEq, Repr, Hashable
+
 /-- `epoch` and `outer` name the journals that own storage and everything else
 are relative to. All lists have the newest entry first. `cost` bounds the gas
 spent since the frame was entered. `need` bounds the gas at entry that any
@@ -40,6 +54,10 @@ structure Sym where
   path : List Fact := []
   /-- The preimages hashed so far. -/
   asks : List W := []
+  /-- The last reading of the gas counter, if no call was made since. -/
+  fuel : Option Nat := none
+  /-- The calls so far. `logs` contains only what was logged after the last one. -/
+  sent : List Sent := []
   deriving DecidableEq, Repr, Inhabited
 
 variable [H : Hash]
@@ -63,12 +81,14 @@ def Sym.returned (ρ : Val) (s : Sym) : EVM.Bytes :=
   | none => []
   | some i => ρ.reply i
 
+def W.address (ρ : Val) (w : W) : Address := Fin.ofNat _ (w.den ρ)
+
 /-- The refund counter and other accounts' warmth are left open: they change
 the price but never the behavior. -/
 structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
-  code : j.ledger.code = ρ.base.ledger.code
+  code : j.ledger.code = (ρ.world s.outer).ledger.code
+  body : j.ledger.code ρ.frame.codeAt = ρ.base.ledger.code ρ.frame.codeAt
   time : j.ledger.state.timestamp = ρ.base.ledger.state.timestamp
-  original : j.ledger.state.original = ρ.base.ledger.state.original
   depth : j.depth = ρ.base.depth
   balance : j.ledger.balance = (ρ.world s.outer).ledger.balance
   nonce : j.ledger.nonce = (ρ.world s.outer).ledger.nonce
@@ -81,6 +101,9 @@ structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
     (ρ.world s.outer).ledger.state.logs ++ (s.logs.reverse.map (SLog.den ρ))
   warm : ∀ k ∈ s.warm, j.warmSlot ρ.frame.owner (k.den ρ) = true
   asks : ∀ a ∈ s.asks, a.bytes ρ ∈ ρ.asked
+  /-- What is known about the target of the last call. -/
+  peer : ∀ x ∈ s.sent.head?, j.warm (x.target.address ρ) = true ∧
+    ρ.var (x.id+1) = (j.ledger.code (x.target.address ρ)).length
 
 /-- Everything but the gas. -/
 structure At (ρ : Val) (s : Sym) (p : Process) : Prop where
@@ -112,6 +135,9 @@ def Writes.within (n : Nat) (ws : Writes) : Bool :=
 
 def SLog.within (n : Nat) (l : SLog) : Bool := l.topics.all (W.within n) && l.data.within n
 
+def Sent.within (n : Nat) (x : Sent) : Bool :=
+  decide (x.id+1 < n) && x.target.within n && x.value.within n && x.data.within n && x.logs.all (SLog.within n)
+
 def Fact.within (n : Nat) : Fact → Bool
   | .test w _ => w.within n
   | .name i w => i < n && w.within n
@@ -120,7 +146,8 @@ def Fact.within (n : Nat) : Fact → Bool
 def Sym.within (n : Nat) (s : Sym) : Bool :=
   s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
   s.warm.all (W.within n) && s.logs.all (SLog.within n) && s.path.all (Fact.within n) &&
-  (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n && s.asks.all (W.within n)
+  (match s.ret with | none => true | some i => i < n) && s.epoch < n && s.outer < n && s.asks.all (W.within n) &&
+  s.sent.all (Sent.within n)
 
 variable {n : Nat} {ρ σ : Val} {s : Sym} {p : Process}
 
@@ -171,16 +198,16 @@ theorem Agree.holds (h : Agree n ρ σ) (ok : s.within n = true) (all : s.holds 
     s.holds σ := by
   simp only [Sym.within,Bool.and_eq_true] at ok
   intro f mem
-  exact (h.fact (List.all_eq_true.mp ok.1.1.1.1.2 f mem)).mpr (all f mem)
+  exact (h.fact (List.all_eq_true.mp ok.1.1.1.1.1.2 f mem)).mpr (all f mem)
 
 theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
     (l : Links ρ s j) : Links σ s j := by
   simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,_⟩,ws⟩,ts⟩,wm⟩,ls⟩,_⟩,_⟩,ep⟩,out⟩,as⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,_⟩,ws⟩,ts⟩,wm⟩,ls⟩,_⟩,_⟩,ep⟩,out⟩,as⟩,cs⟩ := ok
   constructor
-  · rw [h.base]; exact l.code
+  · rw [h.world _ out]; exact l.code
+  · rw [h.base,h.frame]; exact l.body
   · rw [h.base]; exact l.time
-  · rw [h.base]; exact l.original
   · rw [h.base]; exact l.depth
   · rw [h.world _ out]; exact l.balance
   · rw [h.world _ out]; exact l.nonce
@@ -197,11 +224,16 @@ theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
   · intro a mem
     rw [h.bytes (List.all_eq_true.mp as a mem),h.asked]
     exact l.asks a mem
+  · intro x mem
+    have ok := List.all_eq_true.mp cs x (List.mem_of_mem_head? mem)
+    simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at ok
+    rw [W.address,h.den ok.1.1.1.2,h.var _ ok.1.1.1.1]
+    exact l.peer x mem
 
 theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) : At σ s p := by
   have all := ok
   simp only [Sym.within,Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨st,mm⟩,_⟩,_⟩,_⟩,_⟩,_⟩,rt⟩,_⟩,_⟩,_⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨st,mm⟩,_⟩,_⟩,_⟩,_⟩,_⟩,rt⟩,_⟩,_⟩,_⟩,_⟩ := ok
   constructor
   · rw [h.frame]; exact r.env
   · exact r.pc

@@ -5,6 +5,7 @@ import Hence.Core.Exec.Range
 exactly is `stuck`, which no certificate accepts. -/
 namespace Hence.Core.Exec
 open EVM World World.Execution
+open World.Calls (endOf)
 
 inductive Kind where
   | returned | reverted
@@ -34,6 +35,9 @@ inductive Move where
   | ask (q : Query)
   | gas
   | stop (cost : Nat) (kind : Kind) (data : Mem)
+  /-- An external call. `s` is the state when it has returned. Its latest entry
+  of `sent` describes the call. -/
+  | call (cost : Nat) (s : Sym)
   | stuck (why : String)
   deriving Repr
 
@@ -122,6 +126,50 @@ def symJump (c : Code) (s : Sym) (cost : Nat) (d : W) (rest : List W) : Move :=
   | some t => if c.jumps t then .go cost 0 {s with pc := t, stack := rest} else .stuck "jump outside the table"
   | none => .stuck "symbolic jump target"
 
+/-- The literal in a transient slot, if it is known. -/
+def Writes.latest (k : Nat) : Writes → Option Nat
+  | [] => none
+  | (a,v) :: r => match a.num? with
+    | some n => if n = k then v.num? else latest k r
+    | none => none
+
+/-- Every method is closed. -/
+def Outside.shut (o : Outside) (s : Sym) : Bool :=
+  match o.guard with
+  | some g => match s.twrites.latest g with
+    | some v => v != 0 && (o.windows.lookup v).isNone
+    | none => false
+  | none => false
+
+/-- The frame has not changed the contract. -/
+def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty
+
+/-- The output range after call `id`, word by word. A short answer leaves the
+rest of the range as it was. -/
+def heard (id words : Nat) : Mem :=
+  (List.range words).map fun i => ⟨.word (.ite (.mkBin .lt (.size (.reply id)) (.lit (32*(i+1))))
+    (.word (.reply (id+1)) (32*i)) (.word (.reply id) (32*i))),0,32⟩
+
+/-- CALL, or STATICCALL with the value zero. A static call is harmless as long
+as the frame has changed nothing: only views can come back. -/
+def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
+  if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
+  if !(o.shut s || (static && s.still)) then .stuck "a call while other methods are open" else
+  if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
+  match i.num?, n.num?, out.num?, m.num? with
+  | some i, some n, some out, some m =>
+    if m % 32 ≠ 0 then .stuck "part of a word as the output of a call" else
+    let size := 32 * words (max s.mem.size (max (endOf i n) (endOf out m)))
+    let mem := s.mem.slice 0 size
+    let id := s.vars
+    .call (memCost size - memCost s.mem.size + 2600 + if static || value.num? = some 0 then 0 else 34000)
+      {s.step (.var id :: rest) with
+        mem := mem.put out (heard id (m/32))
+        ret := some id, outer := id, vars := id+2, logs := [], fuel := none
+        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs⟩ :: s.sent
+        path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
+  | _, _, _, _ => .stuck "symbolic range of a call"
+
 /-- Instructions with a fixed operand shape other than the binary ones. -/
 def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x00, _ => .stop 0 .returned []
@@ -143,6 +191,10 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none => .stuck "symbolic calldata offset"
   | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
   | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
+  | 0x3b, a :: r =>
+    match s.sent with
+    | x :: _ => if x.target = a then .go 100 0 (s.step (.var (x.id+1) :: r)) else .stuck "code of an unknown address"
+    | [] => .stuck "code of an unknown address"
   | 0x50, _ :: r => .go 2 0 (s.step r)
   | 0x51, off :: r =>
     match off.num? with
@@ -176,6 +228,14 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     if .readOnly false ∈ s.path then
       .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
     else .ask .readOnly
+  | 0xf1, g :: a :: v :: i :: n :: out :: m :: r =>
+    match c.outside with
+    | some o => symCall o s false g a v i n out m r
+    | none => .stuck "external call"
+  | 0xfa, g :: a :: i :: n :: out :: m :: r =>
+    match c.outside with
+    | some o => symCall o s true g a (.lit 0) i n out m r
+    | none => .stuck "external call"
   | 0xf3, off :: n :: _ => symHalt s .returned off n
   | 0xfd, off :: n :: _ => symHalt s .reverted off n
   | 0xfe, _ => .stop 0 .fault []
