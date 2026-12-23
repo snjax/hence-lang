@@ -1,0 +1,79 @@
+import Hence.Core.Sound.History
+import Hence.Core.Sound.Time
+
+/-! Properties that need increasing block times, in the open world.
+
+`Guarantee` holds for block times in any order. A property such as "the last
+change is not in the future" needs more. It is proved from the specifications
+alone, with `Package.Starts` and `Package.Lasting`, and then holds in every
+history whose block times never decrease. -/
+namespace Hence.Core.Open
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Calls World.Execution Storage Sound
+
+/-- One property for each contract of a family. -/
+abbrev Property := Child → Spec.State → Nat → Prop
+
+/-- It holds in the states that the specifications reach, if time goes forward. -/
+structure Property.Lasts (I : Property) (cs : List Child) : Prop where
+  starts : ∀ C ∈ cs, C.package.Starts (I C)
+  lasts : ∀ C ∈ cs, C.package.Lasting (I C)
+
+/-- A history whose block times never decrease. -/
+inductive Forward [H : Hash] (cs : List Child) (asked : List Bytes) : Chain → List Deed → Chain → Prop
+  | done (w : Chain) : Forward cs asked w [] w
+  | next {w v u : Chain} {k : State} {l l' : List Deed} (opens : Opens cs w k)
+      (later : blockTime w.state ≤ blockTime k) (steps : Steps cs asked false ⟨k,w.ours⟩ l v)
+      (rest : Forward cs asked v l' u) : Forward cs asked w (l ++ l') u
+
+/-- Every contract that rests when a visit begins has the property at that time. -/
+def Deed.Has [Hash] (I : Property) (asked : List Bytes) : Deed → Prop
+  | .visit v => ∃ φ, v.contract.package.At asked (account v.frame.owner v.world) φ ∧
+      ∀ s, φ = .idle s → Reached v.contract.package v.frame.owner s ∧ I v.contract s (blockTime v.world)
+  | _ => True
+
+variable {I : Property} {cs : List Child}
+
+/-- The property as something to know about resting contracts. -/
+def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) : Lore where
+  cs := cs
+  Holds C a now s := C ∈ cs ∧ Reached C.package a s ∧ I C s now
+  Ages now next := now ≤ next
+  reached h := h.2.1
+  born known real args flow := ⟨known,.born real.self args flow,lasts.starts _ known real args flow⟩
+  later known h moves := ⟨known,.later h.2.1 moves,(lasts.lasts _ known).moves moves h.2.2⟩
+  ages h more := ⟨h.1,h.2.1,(lasts.lasts _ h.1).ages h.2.2 more⟩
+
+section
+variable [H : Hash] {asked : List Bytes} {w v : Chain} {l : List Deed} {j : State}
+
+theorem Forward.history (past : Forward cs asked w l v) : History cs asked w l v := by
+  induction past with
+  | done w => exact .done w
+  | next opens _ steps _ ih => exact .next opens steps ih
+
+theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) :
+    Chronicle (I.lore cs lasts) asked w l v := by
+  induction past with
+  | done w => exact .done w
+  | next opens later steps _ ih => exact .next opens later steps ih
+
+/-- The property holds whenever one of our contracts is entered while it rests,
+    and at the end. -/
+theorem Certificate.lasting (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) (lasts : I.Lasts cs)
+    (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) :
+    (∀ d ∈ l, d.Has I asked) ∧
+    ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
+      C.package.At asked (account a w.state) (.idle s) := by
+  have ⟨met,_,rested⟩ := (past.chronicle lasts).explained cert steady safe (.none j)
+  refine ⟨fun d m => ?_,fun a C m => ?_⟩
+  · have held := (met d m).held
+    cases d with
+    | visit v => obtain ⟨φ,at_,holds⟩ := held; exact ⟨φ,at_,fun s e => (holds s e).2⟩
+    | birth | child => trivial
+  · have ⟨_,_,s,⟨_,past,has⟩,at_⟩ := rested.each a C m
+    exact ⟨s,past,has,at_⟩
+
+end
+end Hence.Core.Open
