@@ -17,14 +17,17 @@ contract Shop {
   event Sold(address, UInt, UInt)
 
   transition sell(count: UInt, price: UInt) {
-    require msg.value == count * price
-    require income + msg.value <= limit else "sold out"
-    Guest(msg.sender).tickets += count
+    require paid == count * price
+    require income + paid <= limit else "sold out"
+    Guest(caller).tickets += count
     sold += count
-    income += msg.value
-    emit Sold(msg.sender, count, msg.value)
+    income += paid
+    emit Sold(caller, count, paid)
   }
 
-  external view ticketsOf(guest: Guest) = guest.tickets
   external view totals() { return (sold, income) }
+
+  abi {
+    view ticketsOf = Guest.tickets
+  }
 }

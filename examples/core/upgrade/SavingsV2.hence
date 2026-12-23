@@ -12,44 +12,45 @@ contract SavingsV2 {
 
   constructor(bonus: UInt) {
     require bonus <= 100
-    admin = msg.sender
+    admin = caller
     basisPoints = 100 * bonus
   }
 
   external grant(to: Member, points: UInt) {
-    require msg.sender == admin
+    require caller == admin
     to.points += points + points * basisPoints / 10000
     supply = ?
   }
 
   external spend(points: UInt) {
-    Member(msg.sender).points -= points
+    Member(caller).points -= points
     supply = ?
   }
 
   external pass(to: Member, points: UInt) {
-    Member(msg.sender).points -= points
+    Member(caller).points -= points
     to.points += points
   }
 
   external setBonus(rate: UInt) {
-    require msg.sender == admin && rate <= 10000
+    require caller == admin && rate <= 10000
     basisPoints = rate
   }
 
   external nominate(next: address) {
-    require msg.sender == admin
+    require caller == admin
     successor = next
   }
 
   external accept() {
-    require msg.sender == successor && msg.sender != zero
-    admin = msg.sender
+    require caller == successor && caller != zero
+    admin = caller
     successor = zero
   }
 
-  external view pointsOf(member: Member) = member.points
-  external view totalPoints() = supply
   external view bonus() = basisPoints / 100
-  external view owner() = admin
+
+  abi {
+    view pointsOf = Member.points, totalPoints = supply, owner = admin
+  }
 }
