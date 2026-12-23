@@ -41,7 +41,7 @@ def Property.lore (I : Property) (cs : List Child) (lasts : I.Lasts cs) : Lore w
   Holds C a now s := C ∈ cs ∧ Reached C.package a s ∧ I C s now
   Ages now next := now ≤ next
   reached h := h.2.1
-  born known real args flow := ⟨known,.born real.self args flow,lasts.starts _ known real args flow⟩
+  born known real args flow := ⟨known,.born real args flow,lasts.starts _ known real args flow⟩
   later known h moves := ⟨known,.later h.2.1 moves,(lasts.lasts _ known).moves moves h.2.2⟩
   ages h more := ⟨h.1,h.2.1,(lasts.lasts _ h.1).ages h.2.2 more⟩
 

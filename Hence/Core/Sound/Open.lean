@@ -1,4 +1,5 @@
 import Hence.Core.Sound.System
+import Hence.Core.Sound.Alone
 
 /-! Our contracts in an open world.
 
@@ -233,7 +234,7 @@ end
 
 /-- The states that the specification alone allows from the creation on. -/
 inductive Reached (P : Package) (me : Address) : Spec.State → Prop
-  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+  | born {now : Nat} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
       (typed : Spec.accepts P.spec.creation.inputs args = true)
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
@@ -483,7 +484,7 @@ structure Certificate (cs : List Child) : Prop where
   names : (cs.map (·.name)).Nodup
   runtime : ∀ C ∈ cs, Frames C.package
   creation : ∀ C ∈ cs, C.package.Constructor C.init C.need
-  isolated : ∀ C ∈ cs, C.package.Isolated C.init
+  alone : ∀ C ∈ cs, C.package.Alone C.init
   affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true

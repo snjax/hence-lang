@@ -9,15 +9,8 @@ namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
 `P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
-occur. -/
-structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
-    (skip : List (List Nat)) : Prop where
-  source : Spec.parse source = .ok P.spec
-  guarantee : P.Guarantee init need
-  reasons : P.Reasons skip
-
-/-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
-every history in which foreign code runs before, between and during the calls of the contract.
+occur. The guarantee speaks about every history in which foreign code runs before,
+between and during the calls of the contract.
 `others` are the sources and the packages of the contracts that the guarantee covers as well, for
 example those that this one creates. -/
 structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
@@ -145,14 +138,9 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
-  if main.type.isAppOf ``Open.Guarantee then
-    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
-    elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
-  else
-    elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
-      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
+  elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
+      $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
   liftTermElabM (audit full)
 
 private def hexOf (bs : EVM.Bytes) : String :=
@@ -164,16 +152,9 @@ read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  let (says,args) := info.type.getAppFnArgs
-  let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
-    | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
-    | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
-    | _,_ => throwError "{root} does not state that a package is verified"
-  let others ← match othersE with
-    | none => pure []
-    | some e =>
-      let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
-      evalAs (List (String × Child)) (← mkAppM ``List #[pair]) e
+  let (``VerifiedOpen,#[sourceE,pkgE,initE,needE,skipE,othersE]) := info.type.getAppFnArgs
+    | throwError "{root} does not state that a package is verified"
+  let others ← evalAs (List (String × Child)) (← mkAppM ``List #[← mkAppM ``Prod #[.const ``String [],.const ``Child []]]) othersE
   let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
   let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
@@ -194,7 +175,7 @@ elab "core_report " name:ident : command => liftTermElabM do
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else "transactions"),("source",source),
+    ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>

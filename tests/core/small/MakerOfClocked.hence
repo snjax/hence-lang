@@ -1,0 +1,11 @@
+// OPEN
+// The model of CREATE has no block time, so a contract with this constructor cannot be created yet.
+import "Clocked.hence"
+
+contract MakerOfClocked {
+  state last: address
+  external make() {
+    let clocked = create Clocked()
+    last = clocked
+  }
+}

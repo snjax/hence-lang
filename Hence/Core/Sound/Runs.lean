@@ -798,7 +798,7 @@ theorem Mined.history (cert : Certificate cs) (safe : ¬ Collides H (width cs) a
         rcases List.mem_cons.mp m with e | m
         · cases e
           rw [show k.ledger.code o.me = C.package.runtime from ready.code]; exact cert.code C known
-        · have ⟨others,_⟩ := birth_world (cert.isolated C known) lawful args made
+        · have ⟨others,_⟩ := birth_world (cert.alone C known) lawful args made
           rw [(others c fun e => old c D m (e ▸ lawful.code)).1]; exact old c D m
     have ⟨l,u,more,full⟩ := ih s solid'
     refine ⟨_,u,.next (pause.opens solid)

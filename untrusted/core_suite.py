@@ -27,6 +27,7 @@ Exit code 0 means verified and 3 means rejected. Any other code is an error and 
 The last line of stdout is a JSON object. A verified package reports
 
   {"schema": "hence.core.report.v1", "status": "verified", "theorem": NAME,
+   "histories": "foreign code at any point",
    "sourceSha256": H, "creationSha256": H, "runtimeSha256": H,
    "blockGasLimit": N, "clock": N or null,
    "constructor": ENTRY, "methods": [ENTRY, ...],
@@ -46,6 +47,9 @@ contracts may answer anything that fits their interface. "gas" covers the contra
 constructor with the deposit of the code. The gas used inside its "calls"
 external calls comes on top. So does the price of the transaction and its input.
 Bound and price together must fit N.
+
+"histories" says that other code may run before, between and during the calls, and
+that this code is not limited to instructions which the model of the EVM knows.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -394,6 +398,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     for name, digest in digests(package).items():
         need(report[name] == digest, f"report names a different {name.removesuffix('Sha256')}")
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
+    need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     order = partial(json.dumps, sort_keys=True)
     actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
     need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
