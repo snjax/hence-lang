@@ -1,0 +1,15 @@
+// REFUSED condition
+// One method counts without a new name, so the count is not bounded by the names.
+contract Unlisted {
+  relation owner(address): address
+  state count: UInt
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 1
+  }
+  external bump() {
+    count += 1
+  }
+  abi { view ownerOf = owner, claimed = count }
+}

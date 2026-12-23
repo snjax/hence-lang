@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Every counted name is new, and there are fewer names than numbers, so the count always fits a word.
 contract Listing {
   relation owner(address): address
