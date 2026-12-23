@@ -403,12 +403,56 @@ private def solved (x : Commit) (g : MVarId) : MetaM MVarId := g.withContext do
     g ← put g proof `h
   return g
 
+/-- The unknowns of a linear condition, with products of literals only. `none` if it is not one. -/
+private partial def unknowns (e : Expr) (out : List Expr := []) : Option (List Expr) :=
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd,#[_,_,_,_,a,b]) | (``HSub.hSub,#[_,_,_,_,a,b]) => do unknowns b (← unknowns a out)
+  | (``HMul.hMul,#[_,_,_,_,a,b]) => do
+    guard (a.nat?.isSome || b.nat?.isSome)
+    unknowns b (← unknowns a out)
+  | (``HDiv.hDiv,#[_,_,_,_,a,b]) => do guard b.nat?.isSome; unknowns a out
+  | (``LE.le,#[_,_,a,b]) | (``LT.lt,#[_,_,a,b]) => do unknowns b (← unknowns a out)
+  | (``Eq,#[t,a,b]) => do guard (t.isConstOf ``Nat); unknowns b (← unknowns a out)
+  | (``Not,#[a]) => unknowns a out
+  | (n,_) =>
+    if e.nat?.isSome then some out
+    else if [``HMod.hMod,``HPow.hPow,``ite,``Or,``And].contains n || e.isForall then none
+    else some (if out.contains e then out else e :: out)
+
+/-- Linear arithmetic from the facts that the goal depends on. `linear` takes all facts and therefore
+    splits no cases, but a difference of natural numbers is two. -/
+private def direct (g : MVarId) : MetaM Bool := g.withContext do
+  let some start := unknowns (← instantiateMVars (← g.getType)) | return false
+  let mut seen := start
+  let mut left := #[]
+  let mut used := []
+  for d in ← getLCtx do
+    if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then
+      if let some us := unknowns (← instantiateMVars d.type) then left := left.push (d.toExpr,us)
+  repeat
+    let (near,far) := left.partition fun (_,us) => us.any seen.contains
+    if near.isEmpty then break
+    for (h,us) in near do
+      used := h :: used
+      for u in us do unless seen.contains u do seen := u :: seen
+    left := far
+  let old ← saveState
+  let done ← try Tactic.limited 100000 do
+      let some g ← g.falseOrByContra | return
+      g.withContext do
+        let negated := (← getLCtx).lastDecl.toList.map (·.toExpr)
+        Omega.omega (negated ++ used) g {}
+    catch _ => pure none
+  if done.isNone then old.restore
+  return done.isSome
+
 /-- The arithmetic that is left. -/
 private def close (x : Commit) (g : MVarId) : M Unit := do
   let some g ← simpAll g | return
   let g ← solved x (← relevant g)
   for g in ← pieces g do
     if ← linear g then continue
+    if ← direct g then continue
     match ← search g 400 with
     | some e => note x g e "false"
     | none => modify fun f => {f with later := f.later.push (x,g)}
