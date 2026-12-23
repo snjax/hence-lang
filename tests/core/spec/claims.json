@@ -364,6 +364,12 @@
  "tests/core/small/GuestList.hence": [
   "10 proved"
  ],
+ "tests/core/small/Jar.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/JarV2.hence": [
+  "0 proved"
+ ],
  "tests/core/small/LevelOfThree.hence": [
   "5 proved"
  ],
