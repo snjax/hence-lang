@@ -1,0 +1,290 @@
+import Hence.Core.Exec.Rules
+
+/-! When a commit of the specification reaches the tables that the code wrote.
+
+Two states are compared at finitely many places. Sums over whole tables turn
+into sums over the places that changed. -/
+namespace Hence.Core.Spec
+open EVM
+
+/-- The state after a list of writes, newest first. -/
+def State.puts (s : State) : List (String × List Nat × Nat) → State
+  | [] => s
+  | (t,ks,v) :: r => fun t' ks' => if t' = t ∧ ks' = ks then v else s.puts r t' ks'
+
+theorem State.puts_else {s : State} {ps : List (String × List Nat × Nat)} {t : String} {ks : List Nat}
+    (h : ∀ p ∈ ps, ¬ (t = p.1 ∧ ks = p.2.1)) : s.puts ps t ks = s t ks := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    change (if t = p.1 ∧ ks = p.2.1 then _ else s.puts ps t ks) = _
+    rw [ite_eq_right (h p List.mem_cons_self)]
+    exact ih fun x m => h x (List.mem_cons_of_mem _ m)
+
+/-! ### Sums -/
+
+theorem sum_split (f : List Nat → Nat) (xs ks : List (List Nat)) (nd : xs.Nodup) (sub : xs ⊆ ks)
+    (nk : ks.Nodup) : (ks.map f).sum = (xs.map f).sum + ((ks.filter (· ∉ xs)).map f).sum := by
+  have perm : ks.Perm (xs ++ ks.filter (· ∉ xs)) := by
+    refine (List.perm_ext_iff_of_nodup nk ?_).mpr fun a => ?_
+    · refine List.nodup_append.mpr ⟨nd,nk.filter _,fun a ha b hb e => ?_⟩
+      subst e
+      simp only [List.mem_filter,decide_eq_true_eq] at hb
+      exact hb.2 ha
+    · simp only [List.mem_append,List.mem_filter,decide_eq_true_eq]
+      constructor
+      · intro h; by_cases m : a ∈ xs
+        · exact .inl m
+        · exact .inr ⟨h,m⟩
+      · rintro (h | h)
+        · exact sub h
+        · exact h.1
+  rw [(perm.map f).sum_nat,List.map_append,List.sum_append]
+
+theorem dedupe (xs : List (List Nat)) : ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks := by
+  induction xs with
+  | nil => exact ⟨[],List.nodup_nil,List.nil_subset _⟩
+  | cons x xs ih =>
+    obtain ⟨ks,nd,sub⟩ := ih
+    by_cases m : x ∈ ks
+    · exact ⟨ks,nd,List.cons_subset.mpr ⟨m,sub⟩⟩
+    · exact ⟨x :: ks,List.nodup_cons.mpr ⟨m,nd⟩,List.cons_subset.mpr
+        ⟨List.mem_cons_self,fun a h => List.mem_cons_of_mem _ (sub h)⟩⟩
+
+/-- A finite list with all entries of two tables. -/
+theorem Total.common {s t : State} {T : String} {n m : Nat} (a : Total s T n) (b : Total t T m)
+    (xs : List (List Nat)) : ∃ ks : List (List Nat), ks.Nodup ∧ xs ⊆ ks ∧
+      (ks.map (s T)).sum = n ∧ (ks.map (t T)).sum = m := by
+  obtain ⟨u,_,hu⟩ := a
+  obtain ⟨v,_,hv⟩ := b
+  obtain ⟨ks,nd,sub⟩ := dedupe (u ++ v ++ xs)
+  refine ⟨ks,nd,fun x m => sub ?_,hu _ nd fun x m => sub ?_,hv _ nd fun x m => sub ?_⟩ <;> simp [m]
+
+theorem Total.le {s : State} {T : String} {n : Nat} (h : Total s T n) (xs : List (List Nat))
+    (nd : xs.Nodup) : (xs.map (s T)).sum ≤ n := by
+  obtain ⟨ks,nk,sub,e,_⟩ := h.common h xs
+  rw [← e,sum_split _ xs ks nd sub nk]
+  exact Nat.le_add_right _ _
+
+/-- Two totals differ by the places where the tables differ. -/
+theorem Total.diff {s t : State} {T : String} {n m : Nat} (a : Total s T n) (b : Total t T m)
+    (xs : List (List Nat)) (nd : xs.Nodup) (same : ∀ k, k ∉ xs → t T k = s T k) :
+    n + (xs.map (t T)).sum = m + (xs.map (s T)).sum := by
+  obtain ⟨ks,nk,sub,e,e'⟩ := a.common b xs
+  have rest : ((ks.filter (· ∉ xs)).map (t T)).sum = ((ks.filter (· ∉ xs)).map (s T)).sum := by
+    congr 1
+    refine List.map_congr_left fun k m => same k ?_
+    simpa using (List.mem_filter.mp m).2
+  rw [sum_split _ xs ks nd sub nk] at e e'
+  omega
+
+/-- The new total, given the change at the touched places. -/
+theorem Total.move {s t : State} {T : String} {n m : Nat} (a : Total s T n)
+    (xs : List (List Nat)) (nd : xs.Nodup) (same : ∀ k, k ∉ xs → t T k = s T k)
+    (eq : n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) : Total t T m := by
+  obtain ⟨u,cover,hu⟩ := a
+  refine ⟨u ++ xs,fun k nz => ?_,fun ks nk sub => ?_⟩
+  · by_cases mem : k ∈ xs
+    · exact List.mem_append_right _ mem
+    · exact List.mem_append_left _ (cover k (by rwa [← same k mem]))
+  · have inside : xs ⊆ ks := fun x m => sub (List.mem_append_right _ m)
+    have e := hu ks nk fun x m => sub (List.mem_append_left _ m)
+    have rest : ((ks.filter (· ∉ xs)).map (t T)).sum = ((ks.filter (· ∉ xs)).map (s T)).sum := by
+      congr 1
+      refine List.map_congr_left fun k m => same k ?_
+      simpa using (List.mem_filter.mp m).2
+    rw [sum_split _ xs ks nd inside nk] at e ⊢
+    omega
+
+theorem Total.empty (T : String) : Total State.empty T 0 := by
+  have zero (ks : List (List Nat)) : (ks.map (State.empty T)).sum = 0 := by
+    induction ks with
+    | nil => rfl
+    | cons k ks ih => rw [List.map_cons,List.sum_cons,ih]; rfl
+  exact ⟨[],fun _ h => absurd rfl h,fun ks _ _ => zero ks⟩
+
+/-! ### Commits -/
+
+variable {p : Core.Spec} {first : Bool} {s : State} {us : List Update}
+
+/-- One touched place does not contradict itself and is covered. -/
+def Sound (us : List Update) (s : State) (x : String × List Nat) : Prop :=
+  clash (deltas us x.1 x.2) = false ∧ debits (deltas us x.1 x.2) ≤ s x.1 x.2
+
+/-- One touched place ends with the value in `t`. -/
+def Reaches (us : List Update) (s t : State) (x : String × List Nat) : Prop :=
+  if solved (deltas us x.1 x.2) then credits (deltas us x.1 x.2) ≤ t x.1 x.2
+  else t x.1 x.2 = result (deltas us x.1 x.2) (s x.1 x.2)
+
+theorem changes_iff (xs : List (String × List Nat)) {t : State} (cover : ∀ x ∈ touched us, x ∈ xs)
+    (same : ∀ T k, (T,k) ∉ xs → t T k = s T k) :
+    Changes us s t ↔ ∀ x ∈ xs, Reaches us s t x := by
+  constructor
+  · intro h x _; exact h x.1 x.2
+  · intro h T k
+    by_cases mem : (T,k) ∈ xs
+    · exact h _ mem
+    · dsimp only
+      rw [deltas_none fun m => mem (cover _ m),same T k mem]
+      rfl
+
+theorem Changes.outside (xs : List (String × List Nat)) {t : State} (cover : ∀ x ∈ touched us, x ∈ xs)
+    (h : Changes us s t) : ∀ T k, (T,k) ∉ xs → t T k = s T k := by
+  intro T k mem
+  have := h T k
+  rw [deltas_none fun m => mem (cover _ m)] at this
+  exact this
+
+private theorem calm_ {xs : List (String × List Nat)} (cover : ∀ x ∈ touched us, x ∈ xs)
+    (each : ∀ x ∈ xs, Sound us s x) : ¬ us.any (fun u => clash (deltas us u.table u.keys)) = true := by
+  intro h
+  obtain ⟨u,m,bad⟩ := List.any_eq_true.mp h
+  have := (each _ (cover _ (List.mem_map.mpr ⟨u,m,rfl⟩))).1
+  rw [bad] at this
+  cases this
+
+private theorem covered_ {xs : List (String × List Nat)} (cover : ∀ x ∈ touched us, x ∈ xs)
+    (each : ∀ x ∈ xs, Sound us s x) :
+    us.all (fun u => funded (deltas us u.table u.keys) (s u.table u.keys)) = true :=
+  List.all_eq_true.mpr fun u m => decide_eq_true (each _ (cover _ (List.mem_map.mpr ⟨u,m,rfl⟩))).2
+
+/-- The commit reaches `t`. `alone` is only needed where the specification
+    leaves a value open. -/
+theorem commit_reaches {t : State} (xs : List (String × List Nat))
+    (some_ : us ≠ [] ∨ first = true)
+    (cover : ∀ x ∈ touched us, x ∈ xs) (each : ∀ x ∈ xs, Sound us s x)
+    (same : ∀ T k, (T,k) ∉ xs → t T k = s T k) (reach : ∀ x ∈ xs, Reaches us s t x)
+    (valid : Valid p t) (keeps : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t)
+    (alone : us.any (fun u => solved (deltas us u.table u.keys)) = true →
+      ∀ t', Solution p first us s t' → (∀ T k, (T,k) ∉ xs → t' T k = s T k) →
+        ∀ x ∈ xs, t' x.1 x.2 = t x.1 x.2) :
+    commit p first s us = .ok t := by
+  have changes := (changes_iff xs cover same).mpr reach
+  have sol : Solution p first us s t := ⟨changes,valid,keeps⟩
+  unfold commit
+  rw [ite_eq_right (fun h => by rcases some_ with a | a; exact a h.1; rw [a] at h; cases h.2),
+    ite_eq_right (calm_ cover each),ite_eq_right (not_not_intro (covered_ cover each))]
+  split
+  · next open_ =>
+    have only : ∀ t', Solution p first us s t' → t' = t := by
+      intro t' h
+      have out := h.1.outside xs cover
+      funext T k
+      by_cases mem : (T,k) ∈ xs
+      · exact alone open_ t' h out _ mem
+      · rw [out T k mem,same T k mem]
+    have best : Best p first us s t := by
+      refine ⟨sol,fun t' h => ?_⟩
+      cases only t' h
+      refine ⟨fun u _ => ?_,.inl rfl⟩
+      unfold Update.Prefers
+      split
+      · exact Nat.le_refl _
+      · exact Nat.le_refl _
+      · rfl
+    have ex : ∃ t, Best p first us s t := ⟨t,best⟩
+    rw [dite_eq_left ex,only _ ex.choose_spec.1]
+  · next closed =>
+    have state : s.update us = t := by
+      funext T k
+      by_cases mem : (T,k) ∈ xs
+      · have := reach _ mem
+        unfold Reaches at this
+        by_cases tm : (T,k) ∈ touched us
+        · obtain ⟨u,m,e⟩ := List.mem_map.mp tm
+          cases e
+          rw [ite_eq_right fun h => closed (List.any_eq_true.mpr ⟨u,m,h⟩)] at this
+          exact this.symm
+        · rw [deltas_none tm] at this
+          have r : t T k = s T k := this
+          rw [r]; unfold State.update; rw [deltas_none tm]; rfl
+      · rw [same T k mem]; unfold State.update; rw [deltas_none fun m => mem (cover _ m)]; rfl
+    dsimp only
+    rw [state,ite_eq_right (not_not_intro valid.1),ite_eq_left sol]
+
+/-- A debit without cover, or a value outside its type. -/
+theorem commit_fails (xs : List (String × List Nat)) (inside : ∀ x ∈ xs, x ∈ touched us)
+    (calm : ∀ u ∈ us, clash (deltas us u.table u.keys) = false)
+    (bad : (∃ x ∈ xs, s x.1 x.2 < debits (deltas us x.1 x.2)) ∨
+      (∀ u ∈ us, solved (deltas us u.table u.keys) = false) ∧ us ≠ [] ∧
+        ∃ x ∈ xs, ∃ T ∈ p.tables, T.name = x.1 ∧
+          T.value.has (result (deltas us x.1 x.2) (s x.1 x.2)) = false) :
+    commit p first s us = .fail := by
+  have some_ : us ≠ [] := by
+    rcases bad with ⟨x,m,_⟩ | ⟨_,h,_⟩
+    · intro e; rw [e] at inside; exact absurd (inside x m) List.not_mem_nil
+    · exact h
+  have calm' : ¬ us.any (fun u => clash (deltas us u.table u.keys)) = true := by
+    intro h; obtain ⟨u,m,b⟩ := List.any_eq_true.mp h; rw [calm u m] at b; cases b
+  unfold commit
+  rw [ite_eq_right (fun h => some_ h.1),ite_eq_right calm']
+  split
+  · rfl
+  · next all =>
+    have all := Classical.not_not.mp all
+    rcases bad with ⟨x,m,less⟩ | ⟨known,_,x,m,T,tm,name,wide⟩
+    · obtain ⟨u,um,e⟩ := List.mem_map.mp (inside x m)
+      subst e
+      have := of_decide_eq_true (List.all_eq_true.mp all u um)
+      exact absurd this (Nat.not_le_of_gt less)
+    · rw [ite_eq_right fun h => by
+        obtain ⟨u,um,b⟩ := List.any_eq_true.mp h
+        rw [known u um] at b; cases b]
+      dsimp only
+      rw [ite_eq_left]
+      intro typed
+      have := typed T tm x.2
+      rw [name] at this
+      unfold State.update at this
+      rw [wide] at this
+      cases this
+
+/-- Values of the declared types stay so if every written value fits. -/
+theorem typed_puts {tables : List Table} {ps : List (String × List Nat × Nat)} (old : Typed tables s)
+    (new : ∀ q ∈ ps, ∀ t ∈ tables, t.name = q.1 → t.value.has q.2.2 = true) :
+    Typed tables (s.puts ps) := by
+  intro t mem keys
+  induction ps with
+  | nil => exact old t mem keys
+  | cons q ps ih =>
+    change t.value.has (if t.name = q.1 ∧ keys = q.2.1 then q.2.2 else s.puts ps t.name keys) = true
+    split
+    · next h => exact new q List.mem_cons_self t mem h.1
+    · exact ih fun x m => new x (List.mem_cons_of_mem _ m)
+
+theorem typed_empty {tables : List Table} (zero : ∀ t ∈ tables, t.value.has 0 = true) :
+    Typed tables State.empty := fun t m _ => zero t m
+
+/-- Nothing changes, although the code may write old values again. -/
+theorem commit_quiet {ps : List (String × List Nat × Nat)}
+    (same : ∀ q ∈ ps, q.2.2 = s q.1 q.2.1) : commit p false s [] = .ok (s.puts ps) := by
+  rw [commit_nil]
+  congr 1
+  induction ps with
+  | nil => rfl
+  | cons q ps ih =>
+    funext t ks
+    change _ = if t = q.1 ∧ ks = q.2.1 then q.2.2 else s.puts ps t ks
+    split
+    · next h => rw [same q List.mem_cons_self,h.1,h.2]
+    · rw [← ih fun x m => same x (List.mem_cons_of_mem _ m)]
+
+/-- The total that a sum invariant fixes. -/
+theorem total_of {T : String} {e : Expr} {v : Nat} (valid : Valid p s) (i : Invariant)
+    (mem : i ∈ p.invariants) (rule : i.rule = .sum T e) (eval : e.eval s nobody [] = some v) :
+    Total s T v := by
+  have := valid.2 i mem
+  rw [rule] at this
+  obtain ⟨n,h,total⟩ := this
+  rw [eval] at h
+  cases h
+  exact total
+
+theorem holds_sum {T : String} {e : Expr} {v : Nat} (eval : e.eval s nobody [] = some v)
+    (total : Total s T v) : (Rule.sum T e).Holds s := ⟨v,eval,total⟩
+
+/-- Facts about another solution at the touched places. -/
+theorem solution_facts {t : State} (sol : Solution p first us s t) (xs : List (String × List Nat)) :
+    ∀ x ∈ xs, Reaches us s t x := fun x _ => sol.1 x.1 x.2
+
+end Hence.Core.Spec

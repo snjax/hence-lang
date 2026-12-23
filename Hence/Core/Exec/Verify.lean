@@ -8,6 +8,10 @@ open Lean Meta Elab Command Term
 
 initialize registerTraceClass `Hence.core
 
+/-- Only paths whose label contains this text are tried. For debugging: a run
+with a filter never ends in a certificate. -/
+register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
+
 private unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
 @[implemented_by evalUnsafe]
@@ -51,6 +55,16 @@ private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM 
   if value.hasExprMVar then throwError "the proof of {name} has holes"
   addDecl (.thmDecl {name, levelParams := [], type, value})
 
+/-- Proves a statement by one run of the prover. -/
+private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
+  unless rest.isEmpty do throwError "open"
+  let value ← instantiateMVars goal
+  if value.hasSyntheticSorry || value.hasSorry then throwError "open"
+  if value.hasExprMVar then throwError "the proof of {name} has holes"
+  addDecl (.thmDecl {name, levelParams := [], type, value})
+
 private def kindName : Exec.Kind → String
   | .returned => "success"
   | .reverted => "revert"
@@ -69,10 +83,15 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
     let events := root ++ `events
     let errors := root ++ `errors
     let specE ← mkAppM ``Package.spec #[pkgE]
-    for (n,proj,lit) in [(events,``Spec.events,toExpr P.spec.events),(errors,``Spec.errors,toExpr P.spec.errors)] do
+    for (n,proj,lit) in [(events,``Spec.events,toExpr P.spec.events),
+        (errors,``Spec.errors,toExpr P.spec.errors),
+        (root ++ `tables,``Spec.tables,toExpr P.spec.tables),
+        (root ++ `invariants,``Spec.invariants,toExpr P.spec.invariants)] do
       let type ← mkEq (← mkAppM proj #[specE]) lit
       let value ← mkEqRefl lit
       addDecl (.thmDecl {name := n, levelParams := [], type, value})
+      let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+      addSimpTheorem ext n true false .local 1000
     let mut open_ := 0
     let mut parts : Array Expr := #[]
     let mut proofs : Array (Array Name) := #[]
@@ -95,10 +114,8 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
             let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
             let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
             let mnI := id mn
-            let evI := id events
-            let erI := id errors
             let (left,_) ← Elab.runTactic goal.mvarId!
-              (← `(tactic| (core_normal $mnI:ident $evI:ident $erI:ident; try exact rfl)))
+              (← `(tactic| (core_normal $mnI:ident; try exact rfl)))
             unless left.isEmpty do throwError "{m.name}: the specification has no normal form"
             let xs := #[inst,σ,s]
             let normal ← instantiateMVars rhs
@@ -128,16 +145,19 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
             let LE ← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low)
             entries := entries.push (← mkAppM ``Prod.mk #[lE,LE])
             let type := mkAppN (.const ``Exec.Condition []) #[pkgE,wayE,lE,LE]
-            let leafI := id (tag "leaf")
-            let lowI := id (tag "tables")
-            let methI := id (root ++ (`method).appendIndexAfter i)
-            let flowI := id flow
-            let tac ← match w with
-              | .method _ => `(by core_path $leafI:ident $lowI:ident $methI:ident $flowI:ident)
-              | _ => `(by core_idle $leafI:ident)
             names := names.push (tag "path")
+            unless ((hence.core.only.get (← getOptions)).isEmpty ||
+                (at_.splitOn (hence.core.only.get (← getOptions))).length > 1) do
+              open_ := open_+1
+              continue
             let t0 ← IO.monoMsNow
-            try prove (tag "path") type tac
+            try match w with
+              | .method m =>
+                let k : Verify.Known := {
+                  package := pkgE, spec := P.spec, leaf := tag "leaf", low := tag "tables",
+                  method := root ++ (`method).appendIndexAfter i, flow, kind := l.kind, inputs := m.inputs}
+                solve (tag "path") type (path k)
+              | _ => solve (tag "path") type (idle (tag "leaf"))
             catch e =>
               open_ := open_+1
               logErrorAt name m!"{at_}: open condition{indentD e.toMessageData}"
