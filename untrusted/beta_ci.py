@@ -46,9 +46,11 @@ SUITES = {
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [
         ANVIL,
-        ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Reverts"),
+        ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
         (*PY, "tests/core/spec/test_spec.py"),
         (*PY, "tests/core/spec/test_pools.py"),
+        (*PY, "tests/core/spec/test_replay.py"),
+        (*PY, "scripts/test_core_token.py"),
         (*PY, "scripts/test_core_stock.py"),
         (*PY, "scripts/test_core_random.py"),
         (*PY, "scripts/test_core_pool.py"),

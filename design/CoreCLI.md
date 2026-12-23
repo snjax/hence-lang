@@ -12,7 +12,7 @@ Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/h
 
 `build` and `verify` also accept `--callee SOURCE PACKAGE` for every contract that the source calls as `certified` or creates. Each of these packages is verified against its source.
 
-`--block-gas-limit N` changes the limit from 16,777,216. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
+`--block-gas-limit N` sets the gas limit of one transaction, 16,777,216 by default. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
 
 `hence` keeps exit code 1 for errors and passes on code 3 when the checker rejects a package, so a script can tell a failed proof from a broken installation.
 

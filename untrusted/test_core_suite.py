@@ -34,7 +34,7 @@ parser.add_argument("--first", action="store_true")
 args = parser.parse_args()
 source, package, limit = args.source.read_text(), args.package, args.block_gas_limit
 GAS = 40_000_000 if FAULT == "expensive" else 50_000
-START, SIZE = 4, 16  # length of the dispatcher and of one method
+START, SIZE = 4, 20  # length of the dispatcher and of one method
 digest = lambda data: sha256(data).hexdigest()
 
 def values(source, key):
@@ -72,14 +72,15 @@ def read(package):
     return [bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex")]
 
 def compile(source, created):
-    """JUMPDEST, PUSH9 with a hash of the method's source line, then PUSH0 SLOAD OR SSTORE STOP."""
+    """JUMPDEST, PUSH9 with a hash of the method's source line, PUSH0 SLOAD OR, a call or padding, SSTORE STOP."""
     runtime = bytes.fromhex("5f355000")
-    for method in METHODS[values(source, "contract")[0]]:
+    for method, kinds in METHODS[values(source, "contract")[0]].items():
         if method != "constructor":
             line, = (x for x in source.splitlines() if x.startswith(method.split("(")[0] + ":"))
             if FAULT == "drops-require":
                 line = line.replace("require n != 7, ", "")
-            runtime += bytes.fromhex("5b68") + sha256(line.encode()).digest()[:9] + bytes.fromhex("5f54175500")
+            runtime += bytes.fromhex("5b68") + sha256(line.encode()).digest()[:9] + bytes.fromhex(
+                "5f5417" + ("f1600057" if "external-call" in kinds else "5b5b5b5b") + "5500")
     runtime += b"".join(created)
     return bytes.fromhex("6001600255") + runtime, runtime
 
@@ -107,7 +108,8 @@ if args.action == "build":
     (package / "runtime.hex").write_text("0x" + runtime.hex())
     (package / "abi.json").write_text("[]")
     image = lambda code: dict(size=len(code), sha256=digest(code))
-    (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), methods=[
+    calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
+    (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
         dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)])))
 else:
     expected = creation, runtime
@@ -221,7 +223,7 @@ class Gate(unittest.TestCase):
     def common(self, *methods):
         return ["runtime only stops", "runtime only reverts", "runtime only is invalid",
                 *(f"{m} {word}" for m in methods for word in ("reverts", "is invalid")),
-                "block gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]
+                "gas limit below a stated bound", "runtime differs from the installed code", "missing hints"]
 
     def test_every_control_must_be_rejected(self):
         methods = "constructor", "spend(uint256)", "give(uint256)"
@@ -237,6 +239,7 @@ class Gate(unittest.TestCase):
                           case["source"] == "Shop.hence" and run(case, *args)):
             self.every_control([
                 *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
+                "failed call 1 is ignored",
                 *(f"created Sample {word}" for word in ("reverts", "is invalid")),
                 *(f"callee {name} {fault}" for name in ("Coin", "Sample")
                   for fault in ("is missing", "reverts", "differs from its source"))], only="shop")
@@ -277,7 +280,8 @@ class Gate(unittest.TestCase):
     def test_callees_and_premises(self):
         shop = self.add_shop()
         for fault, message in {"premise": "has the premises", "hidden-premise": "has the premises",
-                               "unbound": "binds different callees", "uncounted": "does not count its calls"}.items():
+                               "unbound": "binds different callees", "no-calls": "no check of an external call",
+                               "uncounted": "does not count its calls"}.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault, only="shop")
         shop["creates"] = {"Coin": "open()"}

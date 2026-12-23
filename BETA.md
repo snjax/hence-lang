@@ -50,7 +50,8 @@ The suite checks each case as follows. It builds the package, moves it to anothe
 * the whole runtime, one method or the constructor always reverts, hits an invalid opcode or, for the runtime, stops at once
 * the package comes from a source that also refuses one input value
 * the source changes, or an opcode changes in both images
-* a claimed gas bound is lower than the storage accesses it must pay for, or the block limit is lower than a stated bound
+* a claimed gas bound is lower than the storage accesses it must pay for, or the transaction gas limit leaves no room for a stated bound
+* the runtime ignores that an external call failed
 * the runtime differs from the installed code, or the hints are missing
 * a verified callee is missing, always reverts or does not match its source
 * a contract that the case creates always reverts or hits an invalid opcode
