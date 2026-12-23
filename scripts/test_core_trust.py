@@ -63,15 +63,21 @@ class Trust(unittest.TestCase):
         self.assertLessEqual(set(reports[0]["axioms"]), {"propext", "Classical.choice", "Quot.sound"})
 
     def test_false_result(self):
-        """The form of a result of compiled code is not enough either. It has to be true."""
-        lie = ("axiom x._native.native_decide.ax_1 : (1 == {right} && true) = true\n"
+        """The form of a result of compiled code is not enough either. It has to be true. If nobody can evaluate it
+        here, as with a definition that has no code, the error must not call it false."""
+        lie = ("noncomputable def dark : Nat := 1\n"
+               "axiom x._native.native_decide.ax_1 : (1 == {right} && true) = true\n"
                "theorem forged : type_of% @verified := have _ := x._native.native_decide.ax_1; verified\n"
                "core_report forged\nend Certificate\n")
-        for right, accepted in (1, True), (2, False):
+        for right, said in (1, None), (2, "it evaluates to false:\n  1 == 2 && true"), ("dark", "it cannot be evaluated again"):
             with self.subTest(right):
                 reports, errors, err = self.lean(self.text.replace("end Certificate\n", lie.format(right=right)))
-                self.assertEqual(len(reports), 1 + accepted, errors or err)
-                self.assertEqual(errors, [] if accepted else ["Certificate.forged assumes Certificate.x._native.native_decide.ax_1"])
+                self.assertEqual(len(reports), 2 if said is None else 1, errors or err)
+                self.assertEqual(len(errors), said is not None, errors)
+                for e in errors:
+                    self.assertTrue(e.startswith("Certificate.forged assumes Certificate.x._native.native_decide.ax_1. "), e)
+                    self.assertIn(said, e)
+                    self.assertEqual("dark" in e.split("The reason:")[-1], right == "dark", e)
 
     def test_tables_without_a_place(self):
         places = self.out.hints["places"]
