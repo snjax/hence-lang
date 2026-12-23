@@ -1,0 +1,82 @@
+// One trade in a pool of three dollar tokens.
+contract Exchange {
+  enum Coin { dai, usdc, usdt }
+
+  interface ERC20 {
+    transfer(to: address, amount: UInt): bool
+    transferFrom(from: address, to: address, amount: UInt): bool
+  }
+  endpoint Token using ERC20 certified Token
+
+  // Reserves are compared in units of 10^-18 dollars.
+  const unit[Coin] = [1, 10^12, 10^12]
+  const parts = 10^10
+  // The protocol accepts at most 10^12 dollars of each coin.
+  const cap = 10^30
+
+  state token: Token[Coin]
+  state reserve: UInt[Coin]
+  state accrued: UInt[Coin]
+  state amplification, fee, adminShare: UInt
+
+  invariant 0 < amplification && amplification <= 10^6
+  invariant fee <= parts && adminShare <= parts
+  invariant reserve[dai] * unit[dai] <= cap
+  invariant reserve[usdc] * unit[usdc] <= cap
+  invariant reserve[usdt] * unit[usdt] <= cap
+
+  // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
+  // S is the sum and P the product of the balances.
+  curve level(x: UInt[Coin], A: UInt) = D {
+    let S = sum k in Coin { x[k] }
+    let Q = 27 * product k in Coin { x[k] }
+    D^4 + 3*A*D*Q == (3*A*S + D) * Q
+  }
+
+  event Exchanged(indexed address, Coin@int128, UInt, Coin@int128, UInt)
+
+  constructor(tokens: Token[Coin], A: UInt, rate: UInt, share: UInt) {
+    require 0 < A && A <= 10^6 && rate <= parts && share <= parts
+    token = tokens
+    amplification = A
+    fee = rate
+    adminShare = share
+  }
+
+  external fund(amounts: UInt[Coin]) {
+    each k in Coin {
+      require amounts[k] > 0 && (reserve[k] + amounts[k]) * unit[k] <= cap
+      require call token[k].transferFrom(msg.sender, self, amounts[k])
+      reserve[k] += amounts[k]
+    }
+  }
+
+  external exchange(i: Coin@int128, j: Coin@int128, amount: UInt, minimum: UInt) {
+    require i != j
+    let x = reserve * unit
+    each k in Coin { require x[k] > 0 }
+    require x[i] + amount * unit[i] <= cap
+    // The level never falls, so it is rounded up and so is the balance that stays.
+    let D = min ? { level(x, amplification) <= D }
+    let y = min ? { level(each k in Coin {
+      if k == j then y else if k == i then x[k] + amount * unit[k] else x[k]
+    }, amplification) >= D }
+
+    let gross = x[j] - y
+    let charge = gross * fee / parts
+    let paid = (gross - charge) / unit[j]
+    let admin = charge * adminShare / parts / unit[j]
+    require paid >= minimum else "Exchange resulted in fewer coins than expected"
+
+    require call token[i].transferFrom(msg.sender, self, amount)
+    require call token[j].transfer(msg.sender, paid)
+    reserve[i] += amount
+    reserve[j] -= paid + admin
+    accrued[j] += admin
+    emit Exchanged(msg.sender, i, amount, j, paid)
+    return paid
+  }
+
+  external view balances(i: Coin) = reserve[i]
+  external view admin_balances(i: Coin) = accrued[i]
+}

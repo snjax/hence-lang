@@ -1,0 +1,268 @@
+import Hence.Core.Spec.Resolve
+
+/-!
+The specification of a whole source file. `Spec.parse` is the only entry point
+that a certificate needs.
+-/
+namespace Hence.Core.Spec.Resolve
+open Surface (Term Type' Param Source Stmt Head Peer Law Decl Contract)
+
+/-- Declarations of an extended contract come first. -/
+def inherit (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
+  | 0, _ => throw "circular extends"
+  | n+1, c => match c.base with
+    | none => pure c.decls
+    | some (name,without) => do
+      let some b := all.find? (·.name == name) | throw s!"unknown contract {name}"
+      let rows ← inherit all n b
+      let named (x : String) : Decl → Bool
+        | .method h .. => h.name == x
+        | .event e _ | .error e _ => e == x
+        | _ => false
+      for x in without do
+        unless rows.any (named x ·.2) do throw s!"{name} has no {x}"
+      return rows.filter (fun (_,d) => !without.any (named · d)) ++ c.decls
+
+private def unique (what : String) (xs : List String) : M Unit := do
+  let mut seen : List String := []
+  for x in xs do
+    if seen.contains x then throw s!"{what} {x} is declared twice"
+    seen := x :: seen
+
+private def trustOf : Option (String × String) → Trust
+  | none => .abi
+  | some ("assumed",x) => .assumed x
+  | some (_,x) => .certified x
+
+/-- Names of types may be used before their declaration. -/
+def types (rows : List (Nat × Decl)) : M Globals := do
+  let mut g : Globals := {}
+  for (line,d) in rows do
+    if let .enum name xs := d then
+      if xs.isEmpty then throw s!"line {line}: {name} is empty"
+      let _ ← locate line (unique "member" xs)
+      g := {g with
+        enums := (name,xs) :: g.enums
+        consts := xs.zipIdx.map (fun (x,k) => (x,value (.index name) (.lit k))) ++ g.consts}
+  let address : Resolved := ⟨⟨.address,none⟩,.address,.address⟩
+  -- Interfaces can mention each other, so their names come before their methods.
+  for (line,d) in rows do
+    match d with
+    | .endpoint name _ => g := {g with types := (name,⟨address,false,none⟩) :: g.types}
+    | .entity name key _ _ =>
+      let some t := key.type | throw s!"line {line}: the key of an entity needs a type"
+      let key ← locate line ({g with types := []}.resolve t)
+      g := {g with types := (name,⟨key,true,none⟩) :: g.types}
+    | _ => pure ()
+  let mut interfaces : List (String × List PeerMethod) := []
+  for (line,d) in rows do
+    if let .interface name heads := d then
+      let ms ← locate line do heads.mapM fun h => do
+        let (inputs,ins) ← g.signature h.params
+        let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
+        return PeerMethod.mk ⟨h.name,inputs,outputs,h.view,h.payable⟩ ins outs
+      interfaces := (name,ms) :: interfaces
+  let link (p : Peer) : M (List PeerMethod × Trust) := do
+    let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
+    return (ms,trustOf p.trust)
+  let mut linked := []
+  for (line,d) in rows do
+    match d with
+    | .endpoint name p => linked := (name,← locate line (link p)) :: linked
+    | .entity name _ (some p) _ => linked := (name,← locate line (link p)) :: linked
+    | _ => pure ()
+  return {g with types := g.types.map fun (name,t) => (name,{t with peer := linked.lookup name})}
+
+structure Built where
+  g : Globals
+  tables : List Table := []
+  events : List Event := []
+  errors : List ErrorDecl := []
+
+private def Built.table (b : Built) (name group : String) (keys : List Resolved) (r : Resolved) : M Built := do
+  let last ← r.set.mapM fun set => return Ty.index (← b.g.size set)
+  let row : Table := ⟨name,group,keys.map (·.ty) ++ last.toList,r.ty⟩
+  let info : TableInfo := ⟨r.toShape,keys.map (·.kind)⟩
+  return {b with tables := b.tables ++ [row], g := {b.g with tables := (name,info) :: b.g.tables}}
+
+private def Built.fields (b : Built) (group : String) (keys : List Resolved) (ps : List Param) : M Built :=
+  ps.foldlM (init := b) fun b p => do
+    let some t := p.type | throw s!"{p.name} has no type"
+    b.table s!"{group}.{p.name}" group keys (← b.g.resolve t)
+
+def declare (b : Built) : Decl → M Built
+  | .const x set t => do
+    if (b.g.consts.lookup x).isSome then throw s!"{x} is declared twice"
+    let v ← b.g.expr {} t
+    -- Forty hexadecimal digits are an address.
+    let v ← match set with
+      | some s => b.g.cast ⟨v.kind,some s⟩ v
+      | none => pure v
+    unless v.exprs.all (fun | .lit _ => true | _ => false) do throw s!"{x} is not constant"
+    return {b with g := {b.g with consts := (x,v) :: b.g.consts}}
+  | .state xs t => do
+    let r ← b.g.resolve t
+    xs.foldlM (fun b x => b.table x x [] r) b
+  | .entity name key _ fields => do
+    let some t := key.type | throw "the key of an entity needs a type"
+    let r ← b.g.resolve t
+    b.fields name [{r with kind := .named name}] fields
+  | .relation name keys result fields => do
+    let ks ← keys.mapM b.g.resolve
+    match result with
+    | some t => b.table name name ks (← b.g.resolve t)
+    | none => b.fields name ks fields
+  | .curve name ps d lets eq => pure {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
+  | .function name ps t => pure {b with g := {b.g with functions := (name,ps,t) :: b.g.functions}}
+  | .event name ps => do
+    let (slots,shapes) ← b.g.signature ps
+    if (ps.filter (·.indexed)).length > 3 then throw "at most three indexed values"
+    if (slots.zip ps).any (fun (s,p) => p.indexed && (s.count.isSome || s.wire == .string)) then
+      throw "an indexed value has to fit one word"
+    let rows := slots.zip (ps.map (·.indexed))
+    return {b with events := b.events ++ [⟨name,rows⟩], g := {b.g with events := (name,shapes) :: b.g.events}}
+  | .error name ps => do
+    let (slots,shapes) ← b.g.signature ps
+    return {b with errors := b.errors ++ [⟨name,slots⟩], g := {b.g with errors := (name,shapes) :: b.g.errors}}
+  | _ => pure b
+
+private def callerFree : Nat → Expr → Bool
+  | 0, _ => false
+  | n+1, e => match e with
+    | .lit _ | .var _ => true
+    | .ctx _ => false
+    | .read _ ks => ks.all (callerFree n)
+    | .op _ x y => callerFree n x && callerFree n y
+    | .ite c x y => callerFree n c && callerFree n x && callerFree n y
+
+def invariant (b : Built) : Law → M Spec.Rule := fun law => do
+  let closed (e : Expr) : M Expr :=
+    if callerFree fuel e then pure e else throw "an invariant cannot depend on the caller or the time"
+  match law with
+  | .holds t => return .holds (← closed (← (← b.g.expr {} t).bool))
+  | .every x type t =>
+    let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
+    unless named.isEntity do throw s!"{type} is not an entity"
+    let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
+    return .every [named.key.ty] (← closed (← (← b.g.expr sc t).bool))
+  | .sum t total =>
+    let name := match t with
+      | .name x => x
+      | .field (.name e) f => s!"{e}.{f}"
+      | _ => ""
+    let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
+    unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
+    return .sum name (← closed (← (← b.g.expr {} total).nat))
+  | .grows x y => return .grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))
+
+private def slotOf (g : Globals) (s : Shape) : M Slot := do
+  let (ty,wire) ← match s.kind with
+    | .nat => pure (Ty.uint,Wire.uint 256)
+    | .bool => pure (.bool,.bool)
+    | .address => pure (.address,.address)
+    | .bytes32 => pure (.bytes32,.bytes32)
+    | .text m => pure (.text m,.string)
+    | .index set => pure (.index (← g.size set),.uint 256)
+    | .named x => match g.types.lookup x with
+      | some n => pure (n.key.ty,n.key.wire)
+      | none => throw s!"unknown type {x}"
+  return ⟨"",ty,wire,← s.set.mapM g.size⟩
+
+/-- `external f(a, b) = t(x, y)` takes the types of `a` and `b` from the last parameters of `t`. -/
+private def forwarded (defs : List Transition) (ps : List Param) (body : List Stmt) :
+    M (List Param × List Stmt) := do
+  if ps.isEmpty || ps.any (·.type.isSome) then return (ps,body)
+  let [.ret line (.term (.app f args))] := body | throw "parameters need types"
+  let some t := defs.find? (·.name == f) | throw "parameters need types"
+  let last := t.params.drop (t.params.length - ps.length)
+  unless last.map (·.name) == ps.map (·.name) do throw s!"these are not the last parameters of {f}"
+  return (last,[.ret line (.term (.app f (args ++ ps.map (Term.name ·.name))))])
+
+inductive Role where
+  | external | creation | internal
+  deriving BEq
+
+def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h : Head)
+    (domain : Option Term) (body : List Stmt) : M Method := locate line do
+  let (ps,body) ← forwarded defs h.params body
+  let (inputs,shapes) ← g.signature ps
+  if role == .external then
+    for s in shapes do
+      if let .named x := s.kind then
+        if (g.types.lookup x).any fun t => t.peer.any (·.2 != .abi) then
+          throw s!"a caller cannot supply a certified {x}"
+  let (vs,sc) ← g.fresh {} shapes
+  let mut scope := sc
+  for (p,v) in ps.zip vs do scope ← scope.bind g p.name v
+  let body := (domain.map fun t => Stmt.require line (.term t) none).toList ++ body
+  let mode ← Mode.enter {g, view := h.view} body
+  let (code,out,_) ← block mode defs scope fuel body
+  let shapes := out.getD []
+  let outputs ← match h.outputs with
+    | none => shapes.mapM (slotOf g)
+    | some ts => do
+      let rs ← ts.mapM g.resolve
+      unless rs.length == shapes.length && (rs.zip shapes).all (fun (r,s) => r.set == s.set && g.fits r.kind s.kind) do
+        throw "the returned values do not match the declared types"
+      rs.mapM (g.slot "")
+  if role == .creation && !outputs.isEmpty then throw "a constructor returns nothing"
+  return {name := h.name, inputs, outputs, view := h.view, payable := h.payable, body := code, line}
+
+/-- Constructors of the other contracts, for `create`. -/
+private def creations (all : List Contract) (self : String) :
+    M (List (String × List Slot × List Shape × Bool)) :=
+  (all.filter (·.name != self)).mapM fun c => do
+    let rows ← inherit all 16 c
+    let head := (rows.findSome? fun | (_,.creation h _) => some h | _ => none).getD {name := "constructor"}
+    let (slots,shapes) ← (← types rows).signature head.params
+    let plain := shapes.map fun s => match s.kind with
+      | .named _ => {s with kind := .address}
+      | .index _ => {s with kind := .nat}
+      | _ => s
+    return (c.name,slots,plain,head.payable)
+
+def contract (all : List Contract) (c : Contract) : M Spec := do
+  let rows ← inherit all 16 c
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
+  -- Constants and state are visible in every definition, wherever they are declared.
+  for (line,d) in rows do b ← locate line (declare b d)
+  unique "type" (b.g.types.map Prod.fst ++ b.g.enums.map Prod.fst)
+  unique "name" (b.g.tables.map Prod.fst ++ b.g.consts.map Prod.fst)
+  unique "event" (b.events.map (·.name))
+  unique "error" (b.errors.map (·.name))
+  let invariants ← rows.filterMapM fun
+    | (line,.invariant law) => locate line do return some ⟨line,← invariant b law⟩
+    | _ => pure none
+  let mut defs : List Transition := []
+  let mut methods := []
+  let mut creation : Method := {name := "constructor", body := .stop}
+  let mut receive := none
+  for (line,d) in rows do
+    match d with
+    | .transition name ps body =>
+      if defs.any (·.name == name) || (b.g.functions.lookup name).isSome || (b.g.tables.lookup name).isSome then
+        throw s!"line {line}: {name} is declared twice"
+      -- Check it even if nobody uses it.
+      let _ ← method b.g defs .internal line {name, params := ps} none body
+      defs := ⟨name,ps,body⟩ :: defs
+    | .creation h body =>
+      unless creation.line == 0 do throw s!"line {line}: second constructor"
+      creation ← method b.g defs .creation line h none body
+    | .method h domain body => methods := methods ++ [← method b.g defs .external line h domain body]
+    | .receive body =>
+      if receive.isSome then throw s!"line {line}: second receive"
+      receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
+    | _ => pure ()
+  unique "method" (methods.map (·.canonical))
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
+
+end Resolve
+
+/-- Read a source file. The last contract is the subject. -/
+def parse (source : String) : Except String Spec := do
+  let all ← Surface.parse source
+  Resolve.unique "contract" (all.map (·.name))
+  let some c := all.getLast? | throw "expected a contract"
+  Resolve.contract all c
+
+end Hence.Core.Spec
