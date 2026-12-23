@@ -89,7 +89,7 @@ structure Found where
   used : List FVarId
 
 /-- Matches the equations of one sequence from the last to the first. -/
-private partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × Expr) → List FVarId → MetaM (Option (List FVarId))
+partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × Expr) → List FVarId → MetaM (Option (List FVarId))
   | [],used => return some used
   | (h,x,p)::rest,used => do
     if (← fuel.get) = 0 then return none
