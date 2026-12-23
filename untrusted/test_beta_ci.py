@@ -1,9 +1,11 @@
 """Check both exit paths of the local CI runner without compiling a contract."""
+import ast
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -276,8 +278,31 @@ class Evidence(unittest.TestCase):
         self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:5]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean", "scripts/test_core_math.py"])
 
+    def test_no_script_starts_another_lean(self):
+        """Outside of a project elan takes its default version and downloads it. A start has to name its folder."""
+        found = []
+        for path in subprocess.run(["git", "ls-files", "*.py"], cwd=beta_ci.ROOT, capture_output=True, text=True, check=True).stdout.split():
+            # check.py enters the repository first, and the experiments are closed.
+            if path == "scripts/check.py" or path.startswith("experiment/"):
+                continue
+            for call in ast.walk(ast.parse((beta_ci.ROOT / path).read_text())):
+                if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.args
+                        and call.func.attr in ("run", "Popen", "check_output", "check_call", "call")
+                        and isinstance(call.args[0], ast.List)
+                        and {x.value for x in call.args[0].elts if isinstance(x, ast.Constant)} & {"lean", "lake", "leanchecker"}
+                        and not any(k.arg == "cwd" for k in call.keywords)):
+                    found.append(f"{path}:{call.lineno}")
+        self.assertEqual(found, [])
+
+    def test_the_corpus_is_a_report(self):
+        self.assertLessEqual({"core-corpus", "spec-properties", "spec-upgrades"}, set(beta_ci.jobs(False)["checks"]))
+        _, main, migrated = beta_ci.SUITES["core-corpus"]
+        self.assertEqual(migrated[:len(main)], main)
+        self.assertGreater(len(migrated), len(main) + 20)
+
     def test_the_engine_is_compiled_before_its_driver_starts(self):
-        starts = "untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py"
+        starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
+                  "tests/core/spec/test_properties.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():
             for i, command in enumerate(commands):

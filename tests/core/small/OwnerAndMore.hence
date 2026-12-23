@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Two conditions in one test, one of them an equality.
 contract OwnerAndMore {
   state owner: address

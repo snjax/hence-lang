@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Two of eleven Core milestones pass in development, `limits` and `token`, together with all their negative controls. The engine also verifies [Allocation](examples/auto/Allocation.hence) and [ShareLedger](examples/auto/ShareLedger.hence), but still lists reverts for them that the invariants exclude. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Two of eleven Core milestones pass in development, `limits` and `token`, together with all their negative controls. The engine also verifies [PriceFeed](examples/core/external/PriceFeed.hence), [Allocation](examples/auto/Allocation.hence), [ShareLedger](examples/auto/ShareLedger.hence) and both versions of [Savings](examples/core/upgrade/Savings.hence). For the last four contracts its report still lists reverts that the invariants exclude. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -36,12 +36,12 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
 | `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Pending |
 | `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Pending |
-| `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Pending |
+| `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
 | `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Pending |
-| `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once and apply to every package | Pending |
+| `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), its [properties](examples/core/properties/ShareLedger.hence) and three implementations | The properties are proved once from the source and hold for the bytecode of every package | Pending |
 | `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
 
-A pending milestone has its specifications, expected reverts and negative controls. The language can declare a [migration](docs/core-language.md#upgrades), but the engine refuses a contract with one, so the two versions of `upgrade` are still checked without it. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
+A pending milestone has its specifications, expected reverts and negative controls. A draft does not have all of them yet: the language can declare a [migration](docs/core-language.md#upgrades), but the engine refuses a contract with one, so the two versions of `upgrade` are still separate contracts. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics. The historical ThreePool profile still has some, so its package does not satisfy the milestone.
 
@@ -76,6 +76,8 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures the token and Allocation](bench/core_packages.py) with exactly their certified gas |
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
+| `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
@@ -86,7 +88,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary

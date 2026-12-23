@@ -42,22 +42,56 @@ class Routine:
         # A narrow search finds which values must live in memory. Only then
         # is the full width worth its time.
         self.params = base
+        width = min(4, options.width)
         while True:
-            self.g = touch(spill(graph, self.spilled))
-            if RET in base:
-                self.enter()
             try:
-                self.compile(min(4, options.width))
+                self.attempt(width)
                 break
             except Spill as s:
                 live = {x for x in s.stack if x and x not in (SELECTOR, RET)}
                 self.evict(s.stack, max(1, len(live)-11))
+        self.reclaim(width)
         narrow = self.layouts, self.code
         try:
             self.compile(options.width)
         except Spill:
             self.layouts, self.code = narrow
         self.audit()
+
+    def attempt(self, width):
+        self.g = touch(spill(self.source, self.spilled))
+        if RET in self.params:
+            self.enter()
+        self.compile(width)
+
+    def effort(self):
+        """The length of the code, where a loop counts more."""
+        return sum(len(items) * 8**self.g.blocks[b].depth for b, items in self.code.items())
+
+    def reclaim(self, width):
+        """Return values to the stack that a loop reads, if the code allows it and gets better.
+
+        The search moves values out at the first place that is too deep, and that may be far
+        from the loops that pay for it.
+        """
+        inside = {}
+        for b in self.source.blocks.values():
+            for i in b.insts if b.depth else ():
+                for a in i.args:
+                    if a in self.spilled:
+                        inside[a] = inside.get(a, 0) + 8**b.depth
+        best = self.g, self.layouts, self.code, self.spilled, self.base
+        effort = self.effort()
+        for v in sorted(inside, key=lambda v: (-inside[v], self.spilled[v])):
+            kept = [x for x in best[3] if x != v]
+            self.spilled = {x: self.source.top + 32*k for k, x in enumerate(kept)}
+            try:
+                self.attempt(width)
+            except Spill:
+                continue
+            if self.effort() < effort:
+                best, effort = (self.g, self.layouts, self.code, self.spilled, self.base), self.effort()
+        self.g, self.layouts, self.code, self.spilled, self.base = best
 
     def enter(self):
         """Parameters that live in memory are stored first. Their stack names differ."""
@@ -284,7 +318,7 @@ def grown(g):
 def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
-    nodes = opt.simplify(opt.lower(nodes, places, names, opt.EXACT in frames), names)
+    nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     return Routine(graph, prefix, options, base)
 

@@ -60,23 +60,17 @@ partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
       return some (mk a' b',C rule #[m,a,b,a',b',p,q])
   return none
 
-/-- `a*b%m = n%m`, also when one side is already free of inner reductions or has the
-factors in the other order. -/
+/-- `a*b%m = n%m` for equal polynomials, also when one side is already free of inner
+reductions. -/
 private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
   let ab := mkNatMul a b
-  let e := mkNatMod ab m
-  if ab == n then return some (← mkEqRefl e)
+  if ab == n then return some (← mkEqRefl (mkNatMod ab m))
   let bare (x : Expr) : MetaM (Expr × Expr) := do
     return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
-  let (n',q) ← bare n
-  for swap in [false,true] do
-    let (x,p) ← if swap then pure (mkNatMul b a,mkApp3 (.const ``mod_mul_comm []) m a b) else pure (ab,← mkEqRefl e)
-    let (x',p') ← bare x
-    if x' == n' then return some (← mkEqTrans p (← mkEqTrans p' (← mkEqSymm q)))
-  -- Products with sums among their factors can be grouped in several ways.
-  let (x,p) ← bare ab
-  let some h ← Mono.equal? x n' | return none
-  return some (← mkEqTrans p (← mkEqTrans (← mkCongrArg (.lam `x (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default) h) (← mkEqSymm q)))
+  let ((x,p),(y,q)) := (← bare ab,← bare n)
+  let some e ← Mono.equal? x y | return none
+  let same ← mkExpectedTypeHint (C ``mod_eq_of_eq #[m,x,y,e]) (mkNatEq (mkNatMod x m) (mkNatMod y m))
+  return some (← mkEqTrans p (← mkEqTrans same (← mkEqSymm q)))
 
 /-- The high half of a product as computed with MULMOD: the factors, the low half and why
 it is one. -/
@@ -563,6 +557,13 @@ def step (e : Expr) : M (Option Simp.Result) := do
         let n := C ``Nat.ne_of_lt #[x,y,p]
         let n ← if x == a then pure n else mkAppM ``Ne.symm #[n]
         return ← done (mkConst ``False) (mkApp2 (mkConst ``eq_false) e n)
+    -- Numbers stand on the right, where the other rules look for them.
+    if (lit? a).isSome && (lit? b).isNone then
+      return ← done (mkNatEq b a) (mkApp3 (mkConst ``eq_comm [1]) (mkConst ``Nat) a b |> fun p =>
+        mkApp3 (mkConst ``propext) e (mkNatEq b a) p)
+    if lit? b == some 0 then
+      if let some (x,y) := bin? a ``HMul.hMul then
+        return ← done (mkOr (mkNatEq x b) (mkNatEq y b)) (C ``product_zero #[x,y])
     -- The low word of a difference is zero.
     if lit? b == some 0 then
       if let some (d,m) := bin? a ``HMod.hMod then
@@ -575,6 +576,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
         if let some D := lit? d then
           if 0 < D then
             return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``lit_lt #[L 0,d,yes]])
+        else
+          let (l,p) ← lo d
+          if 0 < l then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``pos_of_lo #[d,L l,p,yes]])
     if let some (x,d) := bin? a ``HDiv.hDiv then
       if let some (z,m) := bin? x ``HMod.hMod then
         if let some (u,v) := bin? z ``HMul.hMul then

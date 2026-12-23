@@ -79,9 +79,9 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 source. It must meet the same expectations with other bytes.
 
 "properties" names a file of properties about the source. scripts/core_property.py
-has to prove them, without any package, so one proof covers every variant. It must
-leave a claim open after each edit under "false" and after each edit of the source
-that "broken" names.
+has to prove them from the source alone, and with --package state them for each
+package of the case. It must leave a claim open after each edit under "false" and
+after each edit of the source that "broken" names.
 
 A pending milestone lists what it "shows" and what is still "missing", by the
 stream that owns the work. It cannot become ready while something is missing.
@@ -437,10 +437,11 @@ def check_report(report, package, case, limit, others=()):
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
 
 
-def prove(source, premises=()):
+def prove(source, premises=(), package=None, limit=None):
     """Ask for the properties in SOURCE. True means that all are proved, False that a claim is open."""
-    print(f"+ prove {source}\n", end="", flush=True)
-    run = subprocess.run([*BOUND, *PROVER, "--json", str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+    print(f"+ prove {source} {package or ''}\n", end="", flush=True)
+    about = ("--package", str(package), "--block-gas-limit", str(limit)) if package else ()
+    run = subprocess.run([*BOUND, *PROVER, "--json", *about, str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
     need(run.returncode in (0, 3), f"the proof of {source.name} ended with an error, exit code {run.returncode}")
     try:
         rows = json.loads(run.stdout)
@@ -450,6 +451,8 @@ def prove(source, premises=()):
     except (KeyError, TypeError, ValueError) as exc:
         raise Failure(f"no valid report about {source.name}") from exc
     need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
+    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+         f"{source.name} is not proved for the bytes of the package")
     need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
     return not open_
 
@@ -605,7 +608,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             rejects(f"callee {name} differs from its source", "verify", source, package,
                     options=replaced((name, changed, folder)), reasons={"callee"})
 
-        seen = {runtime}
+        seen, packages = {runtime}, [package]
         for i, variant in enumerate(case.get("variants", ()), 1):
             name = ", ".join(f"{k} {v}" for k, v in variant.items())
             folder = root / f"variant{i}"
@@ -616,6 +619,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             code = read_hex(folder / "runtime.hex")
             need(code not in seen, f"{name} did not change the code")
             seen.add(code)
+            packages.append(folder)
             item = next(e for e in case["edits"] if e["expect"] == "stale")
             changed, copy = root / f"variant{i}.hence", altered(f"variant{i}-stale", folder)
             changed.write_text(edited(joined(source), item))
@@ -649,7 +653,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
 
         if row := case.get("properties"):
             path = ROOT / row["source"]
-            need(prove(path, case.get("premises", ())), f"{row['source']} is not proved")
+            for one in (None, *packages):
+                need(prove(path, case.get("premises", ()), one, limit), f"{row['source']} is not proved")
             claims, text = path.read_text(), joined(source)
             for i, item in enumerate(row["false"]):
                 controls.append(partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item)))

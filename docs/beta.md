@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. In development two of the eleven milestones of its [engine](../design/Core.md) pass, a set of limits and a token. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. In development two of the eleven milestones of its [engine](../design/Core.md) pass, a set of limits and a token. Each run also rejected all 33 faulty packages. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -10,6 +10,17 @@ The beta is not released. In development two of the eleven milestones of its [en
 4. **Write equations, not algorithms.** `let q = max ? { q * price <= budget }` describes a result. An iteration limit or a starting guess describes one way to compute it, and the beta language has neither.
 5. **State only limits that belong to the protocol.** Do not add a cap to make a proof easier unless users should see it. If a total really has a limit, declare it.
 6. **Treat alpha deployments as trials.** The storage layouts differ, so do not plan to replace the code behind an alpha contract with a beta build.
+
+## How general the engine is
+
+[core_corpus.py](../scripts/core_corpus.py) compiles each specification of a list and lets the engine prove its runtime code without any help. The last run on 23 December 2026 gave:
+
+| Specifications | Proved | Not proved |
+| --- | --- | --- |
+| The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
+| Older examples [converted](../examples/core/migrated) to the new language | 14 of 25 | Two are refused for the same reason, six have open conditions and three ran out of time |
+
+The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
 ## Planned differences
 

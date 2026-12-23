@@ -336,7 +336,7 @@ def prove(job):
     # Lean is started directly and stops with this program, however that ends.
     try:
         r = subprocess.run(["setpriv", "--pdeathsig", "KILL", "lean", f"-DmaxHeartbeats={opts.effort}", str(path)],
-                           capture_output=True, text=True, timeout=opts.time, env=paths)
+                           cwd=ROOT, capture_output=True, text=True, timeout=opts.time, env=paths)
         state, said = "ok" if r.returncode == 0 else "FAIL", r.stdout+r.stderr
     except subprocess.TimeoutExpired:
         state, said = "TIME", ""

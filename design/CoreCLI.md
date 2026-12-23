@@ -57,5 +57,5 @@ The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solu
 ## Open questions
 
 * **Trust options.** Core may use native evaluation and both solvers by default. Decide whether `--trust` narrows that set or disappears. The report lists what a proof used in either case.
-* **Properties of a package.** `prove` speaks about the specification. Decide whether `verify` also accepts a file of properties and prints the claim about the deployed bytes, once a theorem joins the two.
+* **Properties of a package.** `core_property.py --package PACKAGE` states the properties for the bytecode. Decide whether this belongs to `prove`, which speaks about the specification, or to `verify`.
 * **`upgrade`.** The `upgrade` milestone needs a command that verifies a migration between two packages.

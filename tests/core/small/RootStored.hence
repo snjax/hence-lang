@@ -1,0 +1,12 @@
+// OPEN
+// A solver with two loops, whose result is checked and stored. Every path is proved in seconds.
+// Then the search for reasons that never occur gives no answer. With the body on one line it verifies.
+contract RootStored {
+  state a, b, c: UInt
+  invariant a <= 10^30 && b <= 10^30 && c <= 10^30
+  external store() {
+    let r = max ? { r^2 <= a * b }
+    require r <= 10^29
+    c = r
+  }
+}

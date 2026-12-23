@@ -17,11 +17,15 @@ CORE = {f"core-{row['id']}": row["ready"]
         for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "core-corpus", "spec-properties",
+        "spec-upgrades", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
-# scripts/core.py starts only with a compiled engine.
-ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import"
+# scripts/core.py and scripts/core_property.py start only with a compiled engine.
+ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Carry"
+
+
+MIGRATED = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples/core/migrated").rglob("*.hence"))]
 
 
 def stable(name, *cases):
@@ -50,6 +54,17 @@ SUITES = {
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
+    ],
+    # How many specifications the engine proves unaided. A report without a threshold: it fails only if it cannot run.
+    "core-corpus": [
+        ENGINE,
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300"),
+        (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
+    ],
+    "spec-properties": [ENGINE, (*PY, "tests/core/spec/test_properties.py")],
+    "spec-upgrades": [
+        ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
+        (*PY, "tests/core/spec/test_upgrades.py"),
     ],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [

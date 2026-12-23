@@ -60,6 +60,7 @@ def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
+    env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
     run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
@@ -130,11 +131,11 @@ def opcodes(code):
 
 
 def annotations(hints):
-    """The loops of the code. The prover checks every word of them."""
+    """The loops of the code and the values it names. The prover checks every word of them."""
     loops = hints.get("loops", [])
-    if not loops:
+    heads = [c for c in hints.get("cuts", []) if c["kind"] == "loop" or c.get("law")]
+    if not heads:
         return "", ""
-    heads = [c for c in hints["cuts"] if c["kind"] == "loop"]
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
 
 
@@ -147,10 +148,11 @@ def certificate(source, creation, runtime, hints, limit, first):
                   f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
         "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
                        for t, p in hints["places"].items()),
-        "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
+        "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
+                    [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
     # A wrong slot only makes the proof fail.
-    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    guard = hints.get("guard", 0 if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if guard is not None:
         fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
@@ -302,11 +304,12 @@ def verify(source, package, limit, callees=(), first=False):
     said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
     if said != (text, creation.hex(), runtime.hex(), limit):
         raise RuntimeError("the theorem is about a different package")
-    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"],
+    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
-            "axioms": found["axioms"], "native": found["native"], "solvers": []}
+            "axioms": found["axioms"], "native": found["native"],
+            "solvers": found["solvers"]}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):

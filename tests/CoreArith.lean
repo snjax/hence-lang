@@ -244,6 +244,20 @@ example (x y z A p q u v : Nat) (hA : A < modulus) (r : (if A = 0 then 0 else if
 /-! A proof may get other terms in place of its numbers later, for example words of the calldata.
 The kernel must not start to compute with them. -/
 
+/-! Loops for powers, their exits, and a search whose test has the unknown in the exponent. -/
+open Math in
+example (n : Nat) (_ : n ≤ 300) : Power.Capped 10 n (2^256-1) 1 10 n ∧ clog (n+1) ≤ 10 := by core_arith
+open Math in
+example (n x l : Nat) (_ : n < 78) (_ : l < 2^256) (_ : Power.Inv 10 n x l) (_ : ¬ l = 0) :
+    Power.Inv 10 n (x*10 % 2^256) ((l + 2^256 - 1)%2^256) ∧ (l + 2^256 - 1)%2^256 < l := by core_arith
+open Math in
+example (a n x x' y y' l : Nat) (_ : x < 2^256) (_ : ¬ x' = 0)
+    (_ : Power.Capped a n (2^256-1) (x+2^256*x') (y+2^256*y') l) (_ : l = 0) (_ : a^n < 2^256) : False := by core_arith
+open Math in
+example (n w h : Nat) (_ : n < 2^256) (_ : h - w = 1)
+    (_ : Halving.Inv (fun z => z ≤ 255 ∧ 2^z ≤ n ∨ 255 < z ∧ False) 256 w h) :
+    IsMax (fun z => z ≤ 255 ∧ 2^z ≤ n) w := by core_arith
+
 open Lean Meta Elab Command in
 /-- The kernel checks a proof again with terms in place of its numbers that it could unroll. -/
 elab "recheck" n:ident : command => liftTermElabM do

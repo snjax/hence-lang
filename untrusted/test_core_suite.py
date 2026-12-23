@@ -191,15 +191,25 @@ finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.ver
 '''
 # Proves a claim if the source credits `give` and the claim says so.
 PROVER = '''
-import json, re, sys
+import argparse, json, re
+from hashlib import sha256
 from pathlib import Path
 FAULT = {fault!r}
-path = Path(sys.argv[2])
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+parser.add_argument("--json", action="store_true")
+parser.add_argument("--package", type=Path)
+parser.add_argument("--block-gas-limit", type=int)
+args = parser.parse_args()
+path = args.source
+hashes = {{f"{{k}}Sha256": sha256(bytes.fromhex((args.package / f"{{k}}.hex").read_text().strip()[2:])).hexdigest()
+          for k in ("creation", "runtime")}} if args.package and FAULT != "unbound" else None
 claims = path.read_text()
 source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
 good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
 print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
-                       assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [])]))
+                       assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [],
+                       **(dict(package=hashes) if hashes else {{}}))]))
 raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
@@ -351,7 +361,8 @@ class Gate(unittest.TestCase):
 
         suite(None)
         self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
-        for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises")):
+        for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises"),
+                               ("unbound", "not proved for the bytes")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 suite(fault)
         (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
