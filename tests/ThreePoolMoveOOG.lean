@@ -12,6 +12,18 @@ open ThreePool.MoveFrames (coinRows mixedRows)
 
 def rows := Timed.Calls.MoveForecast.indices methods ThreePool.groups
 
+#print axioms Hence.ThreePool.MoveForecast.resolveMoves
+#print axioms Hence.ThreePool.MoveForecast.everyBudget
+
+-- A caller supplies a request and a gas budget. No forecast is assumed.
+open JournalReplay.Participants in
+example {k : State} {target} (cert : Budgets who owner k target)
+    {d} (row : d ∈ pick methods mutableRows) {i}
+    (caller : i.frame.sender.val ∈ who) (accepted : NextResolved.envelope owner k d i 0) :
+    ∃ r, target i = some r ∧ Timed.Calls.MoveForecast.ReceiptsAt ThreePool.storage k i r := by
+  obtain ⟨r,hit⟩ := cert.total (by decide) d row i caller accepted
+  exact ⟨r,hit,cert.replay i r hit⟩
+
 -- Check the actual certification mode, not just the ABI names.
 example : rows.length = 6 ∧ rows.all (Coverage.sequenceEligible ThreePool.groups) = true ∧
     (coinRows ++ mixedRows).all rows.contains = true :=
@@ -38,6 +50,10 @@ def check (state : Run) (sender : Address) (name : String) (args : List Nat)
     let label := s!"{name} at {gas}"
     let some i := funded sender owner (IR.FixedEntry.tag d.header) args gas
       | throw <| IO.userError label
+    unless (sender.val ∈ who ∧ owner.val ∈ who ∧ Participants.ready who books = true) do
+      throw <| IO.userError s!"participant domain {label}"
+    unless decide (Participants.NextResolved.envelope owner state.k d i 0) do
+      throw <| IO.userError s!"admission {label}"
     let some r := target i | throw <| IO.userError s!"missing forecast {label}"
     if (target {i with frame := {i.frame with data := i.frame.data.dropLast}}).isSome ||
         (target {i with fee := some (10^12)}).isSome ||

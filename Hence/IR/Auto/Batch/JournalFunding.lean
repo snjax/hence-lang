@@ -351,7 +351,8 @@ theorem prefixResult
     {events : List DSL.Fixed.Event}
     (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (applyClaim : ∀ d, locate ((init,rt)::peers) txs = some d →
-      ∀ who qs j (k : State) s, World.Calls.precompile d.request.addr = false →
+      ∀ who qs j (k : State) s, ready who books = true →
+      World.Calls.precompile d.request.addr = false →
       k.ledger.code d.request.addr = rt → pre s (project k d.request.addr) →
       (∃ z, Timed.invoke ctor d.request (decode plan.types.length d.tx.input) = .done z ∧
         DSL.Fixed.History ds z s) →
@@ -396,7 +397,7 @@ theorem prefixResult
     have state : pre s (project k a.client.target) := cert.closed.openTxn rep same
     refine ⟨s,state,same.trans exactEnd,?_⟩
     rw [links.1] at state live ⊢
-    exact applyClaim d found _ qs a.entry k s native live state ⟨z,invoked,path.history .nil⟩ accounts leaf
+    exact applyClaim d found _ qs a.entry k s domain native live state ⟨z,invoked,path.history .nil⟩ accounts leaf
 
 theorem readAfter
     (active : FromActivation init rt plan ctor encode inv router ds groups pre
@@ -412,7 +413,7 @@ theorem readAfter
     (costs : Timed.Calls.readEstimates rt router ds indices ts Token.code hs = some bs) :
     ReadAfter init rt router ds encode pre peers txs roots token books requests hs indices ts bs := by
   refine ⟨costs,prefixResult active past cert ?_⟩
-  intro d found who qs j k s native live state _ accounts _
+  intro d found who qs j k s _ native live state _ accounts _
   have sites : ∀ b ∈ books, b.token ≠ d.request.addr ∧ World.Calls.precompile b.token = false := by
     simp only [seeds,found,Option.any_some] at origins
     intro b mem

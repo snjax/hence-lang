@@ -164,7 +164,7 @@ theorem leafAfter
     LeafAfter init rt router ds encode pre peers txs roots token books requests
       catalog initial p accepts rejection peer live indices ts bs := by
   refine ⟨costs,prefixResult active past cert ?_⟩
-  intro d _ who qs _ k s native image state _ _ leaf
+  intro d _ who qs _ k s _ native image state _ _ leaf
   obtain ⟨dom,keys,_,t,path,ready⟩ := leaf
   have other : token ≠ d.request.addr := by
     intro sameAddress

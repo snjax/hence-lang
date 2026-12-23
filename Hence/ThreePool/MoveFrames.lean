@@ -100,6 +100,7 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
     (origins : seeds ((ThreePool.init,code)::peers) txs books = true)
     (apart : separated peers txs token books = true)
     (applyClaim : ∀ who qs owner k s book (dom : Leaf.Ledger.Domain) ledger,
+      ready who books = true →
       World.Calls.precompile owner = false → k.ledger.code owner = code →
       Ready s (World.Execution.project k owner) → owner.val ≠ 0 →
       peerAddresses s = token.val :: books.map (·.token.val) →
@@ -111,7 +112,7 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
       claim who qs owner k s) :
     PrefixResult ThreePool.init code storage Ready peers txs roots token books requests claim := by
   refine prefixResult active past ThreePool.certified ?_
-  intro d found who qs j k s native image state origin accounts leaf
+  intro d found who qs j k s domainOK native image state origin accounts leaf
   simp only [separated,found,Option.any_some,Bool.and_eq_true,decide_eq_true_eq] at apart
   obtain ⟨apart,same⟩ := apart
   have bound := installedRoles.after fixedPeers same origin
@@ -129,7 +130,7 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
     rintro ⟨b,mem,equal⟩
     have diff := List.all_eq_true.mp apart.2 b mem
     exact (show token ≠ b.token by simpa using diff) equal
-  exact applyClaim who qs _ k s book dom ledger native image state apart.1.1 bound paths keys path funded
+  exact applyClaim who qs _ k s book dom ledger domainOK native image state apart.1.1 bound paths keys path funded
 
 theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : DSL.State}
     {peers : Images} {txs : List Transaction} {roots : List Root}
@@ -144,7 +145,7 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
     (complete : priced bs = true) (apart : separated peers txs token books = true) :
     After peers txs roots token books requests initial bs := by
   refine ⟨(Bool.and_eq_true_iff.mp complete).2,withBooks active past origins apart ?_⟩
-  intro who qs owner k s book dom ledger native image state nz _ paths keys path funded
+  intro who qs owner k s book dom ledger _ native image state nz _ paths keys path funded
   simp only [priced,layout,Bool.and_eq_true,beq_iff_eq] at complete
   obtain ⟨pricesEq,⟨_,writers⟩,_⟩ := complete
   rw [show pick methods (coinRows ++ mixedRows) =
