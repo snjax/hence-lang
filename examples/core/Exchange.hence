@@ -11,17 +11,17 @@ contract Exchange {
   // Reserves are compared in units of 10^-18 dollars.
   const unit[Coin] = [1, 10^12, 10^12]
   const parts = 10^10
-  // The protocol accepts at most 10^12 dollars of each coin.
+  // The pool holds at most 10^12 dollars of each coin, uncollected fees included.
   const cap = 10^30
 
   state token: Token[Coin]
   state reserve: UInt[Coin]
-  state accrued: uint256[Coin]
+  state accrued: UInt[Coin]
   state amplification, fee, adminShare: UInt
 
   invariant 0 < amplification && amplification <= 10^6
   invariant fee <= parts && adminShare <= parts
-  invariant each k in Coin { reserve[k] * unit[k] <= cap }
+  invariant each k in Coin { (reserve[k] + accrued[k]) * unit[k] <= cap }
 
   // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
   // S is the sum and P the product of the balances.
@@ -33,7 +33,7 @@ contract Exchange {
     D^4 + 3*A*D*Q == (3*A*S + D) * Q
   }
 
-  event Exchanged(indexed address, Coin@int128, UInt, Coin@int128, UInt)
+  event Exchanged(address, Coin, UInt, Coin, UInt)
 
   constructor(tokens: Token[Coin], A: UInt, rate: UInt, share: UInt) {
     require 0 < A && A <= 10^6 && rate <= parts && share <= parts
@@ -45,17 +45,17 @@ contract Exchange {
 
   external fund(amounts: UInt[Coin]) {
     each k in Coin {
-      require amounts[k] > 0 && (reserve[k] + amounts[k]) * unit[k] <= cap
+      require amounts[k] > 0 && (reserve[k] + accrued[k] + amounts[k]) * unit[k] <= cap
       require call token[k].transferFrom(msg.sender, self, amounts[k])
       reserve[k] += amounts[k]
     }
   }
 
-  external exchange(i: Coin@int128, j: Coin@int128, amount: UInt, minimum: UInt) {
+  external exchange(i: Coin, j: Coin, amount: UInt, minimum: UInt) {
     require i != j
     let x = reserve * unit
     each k in Coin { require x[k] > 0 }
-    require x[i] + amount * unit[i] <= cap
+    require (reserve[i] + accrued[i] + amount) * unit[i] <= cap
     // The level never falls, so it is rounded up and so is the balance that stays.
     let D = min ? { level(x, amplification) <= D }
     let y = min ? { level(each k in Coin {
@@ -80,4 +80,10 @@ contract Exchange {
 
   external view balances(i: Coin) = reserve[i]
   external view admin_balances(i: Coin) = accrued[i]
+
+  // Where the signatures of 2020 differ from what the types give.
+  abi {
+    exchange(int128, int128, uint256, uint256)
+    event Exchanged(indexed address, int128, uint256, int128, uint256)
+  }
 }

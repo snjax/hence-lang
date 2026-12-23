@@ -56,6 +56,9 @@ structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
 
+/-- No call ever takes this path. -/
+def Leaf.Void (l : Leaf) : Prop := ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
+
 /-- Nothing but the leaf's writes and logs happened. -/
 def Leaf.plain (l : Leaf) : Bool := l.state.epoch = 0 && l.state.outer = 0 && l.state.twrites.isEmpty
 
@@ -102,7 +105,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
     (route : ∀ x ∈ r, x.holds (entryVal asked j f))
     (good : ∀ l ∈ ls, l.Good P) (plain : ∀ l ∈ ls, l.plain = true)
-    (bound : ∀ l ∈ ls, l.state.need ≤ P.claim f.data) :
+    (bound : ∀ l ∈ ls, l.Void ∨ l.state.need ≤ P.claim f.data) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
   have wf := entry_wf (f := f) ready phys size
   have native : World.Calls.precompile f.codeAt = false := by rw [phys.code]; exact phys.native
@@ -123,7 +126,8 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
      by rw [asks,frame,base,phys.owner]; exact ready.stands,by rw [base]; exact ready.tick⟩,ready.valid⟩
   cases ends with
   | short o low =>
-    exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low) (bound l mem)) rfl,ready⟩
+    exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low)
+      ((bound l mem).resolve_left fun v => v σ wf' holds)) rfl,ready⟩
   | fault q at_ kind o =>
     have g := good l mem σ s (assume at_.links.asks)
     simp only [Leaf.Fulfills,kind,frame] at g
