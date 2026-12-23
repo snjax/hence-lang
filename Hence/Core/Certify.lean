@@ -30,8 +30,8 @@ private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
   | .error _ => 0
 
 /-- The gas that covers every path which selects no method. -/
-def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec (Code.ofBytes runtime) fuel (w.route p).start)
+def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
+  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
   max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/
@@ -54,12 +54,13 @@ private def resolve (x : Ident) : CommandElabM Name :=
 
 /-- `core_idle n for spec runtime` computes a bound for calls without a method.
 It is a proposal like every other claim of a package. -/
-elab "core_idle " name:ident " for " spec:ident runtime:ident : command => do
+elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)? : command => do
   let (spec,runtime) := (← resolve spec,← resolve runtime)
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
-    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat [])
-      (mkNatLit (Exec.idleGas p (← bytes runtime) fuel))
+    let code ← bytes runtime
+    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
+    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"

@@ -165,11 +165,11 @@ def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
 
 core_spec spec := source
-core_idle idle for spec runtime
+{text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
   {package}}}
-{text}
+
 core_verified verified : source spec package creation{loops}
 core_report verified
 end Certificate
