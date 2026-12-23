@@ -121,6 +121,17 @@ partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
             if let some le ← quickLe x b then
               let (u,v) := if n == ``mul_div_le_right then (x,y) else (y,x)
               best := some (Y,C ``hi_trans #[e,y,L Y,C n #[u,v,b,le],p])
+    -- A dividend below a multiple of the divisor.
+    if (lit? b).isNone then
+      let offer (M : Nat) (r : Name) (pf : Expr) (best : Option (Nat × Expr)) :=
+        if 0 < M && best.all (M-1 < ·.1) then some (M-1,C r #[a,b,L (M-1),L M,pf,yes]) else best
+      for (t,pf) in (← get).above.getD (mkNatAdd a (L 1)) #[] do
+        if let some (x,y) := bin? t ``HMul.hMul then
+          if let some M := lit? x then if y == b then best := offer M ``hi_share pf best
+          if let some M := lit? y then if x == b then best := offer M ``hi_share' pf best
+      let M := EVM.modulus
+      for (t,pf) in (← get).above.getD (mkNatAdd (mkNatDiv a (L M)) (L 1)) #[] do
+        if t == b then best := offer M ``hi_double pf best
     return best
   if let some (a,b) := bin? e ``HMod.hMod then
     let mut best := none

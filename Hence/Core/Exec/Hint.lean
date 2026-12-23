@@ -148,14 +148,32 @@ def head (cut loop : Json) : Except String Cut := do
   let ((law,rank,bound),env) ← main.run {known := vars ++ where_}
   return {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank, bound, price := 0}
 
+/-- A join that names what the code has computed. Control never returns to it, so
+it costs nothing and its law is shown once. Later conditions see only the law. -/
+def value (cut : Json) : Except String Cut := do
+  let vars ← (list cut "vars").mapM fun v => return (← v.getObjValAs? String "name",← v.getObjVal? "at")
+  let where_ := match cut.getObjVal? "where" with
+    | .ok (.obj o) => o.toList
+    | _ => []
+  let sites ← vars.mapM fun (_,p) => site p
+  let main : M Law := (list cut "law").foldlM (init := .yes) fun own i => do
+    let l ← law i
+    return if own = .yes then l else .and own l
+  let (law,env) ← main.run {known := vars ++ where_}
+  return {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank := .num (.lit 0),
+          bound := 0, price := 0}
+
 /-- All loops of a hint file. -/
 def cuts (text : String) : Except String (List Cut) := do
   let j ← Json.parse text
-  (list j "loops").mapM fun l => do
+  let joins := (list j "cuts").filter fun c => (c.getObjValAs? String "kind").toOption == some "join" && !(list c "law").isEmpty
+  let values ← joins.mapM value
+  let loops ← (list j "loops").mapM fun l => do
     let id ← l.getObjValAs? String "cut"
     let some c := (list j "cuts").find? fun c => (c.getObjValAs? String "id").toOption == some id | throw s!"no cut {id}"
     match head c l with
     | .ok c => return c
     | .error e => throw s!"{id}: {e}"
+  return loops ++ values
 
 end Hence.Core.Exec.Hint

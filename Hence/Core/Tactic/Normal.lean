@@ -518,6 +518,9 @@ def step (e : Expr) : M (Option Simp.Result) := do
         if let some D := lit? d then
           if 0 < D then
             return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``lit_lt #[L 0,d,yes]])
+        else
+          let (l,p) ← lo d
+          if 0 < l then return ← done (mkNatLT x d) (C ``div_eq_zero #[d,x,C ``pos_of_lo #[d,L l,p,yes]])
     if let some (x,d) := bin? a ``HDiv.hDiv then
       if let some (z,m) := bin? x ``HMod.hMod then
         if let some (u,v) := bin? z ``HMul.hMul then

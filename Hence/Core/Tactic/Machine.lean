@@ -13,7 +13,7 @@ namespace Hence.Core.Tactic
 open Lean Meta
 
 /-- The known sequences. -/
-def sequences : List Name := [``Math.Exact.high,``Math.Exact.quotient,``Math.Exact.remainder]
+def sequences : List Name := [``Math.Exact.high,``Math.Exact.high',``Math.Exact.quotient,``Math.Exact.remainder,``Math.Exact.remainder']
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
 theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
@@ -35,7 +35,15 @@ private def swapped (e : Expr) : Option (Expr × Name) := do
   if (bin? e ``HXor.hXor).isSome then return (turn e,``swap_xor)
   none
 
-/-- First-order matching up to the notation of literals and `>`. -/
+/-- The value of a term without variables. -/
+private partial def ground? (e : Expr) : Option Nat := do
+  if let some n := lit? e then return n
+  if e.isConstOf ``EVM.modulus then return EVM.modulus
+  for (f,op) in [(``HAdd.hAdd,Nat.add),(``HSub.hSub,Nat.sub),(``HMul.hMul,Nat.mul)] do
+    if let some (a,b) := bin? e f then return op (← ground? a) (← ground? b)
+  none
+
+/-- First-order matching up to the notation of literals, flags and `>`. -/
 private partial def unify (p e : Expr) : MetaM Bool := do
   let p ← instantiateMVars p
   if let .mvar m := p then
@@ -45,6 +53,12 @@ private partial def unify (p e : Expr) : MetaM Bool := do
   if p == e then return true
   if let some a := lit? p then return lit? e == some a
   if modulusPred p then return modulusPred e || lit? e == some (EVM.modulus-1)
+  -- the code can hold the sum of two constants
+  if let some n := lit? e then
+    if let some k := ground? p then return k == n
+  if p.isAppOfArity ``EVM.flag 2 && e.isAppOfArity ``ite 5 then
+    if lit? (e.getArg! 3) == some 1 && lit? (e.getArg! 4) == some 0 then
+      return (← unify (p.getArg! 0) (e.getArg! 1)) && (← isDefEq (p.getArg! 1) (e.getArg! 2))
   let e := match e with
     | .app (.app (.app (.app (.const ``GT.gt us) t) _) a) b =>
       mkApp4 (mkConst ``LT.lt us) t Nat.mkInstLT b a
@@ -75,10 +89,11 @@ structure Found where
   used : List FVarId
 
 /-- Matches the equations of one sequence from the last to the first. -/
-private partial def follow (code : Code) : List (MVarId × Expr × Expr) → List FVarId → Nat → MetaM (Option (List FVarId × Nat))
-  | [],used,fuel => return some (used,fuel)
-  | (h,x,p)::rest,used,fuel => do
-    if fuel = 0 then return none
+private partial def follow (code : Code) (fuel : IO.Ref Nat) : List (MVarId × Expr × Expr) → List FVarId → MetaM (Option (List FVarId))
+  | [],used => return some used
+  | (h,x,p)::rest,used => do
+    if (← fuel.get) = 0 then return none
+    fuel.modify (· - 1)
     let x ← instantiateMVars x
     if x.isMVar then return none
     let (e,pf,used) ← match x with
@@ -89,12 +104,12 @@ private partial def follow (code : Code) : List (MVarId × Expr × Expr) → Lis
     let s ← saveState
     if ← unify p e then
       h.assign pf
-      if let some r ← follow code rest used (fuel-1) then return some r
+      if let some r ← follow code fuel rest used then return some r
     s.restore
     let some (e',rule) := swapped e | return none
     if ← unify p e' then
       h.assign (← mkAppM rule #[pf])
-      if let some r ← follow code rest used (fuel/2) then return some r
+      if let some r ← follow code fuel rest used then return some r
     s.restore
     return none
 
@@ -112,7 +127,7 @@ private def matchOne (code : Code) (rule : Name) (e : Expr) : MetaM (Option Foun
       | some (_,l,r) => if l.isMVar then eqs := (m.mvarId!,l,r) :: eqs else sides := sides ++ [m.mvarId!]
       | none => sides := sides ++ [m.mvarId!]
   unless ← isDefEq x e do return none
-  let some (used,_) ← follow code eqs [] 200 | return none
+  let some used ← follow code (← IO.mkRef 400) eqs [] | return none
   return some ⟨e,← instantiateMVars value,mkAppN c ms,sides,used⟩
 
 /-- All sequences inside a term, inner ones first. -/
@@ -152,6 +167,7 @@ def accept (f : Found) : M Bool := do
         if (← solve m.mvarId! 0).isSome then return false
         g.assign (← instantiateMVars m)
     return true
+  trace[core.arith] "the value of {f.term} is {if ok then "proved" else "not proved"}"
   if ok then
     let pf ← instantiateMVars f.proof
     modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
@@ -202,16 +218,23 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
   let mut last ← findSequences code (← instantiateMVars (← g.getType))
+  for f in found.flatten ++ last do trace[core.arith] "sequence: {f.term} is {f.value}"
   let used := (found.flatten ++ last).toList.flatMap (·.used)
   -- Variables of the sequences that occur anywhere else stay.
   let mut kept : FVarIdSet := {}
+  -- The size of a word is no reason to keep its definition.
+  let sized (p : Expr) : Option FVarId := do
+    let (a,b) ← rel? p ``LT.lt
+    let .fvar v := a | none
+    guard ((lit? b).isSome && used.contains v)
+    return v
   let short (fs : Array Found) (p : Expr) := p.replace fun e => (fs.find? (·.term == e)).map (·.value)
   let mut todo := #[short last (← instantiateMVars (← g.getType))]
   for (p,_) in hyps, fs in found do
     let own := match eq? p with
       | some (.fvar v,_) => used.contains v
       | _ => false
-    let own := own && fs.isEmpty
+    let own := own && fs.isEmpty || (sized p).isSome
     unless own do todo := todo.push (short fs p)
     for f in fs do todo := (todo.push f.value).push (← mkSides f)
   for f in last do todo := (todo.push f.value).push (← mkSides f)
@@ -227,6 +250,7 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   for (p,h) in hyps, fs in found do
     if let some (.fvar v,_) := eq? p then
       if used.contains v && !kept.contains v then continue
+    if (sized p).any (!kept.contains ·) then continue
     let mut ready := true
     for f in fs do
       if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
