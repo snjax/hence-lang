@@ -101,7 +101,7 @@ In the mixed history, the combined check admitted all 160 pool calls, including 
 * [Route pricing](Hence/Market/RouteOrderProgress.lean) predicts the intermediate ETH amount, both token amounts and ABI result independently of available gas. The [route regression](scripts/test_market_route_orders.py) matched eight fills and 25 reverts. Four of these reverts undid a successful token collection. The checker declined all 23 insufficient-gas controls.
 * [Liquidity changes](Hence/Market/LiquidityProgress.lean) check the token and, on withdrawal, the ETH recipient. For a first deposit the [fixed-input check](Hence/World/CodeFixed.lean) can certify a pure registry lookup for every child gas budget. The [settlement check](Hence/Market/ShareProgress.lean) independently predicts LP units, token and ETH amounts and ordered child calls. All 18 predictions passed, including five at zero supply. Seven changes succeeded and eleven reverted. The negative tests distinguish insufficient token balance from a child running out of gas. See [first deposits and rollback](scripts/hence.md#check-a-market-deposit-or-withdrawal).
 
-[FactoryHistory.Supports](Hence/Market/FactoryHistory.lean) passes the settled ledger through token and factory deployment and a successful series of pool registrations. From there the caller can choose a fresh participant set and request sequence. Local workloads admit free and paid requests by preflight. A mixed workload passing `checkCovered` yields the completed journal, each pool's DSL history and the tracked token cells. The proof covers initial LP balances and allowances over all keys. Registration precedes trading. The input checks are sufficient and may reject executable workloads.
+[FactoryHistory.SupportsStart](Hence/Market/FactoryHistory.lean) and the required input check establish that the factory can start without any trades. [FactoryHistory.Supports](Hence/Market/FactoryHistory.lean) passes the settled ledger through token and factory deployment and a successful series of pool registrations. From there the caller can choose a fresh participant set and request sequence. Local workloads admit free and paid requests by preflight. A mixed workload passing `checkCovered` yields the completed journal, each pool's DSL history and the tracked token cells. The proof covers initial LP balances and allowances over all keys. Registration precedes trading. The input checks are sufficient and may reject executable workloads.
 
 The [factory journal](Hence/Market/FactoryJournal.lean) binds that theorem to one set of deployment and request inputs. The [full workload](scripts/test_factory_requests.py) uses two tokens, a factory, two registrations and 166 subsequent requests. Both `setup` hits come from successful child calls. Replacing the ETH payment with the named swap keeps the trading outcomes but removes `receive` coverage. Lean must reject a coverage claim for the modified workload. A finite journal leaves the universal progress requirement open.
 
@@ -219,7 +219,7 @@ Keep the [alpha replay](untrusted/replay_alpha.py) as a regression. Publish a mi
 
 ## Continuous checks
 
-The [GitHub Actions workflow](.github/workflows/beta.yml) runs the five jobs below on pull requests and pushes to main. Select **Run workflow** for a candidate. This adds `stable`, `gas`, `protocols` and `holdouts`. The last two download the same npm archive and validate its build report before installation. A final job checks all nine reports and uploads `summary.json` only on success. A timeout leaves the candidate unqualified.
+The [GitHub Actions workflow](.github/workflows/beta.yml) runs the five jobs below on pull requests and pushes to main. Select **Run workflow** for a candidate. This adds `stable`, `gas`, `protocols`, `holdouts` and `properties`. The last three download the same npm archive and validate its build report before installation. A final job checks all ten reports and uploads `summary.json` only on success. A timeout leaves the candidate unqualified.
 
 Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The npm jobs need Node.js 22 and use the bundled solvers. The Cancun job installs the pinned Anvil and solc binaries and verifies their digests.
 
@@ -243,6 +243,8 @@ Run the [full developer suite](docs/development.md#how-to-change-the-engine) sep
 
 After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. It also checks a separate journal with live factory creation and requires the selected certificate and coverage of all 35 exchange entries after moving the package. Its result is recorded in `dist/checks/protocols.json`.
 
+The [property replay job](untrusted/property_pairs.py) builds two different runtimes for each of Token, ShareLedger and Stable. It checks one unchanged source proof against both packages. Each pair also has four rejection tests covering a stale proof, an edited specification, exchanged creation images and a changed runtime. An implementation can change code layout without changing the economic model.
+
 ### Reconcile a candidate
 
 Run the five jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. Use fresh output directories for Stable (`.work/beta-full`) and gas (`.work/beta-gas`). The gas job checks the published inputs, verifies the pinned toolchain, rebuilds the token and four pool packages and replays the Cancun comparisons. It requires the new token receipts, pool measurements and evidence manifest to match the frozen data. The evidence includes the hashes of the Lean proofs and their native trust reports. A previous report that only checked saved measurements cannot qualify a new candidate.
@@ -250,11 +252,12 @@ Run the five jobs above on one clean commit. Keep the installed CLI checks toget
 ```sh
 python3 -B untrusted/beta_ci.py protocols
 python3 -B untrusted/beta_ci.py holdouts
+python3 -B untrusted/beta_ci.py properties
 python3 -B untrusted/beta_ci.py stable
 python3 -B untrusted/beta_ci.py gas
 python3 -B untrusted/beta_ci.py summary
 ```
 
-For jobs in separate checkouts, pass the nine JSON paths after `summary`. Keep each log beside its JSON file and the tested npm archive one directory above the corresponding reports. The command requires the current clean revision at both ends of each run, the complete stage commands, successful exits, matching log digests and a single archive digest for all three npm checks. It outputs the commit, archive identity and report digests. A missing or duplicate suite fails the check.
+For jobs in separate checkouts, pass the ten JSON paths after `summary`. Keep each log beside its JSON file and the tested npm archive one directory above the corresponding reports. The command requires the current clean revision at both ends of each run, the complete stage commands, successful exits, matching log digests and a single archive digest for all four npm checks. It outputs the commit, archive identity and report digests. A missing or duplicate suite fails the check.
 
 This is a consistency check for local test evidence. It cannot authenticate the runner, certify an untested path, turn the existing holdouts into unseen challenges or replace independent bytecode verification.
