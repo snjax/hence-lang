@@ -178,9 +178,10 @@ def head (cut loop : Json) : Except String Cut := do
       let size := Law.rel .le x (.lit (2^(get "bits" - 1)))
       return (.and (if own = .yes then size else .and own size) (.top p m c x),
         .newton (get "degree") (get "order") (get "precision") p m c x,bound.getD (get "rounds" + 1))
-    | _ => do
+    | "" => do
       let some n := bound | throw "a loop needs a bound"
       return (own,.num (← num (← loop.getObjVal? "measure")),n)
+    | name => throw s!"there is no rule for the loops of the solver '{name}'"
   let ((law,rank,bound),env) ← main.run {known := vars ++ where_}
   return split cut {pc := ← cut.getObjValAs? Nat "pc", vars := sites, args := env.sites.toList, law, rank, bound,
                     price := (loop.getObjValAs? Nat "price").toOption.getD 0}
