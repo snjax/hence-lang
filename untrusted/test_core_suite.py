@@ -130,14 +130,14 @@ if args.action == "build":
     (package / "runtime.hex").write_text("0x" + runtime.hex())
     (package / "abi.json").write_text("[]")
     image = lambda code: dict(size=len(code), sha256=digest(code))
-    calls = [dict(pc=START + SIZE * i + 14, kind="call") for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
+    calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
     (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
         dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)],
         **(dict(runs=runs) if runs is not None else {{}}),
         **(dict(placement=dict(address=f"{{place:#042x}}")) if place is not None else {{}}))))
     if place is not None:
         hints = json.loads((package / "hints.json").read_text())
-        hints["calls"].append(dict(pc=len(runtime) - 4, kind="call"))
+        hints["calls"].append(dict(pc=len(runtime) - 4))
         (package / "hints.json").write_text(json.dumps(hints))
 else:
     expected = creation, runtime
