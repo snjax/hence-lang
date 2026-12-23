@@ -1,0 +1,19 @@
+name: Hence beta toolchain
+description: Set up Python and the Lean version pinned by the checkout
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - name: Install Elan
+      shell: bash
+      run: |
+        curl -fsSL --retry 3 https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/elan.tgz"
+        echo "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63  $RUNNER_TEMP/elan.tgz" | sha256sum --check
+        tar -xzf "$RUNNER_TEMP/elan.tgz" -C "$RUNNER_TEMP" elan-init
+        "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+    - name: Install the pinned toolchain
+      shell: bash
+      run: lean --version

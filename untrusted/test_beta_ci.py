@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -83,6 +84,35 @@ class Evidence(unittest.TestCase):
             log.unlink()
             with self.assertRaises(FileNotFoundError):
                 beta_ci.validate(path, current)
+
+    def test_download_and_merge(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packed = root / "packed"
+            paths = self.reports(packed, current)
+            summary = root / "summary/dist"
+            # Only the archive job ships a complete dist directory.
+            (summary / "checks").mkdir(parents=True)
+            shutil.copy2(packed / beta_ci.archive_name(), summary)
+            for f in (packed / "checks").glob("archive*"):
+                shutil.copy2(f, summary / "checks")
+            for suite in beta_ci.INSTALLED:
+                replica = root / suite / "dist"
+                shutil.copytree(summary, replica)
+                report = replica / "checks/archive.json"
+                beta_ci.validate(report, current)
+                (replica / beta_ci.archive_name()).write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    beta_ci.validate(report, current)
+            # All other uploads contain just one report and its own logs.
+            for path in paths:
+                if path.stem != "archive":
+                    shutil.copy2(path, summary / "checks")
+                    for log in path.parent.glob(f"{path.stem}-*.log"):
+                        shutil.copy2(log, summary / "checks")
+            self.assertEqual(beta_ci.reconcile((summary / "checks").glob("*.json"), current),
+                             beta_ci.reconcile(paths, current))
 
     def test_distinct_archives(self):
         current = dict(commit="f00", dirty=False)
