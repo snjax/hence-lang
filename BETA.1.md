@@ -38,7 +38,7 @@ How far this carries beyond them: the engine proved the runtime code of 38 of 39
 | The model of the EVM | It describes Cancun. It does not describe other forks or errors in a client |
 | Keccak-256 behaves like a random function | The bound for collisions is a theorem about random functions |
 
-The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them.
+The compiler, its hints and the C compiler for faster builds are not on this list. A mistake there can make a build fail, but it cannot make a false certificate. `verify` checks a package without them, unless you ask for `--tactics compiled`.
 
 There was no independent audit.
 
