@@ -550,16 +550,16 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
           | some .window, .method m | some .window, .receive m => some <| path {
-              package := s.package, clock := s.P.clock, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
           | some _, _ => some <| arrival {
-              package := s.package, clock := s.P.clock, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
-              package := s.package, clock := s.P.clock, spec := s.P.spec, leaf := leaf, low := low, method := method
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
               limits := if w.doors s.P = [0] then s.P.limits else []}
@@ -610,7 +610,7 @@ private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes)
         if l.kind == .returned && !l.carries s.P code then
           throwError "the constructor does not return the runtime"
         founding {
-          package := s.package, clock := s.P.clock, spec := s.P.spec, leaf := leaf, low := low, method := method
+          package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
           start := code.length} g
     s.settle

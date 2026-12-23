@@ -292,8 +292,6 @@ structure Known where
   words : List String := []
   /-- Bounds of tables that every history keeps. -/
   limits : List Spec.Limit := []
-  /-- Block times are below this power of two. -/
-  clock : Option Nat := none
   /-- Offset of the first argument in its buffer. -/
   start : Nat := 4
   /-- Turns what a certified callee guarantees about an answer into facts about numbers, in one or
@@ -1490,15 +1488,6 @@ private partial def answerOf (e : Expr) : Option Nat :=
   | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
   | _ => none
 
-/-- The bound of the block time, if the package has one. `known` proves that this time is allowed. -/
-def timed (k : Known) (g : MVarId) (known : MetaM Expr) : MetaM MVarId := do
-  let some n := k.clock | return g
-  let bound ← g.withContext do
-    let clock ← mkExpectedTypeHint (← mkEqRefl (toExpr (some n))) (← mkEq (← mkAppM ``Package.clock #[k.package]) (toExpr (some n)))
-    let value ← mkExpectedTypeHint (← mkEqRefl (toExpr (2^n))) (← mkEq (← mkAppM ``HPow.hPow #[toExpr 2,toExpr n]) (toExpr (2^n)))
-    mkAppM ``Package.Ticks.below #[← known,clock,value]
-  return (← note g bound `clock).2
-
 /-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
   let found ← g.withContext do
@@ -1882,7 +1871,6 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
   closed g fun g => do
   let #[_,σ,s,wf,valid,path,eqs,free,later] := xs | throwError "the condition has no path"
-  let g ← timed k g (mkAppM ``Package.Free.tick #[.fvar free])
   let more ← match k.guard with
     | none => pure #[]
     | some n => g.withContext do
@@ -2045,7 +2033,6 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
 def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
-  let g ← timed k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
   let g ← nameAtoms k.inputs k.start g wf σ
@@ -2077,9 +2064,8 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 9 [`H,`σ,`wf,`path,`eqs,`ro,`size,`ok,`tick]
-  let #[_,σ,wf,path,eqs,ro,size,ok,tick] := xs | throwError "the condition has no path"
-  let g ← (← timed k g (pure (.fvar tick))).clear tick
+  let (xs,g) ← g.introN 8 [`H,`σ,`wf,`path,`eqs,`ro,`size,`ok]
+  let #[_,σ,wf,path,eqs,ro,size,ok] := xs | throwError "the condition has no path"
   let arrays := [``List.range,``List.range.loop,``Exec.supplied,``Abi.values,``Abi.words,
     ``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries] ++ wire ++ lists
   let some (size,g) ← simpFact g size true arrays | return

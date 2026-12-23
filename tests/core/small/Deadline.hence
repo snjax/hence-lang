@@ -1,6 +1,0 @@
-// REFUSED condition
-// For block times near 2^256 the sum needs more than one word. With --clock 64 it verifies.
-contract Deadline {
-  state until: UInt
-  external extend() { until = now + 60 * 24 * 60 * 60 }
-}

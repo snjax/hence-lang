@@ -57,7 +57,6 @@ SUITES = {
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_joins.py"),
-        (*PY, "scripts/test_core_clock.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "tests/core/machine/test_model.py"),
         (*PY, "scripts/test_core_balance.py"),
