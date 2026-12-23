@@ -1488,6 +1488,30 @@ private partial def answerOf (e : Expr) : Option Nat :=
   | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
   | _ => none
 
+/-- Writes each number of a finite type in one way. The type of an address has the bound `2^160` in one
+place and its value in another, and two names for one address would hide that they are equal. The
+simplifier evaluates the bound, so the value stays. -/
+private def oneSpelling (g : MVarId) (atoms : Array Expr) : MetaM (MVarId × Array Expr) := g.withContext do
+  let mut kept : Array Expr := #[]
+  let mut again : Array (Expr × Expr) := #[]
+  for e in atoms do
+    let mut d := e
+    if e.isAppOfArity ``Fin.val 2 then
+      if let some n ← evalNat (e.getArg! 0) then d := mkApp2 e.getAppFn (toExpr n) e.appArg!
+    if d != e then again := again.push (e,d)
+    unless kept.contains d do kept := kept.push d
+  if again.isEmpty then return (g,kept)
+  let write := fun (e : Expr) => e.replace fun x => (again.find? (·.1 == x)).map (·.2)
+  let mut g := g
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      let old ← instantiateMVars d.type
+      let new := write old
+      if new != old then g ← g.replaceLocalDeclDefEq d.fvarId new
+  let old ← instantiateMVars (← g.getType)
+  let new := write old
+  return (← if new == old then pure g else g.replaceTargetDefEq new,kept)
+
 /-- Gives the arguments and the environment names of their own, with bounds. -/
 def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
   let found ← g.withContext do
@@ -1502,6 +1526,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     for d in ← getLCtx do
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     hits.get
+  let (g,found) ← oneSpelling g found
   let mut places : Array (Nat × String) := #[]
   let mut offset := start
   for a in Spec.flat inputs do
