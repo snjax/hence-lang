@@ -6,10 +6,10 @@ namespace Hence.Core.Spec
 variable {p : Core.Spec} {s : State} {c : Ctx} {r : Outcome}
 
 theorem commit_valid {first : Bool} {us : List Update} {t : State} (h : commit p first s us = .ok t)
-    (v : Valid p s) : Valid p t := by
+    (v : first = true ∨ Valid p s) : Valid p t := by
   unfold commit at h
   split at h
-  · cases h; exact v
+  · next still => cases h; exact v.resolve_left fun e => by rw [e] at still; cases still.2
   split at h
   · contradiction
   split at h
@@ -26,7 +26,7 @@ theorem commit_valid {first : Bool} {us : List Update} {t : State} (h : commit p
     · contradiction
 
 theorem finish_valid {first : Bool} {outs : List Slot} {vs : List Nat} {f : Frame}
-    (v : Valid p f.state) (h : finish p first outs vs f = .done r) : Valid p r.state := by
+    (v : first = true ∨ Valid p f.state) (h : finish p first outs vs f = .done r) : Valid p r.state := by
   unfold finish at h
   split at h
   · contradiction
@@ -84,8 +84,8 @@ theorem body_valid {first : Bool} (body : Body) : ∀ {f : Frame} {back : List N
     · contradiction
     · exact ib (f := {f with env := _}) (by exact after) (by exact after []) h
 
-theorem flow_valid {first : Bool} {m : Method} {args : List Nat} (v : Valid p s)
-    (h : m.flow p first s c args = .done r) : Valid p r.state := by
+theorem flow_valid {first : Bool} {m : Method} {args : List Nat}
+    (v : first = true ∨ Valid p s) (h : m.flow p first s c args = .done r) : Valid p r.state := by
   unfold Method.flow at h
   split at h
   · contradiction
@@ -102,10 +102,14 @@ theorem Spec.enter_valid {p : Core.Spec} {s : Spec.State} {c : Spec.Ctx} {i : Sp
   split at h
   · contradiction
   · split at h
-    · exact Spec.flow_valid v h
+    · exact Spec.flow_valid (.inr v) h
     · contradiction
   · split at h
-    · exact Spec.flow_valid v h
+    · exact Spec.flow_valid (.inr v) h
     · contradiction
+
+/-- A constructor ends in a valid state although it starts from nothing. -/
+theorem Spec.create_valid {p : Core.Spec} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome}
+    (h : p.create c args = .done r) : Spec.Valid p r.state := Spec.flow_valid (.inl rfl) h
 
 end Hence.Core

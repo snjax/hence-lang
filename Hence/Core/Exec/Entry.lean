@@ -39,13 +39,17 @@ def Leaf.Fulfills (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : 
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
 
-structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop where
+/-- The storage at entry represents the tables `s`, which may be invalid. -/
+structure Leaf.Placed (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop where
   wf : σ.WF
-  valid : Spec.Valid P.spec s
   path : l.state.holds σ
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Storage.Collides H P.layout.fieldBits σ.asked
   stands : P.Stands σ.asked σ.frame.owner σ.base s
+
+structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop extends
+    l.Placed P σ s where
+  valid : Spec.Valid P.spec s
 
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
@@ -113,8 +117,8 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
   simp only [Leaf.plain,Bool.and_eq_true,decide_eq_true_eq,List.isEmpty_iff] at shape
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
-    ⟨wf',ready.valid,holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner]; exact ready.stands⟩
+    ⟨⟨wf',holds,x,by rw [asks]; exact safe,
+     by rw [asks,frame,base,phys.owner]; exact ready.stands⟩,ready.valid⟩
   cases ends with
   | short o low =>
     exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low) (bound l mem)) rfl,ready⟩
