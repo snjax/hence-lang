@@ -374,15 +374,17 @@ def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run d
 /-- A run whose values satisfy the facts and not the goal. -/
 def sample (p : Problem) (seed : Nat) (quick := false) : Option Env := (attempt p seed quick).filter fun ρ => !p.goal.run ρ
 
-/-- Recomputes defined unknowns and tests everything. -/
+/-- Recomputes defined unknowns and tests everything, each fact as soon as its unknowns have values. -/
 def valid (p : Problem) (ρ : Env) : Option Env := Id.run do
   let mut ρ := ρ
-  for i in p.order do
+  for k in [0:p.order.size] do
+    let i := p.order[k]!
     match p.sources[i]! with
     | .free => pure ()
     | s => let some v := s.pick ρ | return none
            ρ := ρ.set! i v
-  if p.tests.all (·.all (·.run ρ)) && !p.goal.run ρ then return some ρ else return none
+    unless p.tests[k]!.all (·.run ρ) do return none
+  if p.goal.run ρ then return none else return some ρ
 
 /-- Lowers the values one at a time while the example stays valid. -/
 def shrink (p : Problem) (ρ : Env) : Env := Id.run do
@@ -490,6 +492,18 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
               catch _ => pure none
             if let some c := c then
               unless reaches sources c.uses i do sources := sources.set! i (.best max frame c)
+    -- What a solver has found is the last number of its condition, unless another fact says more. As a
+    -- free unknown it would hardly ever fit large values of the others.
+    for h in hyps do
+      let .app (.app (.const ``Math.Top _) P) x := h | continue
+      let some i ← index x | continue
+      unless free sources i do continue
+      let c ← try
+          let c ← withLocalDeclD `z (mkConst ``Nat) fun z => prop (P.beta #[z]) [(z.fvarId!,frame)] 60
+          pure (some c)
+        catch _ => pure none
+      if let some c := c then
+        unless reaches sources c.uses i do sources := sources.set! i (.best true frame c)
     let atoms := (← get).atoms
     -- Definitions get values as soon as they can, and first come the unknowns that most of them
     -- depend on. The others then meet conditions about known numbers.
@@ -597,17 +611,23 @@ def Problem.change (p : Problem) (ρ : Env) (place v : Nat) : Option Env := Id.r
 /-- Variants of the given choices with one unknown as large as the facts allow, and variants with all
 of them raised in turn. They show which values can leave a word. -/
 def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array Env := Id.run do
-  let free := (Array.range p.order.size).filter fun k => match p.sources[p.order[k]!]! with | .free => true | _ => false
-  let raise (ρ : Env) (place : Nat) : Option Env := Id.run do
-    let i := p.order[place]!
-    let fits := fun v => p.tests[place]!.all (·.run (ρ.set! i v))
-    let tops := (List.range 257).reverse.filterMap fun k => [2^k,2^k-1].find? fits
-    -- the greatest values first, and then ever larger steps down
-    for n in [0,1,2,4,8,16,32,64] do
-      let some v := tops[n]? | break
-      if v ≤ 2*ρ[i]! then break
-      if let some ρ' := p.change ρ place v then return some ρ'
-    return none
+  let tests := p.tests.flatten
+  let free := p.order.filter fun i => match p.sources[i]! with | .free => true | _ => false
+  let isFree (i : Nat) : Bool := match p.sources[i]? with | some .free => true | _ => false
+  let raise (ρ : Env) (i : Nat) : Option Env := Id.run do
+    -- The conditions between free unknowns are cheap. The others need the consequences of the value.
+    let own := tests.filter fun c => c.uses.contains i && c.uses.all isFree
+    let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
+    let mut best := none
+    -- the greatest length that fits, by halving
+    let mut lo := ρ[i]!.log2
+    let mut hi := 257
+    while hi-lo > 1 do
+      let k := (lo+hi)/2
+      match (fits (2^k)).orElse fun _ => fits (2^k-1) with
+      | some ρ' => best := some ρ'; lo := k
+      | none => hi := k
+    return best
   let mut out := ρs
   for ρ in ρs do
     let ρ' := free.foldl (fun ρ i => (raise ρ i).getD ρ) ρ

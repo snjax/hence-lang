@@ -15,6 +15,14 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! The code chooses between two bounded words without a jump, with the choice on either side. The test
+that bounds an input comes after the operations that use it. -/
+
+example (c r a b n p q w : Nat) (hr : r < modulus) (hn : n < modulus) (hb : b ≤ 10^30)
+  (hp : p = 10^12 * ((r + n) % modulus) % modulus) (hq : q = flag (c = 0) * (b ^^^ p) % modulus)
+  (hw : w = (q ^^^ p) * (q ^^^ p) % modulus) (ha : a = (r + n) % modulus) (no : ¬(a < r))
+  (cap : ¬10^18 < a) : w = (if c = 0 then b else 10^12*(r+n))^2 := by core_arith
+
 /-! The code tests a product and its high word against the amount paid. -/
 
 example (c p v w7 w8 : Nat) (hc : c < modulus) (hp : p < modulus) (hv : v < modulus)
@@ -166,6 +174,11 @@ example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by co
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (q a : Nat) (hq : q < modulus) (ha : a < modulus) : (q + modulus - a) % modulus = q - a := by core_arith
+-- a choice without a jump is not always its first arm
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (c b p w : Nat) (hb : b ≤ 10^30) (hp : p ≤ 10^30) (hw : w = (flag (c = 0) * (b ^^^ p)) ^^^ p) :
+  w = b := by core_arith
 -- 512 bits are not enough
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
