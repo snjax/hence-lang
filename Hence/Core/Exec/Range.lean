@@ -16,8 +16,10 @@ def Range.fits (r : Range) : Range := if r.2 < modulus then r else .full
 
 /-- What one fact says about a term directly. -/
 def Fact.range (t : W) : Fact → Range
-  | .test (.bin .lt x (.lit n)) b =>
+  | .test (.bin .lt x (.lit n)) b | .test (.bin .gt (.lit n) x) b =>
     if x = t then if b then (0,n%modulus-1) else (n%modulus,modulus-1) else .full
+  | .test (.bin .lt (.lit n) x) b | .test (.bin .gt x (.lit n)) b =>
+    if x = t then if b then (n%modulus+1,modulus-1) else (0,n%modulus) else .full
   | .test (.bin .eq (.lit n) x) true => if x = t then (n%modulus,n%modulus) else .full
   | .test (.bin .shr (.lit n) x) false =>
     if x = t ∧ n < 256 then (0,2^n-1) else .full
@@ -197,6 +199,42 @@ theorem Fact.range_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) :
         simp only [W.den] at h
         simp only [↓reduceIte,Range.Has]; omega
     · exact all
+  · next n x b =>
+    split
+    · next e =>
+      subst e
+      cases b
+      · have h := (flag_zero _).mp h
+        simp only [W.den] at h
+        simp only [Bool.false_eq_true,↓reduceIte,Range.Has]; omega
+      · have h := Classical.not_not.mp (mt (flag_zero _).mpr h)
+        simp only [W.den] at h
+        simp only [↓reduceIte,Range.Has]; omega
+    · exact all
+  · next n x b _ =>
+    split
+    · next e =>
+      subst e
+      cases b
+      · have h := (flag_zero _).mp h
+        simp only [W.den] at h
+        simp only [Bool.false_eq_true,↓reduceIte,Range.Has]; omega
+      · have h := Classical.not_not.mp (mt (flag_zero _).mpr h)
+        simp only [W.den] at h
+        simp only [↓reduceIte,Range.Has]; omega
+    · exact all
+  · next x n b _ =>
+    split
+    · next e =>
+      subst e
+      cases b
+      · have h := (flag_zero _).mp h
+        simp only [W.den] at h
+        simp only [Bool.false_eq_true,↓reduceIte,Range.Has]; omega
+      · have h := Classical.not_not.mp (mt (flag_zero _).mpr h)
+        simp only [W.den] at h
+        simp only [↓reduceIte,Range.Has]; omega
+    · exact all
   · next n x =>
     split
     · next e =>
@@ -214,7 +252,7 @@ theorem Fact.range_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) :
       have := Nat.lt_of_div_eq_zero (Nat.two_pow_pos n) h
       exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt this⟩
     · exact all
-  · next x _ _ =>
+  · next x _ _ _ _ _ =>
     split
     · next e => subst e; rw [show x.den ρ = 0 from h]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
     · exact all

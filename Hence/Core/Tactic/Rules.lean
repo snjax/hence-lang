@@ -234,6 +234,12 @@ theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod
   · rw [Nat.zero_mul,Nat.xor_zero]
 @[word_simp] theorem xor_zero_left (p : Nat) : 0 ^^^ p = p := Nat.zero_xor p
 @[word_simp] theorem xor_zero_right (p : Nat) : p ^^^ 0 = p := Nat.xor_zero p
+/-- The same choice after the test is decided. -/
+@[word_simp] theorem xor_back (u v : Nat) : v ^^^ (v ^^^ u) = u := by
+  rw [← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor]
+@[word_simp] theorem xor_back' (u v : Nat) : v ^^^ (u ^^^ v) = u := by rw [Nat.xor_comm u v]; exact xor_back u v
+@[word_simp] theorem xor_forth (u v : Nat) : (v ^^^ u) ^^^ v = u := by rw [Nat.xor_comm]; exact xor_back u v
+@[word_simp] theorem xor_forth' (u v : Nat) : (u ^^^ v) ^^^ v = u := by rw [Nat.xor_comm]; exact xor_back' u v
 
 /-! ### Fields inside a word -/
 

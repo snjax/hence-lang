@@ -53,9 +53,13 @@ def W.parts : W → List W
 def Mem.terms (m : Mem) : List W := m.filterMap fun c => match c.src with | .word w => some w | _ => none
 
 def Leaf.terms (l : Leaf) : List W :=
-  l.state.path.filterMap (fun | .test w _ => some w | .name _ w => some w | _ => none) ++
+  l.state.path.flatMap (fun | .test w _ => [w] | .name _ w => [w] | .law _ ws => ws | _ => []) ++
   l.state.writes.flatMap (fun (k,v) => [k,v]) ++
-  l.state.logs.flatMap (fun g => g.topics ++ Mem.terms g.data) ++ Mem.terms l.data
+  l.state.logs.flatMap (fun g => g.topics ++ Mem.terms g.data) ++ Mem.terms l.data ++
+  match l.owed with
+  | some (.start _ now) => now
+  | some (.round _ now before _) => now ++ before
+  | none => []
 
 def keysEqual : List W → List W → W
   | [], [] => .lit 1
@@ -441,8 +445,17 @@ theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
     exact ⟨.empty,0,_,.nil _,by rw [fails]; exact .now,rfl⟩
 
 omit H in
-theorem Leaf.fine_void (void : l.Void) : l.Fine P :=
-  fun σ _ h _ => (void σ h.wf h.path).elim
+theorem Leaf.proved_void (void : l.Void) : l.Proved P := by
+  unfold Leaf.Proved
+  split
+  · exact fun σ _ h _ => (void σ h.wf h.path).elim
+  · exact fun σ _ h _ => (void σ h.wf h.path).elim
+
+omit H in
+theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) {g : Owed}
+    (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
+      L.Holds σ s → P.Free σ → g.holds σ) : l.Owes P g :=
+  fun σ s h free => vc σ s h.wf h.valid h.path (lower_holds sane h.toPlaced ok).1 free
 
 end Exec
 end Hence.Core

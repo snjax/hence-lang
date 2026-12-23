@@ -83,14 +83,14 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. -/
-elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident : command => do
+elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
-  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need)))
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `guarantee ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
