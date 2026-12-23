@@ -14,7 +14,7 @@ attribute [word_simp] EVM.modulus Nat.shiftLeft_eq Nat.lt_add_one_iff Nat.add_on
   and_true true_and and_false false_and or_true true_or or_false false_or not_true_eq_false
   not_false_eq_true ite_true ite_false iff_true true_iff iff_false false_iff eq_self
   and_self or_self iff_self ite_self forall_const true_implies implies_true false_implies
-  Nat.zero_or Nat.or_zero Nat.zero_and Nat.and_zero
+  Nat.zero_or Nat.or_zero Nat.or_eq_zero_iff Nat.zero_and Nat.and_zero
   Nat.min_self Nat.max_self dite_true dite_false dite_eq_ite
 
 @[word_simp] theorem flag_ne (p : Prop) [Decidable p] : (1 = flag p) = p := by

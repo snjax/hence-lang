@@ -581,3 +581,9 @@ example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w
   core_arith
 
 end Hence.Core.Tactic.Tests
+
+/-! ### Several reasons to refuse, collected in one word -/
+
+example (w a b c v : Nat) (_ : v < 2^256) (_ : a < 2^256) (_ : b < 2^256) (_ : c < 2^256) (_ : w = 0)
+    (_ : w = ((if 10^10 < c then 1 else 0) ||| (b >>> 160 ||| (v ||| 0)) ||| if 10^6 ≤ a then 1 else 0)) :
+    v = 0 ∧ b < 2^160 ∧ a < 10^6 := by refine ⟨?_,?_,?_⟩ <;> core_arith
