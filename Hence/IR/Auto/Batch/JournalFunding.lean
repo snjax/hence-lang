@@ -322,16 +322,39 @@ theorem PrefixResult.admitted
   refine ⟨qs,rs,k,z,ran,before,?_,after,next (inBook.prefix covered)⟩
   simpa only [List.length_map] using congrArg List.length (ServiceRoots.journalOrder before)
 
+/-- Match logical roles against the actual constructor context. Roles sharing
+    one bytecode image are distinguished by address and position. -/
+def installedRoles (plan : Timed.Plan) (ctor : DSL.Fixed.Constructor σ)
+    (roles : σ → List Nat) (expected : List Nat) (d : Start) : Bool :=
+  match Timed.invoke ctor d.request (decode plan.types.length d.tx.input) with
+  | .done a => roles a == expected
+  | _ => false
+
+theorem installedRoles.after {plan : Timed.Plan} {ctor : DSL.Fixed.Constructor σ}
+    {roles : σ → List Nat} {expected : List Nat} {d : Start}
+    {ds : List (DSL.Fixed.Endpoint σ)} {s : σ} (fixed : DSL.Fixed.FixedPeers roles ds)
+    (ok : installedRoles plan ctor roles expected d = true)
+    (origin : ∃ z, Timed.invoke ctor d.request (decode plan.types.length d.tx.input) = .done z ∧
+      DSL.Fixed.History ds z s) : roles s = expected := by
+  obtain ⟨z,invoked,path⟩ := origin
+  simp only [installedRoles,invoked,beq_iff_eq] at ok
+  exact Eq.trans ((fixed.stable z).history rfl path) ok
+/-- Recover each prefix from the *actual* deployment. An existential
+    constructor witness for the same storage could use a different context,
+    so replay the recorded path from the activation certificate itself. -/
 theorem prefixResult
     {claim : List Nat → List RecordedCall → Address → State → σ → Prop}
     (active : FromActivation init rt plan ctor encode inv router ds groups pre
       targets codes accounted peers txs)
     (past : Certified init rt plan ctor encode inv router ds groups pre peers txs roots token books
       catalog initial p accepts rejection requests)
-    (closed : Coverage.Closed pre encode ds)
+    {events : List DSL.Fixed.Event}
+    (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (applyClaim : ∀ d, locate ((init,rt)::peers) txs = some d →
       ∀ who qs j (k : State) s, World.Calls.precompile d.request.addr = false →
       k.ledger.code d.request.addr = rt → pre s (project k d.request.addr) →
+      (∃ z, Timed.invoke ctor d.request (decode plan.types.length d.tx.input) = .done z ∧
+        DSL.Fixed.History ds z s) →
       (∀ b ∈ books, TokenPeers.AccountedOn (cells who) b.token b.creator j qs k) →
       (∃ dom : Leaf.Ledger.Domain, dom.keys = pairs who ∧
         (catalog dom).profile.spec = p.program.runtime ∧
@@ -340,7 +363,7 @@ theorem prefixResult
       claim who qs d.request.addr k s) :
     PrefixResult init rt encode pre peers txs roots token books requests claim := by
   obtain ⟨a,item,image,network,trace,last,ran,valid,directRun,coveredRun,all⟩ := past
-  obtain ⟨d,t,fee,_,found,native,created,_⟩ := active
+  obtain ⟨d,t,fee,z,found,native,created,invoked,seed,safe,_⟩ := active
   have links : a.client.target = d.request.addr ∧ item = client d init rt t fee := by
     have deployed := image
     simp only [deploy,bind,Option.bind,pure,Pure.pure,found,created] at deployed
@@ -359,16 +382,21 @@ theorem prefixResult
     rw [eq,direct,List.all_append,Bool.and_eq_true] at directAll
     obtain ⟨projected,accounts,leaf⟩ := (all who domain).2 past qs k directAll.1 played covered
     have live := projected.observed.1 item (by rw [network]; exact .head _)
-    obtain ⟨_,_,_,_,result,same⟩ := projected.history item (.head _)
-    obtain ⟨_,_,_,s,_,_,_,_,_,_,_,rep,exactEnd,_⟩ := result
+    obtain ⟨_,_,_,record,_,same⟩ := projected.history item (.head _)
+    rw [links.2] at record
+    obtain ⟨_,_,_,_,iv,_,wf,_⟩ := cert.constructor.deployed created
+    rw [invoked] at iv
+    cases iv
+    obtain ⟨s,path,rep,exactEnd⟩ :=
+      Timed.FixedNetwork.audit cert record (cert.establish safe seed.fits wf) seed
     have owner : item.target = a.client.target := by rw [links.1,links.2]; rfl
     have code : item.image = rt := by rw [links.2]; rfl
     rw [owner,code] at live
     rw [owner] at same
-    have state : pre s (project k a.client.target) := closed.openTxn rep same
+    have state : pre s (project k a.client.target) := cert.closed.openTxn rep same
     refine ⟨s,state,same.trans exactEnd,?_⟩
     rw [links.1] at state live ⊢
-    exact applyClaim d found _ qs a.entry k s native live state accounts leaf
+    exact applyClaim d found _ qs a.entry k s native live state ⟨z,invoked,path.history .nil⟩ accounts leaf
 
 theorem readAfter
     (active : FromActivation init rt plan ctor encode inv router ds groups pre
@@ -376,14 +404,15 @@ theorem readAfter
     (origins : seeds ((init,rt)::peers) txs books = true)
     (past : Certified init rt plan ctor encode inv router ds groups pre peers txs roots token books
       catalog initial p accepts rejection requests)
-    (closed : Coverage.Closed pre encode ds)
+    {events : List DSL.Fixed.Event}
+    (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre)
     (narrow : ∀ {a t}, pre a t → readPre a t)
     (gated : Gate.Screened rt) (effects : TokenPeer.Effects hs Token.code)
     (proofs : Timed.Calls.readRows rt router readPre encode (pick ds indices) ts)
     (costs : Timed.Calls.readEstimates rt router ds indices ts Token.code hs = some bs) :
     ReadAfter init rt router ds encode pre peers txs roots token books requests hs indices ts bs := by
-  refine ⟨costs,prefixResult active past closed ?_⟩
-  intro d found who qs j k s native live state accounts _
+  refine ⟨costs,prefixResult active past cert ?_⟩
+  intro d found who qs j k s native live state _ accounts _
   have sites : ∀ b ∈ books, b.token ≠ d.request.addr ∧ World.Calls.precompile b.token = false := by
     simp only [seeds,found,Option.any_some] at origins
     intro b mem
@@ -391,7 +420,7 @@ theorem readAfter
     obtain ⟨ne,_,peer,_⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp seed).1
     exact ⟨ne,peer⟩
   obtain ⟨book,paths,start⟩ := coinBooks sites accounts
-  exact ⟨book,paths,start,nextRows closed narrow gated effects native live state start
+  exact ⟨book,paths,start,nextRows cert.closed narrow gated effects native live state start
     (Timed.Calls.readEstimates_funded proofs costs)⟩
 
 end Hence.IR.Auto.Batch.JournalReplay.Participants

@@ -3,6 +3,7 @@ import Hence.ThreePool.LocalFrames
 import Hence.ThreePool.MoveGas
 import Hence.ThreePool.LiquidityGas
 import Hence.ThreePool.Lifetime
+import Hence.ThreePool.Peers
 import Hence.ThreePool.ShareReads
 import Hence.CurveLP.Wire
 import Hence.CurveLP.Text
@@ -62,7 +63,9 @@ def priced (bs : List MoveEstimate) := (prices == some bs) && layout bs
 def separated (peers : Images) (txs : List Transaction) (token : World.Address) (books : List Book) :=
   (locate ((ThreePool.init,code)::peers) txs).any fun d =>
     decide (d.request.addr.val ≠ 0 ∧ token ≠ d.request.addr) &&
-      books.all fun b => token != b.token
+      (books.all fun b => token != b.token) &&
+      installedRoles creationPlan DSL.ThreePool.init peerAddresses
+        (token.val :: books.map (·.token.val)) d
 
 def After (peers : Images) (txs : List Transaction) (roots : List Root)
     (token : World.Address) (books : List Book) (requests : List ServiceReplay.Request)
@@ -99,6 +102,7 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
     (applyClaim : ∀ who qs owner k s book (dom : Leaf.Ledger.Domain) ledger,
       World.Calls.precompile owner = false → k.ledger.code owner = code →
       Ready s (World.Execution.project k owner) → owner.val ≠ 0 →
+      peerAddresses s = token.val :: books.map (·.token.val) →
       AccountsAt who books qs book → dom.keys = AddressBook.pairs who →
       Extended (Leaf.Ledger.peerWithMiss (CurveLP.External.withKeys dom) token ()
         CurveLP.External.rejection) (CurveLP.Accepts .set_name) (Authored CurveLP.textSource)
@@ -106,9 +110,11 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
       (LiquidityGas.roles dom.live token (coins books) (coinKeys who)).Ready owner k book ledger →
       claim who qs owner k s) :
     PrefixResult ThreePool.init code storage Ready peers txs roots token books requests claim := by
-  refine prefixResult active past Ready.closed ?_
-  intro d found who qs j k s native image state accounts leaf
+  refine prefixResult active past ThreePool.certified ?_
+  intro d found who qs j k s native image state origin accounts leaf
   simp only [separated,found,Option.any_some,Bool.and_eq_true,decide_eq_true_eq] at apart
+  obtain ⟨apart,same⟩ := apart
+  have bound := installedRoles.after fixedPeers same origin
   have sites : ∀ b ∈ books, b.token ≠ d.request.addr ∧ World.Calls.precompile b.token = false := by
     simp only [seeds,found,Option.any_some] at origins
     intro b mem
@@ -123,7 +129,7 @@ theorem withBooks {token : World.Address} {initial : DSL.State}
     rintro ⟨b,mem,equal⟩
     have diff := List.all_eq_true.mp apart.2 b mem
     exact (show token ≠ b.token by simpa using diff) equal
-  exact applyClaim who qs _ k s book dom ledger native image state apart.1.1 paths keys path funded
+  exact applyClaim who qs _ k s book dom ledger native image state apart.1.1 bound paths keys path funded
 
 theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : DSL.State}
     {peers : Images} {txs : List Transaction} {roots : List Root}
@@ -138,7 +144,7 @@ theorem afterPrefix {bs : List MoveEstimate} {token : World.Address} {initial : 
     (complete : priced bs = true) (apart : separated peers txs token books = true) :
     After peers txs roots token books requests initial bs := by
   refine ⟨(Bool.and_eq_true_iff.mp complete).2,withBooks active past origins apart ?_⟩
-  intro who qs owner k s book dom ledger native image state nz paths keys path funded
+  intro who qs owner k s book dom ledger native image state nz _ paths keys path funded
   simp only [priced,layout,Bool.and_eq_true,beq_iff_eq] at complete
   obtain ⟨pricesEq,⟨_,writers⟩,_⟩ := complete
   rw [show pick methods (coinRows ++ mixedRows) =

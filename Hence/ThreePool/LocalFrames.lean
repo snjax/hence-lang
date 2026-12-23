@@ -68,8 +68,8 @@ theorem afterPrefix {bs : List Local.Budget} {scope : Type} {token : World.Addre
     Participants.LocalAfter ThreePool.init code methods groups storage Ready peers txs roots
       token books requests selected bs := by
   obtain ⟨found,layout⟩ := Bool.and_eq_true_iff.mp complete
-  refine ⟨layout,Participants.prefixResult active past Ready.closed ?_⟩
-  intro d _ _ _ _ k s native image state _ _
+  refine ⟨layout,Participants.prefixResult active past ThreePool.certified ?_⟩
+  intro d _ _ _ _ k s native image state _ _ _
   exact next (eq_of_beq found) layout native image state
 
 end Hence.ThreePool.LocalFrames

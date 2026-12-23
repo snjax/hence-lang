@@ -154,7 +154,8 @@ theorem leafAfter
       targets codes accounted peers txs)
     (past : Certified init rt plan ctor encode inv router ds groups pre peers txs roots token books
       catalog initial p accepts rejection requests)
-    (closed : Coverage.Closed pre encode ds) (gated : Gate.Screened rt)
+    {events : List DSL.Fixed.Event}
+    (cert : Timed.Certified init rt plan ctor encode inv router events ds groups pre) (gated : Gate.Screened rt)
     (live : Leaf.Ledger.Domain → Scope)
     (same : ∀ dom, (catalog dom).profile = peer.profile.atScope (live dom))
     (distinct : rt ≠ peer.profile.code)
@@ -162,15 +163,15 @@ theorem leafAfter
     (costs : peer.table rt router ds indices ts peer.profile.code = some bs) :
     LeafAfter init rt router ds encode pre peers txs roots token books requests
       catalog initial p accepts rejection peer live indices ts bs := by
-  refine ⟨costs,prefixResult active past closed ?_⟩
-  intro d _ who qs _ k s native image state _ leaf
+  refine ⟨costs,prefixResult active past cert ?_⟩
+  intro d _ who qs _ k s native image state _ _ leaf
   obtain ⟨dom,keys,_,t,path,ready⟩ := leaf
   have other : token ≠ d.request.addr := by
     intro sameAddress
     have installed : k.ledger.code token = (catalog dom).profile.code := ready.2.1
     rw [sameAddress,image,same dom] at installed
     exact distinct installed
-  exact ⟨dom,keys,same dom,t,path,ready,nextLeafRows closed gated native image state (same dom)
+  exact ⟨dom,keys,same dom,t,path,ready,nextLeafRows cert.closed gated native image state (same dom)
     ready other (peer.table_funded proofs costs)⟩
 
 end Hence.IR.Auto.Batch.JournalReplay.Participants

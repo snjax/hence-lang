@@ -35,7 +35,7 @@ example {scope : Type} {token : World.Address} {catalog : Catalogs} {initial : D
       plan methods groups Ready peers txs roots token books catalog initial p accepts rejection requests) :
     Participants.ReadAfter ThreePool.init code plan methods storage Ready peers txs roots token books
       requests coinMethods remoteRows traces budgets :=
-  Participants.readAfter active origins past Ready.closed
+  Participants.readAfter active origins past ThreePool.certified
     (by intro a t h; pool_widths h) installed.screened effects funded measured
 
 namespace Ledger
@@ -67,7 +67,7 @@ example {token : World.Address} {initial : DSL.State}
       requests CurveLP.External.withKeys initial CurveLP.textSource (CurveLP.Accepts .set_name)
       (fun _ => CurveLP.External.rejection) Shares.peer Leaf.Ledger.Domain.live
       Shares.selected hints expected :=
-  Participants.leafAfter active past Ready.closed installed.screened Leaf.Ledger.Domain.live
+  Participants.leafAfter active past ThreePool.certified installed.screened Leaf.Ledger.Domain.live
     (fun _ => rfl) (by native_decide) allFunded checkedPrices
 
 end Ledger

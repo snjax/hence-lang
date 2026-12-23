@@ -55,7 +55,7 @@ theorem everyBudget {token : World.Address} {initial : DSL.State}
     (apart : MoveFrames.separated peers txs token books = true) :
     After peers txs roots token books requests initial := by
   refine MoveFrames.withBooks active past origins apart ?_
-  intro who qs owner k s book dom ledger native image state nz paths keys path start
+  intro who qs owner k s book dom ledger native image state nz _ paths keys path start
   have lp : (Leaf.Ledger.peerWithMiss (CurveLP.External.withKeys dom) token ()
       CurveLP.External.rejection).ready k ledger := ⟨start.native,start.loaded,start.rep⟩
   have valid : DSL.CurveLP.Valid ledger := start.rep.1

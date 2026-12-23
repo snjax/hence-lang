@@ -526,10 +526,10 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
       ThreePool.MoveForecast.everyBudget active prior seedsOK disjoint,
       ThreePool.ReadForecast.everyBudget active prior seedsOK disjoint,
       ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
-      ThreePool.Ready.closed (by intro a t h; pool_widths h) ThreePool.installed.screened
+      ThreePool.certified (by intro a t h; pool_widths h) ThreePool.installed.screened
       ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩,
       fees,IR.Auto.Batch.JournalReplay.Participants.leafAfter active prior
-        ThreePool.Ready.closed ThreePool.installed.screened IR.Auto.Batch.Leaf.Ledger.Domain.live
+        ThreePool.certified ThreePool.installed.screened IR.Auto.Batch.Leaf.Ledger.Domain.live
         (fun _ => rfl) (by native_decide) ThreePool.ReadGas.Shares.allFunded quoted⟩
 """
 

@@ -42,7 +42,7 @@ theorem everyBudget {token : World.Address} {initial : DSL.State}
     (apart : MoveFrames.separated peers txs token books = true) :
     After peers txs roots token books requests initial := by
   refine MoveFrames.withBooks active past origins apart ?_
-  intro who qs owner k s book dom ledger native image state nz paths keys path start
+  intro who qs owner k s book dom ledger native image state nz _ paths keys path start
   refine ⟨dom,snapshot start,keys,paths,path,start,?_⟩
   intro i r hit
   obtain ⟨cfg,_,ok⟩ := Option.bind_eq_some_iff.mp hit
