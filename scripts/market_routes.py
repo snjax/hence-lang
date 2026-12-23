@@ -28,7 +28,7 @@ def reserve(labels, code, ops, entry_steps):
     _, span, steps = entry_steps(start, market_trades.block(code, start, ops))
     return f"""theorem reserveHop_bytes : {span} := by native_decide
 theorem reserveHop : reservePath code {start} {labels['query']} {labels['riReserve']} := by
-  intro d peer to m
+  intro d peer receiver m
   have facts := reserveHop_bytes
 {steps}
   exact ReadPath.refl _
@@ -103,7 +103,7 @@ set_option linter.unusedSimpArgs false"""]
         if timed:
             decoders.append(f"decode{index}")
             resumed.append(guard)
-            guard = f"fun d peer to m => ({guard} d peer to m).forget"
+            guard = f"fun d peer receiver m => ({guard} d peer receiver m).forget"
         pc = lock + 4
         _, span, steps = entry_steps(pc, market_trades.block(code, pc, ops))
         proof.append(f"""def {key} : Hop := ⟨decode{index}, {lookup}, .{side.lower()}, {transfer},
@@ -141,7 +141,7 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
                 limit_costs[settle] = gas
                 limit = f"timedLimit {key} {params} {start} d {gas}"
             proof.append(f"""theorem {title} : ∀ d, {limit} := by
-  intro d price quote peer to m
+  intro d price quote peer receiver m
   simp only [{key}, settlements, IR.Auto.ServiceLimits.Bound.holds, Token.arg, arg, List.all,
     Bool.and_eq_true, decide_eq_true_eq, and_true, ite_true, ite_false, Bool.false_eq_true, beq_self_eq_true]
 {body}
@@ -156,7 +156,7 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
         # every comparison proves where the admitted selector actually goes.
         tag = plan["surface"]["abi"][index]["tag"]
         stop = labels[row["name"] + ".selected"]
-        stack = "[price,peer,to]" if side == "Input" else "[price,quote,peer,to]"
+        stack = "[price,peer,receiver]" if side == "Input" else "[price,quote,peer,receiver]"
         gas, span, steps = entry_steps(price, market_trades.block(code, price, ops, stop),
             fallthrough="simp only [List.drop_zero, EVM.selector, hit]")
         claim_price, first = f"Hop.priced {key} {params}", "CheckedPath.step path"
@@ -166,13 +166,13 @@ theorem {key}_entry : EntryPath {key} code reject {labels['find']} where
             first = "TimedPath.first path (by decide)"
         proof.append(f"""theorem {key}_select : IR.ServiceRoute.tag {key}.endpoint = {tag} ∧ {span} := by native_decide
 theorem {key}_priced : {claim_price} := by
-  intro d matchesTag price quote peer to m
+  intro d matchesTag price quote peer receiver m
   have hit : EVM.read 4 d.input.data = {tag} := matchesTag.trans {key}_select.1
   have path : ReadPath code d ⟨{price},{stack},m⟩ {gas} ⟨{start},{stack},m⟩ := by
     have facts := {key}_select.2
 {indent(steps, "  ")}
     exact ReadPath.refl _
-  exact {first} ({priced[settle]} d price quote peer to m)
+  exact {first} ({priced[settle]} d price quote peer receiver m)
 """)
         post.append(f"    · exact {key}_priced")
     cases = " | ".join(["rfl"] * len(names))

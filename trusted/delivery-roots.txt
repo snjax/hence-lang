@@ -1266,6 +1266,7 @@ Hence.IR.Auto.Batch.Data
 Hence.IR.Auto.Batch.FrameReplay
 Hence.IR.Auto.Batch.FundedInputs
 Hence.IR.Auto.Batch.History
+Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.Batch.LeafBudget
 Hence.IR.Auto.Batch.LeafReplay
 Hence.IR.Auto.Batch.ProjectReplay
@@ -1283,11 +1284,14 @@ Hence.IR.Auto.EmitMemory
 Hence.IR.Auto.JournalTree
 Hence.IR.Auto.Remote.Memory
 Hence.IR.Auto.Remote.Support
+Hence.IR.Auto.ServiceAdmits
+Hence.IR.Auto.ServicePrefixes
 Hence.IR.Auto.ServiceRootInputs
 Hence.IR.Auto.ServiceSlotPolicy
 Hence.IR.Auto.Spec
 Hence.Market.AutoNetwork
 Hence.Market.Book
+Hence.Market.NetworkForecast
 Hence.Market.RootPolicy
 Hence.Market.SlotPolicy
 Hence.Proof.Bundle.Network

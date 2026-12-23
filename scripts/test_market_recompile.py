@@ -4,11 +4,68 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import lake_build
 import service_receipts
 import verify_market as market
 from protocol_package import ROOT
 from test_hence_gas import hence
 from test_hence_market import edits
+
+
+def forecast_inputs(files):
+    """Check a nonempty forecast domain and refusal boundaries on the supplied program."""
+    proof = """import Hence.Market.NetworkForecast
+namespace Hence.Request
+set_option maxRecDepth 160000
+set_option maxHeartbeats 80000000
+""" + market.source_literals(files) + """
+end Hence.Request
+
+namespace Hence.TestLocalForecast
+open Market.Replay World World.Execution IR.Auto.ServiceReplay
+
+private def state : State :=
+  {ledger := {state := {}, balance := fun _ => 0, code := fun _ => []}}
+
+private def supply : Request where
+  frame := ⟨100,100,60,0,EVM.write 4 0x18160ddd,2942,false⟩
+
+private def transfer (n : Nat) : Request where
+  frame := ⟨100,100,60,0,EVM.write 4 0xa9059cbb ++ EVM.write 32 75 ++ EVM.write 32 n,76115,false⟩
+
+private def approve (spender : Nat) : Request where
+  frame := ⟨100,100,60,0,EVM.write 4 0x095ea7b3 ++ EVM.write 32 spender ++ EVM.write 32 4,76115,false⟩
+
+private def examples (p : DSL.Service.Program) : Bool := Id.run do
+  let accepted := localEntry p [] 100 state
+  let view := some (Role.getter .totalSupply)
+  let write := some (Role.update .transfer)
+  let update := some (Role.update .approve)
+  let prior := localEntry p [(approve 75).frame] 100 state
+  let forecast := predictLocal p DSL.empty state
+  return accepted supply view 2942 &&
+    !accepted supply none 2942 &&
+    !accepted supply (some (.liquidity .issue)) 2942 &&
+    !accepted {supply with frame.gas := 2941} view 2942 &&
+    !accepted {supply with frame.data := [1,2,3]} view 2942 &&
+    !accepted {supply with frame.owner := 120} view 2942 &&
+    forecast supply.frame == some (.returned (EVM.write 32 0)) &&
+    forecast supply.frame != some (.returned (EVM.write 32 1)) &&
+    !accepted (approve 75) update 76115 &&
+    prior (approve 75) update 76115 &&
+    !prior (approve 76) update 76115 &&
+    accepted (transfer 1) write 76115 &&
+    forecast (transfer 1).frame == some (.reverted []) &&
+    forecast (transfer 0).frame == some (.returned (EVM.write 32 1)) &&
+    forecast {(transfer 0).frame with readOnly := true} == some .exception
+
+#guard match DSL.Service.parse Request.actions (DSL.Exchange.Full.dependencies Request.shares Request.base) with
+       | .ok p => examples p
+       | .error _ => false
+
+end Hence.TestLocalForecast
+"""
+    lake_build.run(ROOT, "env", "lean", "--trust=0", "--stdin", input=proof, text=True, check=True)
 
 
 def main():
@@ -20,6 +77,9 @@ def main():
     assert candidate([(b"", bytes([0x60, 0xf4]))], {"x": 2**256 - 1})
     assert not candidate([(b"", bytes([0x60, 0xf4, 0xf4]))], {"x": 1})
     assert not candidate([(b"", b"")], {"x": 2**256 - 1, "y": 1})
+    claim, _ = service_receipts.histories("origins", False, "args")
+    assert " ∧ (ServiceRoots.Prefixes" in claim and " → Market.Replay.LocalAfterPrefixes" in claim
+    assert "Market.Replay.Funded" not in claim
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         source, package, history = work / "src", work / "pkg", work / "history"
@@ -50,6 +110,14 @@ def main():
         assert universal["admission"] == dict(theorem="ServiceRoots.Decides",
             check="ServiceRoots.admission", workloadAccepted=True, inputs=168,
             checkedInputs="Market.Replay.CheckedInputs")
+        assert universal["prefixes"] == dict(theorem="ServiceRoots.Prefixes", inspect="ServiceRoots.inspect",
+                                              requests="all finite lists", stop="ServiceRoots.Blocked")
+        assert universal["localForecast"] == dict(
+            theorem="Market.Replay.LocalAfterPrefixes", roles=["getter", "update"],
+            inputs=["Market.Replay.poolKeys", "Market.Replay.Witness.localCheck"],
+            prediction="Market.Replay.predictLocal", result="exact exit, no child calls",
+            allowanceKeys="verified pool footprint")
+        forecast_inputs(files)
         networks = report["coverage"]["networks"]
         assert "Exchange.Ambient.Valid" in networks["inputs"]
         assert networks["funded"] == dict(theorem="Market.Replay.FundedDeployments",

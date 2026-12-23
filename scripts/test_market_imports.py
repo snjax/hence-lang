@@ -53,11 +53,14 @@ def graph():
         assert "DSL.Exchange.Price" not in imports(name)
     for name in ("DSL.Exchange.Extended", "DSL.Exchange.Liquidity.Terms"):
         assert {FEE, PROGRAM} <= imports(name) and CHECK not in imports(name), name
-    for name in ("Market.Replay", "Market.StateHistory", "Market.RootInputs"):
+    for name in ("Market.Replay", "Market.StateHistory", "Market.RootInputs", "Market.NetworkForecast"):
         assert {FEE, PROGRAM, CHECK, "DSL.Exchange.Source", "DSL.LP.Source",
                 "DSL.Exchange.Price", "DSL.Exchange.Quote", "Exchange.Price",
                 "IR.Auto.ServicePayEth", "IR.Auto.ServiceProportion",
                 *(set(UNRELATED) - {"Market.Proportion"})} <= imports(name), name
+    forecast = imports("Market.NetworkForecast")
+    assert {"IR.Auto.ServicePrefixes", "Market.Network", "Market.Selection"} <= forecast
+    assert "Market.NextProgress" not in forecast
     print(f"Market imports OK: {len(UNRELATED) + len(LEDGERS)} fee-independent modules, both translations retained")
 
 

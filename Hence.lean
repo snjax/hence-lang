@@ -54,6 +54,7 @@ import Hence.IR.Auto.Remote.Sequence.RoundUp
 import Hence.LP.Catalog
 import Hence.Market.Equivalent
 import Hence.Market.RootInputs
+import Hence.Market.NetworkForecast
 import Hence.IR.Auto.Batch.RoleNetwork
 import Hence.IR.Auto.ServiceJournalPolicy
 import Hence.IR.Auto.Remote.Scanned

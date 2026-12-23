@@ -13,7 +13,7 @@ ROLES = dict(tokenA=1, tokenB=1, poolA=0, poolB=0, registry=2)
 MODULES = ("Hence.Registry.Certified", "Hence.IR.Auto.Batch.TokenPeer",
            "Hence.IR.Auto.Batch.CompareReplay", "Hence.IR.Auto.Batch.ServiceLeaves")
 SLICES_MODULES = (*MODULES, *service_network.MODULES, "Hence.Market.Book",
-                  "Hence.Market.RootInputs")
+                  "Hence.Market.RootInputs", "Hence.Market.NetworkForecast")
 
 
 @dataclass(frozen=True)
@@ -145,18 +145,28 @@ def book_report():
         workloadAccepted=True, conflictFallback=False)
 
 
-def histories(origins, funded_inputs):
+def histories(origins, funded_inputs, args):
     """Instantiate one input-only theorem with the result chosen by the verifier."""
     # Keep the more general result for networks with delegation or large allocations.
     target = "serviceSpec.result serviceRoots plan creator tokenSites launched"
     claim = f"Market.Replay.Universal {target}"
     term = f"Market.Replay.universal (result := serviceSpec.result) (cert.deployed settled free).installed linked subset rules {origins}"
+    prefixes = f"ServiceRoots.Prefixes plan launched (Market.Replay.Results {target})"
+    forecast = f"Market.Replay.LocalAfterPrefixes {args} serviceRoots plan launched"
+    images = "(by simp only [serviceRoots,List.forall_mem_cons]; repeat' first | exact List.forall_mem_nil _ | constructor)"
     if funded_inputs:
-        claim = f"({claim} ∧ Market.Replay.Funded {target} ∧ Market.Replay.CheckedInputs {target})"
-        term = f"""Market.Replay.withCheckedInputs
+        claim = f"""({claim} ∧ Market.Replay.Funded {target} ∧ Market.Replay.CheckedInputs {target} ∧
+   {prefixes} ∧
+   {forecast})"""
+        term = f"""Market.Replay.withLocalForecast (cert.deployed settled free).installed linked subset
+      {images}
       (Market.Replay.Universal.withFunds ({term}) (cert.deployed settled free)
       linked (fun _ => rfl) (((trace.take Request.plan.length).getLast?.map (·.balances)).getD [])
-      rfl (by native_decide)) (cert.deployed settled free).installed linked"""
+      rfl (by native_decide))"""
+    else:
+        # The ordinary entry theorem is insufficient to establish arbitrary prefixes here.
+        claim = f"({claim} ∧ ({prefixes} → {forecast}))"
+        term = f"⟨{term}, Market.Replay.localAfterPrefixes linked subset {images}⟩"
     return claim, term
 
 
@@ -181,7 +191,7 @@ def batch(files, directory, *, base, total, compare=False):
     args = f"shares base actions boot body {base} {total}"
     _, origins, declarations, book, checked = participants()
     funded = funding_candidate(pairs, replay.rows[len(ROLES) - 1]["balances"])
-    claim, term = histories(origins, funded)
+    claim, term = histories(origins, funded, args)
     plan, link = service_network.market(replay, ROLES,
         "service.installation.receipt creator {site}.target {site}.limit {site}.access (by decide)",
         extra=f" (service : Market.Replay.Required {args}) (tokenImage : image1 = Token.code)",
@@ -208,8 +218,16 @@ def closingBalances := (trace.getLast?.map (·.balances)).getD []""",
     summary["serviceNetwork"] = service_network.report(replay, ROLES, audit="ServiceReplay.Audit",
         guarantees=("ServiceReplay.AllOutcomes", "ServiceReplay.RevertHistory",
                     "ServiceReplay.FundedHistory"))
-    summary["serviceNetwork"]["interleaved"]["universal"] = history_report(
-        replay, funded, "coverage.networks", "coverage.networks.funded")
+    universal = history_report(replay, funded, "coverage.networks", "coverage.networks.funded")
+    if funded:
+        universal["prefixes"] = dict(theorem="ServiceRoots.Prefixes", inspect="ServiceRoots.inspect",
+                                     requests="all finite lists", stop="ServiceRoots.Blocked")
+        universal["localForecast"] = dict(
+            theorem="Market.Replay.LocalAfterPrefixes", roles=["getter", "update"],
+            inputs=["Market.Replay.poolKeys", "Market.Replay.Witness.localCheck"],
+            prediction="Market.Replay.predictLocal", result="exact exit, no child calls",
+            allowanceKeys="verified pool footprint")
+    summary["serviceNetwork"]["interleaved"]["universal"] = universal
     summary["serviceNetwork"]["interleaved"]["book"] = book_report()
     summary["serviceNetwork"]["interleaved"]["slotPolicy"] = dict(
         theorem="Market.Replay.RootSlotAudits", requires=["ServiceRoots.ChildInputs", "ServiceRoots.safeVisits"],
