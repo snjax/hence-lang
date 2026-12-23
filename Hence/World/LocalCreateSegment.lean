@@ -7,6 +7,8 @@ import Hence.World.Reject
 namespace Hence.World.Execution.LocalCreate
 open EVM
 
+variable [H : EVM.Hash]
+
 variable {code mem : Bytes} {a b fuel : Nat} {p : Process} {entry : State}
     {u v : EVM.Frame}
 
