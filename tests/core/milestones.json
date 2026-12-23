@@ -629,7 +629,7 @@
           "methods": {
             "constructor": [],
             "deposit()": ["reentry", "require", "static-write"],
-            "withdraw(uint256)": ["debit", "external-call", "reentry", "static-write"],
+            "withdraw(uint256)": ["debit", "external-call", "reentry", "result-width", "static-write"],
             "borrow(address,uint256)": ["external-call", "reentry", "require", "static-write"],
             "repay()": ["reentry", "require", "static-write"],
             "owed()": ["reentry"],
@@ -639,7 +639,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "withdraw", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and the payout is at most the assets"}
+            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",
