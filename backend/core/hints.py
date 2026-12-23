@@ -1,6 +1,7 @@
 """Hints for the checker. See design/CoreHints.md."""
 import hashlib
 import re
+from collections import defaultdict
 
 from . import gas
 from .cfg import FAIL
@@ -82,20 +83,23 @@ KNOWN = {op: op for op in ("add", "mul", "div", "mod", "shl", "shr")}
 
 
 def lost(e):
-    return isinstance(e, list) and (e[:1] == ["lost"] or any(map(lost, e)))
+    """The words that an annotation needs and nothing holds any more: ["lost", history, words]."""
+    if not isinstance(e, list):
+        return set()
+    return set(e[2]) if e[:1] == ["lost"] else set().union(*map(lost, e))
 
 
 def pick(e):
-    """Decide between the spellings of a number. A word that nothing holds any more keeps its history."""
-    if not isinstance(e, list):
+    """Decide between the spellings of a number: the one that lacks the fewest words."""
+    if not isinstance(e, list) or e[:1] == ["lost"]:
         return e
     if e[:1] == ["first"]:
-        return next((x for x in map(pick, e[1:]) if not lost(x)), pick(e[1]))
+        return min(map(pick, e[1:]), key=lambda x: len(lost(x)))
     return [pick(x) for x in e]
 
 
 def settle(e):
-    """An annotation as it goes into the file."""
+    """An annotation as it goes into the file. A word that nothing holds any more keeps its history."""
     def strip(e):
         return e if not isinstance(e, list) else strip(e[1]) if e[:1] == ["lost"] else [strip(x) for x in e]
     return strip(pick(e))
@@ -127,10 +131,23 @@ class Terms:
         return [i.op, *(self.term(x, depth+1) for x in i.args)]
 
 
-def cut(routine, b, marks, selector, split=None):
+def missing(routine):
+    """The words that annotations of loops need and the code drops: head -> names."""
+    out = {}
+    for b in routine.g.order():
+        if routine.g.blocks[b].loop is not None:
+            found = set()
+            cut(routine, b, defaultdict(int), 0, found=found)
+            if found:
+                out[b] = found
+    return out
+
+
+def cut(routine, b, marks, selector, split=None, found=None):
     """The state at a loop head or a join. Positions outside `vars` keep their incoming terms.
 
     `split` is the pc where paths part that go on from here as one, with the blocks between.
+    Words that an annotation needs and nothing holds go into `found`.
     """
     g, block = routine.g, routine.g.blocks[b]
     terms = Terms(routine, selector)
@@ -169,12 +186,23 @@ def cut(routine, b, marks, selector, split=None):
         if x in routine.spilled:
             return ["memory", routine.spilled[x]]
         kind = routine.source.leaves.get(x)
-        if kind and kind[0] == "arg":
+        if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
             return list(kind)
         i = terms.defs.get(x)
         if kind or i is None or x in terms.free or depth > 12 or i.op not in KNOWN:
             raise Lost(x)
         return [KNOWN[i.op], *(place(a, depth+1) for a in i.args)]
+
+    def lacks(x, depth=0):
+        """The parts of a word that have no place."""
+        try:
+            place(x, depth)
+            return []
+        except Lost:
+            i = terms.defs.get(x)
+            if i is None or x in terms.free or depth > 12 or i.op not in KNOWN:
+                return [x]
+            return sorted({y for a in i.args for y in lacks(a, depth+1)})
 
     def name(t):
         if t == "unknown":
@@ -184,8 +212,13 @@ def cut(routine, b, marks, selector, split=None):
         try:
             return x if any(v["name"] == x for v in out) else place(x)
         except Lost:
-            return ["lost", terms.term(x)]
-    read = lambda text: settle(formula(text, name))
+            return ["lost", terms.term(x), lacks(x)]
+
+    def read(text):
+        e = formula(text, name)
+        if found is not None:
+            found.update(lost(pick(e)))
+        return settle(e)
     loop = {"cut": d["id"]}
     if "invariant" in block.loop:
         loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]

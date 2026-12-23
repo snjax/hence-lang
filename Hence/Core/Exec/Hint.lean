@@ -17,6 +17,10 @@ def site : Json → Except String Site
   | .arr #[.str "stack",i] => return .stack (← i.getNat?)
   | .arr #[.str "memory",i] => return .memory (← i.getNat?)
   | .arr #[.str "arg",i] => return .word (.word .data (4+32*(← i.getNat?)))
+  | .arr #[.str "callvalue"] => return .word .value
+  | .arr #[.str "caller"] => return .word .caller
+  | .arr #[.str "self"] => return .word .self
+  | .arr #[.str "timestamp"] => return .word .time
   | j => throw s!"no place: {j.compress}"
 
 def arg (s : Site) : M Num := do
@@ -50,7 +54,7 @@ partial def num (j : Json) : M Num := do
   | .arr xs =>
     let some h := xs[0]?.bind (·.getStr?.toOption) | throw s!"no number: {j.compress}"
     let rest := xs.toList.drop 1
-    if h == "stack" || h == "memory" || h == "arg" then return ← arg (← site j)
+    if ["stack","memory","arg","callvalue","caller","self","timestamp"].contains h then return ← arg (← site j)
     if h == "ite" then
       let [c,a,b] := rest | throw "ite"
       let (.rel r x y) ← law c | throw "a choice needs one comparison"
