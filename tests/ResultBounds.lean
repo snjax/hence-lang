@@ -10,6 +10,10 @@ example {b u amp rate admin supply d0 net}
     (h : mint b u amp rate admin supply d0 = some net) : net.shares < 2^256 := by
   apply ResultBounds.mint h
 
+example {b u amp rate admin supply d0 r f n s}
+    (h : mint b u amp rate admin supply d0 = some ⟨r,f,n,s⟩) : s < 2^256 := by
+  option_word h
+
 example {b a amp fee admin supply net}
     (h : burn b a amp fee admin supply = some net) : net.shares < 2^256 := by
   apply ResultBounds.burn h
