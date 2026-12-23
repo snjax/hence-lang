@@ -102,6 +102,28 @@ simproc_decl named_brief (named _ _) := fun e => do
 @[core_flow high] theorem given_value {β : Type} (a : Nat) (n : β) (k : Nat → β) :
     given (some a) n k = named a k := rfl
 
+/-! The simplifier visits the arguments of a function before it applies a rule to it. What follows a
+statement is a function of the state, and there it would find the whole rest of the method about a state
+that it does not know, once for every statement. So these functions are rewritten as soon as the argument
+that decides about them is simplified, before anything visits the others. -/
+
+open Lean Meta in
+/-- Simplifies one argument and applies a rule to the result. -/
+def deciding (i : Nat) (e : Lean.Expr) : SimpM Simp.Step := do
+  let args := e.getAppArgs
+  let some x := args[i]? | return .continue
+  let mut r ← Simp.mkCongrArg (mkAppN e.getAppFn args[:i]) (← Simp.simp x)
+  for a in args[i+1:] do r ← Simp.mkCongrFun r a
+  match ← Simp.rewritePost false r.expr with
+  | .visit r' | .done r' | .continue (some r') => return .visit (← r.mkEqTrans r')
+  | .continue none => return .continue
+
+simproc_decl given_first (given _ _ _) := deciding 2
+simproc_decl pick_first (pick _ _ _ _) := deciding 1
+simproc_decl namedAll_first (namedAll _ _) := deciding 1
+simproc_decl step_first (Step.run _ _ _ _ _ _) := deciding 3
+simproc_decl body_first (Body.run _ _ _ _ _ _ _) := deciding 4
+
 @[core_flow] theorem namedAll_nil {β : Type} (k : List Nat → β) : namedAll [] k = k [] := rfl
 @[core_flow] theorem namedAll_cons {β : Type} (v : Nat) (vs : List Nat) (k : List Nat → β) :
     namedAll (v :: vs) k = named v fun v => namedAll vs fun vs => k (v :: vs) := rfl
