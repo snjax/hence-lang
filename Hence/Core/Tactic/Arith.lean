@@ -348,12 +348,13 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
 
 /-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
 values of them, with the terms to apply it to. Without this the kernel may compare two products or
-quotients by computing with them, which does not end for literals of this size. -/
+quotients by computing with them, which does not end for literals of this size. Local variables are
+replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
   for t in linearAtoms goal do
-    unless t.isFVar || t.hasLooseBVars do
+    unless t.hasLooseBVars do
       if (← whnfR (← inferType t)).isConstOf ``Nat then
         vars := vars.insert t (mkFVar (← mkFreshFVarId))
         terms := terms.push t
@@ -361,8 +362,9 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
-/-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
-def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
+/-- Proves `target` from `facts` by a statement about all values of the unknowns. The solver gets
+the goal with the variables and the facts introduced and no other hypotheses. -/
+private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isProp d.type then ctx := ctx.erase d.fvarId
@@ -370,30 +372,29 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
-    let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
-    let params ← Grind.mkParams config (← Grind.getLiaExtensions)
     let (_,m) ← g.mvarId!.introNP (terms.size + facts.length)
-    let r ← m.withContext <| Grind.main m params
-    if r.hasFailed then throwError "open"
+    m.withContext (solve m)
     instantiateMVars g
   return r.map fun p => mkAppN p (terms ++ facts.toArray)
 
-/-- Runs `omega` on `goal` with the given proofs. The local context is not used: it still
-has the facts in their original form, and those cost the solver far more than they tell it. -/
-def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
-  let r ← limited 20000 do
-    let g ← mkFreshExprMVar goal
-    let before ← getLCtx
-    match ← g.mvarId!.falseOrByContra with
-    | none => pure ()
-    | some g => g.withContext do
+/-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
+def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=
+  abstractly facts target fun m => do
+    let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
+    let r ← Grind.main m (← Grind.mkParams config (← Grind.getLiaExtensions))
+    if r.hasFailed then throwError "open"
+
+/-- Runs `omega` on `goal` with the given proofs. The other facts of the context are not used: they
+are in their original form there, and cost the solver far more than they tell it. -/
+def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) :=
+  abstractly facts goal fun m => do
+    let some m ← m.falseOrByContra | return
+    m.withContext do
       let mut own := #[]
       for d in ← getLCtx do
-        unless d.isImplementationDetail || before.contains d.fvarId do
+        unless d.isImplementationDetail do
           if ← isProp d.type then own := own.push d.toExpr
-      Elab.Tactic.Omega.omega (facts ++ own.toList) g
-    instantiateMVars g
-  return r
+      Elab.Tactic.Omega.omega own.toList m
 
 /-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
 a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
