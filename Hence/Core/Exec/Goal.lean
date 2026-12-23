@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Lower
+import Hence.Core.Exec.Heard
 
 /-! The conditions left for the prover. They speak about calldata words, table
 reads and the flow of one method. Slots, hashes and memory are gone. -/
@@ -338,10 +339,11 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (l : Leaf) (rows : List Row) (σ :
   match l.kind with
   | .fault => ¬ tooShort m σ ∧ σ.frame.readOnly = true ∧ m.view = false
   | .reverted => (tooShort m σ ∧ l.data.den σ = []) ∨
-      (¬ tooShort m σ ∧ ∃ why, flow = .fail why ∧ l.data.den σ = Abi.failure P.spec why)
-  | .returned => ¬ tooShort m σ ∧ ∃ r, flow = .done r ∧
+      (¬ tooShort m σ ∧ ∃ why n g, Follows flow ((l.heard σ).take n) g ∧ g.Fails why ∧
+        l.data.den σ = Abi.failure P.spec why)
+  | .returned => ¬ tooShort m σ ∧ ∃ r, Follows flow (l.heard σ) (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
-      l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
+      logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       r.state = post σ rows s
 
 omit H in
@@ -374,18 +376,18 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
   rfl
 
 omit H in
-theorem Leaf.good_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spec.methods)
+theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spec.methods)
     {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → l.Asks P m L.writes σ s) : l.Good P := by
+      L.Holds σ s → l.Asks P m L.writes σ s) : l.Fine P := by
   intro H σ s h
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
   have ask := vc σ s h.wf h.valid h.path eqs
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
   unfold Leaf.Asks at ask
-  unfold Leaf.Fulfills
+  unfold Leaf.Obeys
   dsimp only at ask ⊢
   rw [inp]
   cases k : l.kind <;> rw [k] at ask <;> dsimp only at ask ⊢
@@ -394,21 +396,21 @@ theorem Leaf.good_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     refine ⟨r,?_,?_,logs,by rw [state]; exact stand⟩
     · simp only [Spec.enter,find]; exact flow
     · simp only [Abi.outputs,find,Option.map_some,Option.getD_some]; exact data
-  · rcases ask with ⟨short,data⟩ | ⟨long,why,flow,data⟩
+  · rcases ask with ⟨short,data⟩ | ⟨long,why,n,g,flow,fails,data⟩
     · rw [ite_eq_left short]
-      exact ⟨.empty,rfl,data⟩
+      exact ⟨.empty,0,_,.nil _,.now,data⟩
     · rw [ite_eq_right long]
-      exact ⟨why,by simp only [Spec.enter,find]; exact flow,data⟩
+      exact ⟨why,n,g,by simp only [Spec.enter,find]; exact flow,fails,data⟩
   · obtain ⟨long,ro,view⟩ := ask
     rw [ite_eq_right long]
     exact ⟨ro,by simp only [writes,find,Option.any_some,view]; rfl⟩
 
 omit H in
 /-- No method was selected. Without a `receive` the call must fail silently. -/
-theorem Leaf.good_other (none : P.spec.receive = none) {w : Way}
+theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
-    (vc : l.kind = .reverted ∧ l.data = []) : l.Good P := by
+    (vc : l.kind = .reverted ∧ l.data = []) : l.Fine P := by
   intro H σ s h
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
@@ -433,13 +435,13 @@ theorem Leaf.good_other (none : P.spec.receive = none) {w : Way}
         have : Abi.target P.spec σ.frame.data = Option.none := by
           unfold Abi.target; rw [ite_eq_left this]
         rw [this]; rfl
-    unfold Leaf.Fulfills
+    unfold Leaf.Obeys
     dsimp only
     rw [kind,data]
-    exact ⟨.empty,fails,rfl⟩
+    exact ⟨.empty,0,_,.nil _,by rw [fails]; exact .now,rfl⟩
 
 omit H in
-theorem Leaf.good_void (void : l.Void) : l.Good P :=
+theorem Leaf.fine_void (void : l.Void) : l.Fine P :=
   fun σ _ h => (void σ h.wf h.path).elim
 
 end Exec

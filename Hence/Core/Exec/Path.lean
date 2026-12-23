@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Entry
+import Hence.Core.Exec.Heard
 import Hence.Core.Sound.Open
 
 /-! One frame that calls other contracts, followed symbolically.
@@ -322,10 +322,6 @@ variable {K U : Nat}
 
 theorem Stage.sized_here (h : Stage c K U ρ s p ls) : Sized p.journal := by
   intro a; rw [h.at_.links.code]; exact h.sized a
-
-/-- What the talk with the entry `x` was about. -/
-def Sent.asks (σ : Val) (x : Sent) : World.Kind × Nat × EVM.Bytes :=
-  (if x.static then .staticCall else .call (x.value.den σ),x.target.den σ % 2^160,x.data.den σ)
 
 /-- What may happen next. -/
 inductive Turn (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phase) (c : Code) (K U : Nat)
@@ -729,10 +725,6 @@ inductive Tells (P : Package) (asked : List EVM.Bytes) (me : Address) (φ : Phas
   | nil : Tells P asked me φ σ [] []
   | cons {x : Sent} {v : Talk} {xs : List Sent} {vs : List Talk} (head : Told P asked me φ σ x v)
       (tail : Tells P asked me φ σ xs vs) : Tells P asked me φ σ (x :: xs) (v :: vs)
-
-/-- The logs that the frame wrote before the last of these calls. -/
-def logged (σ : Val) (xs : List Sent) : List EVM.Storage.Log :=
-  xs.flatMap fun x => x.logs.reverse.map (SLog.den σ)
 
 theorem Agree.told {n : Nat} (a : Agree n ρ σ) {x : Sent} {v : Talk} (ok : x.within n = true)
     (h : Told P asked me φ ρ x v) : Told P asked me φ σ x v := by

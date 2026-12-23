@@ -234,7 +234,7 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run : M (Option Open) := do
       let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do modify ({· with problem := some p, models := p.models 6 200})
+      unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
       let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
       if let some r ← loop? g' splits then return r

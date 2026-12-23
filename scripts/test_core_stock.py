@@ -20,6 +20,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"tests/core/spec")]
 import simulate
+from core_migrate import current
 from simulate import Revert, Stuck
 from backend.core import chain, codegen, interp, ir, stock
 from backend.core.evm import MAX, selector
@@ -30,6 +31,10 @@ DOMAIN = 60001      # two unknown values are enumerated, so these examples keep 
 
 class Unjudged(Exception):
     """The reference cannot decide this call."""
+
+
+class Large(Stuck):
+    """A number of the state outgrows its word. The engine has no place for it."""
 
 
 class Run(simulate.Run):
@@ -97,7 +102,7 @@ class Run(simulate.Run):
             if any(l > r for l, r in self.rules(state, old, keys)):
                 raise Stuck("an invariant breaks")
             if any(v > MAX for v in stored(self.c.spec, state).values()):
-                raise Stuck("a value has no representation")
+                raise Large("a value has no representation")
         self.c.state = state
 
     @staticmethod
@@ -146,17 +151,14 @@ class Run(simulate.Run):
 simulate.Run = Run
 
 
-# The corpus sources that this test cannot run, with what the parser says. Any other set is a failure.
+# The corpus sources that this test cannot run, with the start of the reason. Any other set is a failure.
 BEYOND = {
-    # Written in the older language. examples/core/migrated has the same contracts in the present one.
-    "examples/auto/WideBid.hence": "line 4: expected ,",
-    "examples/auto/curves/ExactOut.hence": "line 5: expected ,",
-    "examples/auto/formulas/Pair.hence": "line 5: unknown declaration formula",
-    "examples/auto/formulas/Seats.hence": "line 4: unknown declaration formula",
-    # Fields with listed keys, and storage places as arguments of transitions: not in the present language.
-    "examples/auto/CreditLines.hence": "line 4: expected :",
+    # Storage places as arguments of transitions: not in the present language.
     "examples/auto/curves/FeeBand.hence": "line 13: expected ,",
     "examples/auto/curves/TwoWay.hence": "line 10: expected ,",
+    # Their numbers outgrow the one word that a field has. The compiler gives a call that does it.
+    "examples/core/migrated/auto/WideBid.hence": "line 7: accepted can need more than one word",
+    "examples/core/migrated/auto/curves/ExactOut.hence": "line 9: scaledOut can need more than one word",
 }
 
 
@@ -313,7 +315,7 @@ def logs(spec, address, items):
         flags = [s["indexed"] for s in e["inputs"] for _ in range(s.get("count", 1))]
         out.append((address, (ir.Event(name, tuple(stock.abi_type(s) for s in e["inputs"]), ()).topic,
                               *(x for x, i in zip(xs, flags) if i)),
-                    interp.encode(*(x for x, i in zip(xs, flags) if not i))))
+                    encoded([s for s in e["inputs"] if not s["indexed"]], [x for x, i in zip(xs, flags) if not i])))
     return out
 
 
@@ -322,7 +324,7 @@ def check(node, name, spec, out, calls, seed):
     pair, ref = chain.Pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
-    stats = {"ok": 0, "reverted": 0, "stuck": 0, "unjudged": 0, "gas": 0}
+    stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
@@ -366,9 +368,14 @@ def check(node, name, spec, out, calls, seed):
             result = ref.call(sender, b, m["signature"], *args, value=value)
             want = True, answered(m, result), True
         except Revert as e:
+            if m["view"] and str(e) == "no such method or reentry":
+                # A view asked its own contract. The reference refuses that. `Walk.shut` in Lean also
+                # allows the answer, since a static call cannot change anything.
+                stats["unjudged"] += 1
+                continue
             want = False, *failure(spec, str(e))
-        except Stuck:
-            stats["stuck"] += 1
+        except Stuck as e:
+            stats["large" if isinstance(e, Large) else "stuck"] += 1
             ref.at[b].state = saved
             continue
         except Unjudged:
@@ -397,8 +404,10 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
-    files = [Path(f) for f in a.files] or [ROOT/"examples/fixed/Token.hence", *sorted(ROOT.glob("tests/core/*.hence"))]+[
-        f for d in ("examples/auto", "examples/core/migrated", "tests/core/round") for f in sorted(ROOT.glob(d+"/**/*.hence"))]
+    # Old examples count in their converted form.
+    files = [Path(f) for f in a.files] or list(dict.fromkeys(
+        current(f) for f in [ROOT/"examples/fixed/Token.hence", *sorted(ROOT.glob("tests/core/*.hence"))]+[
+            f for d in ("examples/auto", "examples/core/migrated", "tests/core/round") for f in sorted(ROOT.glob(d+"/**/*.hence"))]))
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))
@@ -431,11 +440,11 @@ if __name__ == "__main__":
                 print(name, len(out.runtime), "B", s)
             for k, v in s.items():
                 total[k] = total.get(k, 0)+v
-    refused = {str(f.resolve().relative_to(ROOT)): why for f, why in refused}
+    refused = {str(f).removeprefix(f"{ROOT}/"): why for f, why in refused}
     for f, why in refused.items():
         print(f"not covered: {f}: {why}")
-    if not a.files and refused != BEYOND:
-        changed = sorted(f for f in {*refused, *BEYOND} if refused.get(f) != BEYOND.get(f))
+    changed = sorted(f for f in {*refused, *BEYOND} if f not in refused or not refused[f].startswith(BEYOND.get(f, "?")))
+    if not a.files and changed:
         failed.append("coverage")
         print("FAIL the uncovered sources differ from the expected list:", ", ".join(changed))
     print(f"{done} specifications agree, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")

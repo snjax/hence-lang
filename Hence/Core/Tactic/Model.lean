@@ -397,6 +397,21 @@ def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) : Array E
       if out.size ≥ count then break
   return out
 
+/-- Variants of the given choices with one unknown as large as the facts allow. They show which
+values can leave a word. -/
+def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 6) : Array Env := Id.run do
+  let mut out := ρs
+  for ρ in ρs do
+    for i in p.order do
+      if let .free := p.sources[i]! then
+        for k in (List.range 257).reverse do
+          if 2^k ≤ 2*ρ[i]! then break
+          if let some ρ' := (valid p (ρ.set! i (2^k))).orElse fun _ => valid p (ρ.set! i (2^k-1)) then
+            unless out.contains ρ' do out := out.push ρ'
+            break
+        if out.size ≥ ρs.size + count then return out
+  return out
+
 /-- A condition over the unknowns of the problem, if it can be evaluated exactly. -/
 def Problem.compile (p : Problem) (e : Expr) : MetaM (Option (Code Bool)) := do
   try

@@ -1,0 +1,38 @@
+// Numbers of two words, the high one first, wherever a value can travel.
+contract Wide {
+  interface Mirror { view twice(a: UInt, b: UInt): UInt }
+  endpoint Glass using Mirror
+  state best: UInt
+  const top = 2^256 - 1
+  invariant best <= top
+
+  event Product(UInt, address, UInt)
+
+  constructor() { best = 0 }
+
+  external view product(a: UInt, b: UInt) = a * b
+  external view half(n: UInt, x: UInt) { return (n / 2, x, n % 7) }
+  external view twice(a: UInt, b: UInt) {
+    require a + b < 2^511
+    return 2 * a + b
+  }
+  external bid(amount: UInt, share: UInt) {
+    require best < amount / 2^200
+    best = amount / 2^256
+    emit Product(amount, msg.sender, share)
+  }
+  external view through(g: Glass, a: UInt) {
+    let r = call g.twice(a, 3)
+    return r
+  }
+
+  abi {
+    product(uint256, uint256): ((uint256, uint256))
+    half((uint256, uint256), uint256): ((uint256, uint256), uint256, uint8)
+    twice((uint256, uint256), uint256): ((uint256, uint256))
+    bid((uint256, uint256), uint256)
+    through(address, (uint256, uint256)): ((uint256, uint256))
+    Mirror.twice((uint256, uint256), uint256): ((uint256, uint256))
+    event Product((uint256, uint256), address, uint256)
+  }
+}

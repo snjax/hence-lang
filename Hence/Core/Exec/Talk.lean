@@ -1,0 +1,285 @@
+import Hence.Core.Exec.Rules
+import Hence.Core.Exec.Heard
+
+/-! Rewrite rules for calls in a specification. The answers that the code got
+are put into the flow, and what remains are cases over numbers again. -/
+namespace Hence.Core
+open EVM
+
+namespace Spec
+variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → Flow}
+
+/-- The callee answered with values of the declared types. -/
+def Reply.Ok (outs : List Slot) : Reply → Prop
+  | .failed => False
+  | .returned rs => accepts outs rs = true
+
+instance {outs : List Slot} : (r : Reply) → Decidable (r.Ok outs)
+  | .failed => .isFalse id
+  | .returned rs => inferInstanceAs (Decidable (accepts outs rs = true))
+
+def Reply.nth : Reply → Nat → Nat
+  | .failed, _ => 0
+  | .returned rs, i => rs.getD i 0
+
+private theorem accepts_length {outs : List Slot} {rs : List Nat} (h : accepts outs rs = true) :
+    (List.range (flat outs).length).map (Reply.returned rs).nth = rs := by
+  have : (flat outs).length = rs.length := by
+    simp only [accepts,Bool.and_eq_true,beq_iff_eq] at h; exact h.1
+  rw [this]
+  refine List.ext_getElem (by simp) fun i a b => ?_
+  simp only [List.getElem_map,List.getElem_range,Reply.nth]
+  rw [List.getD_eq_getElem?_getD,List.getElem?_eq_getElem b]; rfl
+
+/-- A call after which no method was open. The results are named one by one. -/
+@[core_flow] theorem step_call (target : Expr) (sig : Signature) (es : List Expr) (value : Expr) (trust : Trust) :
+    (Step.call target sig es value trust []).run p first c f next =
+      given (f.eval c target) (.fail .empty) fun a => given (f.evalAll c es) (.fail .empty) fun vs =>
+        given (f.eval c value) (.fail .empty) fun v =>
+          if accepts sig.inputs vs then
+            if v < 2^256 then
+              .call (.call a v sig vs trust) none fun _ r =>
+                if r.Ok sig.outputs then next (f.bind ((List.range (flat sig.outputs).length).map r.nth))
+                else .fail .empty
+            else .fail .empty
+          else .fail .empty := by
+  unfold Step.run; dsimp only
+  cases f.eval c target with
+  | none => rfl
+  | some a => cases f.evalAll c es with
+    | none => rfl
+    | some vs => cases f.eval c value with
+      | none => rfl
+      | some v =>
+        dsimp only [given]
+        by_cases hi : accepts sig.inputs vs = true
+        · by_cases hv : v < 2^256
+          · rw [ite_eq_right (not_not_intro ⟨hi,hv⟩),ite_eq_left rfl,ite_eq_left hi,ite_eq_left hv]
+            congr 1
+            funext _ r
+            cases r with
+            | failed => rfl
+            | returned rs =>
+              by_cases ho : accepts sig.outputs rs = true
+              · rw [accepts_length ho]
+                exact (ite_eq_left ho).trans (ite_eq_left ho).symm
+              · exact (ite_eq_right ho).trans (ite_eq_right ho).symm
+          · rw [ite_eq_left (fun h => hv h.2),ite_eq_left hi,ite_eq_right hv]
+        · rw [ite_eq_left (fun h => hi h.1),ite_eq_right hi]
+
+@[core_flow] theorem step_send (target value : Expr) :
+    (Step.send target value).run p first c f next =
+      given (f.eval c target) (.fail .empty) fun a => given (f.eval c value) (.fail .empty) fun v =>
+        if v < 2^256 then .call (.send a v) none fun _ r => if r = .failed then .fail .empty else next f
+        else .fail .empty := by
+  unfold Step.run; dsimp only
+  cases f.eval c target with
+  | none => rfl
+  | some a => cases f.eval c value with
+    | none => rfl
+    | some v =>
+      dsimp only [given]
+      by_cases hv : v < 2^256
+      · rw [ite_eq_right (Nat.not_le.mpr hv),ite_eq_left hv]
+        congr 1
+        funext _ r
+        cases r with
+        | failed => rfl
+        | returned => rw [ite_eq_right (by nofun)]
+      · rw [ite_eq_left (Nat.not_lt.mp hv),ite_eq_right hv]
+
+end Spec
+
+namespace Exec
+open Spec
+
+/-- What the code asked for is what the specification asks for. The name keeps
+this apart from the cases of a flow. -/
+def Agreed (a b : World.Kind × Nat × Bytes) : Prop := a = b
+
+open Classical in
+/-- The flow after these answers. Every call must be the one it asks for. -/
+noncomputable def play (s : State) : List Heard → Flow → Flow
+  | [], f => f
+  | x :: xs, .call q none k =>
+    if Abi.sent q = some x.asks then play s xs (k s (x.reply q)) else .stuck
+  | _ :: _, .fail why => .fail why
+  | _ :: _, _ => .stuck
+
+variable {s : State} {xs : List Heard} {x : Heard}
+
+theorem play_nil {f : Flow} : play s [] f = f := by unfold play; rfl
+
+theorem play_done {f : Flow} {r : Outcome} (h : play s xs f = .done r) : Follows f xs (.done r) := by
+  induction xs generalizing f with
+  | nil => rw [play_nil] at h; rw [h]; exact .nil _
+  | cons x xs ih =>
+    unfold play at h
+    split at h
+    · next e => cases e
+    · next e =>
+      cases e
+      split at h
+      · next sends => exact .call s sends (ih h)
+      · contradiction
+    · contradiction
+    · contradiction
+
+theorem play_fails {f : Flow} {why : Failure} (h : (play s xs f).Fails why) :
+    ∃ n g, Follows f (xs.take n) g ∧ g.Fails why := by
+  induction xs generalizing f with
+  | nil => rw [play_nil] at h; exact ⟨0,f,.nil _,h⟩
+  | cons x xs ih =>
+    unfold play at h
+    split at h
+    · next e => cases e
+    · next e =>
+      cases e
+      split at h
+      · next sends =>
+        obtain ⟨n,g,to,fails⟩ := ih h
+        exact ⟨n+1,g,.call s sends to,fails⟩
+      · cases h
+    · exact ⟨0,_,.nil _,h⟩
+    · cases h
+
+/-! The same function on flows in normal form. -/
+
+theorem play_fail {why : Failure} : play s xs (.fail why) = .fail why := by
+  cases xs <;> unfold play <;> rfl
+theorem play_ite {q : Prop} [Decidable q] {a b : Flow} :
+    play s xs (if q then a else b) = if q then play s xs a else play s xs b := by split <;> rfl
+
+theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
+    play s (⟨a,ok,code,data⟩ :: xs) (.call (.send t v) none k) =
+      open Classical in if Agreed a (.call v,t,[]) then
+        if ok = 0 then play s xs (k s .failed) else play s xs (k s (.returned []))
+      else .stuck := by
+  rw [play,show Abi.sent (.send t v) = some (.call v,t,[]) from rfl]
+  by_cases h : Agreed a (.call v,t,[])
+  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+    unfold Heard.reply; dsimp only
+    split <;> rfl
+  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+
+theorem play_no {outs : List Slot} {k : Reply → Flow} :
+    play s xs (if Reply.failed.Ok outs then k .failed else .fail .empty) = .fail .empty :=
+  (congrArg (play s xs) (ite_eq_right id)).trans play_fail
+
+theorem play_yes {outs : List Slot} {k : Reply → Flow} {rs : List Nat} :
+    play s xs (if (Reply.returned rs).Ok outs then k (.returned rs) else .fail .empty) =
+      if accepts outs rs then play s xs (k (.returned rs)) else .fail .empty :=
+  play_ite.trans (ite_congr rfl (fun _ => rfl) fun _ => play_fail)
+
+/-- An answer that has to be there. -/
+theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
+    {ins outs : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow}
+    (strict : outs.map (·.wire) ≠ [.ack]) :
+    play s (⟨a,ok,code,data⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
+      fun _ r => if r.Ok outs then k r else .fail .empty) =
+      open Classical in if Agreed a (if view then .staticCall else .call v,t,
+          EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
+        if ok = 0 then .fail .empty else
+        if code = 0 ∧ (data.length = 0 ∨ outs = []) then .fail .empty else
+        if data.length < 32 * Abi.words outs then .fail .empty else
+        if accepts outs (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i)))) then
+          play s xs (k (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i))))))
+        else .fail .empty
+      else .stuck := by
+  rw [play,show Abi.sent (.call t v _ args trust) = some (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) from rfl]
+  by_cases h : Agreed a (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
+  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+    generalize e : Heard.reply _ _ = r
+    unfold Heard.reply at e; dsimp only at e
+    have empty : data = [] ↔ data.length = 0 := List.length_eq_zero_iff.symm
+    by_cases x : ok = 0
+    · rw [ite_eq_left (.inl x)] at e; subst e
+      rw [ite_eq_left x]; exact play_no
+    by_cases b : code = 0 ∧ (data.length = 0 ∨ outs = [])
+    · rw [ite_eq_left (.inr ⟨b.1,b.2.imp_left empty.mpr⟩)] at e; subst e
+      rw [ite_eq_right x,ite_eq_left b]; exact play_no
+    rw [ite_eq_right (fun z => z.elim x fun z => b ⟨z.1,z.2.imp_left empty.mp⟩)] at e
+    unfold Abi.results at e
+    rw [ite_eq_right (fun z => strict z.2.1)] at e
+    rw [ite_eq_right x,ite_eq_right b]
+    by_cases l : data.length < 32 * Abi.words outs
+    · rw [ite_eq_left l] at e
+      change Reply.failed = r at e; subst e
+      exact play_no.trans (ite_eq_left l).symm
+    · rw [ite_eq_right l] at e
+      change Reply.returned _ = r at e; subst e
+      exact play_yes.trans (ite_eq_right l).symm
+  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+
+/-- An acknowledgement may be missing if there is code. -/
+theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
+    {ty : Ty} {ins : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow} :
+    play s (⟨a,ok,code,data⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
+      fun _ r => if r.Ok [⟨out,ty,.ack,none⟩] then k r else .fail .empty) =
+      open Classical in if Agreed a (if view then .staticCall else .call v,t,
+          EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
+        if ok = 0 then .fail .empty else
+        if code = 0 ∧ data.length = 0 then .fail .empty else
+        if data.length ≠ 0 ∧ data.length < 32 then .fail .empty else
+        if accepts [⟨out,ty,.ack,none⟩] [if data.length = 0 then 1 else read 32 data] then
+          play s xs (k (.returned [if data.length = 0 then 1 else read 32 data]))
+        else .fail .empty
+      else .stuck := by
+  rw [play,show Abi.sent (.call t v _ args trust) = some (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) from rfl]
+  by_cases h : Agreed a (if view then .staticCall else .call v,t,
+      EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
+  · rw [ite_eq_left (congrArg some (Eq.symm h)),ite_eq_left h]
+    generalize e : Heard.reply _ _ = r
+    unfold Heard.reply at e; dsimp only at e
+    have empty : data = [] ↔ data.length = 0 := List.length_eq_zero_iff.symm
+    by_cases x : ok = 0
+    · rw [ite_eq_left (.inl x)] at e; subst e
+      rw [ite_eq_left x]; exact play_no
+    by_cases b : code = 0 ∧ data.length = 0
+    · rw [ite_eq_left (.inr ⟨b.1,.inl (empty.mpr b.2)⟩)] at e; subst e
+      rw [ite_eq_right x,ite_eq_left b]; exact play_no
+    rw [ite_eq_right (fun z => z.elim x fun z => b ⟨z.1,empty.mp (z.2.resolve_right (by nofun))⟩)] at e
+    unfold Abi.results at e
+    rw [ite_eq_right x,ite_eq_right b]
+    by_cases z : data.length = 0
+    · have : data = [] := List.length_eq_zero_iff.mp z
+      subst this
+      rw [ite_eq_left ⟨rfl,rfl,rfl⟩] at e
+      change Reply.returned [1] = r at e; subst e
+      exact play_yes.trans (ite_eq_right (fun x => x.1 rfl)).symm
+    rw [ite_eq_right (fun x => z (List.length_eq_zero_iff.mpr x.1))] at e
+    have one : 32 * Abi.words [⟨out,ty,.ack,none⟩] = 32 := rfl
+    have vals : Abi.values (flat [⟨out,ty,.ack,none⟩])
+        ((List.range (Abi.words [⟨out,ty,.ack,none⟩])).map fun i => read 32 (data.drop (32*i))) = [read 32 data] := by
+      change Abi.values [⟨out,ty,.ack,none⟩] [read 32 data] = _
+      unfold Abi.values; rfl
+    rw [one,vals] at e
+    rw [ite_eq_right z]
+    by_cases l : data.length < 32
+    · rw [ite_eq_left l] at e
+      change Reply.failed = r at e; subst e
+      exact play_no.trans (ite_eq_left ⟨z,l⟩).symm
+    · rw [ite_eq_right l] at e
+      change Reply.returned _ = r at e; subst e
+      exact play_yes.trans (ite_eq_right (fun x => l x.2)).symm
+  · rw [ite_eq_right (fun e => h (Option.some.inj e).symm),ite_eq_right h]
+
+theorem nth_returned {rs : List Nat} {i : Nat} : (Reply.returned rs).nth i = rs.getD i 0 := rfl
+theorem returned_failed {rs : List Nat} : (Reply.returned rs = .failed) = False := by simp
+
+/-- An acknowledgement is only asked whether it is zero. -/
+theorem ack_zero {q : Prop} [Decidable q] {w : Nat} : ((if q then 1 else w) = 0) ↔ ¬ q ∧ w = 0 := by
+  split <;> simp_all
+
+section
+variable [H : Hash] (σ : Val)
+@[core_word] theorem reply_size (i : Nat) : (W.size (.reply i)).den σ = (σ.reply i).length := by rw [W.den]; rfl
+@[core_word] theorem reply_value (i off : Nat) :
+    (W.word (.reply i) off).den σ = read 32 ((σ.reply i).drop off) := by rw [W.den]; rfl
+end
+
+end Exec
+end Hence.Core

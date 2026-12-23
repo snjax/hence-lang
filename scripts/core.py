@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -50,13 +51,17 @@ def digest(data):
 
 # --- Lean -----------------------------------------------------------------
 
+# Lean must not outlive this program, also if a timeout kills it.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
+
+
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
-    run = subprocess.Popen(["lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
@@ -116,6 +121,13 @@ def entry(e):
     return f".hashed {number(e['hashed'])} {rows(map(number, e['widths']))} {number(e['fields'])}"
 
 
+def opcodes(code):
+    pc = 0
+    while pc < len(code):
+        yield code[pc]
+        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+
+
 def certificate(source, creation, runtime, hints, limit, first):
     """The Lean file. Everything specific to the package is data."""
     layout = hints["layout"]
@@ -127,6 +139,10 @@ def certificate(source, creation, runtime, hints, limit, first):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
         "idle": "idle", "block": str(limit)}
+    # A wrong slot only makes the proof fail.
+    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    if guard is not None:
+        fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}

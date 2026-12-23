@@ -1,6 +1,6 @@
 # Core IR and checker hints
 
-Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 3**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
+Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 4**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
 
 ## Implementation IR
 
@@ -33,6 +33,7 @@ method draw(address grantor, uint256 amount) returns (bool) {
 | Memory | `array a[n]`, `aload a i`, `astore a i v`. Fixed size, zero initialized, one word per element |
 | Control | `(x…) = if c { … yield v… } else { … yield w… }`, `(x…) = loop (v = init, …) invariant "…" measure "…" bound N { … break v… / continue v… }` |
 | Interaction | `log Event(…)`, `(ok, size, r…) = call T.sig(args…) value v`, the same with `staticcall`, `(addr) = create Name(args…) value v` |
+| Arguments | `argword n` for the word at byte `n` of the encoded arguments, `argsize` for their number of bytes. Only strings need them |
 | Exit | `return v…`, `revert`, `revert Error(args…)`, `require c`, `require c else Error(args…)` |
 
 `function f(a, b) -> n { … return x… }` declares a pure IR function and `(x…) = invoke f(a, b)` calls it. Functions are expanded in place. With `shared function` the code is emitted once if it is called more than once, see [functions](#functions). `receive { … }` handles empty calldata.
@@ -51,7 +52,19 @@ method draw(address grantor, uint256 amount) returns (bool) {
 | Transitions used several times | One shared function |
 | Calls that let nobody in | A transient word `lock`. Every method checks it. Methods that change state set it to 1, or to the number of the declared window |
 
-A callee that returns nothing must have code. The bytecode reads EXTCODESIZE after the call for methods without results, and for `bool?` only if no data came back. Results can be constant strings. Strings in storage or calldata and pairs of words are not supported.
+A callee that returns nothing must have code. The bytecode reads EXTCODESIZE after the call for methods without results, and for `bool?` only if no data came back.
+
+A number that travels as `(uint256,uint256)` is two words, the high one first.
+
+### Strings
+
+Before the lowering `backend/core/texts.py` replaces every string of at most M bytes by its length and ceil(M/32) data words. The bytes after the end of the string are zero in these words, so equal strings have equal words. A table `t: String[M]` becomes the tables `t.length`, `t.0`, `t.1` and so on. They are fields of one layout entry, and a write replaces all of them.
+
+* **Arguments.** The word in the head is an offset from the first argument. The bytecode reverts unless the offset is below 2^64, the length is at most M, and the string lies within the data. It accepts any other offset, missing padding, and any bytes after the end of the string, which it clears. This is what Solidity accepts. A constructor reads the same words with CODECOPY to memory address 0, one at a time.
+* **Results.** Each possible number of data words has its own RETURN, so memory offsets and sizes stay literals. `return` then has as many operands as the answer has words, offsets and lengths included.
+* **Not supported.** Strings in calls, creations, events and errors. The compiler reports the line.
+
+`Abi.static` in Lean rejects a package with a string among its arguments or results. `places` also names fields such as `t.length`, which are not tables of the specification. Until the checker knows both, such a contract can be compiled and tested but not certified.
 
 All checks of a method come before its writes, and its events after them. The compiler emits only failures that the specification lists. Where a new value has to fit a word and no failure is listed, the bytecode does **not** check it. The command below prints these places as `to prove`.
 

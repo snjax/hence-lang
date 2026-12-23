@@ -1,10 +1,12 @@
 """Anvil client and a differential runner comparing bytecode with the interpreter."""
 from contextlib import contextmanager
+import ctypes
 import http.client
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import time
@@ -56,6 +58,12 @@ class Node:
         raise TimeoutError(f"no receipt for {tx}")
 
 
+def attached():
+    """The node stops with the test, also if the test is killed."""
+    os.nice(5)
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)      # PR_SET_PDEATHSIG
+
+
 @contextmanager
 def anvil():
     with socket.socket() as s:
@@ -63,7 +71,7 @@ def anvil():
         port = s.getsockname()[1]
     p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", "cancun",
                           "--timestamp", str(START), "--threads", "2", "--base-fee", "0", "--gas-price", "0",
-                          "--accounts", "1", "--gas-limit", "100000000"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
+                          "--accounts", "1", "--gas-limit", "100000000"], stdin=subprocess.DEVNULL, preexec_fn=attached)
     try:
         for _ in range(400):
             try:
