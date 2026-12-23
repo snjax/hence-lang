@@ -9,13 +9,27 @@ contracts, or creates one. So CREATE2, precompiled contracts and instructions
 of later forks are covered whenever other people use them.
 
 What is assumed about other code is written in `Drift`, `Enters`, `Starts` and
-`Opens`, and nowhere else. -/
+`Opens`, and nowhere else.
+
+Two ways to create a contract are not described, and nothing is claimed about
+the result. The first is the initcode of a package with constructor arguments
+that are not well formed. The second is any other initcode, also if it installs
+the same runtime. In both cases the new contract is part of the other code. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Calls World.Execution Storage Sound
 
 /-! ### What others can do -/
+
+/-- The length of every code is a machine word. -/
+def Sized (j : State) : Prop := ∀ a, (j.ledger.code a).length < modulus
+
+/-- Whatever was accessed in a transaction stays warm until its end, or until
+    the frame reverts that accessed it. -/
+structure Warmer (j k : State) : Prop where
+  accounts : ∀ a, j.warm a = true → k.warm a = true
+  slots : ∀ a x, j.warmSlot a x = true → k.warmSlot a x = true
 
 /-- Contracts of ours that exist, with their packages. -/
 abbrev Ours := List (Address × Child)
@@ -34,6 +48,8 @@ structure Drift (static : Bool) (w : Chain) (k : State) : Prop where
   time : blockTime k = blockTime w.state
   /-- Nobody makes ether within a transaction. -/
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
+  warm : Warmer w.state k
+  sized : Sized k
 
 /-- Other code calls one of our contracts, with any caller, input, value and
     gas. `k` is the world after the payment. -/
@@ -45,6 +61,8 @@ structure Enters (static : Bool) (w : Chain) (C : Child) (f : Frame) (k : State)
     account a k = (account a w.state).credit (if a = f.owner then f.value else 0)
   time : blockTime k = blockTime w.state
   ether : supply k.ledger.balance ≤ supply w.state.ledger.balance
+  warm : Warmer w.state k
+  sized : Sized k
   /-- Value, gas and the length of the input are machine words, and less than
       `2^256` wei exist. -/
   sane : Sane k f
@@ -67,6 +85,7 @@ structure Opens (cs : List Child) (w : Chain) (k : State) : Prop where
   transient : ∀ a C, (a,C) ∈ w.ours → k.ledger.state.transient a = w.state.ledger.state.transient a ∨
     k.ledger.state.transient a = fun _ => 0
   ether : supply k.ledger.balance < modulus
+  sized : Sized k
   /-- Only for packages that declare `clock`. -/
   ticks : ∀ C ∈ cs, C.package.Ticks (blockTime k)
 
@@ -388,7 +407,10 @@ def Deed.gas : Deed → Nat
   | .birth _ o _ => o.gas
   | .child .. => 0
 
-/-! ### Certificates -/
+/-! ### Certificates
+
+`Path`, `Fair`, `Entry` and `Frames` are what the symbolic executor proves about
+the bytes of a contract. They mention neither other code nor histories. -/
 
 /-- The path of one frame, given all answers. Who computed them does not matter. -/
 inductive Path [H : Hash] (asked : List Bytes) : Process → List Talk → Process → Prop
@@ -404,6 +426,8 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
   gas : b.gasLeft ≤ t.child.gas
   size : (data b.exit).length < modulus
   ether : supply b.pending.ledger.balance ≤ supply t.entry.ledger.balance
+  warm : Warmer t.entry b.pending
+  sized : Sized b.pending
   keeps : R.Inv (account me t.entry) → R.Inv (account me b.pending) ∧
     R.Rel (account me t.entry) (account me b.pending)
   static : t.child.readOnly = true → account me b.pending = account me t.entry
@@ -417,12 +441,12 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   own : Sound.Own me f
   native : precompile me = false
   sane : Sane j f
+  sized : Sized j
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
 
-/-- The certificate of the runtime, proved from its bytes. It speaks about one
-    frame and mentions neither other code nor histories. -/
+/-- The certificate of the runtime, proved from its bytes. -/
 structure Frames (P : Package) : Prop where
   acts : ∀ [Hash] {asked me j f φ vs p e left}, Entry P asked me j f φ → Path asked (start j f) vs p →
     Fairly me (P.rules asked me) vs → LocalCreate.step p = .halt e left →
