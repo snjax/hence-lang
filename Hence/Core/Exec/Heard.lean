@@ -18,11 +18,18 @@ def logged (σ : Val) [Hash] (xs : List Sent) : List EVM.Storage.Log :=
 /-- A call as the caller knows it afterwards. -/
 structure Heard where
   asks : World.Kind × Nat × EVM.Bytes
-  /-- The word that CALL leaves on the stack. -/
+  /-- The word that CALL or CREATE leaves on the stack. -/
   ok : Nat
   /-- The length of the target's code after the call. -/
   code : Nat
   data : EVM.Bytes
+  /-- The package that a CREATE asks for. Then `asks` has the ether and the encoded arguments. -/
+  made : Option String := none
+
+/-- It carries this request. -/
+def Heard.Meets (x : Heard) : Spec.Request → Prop
+  | .create name inputs args value => x.made = some name ∧ x.asks = (.call value,0,Abi.encode inputs args)
+  | q => x.made = none ∧ Abi.sent q = some x.asks
 
 /-- What the specification makes of the answer. -/
 def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
@@ -30,10 +37,10 @@ def Heard.reply (x : Heard) : Spec.Request → Spec.Reply
     if x.ok = 0 ∨ x.code = 0 ∧ (x.data = [] ∨ sig.outputs = []) then .failed
     else ((Abi.results sig.outputs x.data).map .returned).getD .failed
   | .send .. => if x.ok = 0 then .failed else .returned []
-  | .create .. => .failed
+  | .create .. => if x.ok = 0 then .failed else .returned [x.ok]
 
 def Sent.heard (σ : Val) [Hash] (x : Sent) : Heard :=
-  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id⟩
+  ⟨x.asks σ,σ.var x.id,σ.var (x.id+1),σ.reply x.id,x.made⟩
 
 /-- The calls of a path are the requests of a flow, in order. `g` is the rest
 of the flow after them. All methods are closed during each call, so the state
@@ -41,7 +48,7 @@ that the specification continues with does not matter. -/
 inductive Follows : Spec.Flow → List Heard → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Follows g [] g
   | call {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {x : Heard} {xs : List Heard}
-      {g : Spec.Flow} (s : Spec.State) (sends : Abi.sent q = some x.asks)
+      {g : Spec.Flow} (s : Spec.State) (sends : x.Meets q)
       (tail : Follows (k s (x.reply q)) xs g) : Follows (.call q none k) (x :: xs) g
 
 /-- The calls of a leaf in order. -/

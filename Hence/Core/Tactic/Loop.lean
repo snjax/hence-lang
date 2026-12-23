@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Pairs
+import Hence.Core.Tactic.Summary
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -108,7 +109,15 @@ def roundFacts (g : MVarId) (P x' l : Expr) (splits : Nat) : M (Except Open (MVa
   let small ← match r.scale with
     | none => mkAppM ``Newton.step_le known
     | some s => mkAppM ``Newton.step_le_by (#[mkNatLit s] ++ known)
-  let some g ← learn g (← inferType small) small | throwError "the step of a round contradicts the facts"
+  let n ← normalize (← instantiateMVars (← inferType small))
+  let mut fact := n.expr
+  let mut small ← n.mkCast small
+  -- The step of the specification in the form that the code has for it.
+  for _ in [0:4] do
+    let some (new,h) ← aligned fact | break
+    small ← mkEqMP h small
+    fact := new
+  let some g ← learn g fact small | throwError "the step of a round contradicts the facts"
   let some g ← settle g 1 | throwError "the step of a round contradicts the facts"
   return .ok (g,r)
 
@@ -380,26 +389,36 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 /-- Proves the goal from the local context, or returns what stays open. -/
 def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
-  let g ← joinWords g
+  let g ← Verify.stage "joinWords" <| joinWords g
   g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
-    let run (hyps : Array (Expr × Expr)) : M (Option Open) := do
-      let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
-      let some g ← learnAll g hyps | return none
-      let some g' ← settle g | return none
-      let some g' ← powerExits g' | return none
-      if let some r ← loop? g' splits then return r
-      solve g' splits
-    if let some part := slice hyps (← instantiateMVars (← g.getType)) then
+    let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
+      let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
+      unless p.loose do Verify.stage "models" <| modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+      let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
+      let some g' ← Verify.stage "settle" <| settle g | return none
+      let some g' ← Verify.stage "powerExits" <| powerExits g' | return none
+      if let some r ← Verify.stage "loop" <| loop? g' splits then return r
+      Verify.stage "solve" <| solve g' splits
+    -- A part of the effort, so that something is left for the whole context.
+    let most := (← readThe Core.Context).maxHeartbeats / 1000
+    let most := if most = 0 then 1000000 else most
+    let part (share : Nat) (k : MetaM (Option Open)) : MetaM Bool := do
       let before ← Meta.saveState
-      -- Two thirds of the effort, so that something is left for the whole context.
-      let most := (← readThe Core.Context).maxHeartbeats / 1000
-      if let some none ← limited (if most = 0 then 1000000 else most*2/3) ((run part).run' {}) then return none
+      if let some none ← limited (most/share) k then return true
       before.restore
-    (run hyps).run' {}
+      return false
+    let goal ← instantiateMVars (← g.getType)
+    if aboutLoop goal then
+      if ← part 2 (do
+        let bounds (m : MVarId) (near : Array (Expr × Expr)) := part 8 ((run m near 6).run' {})
+        let some (g',own) ← summary g hyps bounds | return some ⟨g,"nothing to leave out"⟩
+        (run g' own splits).run' {}) then return none
+    if let some own := slice hyps goal then
+      if ← part 2 ((run g own splits).run' {}) then return none
+    (run g hyps splits).run' {}
 
 end Hence.Core.Tactic

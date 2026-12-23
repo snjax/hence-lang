@@ -728,9 +728,7 @@ def restrict (e : Expr) : M Unit := do
   | none => modify fun s => {s with problem := none, models := #[]}
   | some c =>
     let p := p.add c
-    let left := s.models.foldl (init := #[]) fun out ρ => match p.repair c ρ with
-      | some ρ' => if out.contains ρ' then out else out.push ρ'
-      | none => out
+    let left := p.keep c s.models
     let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
     let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
     modify fun s => {s with problem := some p, models := left, before}
