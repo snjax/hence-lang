@@ -583,7 +583,7 @@ def member(source, package):
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
-CREATIONS = ("The theorem covers a contract that was created with exactly this creation code, followed by the standard ABI encoding "
+CREATIONS = ("The theorem covers a contract that was created with exactly this creation code{}, followed by the standard ABI encoding "
              "of the arguments. It says nothing about any other creation, for example with arguments that are too short, "
              "too long or outside of their types.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
@@ -644,7 +644,7 @@ def verify(source, package, limit, callees=(), first=False, clock=None):
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "clock": clock, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
-            "creations": CREATIONS, "example": found["example"], "methods": found["methods"],
+            "creations": CREATIONS.format(f", or with that of {main.replaces} and upgraded later" if main.replaces else ""), "example": found["example"], "methods": found["methods"],
             "uncalled": UNCALLED.format(", ".join(missed)) if missed else None,
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
