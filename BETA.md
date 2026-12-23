@@ -79,6 +79,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
+| `spec-claims` | Each invariant of the examples, tried as a property of the other rules, gets its recorded result or a better one. Too long for every push |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |

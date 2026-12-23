@@ -70,6 +70,8 @@ SUITES = {
         (*PY, "scripts/core_corpus.py", "--jobs", "2", "--seconds", "300", *MIGRATED),
     ],
     "spec-properties": [ENGINE, (*PY, "tests/core/spec/test_properties.py")],
+    # Every invariant of the examples as a property. This takes long, so a push does not run it.
+    "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     "spec-upgrades": [
         ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
         (*PY, "tests/core/spec/test_upgrades.py"),
