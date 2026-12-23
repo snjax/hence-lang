@@ -327,7 +327,8 @@ class Calls:
                 raise SystemExit("no random arguments suit the constructor")
             assert state[1] == code, "the constructor installs something else"
             storage = state[3]
-            storage = follow(storage, steps[:-1])
+            # A copy, since the state is also the recorded outcome of the last call.
+            storage = dict(follow(storage, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
             for _ in range(25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
