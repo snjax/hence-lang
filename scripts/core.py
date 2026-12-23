@@ -241,28 +241,30 @@ def package : Package := {{
 """, loops
 
 
-def certificate(main, others, limit, first):
+def certificate(main, others, limit, first, alone=False):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
-    specifications come first, since any contract may rely on any other."""
+    specifications come first, since any contract may rely on any other. With `alone` the file has no
+    theorem about the family and only proves what `main` contributes to it."""
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
     texts = [f"namespace {spaces[part.name]}\n{approved(part.source)}end {spaces[part.name]}\n\n" for part in others]
     texts.append(approved(main.source) + "\n")
-    for part in others:
+    for part in () if alone else others:
         text, loops = data(part, limit, initcode, specs)
         texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, initcode, specs)
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
+    goal = (f"core_member member : source spec package creation{loops}" if alone else
+            f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
 {"".join(texts)}{text}
-core_verified verified : source spec package creation{loops}{names}
-core_report verified
+{goal}
 end Certificate
 """
 
@@ -278,10 +280,15 @@ def expensive(main, limit):
             for name, fee, gas in rows if gas is not None and fee + gas > limit]
 
 
-def check(main, others, limit, first):
-    """Run the certificate. Returns what its theorem says or raises Rejected."""
+def check(main, others, limit, first, alone=False):
+    """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
+    for a fault of `main` and returns nothing."""
+    if first and others and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
+        # The family is proved together, the others first, and that can take much longer than `main`.
+        # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
+        check(main, others, limit, first, alone=True)
     try:
-        text = certificate(main, others, limit, first)
+        text = certificate(main, others, limit, first, alone)
         high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
@@ -304,11 +311,11 @@ def check(main, others, limit, first):
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened(found, main.hints)
+        raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
     refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
     if refusal:
         raise Rejected("source", refusal)
-    if code or failures or report is None:
+    if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
 
