@@ -82,14 +82,17 @@ private def Step.fields : Step → List (String × Json)
   | .create c inputs args v => [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 
+private def named (names : List String) : List (String × Json) :=
+  if names.isEmpty then [] else [("names",list Json.str names)]
+
 def Body.json : Body → List Json
   | .stop => []
   | .ret es => [.mkObj [("op","return"),("values",list Expr.json es)]]
-  | .step line s rest => .mkObj (("line",nat line) :: s.fields) :: rest.json
+  | .step line names s rest => .mkObj (("line",nat line) :: named names ++ s.fields) :: rest.json
   | .branch line c yes no rest => .mkObj [("line",nat line),("op","branch"),("test",c.json),
       ("yes",.arr yes.json.toArray),("no",.arr no.json.toArray)] :: rest.json
-  | .inline line name args body rest => .mkObj [("line",nat line),("op","inline"),("name",name),
-      ("args",list Expr.json args),("body",.arr body.json.toArray)] :: rest.json
+  | .inline line name names args body rest => .mkObj (named names ++ [("line",nat line),("op",.str "inline"),
+      ("name",.str name),("args",list Expr.json args),("body",.arr body.json.toArray)]) :: rest.json
 
 private def Method.json (m : Method) : Json := .mkObj
   [("name",m.name),("signature",m.canonical),("line",nat m.line),("inputs",list Slot.json m.inputs),

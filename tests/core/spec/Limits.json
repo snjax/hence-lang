@@ -93,6 +93,9 @@
       "sender"
      ],
      "op": "bind",
+     "names": [
+      "me"
+     ],
      "line": 7
     },
     {
@@ -147,6 +150,9 @@
       "sender"
      ],
      "op": "bind",
+     "names": [
+      "me"
+     ],
      "line": 12
     },
     {
@@ -205,6 +211,9 @@
       "sender"
      ],
      "op": "bind",
+     "names": [
+      "me"
+     ],
      "line": 18
     },
     {
@@ -265,6 +274,9 @@
       "sender"
      ],
      "op": "bind",
+     "names": [
+      "me"
+     ],
      "line": 24
     },
     {
@@ -328,6 +340,9 @@
       "sender"
      ],
      "op": "bind",
+     "names": [
+      "me"
+     ],
      "line": 30
     },
     {

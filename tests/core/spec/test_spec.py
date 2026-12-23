@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Regression test of the Core specification parser and its JSON export.
+Run after `lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts`.
+With --update the golden files are rewritten."""
+import json, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits.hence"}
+# Address-constant columns and `boundary` have no counterpart in the Core grammar.
+# `formula` is written `function`.
+UNSUPPORTED = {
+    "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
+    "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
+}
+# A body or a set of declarations, and a part of the expected message.
+REJECTED = [
+    ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
+    ("state x: UInt external view f() { x = 1 return x }", "a view cannot change anything"),
+    ("state x: UInt external f(x: UInt) { }", "x is already defined"),
+    ("state x: address external f() { x += 1 }", "expected"),
+    ("external f(a: UInt) { let b = min ? { c >= a } }", "unknown name c"),
+    ("state x: UInt invariant x <= msg.value", "cannot depend on the caller"),
+    ("external f() { return 1 return 2 }", "nothing can follow return"),
+    ("external f(a: UInt) { if a > 0 { return 1 } return zero }", "different return types"),
+    ("external f(a: UInt) = a external f(b: UInt) = b", "declared twice"),
+    ("interface I { ping(): bool } endpoint P using I certified X external f(p: P) { require call p.ping() }",
+     "cannot supply a certified P"),
+    ("interface I { ping(): bool } endpoint P using I certified X external f(a: address) { let p = P(a) }",
+     "not a certified P"),
+    ("interface I { ping(): bool } endpoint P using I external view f(p: P) { let x = call p.ping() return x }",
+     "a view cannot call ping"),
+    ("enum E { a, b } state x: UInt[E] external f() { x[2] = 1 }", "outside E"),
+    ("external f(a: UInt) { require a < 1 < 2 }", "cannot be chained"),
+    ("guard transient", "closed to reentry by default"),
+    ("state x: UInt external f() { invariant x > 1 x = 2 }", "selects no unknown field"),
+]
+
+
+def run(*args):
+    return subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", *map(str, args)],
+                          cwd=ROOT, capture_output=True, text=True)
+
+
+def main():
+    failures = []
+    files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
+                            "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    rows = run("--check", *files).stdout.splitlines()
+    if len(rows) != len(files):
+        failures.append(f"checked {len(rows)} of {len(files)} files")
+    for file, row in zip(files, rows):
+        if row.startswith("ok") == (file in UNSUPPORTED):
+            failures.append(row)
+    for name, file in GOLDEN.items():
+        got = json.loads(run(file).stdout)
+        golden = HERE / f"{name}.json"
+        if "--update" in sys.argv:
+            golden.write_text(json.dumps(got, indent=1) + "\n")
+        elif json.loads(golden.read_text()) != got:
+            failures.append(f"{golden.name} differs")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for k, (body, _) in enumerate(REJECTED):
+            paths.append(Path(tmp) / f"{k}.hence")
+            paths[-1].write_text("contract C { " + body + " }")
+        rows = run("--check", *paths).stdout.splitlines()
+        if len(rows) != len(REJECTED):
+            failures.append("a rejected source produced no result")
+        for (body, message), row in zip(REJECTED, rows):
+            if row.startswith("ok") or message not in row:
+                failures.append(f"{body}\n    expected: {message}\n    got: {row}")
+    for f in failures:
+        print("FAIL", f)
+    print(f"{len(files)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(failures)} failures")
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

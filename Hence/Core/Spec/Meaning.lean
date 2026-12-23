@@ -264,14 +264,14 @@ noncomputable def Body.run (p : Spec) (first : Bool) (c : Ctx) :
   | .ret es, f, back, _ => match f.evalAll c es with
     | some vs => back vs f
     | none => .fail .empty
-  | .step _ s rest, f, back, next => s.run p first c f fun g => rest.run p first c g back next
+  | .step _ _ s rest, f, back, next => s.run p first c f fun g => rest.run p first c g back next
   | .branch _ test yes no rest, f, back, next =>
     let join := fun g : Frame => rest.run p first c {g with env := f.env} back next
     match f.eval c test with
     | none => .fail .empty
     | some 0 => no.run p first c f back join
     | some _ => yes.run p first c f back join
-  | .inline _ _ args body rest, f, back, next =>
+  | .inline _ _ _ args body rest, f, back, next =>
     let after := fun vs (g : Frame) => rest.run p first c {g with env := f.env ++ vs} back next
     match f.evalAll c args with
     | none => .fail .empty
