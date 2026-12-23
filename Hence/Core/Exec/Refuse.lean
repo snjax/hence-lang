@@ -15,7 +15,7 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {h : Here} {t : Track} {Q : Po
 
 /-- Every failure of this run blames only points in `Q`. -/
 def Trace.Avoids (p : Core.Spec) (Q : Point → Prop) (r : Trace) : Prop :=
-  ∀ why points, r.Reaches (Typed p.tables) why points → ∀ pt ∈ points, Q pt
+  ∀ why points, r.Reaches p why points → ∀ pt ∈ points, Q pt
 
 @[core_trace] theorem avoids_done (r : Outcome) : (Trace.done r).Avoids p Q ↔ True :=
   iff_true_intro fun _ _ h => nomatch h
@@ -206,8 +206,8 @@ def keep (skip : List Nat) (rows : List Spec.Revert) : List Spec.Revert :=
 
 /-- The rows that are left explain every failure of the method. -/
 def Package.Refuses (P : Package) (first : Bool) (m : Spec.Method) (rows : List Spec.Revert) : Prop :=
-  ∀ s c args why, P.Begin first s → c.Real → (m.flow P.spec first s c args).CanFail (Typed P.spec.tables) why →
-    ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).Reaches (Typed P.spec.tables) why points ∧
+  ∀ s c args why, P.Begin first s → c.Real → (m.flow P.spec first s c args).CanFail P.spec.tables why →
+    ∃ r ∈ rows, ∃ points, (m.trace P.spec first s c args).Reaches P.spec why points ∧
       ∃ pt ∈ points, r.Holds P.spec first c m args pt why
 
 theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : List Nat)
@@ -220,9 +220,7 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
     split at start
     · exact start.typed zero
     · exact start.2.1
-  obtain ⟨K,fine,mild⟩ := Spec.typed_knows (p := P.spec) first m
-  obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_listed fine real mild typed formed fails
-  change r ∈ m.reverts P.spec at mem
+  obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_listed real typed formed fails
   obtain ⟨i,lt,e⟩ := List.mem_iff_getElem.mp mem
   have here : (m.reverts P.spec)[i]? = some r := by rw [List.getElem?_eq_getElem lt,e]
   refine ⟨r,?_,points,reach,pt,at_,holds⟩
