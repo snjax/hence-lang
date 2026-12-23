@@ -66,9 +66,21 @@ Before the lowering `backend/core/texts.py` replaces every string of at most M b
 
 `Abi.static` in Lean rejects a package with a string among its arguments or results. `places` also names fields such as `t.length`, which are not tables of the specification. Until the checker knows both, such a contract can be compiled and tested but not certified.
 
-All checks of a method come before its writes, and its events after them. The compiler emits only failures that the specification lists. Where a new value has to fit a word and no failure is listed, the bytecode does **not** check it. The command below prints these places as `to prove`.
+All checks of a method come before its writes, and its events after them. The compiler emits only failures that the specification lists. Where a new value has to fit a word and no failure is listed, the bytecode does **not** check it. The compiler prints these places as `to prove`. The line is the one of the joined source that `core_spec.lean --source` prints, and a commit at the end of a method has its last line.
+
+A number of the state has one word. For every place `to prove`, `backend/core/excess.py` looks for calls after a deployment that end in a larger number. If it finds some, the compiler refuses the source and shows the calls. If it finds none, nothing follows, and the certificate still has to prove the place.
 
 A Newton start is either a certain upper bound, a guess that the bytecode tests, or the least violating power of two. A wrong guess costs gas and never changes the result.
+
+### Choices of the build
+
+| Option of `scripts/core.py build` | Effect |
+|---|---|
+| `--runs N` | Calls expected per deployment. Few give short code, many give cheap calls |
+| `--callee SOURCE PACKAGE` | A contract that is created. Its creation code is taken from the package |
+| `--library ADDRESS` | Moves the functions that only compute and are used several times to a library without state |
+
+With `--library` the contract asks the library by STATICCALL at the literal address and reverts if the call fails, which can only happen when gas runs out. The files of the library are in `library/` of the package. The hints then have `placement` with the address and the digests of both codes of the library, and the calls are listed in `calls`. A constructor keeps its functions. The gas bound of a method does not contain what the library uses. The checker does not accept such a package yet, because it has to bind the library to the address first.
 
 ## Hints file
 
