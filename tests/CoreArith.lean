@@ -660,6 +660,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
 
+/-! ### A long division that is over -/
+
+-- The low word and the high word of the divisor come from one sum in two orders.
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*997) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
+-- They come from two sums.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*996) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
 /-! ### A cap less a number -/
 
 -- The code computes `10^30-x` as a word, and `2^256+10^30` is one literal there.
