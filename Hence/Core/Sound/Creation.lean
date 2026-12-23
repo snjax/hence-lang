@@ -123,7 +123,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     | fault _ at_ kind =>
       have := leaf at_.links.asks
       simp only [Exec.Leaf.Begins,kind] at this
-    | done q left at_ seen kind stop spent =>
+    | done q left at_ seen kind stop spent _ _ =>
       have links := at_.links
       have g := leaf links.asks
       rw [stop]

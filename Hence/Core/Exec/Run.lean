@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Make
 import Hence.Core.Exec.Loop
+import Hence.Core.Sound.Steps
 
 /-! The executor walks every path of the literal code and returns its leaves.
 `exec_sound` is the only link to the machine: every real execution, at every
@@ -115,7 +116,8 @@ inductive Leaf.Ends (σ : Val) (j : Journal) (p : Process) (l : Leaf) : Prop whe
   | fault (q : Process) (at_ : At σ l.state q) (kind : l.kind = .fault) (out : eval j p = some ⟨j,.exception,0,p.observations⟩)
   | done (q : Process) (left : Nat) (at_ : At σ l.state q) (seen : q.observations = p.observations)
       (kind : l.kind ≠ .fault) (out : eval j p = some (close j q (l.kind.exit (l.data.den σ)) left))
-      (paid : σ.frame.gas ≤ left + l.state.cost)
+      (paid : σ.frame.gas ≤ left + l.state.cost) (ran : Sound.Steps p q)
+      (stop : ∃ m, step q = .halt (l.kind.exit (l.data.den σ)) m)
 
 def Covers (ρ : Val) (vars : Nat) (j : Journal) (p : Process) (ls : List Leaf) : Prop :=
   ∃ σ, Agree vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ l.Ends σ j p
@@ -208,13 +210,15 @@ theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
   ⟨h.env,by rw [pc]; exact h.pc,by rw [stack]; exact h.stack,by rw [mem]; exact h.mem,
     by simp only [Sym.returned,ret]; exact h.ret,h.links.same a b d e f g k l⟩
 
-theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (same : eval j p = eval j q)
-    (seen : q.observations = p.observations) (h : l.Ends σ j q) : l.Ends σ j p := by
+theorem Leaf.Ends.back {σ : Val} {j : Journal} {l : Leaf} (act : step p = .next q) (h : l.Ends σ j q) :
+    l.Ends σ j p := by
+  have same := eval_next act j
+  have seen := historyNext act
   cases h with
   | short out low => exact .short (same.trans (by rw [out,seen])) low
   | fault r at_ kind out => exact .fault r at_ kind (same.trans (by rw [out,seen]))
-  | done r left at_ s kind out paid =>
-    exact .done r left at_ (s.trans seen) kind (same.trans out) paid
+  | done r left at_ s kind out paid ran stop =>
+    exact .done r left at_ (s.trans seen) kind (same.trans out) paid (.next act ran) stop
 
 /-- Some answer to a call is always possible, for example a failure. -/
 theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.within s.vars = true)
@@ -356,7 +360,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
       · refine .short (halt stop j) ?_
         change _ < max s.need (s.cost+cost)
         omega
-      · refine .done p _ (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl ne (halt stop j) ?_
+      · refine .done p _ (h.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) rfl ne (halt stop j) ?_ (.refl _) ⟨_,stop⟩
         change _ ≤ _ + (s.cost+cost)
         omega
     · rename_i q
@@ -412,10 +416,8 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
         obtain ⟨σ,ag,wf,l,mem,ok,done⟩ := ih run (wf.with small)
           (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars) (by exact img) rep
           (fun b m => asked b (Storage.hashed_next sound (by change p.env.gas-2 < p.env.gas; omega) b m))
-        have same := eval_next sound j
         have le : s.vars ≤ s.reading.vars := Nat.le_succ s.vars
-        refine ⟨σ,agree.trans ag le,wf,l,mem,ok,Leaf.Ends.back same ?_ done⟩
-        rfl
+        exact ⟨σ,agree.trans ag le,wf,l,mem,ok,done.back sound⟩
     · obtain ⟨_,_,_,open_,_⟩ := symStep_call act
       rw [closed] at open_; contradiction
     · obtain ⟨_,_,_,_,_,_,_,open_,_⟩ := symStep_make act
@@ -462,7 +464,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
           (fun b m => by
             rw [ag.asked]
             exact asked b (Storage.hashed_next act (by change p.env.gas-paid < p.env.gas; omega) b m))
-        exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
+        exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back act⟩
 
 /-- For code that calls nobody and has no loops. -/
 theorem exec_sound {n : Nat} (closed : c.outside = none) (plain : c.cuts = []) (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)

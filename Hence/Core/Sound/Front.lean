@@ -74,16 +74,19 @@ theorem Steps.code (a : Steps p q) : q.journal.ledger.code = p.journal.ledger.co
   | refl => rfl
   | next act _ ih => exact ih.trans (next_code act)
 
-/-- A step of a frame spends its gas and changes nothing else of what the frame was given. -/
-theorem next_env (h : step p = .next q) : q.env = {p.env with gas := q.env.gas} := by
+/-- What a frame was given, but for its gas. Without a call there is no answer. -/
+def Given (p q : Process) : Prop :=
+  q.env = {p.env with gas := q.env.gas} ∧ (p.returnData = [] → q.returnData = [])
+
+theorem next_kept (h : step p = .next q) : Given p q := by
   have moved {cost guard : Nat} {cpu : EVM.Frame} {k : State} {q : Process}
-      (h : advance p cost guard cpu k = .next q) : q.env = {p.env with gas := q.env.gas} := by
+      (h : advance p cost guard cpu k = .next q) : Given p q := by
     unfold advance at h
     split at h
     · contradiction
-    · cases h; rfl
+    · cases h; exact ⟨rfl,id⟩
   have copied {src : Bytes} {dst off size : Nat} {rest : List Nat} {mem : Bool} {q : Process}
-      (h : copy p src dst off size rest mem = .next q) : q.env = {p.env with gas := q.env.gas} := by
+      (h : copy p src dst off size rest mem = .next q) : Given p q := by
     unfold copy at h
     dsimp only at h
     split at h
@@ -114,17 +117,28 @@ theorem next_env (h : step p = .next q) : q.env = {p.env with gas := q.env.gas} 
              split at came <;> try contradiction
              split at came <;> try contradiction
              cases came
-             rfl))
+             exact ⟨rfl,fun _ => rfl⟩))
 
-theorem Steps.env (a : Steps p q) : q.env = {p.env with gas := q.env.gas} := by
+theorem Steps.given (a : Steps p q) : Given p q := by
   induction a with
-  | refl => rfl
-  | next act _ ih => rw [ih,next_env act]
+  | refl => exact ⟨rfl,id⟩
+  | next act _ ih =>
+    have one := next_kept act
+    exact ⟨by rw [ih.1,one.1],fun h => ih.2 (one.2 h)⟩
 
 theorem Steps.seen (a : Steps p q) : q.observations = p.observations := by
   induction a with
   | refl => rfl
   | next act _ ih => exact ih.trans (historyNext act)
+
+/-- A process of a frame that has called nobody is given by its gas, its place and its world. -/
+theorem Steps.form (a : Steps (start j f) q) : q = put (start j f) q.env.gas q.cpu q.journal := by
+  have env := a.given.1
+  have data := a.given.2 rfl
+  have seen := a.seen
+  obtain ⟨e,c,k,d,o⟩ := q
+  subst data seen
+  exact congrArg (fun e => (⟨e,c,k,[],[]⟩ : Process)) env
 
 theorem Steps.watched {Q : Inspection} (a : Steps p q) {b : Outcome} (w : Watched Q j q b) : Watched Q j p b := by
   induction a with
