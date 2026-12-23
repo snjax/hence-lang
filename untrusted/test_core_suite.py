@@ -3,8 +3,10 @@ import contextlib
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -193,7 +195,7 @@ finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.ver
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
-       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[],
+       axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=["an answer for " + args.action],
        tactics=args.tactics or ("compiled" if args.action == "build" or FAULT == "compiled" else "interpreted"))
 '''
 # Proves a claim if the source credits `give` and the claim says so.
@@ -303,7 +305,7 @@ class Gate(unittest.TestCase):
         self.data["milestones"][-1]["cases"].reverse()
         # Leave out the controls of Coin, a case of its own.
         with patch.object(core_suite, "run_case", side_effect=lambda case, *args, run=core_suite.run_case:
-                          case["source"] == "Shop.hence" and run(case, *args)):
+                          run(case, *args) if case["source"] == "Shop.hence" else ([], 0)):
             self.every_control([
                 *self.common("constructor", "sell(uint256)", "open()"), "give away", "sell(uint256) claims too little gas",
                 "failed call 1 is ignored",
@@ -343,6 +345,49 @@ class Gate(unittest.TestCase):
         for name, message in (("sample", "gate stays closed"), ("absent", "unknown milestone")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(only=name)
+
+    def long_milestone(self):
+        self.add_shop()
+        self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
+        self.data["milestones"][0]["cases"].append(self.data["milestones"].pop()["cases"][0])
+
+    def test_parts_of_other_processes(self):
+        """Parts run on their own. Each must list the checks in the same order, whatever its hash seed is."""
+        code = ("import test_core_suite as t; g = t.Gate('test_parts'); g.setUp(); g.long_milestone(); "
+                "g.run_suite(only='sample', part=(1, 1000)); text = g.log.getvalue(); g.doCleanups(); print(text)")
+        said = {re.search(r"^Part 1/1000 .*, list \w{16}\.", subprocess.run(
+            [sys.executable, "-B", "-c", code], cwd=Path(__file__).parent, env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True, text=True, check=True).stdout, re.M)[0] for seed in range(6)}
+        self.assertEqual(len(said), 1, said)
+
+    def test_parts(self):
+        """The parts of a milestone cover each of its checks once, and none of them says that it passed."""
+        self.long_milestone()
+        real, seen = core_suite.parallel, []
+        # The first check of each package prints nothing, so count the calls as well.
+        with patch.object(core_suite, "parallel", lambda tasks, jobs: (seen.append(len(tasks)), real(tasks, jobs))):
+            def run(**kwargs):
+                self.log.seek(0)
+                self.log.truncate()
+                seen.clear()
+                self.run_suite(only="sample", **kwargs)
+                return self.rejected(), sum(seen), self.log.getvalue()
+
+            names, count, said = run()
+            self.assertIn("Passed sample", said)
+            for total in 1, 3, count + 1:
+                found, ran = [], 0
+                for k in range(1, total + 1):
+                    some, n, said = run(part=(k, total))
+                    self.assertNotIn("Passed", said)
+                    self.assertIn(f"Part {k}/{total} of sample: {n} of {count} checks succeeded", said)
+                    found, ran = found + some, ran + n
+                self.assertEqual((sorted(found), ran), (sorted(names), count))
+        for options in ["--part", "1/2"], ["--ready", "--part", "1/2"], *(["--milestone", "token", "--part", x] for x in ("0/2", "3/2", "2", "1/0")):
+            with (self.subTest(options), patch.object(sys, "argv", ["core_suite", *options]), contextlib.redirect_stderr(io.StringIO()) as said,
+                  self.assertRaises(SystemExit)):
+                core_suite.main()
+            self.assertIn("--part takes K/N", said.getvalue())
 
     def test_variants(self):
         self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]

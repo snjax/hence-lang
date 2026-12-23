@@ -57,6 +57,37 @@ def Sym.opens (t : Sym) : Bool := match t.sent with | x :: _ => !x.during.isEmpt
 def Sym.offers (s : Sym) (cost : Nat) (t : Sym) : Leaf :=
   ⟨{s with sent := t.sent, cost := s.cost+cost, need := max s.need (s.cost+cost)},.fault,[],some .window⟩
 
+/-- Some path that comes to `pc`. This is a search: nothing depends on what it finds, see `Sym.meeting`. -/
+def seek (c : Code) (pc : Nat) : Nat → Bool → List Loop → Sym → Option Sym
+  | 0, _, _, _ => none
+  | n+1, hot, hs, s =>
+    if s.pc = pc then some s else
+    match if hot then none else c.cutAt s.pc with
+    | some k =>
+      if (returns s hs).isSome then none else
+      if k.passed then seek c pc n true hs s else
+      match s.arrive k with
+      | .ok (h,_) => seek c pc n true (h :: hs) h.head
+      | .error _ => none
+    | none =>
+    match symStep c s with
+    | .ask q => (seek c pc n true hs (s.assume (q.fact true))).or (seek c pc n true hs (s.assume (q.fact false)))
+    | .gas => seek c pc n false hs s.reading
+    | .go cost guard t => seek c pc n false hs (s.charge cost guard t).tidy
+    | _ => none
+
+/-- The branch at `s` whose paths go on as one. -/
+def Sym.parting (c : Code) (n : Nat) (hs : List Loop) (s : Sym) : Option Loop :=
+  match c.splitAt s.pc with
+  | none => none
+  | some k =>
+    if hs.any fun h => h.waits && h.cut.pc = k.pc then none else
+    match seek c k.pc n true [] s with
+    | none => none
+    | some t => match s.meeting t k with
+      | .ok h => some h
+      | .error _ => none
+
 /-- `loops` are the heads that the path has passed, the last one first. A path
 that is `hot` has just arrived at one and goes on from there. -/
 def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List Leaf)
@@ -68,6 +99,7 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
       | some (.ok l) => .ok [l]
       | some (.error e) => .error e
       | none =>
+        if k.passed then walk c n true hs s else
         match s.arrive k with
         | .error e => .error e
         | .ok (h,l) =>
@@ -80,6 +112,13 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
     | .stop cost k data =>
       .ok [⟨{s with cost := s.cost+cost, need := max s.need (s.cost+cost)},k,data,none⟩]
     | .ask q =>
+      match s.parting c n hs with
+      | some h =>
+        match walk c n true (h :: hs) (s.assume (q.fact true)), walk c n true (h :: hs) (s.assume (q.fact false)),
+          walk c n true (h.begin :: hs) h.head with
+        | .ok a, .ok b, .ok r => .ok (a ++ b ++ r)
+        | .error e, _, _ | _, .error e, _ | _, _, .error e => .error e
+      | none =>
       match walk c n true hs (s.assume (q.fact true)), walk c n true hs (s.assume (q.fact false)) with
       | .ok a, .ok b => .ok (a ++ b)
       | .error e, _ | _, .error e => .error e
@@ -250,6 +289,21 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
   · exact agree.holds scope path f m
 
 omit H in
+theorem parting_made {hs : List Loop} {n : Nat} {h : Loop} (e : s.parting c n hs = some h) :
+    h.waits = true ∧ h.from_.path = s.path ∧ h.from_.vars = s.vars ∧ h.from_.asks = s.asks ∧
+      s.need ≤ h.from_.need ∧ ∃ l, h.Made l := by
+  unfold Sym.parting at e
+  split at e
+  · contradiction
+  split at e
+  · contradiction
+  split at e
+  · contradiction
+  split at e <;> cases e
+  next made =>
+  exact meeting_made made
+
+omit H in
 /-- The leaves after a call, and the one for the call itself. -/
 theorem walk_offers {r : Except String (List Leaf)} {cost : Nat}
     (run : (match r with
@@ -266,11 +320,20 @@ theorem walk_offers {r : Except String (List Leaf)} {cost : Nat}
 
 /-- A leaf below a state costs as much as the state, unless it ends a round. -/
 def Reach (hs : List Loop) (need : Nat) (l : Leaf) : Prop :=
-  need ≤ l.state.need ∨ ∃ pre h outer t, hs = pre ++ h :: outer ∧ h.Closed t l ∧ need ≤ t.need
+  need ≤ l.state.need ∨ ∃ pre h outer t, hs = pre ++ h :: outer ∧ h.waits = false ∧ h.Closed t l ∧ need ≤ t.need
 
 omit H in
 theorem Reach.down {hs : List Loop} {m n : Nat} {l : Leaf} (h : Reach hs n l) (le : m ≤ n) : Reach hs m l :=
-  h.imp (Nat.le_trans le) fun ⟨a,b,c,d,e,f,g⟩ => ⟨a,b,c,d,e,f,Nat.le_trans le g⟩
+  h.imp (Nat.le_trans le) fun ⟨a,b,c,d,e,w,f,g⟩ => ⟨a,b,c,d,e,w,f,Nat.le_trans le g⟩
+
+omit H in
+/-- No round ends at a head that still waits. -/
+theorem Reach.drop {h : Loop} {hs : List Loop} {n : Nat} {l : Leaf} (waits : h.waits = true)
+    (r : Reach (h :: hs) n l) : Reach hs n l := by
+  refine r.imp id fun ⟨pre,g,outer,t,e,w,cl,le⟩ => ?_
+  cases pre with
+  | nil => cases e; rw [waits] at w; contradiction
+  | cons x pre => cases e; exact ⟨pre,g,outer,t,rfl,w,cl,le⟩
 
 /-- Purely symbolic: some leaf below a reachable state is itself reachable and
 its price dominates the price so far. This turns an early exhaustion into a
@@ -278,7 +341,7 @@ bound on the gas at entry. -/
 theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs s = .ok ls) (wf : ρ.WF)
     (path : s.holds ρ) (pos : 0 < s.vars) :
     ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ Reach hs s.need l := by
-  induction n generalizing s ls ρ hot with
+  induction n generalizing s ls ρ hot hs with
   | zero => contradiction
   | succ n ih =>
     rw [walk] at run
@@ -287,10 +350,14 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
       split at run
       · next l back =>
         cases run
-        obtain ⟨pre,h,outer,e,ok⟩ := returns_some back
-        obtain ⟨now,g,_,rfl⟩ := ok.now
-        exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inr ⟨pre,h,outer,s,e,ok,Nat.le_refl _⟩⟩
+        obtain ⟨pre,h,outer,e,⟨w,ok⟩ | ⟨w,ok⟩⟩ := returns_some back
+        · obtain ⟨now,g,_,rfl⟩ := ok.now
+          exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inr ⟨pre,h,outer,s,e,w,ok,Nat.le_refl _⟩⟩
+        · obtain ⟨now,_,rfl⟩ := ok.now
+          exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inl ok.need⟩
       · contradiction
+      split at run
+      · exact ih run wf path pos
       split at run
       · contradiction
       next h l made =>
@@ -305,6 +372,18 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
     · cases run
       exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inl (Nat.le_max_left _ _)⟩
     · next q act =>
+      split at run
+      · next h parts =>
+        obtain ⟨waits,_⟩ := parting_made parts
+        split at run <;> cases run
+        next a b r ha hb hr =>
+        rcases q.total ρ with f | f
+        · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih ha wf (s := s.assume (q.fact true))
+            (assume_holds wf path f) pos
+          exact ⟨σ,ag,wf,l,List.mem_append_left _ (List.mem_append_left _ mem),ok,le.drop waits⟩
+        · obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih hb wf (s := s.assume (q.fact false))
+            (assume_holds wf path f) pos
+          exact ⟨σ,ag,wf,l,List.mem_append_left _ (List.mem_append_right _ mem),ok,le.drop waits⟩
       split at run <;> cases run
       next a b ha hb =>
       rcases q.total ρ with h | h
@@ -390,6 +469,10 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
         change _ ≤ _ + (s.cost+cost)
         omega
     · rename_i q
+      have whole : s.parting c n [] = none := by
+        unfold Sym.parting Code.splitAt; rw [plain]; rfl
+      rw [whole] at run
+      dsimp only at run
       split at run <;> cases run
       next a b ha hb =>
       rcases q.total ρ with f | f
