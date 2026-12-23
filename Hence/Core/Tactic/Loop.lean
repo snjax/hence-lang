@@ -350,7 +350,9 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       solve g' splits
     if let some part := slice hyps (← instantiateMVars (← g.getType)) then
       let before ← Meta.saveState
-      if let some none ← limited 200000 ((run part).run' {}) then return none
+      -- Two thirds of the effort, so that something is left for the whole context.
+      let most := (← readThe Core.Context).maxHeartbeats / 1000
+      if let some none ← limited (if most = 0 then 1000000 else most*2/3) ((run part).run' {}) then return none
       before.restore
     (run hyps).run' {}
 
