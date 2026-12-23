@@ -352,10 +352,11 @@ omit H in
 theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < modulus)
     (c : reply.length < modulus) (d : rest.length < modulus)
     (store : ∀ x, x < modulus → k.ledger.state.current ρ.frame.owner x < modulus)
-    (brief : ∀ x, x < modulus → k.ledger.state.transient ρ.frame.owner x < modulus) :
+    (brief : ∀ x, x < modulus → k.ledger.state.transient ρ.frame.owner x < modulus)
+    (rich : k.ledger.balance ρ.frame.owner < modulus) :
     (ρ.hears id k ok size reply rest u).WF := by
   have base : (ρ.hears id k ok size reply rest u).base = ρ.base := (Val.hears_agree pos).base
-  refine ⟨wf.gas,wf.value,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_⟩
+  refine ⟨wf.gas,wf.value,fun b => ?_,fun i => ?_,fun e x lt => ?_,fun e x lt => ?_,fun e => ?_⟩
   · cases b with
     | data => exact wf.size .data
     | code => unfold Val.buf; rw [base]; exact wf.size .code
@@ -380,6 +381,10 @@ theorem Val.WF.hears (wf : ρ.WF) (pos : 0 < id) (a : ok < modulus) (b : size < 
     split
     · exact brief x lt
     · exact wf.tstore e x lt
+  · change (if e = id then k else ρ.world e).ledger.balance ρ.frame.owner < _
+    split
+    · exact rich
+    · exact wf.rich e
 
 omit H in
 theorem put_get {m d : EVM.Bytes} {off : Nat} (fit : off + d.length ≤ m.length) (i : Nat) :
@@ -553,7 +558,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
     (calm : Calm ρ.frame.owner (o.outside.open_ s) p.journal q.journal) (u : String → List Nat → Nat)
     (peer : q.journal.warm (o.target.address ρ) = true)
     (sized : (q.journal.ledger.code (o.target.address ρ)).length < modulus)
-    (size : (World.Calls.data b.exit).length < modulus) :
+    (size : (World.Calls.data b.exit).length < modulus) (rich : q.journal.ledger.balance ρ.frame.owner < modulus) :
     Agree s.vars ρ (h.answer ρ q b.exit.success u) ∧ (h.answer ρ q b.exit.success u).WF ∧
       h.after.holds (h.answer ρ q b.exit.success u) ∧ At (h.answer ρ q b.exit.success u) h.after q := by
   generalize e : h.answer ρ q b.exit.success u = σ
@@ -586,7 +591,7 @@ theorem returns (at_ : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.
   refine ⟨agree,?_,?_,?_⟩
   · rw [← e]
     refine wf.hears pos (by split <;> decide) sized (by rw [data_]; exact size)
-      (by rw [slice_length]; exact h.words_lt) ?_ ?_
+      (by rw [slice_length]; exact h.words_lt) ?_ ?_ rich
     · by_cases shut : o.outside.open_ s = []
       · rw [calm.store shut,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
       · exact calm.words shut

@@ -151,7 +151,7 @@ theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
-  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore⟩
+  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore,h.rich⟩
   · have := h.size b
     cases b <;> exact this
   · change (if i = n then v else ρ.var i) < modulus
@@ -278,7 +278,7 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
   have vars : s.vars ≤ t.vars := by rw [after]; exact Nat.le_add_right _ 2
   have path_ : t.path = .test (.bin .lt (.var s.vars) (.lit 2)) true :: s.path := by rw [after]; rfl
   have agree : Agree s.vars ρ (ρ.hears s.vars ρ.base 0 0 [] []) := Val.hears_agree pos
-  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0),?_,vars⟩
+  refine ⟨_,agree,wf.hears pos (by decide) (by decide) (by decide) (by decide) (wf.store 0) (wf.tstore 0) (wf.rich 0),?_,vars⟩
   intro f m
   change f ∈ t.path at m
   rw [path_] at m

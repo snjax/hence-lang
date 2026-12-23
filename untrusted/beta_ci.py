@@ -58,6 +58,7 @@ SUITES = {
         (*PY, "scripts/test_core_text.py"),
         (*PY, "scripts/test_core_callees.py"),
         (*PY, "tests/core/machine/test_model.py"),
+        (*PY, "scripts/test_core_balance.py"),
         (*PY, "untrusted/core_mutants.py", "examples/auto/Allocation.hence"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
@@ -74,6 +75,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_properties.py"),
         (*PY, "tests/core/spec/test_claims.py", "--stored"),
     ],
+    # Every invariant of the examples as a property. This takes long, so a push does not run it.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     "spec-upgrades": [
         ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
