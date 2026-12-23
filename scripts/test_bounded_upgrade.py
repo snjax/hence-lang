@@ -1,17 +1,53 @@
 """Replay Auto upgrades with new methods and retained multiword inputs."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+import auto
 import auto_migration
 import auto_proxy
 import auto_upgrade
 import lake_build
+import verify_auto
 from proxy_runtime import Layout
 from test_auto_packing import stage
 from test_auto_rights import package
 from test_hence import run
 from test_proxy_runtime import SMALL, NEXT
 from verify_auto import WORK
+
+
+def versions(root):
+    # One source, two physical layouts. Each package must determine its own
+    # prices and proof even when the Lean parser only sees one input.
+    source = lake_build.ROOT / "examples/auto/curves/Rate.hence"
+    raw = source.read_bytes()
+    data = verify_auto.parse(raw)
+    packed, plain = root / "packed", root / "plain"
+    for folder in (packed, plain):
+        folder.mkdir()
+        auto.prepare(folder, raw, data, pack=folder == packed)
+        (_, _, _, manifest), _ = verify_auto._evidence(folder, raw, data, create=True, gas=True)
+        (folder / "manifest.json").write_bytes(manifest)
+    targets = set()
+    with patch.object(verify_auto, "run", wraps=verify_auto.run) as calls, \
+            patch.object(verify_auto, "dependencies", wraps=verify_auto.dependencies) as deps:
+        a, b = auto_upgrade.read_pair(source, packed, plain / "source.hence", plain, targets=targets)
+    jobs = [c.args for c in calls.call_args_list if "--run" in c.args]
+    assert len(jobs) == 1 and jobs[0][-2] == "scripts/Auto.lean"
+    deps.assert_called_once_with(*verify_auto.SUPPORT, "Hence.IR.Auto.Export")
+    assert targets == {"Hence.IR.Auto.Fulfillment", "Hence.IR.Auto.CreationGas"}
+    assert a.packing and not b.packing and a.fees != b.fees
+    assert a.proof != b.proof and a.runtime != b.runtime
+    a.contract["methods"].clear()
+    assert b.contract["methods"]
+    (plain / "AutoProof.lean").write_text(a.proof)
+    try:
+        auto_upgrade.read_pair(source, packed, source, plain, targets=set())
+    except ValueError as exc:
+        assert "proof differs" in str(exc), exc
+    else:
+        raise AssertionError("reused the first package instead of checking the second")
 
 
 def test(root):
@@ -73,5 +109,6 @@ def funded(root):
 if __name__ == "__main__":
     WORK.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
+        versions(Path(tmp))
         test(Path(tmp))
         funded(Path(tmp))

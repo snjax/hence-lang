@@ -53,8 +53,11 @@ class Artifact:
     @classmethod
     def read(cls, source, package, *, trust=None):
         raw = source.read_bytes()
-        parsed = checker.parse(raw)
-        init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust)
+        return cls._read(raw, checker.parse(raw), package, trust)
+
+    @classmethod
+    def _read(cls, raw, parsed, package, trust, targets=None):
+        init, runtime, proof, _ = checker.linked_evidence(package, raw, parsed, trust, price_targets=targets)
         image = checker.checked_image(package, parsed)
         fees = ()
         if proof.startswith(b"import Hence.IR.Auto.FrameGas\n"):
@@ -63,6 +66,13 @@ class Artifact:
         return cls(raw, parsed["abi"], init, runtime, proof.decode(), image.slots,
                    auto_parameter.batch(parsed), image.packing, parsed["ast"]["contract"], image.wide,
                    image.derived, image.banks, fees, tuple(parsed["selectors"]), parsed.get("constructor"))
+
+
+def read_pair(old, first, new, second, *, trust=None, targets=None):
+    earlier, later = old.read_bytes(), new.read_bytes()
+    a, b = checker.parse_many(earlier, later)
+    return (Artifact._read(earlier, a, first, trust, targets),
+            Artifact._read(later, b, second, trust, targets))
 
 
 def read_hex(path, limit):
@@ -425,8 +435,8 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
             if any(path == dest or path in dest.parents or dest in path.parents for path in paths):
                 raise ValueError("use separate paths for proof, trust report, migration code and initcode")
             paths.append(dest)
-    a = Artifact.read(old, first, trust=trust)
-    b = Artifact.read(new, second, trust=trust)
+    imports = set()
+    a, b = read_pair(old, first, new, second, trust=trust, targets=imports)
     policy = dict(keep_abi=keep_abi, keep_behavior=keep_behavior, migrate_layout=migrate_layout)
     # Select the claim before looking at any supplied certificate or runtime.
     layout = None
@@ -455,10 +465,10 @@ def upgrade(old, first, new, second, out=None, *, trust=None, keep_abi=False, ke
         peer_trust = trust if (first / "trust.json").is_file() else None
         policy["readers"] = tuple(auto_reader.Reader.read(src, package, a, placement[2], peer_trust, check=check)
                                   for src, package in migration_readers)
-    imports = [interface(a, b, **policy)[0]]
+    imports.add(interface(a, b, **policy)[0])
     if Tactics(trust).solver:
-        imports.append("Hence.Automation.Solver")
-    checker.dependencies(*imports)
+        imports.add("Hence.Automation.Solver")
+    checker.dependencies(*sorted(imports))
     proof = assemble(a, b, trust=trust, **policy)
     output.compare(proof)
     print("Checking both code images and storage compatibility", flush=True)

@@ -38,14 +38,28 @@ def dependencies(*modules):
 
 
 def parse(raw, *, direct=False):
-    require_source(raw)
+    return parse_many(raw, direct=direct)[0]
+
+
+def parse_many(first, *rest, direct=False):
+    """One Lean invocation per request. Only immutable JSON is shared across equal inputs."""
+    sources = (first, *rest)
+    for raw in sources:
+        require_source(raw)
+    sources = tuple(map(bytes, sources))
     # Linked claims can combine proofs beyond the individual package.
     # For a direct replay the regenerated input determines all dependencies.
     dependencies(*(() if direct else SUPPORT), "Hence.IR.Auto.Export")
     with TemporaryDirectory(dir=WORK) as tmp:
-        path = Path(tmp) / "source.hence"
-        path.write_bytes(raw)
-        return json.loads(run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", str(path)))
+        unique = dict.fromkeys(sources)
+        paths = []
+        for i, raw in enumerate(unique):
+            path = Path(tmp) / ("source.hence" if i == 0 else f"source{i}.hence")
+            path.write_bytes(raw)
+            paths.append(str(path))
+        rows = run(ROOT, "env", "lean", "--run", "scripts/Auto.lean", *paths)
+        encoded = dict(zip(unique, rows.removesuffix("\n").split("\n"), strict=True))
+        return [json.loads(encoded[raw]) for raw in sources]
 
 
 def require_supported(parsed, *, direct=False):
@@ -277,7 +291,7 @@ def replay(proof, expected, binding, trust, abi, inventory):
                                 inventory=inventory)
 
 
-def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, direct=False):
+def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, direct=False, price_targets=None):
     """Check the envelope and reconstruct a proof. Callers must replay it."""
     extra = {"trust.json"} if trust else set()
     if not create and (package.is_symlink() or {f.name for f in package.iterdir()}
@@ -296,7 +310,7 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, dire
     indexed = bool(parsed["ast"]["contract"].get("relations"))
     if indexed and stored:
         raise ValueError("indexed Auto has no gas profile")
-    prices = _prices(parsed, image, init) if stored else None
+    prices = _prices(parsed, image, init, price_targets) if stored else None
     try:
         if indexed:
             import auto_relation_proof
@@ -332,11 +346,17 @@ def evidence(package, raw, parsed, *, create=False, trust=None):
     return _evidence(package, raw, parsed, create=create, trust=trust)[0]
 
 
-def _prices(parsed, image, init):
+def _prices(parsed, image, init, targets=None):
     from auto_gas import limits
     from auto_constructor_gas import limit
     module = "ConstructorGas" if "constructor" in parsed else "CreationGas"
-    dependencies("Hence.IR.Auto.Fulfillment", "Hence.IR.Auto." + module)
+    imports = ("Hence.IR.Auto.Fulfillment", "Hence.IR.Auto." + module)
+    # An upgrade can build these imports with its joint theorem. The
+    # constructor and frame limits still depend on each package's own image.
+    if targets is None:
+        dependencies(*imports)
+    else:
+        targets.update(imports)
     creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
     fees = limits(image, methods)
@@ -418,13 +438,13 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
     return init, runtime, proof, manifest
 
 
-def linked_evidence(package, raw, parsed, trust):
+def linked_evidence(package, raw, parsed, trust, *, price_targets=None):
     # A strict package can also feed a trusted proof. Before combining proofs,
     # independently re-establish each input package's own trust receipt.
     require_supported(parsed)
     if trust and (package / "trust.json").exists():
         return audit(package, raw, parsed, trust=trust)
-    return evidence(package, raw, parsed)
+    return _evidence(package, raw, parsed, price_targets=price_targets)[0]
 
 
 def verify(source: Path, bundle: Path, *, trust=None, gas=False, cover=None):
