@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
+import Hence.Core.Exec.Library
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -166,6 +167,8 @@ structure Session where
   /-- The heads of the loops with their prices. -/
   cuts : List Exec.Cut
   debts : IO.Ref (Array Debt)
+  /-- What the methods of a library may expect of their arguments. -/
+  needs : Exec.Needs := []
   contract : Option String := none
 
 /-- What one path has come to: the declarations of its proof, or what is still owed. -/
@@ -242,8 +245,8 @@ def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := 
 
 /-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
 that exceeds everything else. A loop inside of another one is priced first. -/
-def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
-  let starts := (Exec.ways p).map fun w => (w.route p).start
+def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) (needs : Exec.Needs := []) : List Exec.Cut :=
+  let starts := (Exec.ways p).map fun w => Exec.Route.start (w.given needs ++ w.route p)
   let huge := 2^64
   let step (cuts : List Exec.Cut) : List Exec.Cut :=
     let rounds := starts.flatMap fun s => match Exec.exec (code.cutting cuts) fuel s with
@@ -274,7 +277,8 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
   exposed name e p
   return e
 
-def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
+def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) (needs : Exec.Needs := []) :
+    MetaM Session := do
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
@@ -283,8 +287,11 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   theorem_ (name ++ `limits) (← mkEq (← mkAppM ``Package.limits #[E]) limits) (← mkEqRefl limits)
   let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
   addSimpTheorem ext (name ++ `limits) true false .local 1000
-  let cuts := priced P.spec P.code loops
-  return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
+  let cuts := priced P.spec P.code loops needs
+  return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs}
+
+/-- What is known where the code begins. -/
+private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
 
 /-- The theorem `name : ∀ xs, lhs = …` with the cases of `method` written out. -/
 private def cased (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElabM Unit := do
@@ -496,7 +503,7 @@ private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : 
 whole histories, and only these certificates speak about them inside of an entry. -/
 def Session.calls (s : Session) : Bool :=
   s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || (Exec.ways s.P.spec).any fun w =>
-    match Exec.exec s.P.code fuel (w.route s.P.spec).start with
+    match Exec.exec s.P.code fuel (s.start w) with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
 
@@ -545,7 +552,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
-          if let .ok leaves := Exec.exec code fuel (w.route s.P.spec).start then
+          if let .ok leaves := Exec.exec code fuel (s.start w) then
             unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
               s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"}
                 m!"{title}: skipped"
@@ -557,7 +564,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
             m!"{title}: no normal form of the specification{indentD e.toMessageData}"
           continue
         pure (title,some title,mkApp (.const head []) E)
-    match Exec.exec code fuel (w.route s.P.spec).start with
+    match Exec.exec code fuel (s.start w) with
     | .error e =>
       let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
       s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
@@ -599,13 +606,14 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
     s.settle
   let checked ← if calls then do
       let cuts ← define (name ++ `loops) (← mkAppM ``List #[.const ``Exec.Cut []]) (toExpr s.cuts)
-      mkAppM ``Package.checkCalls #[s.package,cuts,mkNatLit fuel,table]
+      let needs ← define (name ++ `needs) (.const ``Exec.Needs []) (toExpr s.needs)
+      mkAppM ``Package.checkCalls #[s.package,needs,cuts,mkNatLit fuel,table]
     else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
   s.computed (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) "the paths of the code fit together"
   let paths ← each proofs
   if calls then
     let limited ← s.limited
-    prove name (mkApp (.const ``Package.Checked []) s.package)
+    prove name (mkApp2 (.const ``Package.CheckedFor []) s.package (.const (name ++ `needs) []))
       (← `($(global ``Package.checkCalls_sound) $(global (name ++ `checked)) $limited $paths))
     if closed then
       prove (name ++ `closed_checked) (← mkEq (← mkAppM ``Package.check #[s.package,mkNatLit fuel,table]) (.const ``Bool.true []))
@@ -716,6 +724,25 @@ elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =
   let root := (← getCurrNamespace) ++ name.getId
   let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
   s.runtime root s.calls
+  audit root
+
+/-- `core_library c for p requires text` proves `c : p.CheckedFor c.needs` and `c.computes`. `text` names a
+hint file that says which arguments the methods may expect. -/
+elab "core_library " name:ident " for " pkg:ident " requires " text:ident hints:(loopsFrom)? : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  let root := (← getCurrNamespace) ++ name.getId
+  let hint ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
+  let needs ← match Exec.Hint.needs hint with
+    | .ok ns => pure ns
+    | .error e => throwErrorAt text "the bounds of the arguments cannot be read: {e}"
+  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints) needs
+  let s := {s with contract := some s.P.spec.name}
+  unless s.P.computes do
+    s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a library has no state and calls nobody"}
+      m!"{s.P.spec.name} has a state or an instruction that calls, so it is no library"
+  s.settle
+  prove (root ++ `computes) (← mkEq (← mkAppM ``Package.computes #[s.package]) (.const ``Bool.true [])) (← `(by native_decide))
+  s.runtime root true
   audit root
 
 /-- What its certified callees need, as far as the contract itself shows it. This comes before the

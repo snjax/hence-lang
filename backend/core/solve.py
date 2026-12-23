@@ -499,10 +499,81 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
         q.emit("return", *q.words(root, size))
         # Parameters need names of their own, since functions may be expanded in place.
         gen.solvers[key] = gen.function("solve", names, size, q.out)
+        gen.functions[gen.solvers[key]].states = stated(key, size)
     args = [x for t, f in zip(operands, facts) if isinstance(f, tuple) for x in p.words(t, width(f))]
     outs = tuple(gen.fresh() for _ in range(size))
     p.emit("invoke", *args, out=outs, function=gen.solvers[key])
     return word(outs, 1 << E)
+
+
+def stated(key, size):
+    """What a solver computes, as the body of a method with the arguments a0, a1, ..., and what it takes for
+    granted about them. The function itself tests none of this.
+
+    P(z) - M(z) is convex and not positive at zero, so the numbers that violate the constraint begin at one
+    point. It has to lie below a number that fits the words of the function.
+    """
+    a, b, facts, E, violates, _, monotone = key
+    count, terms, law = 0, [], []
+    for f in facts:
+        if not isinstance(f, tuple):
+            terms.append(f)
+            continue
+        low, bits = f
+        n = (bits+255)//256
+        terms.append(tuple(range(count, count+n)))
+        count += n
+        if low:
+            law.append(["<=", low, number(terms[-1])])
+        if bits % 256:
+            law.append(["<", number(terms[-1]), 1 << bits])
+    P, M = terms[:a], terms[a:a+b]
+    beyond = number(terms[a+b]) if violates else 1 << E
+
+    def at_(p, x):
+        """The value of a polynomial."""
+        xs = [c if i == 0 or c == 0 else product(c, power(x, i)) for i, c in enumerate(map(number, p))]
+        known = sum(c for c in xs if isinstance(c, int))
+        xs = [c for c in xs if not isinstance(c, int)]
+        return ["+", *xs, *([known] if known else [])] if len(xs)+bool(known) > 1 else xs[0] if xs else known
+
+    def compare_(rel, x, y):
+        known = isinstance(x, int) and isinstance(y, int)
+        if not (known and (x <= y if rel == "<=" else x < y) or rel == "<=" and x == 0):
+            law.append([rel, x, y])
+    compare_("<=", at_(P[:1], 0), at_(M[:1], 0))
+    compare_("<", at_(M, beyond), at_(P, beyond))
+    if monotone:
+        compare_("<=", at_(M[1:2], 0), at_(P[1:2], 0))
+
+    def text(p):
+        parts = []
+        for i, c in enumerate(p):
+            if c == 0:
+                continue
+            c = " + ".join(f"a{x} * 2^{256*j}" if j else f"a{x}" for j, x in enumerate(c)) if isinstance(c, tuple) else str(c)
+            z = "z" if i == 1 else f"z^{i}"
+            parts.append(c if i == 0 else z if c == "1" else f"({c}) * {z}")
+        return " + ".join(parts) or "0"
+    words = ", ".join(f"z / 2^{256*i} % 2^256" if i else "z % 2^256" for i in range(size)) if size > 1 else "z"
+    return {"inputs": count, "body": [f"let z = max ? {{ {text(P)} <= {text(M)} }}", f"return ({words})" if size > 1 else "return z"],
+            "law": law}
+
+
+def number(c):
+    """A number from the words of the arguments, in the form of the hints."""
+    if not isinstance(c, tuple):
+        return c
+    xs = [["*", ["arg", x], 1 << 256*j] if j else ["arg", x] for j, x in enumerate(c)]
+    return ["+", *xs] if len(xs) > 1 else xs[0]
+
+
+def product(x, y):
+    return x*y if isinstance(x, int) and isinstance(y, int) else y if x == 1 else x if y == 1 else ["*", x, y]
+
+
+def power(x, i):
+    return x**i if isinstance(x, int) else x if i == 1 else ["^", x, i]
 
 
 NEAR = 4        # a guess may exceed the solution by this many bits

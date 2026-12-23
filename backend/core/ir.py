@@ -105,6 +105,7 @@ class Function:
     body: list
     line: int = 0
     shared: bool = False    # compiled once and called, not expanded
+    states: dict | None = None      # what it computes and for which arguments, see `solve.stated`
 
 
 @dataclass
@@ -697,7 +698,7 @@ def to_json(p):
                        for e in p.events.values()],
             "errors": {k: list(v) for k, v in p.errors.items()},
             "functions": [{"name": f.name, "params": list(f.params), "results": f.results, "line": f.line,
-                           "shared": f.shared,
+                           "shared": f.shared, **({"states": f.states} if f.states else {}),
                            "body": [node(x) for x in f.body]} for f in p.functions.values()],
             "methods": [method(m) for m in p.methods],
             "constructor": method(p.constructor), "receive": method(p.receive)}
@@ -726,7 +727,7 @@ def from_json(d):
     p.errors = {k: tuple(v) for k, v in d["errors"].items()}
     p.functions = {f["name"]: Function(f["name"], tuple(f["params"]), f["results"],
                                        [node(x) for x in f["body"]], f.get("line", 0),
-                                       f.get("shared", False)) for f in d["functions"]}
+                                       f.get("shared", False), f.get("states")) for f in d["functions"]}
     p.methods = [method(m) for m in d["methods"]]
     p.constructor, p.receive = method(d.get("constructor")), method(d.get("receive"))
     validate(p)
