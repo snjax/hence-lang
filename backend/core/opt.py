@@ -58,6 +58,15 @@ def pure(program, nodes):
                and all(pure(program, b) for b in n.blocks) for n in nodes)
 
 
+def repeats(program, name):
+    """Whether a function contains a loop, itself or through others."""
+    def go(nodes):
+        return any(n.op == "loop" or n.op == "invoke" and repeats(program, n.attrs["function"])
+                   or any(go(b) for b in n.blocks) for n in nodes)
+    f = program.functions.get(name)     # the long division is no function of the program and has no loop
+    return f is not None and go(f.body)
+
+
 def tail(nodes, where):
     """Turn returns into yields, moving a continuation into the branch that falls through."""
     out = []
