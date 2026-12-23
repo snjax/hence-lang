@@ -167,7 +167,7 @@
   "14 proved"
  ],
  "examples/core/ThreePool.hence": [
-  "47 open",
+  "47 proved",
   "48 proved",
   "49 proved",
   "50 proved",
@@ -372,10 +372,10 @@
   "7 proved"
  ],
  "tests/core/small/NestedOffer.hence": [
-  "9 proved"
+  "10 proved"
  ],
  "tests/core/small/OpenCounter.hence": [
-  "8 proved"
+  "9 proved"
  ],
  "tests/core/small/OwnLock.hence": [
   "10 proved"
