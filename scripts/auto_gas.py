@@ -116,7 +116,20 @@ def _paths(code, after, entries):
     return longest
 
 
-def limits(image, methods) -> list[int]:
+def _mixed_tail(pc, access, after):
+    # auto_mixed.arm consumes three operands before the indexed block. Only
+    # calldata operands need two instructions (PUSH offset, CALLDATALOAD).
+    for kind, _ in (access.value, access.left, access.right):
+        pc = after[pc]
+        if kind == "arg":
+            pc = after[pc]
+    if access.debit:
+        # readForUpdate + charge, or joined with a retained stack + JUMPDEST.
+        return pc + (40 if access.skip_maximum else 30), 30000
+    return pc + 69, 72000
+
+
+def limits(image, methods, *, indexed=None, mixed=False) -> list[int]:
     """Propose a frame gas cap per method, in declaration order."""
     code = image.runtime
     if not 0 < len(code) <= 24576:
@@ -124,7 +137,21 @@ def limits(image, methods) -> list[int]:
     after = _decode(code)
     entries = [_entry(code, after, pc, m) for pc, m in zip(image.starts, methods, strict=True)]
     longest = _paths(code, after, entries)
-    return [cap + longest[pc] for pc, cap in entries]
+    # Pricing the full graph already covers lookup, reservation, denial and
+    # both branches of skipMaximum. Mixed writers additionally relax Reached
+    # to an absolute budget at the continuation in auto_mixed.tail.
+    fees = [cap + longest[pc] for pc, cap in entries]
+    if indexed is None:
+        if mixed:
+            raise ValueError("mixed Auto gas needs the indexed accesses")
+        return fees
+    for j, ((pc, _), access) in enumerate(zip(entries, indexed, strict=True)):
+        if mixed and access is not None and access.value is not None:
+            dst, start = _mixed_tail(pc, access, after)
+            if dst not in longest:
+                raise ValueError(f"invalid indexed Auto continuation at {dst}")
+            fees[j] = max(fees[j], start + longest[dst])
+    return fees
 
 
 if __name__ == "__main__":
