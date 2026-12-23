@@ -132,6 +132,15 @@ def minimum {P : Nat → Prop} {y : Nat} (form : ∀ x, ¬ P x ↔ f.Below x) (s
     exit := fun s i d => ((l.exit s i d).isMin fun a b le p => (form a).mpr
       (Convex.below_down shape.zero a b le ((form b).mp p))).congr fun _ => Classical.not_not }
 
+/-- One failed test at `b` puts every answer above `b`. A result that must not exceed `b` then
+    needs no search. -/
+theorem beyond {P : Nat → Prop} {b : Nat} (form : ∀ x, ¬ P x ↔ f.Below x)
+    (zero : eval f.p 0 ≤ f.c) (fail : ¬ P b) : ∀ y, P y → b < y := by
+  intro y p
+  apply Classical.byContradiction
+  intro le
+  exact (form y).mpr (Convex.below_down zero y b (by omega) ((form b).mp fail)) p
+
 /-- Quotients of scaled operands. `G'` rounds the excess down, `M'` rounds the slope up. -/
 theorem quotient_of {G' M' S : Nat} (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x)
     (lower : G'*S ≤ f.gap x) (upper : f.gap x < (G'+1)*S)

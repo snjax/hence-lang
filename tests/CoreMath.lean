@@ -161,3 +161,64 @@ example : ∀ y, y < 2^256 → ¬ Stable.Curve 1 3 (2+y) (27*y) (2^140) := by
   have big : (2:Nat)^560 = (2^140)^4 := by decide
   omega
 end Hence.Core.Math.Tests
+
+/-! The two choices of examples/core/Exchange.hence: the level rounded up and the final balance.
+`x`, `y`, `z` are the normalized balances and `A` the stored amplification. -/
+namespace Hence.Core.Math.Tests
+open Poly Newton
+section
+variable {A D x y z : Nat}
+
+def Level (A x y z D : Nat) : Prop :=
+  (3*A*(x+y+z)+D)*(27*(x*y*z)) ≤ D^4 + 3*A*D*(27*(x*y*z))
+def Balance (A x z D y : Nat) : Prop :=
+  D^4 + 3*A*D*(27*(x*y*z)) ≤ (3*A*(x+y+z)+D)*(27*(x*y*z))
+
+/-- The sum is a start for `D`. No probe is needed, `N` covers every admitted input. -/
+example (hA : 0 < A) (hx : 0 < x) (hy : 0 < y) (hz : 0 < z)
+    (cx : x ≤ 10^30) (cy : y ≤ 10^30) (cz : z ≤ 10^30) :
+    ∃ f, Nonempty (Loop (fun d => ¬ Level A x y z d) (Round f (2^64))
+      (fun d => IsMin (Level A x y z) (d+1)) (x+y+z) 253) := by
+  have form : ∀ d, ¬ (3*A*(x+y+z)+d)*(27*(x*y*z)) ≤ d^4 + 3*A*d*(27*(x*y*z)) ↔
+      Convex.Below ?f d := by convex_form
+  have start : Level A x y z (x+y+z) := by
+    have := mean [x,y,z]
+    simp only [product,total,List.length,List.foldr] at this
+    have := Stable.above_sum (a := 3*A) (n := 3) (S := x+y+z) (Q := 27*(x*y*z)) (by grind)
+    exact this
+  have none : ¬ Level A x y z 0 := by
+    have : 0 < 3*A*(x+y+z)*(27*(x*y*z)) := by nat_positive
+    unfold Level; simp only [Nat.mul_zero,Nat.zero_mul,Nat.add_zero]; omega
+  exact ⟨_,⟨minimum (k := 4) (K := 3) (R := 2^102) (bits := 102) (N := 252) (y := 0) form
+    (by convex_shape) start ⟨none,by omega⟩ (by omega) (by decide +kernel)⟩⟩
+
+/-- If the old balance passes the test it is a start for `y`. -/
+example (hD : 0 < D) (cy : y ≤ 10^30) (pass : Balance A x z D y) :
+    ∃ f, Nonempty (Loop (fun v => ¬ Balance A x z D v) (Round f (2^64))
+      (fun v => IsMin (Balance A x z D) (v+1)) y 106) := by
+  have form : ∀ v, ¬ D^4 + 3*A*D*(27*(x*v*z)) ≤ (3*A*(x+v+z)+D)*(27*(x*v*z)) ↔
+      Convex.Below ?f v := by convex_form
+  have none : ¬ Balance A x z D 0 := by
+    have : 0 < D^4 := by nat_positive
+    unfold Balance; simp; omega
+  exact ⟨_,⟨minimum (k := 2) (K := 2) (R := 2^100) (bits := 100) (N := 105) (y := 0) form
+    (by convex_shape) pass ⟨none,by omega⟩ (by omega) (by decide +kernel)⟩⟩
+
+/-- If it fails, every solution exceeds it and `x[j] - y` is undefined. -/
+example (hD : 0 < D) (fail : ¬ Balance A x z D y) : ∀ v, Balance A x z D v → y < v := by
+  have form : ∀ v, ¬ D^4 + 3*A*D*(27*(x*v*z)) ≤ (3*A*(x+v+z)+D)*(27*(x*v*z)) ↔
+      Convex.Below ?f v := by convex_form
+  have shape : Shape ?f 2 2 1 := by convex_shape
+  exact beyond form shape.zero fail
+
+/-- The old balance, `D` and their maximum are not starts in general. -/
+example : IsMin (Level 1 1 7 1) 8 ∧ ¬ Balance 1 1 1 8 7 ∧ ¬ Balance 1 1 1 8 8 := by
+  refine ⟨⟨by unfold Level; decide,fun d h => Nat.le_of_not_lt fun lt => ?_⟩,
+    by unfold Balance; decide,by unfold Balance; decide⟩
+  have : ∀ d < 8, ¬ Level 1 1 7 1 d := by unfold Level; decide
+  exact this d lt h
+/-- Every factor of the two product tests fits a word on this domain. -/
+example : 27*(10^30*10^30) < 2^256 ∧ (3*10^30)*(3*10^30) < 2^256 ∧
+    10^30*(3*10^6*(3*10^30)+3*10^30) < 2^256 := by decide
+end
+end Hence.Core.Math.Tests

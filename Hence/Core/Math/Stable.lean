@@ -60,6 +60,15 @@ theorem level_top {a n S Q : Nat} (ha : 0 < a) (hn : 0 < n) (amgm : Q ≤ S^n) :
   · have : a*S*Q < a*d*Q := Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_left lt ha) pos
     grind
 
+/-- For a level rounded up, `min ? { Above }`, the sum of the reserves is feasible, hence a start. -/
+def Above (a n S Q d : Nat) : Prop := (a*S+d)*Q ≤ d^(n+1) + a*d*Q
+
+theorem above_sum {a n S Q : Nat} (amgm : Q ≤ S^n) : Above a n S Q S := by
+  have := Nat.mul_le_mul_right S amgm
+  rw [← Nat.pow_succ] at this
+  unfold Above
+  grind
+
 /-- Every value in the exit test is at most `(a+1)*S^(n+1)`, so this bound decides the word size. -/
 theorem level_size {a n S Q d : Nat} (amgm : Q ≤ S^n) (le : d ≤ S) :
     d^(n+1) + a*Q*d ≤ (a+1)*S^(n+1) ∧ (a*S+d)*Q ≤ (a+1)*S^(n+1) := by
@@ -101,5 +110,27 @@ theorem reserve_top {a n S S' Q Q' d y : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ :
 theorem reserve_le {a n S S' Q Q' d y v : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ : Q ≤ Q')
     (old : Curve a n (S+y) (Q*y) d) (new : IsMin (fun v => Curve a n (S'+v) (Q'*v) d) v) : v ≤ y :=
   new.2 y (old.grow hd (by omega) (Nat.mul_le_mul_right y hQ))
+
+/-- With the level rounded up the old reserve can fall short, but a fixed multiple of it suffices.
+    `e+1` is the least level, so `e` is not above. -/
+theorem reserve_multiple {a n S Q e y : Nat} (hy : 0 < y) (least : ¬ Above a n (S+y) (Q*y) e) :
+    Curve a n (S+2^(n+1)*y) (Q*(2^(n+1)*y)) (e+1) := by
+  have low := Nat.lt_of_not_le least
+  have k2 : 2 ≤ 2^(n+1) := by have := Nat.two_pow_pos n; rw [Nat.pow_succ]; omega
+  have grow : (e+1)^(n+1) ≤ 2^(n+1)*(e^(n+1)+1) := by
+    rcases Nat.eq_zero_or_pos e with z | pos
+    · subst z; simp; have := Nat.two_pow_pos (n+1); omega
+    · have := Nat.pow_le_pow_left (show e+1 ≤ 2*e by omega) (n+1)
+      rw [Nat.mul_pow] at this
+      exact Nat.le_trans this (Nat.mul_le_mul_left _ (Nat.le_succ _))
+  unfold Curve
+  generalize (e+1)^(n+1) = F at *
+  generalize e^(n+1) = E at *
+  generalize 2^(n+1) = k at *
+  have base := Nat.mul_le_mul_left k (Nat.succ_le_of_lt low)
+  obtain ⟨j,rfl⟩ := Nat.exists_eq_add_of_le k2
+  obtain ⟨u,rfl⟩ : ∃ u, y = u+1 := ⟨y-1,by omega⟩
+  have extra : 0 ≤ (Q*((2+j)*(u+1)))*(a*(u+j*(u+1))+1) := Nat.zero_le _
+  grind
 
 end Hence.Core.Math.Stable
