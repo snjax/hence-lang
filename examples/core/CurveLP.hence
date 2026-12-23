@@ -6,16 +6,23 @@ contract CurveLP {
   endpoint Pool using Owned
   state issuer: Pool
   state precision: UInt
-  state shares: uint256
+  state shares: UInt
   entity Provider(owner: address) { units: UInt }
   relation limit(Provider, Provider): UInt
   invariant sum(Provider.units) = shares
+  // ERC-20 reports a supply below 2^256.
+  const most = 2^256 - 1
+  invariant shares <= most
+  // An allowance of this size is never used up.
+  const unlimited = 2^256 - 1
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
-  constructor(title: String[64], ticker: String[32], places: uint8, initial: UInt) {
+  constructor(title: String[64], ticker: String[32], places: UInt, initial: UInt) {
+    require places <= 18
     let amount = initial * 10^places
+    require amount <= most
     let founder = Provider(msg.sender)
     tokenName = title
     tokenSymbol = ticker
@@ -48,7 +55,7 @@ contract CurveLP {
   }
 
   external mint(to: Provider, amount: UInt) {
-    require msg.sender == issuer && to != zero
+    require msg.sender == issuer && to != zero && shares + amount <= most
     to.units += amount
     shares += amount
     emit Transfer(zero, to, amount)
@@ -87,7 +94,7 @@ contract CurveLP {
     let spender = Provider(msg.sender)
     move(owner, to, amount)
     if spender != issuer {
-      if limit(owner, spender) != 2^256 - 1 {
+      if limit(owner, spender) != unlimited {
         limit(owner, spender) -= amount
       }
     }
