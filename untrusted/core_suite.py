@@ -167,14 +167,19 @@ def invoke(driver, *args):
     except subprocess.TimeoutExpired as exc:
         raise Failure(f"{args[0]} exceeded {TIMEOUT} seconds") from exc
     print(proc.stdout, end="", flush=True)
-    status = {0: "verified", 3: "rejected"}.get(proc.returncode)
-    need(status, f"{args[0]} ended with an error, exit code {proc.returncode}")
+    return outcome(args[0], proc.returncode, proc.stdout)
+
+
+def outcome(action, code, output):
+    """Read the last line that the driver printed. Only the exit codes 0 and 3 have a meaning."""
+    status = {0: "verified", 3: "rejected"}.get(code)
+    need(status, f"{action} ended with an error, exit code {code}")
     try:
-        data = json.loads(proc.stdout.splitlines()[-1])
+        data = json.loads(output.splitlines()[-1])
         valid = data["status"] == status and (status == "verified" or data["reason"] in REASONS)
     except (IndexError, KeyError, TypeError, ValueError) as exc:
-        raise Failure(f"{args[0]} printed no valid result") from exc
-    need(valid, f"{args[0]} printed a result that contradicts its exit code")
+        raise Failure(f"{action} printed no valid result") from exc
+    need(valid, f"{action} printed a result that contradicts its exit code")
     return data
 
 
@@ -272,17 +277,18 @@ def digests(package):
                 **{f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")})
 
 
-def check_report(report, package, case, limit, others=()):
+def check_package(report, package, source, limit, premises=(), others=()):
+    """Check what every verified package must state. Return its entries by signature."""
     names = {p.name for p in package.iterdir()}
     need(FILES <= names, f"package lacks {', '.join(sorted(FILES - names))}")
-    need((package / "source.hence").read_bytes() == (ROOT / case["source"]).read_bytes(),
+    need((package / "source.hence").read_bytes() == source.read_bytes(),
          "package contains a different source")
     for name, digest in digests(package).items():
         need(report[name] == digest, f"report names a different {name.removesuffix('Sha256')}")
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
     order = partial(json.dumps, sort_keys=True)
-    premises, expected = sorted(report["premises"], key=order), sorted(case.get("premises", ()), key=order)
-    need(premises == expected, f"theorem has the premises {premises}, expected {expected}")
+    actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
+    need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     need(set(report["axioms"]) <= AXIOMS, f"unexpected axioms: {report['axioms']}")
@@ -291,12 +297,21 @@ def check_report(report, package, case, limit, others=()):
     need(report["blockGasLimit"] == limit, "report uses a different block gas limit")
     rows = [dict(report["constructor"], signature="constructor"), *report["methods"]]
     found = {row["signature"]: row for row in rows}
-    need(len(found) == len(rows) and found.keys() == case["methods"].keys(), "report lists different methods")
+    need(len(found) == len(rows), "report lists a method twice")
     for name, row in found.items():
         need(type(row["gas"]) is int and 0 < row["gas"] <= limit, f"{name} has no gas bound within the block limit")
         kinds = {r["kind"] for r in row["reverts"]}
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
+        need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+    return found
+
+
+def check_report(report, package, case, limit, others=()):
+    found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
+    need(found.keys() == case["methods"].keys(), "report lists different methods")
+    for name, row in found.items():
+        kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)
         need(row["gas"] < target, f"{name} needs {row['gas']} gas, the target is below {target}")
         floor = case["gasFloor"].get(name, 0)

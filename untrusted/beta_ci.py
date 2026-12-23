@@ -30,9 +30,12 @@ SUITES = {
     **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
     # Finished parts of the Core engine that do not need its driver.
     "core-library": [
+        ANVIL,
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
         (*PY, "scripts/test_core_math.py"),
+        (*PY, "bench/toolchain.py", "--only", "solc"),
+        (*PY, "untrusted/test_core_round.py", "--anvil"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),

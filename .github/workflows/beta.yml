@@ -27,6 +27,7 @@ jobs:
         run: |
           python3 -B untrusted/test_beta_ci.py
           python3 -B untrusted/test_core_suite.py
+          python3 -B untrusted/test_core_round.py
           python3 -B untrusted/test_property_pairs.py
           python3 -B untrusted/core_suite.py --check
       - id: jobs

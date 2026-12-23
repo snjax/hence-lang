@@ -1,0 +1,271 @@
+"""Test the runner of the independent round. Use --anvil to replay the rehearsal pair as well.
+
+The pair in tests/core/round has the format of docs/pair-brief.md. Until the
+engine exists, a stand-in driver returns contracts compiled by solc from
+tests/core/standins. Install solc and Anvil with bench/toolchain.py.
+"""
+from contextlib import nullcontext
+import copy
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+import core_round
+from core_round import Failure, encode, encode_all
+
+ROOT = core_round.ROOT
+PAIR = ROOT / "tests/core/round"
+ANVIL = "--anvil" in sys.argv
+NAMES = {"alice": "0x" + "aa" * 20, "zero": "0x" + "00" * 20}
+
+# Returns the packages prepared by the test. FAULT selects one defect.
+DRIVER = '''
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import sys
+
+STORE, FAULT = Path({store!r}), {fault!r}
+action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+assert sys.argv[4:] == ["--block-gas-limit", "30000000"], sys.argv
+if FAULT == "crash":
+    raise SystemExit(1)
+if FAULT == "reject":
+    print(json.dumps(dict(status="rejected", reason="condition", open=[dict(method="redeem(uint256)", goal="paid <= held", line=47)])))
+    raise SystemExit(3)
+if action == "build":
+    shutil.copytree(STORE / source.stem, package)
+    shutil.copy(source, package / "source.hence")
+digest = lambda name: sha256((package / name).read_bytes()).hexdigest()
+image = lambda name: sha256(bytes.fromhex((package / (name + ".hex")).read_text())).hexdigest()
+abi = json.loads((package / "abi.json").read_text())
+rows = [dict(signature="constructor", gas=2_000_000, calls=0, reverts=[])]
+for item in abi:
+    if item["type"] == "function":
+        view = item["stateMutability"] == "view"
+        rows.append(dict(signature=item["name"] + "(" + ",".join(x["type"] for x in item["inputs"]) + ")",
+                         gas=(100 if FAULT == "gas" else 5000) if view else 200_000, calls=0 if view else 1,
+                         reverts=[] if view else [dict(kind="external-call", condition="the token fails", line=1)]))
+print("Checking", source.name)
+print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem="Package.verified",
+    sourceSha256=digest("source.hence"), creationSha256=image("creation"), runtimeSha256=image("runtime"),
+    blockGasLimit=30_000_000 + (FAULT == "moved" and action == "verify"), constructor=rows[0], methods=rows[1:],
+    storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[])))
+'''
+
+
+def words(*values):
+    return b"".join(v.to_bytes(32, "big") for v in values)
+
+
+class Encoding(unittest.TestCase):
+    def check(self, kinds, values, expected):
+        self.assertEqual(encode_all(kinds, values, NAMES), expected)
+
+    def test_values(self):
+        self.check(["uint256", "int128", "bool", "address", "address"], [7, -1, True, "alice", "zero"],
+                   words(7, 2**256 - 1, 1, int("aa" * 20, 16), 0))
+        self.check(["bytes4", "string"], ["0x01020304", "hi"],
+                   words(0x01020304 << 224, 64, 2) + b"hi" + bytes(30))
+        self.check(["uint256[2]", "uint8"], [[1, 2], 3], words(1, 2, 3))
+        self.check(["uint256[]", "uint8"], [[1, 2], 3], words(64, 3, 2, 1, 2))
+        # The dynamic example of the ABI specification, f(uint256,uint32[],bytes10,bytes)
+        self.check(["uint256", "uint32[]", "bytes10", "bytes"],
+                   [0x123, [0x456, 0x789], "0x" + b"1234567890".hex(), "0x" + b"Hello, world!".hex()],
+                   words(0x123, 0x80) + b"1234567890" + bytes(22) + words(0xe0, 2, 0x456, 0x789, 13)
+                   + b"Hello, world!" + bytes(19))
+        # The nested one, g(uint256[][],string[])
+        self.check(["uint256[][]", "string[]"], [[[1, 2], [3]], ["one", "two", "three"]],
+                   words(0x40, 0x140, 2, 0x40, 0xa0, 2, 1, 2, 1, 3, 3, 0x60, 0xa0, 0xe0, 3) + b"one" + bytes(29)
+                   + words(3) + b"two" + bytes(29) + words(5) + b"three" + bytes(27))
+        self.check(["(uint256,string)", "bool"], [[5, ""], False], words(64, 0, 5, 64, 0))
+
+    def test_bad_values(self):
+        for kind, value in (("uint8", 256), ("uint8", -1), ("int8", 128), ("uint256", True), ("uint256", "1"), ("bool", 1),
+                            ("address", "carol"), ("address", 5), ("bytes4", "0x01"), ("uint256[2]", [1]),
+                            ("(uint256,bool)", [1]), ("uint7", 1), ("bytes33", "0x"), ("mapping", 1), ("string", 1)):
+            with self.subTest(kind, value=value), self.assertRaises(Failure):
+                core_round.dynamic(kind)
+                encode(kind, value, NAMES)
+
+    def test_signatures(self):
+        self.assertEqual(core_round.arguments("f((uint256,bool[2])[],address)"), ["(uint256,bool[2])[]", "address"])
+        self.assertEqual(core_round.arguments("f()"), [])
+        for text in ("f", "f(uint)", "f(uint256, bool)", "f(uint256,)", 5):
+            with self.subTest(text), self.assertRaises(Failure):
+                core_round.arguments(text)
+
+
+class Submission(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())) / "pair"
+        shutil.copytree(PAIR, self.root)
+
+    def seal(self):
+        files = sorted(p for p in self.root.glob("*/*"))
+        (self.root / "SHA256SUMS").write_text(
+            "".join(f"{core_round.sha(p.read_bytes())}  {p.relative_to(self.root)}\n" for p in files))
+
+    def test_rehearsal_pair(self):
+        digest, projects = core_round.submission(PAIR)
+        self.assertEqual([p["source"] for p in projects.values()], ["Cellar.hence", "Pledge.hence"])
+        self.assertEqual(core_round.submission(PAIR, digest)[0], digest)
+        with self.assertRaisesRegex(Failure, "public record"):
+            core_round.submission(PAIR, "0" * 64)
+
+    def test_changed_files(self):
+        def rename():
+            (self.root / "Cellar/Cellar.hence").rename(self.root / "Cellar/My Cellar.hence")
+            self.seal()
+
+        def second():
+            shutil.copy(self.root / "Cellar/Cellar.hence", self.root / "Cellar/Other.hence")
+            self.seal()
+
+        def link():
+            (self.root / "Cellar/notes.md").unlink()
+            (self.root / "Cellar/notes.md").symlink_to(PAIR / "Cellar/notes.md")
+
+        def without_notes():
+            (self.root / "Cellar/notes.md").unlink()
+            self.seal()
+
+        def third():
+            shutil.copytree(self.root / "Cellar", self.root / "Third")
+            self.seal()
+
+        for change in (lambda: (self.root / "Cellar/README.md").write_text("changed"),
+                       lambda: (self.root / "Cellar/extra.txt").write_text("extra"),
+                       lambda: (self.root / "Cellar/notes.md").unlink(),
+                       lambda: (self.root / "SHA256SUMS").write_text("0  ../secret\n"),
+                       rename, second, link, without_notes, third):
+            shutil.rmtree(self.root)
+            shutil.copytree(PAIR, self.root)
+            change()
+            with self.assertRaises((Failure, AssertionError, OSError)):
+                core_round.submission(self.root)
+
+    def test_plan(self):
+        plan = json.loads((PAIR / "Pledge/scenarios.json").read_text())
+        core_round.check_plan(copy.deepcopy(plan))
+
+        def step(data):
+            return data["histories"]["the price falls"][0]
+
+        for change in (lambda d: d.pop("accounts"), lambda d: d.update(comment="x"), lambda d: d["accounts"].append("alice"),
+                       lambda d: d["accounts"].append("this"), lambda d: d["accounts"].append("gold"),
+                       lambda d: d["tokens"]["gold"].update(carol=1), lambda d: d["tokens"]["gold"].update(alice=-1),
+                       lambda d: d["tokens"]["gold"].update(alice=2**256 - 5), lambda d: d.update(histories={}),
+                       lambda d: d["contracts"].update(feed=[["price(address)", ["gold"]]]),
+                       lambda d: d["deploy"].update(sender="carol"), lambda d: step(d).pop("return"),
+                       lambda d: step(d).pop("events"), lambda d: step(d).update(error=[]),
+                       lambda d: step(d).update(sender="gold"), lambda d: step(d).update(call="fund"),
+                       lambda d: step(d).update(time="1"), lambda d: step(d).update(value=True),
+                       lambda d: step(d).update(set={"other": []}), lambda d: step(d).update(tokens={"silver": {}}),
+                       lambda d: step(d).update(gas=5), lambda d: step(d).update(events=[[]])):
+            data = copy.deepcopy(plan)
+            change(data)
+            with self.assertRaises(Failure):
+                core_round.check_plan(data)
+
+    def test_numbers(self):
+        path = self.root / "Cellar/scenarios.json"
+        original = path.read_text()
+        for number in ("100.0", "1e2", "NaN"):
+            path.write_text(original.replace('"alice": 1000', f'"alice": {number}'))
+            self.seal()
+            with self.assertRaisesRegex(Failure, "whole decimal number"):
+                core_round.submission(self.root)
+        path.write_text(original.replace('"alice": 1000', '"alice": 1000, "alice": 1'))
+        self.seal()
+        with self.assertRaisesRegex(Failure, "duplicate"):
+            core_round.submission(self.root)
+
+
+@unittest.skipUnless(ANVIL, "needs --anvil")
+class Replay(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        core_round.toolchain.activate({"anvil", "solc"})
+        cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
+        for name in ("Cellar", "Pledge"):
+            path = ROOT / f"tests/core/standins/{name}.sol"
+            out = subprocess.check_output(["solc", "--evm-version", "cancun", "--optimize", "--combined-json",
+                                           "abi,bin,bin-runtime", path])
+            data, = (v for k, v in json.loads(out)["contracts"].items() if k.endswith(":" + name))
+            folder = cls.root / "store" / name
+            folder.mkdir(parents=True)
+            (folder / "abi.json").write_text(json.dumps(data["abi"]))
+            (folder / "creation.hex").write_text(data["bin"])
+            (folder / "runtime.hex").write_text(data["bin-runtime"])
+            (folder / "hints.json").write_text("{}")
+
+    def round(self, change=None, fault=None, only=None):
+        digest, projects = core_round.submission(PAIR)
+        if only:
+            projects = {only: projects[only]}
+        if change:
+            change(projects)
+        with TemporaryDirectory() as tmp:
+            driver = Path(tmp) / "driver.py"
+            driver.write_text(DRIVER.format(store=str(self.root / "store"), fault=fault))
+            out = Path(tmp) / "out"
+            passed = core_round.execute(out, digest, projects, lambda: nullcontext(((sys.executable, "-B", str(driver)), None)))
+            return passed, json.loads((out / "report.json").read_text())["projects"]
+
+    def test_rehearsal_pair(self):
+        passed, projects = self.round()
+        self.assertTrue(passed, projects)
+        for project in projects.values():
+            self.assertEqual({h["status"] for h in project["histories"]}, {"passed"})
+            self.assertEqual(project["uncovered"], [])
+        self.assertEqual(len(projects["Cellar"]["histories"]), 3)
+
+    def test_every_wrong_expectation_is_found(self):
+        def at(project, history, call, **row):
+            return project, lambda p: p[project]["plan"]["histories"][history][call].update(row)
+
+        vault, limits, fall, closing = "two savers and a loss", "limits", "the price falls", "repay until closing"
+        for project, change in (
+                at("Cellar", vault, 0, **{"return": [101]}), at("Cellar", vault, 0, events=[]),
+                at("Cellar", vault, 0, events=[["Deposited", "bob", 100, 100]]),
+                at("Cellar", vault, 0, views=[["total()", [], [101]]]),
+                at("Cellar", vault, 0, tokens={"cash": {"alice": 901}}),
+                at("Cellar", limits, 0, error=[]), at("Cellar", limits, 3, error=["OnlyKeeper", "alice"]),
+                at("Cellar", limits, 3, error=["Unknown"]), at("Cellar", limits, 5, args=[999]),
+                at("Pledge", fall, 7, set={}), at("Pledge", closing, 6, time=2592000), at("Pledge", closing, 7, time=0),
+                ("Cellar", lambda p: p["Cellar"]["plan"]["rejectedDeployments"][0].update(args=["cash", "bob"])),
+                ("Cellar", lambda p: p["Cellar"]["plan"]["deploy"].update(args=["cash", "zero"]))):
+            with self.subTest(project):
+                passed, projects = self.round(change, only=project)
+                self.assertFalse(passed)
+                self.assertEqual(projects[project]["result"], "different", projects)
+
+    def test_engine_results(self):
+        for fault, result, message in (("reject", "rejected", "paid <= held"), ("crash", "error", "exit code 1"),
+                                       ("moved", "error", "reports differ")):
+            with self.subTest(fault):
+                passed, projects = self.round(fault=fault, only="Cellar")
+                self.assertFalse(passed)
+                self.assertEqual(projects["Cellar"]["result"], result)
+                self.assertIn(message, json.dumps(projects))
+
+    def test_bounded_calls_get_only_the_certified_gas(self):
+        def ask(projects):
+            projects["Cellar"]["plan"]["histories"] = {"a view": [
+                {"sender": "bob", "call": "total()", "args": [], "return": [0], "events": []}]}
+
+        self.assertTrue(self.round(ask, only="Cellar")[0])
+        passed, projects = self.round(ask, fault="gas", only="Cellar")
+        self.assertFalse(passed)
+        self.assertEqual(projects["Cellar"]["histories"][0]["status"], "failed")
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[a for a in sys.argv if a != "--anvil"])

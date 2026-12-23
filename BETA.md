@@ -68,7 +68,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | Suites | What they check |
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending |
-| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
