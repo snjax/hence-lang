@@ -3,6 +3,11 @@
 contract SharedPrice {
   state a, b: UInt
 
+  constructor(x: UInt, y: UInt) {
+    a = x
+    b = y
+  }
+
   transition receives(x: UInt, y: UInt, sold: UInt) {
     require x > 0 && y > 0 && sold > 0
     let bought = max ? { bought * (1000 * x + 997 * sold) <= 997 * sold * y }

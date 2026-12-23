@@ -1,15 +1,13 @@
 // VERIFIED
-// A payment out of a reserve that never exceeds it, because it is a share of the reserve. With such
-// bounds the dividend has two words. Shorter ones would not need the rules for shares.
 contract Shares {
-  state stock, cash: UInt
-  invariant stock <= 2^200 && cash <= 2^200
-
-  external sell(sold: UInt) {
-    require sold > 0 && stock + sold <= 2^200
-    let paid = max ? { paid * (1000 * stock + 997 * sold) <= 997 * sold * cash }
-    stock += sold
-    cash -= paid
-    return paid
+  enum Coin { a, b, c }
+  state reserve, paid: UInt[Coin]
+  state supply: UInt
+  invariant each k in Coin { reserve[k] <= 10^30 }
+  external take(burned: UInt, minima: UInt[Coin]) {
+    let amounts = reserve * burned / supply
+    each k in Coin { require amounts[k] >= minima[k] else "too few" }
+    reserve -= amounts
+    paid = amounts
   }
 }

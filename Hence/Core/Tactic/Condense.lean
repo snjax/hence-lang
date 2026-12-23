@@ -98,11 +98,13 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
   let run : M (Option (Array (Name × Expr))) := do
     let hyps := (facts ++ after).map fun (p,h,_) => (p,h)
     let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
-    unless p.loose do modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+    unless p.loose do
+      let models ← Refute.samples p
+      modify ({· with problem := some p, models})
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
-    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps | contradiction
+    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps (tests.map (·.1)) | contradiction
     let some g' ← Verify.stage "condense: settle" <| settle g' | contradiction
     g'.withContext do
     let s ← get
@@ -125,6 +127,17 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a definition is written out everywhere but in the goal
     let mut known : FVarIdMap (Expr × Expr) := {}
     for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h,t)
+    -- A division of two words by one is the division only if its result is a word. The specification may say
+    -- so later. The sequence, with everything that it is computed from, then has to be there as the code
+    -- states it.
+    let mut raw : FVarIdSet := {}
+    let mut open_ := s.pending.toArray
+    while !open_.isEmpty do
+      let v := open_.back!
+      open_ := open_.pop
+      if raw.contains v then continue
+      raw := raw.insert v
+      if let some (_,t) := known.get? v then open_ := open_ ++ variables t
     let mut definitions : Array (Name × Expr × Expr) := #[]
     let mut todo := variables (← instantiateMVars (← g.getType))
     for (_,p,_) in new do todo := todo ++ variables p
@@ -135,7 +148,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       todo := todo.pop
       if seen.contains v then continue
       seen := seen.insert v
-      let some (t,h) := ((s.eqs.find? (·.1 == .fvar v)).map (·.2)).orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
+      let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
       todo := todo ++ variables t
     new := definitions.reverse ++ new
@@ -143,7 +157,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a number that a fact introduces exists only here
     let s ← get
     let used (a : Expr) := new.any fun (_,p,_) => (p.find? (· == a)).isSome
-    Undecided.replace {goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
+    Undecided.replace {← Undecided.known with goals := s.failed.filter fun q => (s.asked[q]?.join).isNone, atoms := s.atoms.filter used}
     if new.any fun (_,p,_) => (variables p).any (!outer.contains ·) then throwError "a fact about a new number"
     let (all,proof) := new.pop.foldr (init := (new.back!.2.1,new.back!.2.2)) fun (_,p,h) (q,k) =>
       (mkAnd p q,mkApp4 (mkConst ``And.intro) p q h k)

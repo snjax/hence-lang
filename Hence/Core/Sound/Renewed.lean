@@ -86,7 +86,7 @@ theorem Renewed.of_check {C : Succession} {init : Bytes} {need : Nat} {x : Sampl
         ⟨by change supply j.ledger.balance < _; rw [ether]; exact founded.lawful.ether,gas,by change 0 < modulus; decide,by
           change (EVM.write 4 _ ++ EVM.write 32 _).length < _
           rw [List.length_append,EVM.write_length,EVM.write_length]; decide⟩
-      refine ⟨j,a,made,.enter between ⟨rfl,rfl⟩ sane ran ?_,input,ran,exit,seat⟩
+      refine ⟨j,a,made,.enter between ⟨rfl,rfl⟩ sane (Nat.zero_le _) ran ?_,input,ran,exit,seat⟩
       rw [ite_eq_left (by rw [exit]; rfl)]
       exact .done _
     · cases rest

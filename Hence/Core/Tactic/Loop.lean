@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Division
+import Hence.Core.Tactic.Round
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -379,11 +380,12 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
-def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open) :=
+partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
-  let {goals,atoms} ← Undecided.known
+  let {goals,atoms,..} ← Undecided.known
   let undecided := if again then {} else goals
-  let g ← Verify.stage "joinWords" <| joinWords g
+  if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits again ·) then return r
+  let g ← if join then Verify.stage "joinWords" <| joinWords g else pure g
   g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
@@ -391,7 +393,9 @@ def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open)
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run (g : MVarId) (hyps : Array (Expr × Expr)) (splits : Nat) : M (Option Open) := g.withContext do
       let p ← Verify.stage "setup" <| Refute.setup (hyps.map (·.1)) (mkConst ``False)
-      unless p.loose do Verify.stage "models" <| modify ({· with problem := some p, models := p.raised (p.models 6 200)})
+      unless p.loose do
+        let models ← Verify.stage "models" <| Refute.samples p
+        modify ({· with problem := some p, models})
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none

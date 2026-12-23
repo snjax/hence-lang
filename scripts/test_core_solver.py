@@ -1,13 +1,16 @@
 """The solver that Lean asks: the same query gets the same answer, and a wrong hint proves nothing.
+Without the solver, Lean says so where a goal stays open.
 
     python3 -B scripts/test_core_solver.py
-"""
+
+The engine has to be compiled before (see scripts/core.py)."""
 import os
 from pathlib import Path
 import random
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +21,7 @@ if os.environ.get("HENCE_SOLVER_PYTHON") and Path(PYTHON).resolve() != Path(sys.
 sys.path.insert(0, str(ROOT / "scripts"))
 import z3
 
+import core
 import solver_server
 import solver_unknowns
 
@@ -39,6 +43,32 @@ def work(text):
     with patch.object(solver_server.Query, "__init__", keep):
         said = solver_server.answer(text)
     return said, queries[0].asked, queries[0].searched
+
+
+# Only Z3 closes the first goal. The second one is false.
+GOALS = """import Hence.Core.Tactic
+open Hence.EVM
+example (n r : Nat) (_ : r = n/modulus*936%1000 + n%modulus%1000) (_ : r < 1000) (_ : r ≤ n%modulus) (_ : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 *
+    (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+example (x y : Nat) (_ : x ≤ y) : x < y := by core_arith
+"""
+
+
+class Missing(unittest.TestCase):
+    def errors(self, python):
+        """What Lean says about the two goals, and whether that names the variable for the solver."""
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, HENCE_SOLVER_PYTHON=python):
+            path = Path(tmp) / "Goals.lean"
+            path.write_text(GOALS)
+            out, _, _ = core.lean(path)
+        said = re.split(r"^\S+: error: core_arith: ", out, flags=re.M)[1:]
+        return [(text.split(" (")[0].split(" for ")[0], f"`{python} scripts/solver_server.py`" in text and "HENCE_SOLVER_PYTHON" in text)
+                for text in said]
+
+    def test_missing_solver(self):
+        self.assertEqual(self.errors(PYTHON), [("the condition is false", False)])
+        self.assertEqual(self.errors("/nowhere/python"), [("no proof", True), ("the condition is false", False)])
 
 
 class Solver(unittest.TestCase):

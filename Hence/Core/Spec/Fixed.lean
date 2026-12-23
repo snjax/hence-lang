@@ -29,13 +29,14 @@ theorem Flow.Leaves.keeps {T : String} {I : State → Prop} (back : ∀ s t, I s
   | .call _ none _, _, h, good => fun t a _ => (h t a).keeps back good
   | .call _ (some _) _, _, h, good => ⟨back _ _ good h.1,h.1,fun t a kept _ => (h.2 t a).keeps back kept⟩
 
-def Body.omits (T : String) (b : Body) : Bool := b.writes.all (·.1 != T)
+/-- Nothing in the body writes the table. -/
+def Body.spares (T : String) (b : Body) : Bool := b.writes.all (·.1 != T)
 
 end Spec
 
 /-- No method writes the table, and neither does `receive`. The constructor may write it. -/
 def Spec.fixed (p : Spec) (T : String) : Bool :=
-  p.methods.all (·.body.omits T) && p.receive.all (·.body.omits T)
+  p.methods.all (·.body.spares T) && p.receive.all (·.body.spares T)
 
 namespace Spec
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {T : String}
@@ -52,7 +53,7 @@ private theorem commit_same {s t : State} {us : List Update} (clean : Clean T us
 private abbrev Goes (T : String) (next : Frame → Flow) : Prop :=
   ∀ g : Frame, Clean T g.updates → (next g).Leaves T g.state
 
-private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
+private theorem step_same {st : Step} (spares : st.writes.all (·.1 != T) = true)
     {next : Frame → Flow} (go : Goes T next) : Goes T fun f => st.run p first c f next := by
   intro f clean
   cases st with
@@ -71,7 +72,7 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
       rcases List.mem_append.mp m with m | m
       · exact clean u m
       · cases List.mem_singleton.mp m
-        simpa [Step.writes] using omits
+        simpa [Step.writes] using spares
     · trivial
   | emit event es =>
     dsimp only [Step.run]; split
@@ -121,7 +122,7 @@ private theorem step_same {st : Step} (omits : st.writes.all (·.1 != T) = true)
         · trivial
     · trivial
 
-private theorem body_same (b : Body) (omits : b.omits T = true) :
+private theorem body_same (b : Body) (spares : b.spares T = true) :
     ∀ {back : List Nat → Frame → Flow} {next : Frame → Flow}, (∀ vs, Goes T (back vs)) → Goes T next →
       Goes T fun f => b.run p first c f back next := by
   induction b with
@@ -133,25 +134,25 @@ private theorem body_same (b : Body) (omits : b.omits T = true) :
     · trivial
   | step line names st rest ih =>
     intro back next ret go
-    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits ih
-    exact step_same omits.1 (ih omits.2 ret go)
+    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares ih
+    exact step_same spares.1 (ih spares.2 ret go)
   | branch line test yes no rest iy in_ ir =>
     intro back next ret go f clean
-    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits iy in_ ir
+    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares iy in_ ir
     have join : Goes T fun g => rest.run p first c {g with env := f.env} back next :=
-      fun g clean => ir omits.2 ret go {g with env := f.env} clean
+      fun g clean => ir spares.2 ret go {g with env := f.env} clean
     dsimp only [Body.run]; split
     · trivial
-    · exact in_ omits.1.2 ret join f clean
-    · exact iy omits.1.1 ret join f clean
+    · exact in_ spares.1.2 ret join f clean
+    · exact iy spares.1.1 ret join f clean
   | inline line name names args body rest ib ir =>
     intro back next ret go f clean
-    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits ib ir
+    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares ib ir
     have after (vs : List Nat) : Goes T fun g => rest.run p first c {g with env := f.env ++ vs} back next :=
-      fun g clean => ir omits.2 ret go {g with env := f.env ++ vs} clean
+      fun g clean => ir spares.2 ret go {g with env := f.env ++ vs} clean
     dsimp only [Body.run]; split
     · trivial
-    · next vs _ => exact ib omits.1 after (after []) {f with env := vs} clean
+    · next vs _ => exact ib spares.1 after (after []) {f with env := vs} clean
 
 private theorem finish_same (outs : List Slot) (vs : List Nat) :
     Goes T (finish p first outs vs) := by
@@ -163,13 +164,13 @@ private theorem finish_same (outs : List Slot) (vs : List Nat) :
     · trivial
     · trivial
 
-theorem Method.same {m : Method} (omits : m.body.omits T = true) (s : State) (args : List Nat) :
+theorem Method.same {m : Method} (spares : m.body.spares T = true) (s : State) (args : List Nat) :
     (m.flow p first s c args).Leaves T s := by
   unfold Method.flow; split
   · trivial
   · split
     · trivial
-    · exact body_same m.body omits (finish_same m.outputs) (finish_same m.outputs []) {state := s, env := args}
+    · exact body_same m.body spares (finish_same m.outputs) (finish_same m.outputs []) {state := s, env := args}
         (fun _ m => absurd m List.not_mem_nil)
 
 end Spec

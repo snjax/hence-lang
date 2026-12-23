@@ -21,21 +21,22 @@ theorem step_of {p : Core.Spec} {c : Spec.Ctx} {i : Spec.Input} {r : Spec.Outcom
   exact .step c i real (by change P.Runs me now (P.spec.enter s c i) r; rw [Option.some.inj e]; exact .done r) (.refl _ _)
 
 omit H in
-theorem genuine (own : f.owner = me) (sane : Sane j f) : Genuine me (blockTime j) (ctx j f) := by
+theorem genuine (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) :
+    Genuine me (blockTime j) (ctx j f) := by
   subst own
-  exact ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt⟩
+  exact ⟨rfl,f.sender.isLt,sane.value,Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
 
-theorem meets_moves (own : f.owner = me) (sane : Sane j f) (h : P.Meets asked j f s a t) :
+theorem meets_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Meets asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | static | failed => exact .refl _ _
-  | done r flow => exact step_of rfl flow (genuine own sane)
+  | done r flow => exact step_of rfl flow (genuine own sane funds)
 
-theorem passes_moves (own : f.owner = me) (sane : Sane j f) (h : P.Passes asked j f s a t) :
+theorem passes_moves (own : f.owner = me) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (h : P.Passes asked j f s a t) :
     P.Moves me (blockTime j) none s t := by
   cases h with
   | short | late | deep | static | failed => exact .refl _ _
-  | done r flow => exact step_of rfl flow (genuine own sane)
+  | done r flow => exact step_of rfl flow (genuine own sane funds)
 
 /-- No call of the version changes a table that its methods do not write. -/
 theorem passes_still {T : String} (still : P.spec.spares T = true) (h : P.Passes asked j f s a t) : t T = s T := by
@@ -129,7 +130,7 @@ theorem seat_written {v : Nat} : s.update [⟨Spec.seat,[],.set v⟩] Spec.seat 
 
 /-- The first version answers by itself, or it arrives at the place where it hands over. -/
 theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
     (at_ : B.At asked me j (.first s)) :
     (∃ a t, run j f = some a ∧ B.old.Meets asked j f s a t ∧ (Selects f.data B.sig → a.exit.success = false) ∧
       B.old.At asked (account me (install me B.old.runtime a.pending)) (.idle t)) ∨
@@ -160,8 +161,8 @@ theorem _root_.Hence.Core.Replaceable.Checked.opening (h : B.Checked) (own : Own
   have phys : Physical me f := ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩
   have arrived {q : Process} {d : Bytes} {left : Nat} (go : Steps (start (install me B.old.runtime j) f) (host me B.old.runtime q))
       (stop : step (host me B.old.runtime q) = .halt (.returned d) left) :=
-    arrives_sound arrive h.runtime.size start_ phys sane.ether hashes go stop
-  obtain ⟨o,t,meets,ready,ends⟩ := h.fronts.call h.runtime own native sane code tick at_ known safe
+    arrives_sound arrive h.runtime.size start_ phys funds sane.ether hashes go stop
+  obtain ⟨o,t,meets,ready,ends⟩ := h.fronts.call h.runtime own native sane funds code tick at_ known safe
   rcases ends with ⟨q,e,left,go,stop,out,honest⟩ | ⟨q,go,pc,go',stop',out⟩
   · -- The first version has answered by itself.
     have ran := go.run (by rw [own.2]; exact native) stop
@@ -224,7 +225,7 @@ theorem nobody {R : Bytes} {n G : Nat} {K : State} {b : Outcome} (F : Fronts B.o
   rfl
 
 /-- A call while this version runs. -/
-theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own me f) (sane : Sane j f)
+theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me)
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
     (ran : run j f = some a) (at_ : B.At asked me j (.first s)) :
     ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) (.first s) t ∧ B.Does asked j f a (.first s) t := by
@@ -232,11 +233,11 @@ theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own m
   have time : blockTime a.pending = blockTime j := ran_time ran
   have codes : a.pending.ledger.code = j.ledger.code := run_code ran
   have ⟨code,tick,_⟩ := at_
-  rcases h.opening own native sane known safe at_ with ⟨a',t,ran',meets,honest,after⟩ |
+  rcases h.opening own native sane funds known safe at_ with ⟨a',t,ran',meets,honest,after⟩ |
     ⟨q,x,go,pc,stack,paid,chosen,input,word,long,allowed,logs,kept,mine⟩
   · obtain rfl : a' = a := Option.some.inj (ran'.symm.trans ran)
     exact ⟨.first t,⟨(congrFun codes me).trans code,by rw [time]; exact tick,after⟩,
-      .first (meets_moves own.1 sane meets),.first meets honest⟩
+      .first (meets_moves own.1 sane funds meets),.first meets honest⟩
   have undone (fail : a.exit.success = false) (back : a.pending = j) :
       ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) (.first s) t ∧ B.Does asked j f a (.first s) t :=
     ⟨.first s,by rw [back]; exact at_,.first (.refl _ _),.undone x input allowed fail back⟩
@@ -259,16 +260,16 @@ theorem _root_.Hence.Core.Replaceable.Checked.first (h : B.Checked) (own : Own m
         rw [← account_ledger (k := lentWorld q.journal x) (j := q.journal) rfl] at mine
         rw [exit,nobody h.fronts mine ((congrFun go.code x).trans empty) child] at ok
         cases ok
-      exact ⟨.left x (j.ledger.code x),(congrFun codes me).trans code,.leave (.refl _ _) (genuine own.1 sane) allowed some_,
+      exact ⟨.left x (j.ledger.code x),(congrFun codes me).trans code,.leave (.refl _ _) (genuine own.1 sane funds) allowed some_,
         .leave x input allowed some_⟩
 
 /-- A call without an end waits for the code that the authority has named. -/
 theorem _root_.Hence.Core.Replaceable.Checked.waits (h : B.Checked) (own : Own me f) (native : precompile me = false)
-    (sane : Sane j f) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
+    (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
     (at_ : B.At asked me j (.first s)) (none_ : run j f = none) :
     LocalCreate.run j f = none ∧ ∃ x : Address, Abi.input B.old.spec f.data = .method B.sig [x.val] ∧
       B.gate.Allows s (ctx j f) := by
-  rcases h.opening own native sane known safe at_ with ⟨a,_,ran,_⟩ |
+  rcases h.opening own native sane funds known safe at_ with ⟨a,_,ran,_⟩ |
     ⟨q,x,go,pc,stack,paid,_,input,word,_,allowed,_⟩
   · rw [ran] at none_; cases none_
   have full := handed_over h.fronts.real own native at_.1 go pc stack paid
@@ -277,11 +278,11 @@ theorem _root_.Hence.Core.Replaceable.Checked.waits (h : B.Checked) (own : Own m
 
 /-- All that has to be shown about the entries into the contract. -/
 theorem _root_.Hence.Core.Replaceable.Checked.frames (h : B.Checked) (safe : ¬ Collides H B.old.layout.fieldBits asked)
-    {s : Replaceable.Stage} (own : Own me f) (sane : Sane j f) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
+    {s : Replaceable.Stage} (own : Own me f) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
     (ran : run j f = some a) (at_ : B.At asked me j s) :
     ∃ t, B.At asked me a.pending t ∧ B.Later me (blockTime j) s t ∧ B.Does asked j f a s t := by
   cases s with
-  | first s => exact h.first own sane known safe ran at_
+  | first s => exact h.first own sane funds known safe ran at_
   | left x c => exact ⟨.left x c,(congrFun (run_code ran) me).trans at_,.left x c,.left x c⟩
 
 end Hence.Core.Sound

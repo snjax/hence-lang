@@ -94,7 +94,7 @@ theorem Package.Conforms.endures [H : Hash] {init : Bytes} {need : Nat} {o : Ord
       refine Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) ok.ether
       exact supply_transfer _ ok.funds
     refine ⟨rfl,o.sender.isLt,?_,Nat.lt_of_le_of_lt (le_supply _ _) all,?_,
-      o.world.ledger.state.timestamp.isLt⟩
+      o.world.ledger.state.timestamp.isLt,transfer_held _ ok.funds⟩
     · exact Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether
     · change (o.entry _).ledger.state.timestamp.val = _
       rw [accounts]; rfl

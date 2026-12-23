@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. Both versions of [Savings](examples/core/upgrade/Savings.hence) verify without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. So do both versions of [Savings](examples/core/upgrade/Savings.hence), so far without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -81,7 +81,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. Where paths of a branch go on as one, a [wrong statement, price or side](scripts/test_core_joins.py) is rejected. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
-| `spec-claims` | The property engine tries [every invariant of the examples](tests/core/spec/test_claims.py) and does no worse than its [stored results](tests/core/spec/claims.json). Every counterexample is replayed on the specification |
+| `spec-claims` | Each [invariant of the examples](tests/core/spec/test_claims.py), tried as a property of the other rules, gets its [recorded result](tests/core/spec/claims.json) or a better one. Too long for every push, which only compares the list with the sources |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |

@@ -30,9 +30,9 @@ structure Course (Stage : Type) where
 
 /-- What the certificate has to supply. -/
 structure Course.Holds {Stage : Type} (K : Course Stage) (me : Address) [Hash] (asked : List Bytes) : Prop where
-  frame : ∀ {j f a s}, Own me f → Sane j f → (∀ x ∈ hashed j (start j f), x ∈ asked) → run j f = some a → K.At j s →
+  frame : ∀ {j f a s}, Own me f → Sane j f → f.value ≤ j.ledger.balance me → (∀ x ∈ hashed j (start j f), x ∈ asked) → run j f = some a → K.At j s →
     ∃ t, K.At a.pending t ∧ K.Later (blockTime j) s t ∧ K.Does j f a s t
-  waits : ∀ {j f s}, Own me f → Sane j f → (∀ x ∈ hashed j (start j f), x ∈ asked) → K.At j s → run j f = none → K.Waits j f s
+  waits : ∀ {j f s}, Own me f → Sane j f → f.value ≤ j.ledger.balance me → (∀ x ∈ hashed j (start j f), x ∈ asked) → K.At j s → run j f = none → K.Waits j f s
 
 /-! ### Histories -/
 
@@ -66,17 +66,18 @@ structure Between (me : Address) (Link : State → State → Prop) (Time : Nat �
 def Lasts (code : Bytes) (x : Address) (j k : State) : Prop := j.ledger.code x = code → k.ledger.code x = code
 
 /-- A history from one world on, with all entries in their order. The last world is missing if the code left the
-    machine. -/
+    machine. `funds` says that an entry finds its payment. The machine sees to that for every entry, see
+    `Entrance.sent` and `Entrance.called`, so no history is missing here. -/
 inductive Among [Hash] (me : Address) (Link : State → State → Prop) (Time : Nat → Prop) :
     State → List Entrance → Option State → Prop
   | done (j : State) : Among me Link Time j [] (some j)
   /-- A failed entry has no effect. -/
   | enter {j : State} {i : Entrance} {a : Outcome} {l : List Entrance} {e : Option State}
       (between : Between me Link Time j i.world) (own : Own me i.frame) (sane : Sane i.world i.frame)
-      (ran : run i.world i.frame = some a)
+      (funds : i.frame.value ≤ i.world.ledger.balance me) (ran : run i.world i.frame = some a)
       (rest : Among me Link Time (if a.exit.success = true then a.pending else j) l e) : Among me Link Time j (i :: l) e
   | lost {j : State} {i : Entrance} (between : Between me Link Time j i.world) (own : Own me i.frame)
-      (sane : Sane i.world i.frame) (ran : run i.world i.frame = none) : Among me Link Time j [i] none
+      (sane : Sane i.world i.frame) (funds : i.frame.value ≤ i.world.ledger.balance me) (ran : run i.world i.frame = none) : Among me Link Time j [i] none
   /-- A frame of others reverted, after the entries `l`. -/
   | undone {j k : State} {l l' : List Entrance} {e : Option State} (gone : Among me Link Time j l (some k))
       (rest : Among me Link Time j l' e) : Among me Link Time j (l ++ l') e
@@ -105,15 +106,26 @@ end
 variable [H : Hash] {Stage : Type} {K : Course Stage} {me : Address} {asked : List Bytes} {Link : State → State → Prop}
   {Time : Nat → Prop} {first : Stage} {j : State} {l l' : List Entrance} {e : Option State}
 
+omit H in
+/-- A transaction pays the account before the account is entered. -/
+theorem Entrance.sent {k : State} {f : Frame} (funds : f.value ≤ k.ledger.balance f.sender) :
+    f.value ≤ (k.ledger.transfer f.sender f.owner f.value).balance f.owner := transfer_held _ funds
+
+omit H in
+/-- So does the code of any other account that calls it. -/
+theorem Entrance.called [Hash] {p : Process} {t : Call} (act : step p = .enter t) (own : Own me t.child)
+    (other : p.env.owner ≠ me) : t.child.value ≤ t.entry.ledger.balance me :=
+  own.1 ▸ enter_apart act (own.1.symm ▸ other.symm)
+
 theorem Among.explained (cert : K.Holds me asked) (next : ∀ {j k s}, K.At j s → Between me Link Time j k → K.At k s)
     (h : Among me Link Time j l e) (known : ∀ i ∈ l, ∀ x ∈ hashed i.world (start i.world i.frame), x ∈ asked)
     {s : Stage} (past : K.Reaches first Time s) (at_ : K.At j s) : K.Explains first Time l e := by
   induction h generalizing s with
   | done j => exact ⟨nofun,fun k eq => by cases eq; exact ⟨s,past,at_⟩⟩
-  | @enter j i a l e between own sane ran rest ih =>
+  | @enter j i a l e between own sane funds ran rest ih =>
     have mine := known i List.mem_cons_self
     have here := next at_ between
-    have ⟨t,ready,moves,_⟩ := cert.frame own sane mine ran here
+    have ⟨t,ready,moves,_⟩ := cert.frame own sane funds mine ran here
     have ⟨each,end_⟩ : K.Explains first Time l e := by
       by_cases ok : a.exit.success = true
       · rw [ite_eq_left ok] at ih
@@ -121,13 +133,13 @@ theorem Among.explained (cert : K.Holds me asked) (next : ∀ {j k s}, K.At j s 
       · rw [ite_eq_right ok] at ih
         exact ih (fun u m => known u (List.mem_cons_of_mem _ m)) past at_
     refine ⟨List.forall_mem_cons.mpr ⟨⟨⟨s,past,here⟩,fun b go u at' => ?_,fun stop => ?_⟩,each⟩,end_⟩
-    · exact cert.frame own sane mine go at'
+    · exact cert.frame own sane funds mine go at'
     · rw [ran] at stop; cases stop
-  | @lost j i between own sane ran =>
+  | @lost j i between own sane funds ran =>
     have mine := known i List.mem_cons_self
     refine ⟨List.forall_mem_cons.mpr ⟨⟨⟨s,past,next at_ between⟩,fun b go => ?_,fun _ u at' => ?_⟩,nofun⟩,nofun⟩
     · rw [ran] at go; cases go
-    · exact cert.waits own sane mine at' ran
+    · exact cert.waits own sane funds mine at' ran
   | undone _ _ ih ih' =>
     have ⟨a,_⟩ := ih (fun i m => known i (List.mem_append_left _ m)) past at_
     have ⟨b,end_⟩ := ih' (fun i m => known i (List.mem_append_right _ m)) past at_
@@ -136,7 +148,7 @@ theorem Among.explained (cert : K.Holds me asked) (next : ∀ {j k s}, K.At j s 
 theorem Among.owned (h : Among me Link Time j l e) : ∀ i ∈ l, Own me i.frame := by
   induction h with
   | done => nofun
-  | enter _ own _ _ _ ih => exact List.forall_mem_cons.mpr ⟨own,ih⟩
+  | enter _ own _ _ _ _ ih => exact List.forall_mem_cons.mpr ⟨own,ih⟩
   | lost _ own => exact List.forall_mem_cons.mpr ⟨own,nofun⟩
   | undone _ _ ih ih' => exact fun i m => (List.mem_append.mp m).elim (ih i) (ih' i)
 
@@ -159,7 +171,7 @@ theorem Among.hashes (h : Among me Link Time j l e) :
     ∀ k, ∀ i ∈ l, ∀ x ∈ (runGame i.world i.frame).asked H, x ∈ hashedRuns Entrance.turn l k := by
   induction h with
   | done => exact ⟨fun _ => nofun,fun _ => nofun⟩
-  | @enter j i a l e between own sane ran rest ih =>
+  | @enter j i a l e between own sane _ ran rest ih =>
     refine ⟨fun some_ => List.forall_mem_cons.mpr ⟨by rw [ran]; nofun,ih.1 some_⟩,fun k => List.forall_mem_cons.mpr ⟨?_,?_⟩⟩
     · exact fun x m => List.mem_append_left _ m
     · intro u mu x m

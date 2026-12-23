@@ -323,7 +323,8 @@ variable [H : Hash] {P : Package} {N : Needs} {asked : List EVM.Bytes} {me : Add
 
 omit H in
 theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked j f).WF := by
-  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+  refine ⟨e.sane.gas,e.sane.value,by change f.value ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds,
+    fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
     fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether⟩
   · cases b with
     | data => exact e.sane.data
@@ -352,12 +353,13 @@ theorem entry_doors (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me
     (¬ P.Opens (w.doors P) σ ∧ P.flow (ctx j f) (Abi.input P.spec f.data) φ = .fail .empty) := by
   have store : σ.store 0 = (account me j).storage := by
     change σ.base.ledger.state.current σ.frame.owner = _; rw [frame,base,e.own.1]; rfl
+  have tick : P.Ticks σ.base.ledger.state.timestamp.val := by rw [base]; exact e.tick
   unfold Package.entered
   rw [store,frame,base]
   have here := e.at_.phase
   match φ with
   | .idle s =>
-    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_⟩,rfl,here.2⟩
+    refine .inl ⟨nofun,s,⟨fun g guard => ?_,fun _ => Open.Past.limits cert.limited cert.housed e.past e.at_,tick⟩,rfl,here.2⟩
     rw [← lock_eq frame base e.own.1 guard,here.1]; exact List.mem_cons_self
   | .busy none =>
     refine .inr ⟨fun opens => ?_,rfl⟩
@@ -379,7 +381,7 @@ theorem entry_doors (cert : P.CheckedFor N) {w : Way} (e : Open.Entry P asked me
       rw [lock_eq frame base e.own.1 guard] at here
       rcases doors_flow (σ := σ) (c := ctx j f) (by rw [frame]; exact target) guard here.1 here.2.1 with ⟨o,h⟩ | ⟨o,h⟩ <;>
         rw [frame] at h
-      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1⟩,h,here.2.2⟩
+      · exact .inl ⟨nofun,W.state,⟨o,fun rests => absurd (rests g guard) here.1,tick⟩,h,here.2.2⟩
       · exact .inr ⟨o,h⟩
 
 /-- What a leaf needs to know when its way is open. -/
@@ -614,13 +616,13 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
     | make x => rw [act] at x; contradiction
     | stop _ _ _ _ _ x => rw [go] at x; contradiction
     | go x => rw [go] at x; contradiction
-    | @call _ _ m _ _ x _ _ _ _ _ _ same _ _ _ phase =>
+    | @call _ _ m _ _ x _ _ _ _ _ _ plain same _ _ _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩
         · exact go.symm.trans x
         · rw [go] at x; contradiction
       cases x
-      refine ⟨fun own => same.symm.trans own,?_⟩
+      refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
       rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,_,_,_,_,x⟩
       · exact ⟨_,entry_at.mpr x,nofun⟩
       · exact ⟨_,entry_at.mpr x,fun _ h => h⟩

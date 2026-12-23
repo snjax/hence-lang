@@ -182,6 +182,7 @@ theorem Genuine.real {now : Nat} {c : Spec.Ctx} (h : Genuine me now c) : c.Real 
   value := h.value
   balance := h.balance
   time := h.time ▸ h.limit
+  funds := h.funds
 
 /-- Everything that happens to the state in one transaction, by calls at any depth. -/
 theorem Spec.Fulfils.moves (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) {now : Nat} {d : Doors}
@@ -264,7 +265,7 @@ theorem Spec.Fulfils.deployed [H : Hash] {init : Bytes} {need : Nat} {o : Order}
     have genuine : Genuine o.me (blockTime o.world)
         (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o))) := by
       refine ⟨rfl,o.sender.isLt,?_,Nat.lt_of_le_of_lt (le_supply _ _) all,?_,
-        o.world.ledger.state.timestamp.isLt⟩
+        o.world.ledger.state.timestamp.isLt,transfer_held _ ok.funds⟩
       · exact Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether
       · change (o.entry _).ledger.state.timestamp.val = _
         rw [accounts]; rfl
