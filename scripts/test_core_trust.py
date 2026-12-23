@@ -22,7 +22,7 @@ class Trust(unittest.TestCase):
     def setUpClass(cls):
         spec = json.loads(core.specification(SOURCE))
         out = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
-        cls.text = core.certificate(core.joined(SOURCE), out.creation, out.runtime, out.hints, core.BLOCK, False)
+        cls.text = core.certificate(core.Part("", core.joined(SOURCE), out.creation, out.runtime, out.hints), [], core.BLOCK, False)
 
     def lean(self, text):
         """The reports and the errors of a certificate."""
