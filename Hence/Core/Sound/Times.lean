@@ -66,7 +66,7 @@ theorem Certificate.lasting (cert : Certificate cs) (steady : ∀ C ∈ cs, Stea
     (∀ d ∈ l, d.Has I asked) ∧
     ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
-  have ⟨met,rested⟩ := (past.chronicle lasts).explained cert steady safe (.none j)
+  have ⟨met,_,rested⟩ := (past.chronicle lasts).explained cert steady safe (.none j)
   refine ⟨fun d m => ?_,fun a C m => ?_⟩
   · have held := (met d m).held
     cases d with
