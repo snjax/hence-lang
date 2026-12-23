@@ -426,7 +426,8 @@
  ],
  "tests/core/small/Tour.hence": [
   "6 proved",
-  "7 proved"
+  "7 proved",
+  "8 proved"
  ],
  "tests/core/spec/Vault.hence": [
   "13 refuted",
