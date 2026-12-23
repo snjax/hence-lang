@@ -10,6 +10,9 @@ data, followed by the commands of Hence/Core/Certify.lean. The last command
 prints the statement of the theorem, and a package counts as verified only if
 the source and the bytes in this statement are those of the package.
 
+A source with `upgrade from X` needs X and its package as --callee. Then one
+theorem covers both versions and the step from the first to the second.
+
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
@@ -40,6 +43,7 @@ import core_native
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from backend.core import upgrade
 LIBRARY = ROOT / ".lake/build/lib/lean"
 ENGINE = "Hence.Core.Certify"
 MODULES = ENGINE, "Hence.Core.Spec.Import"
@@ -196,6 +200,8 @@ class Part:
     hints: dict
     children: list = field(default_factory=list)
     peers: list = field(default_factory=list)
+    version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
+    replaces: str = ""          # the name of the version before
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -205,22 +211,34 @@ def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
 
-def data(part, limit, initcode, specs):
-    """The definitions of one contract and the names of its loops. Everything specific to the package
-    is data. `initcode` and `specs` say by name what the others of the family are."""
-    creation, runtime, hints = part.creation, part.runtime, part.hints
+def storage(hints):
+    """Where the tables of a specification stand."""
     layout = hints["layout"]
+    return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
+                      f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
+            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
+                           for t, p in hints["places"].items())}
+
+
+def record(fields):
+    return "{\n  " + ",\n  ".join(f"{k} := {v}" for k, v in fields.items()) + "}"
+
+
+def data(part, limit, initcode, specs, other={}):
+    """The definitions of one contract and the names of its loops. Everything specific to the package
+    is data. `initcode` and `specs` say by name what the others of the family are. `other` replaces fields."""
+    creation, runtime, hints = part.creation, part.runtime, part.hints
     fields = {
-        "spec": "spec", "runtime": "runtime",
-        "layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
-                  f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-        "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                       for t, p in hints["places"].items()),
+        "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"} | other
+    limits = "core_limits limits for spec\n"
+    if part.version or part.replaces:
+        # Only the certificates of other contracts speak about whole histories inside of a call.
+        fields["limits"], limits = "[]", ""
     # A wrong slot only makes the proof fail.
-    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
+    lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) and not part.version else None)
     if lock is not None:
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
@@ -229,22 +247,61 @@ def data(part, limit, initcode, specs):
         fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
     if part.peers:
         fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
-    package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
+    real = ""
+    if part.version:
+        # The checker follows the code with both hand-overs masked. A theorem speaks about the real bytes.
+        real, runtime = f'def code : EVM.Bytes := hex "{runtime.hex()}"\n', upgrade.mask(runtime)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
-core_limits limits for spec
-{text}core_idle idle for spec runtime{loops}
+{real}{limits}{text}core_idle idle for spec runtime{loops}
 
-def package : Package := {{
-  {package}}}
+def package : Package := {record(fields)}
 """, loops
+
+
+def succession(main, old, limit, first):
+    """The Lean file for a version with `upgrade from` and the version that it replaces."""
+    move = main.hints["move"]
+    price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
+    mover = {"spec": "move", "runtime": "runtime", **storage(move), "gas": rows([f"({quote(move['method'])}, {number(price)})"]),
+             "idle": "0", "block": str(limit)}
+    # The new tables with keys have places from the start. The proof shows that they are empty.
+    layout, places = old.hints["layout"], dict(old.hints["places"])
+    entries = list(layout["entries"])
+    for name in move["blank"]:
+        places[name] = move["places"][name] | {"entry": len(entries)}
+        entries.append(move["layout"]["entries"][move["places"][name]["entry"]])
+    wide = {"spec": "_root_.Certificate.move.old", **storage({"layout": layout | {"entries": entries}, "places": places})}
+    texts = [f"{approved(part.source)}core_version version := source\n" for part in (old, main)]
+    return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+namespace Before
+{texts[0]}end Before
+
+{texts[1]}{data(main, limit, {}, {})[0]}core_move move := version
+
+def mover : Package := {record(mover)}
+
+namespace Before
+{data(old, limit, {}, {}, wide)[0]}end Before
+
+core_succession verified : source version package creation move mover from
+  Before.source Before.version Before.package Before.code Before.creation
+core_report verified
+end Certificate
+"""
 
 
 def certificate(main, others, limit, first, alone=False):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
     theorem about the family and only proves what `main` contributes to it."""
+    if main.replaces:
+        return succession(main, others[0], limit, first)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
@@ -255,6 +312,18 @@ def certificate(main, others, limit, first, alone=False):
         texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, initcode, specs)
+    if main.version:
+        return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+{"".join(texts)}core_version version := source
+{text}
+core_replaceable verified : source version package code creation
+core_report verified
+end Certificate
+"""
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
     goal = (f"core_member member : source spec package creation{loops}" if alone else
             f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
@@ -283,7 +352,7 @@ def expensive(main, limit):
 def check(main, others, limit, first, alone=False):
     """Run the certificate. Returns what its theorem says or raises Rejected. With `alone` it only looks
     for a fault of `main` and returns nothing."""
-    if first and others and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
+    if first and others and not main.replaces and not alone and all(p.creation in main.runtime for p in others if p.name in main.children):
         # The family is proved together, the others first, and that can take much longer than `main`.
         # If the packages do not fit together, `main` alone cannot tell which of them is wrong.
         check(main, others, limit, first, alone=True)
@@ -331,6 +400,8 @@ def opened(found, hints):
     fail = hints.get("fail")
 
     def line(row):
+        if row.get("line"):
+            return row["line"]
         if row["method"] == "constructor" or row["pc"] in (0, fail):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
@@ -436,8 +507,12 @@ def member(source, package):
     # Wallets read this file, and the theorem does not mention it.
     if (package / "abi.json").read_bytes() != interface(source).encode():
         raise Rejected("bytes", "abi.json is not the interface of the source")
-    spec = json.loads(specification(source.resolve()))
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec, number = version["host"], version["number"] if version["upgradeable"] else 0
+    if number and len(runtime) < upgrade.BEGIN:
+        raise Rejected("bytes", "the code is shorter than its prologue")
+    replaces = version["upgrade"]["from"] if version["upgrade"] else ""
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
 EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
@@ -464,7 +539,15 @@ def verify(source, package, limit, callees=(), first=False):
             for name in names:
                 if name not in family:
                     raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+        if part.replaces and part is not main:
+            raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
+    if main.replaces and main.replaces not in family:
+        raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
     others = list(family.values())[1:]
+    if main.replaces and (len(others) != 1 or not others[0].version):
+        raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
+    if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
+        raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
     found = check(main, others, limit, first)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
@@ -477,19 +560,28 @@ def verify(source, package, limit, callees=(), first=False):
                   for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "constructor": found["constructor"], "example": found["example"], "methods": found["methods"],
+            "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
+            "example": found["example"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
-    from backend.core import codegen, ir, placement, stock
+    from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
-    spec = json.loads(specification(source.resolve()))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec = version["host"]
     try:
-        program, _ = stock.lower(spec)
+        was = None
+        if version["upgrade"]:
+            old = version["upgrade"]["from"]
+            folder = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
+            if folder is None:
+                raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
+            was = json.loads((folder / "hints.json").read_text())
+        program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
@@ -498,7 +590,9 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, library=library), None
+            out, second = codegen.compile(program, options, places=places, library=library), None
+        elif places:
+            raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
         else:
             out, second = placement.compile(program, address, options, library)
     except ir.IRError as exc:

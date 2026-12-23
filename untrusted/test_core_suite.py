@@ -608,6 +608,57 @@ class Gate(unittest.TestCase):
             with self.assertRaises(core_suite.Failure):
                 core_suite.unlocked(code, lock | {"sites": [site]})
 
+    def test_the_old_lock_value_can_lie_on_the_stack(self):
+        # a call result, a jump if it is zero, then the store of the value that lies below
+        lock = {"slot": 0, "windows": [], "sites": [{"pc": 7, "op": "tstore", "value": "entry"}]}
+        images = core_suite.unlocked(bytes.fromhex("905f14" "600957" "5f5d00" "5b00"), lock)
+        self.assertEqual(images["the lock of the outer call is released at 7"].hex(), "9015" "600957" "5f5f5d00" "5b00")
+        # no comparison to shorten, a jump target between, a later use of the stack
+        for code in ("9050905060" "095f5d00", "5f14" "5b600957" "5f5d00", "5f14" "60095790" "5f5d5000"):
+            code = bytes.fromhex(code)
+            site = {"pc": code.index(0x5d), "op": "tstore", "value": "entry"}
+            with self.assertRaises(core_suite.Failure):
+                core_suite.unlocked(code, lock | {"sites": [site]})
+
+    def test_an_unsupported_step_must_be_the_named_one(self):
+        answer = {"status": "rejected", "reason": "unsupported", "open": [{"method": "a()", "goal": "pc 9: a call while other methods are open"}]}
+        with patch.object(core_suite, "invoke", return_value=answer):
+            core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="while other methods")
+            with self.assertRaises(core_suite.Failure):
+                core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="a loop")
+
+    def test_images_with_a_wrong_upgrade(self):
+        seat, slot = "5f19605f1c", "74" + (1 << 160 | 4).to_bytes(21).hex()
+        first = "8060a01c60011015" "5f5f60245f60245f5f37" "60a01c60011016" "3d5f5f3e3d5ffd5b005b50" "543318606457" + seat + "55603a56"
+        second = "8060a01c600118" "5f1960601c16600160a11b01" "5f" + slot + "55" + slot + "55" + seat + "5500"
+        images = core_suite.upgrading(bytes.fromhex(first), {"version": 1, "move": None})
+        self.assertEqual({k: self.changes(first, v) for k, v in images.items()}, {
+            "the old code goes on after an upgrade": {5: 2},
+            "a next version that does not take over is accepted": {24: 0x17},
+            "the next version gets fewer bytes than it needs": {11: 0x23},
+            "an upgrade lasts for one transaction": {47: 0x5d},
+            "an upgrade is written to another slot": {45: 0x60},
+            "a failed upgrade keeps its writes": {31: 0xf3},
+            "others than the authority can upgrade": {38: 0x10}})
+        images = core_suite.upgrading(bytes.fromhex(second), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual({k: self.changes(second, v) for k, v in images.items()}, {
+            "the migration can run twice": {5: 2, 6: 0x10},
+            "the migration does not say that it ran": {71: 0},
+            "the migration stops after its first write": {43: 0},
+            "the migration writes a slot that no field has": {41: 0x84},
+            "the migration keeps the old number": {16: 0xa0},
+            "the migration cuts the address of the code": {10: 0x61}})
+        self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
+        for code, hints, message in ((second, {"version": 1}, "fits 0 places"),
+                                     (first, {"move": {"method": "upgradeTo(address)"}}, "no migration")):
+            with self.assertRaisesRegex(core_suite.Failure, message):
+                core_suite.upgrading(bytes.fromhex(code), hints)
+
+    def changes(self, code, image):
+        code = bytes.fromhex(code)
+        self.assertEqual(len(code), len(image))
+        return {i: new for i, (old, new) in enumerate(zip(code, image)) if old != new}
+
     def test_opcode_replacement_skips_data(self):
         self.assertEqual(core_suite.swap(bytes.fromhex("6055556155555555"), "SSTORE", "POP"),
                          bytes.fromhex("6055506155555050"))

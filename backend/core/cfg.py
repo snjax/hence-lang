@@ -241,7 +241,7 @@ class Builder:
             if size:
                 self.add("return", 0, size, read=(0, size), line=line)
             else:
-                self.add("stop", line=line)
+                self.add("stop", line=line, attrs={"handover": True} if self.m.handover else {})
             self.block.term = "exit",
         elif op == "returndata":
             self.words(bytes.fromhex(n.attrs["data"]), 0, line)

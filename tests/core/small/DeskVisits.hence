@@ -1,0 +1,53 @@
+// VERIFIED
+// The new version adds tables with keys. The upgrade cannot visit their entries. They are empty,
+// because the first version never wrote to their places.
+import "Desk.hence"
+
+contract DeskVisits {
+  upgrade from Desk {
+    limit = old.allowance
+    seen = old.seen
+    held = old.held
+    phase = old.phase
+    Visitor.visits = 0
+    Visitor.spent = 0
+    guest = 0
+    price = 0
+    visits = 0
+  }
+
+  enum Phase { Closed, Open }
+  enum Coin { Gold, Silver }
+
+  relation limit(address, address): UInt
+  entity Visitor(who: address) {
+    visits: UInt
+    spent: UInt
+  }
+  relation guest(address, uint256): UInt
+  state price: UInt[Coin]
+  state visits: UInt
+  state seen: UInt
+  state held: UInt[Coin]
+  state phase: Phase
+  invariant sum(Visitor.visits) = visits
+  invariant visits <= 10^9
+  invariant each v: Visitor, v.spent <= 1000 * v.visits
+
+  external visit(with: uint256, spent: UInt) {
+    require visits < 10^9 && spent <= 1000
+    Visitor(caller).visits += 1
+    Visitor(caller).spent += spent
+    guest(caller, with) = 1
+    visits += 1
+  }
+
+  external setPrice(c: Coin, n: UInt) { price[c] = n }
+
+  external view isOpen() = phase == Phase.Open
+
+  abi {
+    view allowed = limit, heldOf = held, count = seen, visitsOf = Visitor.visits, spentBy = Visitor.spent
+    view guestOf = guest, priceOf = price
+  }
+}

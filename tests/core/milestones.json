@@ -540,19 +540,14 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
-        "core-upgrade": [
-          "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version. Without the migration both versions pass with their controls"
-        ],
-        "core-backend": [
-          "Compile `upgradeable by` and `upgrade from`"
-        ],
         "core-release": [
-          "Move the declarations of tests/core/spec/test_upgrades.py into both sources, with its faulty lines as controls, once the engine accepts them"
+          "Run the whole milestone once with all its controls"
         ]
       },
       "cases": [
         {
           "source": "examples/core/upgrade/Savings.hence",
+          "upgradeable": {"method": "upgradeTo(address)", "by": "manager", "version": 1},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],
@@ -560,7 +555,8 @@
             "pointsOf(address)": [],
             "totalPoints()": [],
             "bonus()": [],
-            "owner()": []
+            "owner()": [],
+            "upgradeTo(address)": ["require", "external-call", "static-write"]
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
@@ -580,6 +576,8 @@
         },
         {
           "source": "examples/core/upgrade/SavingsV2.hence",
+          "callees": {"Savings": "examples/core/upgrade/Savings.hence"},
+          "upgrade": {"from": "Savings", "method": "upgradeTo(address)", "by": "manager", "version": 2, "except": [], "removed": [], "dropped": []},
           "methods": {
             "constructor": ["require"],
             "grant(address,uint256)": ["require", "no-solution", "static-write"],
@@ -591,7 +589,8 @@
             "pointsOf(address)": [],
             "totalPoints()": [],
             "bonus()": [],
-            "owner()": []
+            "owner()": [],
+            "upgradeTo(address)": ["require", "static-write"]
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
@@ -603,10 +602,18 @@
             "pointsOf(address)": 2100
           },
           "edits": [
-            {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["external spend(points: UInt) {\n", "external spend(points: UInt) {\n    require points != 7\n"]},
+            {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["    Member(caller).points -= points\n    supply = ?\n", "    require points != 7\n    Member(caller).points -= points\n    supply = ?\n"]},
             {"name": "show the bonus in basis points", "expect": "stale", "method": "bonus()", "replace": ["view bonus() = basisPoints / 100", "view bonus() = basisPoints"]},
             {"name": "let everybody take the contract over", "expect": "stale", "method": "accept()", "replace": ["caller == successor && caller != zero", "caller != zero"]},
-            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]}
+            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]},
+            {"name": "nominate the manager as successor", "expect": "stale", "method": "upgrade", "replace": ["    successor = zero\n  }\n  state", "    successor = old.manager\n  }\n  state"]},
+            {"name": "halve the bonus and say so", "expect": "stale", "method": "upgrade", "replace": ["  upgrade from Savings {\n    Member.points = old.Member.points\n    supply = old.total\n    basisPoints = 100 * old.percent\n", "  upgrade from Savings except (bonus) {\n    Member.points = old.Member.points\n    supply = old.total\n    basisPoints = 50 * old.percent\n"]},
+            {"name": "forget the points of all members", "expect": "upgrade", "replace": ["    Member.points = old.Member.points\n", "    Member.points = 0\n"]},
+            {"name": "swap the total and the bonus", "expect": "upgrade", "replace": ["    supply = old.total\n    basisPoints = 100 * old.percent\n", "    supply = 100 * old.percent\n    basisPoints = old.total\n"]},
+            {"name": "copy the bonus without the new unit", "expect": "upgrade", "replace": ["basisPoints = 100 * old.percent", "basisPoints = old.percent"]},
+            {"name": "start without a manager", "expect": "upgrade", "replace": ["    admin = old.manager\n", "    admin = zero\n"]},
+            {"name": "double the points of all members", "expect": "upgrade", "replace": ["    Member.points = old.Member.points\n", "    Member.points = 2 * old.Member.points\n"]},
+            {"name": "leave the start of a field open", "expect": "upgrade", "replace": ["    successor = zero\n  }\n  state", "  }\n  state"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -638,7 +645,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays"}
+            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays. withdraw is not listed: a caller who has the units gets at most the assets, but withdraw(10^77) with total = 0 and assets = 1 computes 2 * 10^77. The debit would refuse that call anyway"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",

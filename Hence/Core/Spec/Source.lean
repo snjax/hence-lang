@@ -1,5 +1,5 @@
 import Hence.Core.Spec.Resolve
-import Hence.Core.Spec.Upgrade
+import Hence.Core.Spec.Host
 
 /-!
 The specification of a whole source file. `Spec.parse` is the only entry point
@@ -454,13 +454,28 @@ private def fieldName : Term → Option String
   | .field (.name e) x => some s!"{e}.{x}"
   | _ => none
 
-private def upgrade (all : List Contract) (new : Contract) (b : Built) (p : Spec) (old : String)
+/-- Who may replace the code. -/
+private def gates (b : Built) (spec : Spec) (rows : List (Nat × Decl)) : M (Option Upgradeable) :=
+  rows.foldlM (init := none) fun found (line,d) => match d with
+    | .upgradeable who => do
+      if found.isSome then throw s!"line {line}: second upgradeable"
+      let who ← locate line do
+        let e ← (← b.g.cast ⟨.address,none⟩ (← b.g.expr {} who)).one
+        unless callerFree fuel e do throw "who may upgrade cannot depend on the caller or the time"
+        return e
+      let method := ((b.g.abi.find? (·.upgrade)).map (·.name)).getD "upgradeTo"
+      let x : Upgradeable := {who, method, line}
+      if spec.methods.any (·.canonical == x.signature) then throw s!"line {line}: {x.signature} is declared twice"
+      return some x
+    | _ => return found
+
+/-- `was` is the old version. -/
+private def upgrade (all : List Contract) (c : Contract) (was : Version) (b : Built) (p : Spec)
     (except : List String) (lines : List (Nat × Term × Term)) : M Upgrade := do
-  if old == new.name then throw s!"{old} cannot be its own old version"
-  let some c := all.find? (·.name == old) | throw s!"unknown contract {old}"
-  let (rows,o) ← built all c
-  unless rows.any (·.2 matches .upgradeable _) do throw s!"{old} does not say who may upgrade it"
-  let first ← locate c.line (contract all c)
+  let old := c.name
+  let first := was.spec
+  let (_,o) ← built all c
+  let some gate := was.upgradeable | throw s!"{old} does not say who may upgrade it"
   -- Members are stored as numbers, so the old ones have to keep theirs.
   for (x,members) in o.g.enums do
     if let some now := b.g.enums.lookup x then
@@ -493,36 +508,30 @@ private def upgrade (all : List Contract) (new : Contract) (b : Built) (p : Spec
     let ms := first.methods.filter fun m => m.name == name && m.view && p.methods.any fun m' => m'.view && m'.canonical == m.canonical
     if ms.isEmpty then throw s!"{name} is not a view of both versions"
     return ms.map (·.canonical)
-  return {old := first, fields := fields.map (·.2), except}
+  return {old := first, fields := fields.map (·.2), except, gate, number := was.number, was := was.host}
 
 /-- A contract together with the declarations about replacing its code. -/
-def version (all : List Contract) (c : Contract) : M Version := do
-  let spec ← contract all c
-  let (rows,b) ← built all c
-  let mut v : Version := {spec}
-  for (line,d) in rows do
-    match d with
-    | .upgradeable who =>
-      if v.upgradeable.isSome then throw s!"line {line}: second upgradeable"
-      let who ← locate line do
-        let e ← (← b.g.cast ⟨.address,none⟩ (← b.g.expr {} who)).one
-        unless callerFree fuel e do throw "who may upgrade cannot depend on the caller or the time"
-        return e
-      let method := ((b.g.abi.find? (·.upgrade)).map (·.name)).getD "upgradeTo"
-      let x : Upgradeable := {who, method}
-      if spec.methods.any (·.canonical == x.signature) then throw s!"line {line}: {x.signature} is declared twice"
-      v := {v with upgradeable := some x}
-    | .upgrade old except lines =>
-      if v.upgrade.isSome then throw s!"line {line}: second upgrade"
-      v := {v with upgrade := some (← locate line (upgrade all c b spec old except lines))}
-    | _ => pure ()
-  return v
+def versionOf (all : List Contract) : Nat → Contract → M Version
+  | 0, c => throw s!"the versions of {c.name} have no first one"
+  | n+1, c => do
+    let spec ← contract all c
+    let (rows,b) ← built all c
+    let mut v : Version := {spec, upgradeable := ← gates b spec rows}
+    for (line,d) in rows do
+      if let .upgrade old except lines := d then
+        if v.upgrade.isSome then throw s!"line {line}: second upgrade"
+        let was ← locate line do
+          if old == c.name then throw s!"{old} cannot be its own old version"
+          let some o := all.find? (·.name == old) | throw s!"unknown contract {old}"
+          locate o.line (versionOf all n o)
+        let some o := all.find? (·.name == old) | throw s!"line {line}: unknown contract {old}"
+        let u ← locate line (upgrade all o was b spec except lines)
+        if spec.methods.any (·.canonical == u.gate.signature) then
+          throw s!"line {line}: {u.gate.signature} is the method that upgrades {old}"
+        v := {v with upgrade := some {u with line}}
+    return v
 
-/-- A certificate says nothing about replacing the code yet, so a contract that allows it gets none. -/
-def fixed (all : List Contract) (c : Contract) : M Unit := locate c.line do
-  for (line,d) in ← inherit all c do
-    if d matches .upgradeable _ | .upgrade .. then
-      throw s!"line {line}: contracts with upgrades cannot be certified yet"
+def version (all : List Contract) (c : Contract) : M Version := versionOf all (all.length + 1) c
 
 /-- The claims of a property, with the names of its contract. -/
 def claims (all : List Contract) (c : Contract) (p : Spec) (x : Surface.Property) : M (List Claim) := do
@@ -544,12 +553,11 @@ def parse (source : String) : Except String Spec := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
   Resolve.unique "contract" (all.map fun c => (c.line,c.name))
-  Resolve.fixed all c
-  let p ← Resolve.locate c.line (Resolve.contract all c)
+  let p := (← Resolve.locate c.line (Resolve.version all c)).host
   -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
   if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
 
-/-- Read a contract with its upgrade. This is only the meaning, nothing is proved about it yet. -/
+/-- Read a contract with its upgrade, as the source says it. `parse` returns `host` of it. -/
 def version (source : String) : Except String Version := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
@@ -573,8 +581,7 @@ def properties (source : String) : Except String (List Property) := do
   Resolve.unique "property" (f.properties.map fun x => (x.line,x.name))
   f.properties.mapM fun x => Resolve.locate x.line do
     let some c := f.contracts.find? (·.name == x.contract) | throw s!"unknown contract {x.contract}"
-    Resolve.fixed f.contracts c
-    let p ← Resolve.locate c.line (Resolve.contract f.contracts c)
+    let p := (← Resolve.locate c.line (Resolve.version f.contracts c)).host
     let claims ← Resolve.claims f.contracts c p x
     let rules : List Invariant := claims.map fun c => ⟨c.line,c.rule⟩
     unless {p with invariants := p.invariants ++ rules : Spec}.formed do throw "internal error, the property is not well formed"
