@@ -209,6 +209,10 @@ private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr)
     theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))
       (← mkLambdaFVars #[inst,σ,st] (← instantiateMVars goal))
 
+/-- How the option `hence.core.only` names a path. -/
+private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :=
+  s!"{index}.{j} {label}, {kindName l} at pc {l.state.pc}"
+
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `bad` says what a path does that it must not. -/
 private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
@@ -226,7 +230,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
     names := names.push (tag "path")
-    unless filter.isEmpty || (s!"{index}.{j} {at_}".splitOn filter).length > 1 do
+    unless filter.isEmpty || ((pathName index j label l).splitOn filter).length > 1 do
       s.debts.modify (·.push {reason := "condition", method, path := at_, pc := l.state.pc, goal := "skipped"})
       continue
     let start ← IO.monoMsNow
@@ -313,6 +317,14 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
       | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
       | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
       | .method m => do
+        -- a method without a chosen path needs no normal form
+        let filter := hence.core.only.get (← getOptions)
+        unless filter.isEmpty do
+          if let .ok leaves := Exec.exec code fuel (w.route s.P.spec).start then
+            unless leaves.zipIdx.any fun (l,j) => ((pathName i j m.canonical l).splitOn filter).length > 1 do
+              s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "skipped"}
+                m!"{m.canonical}: skipped"
+              continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
         try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
         catch e =>
