@@ -166,7 +166,9 @@ def orderDifferences (t : Expr) : M Unit := do
 borrow comes from the parts below `k`. -/
 def partDifference (x b m : Expr) : M (Option Simp.Result) := do
   let some (p,_) := flag? b | return none
-  let some (u,v) := rel? p ``LT.lt | return none
+  -- the borrow of a number less one is often a test for zero
+  let one := (eq? p).any fun (_,z) => lit? z == some 0
+  let some (u,v) := if one then (eq? p).map (·.1,L 1) else rel? p ``LT.lt | return none
   let some (A,k) := bin? u ``HMod.hMod | return none
   let some K := lit? k | return none
   if K = 0 then return none
@@ -175,7 +177,11 @@ def partDifference (x b m : Expr) : M (Option Simp.Result) := do
     | some (y,n) => if n == m then (y,true) else (x,false)
     | none => (x,false)
   let word := C ``lit_lt #[L 0,m,yes]
-  let (B,name,args) ← if diff == high then do
+  let (B,name,args) ← if one then do
+      unless diff == high && 1 < K do return none
+      let some le ← proveLe v A | return none
+      pure (v,if reduced then ``sub_part_one else ``sub_part_one_top,#[m,k,A,word,C ``lit_lt #[v,k,yes],le])
+    else if diff == high then do
       let some small ← under v k | return none
       let some le ← proveLe v A | return none
       pure (v,if reduced then ``sub_part_small else ``sub_part_small_top,#[m,k,A,v,word,small,le])
@@ -206,8 +212,10 @@ def quotientOf (A m : Expr) : Expr × Option Expr := Id.run do
       return (mkNatDiv W n,some (C ``quotient_twice #[W,k,m,n,yes]))
   return (mkNatDiv A m,none)
 
+theorem high_quotient {W k K m : Nat} (h : K = k*m) : W/K = W/k/m := by rw [h,Nat.div_div_eq_div_mul]
+
 /-- The quotient `A/m` as the terms `rest` write it, with a proof that it is `A/m` if they differ. A sum of
-powers stands expanded in a remainder and as a product in a quotient. -/
+powers stands expanded in a remainder and as a product in a quotient. For `A = W/k` it is `W/(k*m)`. -/
 private def highPart (A m : Expr) (rest : Array Expr) : MetaM (Expr × Option Expr) := do
   let r := quotientOf A m
   if r.2.isSome then return r
@@ -219,6 +227,12 @@ private def highPart (A m : Expr) (rest : Array Expr) : MetaM (Expr × Option Ex
     let some h ← Mono.equal? B A | continue
     let half := .lam `n (mkConst ``Nat) (mkNatDiv (.bvar 0) m) .default
     return (q,some (← mkExpectedTypeHint (← mkCongrArg half h) (mkNatEq q r.1)))
+  if let some (W,k) := bin? A ``HDiv.hDiv then
+    for q in as do
+      let some (W',K) := bin? q ``HDiv.hDiv | continue
+      unless W' == W do continue
+      let some h ← Mono.equal? K (mkNatMul k m) | continue
+      return (q,some (← mkExpectedTypeHint (C ``high_quotient #[W,k,K,m,h]) (mkNatEq q r.1)))
   return r
 
 /-- `(… + A%m*w)/m + A/m*w` is `(… + A*w)/m`: the parts of a number meet again. -/
@@ -690,6 +704,16 @@ def step (e : Expr) : M (Option Simp.Result) := do
               return ← done (mkNatSub a b) (← mkExpectedTypeHint
                 (C ``word_sub_lit #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
                   ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a),lt]) (mkNatEq e (mkNatSub a b)))
+    -- The same for a number of several words, of which this is the low one.
+    if let some (u,v) := bin? x ``HAdd.hAdd then
+      for (a,k,rule) in [(u,v,``low_sub_lit),(v,u,``low_sub_lit')] do
+        let some K := lit? k | continue
+        unless 0 < K && K < N && K > N/2 && (lit? a).isNone do continue
+        let b := L (N-K)
+        if let some le ← proveLe b a then
+          let r := mkNatMod (mkNatSub a b) m
+          return ← done r (← mkExpectedTypeHint (C rule #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
+            ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a)]) (mkNatEq e r))
     if let some (y,b) := bin? x ``HSub.hSub then
       -- A literal less a number: `a+N` has become one literal.
       if let some K := lit? y then
