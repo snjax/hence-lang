@@ -64,10 +64,13 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
 
+/-- The lock is open when the frame starts. -/
+def _root_.Hence.Core.Package.Free (P : Package) (σ : Val) : Prop := ∀ g, P.guard = some g → σ.tstore 0 g = 0
+
 /-- What is to be shown about a path of an entry between two calls of the
-contract. -/
+contract. Then the lock is open. -/
 def Leaf.Fine (P : Package) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Obeys P σ s
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → l.Obeys P σ s
 
 /-- The path knows the lock: `some true` if it is taken. -/
 def Sym.lock (g : Nat) (s : Sym) : Option Bool :=
@@ -97,9 +100,9 @@ def Leaf.held (guard : Option Nat) (l : Leaf) : Bool :=
 
 variable [H : Hash] {P : Package} {l : Leaf} {σ : Val} {s : Spec.State}
 
-theorem Leaf.Fine.good (fine : l.Fine P) (alone : l.state.sent = []) : l.Good P := by
+theorem Leaf.Fine.good (fine : l.Fine P) (none_ : P.guard = none) (alone : l.state.sent = []) : l.Good P := by
   intro H σ s h
-  have := fine σ s h
+  have := fine σ s h fun g e => by rw [none_] at e; contradiction
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
   have quiet : l.heard σ = [] := by unfold Leaf.heard; rw [none_]; rfl
   unfold Leaf.Obeys at this

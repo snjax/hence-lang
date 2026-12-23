@@ -380,10 +380,10 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → l.Asks P m L.writes σ s) : l.Fine P := by
-  intro H σ s h
+      L.Holds σ s → P.Free σ → l.Asks P m L.writes σ s) : l.Fine P := by
+  intro H σ s h free
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
-  have ask := vc σ s h.wf h.valid h.path eqs
+  have ask := vc σ s h.wf h.valid h.path eqs free
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
   unfold Leaf.Asks at ask
@@ -411,7 +411,7 @@ theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = []) : l.Fine P := by
-  intro H σ s h
+  intro H σ s h _
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input
@@ -442,7 +442,7 @@ theorem Leaf.fine_other (none : P.spec.receive = none) {w : Way}
 
 omit H in
 theorem Leaf.fine_void (void : l.Void) : l.Fine P :=
-  fun σ _ h => (void σ h.wf h.path).elim
+  fun σ _ h _ => (void σ h.wf h.path).elim
 
 end Exec
 end Hence.Core

@@ -204,6 +204,8 @@ structure Known where
   first : Bool := false
   /-- Where the tables live: entry, field and the entry itself. -/
   homes : List (String × Nat × Nat × Storage.Entry) := []
+  /-- The transient slot of the lock. -/
+  guard : Option Nat := none
   /-- Tables of single words. -/
   words : List String := []
   /-- Offset of the first argument in its buffer. -/
@@ -1034,9 +1036,15 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
 
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 7 [`H,`σ,`s,`wf,`valid,`path,`eqs]
-  let #[_,σ,s,wf,valid,path,eqs] := xs | throwError "the condition has no path"
-  let some (g,reads) ← prepare k g path eqs | return
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let more ← match k.guard with
+    | none => pure #[]
+    | some n => g.withContext do
+      let e := toExpr n
+      let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
+      pure #[← mkExpectedTypeHint (mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))) slot]
+  let some (g,reads) ← prepare k g path eqs more | return
   let short := [``Exec.tooShort,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)

@@ -38,7 +38,7 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
   | none => l.held P.guard = true ∨ l.Void
   | some L => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → l.Asks P m L.writes σ s
+      l.state.holds σ → L.Holds σ s → P.Free σ → l.Asks P m L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
 
 end Exec
@@ -127,6 +127,6 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1
-  · exact Leaf.Fine.good ((fine _ m).resolve_left (by rw [free]; nofun)) (simple x mx).2
+  · exact Leaf.Fine.good ((fine _ m).resolve_left (by rw [free]; nofun)) free (simple x mx).2
 
 end Hence.Core
