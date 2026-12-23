@@ -1,3 +1,4 @@
+import Hence.Core.Storage.Run
 import Hence.World.ExecutionHistory
 import Hence.World.Fuel
 
@@ -292,62 +293,122 @@ def places (bs : Bytes) : Nat → Nat → List Nat
   | 0, _ => []
   | n+1, at_ => if at_ < bs.length then at_ :: places bs n (at_ + 1 + EVM.width (bs[at_]?.getD 0).toNat) else []
 
-/-- Both codes are the same from `first` on, but for the instruction at `stop`. No jump leads before `first`,
-    and nothing there looks at the code or enters another one. -/
-def twins (R V : Bytes) (first stop : Nat) : Bool :=
-  let L := places V V.length first
+/-- Both codes are the same at the places `L`, but for the instructions at `stops`. No jump leads to another
+    place, and nothing at them looks at the code or enters another one. -/
+def twins (R V : Bytes) (L stops : List Nat) : Bool :=
   R.length == V.length && EVM.jumpdests R == EVM.jumpdests V && (EVM.jumpdests V).all L.contains &&
-    L.all fun i => i == stop ||
+    L.all fun i => stops.contains i ||
       (let op := (V[i]?.getD 0).toNat
        let next := i + 1 + EVM.width op
        R[i]?.getD 0 == V[i]?.getD 0 && !special op && (L.contains next || V.length ≤ next) &&
         EVM.read (EVM.width op) (R.drop (i+1)) == EVM.read (EVM.width op) (V.drop (i+1)))
 
 /-- `pc` is a place where the two codes were compared, or there is no code. -/
-def Seen (V : Bytes) (first pc : Nat) : Prop := pc ∈ places V V.length first ∨ V.length ≤ pc
+def Seen (V : Bytes) (L : List Nat) (pc : Nat) : Prop := pc ∈ L ∨ V.length ≤ pc
 
-/-- Both processes go the same way until the frame ends or arrives at `stop`. -/
-theorem twin_walk {first stop : Nat} (same : twins R V first stop = true) (img : image p = R)
-    (seen : Seen V first p.cpu.pc) : ∃ q, Steps p q ∧ Steps (host me V p) (host me V q) ∧
-      ((q.cpu.pc = stop ∧ stop ∈ places V V.length first) ∨ (∃ e left, step q = .halt e left ∧ step (host me V q) = .halt e left) ∨
-        step q = .unsupported ∧ step (host me V q) = .unsupported) := by
+/-- What the comparison says about a process that is not at a stop. -/
+theorem twins_here {L stops : List Nat} (same : twins R V L stops = true) (img : image p = R) (seen : Seen V L p.cpu.pc)
+    (on : ¬ (p.cpu.pc ∈ stops ∧ p.cpu.pc ∈ L)) :
+    step (host me V p) = hostAction me V (step p) ∧ special ((image p)[p.cpu.pc]?.getD 0).toNat = false ∧
+      Like (image p) V p.cpu.pc ∧ ∀ q, step p = .next q → Seen V L q.cpu.pc := by
   simp only [twins,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Bool.or_eq_true,List.contains_iff_mem,
     decide_eq_true_eq,Bool.not_eq_true'] at same
   obtain ⟨⟨⟨length,dests⟩,known⟩,each⟩ := same
+  have facts : Like (image p) V p.cpu.pc ∧ special (V[p.cpu.pc]?.getD 0).toNat = false ∧
+      Seen V L (p.cpu.pc + 1 + EVM.width (V[p.cpu.pc]?.getD 0).toNat) := by
+    rw [img]
+    rcases seen with m | out
+    · rcases each _ m with e | ⟨⟨⟨op,plain⟩,next⟩,data⟩
+      · exact absurd ⟨e,m⟩ on
+      · exact ⟨⟨op,data,length,dests⟩,plain,next⟩
+    · have a : V[p.cpu.pc]? = none := List.getElem?_eq_none out
+      have b : R[p.cpu.pc]? = none := List.getElem?_eq_none (length ▸ out)
+      rw [a]
+      exact ⟨⟨by rw [a,b],by rw [a]; rfl,length,dests⟩,rfl,.inr (Nat.le_trans out (by omega))⟩
+  obtain ⟨like,plain,next⟩ := facts
+  have plain' : special ((image p)[p.cpu.pc]?.getD 0).toNat = false := by rw [like.op]; exact plain
+  refine ⟨host_step like plain,plain',like,fun q act => ?_⟩
+  rcases step_lands plain' act with e | m
+  · rw [e,like.op]; exact next
+  · exact .inl (known _ (like.dests ▸ m))
+
+/-- Both processes go the same way until the frame ends or arrives at a stop. -/
+theorem twin_walk {L stops : List Nat} (same : twins R V L stops = true) (img : image p = R)
+    (seen : Seen V L p.cpu.pc) : ∃ q, Steps p q ∧ Steps (host me V p) (host me V q) ∧
+      ((q.cpu.pc ∈ stops ∧ q.cpu.pc ∈ L) ∨ (∃ e left, step q = .halt e left ∧ step (host me V q) = .halt e left) ∨
+        step q = .unsupported ∧ step (host me V q) = .unsupported) := by
   generalize size : p.env.gas = n
   induction n using Nat.strongRecOn generalizing p with
   | _ n ih =>
-    by_cases here : p.cpu.pc = stop ∧ stop ∈ places V V.length first
+    by_cases here : p.cpu.pc ∈ stops ∧ p.cpu.pc ∈ L
     · exact ⟨p,.refl _,.refl _,.inl here⟩
-    have facts : Like (image p) V p.cpu.pc ∧ special (V[p.cpu.pc]?.getD 0).toNat = false ∧
-        Seen V first (p.cpu.pc + 1 + EVM.width (V[p.cpu.pc]?.getD 0).toNat) := by
-      rw [img]
-      rcases seen with m | out
-      · rcases each _ m with e | ⟨⟨⟨op,plain⟩,next⟩,data⟩
-        · exact absurd ⟨e,e ▸ m⟩ here
-        · exact ⟨⟨op,data,length,dests⟩,plain,next⟩
-      · have a : V[p.cpu.pc]? = none := List.getElem?_eq_none out
-        have b : R[p.cpu.pc]? = none := List.getElem?_eq_none (length ▸ out)
-        rw [a]
-        exact ⟨⟨by rw [a,b],by rw [a]; rfl,length,dests⟩,rfl,.inr (Nat.le_trans out (by omega))⟩
-    obtain ⟨like,plain,next⟩ := facts
-    have both := host_step (me := me) like plain
+    obtain ⟨both,plain,_,next⟩ := twins_here (me := me) same img seen here
     cases act : step p with
     | next q =>
       rw [act] at both
-      have land := step_lands (by rw [like.op]; exact plain) act
-      have seen' : Seen V first q.cpu.pc := by
-        rcases land with e | m
-        · rw [e,like.op]; exact next
-        · exact .inl (known _ (like.dests ▸ m))
-      obtain ⟨r,a,b,done⟩ := ih q.env.gas (size ▸ next_lt act) ((next_image act).trans img) seen' rfl
+      obtain ⟨r,a,b,done⟩ := ih q.env.gas (size ▸ next_lt act) ((next_image act).trans img) (next q act) rfl
       exact ⟨r,.next act a,.next both b,done⟩
     | halt e left => rw [act] at both; exact ⟨p,.refl _,.refl _,.inr (.inl ⟨e,left,act,both⟩)⟩
     | unsupported => rw [act] at both; exact ⟨p,.refl _,.refl _,.inr (.inr ⟨act,both⟩)⟩
     | enter t =>
-      have none_ := begin_plain (p := p) (by rw [like.op]; exact plain)
+      have none_ := begin_plain plain
       rw [entered_step act] at none_
       contradiction
+
+/-- STOP and REVERT end a frame, whatever the stack is. -/
+theorem ends_here (h : (image p)[p.cpu.pc]?.getD 0 = 0 ∨ (image p)[p.cpu.pc]?.getD 0 = 0xfd) :
+    ∃ e left, step p = .halt e left := by
+  obtain ⟨env,⟨pc,stack,mem⟩,j,ret,seen⟩ := p
+  unfold step EVM.Storage.step EVM.step
+  dsimp only at h ⊢
+  rcases h with e | e <;> rw [e]
+  · exact ⟨_,_,ite_eq_right (Nat.not_lt_zero _)⟩
+  · rcases stack with _ | ⟨x,_ | ⟨y,st⟩⟩
+    · exact ⟨_,_,rfl⟩
+    · exact ⟨_,_,rfl⟩
+    · change ∃ e left, (if env.gas < _ then Action.halt .exception 0 else Action.halt _ _) = _
+      split <;> exact ⟨_,_,rfl⟩
+
+/-- The second code hashes nothing that the first one does not. At a stop it ends. -/
+theorem twin_hashed {L stops : List Nat} (same : twins R V L stops = true)
+    (ends : ∀ i ∈ stops, V[i]?.getD 0 = 0 ∨ V[i]?.getD 0 = 0xfd) (img : image p = R) (seen : Seen V L p.cpu.pc)
+    (j k : State) : ∀ b ∈ Storage.hashed k (host me V p), b ∈ Storage.hashed j p := by
+  unfold Storage.hashed
+  rw [show (host me V p).env.gas = p.env.gas from rfl]
+  generalize p.env.gas + 1 = n
+  induction n generalizing p with
+  | zero => intro b m; cases m
+  | succ n ih =>
+    intro b m
+    rw [Storage.follow,Storage.Game.asked_bind,Storage.move_asked,Storage.move_eval,List.mem_append] at m ⊢
+    by_cases here : p.cpu.pc ∈ stops ∧ p.cpu.pc ∈ L
+    · have none_ : Storage.question (host me V p) = none := by
+        unfold Storage.question
+        rw [host_image]
+        change (match (V[p.cpu.pc]?.getD 0).toNat, p.cpu.stack with
+          | 0x20, off::n::_ => _ | _, _ => none) = none
+        rcases ends _ here.1 with e | e <;> rw [e] <;> rfl
+      have stop : (∃ e left, step (host me V p) = .halt e left) := ends_here (by rw [host_image]; exact ends _ here.1)
+      obtain ⟨e,left,stop⟩ := stop
+      rw [none_,stop] at m
+      rcases m with m | m <;> cases m
+    · obtain ⟨both,plain,like,next⟩ := twins_here (me := me) same img seen here
+      have ask : Storage.question (host me V p) = Storage.question p := by
+        unfold Storage.question
+        rw [host_image,like.op]
+        rfl
+      rw [ask,both] at m
+      refine m.imp id fun m => ?_
+      cases act : step p with
+      | next q =>
+        rw [act] at m
+        exact ih ((next_image act).trans img) (next q act) b m
+      | halt e left => rw [act] at m; cases m
+      | unsupported => rw [act] at m; cases m
+      | enter t =>
+        have none_ := begin_plain plain
+        rw [entered_step act] at none_
+        contradiction
 
 omit [Hash] in
 theorem host_close {j : State} {e : Exit} {left : Nat} : close (install me bs j) (host me bs p) e left =

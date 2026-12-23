@@ -21,7 +21,8 @@ def seat : String := "$version"
 /-- Version `n` with its code at the address `x`. -/
 def seated (n x : Nat) : Nat := n * 2^160 + x
 
-private def held : Expr := .read seat []
+/-- What stands at the seat. -/
+def held : Expr := .read seat []
 
 /-- Nothing has been upgraded, or version `n` runs. -/
 def seatRule (n : Nat) : Invariant where
