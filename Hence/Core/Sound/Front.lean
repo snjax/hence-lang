@@ -264,7 +264,7 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
     ∃ o t, P.Meets asked (install me P.runtime j) f s o t ∧ P.Ready asked me o.pending t ∧
       ((∃ q e left, Steps (start j f) q ∧ step q = .halt e left ∧
           o = {close j q e left with pending := install me P.runtime (close j q e left).pending} ∧
-          (e.success = true → Steps (start (install me P.runtime j) f) (host me P.runtime q) ∧
+          (e.success = true → q.cpu.pc ≠ 59 ∧ Steps (start (install me P.runtime j) f) (host me P.runtime q) ∧
             step (host me P.runtime q) = .halt e left)) ∨
         ∃ q, Steps (start j f) q ∧ q.cpu.pc = 59 ∧
           Steps (start (install me P.runtime j) f) (host me P.runtime q) ∧
@@ -306,14 +306,15 @@ theorem Fronts.call (F : Fronts P R n) (cert : P.Runtime) (own : Own me f) (nati
       (p := put (start j f) (f.gas-c) ⟨116,[seatOf j f.owner],[]⟩ (glance j f.owner seatSlot)) code (.inl at116)
     have whole := toBody.trans a
     have whole' : Steps (start (install f.codeAt P.runtime j) f) (host f.codeAt P.runtime q) := toBody'.trans b
-    rcases done with ⟨stop,_⟩ | ⟨e,left,stop,stop'⟩ | ⟨_,stop'⟩
+    rcases done with ⟨stop,_⟩ | ⟨e,left,out,stop,stop'⟩ | ⟨_,stop'⟩
     · have pc := List.mem_singleton.mp stop
       have stop' : step (host f.codeAt P.runtime q) = .halt (.returned []) q.env.gas := stop_here (by
         rw [host_image]
         change P.runtime[q.cpu.pc]?.getD 0 = 0
         rw [pc]; exact F.wards.2)
       exact .inr ⟨q,whole,pc,whole',stop',only whole' stop'⟩
-    · exact .inl ⟨q,e,left,whole,stop,(only whole' stop').trans host_close,fun _ => ⟨whole',stop'⟩⟩
+    · exact .inl ⟨q,e,left,whole,stop,(only whole' stop').trans host_close,fun _ => ⟨fun pc => out (by
+        rw [pc]; exact ⟨List.mem_cons_self,by simp [bodyPlaces]⟩),whole',stop'⟩⟩
     · have none_ := whole'.eval (install f.codeAt P.runtime j)
       rw [run_eval ran,eval,drive,stop'] at none_
       contradiction

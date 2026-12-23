@@ -300,7 +300,8 @@ theorem twins_here {L stops : List Nat} (same : twins R V L stops = true) (img :
 /-- Both processes go the same way until the frame ends or arrives at a stop. -/
 theorem twin_walk {L stops : List Nat} (same : twins R V L stops = true) (img : image p = R)
     (seen : Seen V L p.cpu.pc) : ∃ q, Steps p q ∧ Steps (host me V p) (host me V q) ∧
-      ((q.cpu.pc ∈ stops ∧ q.cpu.pc ∈ L) ∨ (∃ e left, step q = .halt e left ∧ step (host me V q) = .halt e left) ∨
+      ((q.cpu.pc ∈ stops ∧ q.cpu.pc ∈ L) ∨
+        (∃ e left, ¬ (q.cpu.pc ∈ stops ∧ q.cpu.pc ∈ L) ∧ step q = .halt e left ∧ step (host me V q) = .halt e left) ∨
         step q = .unsupported ∧ step (host me V q) = .unsupported) := by
   generalize size : p.env.gas = n
   induction n using Nat.strongRecOn generalizing p with
@@ -313,7 +314,7 @@ theorem twin_walk {L stops : List Nat} (same : twins R V L stops = true) (img : 
       rw [act] at both
       obtain ⟨r,a,b,done⟩ := ih q.env.gas (size ▸ next_lt act) ((next_image act).trans img) (next q act) rfl
       exact ⟨r,.next act a,.next both b,done⟩
-    | halt e left => rw [act] at both; exact ⟨p,.refl _,.refl _,.inr (.inl ⟨e,left,act,both⟩)⟩
+    | halt e left => rw [act] at both; exact ⟨p,.refl _,.refl _,.inr (.inl ⟨e,left,here,act,both⟩)⟩
     | unsupported => rw [act] at both; exact ⟨p,.refl _,.refl _,.inr (.inr ⟨act,both⟩)⟩
     | enter t =>
       have none_ := begin_plain plain

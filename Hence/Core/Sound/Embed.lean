@@ -47,6 +47,11 @@ def placed (P Q : Package) (carry : List (String × String)) (single free : List
 variable [H : Hash] {P Q : Package} {carry : List (String × String)} {single free : List String} {asked : List Bytes}
   {phys : Nat → Nat} {s t : Spec.State}
 
+omit H in
+theorem placed_bits (ok : placed P Q carry single free = true) : P.layout.fieldBits = Q.layout.fieldBits := by
+  simp only [placed,Bool.and_eq_true,beq_iff_eq] at ok
+  exact ok.1.2
+
 /-- For a cell of `P` there is one of `Q` at the same place, or its table is free. -/
 theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : P.layout.Valid c) :
     (∃ x, x ∈ free ∧ c.keys = [] ∧ P.places.lookup x = some ⟨c.entry,c.field⟩ ∧ P.layout.preimage c = none ∧

@@ -33,6 +33,7 @@ inductive Relay (j K : State) (f : Frame) (x : Address) (args : Bytes) (before :
   | called (G : Nat) (b : Outcome) (paid : f.gas ≤ G + before + 2600)
       (child : run (lentWorld K x) (relayed f x args G) = some b)
       (asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x args G)), h ∈ Storage.hashed j (start j f))
+      (sane : Sane j f → Sane (lentWorld K x) (relayed f x args G))
       (seen : a.observed = ⟨.delegateCall,relayed f x args G,b.exit,b.gasLeft⟩ :: b.observed)
       (exit : a.exit = verdict b.exit.success (returned K x b) (data b.exit))
       (left : a.pending = if a.exit.success then world (returned K x b) else j)
@@ -40,6 +41,7 @@ inductive Relay (j K : State) (f : Frame) (x : Address) (args : Bytes) (before :
   | late (G : Nat) (b : Outcome) (paid : f.gas ≤ G + before + 2600)
       (child : run (lentWorld K x) (relayed f x args G) = some b)
       (asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x args G)), h ∈ Storage.hashed j (start j f))
+      (sane : Sane j f → Sane (lentWorld K x) (relayed f x args G))
       (seen : a.observed = ⟨.delegateCall,relayed f x args G,b.exit,b.gasLeft⟩ :: b.observed)
       (low : G/64 + b.gasLeft < after (data b.exit).length)
       (exit : a.exit = .exception) (back : a.pending = j)
@@ -70,6 +72,11 @@ theorem Steps.asks {p q : Process} (a : Steps p q) : ∀ b ∈ Storage.hashed j 
   induction a with
   | refl => exact fun _ m => m
   | next act _ ih => exact fun b m => Storage.hashed_next act (World.Execution.next_lt act) b (ih b m)
+
+theorem Steps.fit {p q : Process} (a : Steps p q) (fit : Fit p) : Fit q := by
+  induction a with
+  | refl => exact fit
+  | next act _ ih => exact ih (fit.next act)
 
 /-- The frame arrives at the call with the arguments in memory. -/
 theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {verdict : Bool → State → Bytes → Exit}
@@ -139,10 +146,13 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
           have below := Storage.hashed_child (entry := j) act (by rw [mine]; exact run_native ran) cheap
           rw [entry,mine] at below
           exact fun h m => steps.asks h (below h m)
+        have sane : Sane j f → Sane (lentWorld K x) (relayed f x (EVM.slice m 0 len) G) := fun s => by
+          have := (steps.fit s.start).enter act
+          rwa [entry,mine] at this
         rcases go.ends stop j with e | ⟨less,e⟩
-        · refine .inl ⟨_,opened.trans (start_.trans e),.called G b much ran asks rfl rfl ?_⟩
+        · refine .inl ⟨_,opened.trans (start_.trans e),.called G b much ran asks sane rfl rfl ?_⟩
           rw [← world_]
-        · refine .inl ⟨_,opened.trans (start_.trans e),.late G b much ran asks rfl ?_ rfl rfl⟩
+        · refine .inl ⟨_,opened.trans (start_.trans e),.late G b much ran asks sane rfl ?_ rfl rfl⟩
           rw [← rest]; exact less
 
 /-! ### The two uses -/

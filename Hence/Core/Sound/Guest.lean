@@ -81,7 +81,7 @@ theorem guest {sel : Bytes → Prop} (closed : Package.alone P = true) (cert : P
     (twin_hashed (me := me) same (fun _ m => absurd m List.not_mem_nil) (p := start j f) img entry j _ |> fun h b m => known b (h b m)) safe
   obtain ⟨q,a,b,done⟩ := twin_walk (me := me) same (p := start j f) img entry
   have mine := run_eval ran
-  rcases done with ⟨stop,_⟩ | ⟨e,left,stop,stop'⟩ | ⟨_,stop'⟩
+  rcases done with ⟨stop,_⟩ | ⟨e,left,_,stop,stop'⟩ | ⟨_,stop'⟩
   · cases stop
   · have out : o = close (install me P.runtime j) (host me P.runtime q) e left :=
       Option.some.inj (mine.symm.trans ((b.eval _).trans (halt stop' _)))

@@ -116,6 +116,7 @@ structure Checked : Prop where
   move : C.mover.spec = C.upgrade.move C.keep
   same : C.mover.runtime = C.new.runtime
   single : C.mover.Single (C.upgrade.mover C.keep)
+  name : (C.upgrade.mover C.keep).canonical = C.sig
   unlocked : C.mover.guard = none
   before : placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep) = true
   after : placed C.new C.mover (C.upgrade.carry C.keep)
