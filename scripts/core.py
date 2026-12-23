@@ -50,7 +50,7 @@ MODULES = ENGINE, "Hence.Core.Spec.Import"
 FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
 BLOCK = 2**24
 # If several conditions are open, the first of these names the reason.
-ORDER = ("condition", "gas", "layout", "callee", "unsupported")
+ORDER = ("condition", "gas", "layout", "callee", "unsupported", "example")
 
 
 class Rejected(Exception):
@@ -207,6 +207,13 @@ class Part:
         return self.source, self.creation.hex(), self.runtime.hex()
 
 
+def trying(part):
+    """The example of a creation that the package names. Lean runs it, and searches one of its own if it fails."""
+    x = part.hints.get("example")
+    return "" if x is None else (f" trying {{args := {rows(map(number, x['arguments']))}, value := {number(x['value'])}, "
+                                 f"time := {number(x['time'])}, sender := {number(x['sender'])}}}")
+
+
 def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
@@ -290,7 +297,7 @@ namespace Before
 {data(old, limit, {}, {}, wide)[0]}end Before
 
 core_succession verified : source version package creation move mover from
-  Before.source Before.version Before.package Before.code Before.creation
+  Before.source Before.version Before.package Before.code Before.creation{trying(main)}{trying(old) if 'example' in main.hints else ''}
 core_report verified
 end Certificate
 """
@@ -309,7 +316,7 @@ def certificate(main, others, limit, first, alone=False):
     texts.append(approved(main.source) + "\n")
     for part in () if alone else others:
         text, loops = data(part, limit, initcode, specs)
-        texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
+        texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}{trying(part)}\n"
                      f"end {spaces[part.name]}\n\n")
     text, loops = data(main, limit, initcode, specs)
     if main.version:
@@ -320,13 +327,13 @@ open Hence Hence.Core
 
 {"".join(texts)}core_version version := source
 {text}
-core_replaceable verified : source version package code creation
+core_replaceable verified : source version package code creation{trying(main)}
 core_report verified
 end Certificate
 """
     names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
-    goal = (f"core_member member : source spec package creation{loops}" if alone else
-            f"core_verified verified : source spec package creation{loops}{names}\ncore_report verified")
+    goal = (f"core_member member : source spec package creation{loops}{trying(main)}" if alone else
+            f"core_verified verified : source spec package creation{loops}{names}{trying(main)}\ncore_report verified")
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
@@ -515,10 +522,11 @@ def member(source, package):
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
-EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
-         "Look at the conditions of the constructor and at the invariants.")
+CREATIONS = ("The theorem covers a contract that was created with exactly this creation code, followed by the standard ABI encoding "
+             "of the arguments. It says nothing about any other creation, for example with arguments that are too short, "
+             "too long or outside of their types.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
-              "of this package. The certificate cannot see this, so check the transaction that created that contract. "
+              "of this package and the standard ABI encoding of its arguments. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
 
@@ -561,13 +569,21 @@ def verify(source, package, limit, callees=(), first=False):
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "upgradeable": found["upgradeable"], "upgrade": found["upgrade"], "constructor": found["constructor"],
-            "example": found["example"], "methods": found["methods"],
+            "creations": CREATIONS, "example": found["example"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
-def build(source, package, limit, callees=(), first=False, runs=None, address=None):
+def sample(text):
+    """The value of --example. What it leaves out is zero or the default of the search."""
+    x = {"value": 0, "time": 1_800_000_000, "sender": 0xde9107e5} | json.loads(text)
+    if x.keys() != {"arguments", "value", "time", "sender"} or not all(type(n) is int and n >= 0 for n in (*x["arguments"], x["value"], x["time"], x["sender"])):
+        raise ValueError(text)
+    return x
+
+
+def build(source, package, limit, callees=(), first=False, runs=None, address=None, example=None):
     from backend.core import codegen, ir, placement
     if package.exists():
         raise FileExistsError(f"{package} exists")
@@ -605,7 +621,8 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
         (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
         (folder / "abi.json").write_text(interface(source))
-        (folder / "hints.json").write_text(json.dumps(out.hints, indent=1) + "\n")
+        hints = out.hints | ({"example": example} if example else {})
+        (folder / "hints.json").write_text(json.dumps(hints, indent=1) + "\n")
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
             (folder / "library").mkdir()
@@ -613,6 +630,8 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
         report = verify(source, folder, limit, callees, first)
+        # With the example in the package, the next check does not have to search.
+        (folder / "hints.json").write_text(json.dumps(hints | {"example": report["example"]}, indent=1) + "\n")
         folder.rename(package)
     return report
 
@@ -629,11 +648,16 @@ def main():
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
+    parser.add_argument("--example", type=sample, metavar="JSON",
+                        help="build: a creation that succeeds, if none is found, for example "
+                             "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled for build if there is a library, interpreted for verify")
     args = parser.parse_args()
     if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
         parser.error("--library is an address for build")
+    if args.example is not None and args.action != "build":
+        parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
@@ -643,7 +667,7 @@ def main():
         print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
-        report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
+        report = build(*shared, args.runs, args.library, args.example) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
                           **({"warning": missing} if missing else {}),
@@ -653,8 +677,6 @@ def main():
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
-    if report["example"] is None:
-        print(f"core: warning: {EMPTY}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

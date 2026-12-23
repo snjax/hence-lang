@@ -109,6 +109,7 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `move` | `{method, layout, places, blank}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields. `blank` lists the new tables with keys, which the method does not write. The certificate gives them places in the storage of the first version too and proves that they stay empty there |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
+| `example` | `{arguments, value, time, sender}` of a creation that succeeds. Lean runs it, and searches for another one if it fails |
 
 ### Layout
 

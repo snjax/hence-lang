@@ -81,6 +81,16 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
 * `relation limit(Buyer, Buyer): UInt` stores a value for each pair. More keys are allowed, and `{ ... }` declares several fields.
 
+A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
+
+```sh
+python3 scripts/core.py build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+```
+
+Arguments are numbers in the order of the signature, with arrays written out.
+
+The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
+
 An `invariant` holds after the constructor and after every successful call:
 
 | Form | Meaning |

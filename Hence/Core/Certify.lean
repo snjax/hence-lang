@@ -31,7 +31,8 @@ it exists. -/
 def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
   (P.entries.zip skip).zipIdx.map fun (((first,m),drop),i) =>
     (keep drop (m.reverts P.spec)).filter fun r =>
-      if first then !r.cause.later
+      -- the guarantee speaks only about creations whose arguments match
+      if first then !r.cause.later && r.cause != .arguments
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || r.cause != .arguments
 
@@ -119,9 +120,39 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
     owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}", contract}
   return rows.isEmpty
 
+/-- An example that comes with the package. -/
+syntax tryingThis := " trying " term
+
+private def ownSample (x : TSyntax ``tryingThis) : CommandElabM Sample := match x with
+  | `(tryingThis| trying $x) => liftTermElabM do
+    let type : Expr := .const ``Sample []
+    let e ← Term.elabTermEnsuringType x type
+    Term.synthesizeSyntheticMVarsNoPostponing
+    evalAs Sample type (← instantiateMVars e)
+  | _ => throwUnsupportedSyntax
+
+/-- One creation that succeeds, as the theorem `name`. A guarantee about all histories is empty if there is none,
+so without an example the package is rejected. -/
+private def exemplify (at_ : Syntax) (name : Name) (pkg init : Ident) (P : Package) (code : EVM.Bytes) (need : Nat)
+    (own : Option (TSyntax ``tryingThis) := none) (contract : Option String := none) : CommandElabM Unit := do
+  let own ← own.mapM ownSample
+  let known := own.filter (·.founds P code need)
+  let found ← match known with
+    | some x => pure (some x)
+    | none => P.sample code need
+  let tried := if own.isSome then "Neither the given example nor any" else "None"
+  let some x := found
+    | owe at_ {reason := "example", method := "constructor", path := "creation", pc := 0, contract, goal :=
+        s!"no creation of {P.spec.name} that succeeds was found. {tried} of the arguments, payments and senders that were tried creates it. This does not prove that there are none, but if there are none, the theorem says nothing. Look at the conditions of the constructor and at the invariants, or give an example with --example"}
+  elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time),$(quote x.sender)⟩ := Package.Founded.of_check (by native_decide)))
+  let full := (← getCurrNamespace) ++ name
+  liftTermElabM (audit full)
+
 /-- `core_member m : source spec package init` proves what a family needs to know about one of its
 contracts. Conditions that stay open name this contract. -/
-elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)? : command => do
+elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
+    own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
@@ -131,20 +162,13 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
   unless (← getEnv).contains ((← getCurrNamespace) ++ part.getId ++ `holds) do return
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
-
-/-- One creation that succeeds, as the theorem `name`. A guarantee about all histories is empty if there is none. -/
-private def exemplify (name : Name) (pkg init : Ident) (P : Package) (code : EVM.Bytes) (need : Nat) : CommandElabM Unit := do
-  let some x ← P.sample code need | return
-  elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
-      ⟨$(quote x.args),$(quote x.value),$(quote x.time)⟩ := Package.Founded.of_check (by native_decide)))
-  let full := (← getCurrNamespace) ++ name
-  liftTermElabM (audit full)
+  exemplify name (name.getId ++ `example) pkg init P code need own P.spec.name
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
 of its family, each proved by `core_member`. -/
 elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)?
-    others:(membersWith)? : command => do
+    others:(membersWith)? own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
@@ -170,12 +194,13 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
       $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
-  exemplify (name.getId ++ `example) pkg init P code need
+  exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
 `upgradeable by`. `version` is the result of `core_version` for `source`, `code` are the real bytes, and
 `package` has those that the checker reads. -/
-elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident real:ident init:ident : command => do
+elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident real:ident init:ident
+    own:(tryingThis)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let v ← liftTermElabM do evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
@@ -198,14 +223,14 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
-  exemplify (name.getId ++ `example) pkg init P code need
+  exemplify name (name.getId ++ `example) pkg init P code need own
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
 proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
 result of `core_move`, and `mover` holds the claims about the change of the storage. The others belong to the first
 version. -/
 elab "core_succession " name:ident " : " source:ident version:ident pkg:ident init:ident move:ident mover:ident " from "
-    source':ident version':ident pkg':ident real:ident init':ident : command => do
+    source':ident version':ident pkg':ident real:ident init':ident here:(tryingThis)? before:(tryingThis)? : command => do
   let full := (← getCurrNamespace) ++ name.getId
   let const (x : Ident) : CommandElabM Expr := return .const (← resolve x) []
   let (P,P') := (← liftTermElabM (package (← resolve pkg)),← liftTermElabM (package (← resolve pkg')))
@@ -246,9 +271,9 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     ⟨$(mkIdent (version.getId ++ `parsed)),$computed,$computed,$own,$(mkIdent (`_root_ ++ reasons)),
       $(mkIdent (version'.getId ++ `parsed)),$computed,$computed,$computed,$part⟩))
   liftTermElabM (audit full)
-  exemplify (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need
+  exemplify name (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need here
   -- the histories of both versions begin with the creation of the first one
-  exemplify (name.getId ++ `first) pkg' init' P' (← liftTermElabM (bytes (← resolve init'))) need'
+  exemplify name (name.getId ++ `first) pkg' init' P' (← liftTermElabM (bytes (← resolve init'))) need' before P'.spec.name
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
@@ -262,7 +287,7 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
     throwError "{root} is about another package"
   audit root
   let x ← evalAs Sample (.const ``Sample []) x
-  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time)]
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/

@@ -40,7 +40,8 @@ The last line of stdout is a JSON object. A verified package reports
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
                "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
                "example": as below} or null,
-   "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
+   "constructor": ENTRY, "creations": TEXT,
+   "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
    "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
@@ -73,7 +74,8 @@ that this code is not limited to instructions which the model of the EVM knows.
 
 "example" is one creation that succeeds, run on the model of the EVM as a part of the
 verification. Without it the theorem can be empty: if no creation succeeds, no history
-contains the contract. null says that none was found. Every case needs an example.
+contains the contract. So the reason "example" rejects a package for which none is found.
+"creations" says which creations the theorem covers.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -149,9 +151,10 @@ STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-ma
            "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
-REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
+REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported",
+           "example"}
 # The checker must reach the altered part. A parser error proves nothing about it.
-FOUND = REASONS - {"source", "unsupported", "callee"}
+FOUND = REASONS - {"source", "unsupported", "callee", "example"}
 # The checker followed the altered behavior and names what it could not prove.
 BEHAVIOR = {"condition", "gas"}
 AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
@@ -567,6 +570,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
     need(report.get("histories") == "foreign code at any point", f"theorem covers only these histories: {report.get('histories')}")
     need(report.get("example"), "no creation of the contract is known to succeed, so the theorem may be empty")
+    need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)

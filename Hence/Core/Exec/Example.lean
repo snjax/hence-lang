@@ -21,7 +21,9 @@ private def Sample.guess (slots : List Spec.Slot) (paid : Bool) (time : Nat) (nu
   let args := slots.mapIdx fun i s =>
     let n := if s.wire == .address then (if k % 7 = 6 then 0 else 0xa11ce000 + (if k % 7 = 5 then 0 else i)) else pick i
     if s.accepts n then n else if s.accepts (n % 2) then n % 2 else 0
-  {args, time, value := if paid ∧ k % 2 = 1 then pick slots.length else 0}
+  -- the owner can be a constant of the code
+  let sender := if k % 3 = 2 then pick (slots.length + 1) % 2^160 else 0
+  {args, time, value := if paid ∧ k % 2 = 1 then pick slots.length else 0, sender := if sender < 2^16 then 0xde9107e5 else sender}
 
 /-- A creation that succeeds, unless none of `tries` guesses does or `seconds` have passed. -/
 def Package.sample (P : Package) (init : Bytes) (need : Nat) (tries : Nat := 2000) (seconds : Nat := 20) : IO (Option Sample) := do
