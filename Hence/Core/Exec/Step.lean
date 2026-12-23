@@ -18,11 +18,21 @@ def Kind.exit (k : Kind) (data : EVM.Bytes) : Exit :=
   | .reverted => .reverted data
   | .fault => .exception
 
+/-- The only case distinctions of the executor. Both outcomes are explored. -/
+inductive Query where
+  | test (w : W)
+  | readOnly
+  deriving Repr
+
+def Query.fact (b : Bool) : Query → Fact
+  | .test w => .test w b
+  | .readOnly => .readOnly b
+
 inductive Move where
   | go (cost guard : Nat) (s : Sym)
-  /-- Case distinction without a machine step. One of both facts holds. -/
-  | ask (yes no : Fact)
-  | gas (stack : List W)
+  /-- Case distinction without a machine step. -/
+  | ask (q : Query)
+  | gas
   | stop (cost : Nat) (kind : Kind) (data : Mem)
   | stuck (why : String)
   deriving Repr
@@ -93,14 +103,14 @@ def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
           mem := s.mem.extend o k
           logs := ⟨rest.take count,s.mem.slice o k⟩ :: s.logs}
     | _, _ => .stuck "symbolic log range"
-  else .ask (.readOnly true) (.readOnly false)
+  else .ask .readOnly
 
 def symStore (s : Sym) (k v : W) (rest : List W) : Move :=
   if .readOnly true ∈ s.path then .stop 0 .fault [] else
   if .readOnly false ∈ s.path then
     .go ((if k ∈ s.warm then 0 else 2100) + 20000) 2301
       {s.step rest with writes := (k,v) :: s.writes, warm := k :: s.warm}
-  else .ask (.readOnly true) (.readOnly false)
+  else .ask .readOnly
 
 def symHalt (s : Sym) (k : Kind) (off n : W) : Move :=
   match off.num?, n.num? with
@@ -156,15 +166,15 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
     | none =>
       if .test w true ∈ s.path then symJump c s 10 d r
       else if .test w false ∈ s.path then .go 10 0 (s.step r)
-      else .ask (.test w true) (.test w false)
-  | 0x5a, r => .gas r
+      else .ask (.test w)
+  | 0x5a, _ => .gas
   | 0x5b, r => .go 1 0 (s.step r)
   | 0x5c, k :: r => .go 100 0 (s.step (s.twrites.load (.tsel s.epoch) k :: r))
   | 0x5d, k :: v :: r =>
     if .readOnly true ∈ s.path then .stop 0 .fault [] else
     if .readOnly false ∈ s.path then
       .go 100 0 {s.step r with twrites := (k,v) :: s.twrites}
-    else .ask (.readOnly true) (.readOnly false)
+    else .ask .readOnly
   | 0xf3, off :: n :: _ => symHalt s .returned off n
   | 0xfd, off :: n :: _ => symHalt s .reverted off n
   | 0xfe, _ => .stop 0 .fault []

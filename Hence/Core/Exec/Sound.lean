@@ -20,9 +20,9 @@ def Halts (ρ : Val) (p : Process) (cost : Nat) (k : Kind) (data : Mem) : Prop :
 
 def Move.Sound (ρ : Val) (p : Process) : Move → Prop
   | .go cost guard s => Goes ρ p cost guard s
-  | .ask a b => a.holds ρ ∨ b.holds ρ
-  | .gas stack => step p = advance p 2 0
-      ⟨p.cpu.pc+1,(p.env.gas-2) :: stack.map (W.den ρ),p.cpu.memory⟩ p.journal
+  | .ask _ => True
+  | .gas => step p = advance p 2 0
+      ⟨p.cpu.pc+1,(p.env.gas-2) :: p.cpu.stack,p.cpu.memory⟩ p.journal
   | .stop cost k data => Halts ρ p cost k data
   | .stuck _ => True
 
@@ -401,10 +401,6 @@ theorem sload_sound (h : At ρ s p) (op : opcode p = 0x54) {k : W} {r : List W}
 theorem readOnly_of {b : Bool} (h : At ρ s p) (path : s.holds ρ) (m : Fact.readOnly b ∈ s.path) :
     p.env.readOnly = b := h.readOnly.trans (path _ m)
 
-theorem ask_readOnly : (Fact.readOnly true).holds ρ ∨ (Fact.readOnly false).holds ρ := by
-  simp only [Fact.holds]
-  cases ρ.frame.readOnly <;> simp
-
 theorem store_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x55) {k v : W}
     {r : List W} (st : s.stack = k :: v :: r) : (symStore s k v r).Sound ρ p := by
   have stk : p.cpu.stack = k.den ρ :: v.den ρ :: r.map (W.den ρ) := by rw [h.stack,st]; rfl
@@ -435,7 +431,7 @@ theorem store_sound (h : At ρ s p) (path : s.holds ρ) (op : opcode p = 0x55) {
         rcases List.mem_cons.mp mem with rfl | m
         · exact absurd rfl ne
         · exact h.links.warm a m
-  · exact ask_readOnly
+  · trivial
 
 theorem log_sound (h : At ρ s p) (path : s.holds ρ) {n : Nat} (op : opcode p = n)
     (lo : 0xa0 ≤ n) (hi : n ≤ 0xa4) {off k : W} {r : List W} (st : s.stack = off :: k :: r) :
@@ -470,7 +466,7 @@ theorem log_sound (h : At ρ s p) (path : s.holds ρ) {n : Nat} (op : opcode p =
         congr 2
         simp only [SLog.den,Mem.slice_den,h.mem,List.map_take]
     · trivial
-  · exact ask_readOnly
+  · trivial
 
 /-! ### Memory, control and the remaining instructions -/
 
@@ -688,8 +684,8 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · next m => exact yes (path _ m)
     split
     · next m => exact no (path _ m)
-    · exact Decidable.em _ |>.symm
-  · exact step_gas op |>.trans (by rw [stk])
+    · trivial
+  · exact step_gas op
   · refine h.step_ (mem := s.mem) (vals := List.map _ _) ?_ (by decide) rfl h.mem (Nat.le_refl _)
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- TLOAD
@@ -703,7 +699,7 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · next m => exact step_tstore_static op stk (readOnly_of h path m)
     split
     · next m => exact tstore_sound h path op st m
-    · exact ask_readOnly
+    · trivial
   · refine halt_sound h (rev := false) (by decide) (fun _ => rfl) ?_
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · refine halt_sound h (rev := true) (by decide) (fun _ => rfl) ?_
@@ -771,5 +767,10 @@ theorem step_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     · next st => exact log_sound h path op r.1 r.2 st
     · trivial
   · rw [← op]; exact special_sound h wf path img
+
+theorem Query.total (ρ : Val) (q : Query) : (q.fact true).holds ρ ∨ (q.fact false).holds ρ := by
+  cases q with
+  | test w => exact (Decidable.em (w.den ρ = 0)).symm
+  | readOnly => simp only [Query.fact,Fact.holds]; cases ρ.frame.readOnly <;> simp
 
 end Hence.Core.Exec

@@ -90,6 +90,7 @@ structure At (ρ : Val) (s : Sym) (p : Process) : Prop where
 
 structure Rep (ρ : Val) (s : Sym) (p : Process) : Prop extends At ρ s p where
   gas : ρ.frame.gas ≤ p.env.gas + s.cost
+  most : p.env.gas ≤ ρ.frame.gas
   need : s.cost ≤ s.need
 
 def Sym.holds (ρ : Val) (s : Sym) : Prop := ∀ f ∈ s.path, f.holds ρ
@@ -258,6 +259,6 @@ theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) :
   · exact h.links all r.links
 
 theorem Agree.rep (h : Agree n ρ σ) (ok : s.within n = true) (r : Rep ρ s p) : Rep σ s p :=
-  ⟨h.at_ ok r.toAt,by rw [h.frame]; exact r.gas,r.need⟩
+  ⟨h.at_ ok r.toAt,by rw [h.frame]; exact r.gas,by rw [h.frame]; exact r.most,r.need⟩
 
 end Hence.Core.Exec

@@ -115,6 +115,7 @@ end
 /-- Physical side conditions of an entered frame. None restricts a request:
 every word of the machine is below 2^256. -/
 structure Val.WF (ρ : Val) : Prop where
+  gas : ρ.frame.gas < modulus
   value : ρ.frame.value < modulus
   size : ∀ b, (ρ.buf b).length < modulus
   var : ∀ i, ρ.var i < modulus
