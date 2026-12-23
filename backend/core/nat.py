@@ -5,6 +5,8 @@ bounds and facts that hold at one program point and evaluates terms to as many
 256-bit words as their bound requires. Low words never depend on high ones, so
 a bound learned later simply leaves the high words unused.
 """
+from math import gcd
+
 from .evm import MAX, WORD
 from .interp import arithmetic
 from .ir import IRError, Node
@@ -49,6 +51,37 @@ def word(names, hi):
     return term("word", names, hi)
 
 
+def factors(t):
+    """A product as a literal and a list of other factors."""
+    if t.op == "lit":
+        return value(t), []
+    if t.op == "mul":
+        (a, xs), (b, ys) = factors(t.args[0]), factors(t.args[1])
+        return a*b, xs+ys
+    return 1, [t]
+
+
+def common(op, a, b):
+    """x*c op y*c as (x op y)*c."""
+    (m, xs), (n, ys) = factors(a), factors(b)
+    shared, rest = [], list(ys)
+    for x in list(xs):
+        if x in rest:
+            rest.remove(x)
+            xs.remove(x)
+            shared.append(x)
+    g = gcd(m, n)
+    if not shared and g == 1:
+        return None
+
+    def product(n, ts):
+        out = ONE
+        for t in ts:
+            out = mul(out, t)
+        return mul(out, lit(n))
+    return mul(op(product(m//g, xs), product(n//g, rest)), product(g, shared))
+
+
 def add(a, b):
     x, y = value(a), value(b)
     if x is not None and y is not None:
@@ -57,6 +90,8 @@ def add(a, b):
         return b
     if y == 0:
         return a
+    if (c := common(add, a, b)) is not None:
+        return c
     return term("add", b, a) if x is not None else term("add", a, b)
 
 
@@ -93,6 +128,8 @@ def sub(a, b):
             return a.args[1]
         if a.args[1] is b:
             return a.args[0]
+    if (c := common(sub, a, b)) is not None:
+        return c
     return term("sub", a, b)
 
 
@@ -254,6 +291,13 @@ class Path:
                 lo, hi = max(0, xl-yh), max(0, xh-yl)
             elif op == "div":
                 lo, hi = xl//max(yh, 1), xh//max(yl, 1)
+                top = a[0]
+                while top.op == "sub":
+                    top = top.args[0]
+                if top.op == "mul" and hi > b(top.args[0])[1]:
+                    for u, v in (top.args, top.args[::-1]):
+                        if self.leq(u, a[1], 2):
+                            hi = min(hi, b(v)[1])
             elif op == "mod":
                 hi = min(xh, max(yh-1, 0))
         lo = max(lo, self.low.get(t, 0))
@@ -358,6 +402,29 @@ class Path:
                 if g is not f and g not in self.truths:
                     self.assume(g, v)
 
+    def refine(self, t):
+        """Bounds of conditional parts, each arm judged under its own condition."""
+        if (t, "refined") in self.safe or not any(u.op == "ite" for u in subterms(t).values()):
+            return
+        self.safe.add((t, "refined"))
+        if t.op != "ite":
+            for a in t.args:
+                for x in a if isinstance(a, tuple) else (a,):
+                    if isinstance(x, Term):
+                        self.refine(x)
+            return
+        self.refine(t.args[0])
+        found = []
+        for u, side in ((t.args[1], True), (t.args[2], False)):
+            q = Path(self.gen, self)
+            q.assume(t.args[0], side)
+            if not q.dead:
+                q.refine(u)
+                found.append(q.bounds(u))
+        if found:
+            self.low[t] = max(self.lo(t), min(lo for lo, _ in found))
+            self.high[t] = min(self.hi(t), max(hi for _, hi in found))
+
     def simplify(self, t, keep=False, memo=None):
         """Resolve decided conditions inside a term."""
         memo = {} if memo is None else memo
@@ -404,6 +471,9 @@ class Path:
         if b.op == "mul" and (self.lo(b.args[1]) and go(a, b.args[0]) or self.lo(b.args[0]) and go(a, b.args[1])):
             return True
         if a.op == b.op == "mul" and go(a.args[0], b.args[0]) and go(a.args[1], b.args[1]):
+            return True
+        if a.op == b.op == "sub" and (a.args[1] is b.args[1] and go(a.args[0], b.args[0])
+                                      or a.args[0] is b.args[0] and go(b.args[1], a.args[1])):
             return True
         if b.op == "sub" and self.leq(add(a, b.args[1]), b.args[0], depth+1):
             return True
@@ -537,6 +607,12 @@ class Path:
         d = value(b)
         if d and d & (d-1) == 0 and op == "div":
             return self.shift(self.words(a), d.bit_length()-1, k)
+        n, xs = factors(b)
+        if wb > 1 and op == "div" and all(self.width(x) == 1 for x in xs) and n <= MAX and len(xs)+(n > 1) > 1:
+            # A product divides one factor after the other.
+            for x in [lit(n), *xs]:
+                a = div(a, x)
+            return self.words(a, k)
         if wb > 1:
             if self.hi(a) < self.lo(b):
                 return ([0] if op == "div" else self.words(a))[:k] + [0]*(k-1)

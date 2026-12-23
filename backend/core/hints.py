@@ -187,9 +187,10 @@ def describe(program, places, routines, runtime, creation, start, marks, spots, 
            "methods": [], "cuts": [], "loops": [], "calls": []}
     heads, tops = {}, {}
     for m in [*program.methods, *([program.receive] if program.receive else [])]:
-        r = routines[m.name]
+        name = m.signature if m is not program.receive else "receive"
+        r = routines[name]
         tag = m.selector if m is not program.receive else 0
-        tops[m.name] = r.g.top
+        tops[name] = r.g.top
         for b in r.g.order():
             block = r.g.blocks[b]
             joins = len(r.g.preds()[b]) > 1
@@ -207,9 +208,12 @@ def describe(program, places, routines, runtime, creation, start, marks, spots, 
                                  "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []})
     bounds, idle = gas.claims(runtime, program, heads, tops)
     for m in program.methods:
-        r = routines[m.name]
+        r = routines[m.signature]
         out["methods"].append({"name": m.name, "signature": m.signature, "selector": f"0x{m.selector:08x}",
                                "entry": marks[r.label(r.g.entry)], "line": m.line, "gas": bounds[m.signature]})
+    if program.receive:
+        r = routines["receive"]
+        out["receive"] = {"entry": marks[r.label(r.g.entry)], "line": program.receive.line, "gas": bounds["receive"]}
     out["idle"] = idle
     lines = {marks[r.label(b)]: r.g.blocks[b].line for r in routines.values() for b in r.g.order()}
     lines |= {pc: inst.line for pc, op, inst, _ in spots if inst.line}
