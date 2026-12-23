@@ -37,11 +37,21 @@ def load_plan(module, name, helpers, amplification):
     return _load(module, f"Hence.IR.Auto.Exchange.exportPlan {name}", helpers, amplification)
 
 
+def _query(module, expr):
+    return fixed.query(module, expr, INFERENCE, "Hence.EVM.Keccak",
+                       drivers=(fixed_updates.DRIVER, DRIVER), options=OPTIONS)
+
+
 def _load(module, expr, helpers, amplification):
-    data = fixed.query(module, expr, INFERENCE, "Hence.EVM.Keccak",
-                       drivers=(fixed_updates.DRIVER, DRIVER),
-                       options=OPTIONS)
-    return Exchange.parse(data, helpers, amplification)
+    return Exchange.parse(_query(module, expr), helpers, amplification)
+
+
+def load_plans(module, name, helpers, amplification):
+    fixed.validate_names(module, name)
+    rows = _query(module, f"Hence.IR.Auto.Exchange.exportPlans {name}")
+    if not rows:
+        raise ValueError("expected at least one indexed exchange")
+    return tuple(Exchange.parse(row, helpers, amplification) for row in rows)
 
 
 def _slot(src):

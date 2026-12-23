@@ -220,14 +220,6 @@ elab "infer_queries " ds:term " selecting " indices:term " using " enc:term
   let heads ← names.getElems.mapM fun name => realizeGlobalConstNoOverloadWithInfo name
   select ds enc indices heads ``Plan Scope.infer
 
-/-- Keep each successful plan next to its ABI position. Replay uses the
-same declaration order as the emitter, even after methods move. -/
-structure Matches (α : Type) where
-  entries : List (Nat × α)
-
-def Matches.rows {α : Type} (m : Matches α) := m.entries.map Prod.fst
-def Matches.plans {α : Type} (m : Matches α) := m.entries.map Prod.snd
-
 /-- Try the same lowering used by explicit selection on each view. MetaM
 keeps heartbeat exhaustion, recursion limits and interrupts fatal. A rows-only
 probe may be empty. Asking for plans requires a compatible endpoint. -/
@@ -241,9 +233,7 @@ def discover (ds enc : Term) (heads : Array Name) (plan : Option Name)
       if let some p ← observing? (lower s state d) then found := found.push (i,p)
     let some plan := plan | return toExpr (found.map Prod.fst).toList
     if found.isEmpty then throwError "no compatible query for {plan} with the supplied kernels"
-    let pairs ← found.mapM fun (i,p) => mkAppM ``Prod.mk #[mkNatLit i,p]
-    let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst plan]
-    mkAppM ``Matches.mk #[← mkListLit pair pairs.toList]
+    Matches.ofPlans plan found
 
 -- A preparatory kernel can itself have a public endpoint serviced by
 -- another plan. Test the role of the actual call after unfolding wrappers.

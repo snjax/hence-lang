@@ -7,7 +7,8 @@ set_option maxHeartbeats 1800000
 set_option maxRecDepth 64000
 
 theorem tradeRejected : ∀ u v, u < 2^256 → v < 2^256 → ¬ distinct 3 u v → tradeCase u v := by
-  deny_index_pair 3 Pool.killed [tradeBody]
+  unfold tradeCase
+  deny_index_pair 3 Pool.killed [tradeBodies]
 
 end Hence.ThreePool
 

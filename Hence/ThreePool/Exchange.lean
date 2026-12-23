@@ -17,9 +17,10 @@ theorem exchangeBlocks (b : Triple) (amp fee admin i j received : Nat) :
   simp only [exchange,Math.Quote.amount,bind_assoc]
 
 theorem tradeAdmitted : ∀ u v, distinct 3 u v → tradeCase u v := by
+  unfold tradeCase
   split_pairs
   all_goals
-    replay_indexed Pool.killed using tradeBody storage
+    replay_indexed Pool.killed using tradeBodies storage
       with [tradeWords,ampWords,remoteWords,Triple.Fits]
       trace_rules [amplifier,tradeKernel,tradeDomain,tradeArgs,IR.Auto.FrameProof.Chain.kernel,Math.Quote.valid]
       model [Pool.amp,Pool.collect,Pool.funds,Assets.read,Assets.move,Assets.transferFrom,

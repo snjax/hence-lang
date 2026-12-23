@@ -70,10 +70,10 @@ def depositMatch := infer_deposit methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.getD_mem, DSL.ThreePool.Math.mint
 def depositRows := depositMatch.rows
 def depositPlan := depositMatch.plan
-def tradeMatch := infer_exchange methods using storage
+def tradeMatch := infer_exchanges methods using storage
   with_kernels DSL.ThreePool.Math.ramp, DSL.ThreePool.Math.norm, DSL.ThreePool.Math.gross
 def tradeRows := tradeMatch.rows
-def tradePlan := tradeMatch.plan
+def tradePlans := tradeMatch.plans
 def payoutMatch := infer_payout methods using storage
 def removeRows := payoutMatch.rows
 def payoutPlan := payoutMatch.plan

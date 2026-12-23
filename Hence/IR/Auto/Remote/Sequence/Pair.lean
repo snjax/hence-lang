@@ -60,4 +60,25 @@ theorem ofPair {pre : σ → Storage.State → Prop} {encode : σ → List Nat}
   rw [same] at proof
   exact proof
 
+/-- Distribute the two exhaustive input cases over an aligned method/trace list.
+The write check also enforces equal lengths, including an empty tail. -/
+theorem ofPairs {pre : σ → Storage.State → Prop} {encode : σ → List Nat}
+    {ds : List (Endpoint σ)} {ts : List Trace} {x y limit : Nat}
+    (writes : obligations (fun d _ => d.header.view = false) ds ts)
+    (denied : ∀ u v, u < 2^256 → v < 2^256 → ¬ distinct limit u v →
+      obligations (fun d t => pair pre encode d t x y u v) ds ts)
+    (ok : ∀ u v, distinct limit u v →
+      obligations (fun d t => pair pre encode d t x y u v) ds ts) :
+    obligations (Semantics pre encode) ds ts := by
+  induction ds generalizing ts with
+  | nil => cases ts <;> exact writes
+  | cons d ds ih =>
+    cases ts with
+    | nil => exact writes
+    | cons t ts =>
+      obtain ⟨write,rest⟩ := writes
+      exact addWrite ⟨write, ofPair (x := x) (y := y) (limit := limit)
+        (fun i j a b h => And.left (denied i j a b h)) (fun i j h => And.left (ok i j h))⟩
+        (ih rest (fun i j a b h => And.right (denied i j a b h)) (fun i j h => And.right (ok i j h)))
+
 end Hence.IR.Auto.FrameProof.Remote.Sequence

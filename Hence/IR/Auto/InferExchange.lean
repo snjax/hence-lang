@@ -131,4 +131,12 @@ elab "infer_exchange " ds:term " using " enc:term
   Payout.locate ds enc "exchange" fun state ctx encode d slots =>
     infer ramp norm fn state ctx encode d slots
 
+elab "infer_exchanges " ds:term " using " enc:term
+    " with_kernels " a:ident ", " b:ident ", " c:ident : term => do
+  let ramp ← realizeGlobalConstNoOverloadWithInfo a
+  let norm ← realizeGlobalConstNoOverloadWithInfo b
+  let fn ← realizeGlobalConstNoOverloadWithInfo c
+  Payout.locateMany ds enc ``Plan fun state ctx encode d slots =>
+    infer ramp norm fn state ctx encode d slots
+
 end Hence.IR.Auto.Exchange

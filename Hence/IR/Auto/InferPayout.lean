@@ -15,14 +15,25 @@ structure Located (α : Type) where
 
 def Located.rows {α : Type} (r : Located α) := [r.index]
 
-def locate (ds enc : Term) (family : String)
-    (lower : Expr → Expr → Expr → Expr → Array Expr → MetaM Expr) : Term.TermElabM Expr :=
+abbrev Lower := Expr → Expr → Expr → Expr → Array Expr → MetaM Expr
+
+private def discover (ds enc : Term) (lower : Lower)
+    (accept : Array (Nat × Expr) → MetaM Expr) : Term.TermElabM Expr :=
   withSelection ds enc none fun state ctx encode slots methods => do
     let mut found := #[]
     for d in methods, i in [:methods.size] do
       if !d.consumeMData.isAppOfArity ``action 4 then continue
       if let some p ← observing? (lower state ctx encode d.consumeMData slots) then
         found := found.push (i,p)
+    accept found
+
+def locateMany (ds enc : Term) (plan : Name) (lower : Lower) : Term.TermElabM Expr :=
+  discover ds enc lower fun found => do
+    if found.isEmpty then throwError "no compatible action for {plan}"
+    Matches.ofPlans plan found
+
+def locate (ds enc : Term) (family : String) (lower : Lower) : Term.TermElabM Expr :=
+  discover ds enc lower fun found => do
     let #[(i,p)] := found | throwError "expected one {family} action, matches at {found.map Prod.fst}"
     mkAppM ``Located.mk #[mkNatLit i,p]
 

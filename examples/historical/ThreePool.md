@@ -42,6 +42,21 @@ The [indexed action parser](../../Hence/DSL/Fixed/IndexedAction.lean) checks the
 
 Use `require dy >= minimum` to accept a payout equal to the minimum. With `require dy > minimum`, a payout of 100 succeeds at a minimum of 99 and reverts at 100 with the declared error. Choose the comparison independently for `exchange` and `remove_liquidity_one_coin`. The compiler compares the final payout directly. For a strict bound at the largest `uint256` value, this preserves the declared error without computing `minimum + 1`.
 
+### Offer both swap limits
+
+To keep the original swap and add a second one, copy the `exchange` declaration in `Public.hence` and change these two lines in the copy.
+
+```diff
+- external exchange(i: Int@int128, j: Int@int128, dx: UInt, minimum: UInt) {
++ external exchange_strict(i: Int@int128, j: Int@int128, minimum: UInt, dx: UInt) {
+-   require dy >= minimum else "Exchange resulted in fewer coins than expected"
++   require dy > minimum else "Strict output limit"
+```
+
+For an input of 120 and an exact payout of 100, `exchange(0, 1, 120, 100)` succeeds. From the same starting state, `exchange_strict(0, 1, 100, 120)` reverts and `exchange_strict(0, 1, 99, 120)` succeeds. Each method uses the same pricing and payment helpers. Its selector, argument order, limit and error come from its own declaration.
+
+The [two-swap test](../../scripts/test_three_pool_exchanges.py) adds the second method, checks both methods in Lean and rejects a missing or reordered bytecode trace. Run `python3 -B scripts/test_three_pool_exchanges.py --linked --anvil` to include the linked proof and exercise both methods in all six directions on the pinned Cancun node.
+
 ## Withdraw a share of every reserve
 
 A holder of 10 out of 100 shares can withdraw 10, 20 and 30 units from reserves of 105, 200 and 301. Each payout rounds down independently. Asking for 11 units of the first coin reverts the entire withdrawal.

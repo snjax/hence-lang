@@ -1,3 +1,4 @@
+import Hence.IR.Auto.ReplayRows
 import Hence.IR.Auto.Remote.Sequence.Linear
 import Hence.IR.Auto.Remote.Sequence.Pair
 
@@ -76,7 +77,7 @@ macro "replay_indexed" flag:ident "using" trace:ident layout:ident
     "with" "[" boundsRules:ident,* "]" "trace_rules" "[" ops:ident,* "]"
     "model" "[" semRules:ident,* "]" "arith_rules" block:ident "[" mathRules:ident,* "]"
     "post_rules" "[" post:ident,* "]" : tactic => `(tactic|
-  (refine addWrite ?_ True.intro
+  (replay_each_endpoint
    intro j f a s history ready data bound
    obtain ⟨fits,bounds⟩ := ready
    rw [expand fits]
