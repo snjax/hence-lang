@@ -320,19 +320,19 @@ theorem not_imp_iff (p q : Prop) : ¬(p → q) ↔ p ∧ ¬q := Classical.not_im
 theorem or_not_iff (p q : Prop) : ¬(p ∨ q) ↔ ¬p ∧ ¬q := not_or
 
 /-- Conjunctions become separate facts. Closed when one of them is false. -/
-partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.withContext do
+partial def scatter (g : MVarId) (h : FVarId) (name : Name := `h) : MetaM (Option (MVarId)) := g.withContext do
   let t ← whnfR (← instantiateMVars (← h.getType))
   if t.isConstOf ``False then
     g.assign (← mkFalseElim (← g.getType) (.fvar h)); return none
   if t.isConstOf ``True then return some (← g.clear h)
   if t.isAppOfArity ``And 2 then
-    let g ← g.assert `h t.appArg! (← mkAppM ``And.right #[.fvar h])
+    let g ← g.assert name t.appArg! (← mkAppM ``And.right #[.fvar h])
     let (b,g) ← g.intro1
-    let g ← g.assert `h t.appFn!.appArg! (← g.withContext <| mkAppM ``And.left #[.fvar h])
+    let g ← g.assert name t.appFn!.appArg! (← g.withContext <| mkAppM ``And.left #[.fvar h])
     let (a,g) ← g.intro1
     let g ← g.tryClear h
-    let some g ← scatter g a | return none
-    return ← scatter g b
+    let some g ← scatter g a name | return none
+    return ← scatter g b name
   if let some p := t.not? then
     -- `¬(p → q)` and `¬(p ∨ q)` are two facts, `¬¬p` is one
     let p ← whnfR p
@@ -342,12 +342,18 @@ partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.wit
     else if let .forallE _ a b _ := p then
       if !b.hasLooseBVars && !b.isConstOf ``False && (← isProp a) then two := some (← mkAppM ``not_imp_iff #[a,b])
     if let some same := two then
-      let (h',g) ← (← g.assert `h (← whnfR (← inferType same)).appArg! (← mkAppM ``Iff.mp #[same,.fvar h])).intro1
-      return ← scatter (← g.tryClear h) h'
+      let (h',g) ← (← g.assert name (← whnfR (← inferType same)).appArg! (← mkAppM ``Iff.mp #[same,.fvar h])).intro1
+      return ← scatter (← g.tryClear h) h' name
   -- a fact that is already there
   for d in ← getLCtx do
     if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
   return some g
+
+/-- Introduces a proof as a fact. -/
+private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
+  g.withContext do
+    let (h,g) ← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1
+    return (h,g)
 
 private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
   let mut fs := #[]
@@ -646,12 +652,6 @@ private def evalIn (g : MVarId) (e s : Expr) : TacticM (Expr × Expr) := g.withC
   let (r,proof) ← simpTerm lhs true lists
   let some v := r.app2? ``Option.some | throwError "the total of an invariant is not defined everywhere{indentExpr r}"
   return (v.2,← mkExpectedTypeHint proof (← mkEq lhs r))
-
-/-- Introduces a proof as a fact. -/
-private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
-  g.withContext do
-    let (h,g) ← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1
-    return (h,g)
 
 /-- Simplifies a fact in place. The goal may close. -/
 private def simplify (g : MVarId) (h : FVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
@@ -997,19 +997,21 @@ private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
 /-- Turns the newest fact into the goal, so that arithmetic sees what matters. With
 `tested` it is the newest test of the code. -/
 private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext do
-  let mut last := none
+  let mut last := #[]
   for d in ← getLCtx do
     unless d.isImplementationDetail do if ← isProp d.type then
-      if !tested || (d.userName.eraseMacroScopes == `h && !(d.type.eq?.any fun (_,a,b) => a.isFVar && b.nat?.isNone || b.isFVar && a.nat?.isNone)) then
-        last := some d
-  let some d := last | return g
-  let p ← instantiateMVars d.type
-  let (goal,use) ← match p.not? with
-    | some q => pure (q,fun m => mkApp d.toExpr m)
-    | none => pure (mkNot p,fun m => mkApp m d.toExpr)
-  let m ← mkFreshExprSyntheticOpaqueMVar goal
-  g.assign (use m)
-  m.mvarId!.tryClear d.fvarId
+      if !tested then last := #[d]
+      else if d.userName.eraseMacroScopes == `test then last := last.push d
+  if h : last.size = 1 then
+    let d := last[0]
+    let p ← instantiateMVars d.type
+    let (goal,use) ← match p.not? with
+      | some q => pure (q,fun m => mkApp d.toExpr m)
+      | none => pure (mkNot p,fun m => mkApp m d.toExpr)
+    let m ← mkFreshExprSyntheticOpaqueMVar goal
+    g.assign (use m)
+    m.mvarId!.tryClear d.fvarId
+  else return (← g.revert (last.map (·.fvarId)) (preserveOrder := true)).2
 
 /-- The code has reverted at its newest test. Once the specification has passed what
 this test is about, the path contradicts itself. `seen` counts the facts that were
@@ -1023,7 +1025,7 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   let count := (← facts near).length
   if count ≤ seen || (← near.getType).isConstOf ``False then
     saved.restore; return (false,seen)
-  if let some none ← Core.Tactic.limited 40000 (Core.Tactic.prove near 2) then return (true,count)
+  if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2) then return (true,count)
   saved.restore; return (false,count)
 
 /-- Follows the flow of the specification along one path of the code. -/
@@ -1256,7 +1258,18 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
     return out
   let some (path,g) ← simpFact g path false
     ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
-  let some g ← scatter g path | return none
+  -- the newest test comes first and keeps a name of its own
+  let t ← g.withContext do instantiateMVars (← path.getType)
+  let g ← if t.isAppOfArity ``And 2 then do
+      let (rest,g) ← note g (← g.withContext <| mkAppM ``And.right #[.fvar path]) `h
+      let (newest,g) ← note g (← g.withContext <| mkAppM ``And.left #[.fvar path]) `test
+      let some g ← scatter (← g.tryClear path) rest | return none
+      let some g ← scatter g newest `test | return none
+      pure g
+    else do
+      let (newest,g) ← note g (.fvar path) `test
+      let some g ← scatter (← g.tryClear path) newest `test | return none
+      pure g
   return some (g,reads)
 
 /-- Assigns `?x` in `e = ?x` the normal form of `e`. -/
