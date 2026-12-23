@@ -165,9 +165,12 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
     let specE ← mkAppM ``Package.spec #[pkgE]
     prepare name pkgName P
     let mut open_ := 0
-    let mut parts : Array Expr := #[]
-    let mut proofs : Array (Array Name) := #[]
-    for (w,i) in (Exec.ways P.spec).zipIdx do
+    let ways := (Exec.ways P.spec).zipIdx
+    let mut parts : Array Expr := .replicate ways.length default
+    let mut proofs : Array (Array Name) := .replicate ways.length #[]
+    -- methods first, so that a faulty method is named even if other inputs reach it
+    let (others,methods) := ways.partition fun (_,i) => i < 2
+    for (w,i) in methods ++ others do
       let ((who,wayE,flow) : Open × Expr × Name) ← match w with
         | .brief => pure ({path := "calldata without a selector", reason := ""},.const ``Exec.Way.brief [],Name.anonymous)
         | .unknown => pure ({path := "unknown selector", reason := ""},.const ``Exec.Way.unknown [],Name.anonymous)
@@ -240,8 +243,8 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
               open_ := open_+1
               complain name {who with reason := "condition", goal := e.toMessageData}
             trace[Hence.core] "{at_}: {(← IO.monoMsNow) - t0} ms"
-        parts := parts.push (← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList)
-        proofs := proofs.push names
+        parts := parts.set! i (← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList)
+        proofs := proofs.set! i names
     if open_ > 0 then throwErrorAt name "{open_} open conditions"
     let partsE ← define (root ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
       (← mkListLit (.const ``Exec.Part []) parts.toList)
