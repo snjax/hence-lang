@@ -144,11 +144,11 @@ theorem Frames.follow (cert : Frames P) (x : Entry P asked me j f φ) (rely : Re
 end
 
 theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State} {f : Frame}
-    {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j) (ran : LocalCreate.run j f = some a) :
-    Entry P asked me j f φ ∧ ∃ q e left, Path asked (start j f) (talks (f.gas+1) (start j f)) q ∧
+    {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j) (past : Past P asked me j)
+    (ran : LocalCreate.run j f = some a) : Entry P asked me j f φ ∧ ∃ q e left, Path asked (start j f) (talks (f.gas+1) (start j f)) q ∧
       Fairly me (P.rules asked me) (talks (f.gas+1) (start j f)) ∧ LocalCreate.step q = .halt e left ∧
       a = close j q e left := by
-  have entry : Entry P asked me j f φ := ⟨x.own,x.native,x.sane,sized,x.tick,x.at_,x.safe⟩
+  have entry : Entry P asked me j f φ := ⟨x.own,x.native,x.sane,sized,x.tick,x.at_,x.safe,past⟩
   have known := x.known
   have native : ¬ precompile f.codeAt = true := by rw [x.own.2,x.native]; nofun
   rw [LocalCreate.run,ite_eq_right native] at ran
@@ -159,19 +159,19 @@ theorem Frames.runs {P : Package} (cert : Frames P) [H : Hash] {asked : List Byt
 /-- `Package.Frames.acts`. -/
 theorem Frames.old_acts {P : Package} (cert : Frames P) (alone : P.Unaided) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
-    (ran : LocalCreate.run j f = some a) :
+    (past : Past P asked me j) (ran : LocalCreate.run j f = some a) :
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ := by
-  have ⟨entry,q,e,left,path,fair,act,same⟩ := cert.runs x sized ran
+  have ⟨entry,q,e,left,path,fair,act,same⟩ := cert.runs x sized past ran
   rw [same]
   exact cert.acts entry path fair (.alone alone) act
 
 /-- `Package.Frames.calls`. -/
 theorem Frames.old_calls {P : Package} (cert : Frames P) [H : Hash] {asked : List Bytes} {me : Address} {j : State}
     {f : Frame} {φ : Phase} {a : Outcome} (x : P.Entry asked me j f φ) (sized : Sized j)
-    (ran : LocalCreate.run j f = some a) : Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+    (past : Past P asked me j) (ran : LocalCreate.run j f = some a) : Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ := by
-  have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized ran
+  have ⟨entry,q,e,left,path,fair,_,_⟩ := cert.runs x sized past ran
   refine ⟨cert.feeds entry path fair,fun v m t b e => ?_⟩
   have ⟨ws,r,front,sub,go⟩ := path.before m e
   have ⟨routed,χ,at_,_⟩ := cert.calls entry front (fun u m => fair u (sub u m)) go

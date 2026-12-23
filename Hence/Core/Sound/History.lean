@@ -101,7 +101,7 @@ def Lore.plain (cs : List Child) (G : Group) : Lore where
   Holds C a _ s := Reached C.package a s
   Ages _ _ := True
   reached := id
-  born _ real args flow := .born real.self args flow
+  born _ real args flow := .born real args flow
   later _ := .later
   ages h _ := h
 
@@ -889,19 +889,24 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
     by_cases g : K.In f.owner C
     · obtain ⟨φ,h⟩ := (good.each _ C mem id g).phase; exact ⟨φ,fun _ => h⟩
     · exact ⟨.busy none,fun h => absurd h g⟩
-  have entry (φ) (at_ : C.package.At asked (account f.owner j) φ) : Entry C.package asked f.owner j f φ :=
-    ⟨⟨rfl,code⟩,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_width solid.known) h)⟩
+  have entry (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :
+      Entry C.package asked f.owner j f φ :=
+    ⟨⟨rfl,code⟩,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_width solid.known) h),
+      fun s rests => by
+        obtain ⟨x,past⟩ := start_ g
+        have ⟨t,e⟩ := x.rests rests
+        exact ⟨t,K.reached (past t e),e ▸ x⟩⟩
   have within (g : ¬ K.In f.owner C) : Within C.package.runtime (start j f) := by
     refine ⟨?_,Coverage.first (loose _ C solid.known g)⟩
     change j.ledger.code f.codeAt = _
     rw [code]; exact solid.code
   obtain ⟨met,spoken,rfl,q,e,left,fin,stop,rfl,cheap,ev,quiet⟩ := run solid.known
-    (fun g => ⟨entry φ (start_ g).1,(start_ g).2⟩)
+    (fun g => ⟨entry g φ (start_ g).1,(start_ g).2⟩)
     ⟨fun _ => .here _,fun _ _ m => absurd m List.not_mem_nil,within,sane.start,rfl,code,id,mem,rfl,
       ⟨good.one,good.solid,fun a D h _ => good.each a D h id,good.ticks,good.sized⟩⟩ honors.left
   rw [List.nil_append] at fin
   have acts (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :=
-    (cert.runtime C solid.known).acts (entry φ at_) (fin.path g) (fin.fair g)
+    (cert.runtime C solid.known).acts (entry g φ at_) (fin.path g) (fin.fair g)
       (honest_of_bound cert.names (cert.peers C solid.known) cert.wire (fun a D m => (good.solid a D m).known) spoken
         (honors _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)) g φ at_)) stop
   have visit (g : K.In f.owner C) : (Deed.visit ⟨C,j,r,f,vs,true,close j q e left⟩).Fits K asked :=

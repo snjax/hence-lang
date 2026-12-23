@@ -236,7 +236,7 @@ end
 
 /-- The states that the specification alone allows from the creation on. -/
 inductive Reached (P : Package) (me : Address) : Spec.State → Prop
-  | born {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (self : c.self = me.val)
+  | born {now : Nat} {c : Spec.Ctx} {args : List Nat} {r : Spec.Outcome} (real : Genuine me now c)
       (typed : Spec.accepts P.spec.creation.inputs args = true)
       (flow : (P.spec.create c args).Permits [] (.success r)) : Reached P me r.state
   | later {now : Nat} {s t : Spec.State} (past : Reached P me s) (moves : P.Moves me now none s t) :
@@ -476,6 +476,10 @@ structure Fair (me : Address) (R : Rules) (t : Call) (b : Outcome) : Prop where
 def Fairly (me : Address) (R : Rules) (vs : List Talk) : Prop :=
   ∀ v ∈ vs, ∀ t b, v.result = .called t b → Fair me R t b
 
+/-- If the contract rests, its storage holds a state that the specification reaches. -/
+def Past (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) : Prop :=
+  ∀ s, P.At asked (account me j) (.idle s) → ∃ t, Reached P me t ∧ P.At asked (account me j) (.idle t)
+
 /-- One entry of an own frame. -/
 structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop where
@@ -486,6 +490,7 @@ structure Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j 
   tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   safe : ¬ Collides H P.layout.fieldBits asked
+  past : Past P asked me j
 
 /-- The certificate of the runtime, proved from its bytes. What the package says about the answers of
     certified and assumed callees is a premise of `acts`, and of nothing else. -/
