@@ -11,23 +11,23 @@ contract Savings {
 
   constructor(bonus: UInt) {
     require bonus <= 100
-    manager = msg.sender
+    manager = caller
     percent = bonus
   }
 
   external grant(to: Member, points: UInt) {
-    require msg.sender == manager
+    require caller == manager
     to.points += points + points * percent / 100
     total = ?
   }
 
   external spend(points: UInt) {
-    Member(msg.sender).points -= points
+    Member(caller).points -= points
     total = ?
   }
 
-  external view pointsOf(member: Member) = member.points
-  external view totalPoints() = total
-  external view bonus() = percent
-  external view owner() = manager
+  abi {
+    view pointsOf = Member.points, totalPoints = total
+    view bonus = percent, owner = manager
+  }
 }
