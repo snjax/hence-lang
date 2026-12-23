@@ -130,6 +130,23 @@ class Inventories(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "inventory mismatch"):
                         closure.validate(log, profile)
 
+    def test_three_pool_row_inventory(self):
+        # All pool claims depend on groups and their inferred method rows.
+        # The ABI exporter only reads the source interface.
+        name = "Hence.IR.Auto.Inference"
+        for profile, (_, abi) in closure.policies()[1].items():
+            for claim, modules in closure.policy(profile).items():
+                required = abi == "abi-three" and claim == "Hence.Request.Required"
+                with self.subTest(profile=profile, claim=claim):
+                    self.assertEqual(name in modules, required)
+                    if required:
+                        changed = closure.policy(profile)
+                        changed[claim].remove(name)
+                        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                                      for k, v in changed.items())
+                        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                            closure.validate(log, profile)
+
     def test_three_pool_budgets(self):
         groups, _ = closure.policies()
         for name, modules in groups.items():

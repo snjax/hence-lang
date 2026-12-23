@@ -1445,6 +1445,7 @@ Hence.IR.Auto.InferPayout
 Hence.IR.Auto.InferQueries
 Hence.IR.Auto.InferSeries
 Hence.IR.Auto.InferUpdates
+Hence.IR.Auto.Inference
 Hence.IR.Auto.Interfaces
 Hence.IR.Auto.JournalRollback
 Hence.IR.Auto.Narrow
