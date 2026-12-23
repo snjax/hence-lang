@@ -68,43 +68,71 @@ def Scale.remaining (raw : List Nat) (model rule : String) : Except String (List
 
 namespace ProductRate
 
-def term (d : Nat) : Expr := .bin .div (.bin .mul (.arg 0) (.arg 1)) (.lit d)
+def term (d bias : Nat) : Expr :=
+  .bin .div (.bin .add (.bin .mul (.arg 0) (.arg 1)) (.lit bias)) (.lit d)
 
 def source (raw : List Nat) (model scale rule : String) (fallback : Nat) : Except String Expr := do
   let extra := (← Scale.declarations raw model scale).rate
-  let some (name,e) := extra | return term fallback
+  let some (name,e) := extra | return term fallback 0
   unless name = rule do throw s!"unknown rule {name}, expected {rule}"
   return e
 
 def normal (e : Expr) : Expr :=
   match e.fold with
-  | .bin .div (.bin .mul (.arg 1) (.arg 0)) (.lit d) => term d
+  | .bin .div (.bin .mul (.arg 0) (.arg 1)) (.lit d)
+  | .bin .div (.bin .mul (.arg 1) (.arg 0)) (.lit d) => term d 0
+  | .bin .div (.bin .add (.bin .mul (.arg 1) (.arg 0)) (.lit k)) (.lit d) => term d k
+  | .bin .div (.bin .add (.lit k) (.bin .mul (.arg 0) (.arg 1))) (.lit d)
+  | .bin .div (.bin .add (.lit k) (.bin .mul (.arg 1) (.arg 0))) (.lit d) => term d k
   | other => other
 
-def divisor (decl : Except String Expr) : Except String Nat := do
-  let .bin .div (.bin .mul (.arg 0) (.arg 1)) (.lit d) := normal (← decl)
-    | throw "expected amount * rate / positive constant"
+def parameters (decl : Except String Expr) : Except String (Nat × Nat) := do
+  let .bin .div (.bin .add (.bin .mul (.arg 0) (.arg 1)) (.lit bias)) (.lit d) := normal (← decl)
+    | throw "expected (amount * rate + optional constant) / positive constant"
   unless 0 < d do throw "expected a positive fee denominator"
-  return d
+  unless bias < d do throw "fee rounding constant must be below the denominator"
+  return (d, bias)
+
+def divisor (decl : Except String Expr) : Except String Nat :=
+  Prod.fst <$> parameters decl
+
+/-- A successful checked multiplication already fits a word.
+    In the common case there is no need to add or check zero. -/
+def eval (d bias a b : Nat) : Option Nat :=
+  match bias with
+  | 0 => do div (← mul a b) d
+  | k+1 => do div (← add (k+1) (← mul a b)) d
+
+theorem eval_term (d bias a b : Nat) : (term d bias).eval [a,b] = eval d bias a b := by
+  cases bias with
+  | zero =>
+    simp [term, Expr.eval, Bin.eval, eval, mul]
+    split <;> simp_all [add]
+  | succ => simp [term,Expr.eval,Bin.eval,eval,Option.bind_assoc,add,Nat.add_comm]
 
 theorem eval_normal (e : Expr) (a b : Nat) : (normal e).eval [a,b] = e.eval [a,b] := by
   rw [← Expr.eval_fold [a,b] e]
   unfold normal
   split
+  · simp [*, eval_term, eval, Expr.eval, Bin.eval]
+  · simp [*, eval_term, eval, Expr.eval, Bin.eval, mul, Nat.mul_comm]
   · simp [*, term, Expr.eval, Bin.eval, mul, Nat.mul_comm]
+  · simp [*, term, Expr.eval, Bin.eval, add, Nat.add_comm]
+  · simp [*, term, Expr.eval, Bin.eval, mul, Nat.mul_comm, add, Nat.add_comm]
   · rfl
 
-/-- Bind the exact AST, including overflow before division. -/
+/-- The checked source fixes both the denominator and rounding. Every
+    intermediate, including the addition, must agree on success and failure. -/
 def Realizes (decl : Except String Expr) (d : Nat) (f : Nat → Nat → Option Nat) : Prop :=
-  0 < d ∧ ∃ e, decl.toOption = some e ∧ normal e = term d ∧ ∀ a b, f a b = e.eval [a,b]
+  0 < d ∧ ∃ bias e, bias < d ∧ decl.toOption = some e ∧ normal e = term d bias ∧
+    ∀ a b, f a b = e.eval [a,b]
 
-theorem realizes {decl d f}
-    (ok : (Except.toOption decl).map normal = some (term d) ∧ 0 < d)
-    (same : ∀ a b, f a b = (mul a b >>= (div · d))) : Realizes decl d f := by
+theorem realizes {decl d f} (bias : Nat)
+    (ok : (Except.toOption decl).map normal = some (term d bias) ∧ bias < d)
+    (same : ∀ a b, f a b = eval d bias a b) : Realizes decl d f := by
   obtain ⟨e,parsed,folded⟩ := Option.map_eq_some_iff.mp ok.1
-  refine ⟨ok.2,e,parsed,folded,fun a b => ?_⟩
-  rw [← eval_normal, folded, same]
-  rfl
+  refine ⟨Nat.lt_of_le_of_lt (Nat.zero_le _) ok.2,bias,e,ok.2,parsed,folded,fun a b => ?_⟩
+  rw [← eval_normal, folded, same, eval_term]
 
 end ProductRate
 

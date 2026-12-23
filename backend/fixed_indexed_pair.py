@@ -237,7 +237,9 @@ class Plan:
             kernel = any(k in labels for k in range(start, len(done)))
             b = operand(right)
             if op in ("mul", "add"):
-                if b == f"{previous} MLOAD":
+                # Keep the checked product live and push a constant offset last.
+                if (b == f"{previous} MLOAD" or
+                        op == "add" and all(k == "lit" for k, _ in left) and all(k == "temp" for k, _ in right)):
                     a, b = b, a
                 return f"{a} {b} {op.upper()}!"
             args = f"{a} {b} SWAP1" if kernel else f"{b} {a}"

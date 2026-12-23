@@ -180,7 +180,7 @@ def actions(folder, history=None):
         print("Checked both deadlines, fee log, rollback and activation for the 41-method pool")
 
 
-def save_history(node, folder, out, selectors=None):
+def save_history(node, folder, out, selectors=None, *, imbalance=False):
     from anvil_history import record, serialize
     from three_pool_history import artifacts, ROLES, INDICES
 
@@ -191,11 +191,12 @@ def save_history(node, folder, out, selectors=None):
         "commit_new_fee(uint256,uint256)", "exchange(int128,int128,uint256,uint256)",
         "remove_liquidity_one_coin(uint256,int128,uint256)", "get_dy(int128,int128,uint256)",
         "get_dy_underlying(int128,int128,uint256)", "calc_withdraw_one_coin(uint256,int128)",
+        "remove_liquidity_imbalance(uint256[3],uint256)",
     ]
     methods = {curve.data(sig): sig.split("(")[0] for sig in signatures}
     rows, gas = record(node.rpc, ROLES, codes, selectors or methods)
     counts = (len(rows), sum(not r["ok"] for r in rows))
-    assert counts == ((78, 15) if selectors is not None else (41, 7)), counts
+    assert counts == ((78, 15) if selectors is not None else (41 + 2 * imbalance, 7)), counts
     out.mkdir(parents=True)
     for name, content in serialize(rows, gas, "ThreePool").items():
         (out / name).write_text(content)
@@ -204,6 +205,40 @@ def save_history(node, folder, out, selectors=None):
 
 def charges(folder, history=None):
     trades(folder, "ThreePoolCharge.hence", 2, history)
+
+
+def liquidity_fees(node, pool, coins, lp, divisor):
+    """A noninitial deposit and imbalance burn both charge fees in native coin units."""
+    def liquidity(balances):
+        return curve.invariant([x * (10**18 // u) for x, u in zip(balances, curve.UNIT)], curve.A)
+
+    def charge(amount, rate):
+        return -(-amount * rate // (10**10 * divisor))
+
+    amounts = [10**18 + 503, 0, 123456]
+    for method, sign, limit in (("add_liquidity", 1, 0), ("remove_liquidity_imbalance", -1, curve.MAX)):
+        state = curve.observe(node, pool, coins, lp)
+        balances = state["reserves"]
+        adjusted = [x + sign * y for x, y in zip(balances, amounts)]
+        d0, d1 = liquidity(balances), liquidity(adjusted)
+        rate = curve.FEE * 3 // 8
+        fees = [charge(abs(x * d1 // d0 - y), rate) for x, y in zip(balances, adjusted)]
+        admin = [charge(f, curve.ADMIN_FEE) for f in fees]
+        priced = liquidity([x - f for x, f in zip(adjusted, fees)])
+        supply = state["lpSupply"]
+        # The pool burns one extra share on an imbalanced exit.
+        shares = abs(priced - d0) * supply // d0 + int(sign < 0)
+        total = supply + sign * shares
+        receipt = node.tx(pool, curve.data(method + "(uint256[3],uint256)", *amounts, limit))
+        event = receipt["logs"][-1]
+        assert event["address"] == pool and event["data"] == "0x" + curve.words(*amounts, *fees, d1, total)
+        after = curve.observe(node, pool, coins, lp)
+        assert after["reserves"] == [x - f for x, f in zip(adjusted, admin)]
+        assert after["lpSupply"] == total
+
+
+def ceiling(folder, history=None):
+    trades(folder, "ThreePoolCeil.hence", 2, history, round_up=True)
 
 
 def units(folder, history=None):
@@ -217,7 +252,7 @@ def output(folder, history=None):
     trades(folder, "ThreePoolOutput.hence", 1, history, deduction=lambda n: -(-n // 10000))
 
 
-def trades(folder, example, divisor, history, *, deduction=None):
+def trades(folder, example, divisor, history, *, deduction=None, round_up=False):
     assert len(methods_for(folder, example)) == 38
     with deployed(folder) as (node, pool, lp):
         coins = [f"0x{node.read(pool, 'coins(uint256)', i):040x}" for i in range(3)]
@@ -234,11 +269,16 @@ def trades(folder, example, divisor, history, *, deduction=None):
         assert state["lpSupply"] == state["lpBalance"] == 1_500_000 * 10**18
         assert node.read(pool, "get_virtual_price()") == 10**18
         assert curve.FEE % divisor == curve.ADMIN_FEE % divisor == 0
+        changed = set()
         for i, j in permutations(range(3), 2):
             dx = 1000 * curve.UNIT[i] + 11
             args = (state["reserves"], curve.A, curve.FEE // divisor,
                     curve.ADMIN_FEE // divisor, i, j, dx)
             expected = curve.quote(*args)
+            if round_up:
+                baseline = expected
+                expected = curve.quote(*args, round_up=True)
+                changed.update(k for k in expected if expected[k] != baseline[k])
             if deduction is not None:
                 baseline = expected
                 expected = curve.quote(*args, deduction=deduction)
@@ -267,6 +307,8 @@ def trades(folder, example, divisor, history, *, deduction=None):
                 assert after["reserves"][k] == state["reserves"][k] + change - admin
             assert node.read(pool, "admin_balances(uint256)", j) == after["inPool"][j] - after["reserves"][j]
             state = after
+        if round_up:
+            assert changed == {"quote", "exchange", "admin"}, changed
         for j in range(3):
             sig = "calc_withdraw_one_coin(uint256,int128)"
             out = node.read(pool, sig, 10**18, j)
@@ -277,8 +319,11 @@ def trades(folder, example, divisor, history, *, deduction=None):
             assert after["wallet"][j] - state["wallet"][j] == out > 0
             assert after["lpSupply"] == state["lpSupply"] - 10**18
             state = after
+        if round_up:
+            liquidity_fees(node, pool, coins, lp, divisor)
+            print("Checked rounded LP charges, admin accrual, events and supply on deposit and imbalance burn")
         if history:
-            save_history(node, folder, history)
+            save_history(node, folder, history, imbalance=round_up)
         print("Checked both quotes, transfers, admin fees and rollback in six directions and three exits")
 
 
@@ -290,15 +335,16 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--policy", dest="run", action="store_const", const=proposals)
     modes.add_argument("--charge", dest="run", action="store_const", const=charges)
+    modes.add_argument("--ceil", dest="run", action="store_const", const=ceiling)
     modes.add_argument("--output", dest="run", action="store_const", const=output)
     modes.add_argument("--units", dest="run", action="store_const", const=units)
     modes.add_argument("--actions", dest="run", action="store_const", const=actions)
     parser.set_defaults(run=check)
-    parser.add_argument("--history", type=Path, help="save a fresh --actions, --charge, --output or --units workload for --replay")
+    parser.add_argument("--history", type=Path, help="save a fresh --actions, --charge, --ceil, --output or --units workload for --replay")
     options = parser.parse_args()
     if options.history:
-        if options.run not in (charges, output, units, actions):
-            parser.error("--history requires --actions, --charge, --output or --units")
+        if options.run not in (charges, ceiling, output, units, actions):
+            parser.error("--history requires --actions, --charge, --ceil, --output or --units")
         options.run(options.package, options.history)
     else:
         options.run(options.package)

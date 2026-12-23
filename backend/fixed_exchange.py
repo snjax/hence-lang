@@ -3,13 +3,14 @@
 Recover a common template across every admitted pair. Pricing subroutines
 are linked separately and must be checked against the same final image.
 """
+from collections import deque
 from dataclasses import dataclass, replace
 from itertools import permutations
 
 if __package__:
-    from . import fixed, fixed_calls, fixed_updates
+    from . import checked, fixed, fixed_calls, fixed_updates
 else:
-    import fixed, fixed_calls, fixed_updates
+    import checked, fixed, fixed_calls, fixed_updates
 
 INFERENCE = "Hence.IR.Auto.InferExchange"
 DRIVER = fixed.ROOT / "scripts/FixedExchange.lean"
@@ -61,29 +62,38 @@ class _Arithmetic:
     """Consume checked operations in binding order, recording their exact uses."""
 
     def __init__(self, steps):
-        self.steps = iter(steps)
+        self.steps = deque(steps)
         # The collection and gross pricing results are already live.
         self.received = ["temp", 0]
         self.gross = ["temp", 1]
         self.free = 2
 
     def take(self, name):
-        kind, value = next(self.steps, (None, None))
+        kind, value = self.steps.popleft() if self.steps else (None, None)
         if kind != name:
             raise ValueError(f"expected {name} in settlement")
         return value
 
     def calc(self, op, a, b=None):
         kind, lhs, rhs = self.take("calc")
+        if op == "add" and b is None and rhs == a:
+            lhs, rhs = rhs, lhs
         if (kind, lhs) != (op, a) or b is not None and b != rhs:
             raise ValueError(f"unexpected operands of {op}")
         self.free += 1
         return ["temp", self.free-1], rhs
 
-    def ratio(self, number):
+    def ratio(self, number, *, rounding=False):
         product, factor = self.calc("mul", number)
+        bias = 0
+        if rounding and self.steps and self.steps[0][0] == "calc" and self.steps[0][1][0] == "add":
+            product, shift = self.calc("add", product)
+            bias = _positive(shift)
         value, divisor = self.calc("div", product)
-        return value, factor, _positive(divisor)
+        d = _positive(divisor)
+        if bias >= d:
+            raise ValueError("fee rounding constant must be below the denominator")
+        return value, factor, d, bias
 
 
 @dataclass(frozen=True)
@@ -99,6 +109,7 @@ class Exchange:
     fee: int
     admin: int
     denominator: int
+    bias: int
     precision: int
     scale: int
     reason: str
@@ -130,12 +141,13 @@ class Exchange:
                 raise ValueError("incompatible collection helper")
 
             ops = _Arithmetic(c["steps"])
-            fee, factor, denominator = ops.ratio(ops.gross)
+            fee, factor, denominator, bias = ops.ratio(ops.gross, rounding=True)
             net, _ = ops.calc("sub", ops.gross, fee)
-            paid, precision, rate = ops.ratio(net)
-            retained, admin, unit = ops.ratio(fee)
-            charge, p, r = ops.ratio(retained)
-            if unit != denominator or p != precision or r != rate or rates.setdefault(j, rate) != rate:
+            paid, precision, rate, _ = ops.ratio(net)
+            retained, admin, unit, shift = ops.ratio(fee, rounding=True)
+            charge, p, r, _ = ops.ratio(retained)
+            if ((unit, shift) != (denominator, bias) or p != precision or r != rate
+                    or rates.setdefault(j, rate) != rate):
                 raise ValueError("inconsistent fee or payout units")
             (op, lower, payout), reason = ops.take("limit")
             minimum = 5 - data["amount"]
@@ -159,7 +171,7 @@ class Exchange:
                 raise ValueError("expected the pair, input and actual payout in the event")
             plans.add(cls(post["name"], post["selector"], data["flag"], n, base,
                           data["amount"], minimum, comparison, _slot(factor), _slot(admin),
-                          denominator, _positive(precision), 0, reason, log["tag"]))
+                          denominator, bias, _positive(precision), 0, reason, log["tag"]))
         if len(plans) != 1:
             raise ValueError("different settlements across pairs")
         plan, = plans
@@ -189,9 +201,10 @@ class Exchange:
              f"{self.count} {j} LT ISZERO {reject} {i} {j} EQ {reject}")
         emit(f"{call(read, a)} {amp} STORE {call(collect, pull, i, dx)} {offset} STORE")
         emit(f"{call(quote, price, *reserves, f'{amp} MLOAD', i, j, received)} {gross} STORE")
-        emit(f"{self.denominator} {gross} MLOAD {self.fee} SLOAD MUL! DIV {fees} STORE")
+        product = checked.rounded_product(self.bias)
+        emit(f"{self.denominator} {gross} MLOAD {self.fee} SLOAD {product} DIV {fees} STORE")
         emit(f"{rate} {fees} MLOAD {gross} MLOAD SUB! {self.precision} MUL! DIV {offset+32} STORE")
-        emit(f"{rate} {self.denominator} {fees} MLOAD {self.admin} SLOAD MUL! DIV "
+        emit(f"{rate} {self.denominator} {fees} MLOAD {self.admin} SLOAD {product} DIV "
              f"{self.precision} MUL! DIV {self.comparison.jump(minimum, paid, slip)}")
         emit(f"{received} {i} {self.base} ADD SLOAD ADD! {i} {self.base} ADD SSTORE")
         emit(f"{paid} {j} {self.base} ADD SLOAD SUB! SUB! {j} {self.base} ADD SSTORE")

@@ -53,12 +53,14 @@ def checked_rate(files, source, package):
     # Same rate, different public methods. Even a forged build hint
     # must not allow this declaration to certify a 38-method runtime.
     extra = rate.replace(b"}", b"external view started() = initialTime }")
-    with patch.object(pool, "parse_config", return_value=(3, 8, (), (5000000000, 10000000000, 259200, 10000000000, 10**12))):
+    with patch.object(pool, "parse_config", return_value=(3, 8, (), (5000000000, 10000000000, 259200, 10000000000, 0, 10**12))):
         rejected(lambda: pool.certify({**priced, pool.RATE: extra}), "rfl")
         policy = rate.replace(b"{", b"{ const maxFee = 4999999999 ")
         rejected(lambda: pool.certify({**priced, pool.RATE: policy}), "decide")
         charge = rate.replace(b"}", b"checked charge(a: UInt, b: UInt) = a * b / 20000000000 }")
         rejected(lambda: pool.certify({**priced, pool.RATE: charge}), "decide")
+        rounded = rate.replace(b"}", b"checked charge(a: UInt, b: UInt) = (a * b + 9999999999) / 10000000000 }")
+        rejected(lambda: pool.certify({**priced, pool.RATE: rounded}), "decide")
         units = rate.replace(b"{", b"{ const pairedDecimals = 8 ")
         rejected(lambda: pool.certify({**priced, pool.RATE: units}), "decide")
         adjusted = rate.replace(b"}", b"checked swapOutput(delta: UInt) = delta - 2 }")

@@ -151,6 +151,9 @@ class Schedule:
             self.labels += 1
             return f"{a} {b} DUP2 DUP2 GT @{tag} JUMPI SWAP1 {tag}: DEST SUB"
         if op in ("mul", "add"):
+            # Keep the checked product live and push a constant offset last.
+            if op == "add" and x[0] == "lit" and y[0] == "temp":
+                a, b = b, a
             return f"{a} {b} {op.upper()}!"
         guard = "" if op == "div" and y[0] == "lit" and y[1] else "!"
         return f"{b} {a} {op.upper()}{guard}"

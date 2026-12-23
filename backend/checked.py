@@ -21,6 +21,11 @@ def checked(ops, reject):
                     for op in ops.split())
 
 
+def rounded_product(bias):
+    """Checked numerator for a following division by a positive literal."""
+    return f"MUL! {bias} ADD!" if bias else "MUL!"
+
+
 def _width(n):
     return (n.bit_length() + 7) // 8
 

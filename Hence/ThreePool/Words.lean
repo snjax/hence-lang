@@ -58,7 +58,7 @@ set_option maxRecDepth 16384
 theorem tripleFits {t : Triple} : t.x < 2^256 ∧ t.y < 2^256 ∧ t.z < 2^256 ↔ t.Fits := Iff.rfl
 theorem maintained : Stable (IR.Auto.FrameProof.Words storage) methods := by
   verify_bounds methods with [IR.Auto.FrameProof.Words, storage, List.forall_mem_cons,
-    List.not_mem_nil, false_implies, Triple.Fits, EVM.modulus, emit, commit, Pool.amp, Pool.funds]
+    List.not_mem_nil, false_implies, Triple.Fits, EVM.modulus, emit, commit, Pool.amp, Pool.funds, charge]
     using [amp ?_ ?_ ?_ ?_, vector ?_, divide, read, zip ?_, minted ?_, burned ?_] finish
     try simp only [tripleFits]
     repeat' first

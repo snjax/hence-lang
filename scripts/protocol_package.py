@@ -41,9 +41,10 @@ def explain(engine, files):
         import verify_three_pool as pool
         raw = files[pool.RATE]
         public = pool.public_edit(files)
-        n, d, terms, (fee, admin, delay, divisor, scale) = pool.parse_config(raw, public)
+        n, d, terms, (fee, admin, delay, divisor, bias, scale) = pool.parse_config(raw, public)
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
-        print(f"Internal charge(amount, rate) = amount * rate / {divisor}")
+        numerator = f"(amount * rate + {bias})" if bias else "amount * rate"
+        print(f"Internal charge(amount, rate) = {numerator} / {divisor}")
         print(f"Internal swapOutput(delta) = {terms[0]}")
         print(f"Reserve multipliers [1, {scale}, {scale}]")
         print(f"Proposals maxFee = {fee}, maxAdminFee = {admin}, adminDelay = {delay} seconds")
@@ -213,7 +214,7 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
                 return specialize(engine, source, folder, create, gas=gas, trace=trace,
                                   requests=requests, cover=cover)
         config = pool.parse_config(raw)
-        n, d, terms, (fee, admin, delay, divisor, scale) = config
+        n, d, terms, (fee, admin, delay, divisor, bias, scale) = config
         # Reuse only identical policy, source tokens and operands. Reducing the
         # fraction here would silently change the multiplication boundary.
         # The delivery still proves equality to the unmodified input AST.
@@ -227,6 +228,8 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
         report = replay_reference(engine, source, folder, create, gas=gas, trace=trace, requests=requests, cover=cover)
         report["lpRate"] = {"numerator": n, "denominator": d}
         report["charge"] = dict(denominator=divisor)
+        if bias:
+            report["charge"]["bias"] = bias
         report["swapOutput"] = terms[0]
         report["reserveMultipliers"] = [1, scale, scale]
         report["proposals"] = dict(maxFee=fee, maxAdminFee=admin, adminDelay=delay)

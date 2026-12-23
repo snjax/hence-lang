@@ -256,6 +256,26 @@ python3 -B scripts/test_three_pool_views.py --charge .work/Charge
 
 The checkout test uses the pinned Anvil node and benchmark constructor values. It checks both quotes, the minimum payout, rollback, actual token transfers, reserves and admin accrual in all six directions.
 
+## Round fees up
+
+[ThreePoolCeil.hence](ThreePoolCeil.hence) keeps the same denominator and rounds every charge up, including the admin share and the charge on liquidity imbalances.
+
+```hence
+contract ThreePool {
+  checked lpRate(fee: UInt) = fee * 3 / 8
+  checked charge(amount: UInt, rate: UInt) = (amount * rate + 19999999999) / 20000000000
+}
+```
+
+For a divisor `d`, the compiler accepts a constant offset from `0` through `d - 1`. This keeps the charge on a zero amount at zero. An offset of `d / 2` rounds to nearest with ties up. An offset of `d - 1` rounds up. At rate 4,000,000 the example charges one unit on 5,000 and two units on 5,001. Both multiplication and addition revert on overflow. A zero offset emits the original floor division with no extra instructions.
+
+```sh
+src=examples/historical/ThreePoolCeil.hence
+hence build "$src" .work/Ceil --engine three-pool-linked --trust native
+hence verify "$src" .work/Ceil --engine three-pool-linked --trust native
+python3 -B scripts/test_three_pool_views.py --ceil .work/Ceil
+```
+
 ## Change the swap rounding rule
 
 In the original pool, each swap leaves one unit of normalized reserves in the pool. [ThreePoolOutput.hence](ThreePoolOutput.hence) retains one basis point of the reserve difference, rounded up.

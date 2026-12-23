@@ -31,6 +31,16 @@ def trades : List (Endpoint Pool) := api (s,msg) {
       adjusted [msg.sender,i,dx,j,dy]
 }
 """
+ROUNDING = """
+open Hence DSL.ThreePool DSL.ThreePool.Math
+def rounded (a b : Nat) : Option Nat := do div (← add (← mul a b) 9999999999) 10000000000
+def roundedTrade (b : Triple) (amp fee admin i j received : Nat) : Option (Nat × Nat) := do
+  let g ← gross (← norm b) amp i j received false
+  let f ← rounded g fee
+  let dy ← payout j (← sub g f)
+  let retained ← payout j (← rounded f admin)
+  return (dy,retained)
+""" + VARIANT.replace("Math.exchange", "roundedTrade")
 INFER = """
 #eval IR.Auto.Exchange.exportPlan (infer_exchange trades selecting [0] using ThreePool.storage
     with_kernels Math.ramp, Math.norm, Math.gross)
@@ -54,10 +64,42 @@ def proposals(helpers, ramp):
     for k, (old, new) in enumerate([("", ""), *changes]):
         assert not old or VARIANT.count(old) == 1
         source += f"namespace Test{k}\n" + VARIANT.replace(old, new) + INFER + f"end Test{k}\n"
+    source += ROUNDING + INFER
     rows = fixed._lake("env", "lean", "--stdin", source=source).splitlines()
+    # Changing only the numerator must be detected on all six lanes. A
+    # different bias for the admin share would silently split the rule.
+    rounded = json.loads(rows.pop())
+    policy = fixed_exchange.Exchange.parse(rounded, helpers, ramp)
+    assert (policy.denominator, policy.bias) == (10**10, 10**10 - 1)
+    shifts = [args[2] for kind, args in rounded["cases"][-1]["steps"]
+              if kind == "calc" and args[0] == "add" and args[2][0] == "lit"]
+    assert shifts == [["lit", policy.bias]] * 2
+    # The normalizer puts the bias first to match EVM stack order. It is
+    # still the same policy if only one inference path commutes the sum.
+    for kind, args in rounded["cases"][-1]["steps"]:
+        if kind == "calc" and args[0] == "add" and args[2][0] == "lit":
+            args[1], args[2] = args[2], args[1]
+    assert fixed_exchange.Exchange.parse(rounded, helpers, ramp) == policy
+    for bias, reason in ((policy.denominator, "below the denominator"),
+                         (policy.bias - 1, "inconsistent fee")):
+        shifts[-1][1] = bias
+        try:
+            fixed_exchange.Exchange.parse(rounded, helpers, ramp)
+        except ValueError as exc:
+            assert reason in str(exc), exc
+        else:
+            raise AssertionError("accepted an inconsistent admin fee")
+    shifts[0][1] = shifts[1][1]
+    try:
+        fixed_exchange.Exchange.parse(rounded, helpers, ramp)
+    except ValueError as exc:
+        assert "different settlements" in str(exc), exc
+    else:
+        raise AssertionError("accepted a differently rounded pair")
     assert len(rows) == 1 + len(changes)
     data = json.loads(rows[0])
     plan = fixed_exchange.Exchange.parse(data, helpers, ramp)
+    assert plan.bias == 0
     # Even one altered lane cannot share the other five payout branches.
     test, = [args[0] for name, args in data["cases"][-1]["steps"] if name == "limit"]
     test[0] = "lt"
@@ -143,6 +185,27 @@ end Hence.ThreePool
         raise AssertionError("accepted inclusive bytecode for a strict minimum")
 
 
+def rounding_boundaries(node):
+    """Execute the checked numerator on both sides of rounding and overflow boundaries."""
+    from experiment.curve import bench as suite
+
+    d, addr = 20_000_000_000, "0x" + "12" * 20
+    for bias in (0, d // 2, d - 1):
+        img = generate.Image()
+        ops = f"{d} 0 LOAD 32 LOAD {checked.rounded_product(bias)} DIV 0 STORE 32 0 RETURN"
+        img.emit(checked.checked(ops + " reject: DEST 0 0 REVERT", "reject"))
+        node.rpc("anvil_setCode", addr, "0x" + img.link().hex())
+        boundary = (d - bias + suite.FEE - 1) // suite.FEE
+        cases = [(n, suite.FEE) for n in (0, boundary - 1, boundary, boundary + 1, 5000, 5001)]
+        cases += [(suite.MAX, 0), (suite.MAX - bias, 1), (suite.MAX, 1), (2**255, 2)]
+        if bias:
+            cases.append((suite.MAX - bias + 1, 1))
+        for amount, rate in cases:
+            numerator = amount * rate + bias
+            expected = {"revert": "0x"} if numerator > suite.MAX else suite.hexword(numerator // d)
+            assert node.call(addr, "0x" + suite.words(amount, rate)) == expected, (bias, amount, rate)
+
+
 def simulate(code):
     """Deploy the new arm, then check the swapped charge fields against the integer oracle."""
     from experiment.curve import bench as suite
@@ -151,6 +214,8 @@ def simulate(code):
     images = {"variant.init": "0x" + three_pool.creation(code).hex(), "variant.runtime": "0x" + code.hex()}
     default = suite.bytecode
     with suite.anvil() as node:
+        rounding_boundaries(node)
+
         def keccak(data):
             return bytes.fromhex(node.rpc("web3_sha3", "0x" + data.hex())[2:])
 

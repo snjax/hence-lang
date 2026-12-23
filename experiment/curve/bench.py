@@ -147,10 +147,8 @@ def fixture(node, pool):
             'timestamp': timestamp, 'calldata': calldata, 'returndata': node.call(pool, calldata)}
 
 
-def quote(balances, amp, fee, admin_fee, i, j, dx, *, deduction=lambda delta: 1):
-    """Independent unbounded integer model, evaluated only on successful test vectors."""
-    scale = [10**18 // u for u in UNIT]
-    xp = [x * a for x, a in zip(balances, scale)]
+def invariant(xp, amp):
+    """Integer StableSwap invariant in normalized units for the benchmark pool."""
     ann = amp * 3
     total = d = sum(xp)
     for _ in range(255):
@@ -160,6 +158,15 @@ def quote(balances, amp, fee, admin_fee, i, j, dx, *, deduction=lambda delta: 1)
         d = (ann * total + 3 * p) * d // ((ann - 1) * d + 4 * p)
         if abs(d - prev) <= 1:
             break
+    return d
+
+
+def quote(balances, amp, fee, admin_fee, i, j, dx, *, deduction=lambda delta: 1, round_up=False):
+    """Independent unbounded integer model, evaluated only on successful test vectors."""
+    scale = [10**18 // u for u in UNIT]
+    xp = [x * a for x, a in zip(balances, scale)]
+    ann = amp * 3
+    d = invariant(xp, amp)
     xp[i] += dx * scale[i]
     s = 0
     c = y = d
@@ -177,10 +184,14 @@ def quote(balances, amp, fee, admin_fee, i, j, dx, *, deduction=lambda delta: 1)
     delta = xp[j] - y
     raw = delta - deduction(delta)
     gross = raw // scale[j]
-    normalized_fee = raw * fee // 10**10
-    return {'quote': gross - gross * fee // 10**10,
+
+    def charge(amount, rate):
+        return -(-amount * rate // 10**10) if round_up else amount * rate // 10**10
+
+    normalized_fee = charge(raw, fee)
+    return {'quote': gross - charge(gross, fee),
             'exchange': (raw - normalized_fee) // scale[j],
-            'admin': normalized_fee * admin_fee // 10**10 // scale[j]}
+            'admin': charge(normalized_fee, admin_fee) // scale[j]}
 
 
 def observe(n, pool, coins, lp):

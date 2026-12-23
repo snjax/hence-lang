@@ -70,14 +70,14 @@ private def display : DSL.Checked.Expr → String
     match DSL.ThreePool.sourceTail raw, {interface_query(public)} raw, DSL.ThreePool.Math.governanceFor raw with
     | .ok tokens, .ok abi, .ok g =>
       unless abi.valid do throw (IO.userError "Invalid pool ABI")
-      let .ok divisor := DSL.Checked.ProductRate.divisor (DSL.ThreePool.Math.chargeSource raw)
+      let .ok (divisor, bias) := DSL.Checked.ProductRate.parameters (DSL.ThreePool.Math.chargeSource raw)
         | throw (IO.userError "Invalid fee rule")
       let .ok scale := DSL.ThreePool.Math.pairedScaleFor raw
         | throw (IO.userError "Invalid coin precision")
       let .ok output := DSL.Checked.Adjustment.select (DSL.ThreePool.Math.outputSource raw)
         | throw (IO.userError "Invalid swapOutput deduction or divisor")
       IO.println ("CONFIG " ++ (Lean.toJson (s.numerator, s.denominator, (display output :: tokens),
-        [g.maxFee, g.maxAdminFee, g.adminDelay, divisor, scale])).compress)
+        [g.maxFee, g.maxAdminFee, g.adminDelay, divisor, bias, scale])).compress)
     | .error e, _, _ | _, .error e, _ | _, _, .error e => throw (IO.userError e)
   | .error e => throw (IO.userError e)
 '''
@@ -116,7 +116,7 @@ def rate_binding(raw, public):
             "  rw [shared]\n"
             "  refine ⟨DSL.ThreePool.publicRealized, ?_⟩\n"
             f"  refine ⟨DSL.Checked.Scale.realizes ⟨{n}, {d}⟩ (by decide +kernel) (fun _ => rfl), ?_⟩\n"
-            "  refine ⟨DSL.Checked.ProductRate.realizes (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
+            "  refine ⟨DSL.Checked.ProductRate.realizes DSL.ThreePool.Math.feeBias (by decide +kernel) (fun _ _ => rfl), ?_⟩\n"
             "  refine ⟨DSL.Checked.Adjustment.realizes DSL.ThreePool.Math.outputRule (by decide +kernel), ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"
             "  refine ⟨by decide +kernel, ?_⟩\n"

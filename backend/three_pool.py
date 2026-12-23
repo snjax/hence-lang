@@ -342,7 +342,7 @@ def runtime(*, updates=None, compact_tail=True):
     generate_body(image, methods, events, entries=entries)
     three_math.emit_ramp(image)
     trade = exchange()
-    three_math.emit_quote(image, output=output_block(), fee_denominator=trade.denominator,
+    three_math.emit_quote(image, output=output_block(), fee_denominator=trade.denominator, fee_bias=trade.bias,
                           precision=trade.precision, unit=trade.scale)
     inv, out = recurrence_plans() if updates is None else updates
     three_math.emit_d(image, update=inv)

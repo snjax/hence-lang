@@ -64,6 +64,11 @@ def feeDenominator : Nat := by_elab
   | .ok d => return Lean.toExpr d
   | .error reason => Lean.throwError reason
 
+abbrev feeBias : Nat := by_elab
+  match Checked.ProductRate.parameters (chargeSource ruleBytes) with
+  | .ok (_, bias) => return Lean.toExpr bias
+  | .error reason => Lean.throwError reason
+
 export DSL.Checked (add sub mul div)
 def mulDiv (x y d : Nat) : Option Nat := do div (← mul x y) d
 
@@ -161,7 +166,10 @@ def gross (xp : Triple) (amp i j dx : Nat) (underlying : Bool) : Option Nat := d
   let y ← getY xp amp i j x
   swapOutput (← sub (xp.get j) y)
 
-def charge (amount fee : Nat) := mulDiv amount fee feeDenominator
+def charge (amount fee : Nat) : Option Nat :=
+  match feeBias with
+  | 0 => mulDiv amount fee feeDenominator
+  | k+1 => do div (← add (k+1) (← mul amount fee)) feeDenominator
 
 def payout (j n : Nat) : Option Nat := mulDiv n precision (rate j)
 

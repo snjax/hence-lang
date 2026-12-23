@@ -655,7 +655,7 @@ contract ThreePool {
 
 Set `const pairedDecimals = 8` before `lpRate` for assets with 18, 8 and 8 decimal places. The default is 18, 6 and 6. The compiler derives `reserveMultipliers` for prices and settlement. See [reserve units and a replayable exchange history](../examples/historical/ThreePool.md#change-reserve-units).
 
-An optional second rule, `checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000`, changes the denominator used for quotes, settlements, liquidity fees and admin accrual. See the [six-direction exchange test](../examples/historical/ThreePool.md#change-the-fee-denominator). The CLI reports this divisor in `charge.denominator`.
+An optional second rule, `checked charge(amount: UInt, rate: UInt) = amount * rate / 20000000000`, changes the denominator used for quotes, settlements, liquidity fees and admin accrual. See the [six-direction exchange test](../examples/historical/ThreePool.md#change-the-fee-denominator). The CLI reports this divisor in `charge.denominator`. For [rounding up](../examples/historical/ThreePool.md#round-fees-up) use `(amount * rate + 19999999999) / 20000000000`. A nonzero offset appears in `charge.bias` and must be smaller than the divisor.
 
 Use [`checked swapOutput(delta: UInt)`](../examples/historical/ThreePool.md#change-the-swap-rounding-rule) after the rate rules to adjust the normalized reserve difference before swap fees. Its default is `delta - 1`. Run `hence explain` to see the folded expression.
 
