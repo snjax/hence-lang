@@ -627,6 +627,23 @@ class Gate(unittest.TestCase):
             with self.assertRaises(core_suite.Failure):
                 core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="a loop")
 
+    def test_a_report_about_an_upgrade_hides_nothing(self):
+        case = dict(upgrade={"from": "Old", "method": "upgradeTo(address)"})
+        said = dict(case["upgrade"], gas=9, trust="the owner can name any code", example=dict(arguments=[], sender="0x01"))
+        kept = [dict(contract="Old", callee="New", condition="the account keeps its code")]
+        core_suite.check_versions(dict(upgrade=said, deployment=kept), case)
+        core_suite.check_versions({}, {})
+        for report, message in [
+                (dict(upgrade=said), "needs of the account with the new code"),
+                (dict(upgrade=said, deployment=[dict(kept[0], condition="")]), "needs of the account with the new code"),
+                (dict(upgrade=said, deployment=[dict(kept[0], contract="Other")]), "needs of the account with the new code"),
+                (dict(upgrade=dict(said, example=None), deployment=kept), "'upgrade' is incomplete"),
+                (dict(upgrade=dict(said, example=dict(arguments=[])), deployment=kept), "no upgrade is known to succeed"),
+                (dict(upgrade=dict(said, trust=""), deployment=kept), "'upgrade' is incomplete"),
+                ({}, "as 'upgrade'"), (dict(upgrade=said, deployment=kept, upgradeable=dict(trust="all")), "as 'upgradeable'")]:
+            with self.subTest(message), self.assertRaisesRegex(core_suite.Failure, message):
+                core_suite.check_versions(report, case)
+
     def test_images_with_a_wrong_upgrade(self):
         seat, slot = "5f19605f1c", "74" + (1 << 160 | 4).to_bytes(21).hex()
         first = "8060a01c60011015" "5f5f60245f60245f5f37" "60a01c60011016" "3d5f5f3e3d5ffd5b005b50" "543318606457" + seat + "55603a56"
@@ -648,6 +665,14 @@ class Gate(unittest.TestCase):
             "the migration writes a slot that no field has": {41: 0x84},
             "the migration keeps the old number": {16: 0xa0},
             "the migration cuts the address of the code": {10: 0x61}})
+        # Another compiler choice: small slots, and the new word is computed after the check of the caller.
+        near = first.replace("543318606457" + seat, "543318606457" + "600160a01b01" + seat)
+        self.assertEqual(self.changes(near, core_suite.upgrading(bytes.fromhex(near), {"version": 1, "move": None})[
+            "others than the authority can upgrade"]), {38: 0x10})
+        near = second.replace(slot, "6003")
+        images = core_suite.upgrading(bytes.fromhex(near), {"move": {"method": "upgradeTo(address)"}})
+        self.assertEqual(self.changes(near, images["the migration writes a slot that no field has"]), {21: 0x83})
+        self.assertEqual(self.changes(near, images["the migration stops after its first write"]), {23: 0})
         self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
         for code, hints, message in ((second, {"version": 1}, "fits 0 places"),
                                      (first, {"move": {"method": "upgradeTo(address)"}}, "no migration")):

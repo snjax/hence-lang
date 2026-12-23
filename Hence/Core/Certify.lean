@@ -248,7 +248,15 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
   liftTermElabM (audit full)
   exemplify (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need
   -- the histories of both versions begin with the creation of the first one
-  exemplify (name.getId ++ `first) pkg' init' P' (← liftTermElabM (bytes (← resolve init'))) need'
+  let code' ← liftTermElabM (bytes (← resolve init'))
+  let C ← liftTermElabM do evalAs Succession (.const ``Succession []) (.const (full ++ `contract) [])
+  let some x ← C.base.whole.sample code' need' | return
+  let some who := C.sample code' need' x | return
+  let renewed := name.getId ++ `renewed
+  elabCommand (← `(theorem $(mkIdent renewed) : Succession.Renewed $record $init' $(quote need')
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time)⟩ (Fin.ofNat _ $(quote who.val)) :=
+    Succession.Renewed.of_check (by native_decide)))
+  liftTermElabM (audit ((← getCurrNamespace) ++ renewed))
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
@@ -263,6 +271,19 @@ private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
   audit root
   let x ← evalAs Sample (.const ``Sample []) x
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time)]
+
+/-- The same for an upgrade that succeeds. The contract is created first, and `sender` upgrades it. -/
+private def renewed (root record init : Name) (need : Nat) : TermElabM Json := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return .null
+  let (``Succession.Renewed,#[c,i,n,x,who]) := info.type.getAppFnArgs | throwError "{root} is not an example"
+  unless c.constName? == some record && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
+    throwError "{root} is about another contract"
+  audit root
+  let x ← evalAs Sample (.const ``Sample []) x
+  let who ← evalAs World.Address (.const ``World.Address []) who
+  let digits := String.ofList (Nat.toDigits 16 who.val)
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),
+    ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
@@ -319,13 +340,11 @@ elab "core_report " name:ident : command => liftTermElabM do
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
-      let (some old,some init) := ((← field b 0).constName?,c.constName?) | throwError "{info.type}"
-      founded (root ++ `first) old init (← evalAs Nat (.const ``Nat []) d)
+      let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
+      renewed (root ++ `renewed) record init (← evalAs Nat (.const ``Nat []) d)
     | _,_ => pure .null
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else
-      let end_ := "transactions in which all code is known to the model of the EVM, "
-      if let some C := pair then s!"{end_}from the creation of {C.old.spec.name} on, with the upgrade" else s!"{end_}until an upgrade"),("source",source),
+    ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",← founded (root ++ `example) pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
@@ -340,6 +359,7 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
+      ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
       ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"

@@ -1,12 +1,12 @@
-"""Declarations of upgrades: what they do to states that calls can reach, what the prover says about them, and
-which sources are refused. The simulator does not know the prover and tries the declared function on examples."""
+"""Declarations of upgrades: what they do to states that calls can reach, what the prover says about them,
+which sources are refused, and which correct ones the compiler does not support yet. The simulator does not know the prover and tries the declared function on examples."""
 import copy, json, random, subprocess, sys, tempfile
 from pathlib import Path
 
 from simulate import ROOT, Revert, Stuck, World, load_version
 
-sys.path.insert(0, str(ROOT / "scripts"))
-from core import joined, quote
+sys.path[:0] = str(ROOT / "scripts"), str(ROOT)
+from core import joined, quote, specification
 
 FOLDER = ROOT / "examples/core/upgrade"
 LINES = {"Member.points": "old.Member.points", "supply": "old.total", "basisPoints": "100 * old.percent",
@@ -102,6 +102,62 @@ REJECTED = [
     (PHASES, phases("Open"), "Phase has to begin with the members it has in Old"),
     (PHASES, phases(coins="A, B, C"), "held has another type in Old than held has here"),
 ]
+
+BOOK = """contract Book {
+  upgradeable by keeper
+  interface Feed { view price(): UInt }
+  endpoint Source using Feed
+  state keeper: address
+  state feed: Source
+  state seen: UInt
+  entity Account(owner: address) {
+    gold: UInt
+    silver: UInt
+  }
+  relation agreed(address, address): UInt
+  constructor() { keeper = caller }
+  external agree(to: address, n: UInt) { agreed(caller, to) = n }
+  external put(g: UInt, s: UInt) {
+    Account(caller).gold = g
+    Account(caller).silver = s
+  }
+}
+"""
+
+
+def next_book(line, *fields, head="upgrade from Book", body=""):
+    return ('import "First.hence"\ncontract NextBook {\n  interface Feed { view price(): UInt }\n  endpoint Source using Feed\n'
+            f"  {head} {{\n    {line}\n  }}\n" + "".join(f"  {x}\n" for x in fields) + body + "}\n")
+
+
+# First version, second version, and a part of the reason. These sources are correct. The first one is supported.
+UNSUPPORTED = [
+    (BOOK, next_book("Account.gold = old.Account.gold\n    Account.silver = old.Account.silver\n    holder = 0",
+                     "entity Account(owner: address) {\n    gold: UInt\n    silver: UInt\n  }", "relation holder(address): address"),
+     "supported"),
+    (BOOK, next_book("owner = old.keeper", "state owner: address", head="upgradeable by owner upgrade from Book"),
+     "there are at most two versions"),
+    (BOOK, next_book("Account.gold = old.Account.gold", "entity Account(owner: address) { gold: UInt }"),
+     "dropping Account.silver yet while other fields of the same entries stay"),
+    (BOOK, next_book("holder = 0", "relation holder(uint256): address"), "uint256 is longer"),
+    (BOOK, next_book("feed = old.feed\n    seen = old.seen", "state feed: Source", "state seen: UInt",
+                     body="  external ask() { seen = call feed.price() }\n"), "calls others or needs a loop"),
+    (BOOK.replace("  constructor", "  external ask() { seen = call feed.price() }\n  constructor"), None, "calls others or needs a loop"),
+]
+
+
+def reason(one, two):
+    """Why the compiler does not support a source."""
+    from backend.core import codegen, ir, upgrade
+    try:
+        was = None
+        if two:
+            program, places = upgrade.lower(json.loads(specification(one, "--version")), None)
+            was = json.loads(json.dumps(codegen.compile(program, codegen.Options(packing=False), places=places, library={}).hints))
+        upgrade.lower(json.loads(specification(two or one, "--version")), was)
+    except ir.IRError as exc:
+        return str(exc)
+    return "supported"
 
 
 def run(*args):
@@ -203,13 +259,19 @@ def main():
         for (_, two, expected), file, row in zip(REJECTED, files, rows, strict=True):
             if row.get("ok", True) or expected not in row["message"]:
                 failures.append(f"{file.parent.name}\n    expected: {expected}\n    got: {row.get('message', 'accepted')}")
+        for k, (one, two, expected) in enumerate(UNSUPPORTED):
+            file = pair(f"unsupported{k}", one, two)
+            got = reason(file.with_name("First.hence"), file if two else None)
+            if expected not in got or (expected == "supported") != (got == "supported"):
+                failures.append(f"{file.parent.name}\n    expected: {expected}\n    got: {got}")
         told = proofs([Path(tmp) / f"meant{k}" / "Second.hence" for k in range(len(MEANT))])
         for k, ((_, _, expected), got) in enumerate(zip(MEANT, told, strict=True)):
             if (got is not None) if expected is None else (got is None or not any(expected in x for x in got)):
                 failures.append(f"proof {k}\n    expected: {expected}\n    got: {got}")
     for x in failures:
         print("FAIL", x)
-    print(f"{len(MEANT)} upgrades on reachable states, {len(REJECTED)} rejected sources, {len(failures)} failures")
+    print(f"{len(MEANT)} upgrades on reachable states, {len(REJECTED)} rejected sources, "
+          f"{len(UNSUPPORTED)-1} unsupported ones, {len(failures)} failures")
     return bool(failures)
 
 

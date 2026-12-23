@@ -43,7 +43,7 @@ def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
       B.old.At asked (account me (install me B.old.runtime j)) (.idle s)
   | .left _ _ => j.ledger.code me = B.code
 
-/-- How the stage changes within one transaction. Only the authority can end the first one. -/
+/-- How the stage changes in one entry. Only the authority can end the first one. -/
 inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
   | first {s t : Spec.State} (moves : B.old.Moves me now none s t) : Later me now (.first s) (.first t)
   | leave {s u : Spec.State} {x : Address} {code : Bytes} {c : Spec.Ctx} (before : B.old.Moves me now none s u)
@@ -123,7 +123,7 @@ def At [Hash] (asked : List Bytes) (me : Address) (j : State) : Stage → Prop
       C.new.At asked (account me (install me C.new.runtime j)) (.idle s)
   | .astray _ _ => j.ledger.code me = C.code
 
-/-- How the stage changes within one transaction. An upgrade happens once, and only the authority can do it. -/
+/-- How the stage changes in one entry. An upgrade happens once, and only the authority can do it. -/
 inductive Later (me : Address) (now : Nat) : Stage → Stage → Prop
   | first {s t : Spec.State} (moves : C.old.Moves me now none s t) : Later me now (.first s) (.first t)
   | upgrade {s u t : Spec.State} {x : Address} {c : Spec.Ctx} (before : C.old.Moves me now none s u) (real : Genuine me now c)

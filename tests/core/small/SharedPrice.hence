@@ -1,0 +1,24 @@
+// OPEN
+// The price formula of a market in three places. Its division over two words belongs in one function.
+contract SharedPrice {
+  state a, b: UInt
+
+  transition receives(x: UInt, y: UInt, sold: UInt) {
+    require x > 0 && y > 0 && sold > 0
+    let bought = max ? { bought * (1000 * x + 997 * sold) <= 997 * sold * y }
+    return bought
+  }
+
+  external priceOfA(sold: UInt) = receives(a, b, sold)
+
+  external priceOfB(sold: UInt) = receives(b, a, sold)
+
+  external buyWithA(sold: UInt, least: UInt) {
+    require a + sold < 2^256
+    let bought = receives(a, b, sold)
+    require bought >= least
+    a += sold
+    b -= bought
+    return bought
+  }
+}

@@ -10,32 +10,6 @@ open World.Calls World.Execution Storage
 variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {j k : State} {f : Frame} {a : Outcome}
   {s : Spec.State}
 
-omit H in
-theorem _root_.Hence.Core.Succession.Checked.solid (h : C.Checked) : C.code ≠ [] := h.base.solid
-
-omit H in
-theorem _root_.Hence.Core.Succession.Checked.solid' (h : C.Checked) : C.new.runtime ≠ [] := by
-  intro e
-  have := h.alone
-  simp [Package.solitary,e] at this
-
-theorem _root_.Hence.Core.Succession.Checked.rests (h : C.Checked) {s : Succession.Stage} (at_ : C.At asked me j s)
-    (r : Rests me j k) : C.At asked me k s := by
-  have time : blockTime k = blockTime j := by
-    obtain ⟨v,e⟩ := r.account
-    exact congrArg Account.time e
-  cases s with
-  | first s =>
-    obtain ⟨code,tick,at_⟩ := at_
-    exact ⟨(r.code me (by rw [code]; exact h.solid)).trans code,by rw [time]; exact tick,at_rests at_ (account_rests r)⟩
-  | second x s =>
-    obtain ⟨code,tick,there,native,seat,at_⟩ := at_
-    exact ⟨(r.code me (by rw [code]; exact h.solid)).trans code,by rw [time]; exact tick,
-      (r.code x (by rw [there]; exact h.solid')).trans there,native,seat,at_rests at_ (account_rests r)⟩
-  | astray x c =>
-    have code : j.ledger.code me = C.code := at_
-    exact (r.code me (by rw [code]; exact h.solid)).trans code
-
 /-- A call while the second version runs. -/
 theorem _root_.Hence.Core.Succession.Checked.second (h : C.Checked) (own : Own me f) (sane : Sane j f)
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
@@ -309,40 +283,14 @@ theorem _root_.Hence.Core.Succession.Checked.replies (h : C.Checked) (own : Own 
     (fun b m => known b (asks native' b m)) (by rw [placed_bits h.after,placed_bits h.before]; exact safe)
   rw [child] at ran; cases ran
 
-/-- All that has to be shown about the frames of the contract. -/
-theorem _root_.Hence.Core.Succession.Checked.staged (h : C.Checked) (safe : ¬ Collides H C.old.layout.fieldBits asked) :
-    Staged me asked (C.At asked me) (C.Later me) (C.Does asked) where
-  refl := fun _ s => by
-    cases s with
-    | first => exact .first (.refl _ _)
-    | second => exact .second (.refl _ _)
-    | astray => exact .astray _ _
-  trans := fun a b => by
-    cases a with
-    | first m => cases b with
-      | first n => exact .first (m.trans n)
-      | upgrade n r w t => exact .upgrade (m.trans n) r w t
-      | leave n r w o p => exact .leave (m.trans n) r w o p
-    | upgrade m r w t => cases b with | second n => exact .upgrade m r w (t.trans n)
-    | second m => cases b with | second n => exact .second (m.trans n)
-    | leave m r w o p => cases b with | astray => exact .leave m r w o p
-    | astray => exact b
-  rests := h.rests
-  solid := fun {j s} at_ => by
-    have code : j.ledger.code me = C.code := by
-      cases s with
-      | first | second => exact at_.1
-      | astray => exact at_
-    rw [code]; exact h.solid
-  frame := fun {j f a s} own sane known ran at_ => by
-    cases s with
-    | first s => exact h.first own sane known safe ran at_
-    | second x s => exact h.second own sane known safe ran at_
-    | astray x c =>
-      refine ⟨.astray x c,?_,.astray x c,.astray x c⟩
-      have codes := run_code ran
-      unfold Succession.At at at_ ⊢
-      rw [codes]
-      exact at_
+/-- All that has to be shown about the entries into the contract. -/
+theorem _root_.Hence.Core.Succession.Checked.frames (h : C.Checked) (safe : ¬ Collides H C.old.layout.fieldBits asked)
+    {s : Succession.Stage} (own : Own me f) (sane : Sane j f) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
+    (ran : run j f = some a) (at_ : C.At asked me j s) :
+    ∃ t, C.At asked me a.pending t ∧ C.Later me (blockTime j) s t ∧ C.Does asked j f a s t := by
+  cases s with
+  | first s => exact h.first own sane known safe ran at_
+  | second x s => exact h.second own sane known safe ran at_
+  | astray x c => exact ⟨.astray x c,(congrFun (run_code ran) me).trans at_,.astray x c,.astray x c⟩
 
 end Hence.Core.Sound

@@ -1,3 +1,4 @@
+import Hence.Core.Tactic.Undecided
 import Hence.Core.Tactic.Model
 import Hence.Core.Tactic.Solver
 
@@ -56,8 +57,14 @@ structure State where
   focus : Option FVarIdSet := none
   /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
   inside : Bool := false
+  /-- How many more conditions may be decided from the facts instead of by a case distinction. -/
+  decisions : Nat := 16
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
+  /-- Comparisons that this attempt passes over, since the path could not decide them. -/
+  undecided : Std.HashSet Expr := {}
+  /-- Comparisons without an answer so far, also those asked without one of the facts. -/
+  failed : Std.HashSet Expr := {}
 
 abbrev M := StateRefT State MetaM
 
@@ -796,6 +803,13 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
+
+/-- The condition or its negation, with a proof, if it follows from the linear facts. Values that satisfy it
+and values that do not show at once that neither does. -/
+def decided? (p : Expr) : M (Option (Expr × Expr)) := do
+  for q in [p,mkNot p] do
+    unless ← falsified q do if let some h ← linear q then return some (q,h)
+  return none
 
 /-- A new unknown. The models stay: nothing is known about it yet. -/
 def extend (x : Expr) : M Unit := do

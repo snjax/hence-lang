@@ -29,6 +29,7 @@ CONTROLS = {
 
 
 def main():
+    (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="text-") as tmp:
         good = Path(tmp) / "good"
         accept(DRIVER, "build", SOURCE, good)

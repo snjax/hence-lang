@@ -309,13 +309,19 @@ python3 -B scripts/core.py build SavingsV2.hence out/v2 --callee Savings.hence o
 
 To upgrade, deploy the second package like any other contract. The manager then calls `upgradeTo(address)` on the first contract with the address of the new one. The contract keeps its address, its ether and its storage. The call converts the storage in the same transaction, and it fails as a whole if anything goes wrong. The constructor of the second version runs only for its own deployment and has no part in the upgrade.
 
-The certificate of the second version covers sequences of transactions that start with the creation of the first one. Anybody can send them to any contract, and other contracts can call this one at any point. It says that:
+The certificate of the second version covers every history that starts with the creation of the first one, with any code of others before, between and after the calls. It says that:
 
 - the first version follows its source until the upgrade, and the second one follows its source afterwards;
 - only the manager can upgrade, and only once;
 - the gas bound in the report is enough for the whole upgrade.
 
-There is one limit that contracts without upgrades do not have. The certificates of both versions follow all code in a transaction on the [model of the EVM](../design/Core.md). The model has no `CREATE2`, no `SELFDESTRUCT` and no precompiled contracts such as `ecrecover`. If the code of somebody else uses one of them in a transaction, nothing is claimed about that transaction and the later ones. The field `histories` of the report says which transactions are covered.
+As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`.
+
+**Deploy the second version yourself with the creation code of its package, or check before the upgrade that its account has had this code since an earlier transaction.** Other creation code can install the same bytes and use `SELFDESTRUCT`. If the upgrade is in the same transaction, the account disappears at its end. The upgraded contract then does nothing, and whoever created the account can put other code at its address and take the contract over. A [test](../scripts/test_core_upgrade.py) shows this on Anvil. The method that upgrades cannot see how the account was created.
+
+In the two safe cases the account keeps its code under the rules of Cancun. The certificate shows that this code cannot remove or replace itself.
+
+The report also shows an example under `upgrade`: arguments with which the first version can be created, and the account that can then upgrade it. This upgrade was run on the model of the EVM.
 
 The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
 

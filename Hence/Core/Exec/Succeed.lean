@@ -83,6 +83,9 @@ elab "core_succession " name:ident " for " rec_:ident " from " init:ident " with
     for (text,holds) in version.conditions do
       unless holds do
         mover.owe {reason := "condition", method := some version.sig, path := "upgrade", pc := 0, goal := text} m!"not proved: {text}"
+    unless World.Execution.Coverage.localOnly version.new.runtime do
+      mover.owe {reason := "unsupported", method := some version.sig, path := "upgrade", pc := 0, goal := "an instruction of the second version that could remove or replace its code"}
+        m!"the second version has an instruction that could remove or replace its code"
     unless decide version.Affordable do
       mover.owe {reason := "gas", method := some version.sig, path := "upgrade", pc := 0, goal := "the upgrade and all methods after it fit a transaction"}
         m!"the calls after the upgrade do not fit the limit of {version.old.block}"
@@ -99,7 +102,7 @@ elab "core_succession " name:ident " for " rec_:ident " from " init:ident " with
     prove root (← mkAppM ``Succession.Guarantee #[C,.const init [],mkNatLit need])
       (← `(Succession.Certificate.guarantee ⟨Succession.passes_sound $(global (root ++ `passes)) $(own `checked) $next
           $(global (root ++ `single)) $sound,Package.Built.constructor $(own `built),$(own `affordable),$(own `wire),
-        by native_decide,$(global (root ++ `prices))⟩))
+        by native_decide,$(global (root ++ `prices)),by native_decide⟩))
     audit root
 
 end Verify

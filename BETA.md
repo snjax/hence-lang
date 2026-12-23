@@ -61,6 +61,8 @@ The suite checks each case as follows. It builds the package, moves it to anothe
 * the library of a package stops, reverts, computes something else, is missing or stands at another address
 * a claim about all histories is false, or the source no longer supports it
 
+The size of a proof is given in **conditions**. A path runs through the bytecode from an entry, or from a cut where the walk goes on, to the next end: a return, a revert, the arrival at the head of a loop or at a place where paths meet, or the end of a round. Each end is one condition that Lean has to prove. `python3 -B scripts/core_conditions.py SOURCE` counts them without proving any. The field `paths` in the gas claims is another number, which only says how many paths the compiler walks to find the most gas.
+
 A case can also name other build options, such as a library for shared mathematics or another optimization target. Each option gives another package of the same source, which has to meet the same expectations with other bytes.
 
 An altered image keeps correct hashes in its hints, and the rejection must name an open condition in the altered method. A crash, an unsupported construct or a stale hash does not count as a rejection.
@@ -76,7 +78,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | Suites | What they check |
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures](bench/core_packages.py) the token, Allocation, the Uniswap V1 market and 3pool against solc, Solar and Lithe. The first two run with exactly their certified gas. The other two call further contracts, so the trace of each frame is compared with its bound |
-| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. Where paths of a branch go on as one, a [wrong statement, price or side](scripts/test_core_joins.py) is rejected. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
 | `spec-claims` | Each [invariant of the examples](tests/core/spec/test_claims.py), tried as a property of the other rules, gets its [recorded result](tests/core/spec/claims.json) or a better one. Too long for every push, which only compares the list with the sources |
