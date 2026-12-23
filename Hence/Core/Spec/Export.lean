@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Source
+import Hence.Core.Spec.Reverts
 import Lean.Data.Json
 
 /-!
@@ -123,5 +124,13 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
+
+/-- For `hence explain`. The list can contain conditions that never occur. -/
+def Spec.revertsJson (p : Spec) : Lean.Json :=
+  let row : String × String × Nat → Lean.Json := fun (kind,condition,line) => .mkObj
+    [("kind",kind),("condition",condition),("line",if line == 0 then .null else Spec.nat line)]
+  Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
+    ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
+      [("gas","less gas than the proved bound",0)]))]) p.reverts
 
 end Hence.Core

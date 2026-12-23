@@ -19,6 +19,14 @@ inductive Kind where
   | named (type : String)
   deriving DecidableEq, Repr
 
+def Kind.print : Kind → String
+  | .nat => "a number"
+  | .bool => "a condition"
+  | .address => "address"
+  | .bytes32 => "bytes32"
+  | .text n => s!"String[{n}]"
+  | .index x | .named x => x
+
 /-- The kind of a value, or of each member of a family over `set`. -/
 structure Shape where
   kind : Kind
@@ -182,7 +190,7 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
     unless n < (← g.size set) do throw s!"{n} is outside {set}"
     return {v with toShape := want}
-  unless g.fits want.kind v.kind do throw s!"expected {repr want.kind}, found {repr v.kind}"
+  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}"
   return {v with toShape := want}
 
 def Globals.comparable (g : Globals) (a b : Val) : Bool :=
@@ -258,7 +266,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
-      let some type := g.types.lookup f | throw s!"unknown function {f}"
+      let some type := g.types.lookup f | throw s!"unknown function or transition {f}, a transition is declared before it is used"
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a
       unless g.root v.kind == type.key.kind do throw s!"wrong argument to {f}"
@@ -630,7 +638,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
-        unless defs.any (·.name == f) do throw s!"unknown transition {f}"
+        unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"
       else if let .term _ := what then throw "this statement has no effect"
       let (w,next,_,_) ← source m defs sc line [] n what
       return (w,{sc with depth := next.depth},none)

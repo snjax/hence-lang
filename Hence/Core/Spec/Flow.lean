@@ -49,7 +49,8 @@ inductive Request where
   | create (contract : String) (inputs : List Slot) (args : List Nat) (value : Nat)
   deriving Repr, DecidableEq
 
-/-- `failed` covers a reverted call and return data that does not match the ABI. -/
+/-- `failed` covers a reverted call, a method call to an address without code
+    and return data that does not match the ABI. -/
 inductive Reply where
   | failed
   | returned (values : List Nat)
