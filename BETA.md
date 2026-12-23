@@ -76,7 +76,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | Suites | What they check |
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures](bench/core_packages.py) the token, Allocation, the Uniswap V1 market and 3pool against solc, Solar and Lithe. The first two run with exactly their certified gas. The other two call further contracts, so the trace of each frame is compared with its bound |
-| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The [smallest contracts](tests/core/small) that show one step of the engine verify. A package with one [altered instruction](untrusted/core_mutants.py) is rejected, or random calls find no difference to the original. The [EVM model](tests/core/machine/test_model.py) agrees with Anvil on random programs. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
 | `core-corpus` | [Counts the specifications](scripts/core_corpus.py) that the engine proves without help. A report without a threshold |
 | `spec-properties`, `spec-upgrades` | True properties are proved and false ones stay open. Faulty declarations of an upgrade are refused |
 | `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
@@ -88,6 +88,8 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | `protocols`, `holdouts`, `holdouts-third`, `properties` | The same archive, installed outside the checkout |
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
+
+During development, `python3 -B scripts/core_native.py` compiles the engine and a library of its tactics. Builds, the corpus and the negative controls then run faster. `untrusted/core_suite.py --milestone ID --part K/N` runs every N-th check of a milestone, so that several machines can share it. Neither counts for a release: the suites above interpret the tactics, and only a run without `--part` passes a milestone. All of them need Z3 from [requirements-solvers.txt](requirements-solvers.txt).
 
 A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `core-corpus`, `spec-properties`, `spec-upgrades`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
