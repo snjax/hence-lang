@@ -39,7 +39,7 @@ SUITES = {
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
         (*PY, "scripts/test_core_math.py"),
-        (*PY, "bench/toolchain.py", "--only", "solc"),
+        (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
     ],
