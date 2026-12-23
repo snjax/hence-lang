@@ -7,6 +7,9 @@ integer Newton iteration from above ends with the exact constraint as its exit
 test (Hence/Core/Math/Solve.lean). Any other monotone test is bisected.
 The exit tests are exact, so no result is checked afterwards.
 """
+import math
+import random
+
 from .evm import MAX
 from .ir import IRError, Node
 from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mul, rebuild, sub, subterms, term,
@@ -273,29 +276,167 @@ def horner(coefficients, x):
     return out
 
 
+def factors(t):
+    """A product as a literal and a list of factors."""
+    if t.op == "lit":
+        return value(t), []
+    if t.op == "mul":
+        (a, xs), (b, ys) = factors(t.args[0]), factors(t.args[1])
+        return a*b, xs+ys
+    return 1, [t]
+
+
+def ratio(p, a, b):
+    """An upper bound of a / b as a fraction, after cancelling common factors."""
+    (n, xs), (d, ys) = factors(a), factors(b)
+    ys = list(ys)
+    for x in xs:
+        if x in ys and p.lo(x):
+            ys.remove(x)
+        else:
+            n *= p.hi(x)
+    for y in ys:
+        d *= p.lo(y)
+    return n, d
+
+
 def outside(p, P, M):
     """The least E such that no admitted z >= 2^E satisfies P(z) <= M(z)."""
+    best = 256
     for e in range(256):
         x = 1 << e
         if sum(p.lo(a)*x**i for i, a in enumerate(P)) > sum(p.hi(a)*x**i for i, a in enumerate(M)):
-            return e
-    raise IRError(f"line {p.line}: the solution has no bound below a word")
+            best = e
+            break
+    # Or every term on the right is a small share of some higher term on the left.
+    need, share = 0, max(1, sum(a is not ZERO for a in M))+1
+    for i, a in enumerate(M):
+        if a is ZERO:
+            continue
+        found = 256
+        for j in range(i+1, len(P)):
+            n, d = ratio(p, a, P[j])
+            if d:
+                e = 0
+                while d << e*(j-i) < n*share:
+                    e += 1
+                found = min(found, e)
+        need = max(need, found)
+    best = min(best, need)
+    if best > 255:
+        raise IRError(f"line {p.line}: the solution has no bound below a word")
+    return best
 
 
-def newton(gen, p, P, M, name):
-    """The greatest z with P(z) <= M(z), for M linear and P(0) <= M(0)."""
+class Sample:
+    """Random values of the leaves that satisfy the known facts, to judge candidate starts."""
+    def __init__(self, p, terms, seed):
+        self.p, self.r, self.known = p, random.Random(seed), {}
+        for t in terms:
+            for u in subterms(t).values():
+                if u.op in ("word", "read", "ctx") and u not in self.known:
+                    lo, hi = p.lo(u), p.hi(u)
+                    bits = self.r.randint(lo.bit_length(), hi.bit_length())
+                    self.known[u] = min(hi, max(lo, self.r.getrandbits(bits) if bits else 0))
+
+    def eval(self, t):
+        if t in self.known:
+            return self.known[t]
+        if t.op == "lit":
+            return value(t)
+        if t.op == "ite":
+            return self.eval(t.args[1] if self.eval(t.args[0]) else t.args[2])
+        a, b = (self.eval(x) for x in t.args)
+        return int({"add": lambda: a+b, "sub": lambda: max(0, a-b), "mul": lambda: a*b,
+                    "div": lambda: a//b if b else 0, "mod": lambda: a % b if b else 0, "pow": lambda: a**min(b, 512),
+                    "eq": lambda: a == b, "lt": lambda: a < b, "le": lambda: a <= b}[t.op]())
+
+    def fits(self):
+        leaves = set(self.known)
+        for t, v in self.p.truths.items():
+            if {u for u in subterms(t).values() if u.op in ("word", "read", "ctx")} <= leaves and bool(self.eval(t)) != v:
+                return False
+        return True
+
+
+def candidate(p, P, M):
+    """A subterm of the coefficients that seems to be a close start from above. Only a guess."""
+    terms = [t for t in (*P, *M) if value(t) is None]
+    options = {u for t in terms for u in subterms(t).values()
+               if value(u) is None and u.op not in ("eq", "lt", "le") and p.hi(u) <= MAX}
+    options = sorted(options, key=lambda u: u.id)
+    scores = {u: 0.0 for u in options}
+    good = 0
+    for seed in range(400):
+        if good == 24 or not options:
+            break
+        s = Sample(p, [*P, *M], seed)
+        if not s.fits():
+            continue
+        good += 1
+        ps, ms = [s.eval(a) for a in P], [s.eval(a) for a in M]
+        below = lambda z: sum(a*z**i for i, a in enumerate(ps)) <= sum(a*z**i for i, a in enumerate(ms))
+        if not below(0):
+            continue
+        hi = 1
+        while below(hi) and hi < 1 << 600:
+            hi *= 2
+        lo = hi//2
+        while hi-lo > 1:
+            mid = (lo+hi)//2
+            lo, hi = (mid, hi) if below(mid) else (lo, mid)
+        keep = []
+        for u in options:
+            x = s.eval(u)
+            if x >= hi:
+                scores[u] += math.log2(x)-math.log2(hi)
+                keep.append(u)
+        options = keep
+    if good < 8 or not options:
+        return None
+    best = min(options, key=lambda u: (scores[u], u.id))
+    return best if scores[best]/good < 3 else None
+
+
+def newton(gen, p, P, M, ceiling=None):
+    """The greatest z with P(z) <= M(z), for M linear and P(0) <= M(0).
+
+    `ceiling` is a term that is known to violate the constraint.
+    """
     k = len(P)-1
     if not p.lo(P[-1]):
         def smaller(q):
-            return root(gen, q, trim(P[:-1]), M, name)
-        return either(gen, p, compare("eq", P[-1], ZERO), smaller, lambda q: newton(gen, q, P, M, name))
-    E = outside(p, P, M)
+            return root(gen, q, trim(P[:-1]), M, ceiling)
+        return either(gen, p, compare("eq", P[-1], ZERO), smaller, lambda q: newton(gen, q, P, M, ceiling))
+    if ceiling is not None and p.hi(ceiling) <= MAX >> 1:
+        E = p.hi(ceiling).bit_length()
+    else:
+        E, ceiling = outside(p, P, M), None
     slopes = [mul(a, lit(i)) for i, a in enumerate(P)][1:]
     for t in (*P, *M, *slopes):
         p.words(t)
     top = 1 << E
-    # An exponent e stands for 0, 1, 2, 4, ...; the lower one satisfies the constraint, the upper does not.
+    if ceiling is not None:
+        start, wide = p.one(ceiling), True
+    else:
+        guess = candidate(p, P, M)
+        wide = guess is not None
+        if wide:
+            # The guess is used only where it violates the constraint.
+            x = p.simplify(guess)
+            fine = compare("le", horner(P, x), horner(M, x))
+            if p.hi(x) > top:
+                fine = ite(compare("lt", lit(top), x), ONE, fine)
+            start = p.one(either(gen, p, fine, lambda q: octave(gen, q, P, M, E), lambda q: word((q.one(x),), top)))
+        else:
+            start = p.one(octave(gen, p, P, M, E))
+    return descend(gen, p, P, M, slopes, start, E, 1 << (E+1) if wide else 2)
+
+
+def octave(gen, p, P, M, E):
+    """The least violating number among 0, 1, 2, 4, ..., 2^E."""
     lo, hi = gen.fresh("lo"), gen.fresh("hi")
+    top = 1 << E
     q = Path(gen, p)
     gap = q.op("sub", hi, lo)
     q.out.append(Node("if", (), (q.op("eq", gap, 1),), line=p.line, blocks=([Node("break", (), (hi,))], [Node("yield")])))
@@ -307,8 +448,12 @@ def newton(gen, p, P, M, name):
     end = gen.fresh()
     p.out.append(Node("loop", (end,), (0, E+1), {"vars": (lo, hi), "bound": E.bit_length(), "solver": "octave",
                       "measure": f"{hi} - {lo}"}, (q.out,), p.line))
-    start = p.op("shr", 1, p.op("shl", end, 1))
-    # Newton steps from the upper power.
+    return word((p.op("shr", 1, p.op("shl", end, 1)),), top)
+
+
+def descend(gen, p, P, M, slopes, start, E, factor):
+    """Newton steps from a start at most `factor` times the first violating number."""
+    k, top = len(P)-1, 1 << E
     xn = gen.fresh("x")
     x = word((xn,), top)
     q = Path(gen, p)
@@ -344,15 +489,15 @@ def newton(gen, p, P, M, name):
     d = q.op("add", d, q.op("iszero", d))
     q.emit("continue", q.op("sub", xn, d))
     order = k-1 if p.leq(at(M, 1), at(P, 1)) else 2*(k-1)
-    n = rounds(k, order, precision, 2, E+1)
+    n = rounds(k, order, precision, factor, E+1)
     out = gen.fresh()
-    p.out.append(Node("loop", (out,), (start,), {"vars": (xn,), "bound": n+1, "measure": xn,
-                      "solver": f"newton degree={k} order={order} precision={precision} ratio=2 bits={E+1} rounds={n}"},
+    p.out.append(Node("loop", (out,), (start,), {"vars": (xn,), "bound": n+1, "measure": xn, "solver":
+                      f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}"},
                       (q.out,), p.line))
     return word((out,), top)
 
 
-def root(gen, p, P, M, name):
+def root(gen, p, P, M, ceiling=None):
     """The greatest z with P(z) <= M(z), where P(0) <= M(0) holds. Fails if there is none."""
     P, M = trim(P), trim(M)
     if len(P) <= 1:
@@ -365,10 +510,10 @@ def root(gen, p, P, M, name):
             raise Shape("linear on both sides")
         gen.oblige(p, [("need", compare("lt", ZERO, P[1]))])
         return div(sub(at(M, 0), P[0]), P[1])
-    return newton(gen, p, P, M, name)
+    return newton(gen, p, P, M, ceiling)
 
 
-def upper(gen, p, L, R, name):
+def upper(gen, p, L, R):
     """The greatest solution of L(n) <= R(n)."""
     if len(R) == 2 and len(L) <= 1:
         raise Shape("no greatest solution")
@@ -376,10 +521,10 @@ def upper(gen, p, L, R, name):
         gen.oblige(p, [("need", compare("le", at(L, 0), at(R, 0)))])
     else:
         raise Shape("zero may violate the constraint")
-    return root(gen, p, L, R, name)
+    return root(gen, p, L, R)
 
 
-def lower(gen, p, L, R, name):
+def lower(gen, p, L, R, ceiling=None):
     """The least solution of L(n) <= R(n) with n on the right."""
     zero = compare("le", at(L, 0), at(R, 0))
     if len(R) == 2 and len(L) <= 1:
@@ -390,7 +535,7 @@ def lower(gen, p, L, R, name):
 
     def search(q):
         # The complement R(z) + 1 <= L(z) is convex and contains zero.
-        return add(root(gen, q, [add(R[0], ONE), *R[1:]], L or [ZERO], name), ONE)
+        return add(root(gen, q, [add(R[0], ONE), *R[1:]], L or [ZERO], ceiling), ONE)
     return either(gen, p, zero, lambda q: ZERO, search)
 
 
@@ -477,12 +622,12 @@ def minimum(p, xs):
     return out
 
 
-def choose(gen, p, st, choice, test, name="n"):
+def choose(gen, p, st, choice, test, ceiling=None):
     n = term("word", (f"?{gen.version()}",), INF)
     inner = st.copy()
     inner.env.append(n)
     t, obls = gen.expr(p, inner, test)
-    return solve(gen, p, choice, [*needs(obls, n), *conjuncts(p.simplify(t))], n, name)
+    return solve(gen, p, choice, [*needs(obls, n), *conjuncts(p.simplify(t))], n, ceiling)
 
 
 def needs(obls, n):
@@ -498,8 +643,11 @@ def needs(obls, n):
     return out
 
 
-def solve(gen, p, choice, cs, n, name="n"):
-    """Pick a solution of all constraints, or fail if there is none."""
+def solve(gen, p, choice, cs, n, ceiling=None):
+    """Pick a solution of all constraints, or fail if there is none.
+
+    A least solution above `ceiling` may also fail: ceiling() evaluates that term.
+    """
     mine = []
     for c in cs:
         c = p.simplify(c)
@@ -512,7 +660,7 @@ def solve(gen, p, choice, cs, n, name="n"):
             gen.oblige(p, [("need", ZERO)])
         return ZERO
     try:
-        out = exactly(gen, p, choice, mine, n, name)
+        out = exactly(gen, p, choice, mine, n, ceiling)
     except Shape as e:
         try:
             if choice == "only":
@@ -535,7 +683,7 @@ def direction_of(cs, n):
     return ds.pop()
 
 
-def exactly(gen, p, choice, cs, n, name):
+def exactly(gen, p, choice, cs, n, ceiling=None):
     pairs = polynomials(gen, p, cs, n)
     up, down, both = [], [], []
     for l, r in pairs:
@@ -550,10 +698,18 @@ def exactly(gen, p, choice, cs, n, name):
     if choice == "greatest":
         if not down:
             raise Shape("no greatest solution")
-        out = minimum(p, [upper(gen, p, l, r, name) for l, r in down])
+        out = minimum(p, [upper(gen, p, l, r) for l, r in down])
         rest = up
     else:
-        out = maximum(p, [lower(gen, p, l, r, name) for l, r in up]) if up else ZERO
+        limit = None
+        if ceiling and len(up) == 1 and len(up[0][1]) > 2:
+            (l, r), = up
+            limit = p.simplify(ceiling())
+            gen.oblige(p, [("need", compare("le", horner(l, limit), horner(r, limit)))])
+        out = maximum(p, [lower(gen, p, l, r, limit) for l, r in up]) if up else ZERO
+        if limit is not None:
+            out = p.simplify(out)
+            p.assume(compare("le", out, limit))
         rest = down
         for l, r in down:
             if len(r) == 2 and not p.leq(at(l, 0), at(r, 0)):

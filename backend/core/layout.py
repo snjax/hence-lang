@@ -79,6 +79,9 @@ def pack(fields, enabled):
             used.append(0)
         out.append(Field(name, at, used[at], bits))
         used[at] += bits
+    # A field that has a word for itself owns all of it.
+    alone = [sum(f.offset == i for f in out) == 1 for i in range(len(used))]
+    out = [Field(f.name, f.offset, 0, 256) if alone[f.offset] else f for f in out]
     if len(used) > WINDOW:
         raise IRError("record has too many fields")
     return tuple(out), len(used)
@@ -110,6 +113,7 @@ def allocate(families, weights=None, packing=True):
         for f in small:
             fields, words = pack(f.fields, packing)
             size = 1 << scalar_bits(f.keys[0])
+            slot = (slot+size-1)//size*size     # a key is combined with its bank by OR
             places[f.name] = Place(f.name, "direct", slot, f.keys, fields, transient, size)
             slot += size*words
         tag = 0
@@ -142,6 +146,8 @@ def check(places):
                 size = 1 if p.kind == "scalar" else 1 << scalar_bits(p.keys[0])
                 step = 1 if p.kind == "scalar" else p.stride
                 spans += [(p.base+step*o, p.base+step*o+size) for o in offsets]
+                if any((p.base+step*o) % size for o in offsets):
+                    raise IRError(f"the bank of {p.name} is not aligned")
         spans.sort()
         for (a, b), (c, _) in zip(spans, spans[1:]):
             if c < b:

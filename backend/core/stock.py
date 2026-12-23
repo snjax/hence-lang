@@ -129,6 +129,41 @@ def scan(steps):
     return out
 
 
+def variables(e):
+    if not isinstance(e, list):
+        return set()
+    if e and e[0] == "var":
+        return {e[1]}
+    return {v for x in e for v in variables(x)}
+
+
+def ceiling(steps, v):
+    """An expression U such that the method fails with empty data unless variable v <= U.
+
+    It comes from a difference U - v that is certainly evaluated before any
+    failure with a reason and before any call.
+    """
+    def find(e):
+        if not isinstance(e, list) or not e:
+            return None
+        if e[0] == "sub" and e[2] == ["var", v] and all(u < v for u in variables(e[1])):
+            return e[1]
+        for x in e[1:2] if e[0] == "ite" else [k for k in e[2]] if e[0] == "read" else e[1:]:
+            u = find(x)
+            if u is not None:
+                return u
+        return None
+    for s in steps:
+        for e in (s.get("value"), s.get("test") if s["op"] != "choose" else None, s.get("target"), *s.get("keys", []),
+                  *s.get("args", []), *s.get("values", []), *s.get("change", [])[1:]):
+            u = find(e)
+            if u is not None:
+                return u
+        if s["op"] not in ("bind", "choose", "require", "write", "emit") or s["op"] == "require" and s["why"]:
+            return None
+    return None
+
+
 class Result:
     """How a region ended: with values, or by falling off its end."""
     def __init__(self, values=None):
@@ -396,7 +431,8 @@ class Stock:
                 st.env.append(self.eval(p, st, s["value"]))
             elif op == "choose":
                 from .solve import choose
-                st.env.append(choose(self, p, st, s["choice"], s["test"]))
+                top = ceiling(rest, len(st.env)) if s["choice"] == "least" else None
+                st.env.append(choose(self, p, st, s["choice"], s["test"], top and (lambda: self.eval(p, st, top))))
             elif op == "require":
                 self.need(p, st, s["test"], s["why"])
             elif op == "write":
@@ -547,9 +583,9 @@ class Stock:
     def apart(p, a, b):
         return any(value(p.simplify(compare("eq", x, y))) == 0 for x, y in zip(a, b))
 
-    def current(self, p, st, table, keys):
+    def current(self, p, st, table, keys, version=None):
         """The value a place holds now, which is not the entry value once the table was written."""
-        v = p.versions.get(table, st.base)
+        v = p.versions.get(table, st.base) if version is None else version
         if self.first and v == 0:
             return ZERO
         return self.read(p, table, keys, v) if v == st.base else term("read", table, keys, v)
@@ -770,20 +806,22 @@ class Stock:
             single = all(self.apart(p, a, b) or a == b and ca is not cb and self.exclusive(p, ca, cb)
                          for i, (a, ca) in enumerate(group) for b, cb in list(group)[:i])
             if single:
-                plans += [(table, k, cond, us) for (k, cond), us in group.items()]
+                # Distinct places keep their value while the others are written.
+                now = p.versions.get(table, st.base)
+                plans += [(table, k, cond, us, now) for (k, cond), us in group.items()]
             else:
                 for kinds in (("sub",), ("set",), ("add",)):
-                    plans += [(table, k, cond, part) for (k, cond), us in group.items()
+                    plans += [(table, k, cond, part, None) for (k, cond), us in group.items()
                               if (part := [u for u in us if u.kind in kinds])]
-        for table, keys, cond, us in plans:
+        for table, keys, cond, us, _ in plans:
             for u in us:
                 for t in (*keys, u.amount):
                     p.one(t) if p.hi(t) <= MAX else p.words(t)
-        for table, keys, cond, us in plans:
+        for table, keys, cond, us, now in plans:
             q = p if cond is None else Path(self, p)
             if cond is not None:
                 q.assume(cond)
-            cur = self.current(q, st, table, keys)
+            cur = self.current(q, st, table, keys, now)
             debits = [u for u in us if u.kind == "sub"]
             total = cur
             if debits:
