@@ -66,6 +66,15 @@ class Measurement(unittest.TestCase):
             rows = report["comparison"]
             self.assertEqual(sum(map(len, rows.values())), 9)
             self.assertTrue(all(r["core_minus_best"] > 0 for r in rows["losses"]))
+            self.assertEqual(report["references"], {})
+
+    def test_unequal_references_are_named(self):
+        """A reference that does less than the specification says so in its source, and the report repeats it."""
+        for workload, limit in ("exchange", "2^122"), ("pool", "2^56"):
+            source = {"exchange": "Exchange", "pool": "ThreePool"}[workload]
+            self.assertIn(limit, (core_suite.ROOT / f"bench/core/{source}.sol").read_text())
+            with mock.patch.object(core_packages, workload, lambda *_: {}):
+                self.assertIn(limit, core_packages.measure({workload: Path()}, False)["references"][workload])
 
     def test_a_bound_that_is_too_low(self):
         for verified in (True, False):

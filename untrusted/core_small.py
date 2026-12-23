@@ -19,7 +19,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 
-from core_suite import BOUND, DRIVER, ROOT, Failure, outcome, uncalled
+from core_suite import BOUND, DRIVER, ROOT, Failure, core_solvers, outcome, uncalled
 
 MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+))?"
 
@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--open", action="store_true", help="try the sources that are still open")
     parser.add_argument("--seconds", type=int, default=300, help="limit for each source")
     args = parser.parse_args()
+    core_solvers.find()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
     unmarked = [source.stem for source, (mark, _) in sources().items() if not mark]

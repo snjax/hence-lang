@@ -48,7 +48,7 @@ The last line of stdout is a JSON object. A verified package reports
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
    "deployment": [{"contract": NAME, "callee": NAME, "condition": TEXT}, ...],
-   "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
+   "premises": [{"assumption": NAME, "method": S, "condition": TEXT, "line": N}, ...],
    "axioms": [...], "native": [...], "solvers": [...],
    "tactics": "compiled" or "interpreted"}
 
@@ -87,18 +87,23 @@ before it. OTHERS is what every contract does that is called, {"answer": N, "cal
 call is the one that a called contract makes during the last one of "after". If the search finds no
 call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
-"callees" lists every contract passed with --callee. The theorem is about chains
-where a certified address holds exactly these bytes. "libraries" says the same
-of the library, which is a part of the contract: its gas counts in the bounds,
-and asking it does not count as a call. "premises" lists the stated behavior of
-contracts that nobody verified, as "assumptions" of the exported specification
-shows it. A callee known only by its interface adds no premise. A rejection
-reports
+"callees" lists every contract passed with --callee. The theorem relies on such a
+contract only at an address that was created from its package, with this creation
+code. It asks for this of each account by itself: an account with another contract
+at that address loses its own guarantee, and the others keep theirs. "deployment"
+says what the reader has to check for this when deploying. Its "condition" is a
+sentence, one for each CONTRACT and the CALLEE that it relies on. The list is empty
+without certified callees and upgrades. "libraries" names the library, which is a
+part of the contract: its gas counts in the bounds, and asking it does not count as
+a call. "premises" lists the stated behavior of contracts that nobody verified, as
+"assumptions" of the exported specification shows it. "line" is the line of the
+package's source that declares the assumption, and may be missing. A callee known
+only by its interface adds no premise. A rejection reports
 
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
-A "warning" in a rejection says that a solver was missing, and then the suite fails.
+The suite starts only if the solvers are there, and it fails if Z3 is missing in a run.
 KINDS and REASONS below list the values of K and R. "method" is null when the
 failing path ends before it selects a method. Any fault of a contract passed
 with --callee, or a missing one, has the reason "callee".
@@ -147,6 +152,9 @@ import subprocess
 import sys
 import threading
 from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import core_solvers
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/core/milestones.json"
@@ -312,7 +320,7 @@ def outcome(action, code, output):
         raise Failure(f"{action} printed no valid result") from exc
     need(valid, f"{action} printed a result that contradicts its exit code")
     # A rejection that a missing tool may have caused is no evidence, neither against a package nor for a control.
-    need("warning" not in data, f"{action} rejected without all of its tools: {data.get('warning')}")
+    need(not any("Z3 was needed and did not start" in (row.get("goal") or "") for row in data.get("open", ())), f"{action} rejected without Z3")
     return data
 
 
@@ -581,6 +589,18 @@ def image_digests(package):
     return {f"{k}Sha256": sha256(read_hex(package / f"{k}.hex")).hexdigest() for k in ("creation", "runtime")}
 
 
+def check_premises(rows, expected, sources):
+    """The theorem has exactly the expected premises. A line that a row names declares its assumption."""
+    order, plain = partial(json.dumps, sort_keys=True), [{k: v for k, v in row.items() if k != "line"} for row in rows]
+    need(sorted(plain, key=order) == sorted(expected, key=order), f"theorem has the premises {plain}, expected {expected}")
+    for row in rows:
+        if "line" in row:
+            texts = [text.splitlines() for text in sources]
+            need(type(row["line"]) is int and any(0 < row["line"] <= len(text) and re.search(
+                rf"\bassumption {re.escape(row['assumption'])}\b", text[row["line"] - 1]) for text in texts),
+                 f"line {row['line']} does not declare the assumption {row['assumption']}")
+
+
 def check_package(report, package, source, limit, premises=(), others=()):
     """Check what every verified package must state. Return its entries by signature."""
     names = {p.name for p in package.iterdir()}
@@ -594,8 +614,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     need(report.get("creations"), "report does not say which creations the theorem covers")
     need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
-    actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
-    need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
+    check_premises(report["premises"], premises, [(package / "source.hence").read_text(), *(joined(path) for _, path, _ in others)])
     bound = sorted(({"contract": name, **digests(path)} for name, _, path in others), key=order)
     need(sorted(report["callees"], key=order) == bound, "report binds different callees")
     folder = package / "library"
@@ -996,6 +1015,7 @@ def main():
     try:
         data = load()
         if not args.check:
+            core_solvers.find()
             run(data, only=args.milestone, ready_only=args.ready, jobs=args.jobs, part=part)
     except (Failure, OSError, KeyError, TypeError, ValueError) as exc:
         raise SystemExit(f"core suite: {type(exc).__name__}: {exc}") from exc

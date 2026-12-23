@@ -1,0 +1,35 @@
+// VERIFIED
+// Three places share a function that asks another contract and then searches for a root. One of them
+// asks twice, so it meets the same loop after another call and with another argument.
+contract RootOfPrice {
+  interface Feed { view price(): UInt }
+  endpoint Oracle using Feed
+
+  state feed: Oracle
+  state side, rest: UInt
+
+  constructor(source: Oracle) { feed = source }
+
+  transition root(units: UInt) {
+    let p = call feed.price()
+    require p <= 2^100 else "The price is too high"
+    let s = max ? { s^2 <= units * p }
+    return s
+  }
+
+  external view sideOf(units: UInt) {
+    require units <= 2^64
+    let s = root(units)
+    return s
+  }
+
+  external keep(units: UInt, more: UInt) {
+    require units <= 2^64 && more <= 2^64
+    let s = root(units)
+    let t = root(units + 3 * more)
+    side = s
+    rest = t
+  }
+
+  abi { view first = side, second = rest }
+}

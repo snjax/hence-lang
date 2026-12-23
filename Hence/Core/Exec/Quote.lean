@@ -27,6 +27,7 @@ deriving instance Lean.ToExpr for Exec.Sent
 deriving instance Lean.ToExpr for Exec.Sym
 deriving instance Lean.ToExpr for Exec.Kind
 deriving instance Lean.ToExpr for Exec.Leaf
+deriving instance Lean.ToExpr for Piece
 deriving instance Lean.ToExpr for Exec.Read
 deriving instance Lean.ToExpr for Exec.Row
 deriving instance Lean.ToExpr for Exec.Lowered

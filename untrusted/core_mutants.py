@@ -327,7 +327,8 @@ class Calls:
                 raise SystemExit("no random arguments suit the constructor")
             assert state[1] == code, "the constructor installs something else"
             storage = state[3]
-            storage = follow(storage, steps[:-1])
+            # A copy, since the state is also the recorded outcome of the last call.
+            storage = dict(follow(storage, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
             for _ in range(25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
@@ -434,8 +435,7 @@ def main():
     where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
     args = ap.parse_args()
     # A rejection that a missing solver may have caused says nothing about the mutant.
-    if missing := core.unsolved():
-        raise SystemExit(f"core_mutants: {missing}")
+    core.core_solvers.find()
     core.tactics("compiled", "core_mutants")
     rng, counts, holes = random.Random(args.seed), Counter(), 0
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:

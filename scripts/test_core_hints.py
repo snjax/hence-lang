@@ -14,8 +14,8 @@ from backend.core import codegen, stock
 SOURCE = core.ROOT / "tests/core/Powers.hence"
 
 
-def compiled(path):
-    return codegen.compile(stock.lower(json.loads(core.specification(path)))[0], codegen.Options(packing=False))
+def compiled(path, library=None):
+    return codegen.compile(stock.lower(json.loads(core.specification(path)))[0], codegen.Options(packing=False), library=library or {})
 
 
 def heads(hints):
@@ -53,6 +53,14 @@ class Hints(unittest.TestCase):
                 self.assertIsNone(core.endless(out))
                 bare = core.endless(SimpleNamespace(runtime=out.runtime, hints={}))
                 self.assertEqual(bare is None, not out.hints.get("loops"))
+
+    def test_a_child_with_a_loop_is_data(self):
+        """Read as code, the bytes of the exchange inside of its factory look like a loop."""
+        folder = core.ROOT / "examples/core/uniswap"
+        child = compiled(folder / "Exchange.hence")
+        maker = compiled(folder / "Factory.hence", {"Exchange": child})
+        self.assertIn(child.creation, maker.runtime)
+        self.assertIsNone(core.endless(maker))
 
 
 if __name__ == "__main__":

@@ -520,10 +520,25 @@ class Gate(unittest.TestCase):
                 core_small.main()
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
 
+    def test_lines_of_premises(self):
+        text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
+        row = dict(assumption="Positive", method="price()", condition="0 < price()")
+        for given in row, dict(row, line=2):
+            core_suite.check_premises([given], [row], [text])
+        for line in 0, 1, 3, 4, "2", True, None:
+            with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+                core_suite.check_premises([dict(row, line=line)], [row], [text])
+        with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
+            core_suite.check_premises([dict(row, line=2, condition="0 <= price()")], [row], [text])
+
     def test_missing_solver(self):
-        said = json.dumps({"status": "rejected", "reason": "condition", "open": [], "warning": "Z3 does not answer"})
-        with self.assertRaisesRegex(core_suite.Failure, "without all of its tools: Z3"):
-            core_suite.outcome("verify", 3, said)
+        said = {"status": "rejected", "reason": "condition", "open": [{"method": None, "goal": "x < y"}]}
+        self.assertEqual(core_suite.outcome("verify", 3, json.dumps(said)), said)
+        # Hence/Core/Tactic/Solver.lean writes this next to a goal that stays open.
+        said["open"].append({"method": None, "goal": "no proof\nZ3 was needed and did not start with `python3 scripts/solver_server.py`"})
+        with self.assertRaisesRegex(core_suite.Failure, "rejected without Z3"):
+            core_suite.outcome("verify", 3, json.dumps(said))
+        self.assertIn("Z3 was needed and did not start", (Path(__file__).resolve().parents[1] / "Hence/Core/Tactic/Solver.lean").read_text())
 
     def test_small_sources_do_what_their_marks_say(self):
         # The verdict of the engine, and whether a source with this mark may have it.
