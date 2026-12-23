@@ -13,7 +13,7 @@ open World.Execution Storage Sound
 
 namespace Abi
 open EVM
-open Spec (Wire Slot)
+open Spec (Wire Slot flat accepts)
 
 /-- The first `n` pieces of `w` bytes. -/
 def split (w n : Nat) (data : Bytes) : List Nat :=
@@ -53,6 +53,9 @@ theorem carried {w : Wire} {v : Nat} (ok : Abi.fits w = true) (h : w.carries v =
   | pair => exact of_decide_eq_true h
   | string => cases ok
 
+/-- What `received` can read: a string, or a value that fits its words. -/
+def Slot.fits (s : Slot) : Bool := s.wire matches .string || Abi.fits s.wire
+
 private theorem word_mod {v n : Nat} (h : v < 2^256) (e : 256^n = 2^256) : v % 256^n = v := by
   rw [e]; exact Nat.mod_eq_of_lt h
 
@@ -73,10 +76,9 @@ private theorem halves {v : Nat} (h : v < 2^512) :
   rw [e,Nat.mod_eq_of_lt low]
   exact Nat.div_add_mod' v modulus
 
-/-- Encoded values come back. -/
-theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
-    (ok : ∀ s ∈ ss, fits s.wire = true) (len : ss.length = vs.length)
-    (h : ((ss.zip vs).all fun (s,n) => s.accepts n) = true) :
+/-- Words come back if every value fits its own. -/
+theorem values_written (ss : List Slot) (vs : List Nat) (rest : Bytes) (len : ss.length = vs.length)
+    (h : ∀ x ∈ ss.zip vs, if x.1.wire = .pair then x.2 < 2^512 else x.2 < 2^256) :
     values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
       (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
   have e : (256:Nat)^32 = 2^256 := by rw [show 256 = 2^8 from rfl,← Nat.pow_mul]
@@ -86,10 +88,9 @@ theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
     cases vs with
     | nil => cases len
     | cons v vs =>
-      simp only [List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at h
-      have tail := ih vs (fun x m => ok x (List.mem_cons_of_mem _ m)) (Nat.succ.inj len) h.2
-      have bound := carried (ok s List.mem_cons_self)
-        (v := v) (by have := h.1; simp only [Slot.accepts,Bool.and_eq_true] at this; exact this.2)
+      have tail := ih vs (Nat.succ.inj len) fun x m => h x (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ m)
+      have bound := h (s,v) (by rw [List.zip_cons_cons]; exact List.mem_cons_self)
+      dsimp only at bound
       rw [List.zip_cons_cons,List.flatMap_cons,List.append_assoc,List.map_cons,List.sum_cons]
       dsimp only
       by_cases pair : s.wire = .pair
@@ -112,15 +113,86 @@ theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
         · next x _ => exact absurd x pair
         · rw [tail]
 
+/-- Encoded values come back. -/
+theorem values_encoded (ss : List Slot) (vs : List Nat) (rest : Bytes)
+    (ok : ∀ s ∈ ss, fits s.wire = true) (len : ss.length = vs.length)
+    (h : ((ss.zip vs).all fun (s,n) => s.accepts n) = true) :
+    values ss (split 32 ((ss.map fun s => Wire.words s.wire).sum)
+      (((ss.zip vs).flatMap fun (s,v) => write (32 * Wire.words s.wire) v) ++ rest)) = vs := by
+  refine values_written ss vs rest len fun (s,v) m => ?_
+  have here := List.all_eq_true.mp h _ m
+  simp only [Slot.accepts,Bool.and_eq_true] at here
+  exact carried (ok s (List.of_mem_zip m).1) here.2
+
+/-- The words of the head fit, those that point to a string included. -/
+theorem fronts_fit (xs : List (Slot × Nat)) (next : Nat) (ok : ∀ x ∈ xs, Slot.fits x.1 = true ∧ x.1.accepts x.2 = true)
+    (small : next + (xs.flatMap fun (s,v) => tail s v).length < 2^64) :
+    ∀ x ∈ (xs.map (·.1)).zip (fronts next xs), if x.1.wire = .pair then x.2 < 2^512 else x.2 < 2^256 := by
+  induction xs generalizing next with
+  | nil => nofun
+  | cons x xs ih =>
+    obtain ⟨s,v⟩ := x
+    rw [List.flatMap_cons,List.length_append,← Nat.add_assoc] at small
+    intro y m
+    rw [List.map_cons,fronts,List.zip_cons_cons] at m
+    rcases List.mem_cons.mp m with rfl | m
+    · have ⟨fit,ok⟩ := ok (s,v) List.mem_cons_self
+      dsimp only at fit ok ⊢
+      by_cases text : s.wire = .string
+      · rw [text]
+        exact Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)) small)
+          (show 2^64 < 2^256 by decide)
+      · unfold Slot.fits at fit
+        simp only [Slot.accepts,Bool.and_eq_true] at ok
+        have here := carried (w := s.wire) (v := v)
+          (by cases e : s.wire <;> first | (rw [e] at fit; exact fit) | exact absurd e text) ok.2
+        have same : (match s.wire with | .string => next | _ => v) = v := by
+          split
+          · next e => exact absurd e text
+          · rfl
+        exact Eq.mpr (congrArg (fun n => if s.wire = .pair then n < 2^512 else n < 2^256) same) here
+    · exact ih _ (fun x m => ok x (List.mem_cons_of_mem _ m)) small y m
+
+/-- Decoding gives back the arguments, strings included. -/
+theorem received_encoded {slots : List Slot} {args : List Nat} (fit : (flat slots).all Slot.fits = true)
+    (typed : accepts slots args = true) (small : (encode slots args).length < 2^64) :
+    lies slots (encode slots args) (split 32 (words slots) (encode slots args)) = true ∧
+      received slots (encode slots args) (split 32 (words slots) (encode slots args)) = args := by
+  unfold accepts at typed
+  rw [Bool.and_eq_true,beq_iff_eq] at typed
+  have one : ((flat slots).zip args).map (·.1) = flat slots := List.map_fst_zip (Nat.le_of_eq typed.1)
+  have two : ((flat slots).zip args).map (·.2) = args := List.map_snd_zip (Nat.le_of_eq typed.1.symm)
+  have sum : (((flat slots).zip args).map fun (s,_) => Wire.words s.wire).sum = words slots := by
+    rw [zip_words typed.1]; rfl
+  have good : ∀ x ∈ (flat slots).zip args, Slot.fits x.1 = true ∧ x.1.accepts x.2 = true := fun x m =>
+    ⟨List.all_eq_true.mp fit _ (List.of_mem_zip m).1,List.all_eq_true.mp typed.2 x m⟩
+  unfold lies received
+  unfold encode layout at small ⊢
+  rw [sum] at small ⊢
+  generalize (flat slots).zip args = xs at *
+  have long : (heads (32*words slots) xs).length = 32*words slots := by rw [heads_length,sum]
+  have back := tails_back xs (heads (32*words slots) xs) small
+  rw [List.length_append,long] at small
+  have front := values_written (xs.map (·.1)) (fronts (32*words slots) xs) (xs.flatMap fun (s,v) => tail s v)
+    (by rw [List.length_map,fronts_length]) (fronts_fit xs _ good small)
+  rw [← heads_fronts,List.map_map] at front
+  rw [show (List.map ((fun s => Wire.words s.wire) ∘ fun x => x.1) xs).sum = words slots from sum] at front
+  rw [long,one,two] at back
+  rw [one] at front
+  rw [front]
+  exact back
+
 end Abi
 
 namespace Exec
 
-/-- Words that an initcode of length `n` finds behind itself. -/
+/-- The head of the arguments that an initcode of length `n` finds behind itself. -/
+def behind (P : Package) (n : Nat) (σ : Val) : List Nat :=
+  (List.range (Abi.words P.spec.creation.inputs)).map fun i => read 32 ((σ.buf .code).drop (n+32*i))
+
+/-- These arguments. -/
 def supplied (P : Package) (n : Nat) (σ : Val) : List Nat :=
-  Abi.values (Spec.flat P.spec.creation.inputs)
-    ((List.range (Abi.words P.spec.creation.inputs)).map fun i =>
-      read 32 ((σ.buf .code).drop (n+32*i)))
+  Abi.received P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ)
 
 /-- What the prover owes for one path of the initcode. -/
 def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (args : List Nat) : Prop :=
@@ -130,7 +202,7 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
   | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
   | .returned => ∃ r, flow = .done r ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      r.state = post σ rows Spec.State.empty
+      Wrote P σ rows Spec.State.empty r.state
 
 /-- `n` is the length of the initcode without arguments. -/
 def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
@@ -138,7 +210,8 @@ def Founding (P : Package) (n : Nat) (l : Leaf) : Basis → Prop
   | .void => l.Void
   | .table L => ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → L.Holds σ Spec.State.empty →
     σ.frame.readOnly = false →
-    (σ.buf .code).length = n + 32 * Abi.words P.spec.creation.inputs →
+    (σ.buf .code).length = n + Abi.extent P.spec.creation.inputs (supplied P n σ) →
+    Abi.lies P.spec.creation.inputs ((σ.buf .code).drop n) (behind P n σ) = true →
     Spec.accepts P.spec.creation.inputs (supplied P n σ) = true → P.Ticks σ.base.ledger.state.timestamp.val →
     l.Founds P L.writes σ (supplied P n σ)
 
@@ -154,8 +227,8 @@ end Exec
 open Exec in
 /-- Everything about a creation that is computed. -/
 def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : Part) : Bool :=
-  decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) &&
-  decide (init.length + 32 * Abi.words P.spec.creation.inputs ≤ 49152) &&
+  decide (init.length = n) && P.sane && (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits &&
+  decide (init.length + Abi.size P.spec.creation.inputs ≤ 49152) &&
   EVM.Deployment.validCode P.runtime &&
   (match exec (Code.ofBytes init) fuel {} with
     | .ok ls => decide (ls = part.map (·.1))
@@ -173,20 +246,23 @@ theorem Leaf.Presumes.code (h : l.Presumes P init σ o) : σ.buf .code = P.initc
   rw [h.base,h.frame]
   exact ite_eq_left rfl
 
-theorem Leaf.Presumes.supplied (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
-    (fits : (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) = true)
-    (h : l.Presumes P init σ o) : Exec.supplied P init.length σ = o.args := by
-  have ok := h.args
-  unfold Spec.accepts at ok
-  rw [Bool.and_eq_true,beq_iff_eq] at ok
+theorem Leaf.Presumes.supplied (wire : P.spec.creation.inputs.all Abi.Slot.taken = true)
+    (fits : (Spec.flat P.spec.creation.inputs).all Abi.Slot.fits = true)
+    (size : init.length + Abi.size P.spec.creation.inputs ≤ 49152)
+    (h : l.Presumes P init σ o) :
+    Abi.lies P.spec.creation.inputs ((σ.buf .code).drop init.length) (behind P init.length σ) = true ∧
+      Exec.supplied P init.length σ = o.args := by
+  have long := Package.initcode_le (init := init) wire h.args
+  unfold Package.initcode at long
+  rw [List.length_append] at long
+  have back := Abi.received_encoded (args := o.args) fits h.args (Nat.lt_of_le_of_lt (m := 49152) (by omega) (by decide))
+  have words : behind P init.length σ = Abi.split 32 (Abi.words P.spec.creation.inputs) (Abi.encode P.spec.creation.inputs o.args) := by
+    unfold behind Abi.split
+    refine List.map_congr_left fun i _ => ?_
+    rw [h.code,Package.initcode,← List.drop_drop,List.drop_left]
   unfold Exec.supplied
-  rw [h.code]
-  have back := Abi.values_encoded _ o.args [] (List.all_eq_true.mp fits) ok.1 ok.2
-  rw [List.append_nil] at back
-  refine Eq.trans ?_ back
-  refine congrArg _ (List.map_congr_left fun i _ => ?_)
-  unfold Package.initcode
-  rw [← List.drop_drop,List.drop_left,Abi.encode_static wire]
+  rw [words,h.code,Package.initcode,List.drop_left]
+  exact back
 
 theorem Leaf.Presumes.blank (h : l.Presumes P init σ o) :
     σ.base.ledger.state.current σ.frame.owner = fun _ => 0 := by
@@ -205,7 +281,9 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
     unfold Package.Stands
     rw [h.blank]
     have : P.cells Spec.State.empty = fun _ => 0 := by
-      funext c; unfold Package.cells; split <;> rfl
+      funext c; unfold Package.cells; split
+      · exact Piece.of_zero _
+      · rfl
     rw [this]
     exact .empty
   tick := h.tick
@@ -238,7 +316,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     (all : ∀ y ∈ part, Founding P n y.1 y.2) : P.Built init need := by
   simp only [checkInit,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
-  have wire : P.spec.creation.inputs.all Abi.Slot.static = true := by
+  have wire : P.spec.creation.inputs.all Abi.Slot.taken = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
     exact sane.2.1.1.1.1.1.1.2
   refine ⟨size,deposit,wire,?_⟩
@@ -263,9 +341,9 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     | .table L, low, cond =>
     have lk := Leaf.lowers_is low
     have ⟨eqs,_,stand⟩ := lower_holds sane h.placed (fun e m => by rw [none_] at m; contradiction) lk
-    have args := h.supplied wire fits
+    have ⟨inside,args⟩ := h.supplied wire fits size
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args) h.tick
+      (by rw [args,h.code]; exact Package.initcode_length h.args) inside (by rw [args]; exact h.args) h.tick
     rw [args] at ask
     unfold Leaf.Founds at ask
     unfold Leaf.Begins
@@ -278,7 +356,7 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
       obtain ⟨r,flow,logs,state⟩ := ask
       have data := h.returns (by simpa [k] using out)
       refine ⟨data,r,flow,Spec.create_valid flow,logs,?_⟩
-      rw [state]
+      rw [← state.holds]
       have epoch : l.state.epoch = 0 := by
         unfold Leaf.plain at plain
         simp only [Bool.and_eq_true,decide_eq_true_eq] at plain

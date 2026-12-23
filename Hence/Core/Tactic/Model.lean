@@ -55,6 +55,21 @@ def eq? (e : Expr) : Option (Expr × Expr) :=
   | .app (.app (.app (.const ``Eq _) t) a) b => if t.isConstOf ``Nat then some (a,b) else none
   | _ => none
 
+/-- The facts `v = t` that define a variable, by their places. A word that the code compares with a number
+has two equations, in any order: its operation is the definition, and the number says something about
+the word. Only a variable without an operation is defined by a number or by another variable. -/
+def definitions (facts : Array Expr) : Std.HashMap FVarId Nat := Id.run do
+  let mut out : Std.HashMap FVarId Nat := {}
+  let mut given : Std.HashSet FVarId := {}
+  for h : i in [0:facts.size] do
+    let some (.fvar v,t) := eq? facts[i] | continue
+    if t.containsFVar v then continue
+    let plain := (lit? t).isSome || t.isFVar
+    if !out.contains v || given.contains v && !plain then
+      out := out.insert v i
+      given := if plain then given.insert v else given.erase v
+  return out
+
 /-- Subterms with a given head. -/
 partial def heads (test : Expr → Bool) (e : Expr) (acc : ExprSet := {}) : ExprSet := Id.run do
   if e.hasLooseBVars then return acc

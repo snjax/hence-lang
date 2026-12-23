@@ -2,6 +2,7 @@ import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
+import Hence.Core.Tactic.Trust
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -39,6 +40,13 @@ private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
   try
     withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
   catch e => setEnv env; throw e
+
+/-- Adds a declaration of another thread. Code does not move with it, and the audit runs the statements
+about these definitions once more, so they are compiled again. -/
+private def adopt (decl : Declaration) : MetaM Unit := do
+  if decl matches .defnDecl _ then
+    try admit (compile := true) decl catch _ => admit decl
+  else admit decl
 
 def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
@@ -85,17 +93,10 @@ def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := 
   let value ← withSynthesize <| elabTermEnsuringType tac type
   theorem_ name type value
 
-/-- Assumptions of a certificate: the logic, and evaluations by compiled code
-that are part of the same certificate. -/
-def audit (root : Name) : MetaM Unit := do
+/-- A theorem rests only on the logic, on results of compiled code and on answers of a solver in this run. -/
+def audit (root : Name) (again : Bool := false) : MetaM Unit := do
   let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  for a in ← collectAxioms root do
-    if [``propext,``Classical.choice,``Quot.sound].contains a then continue
-    -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
-    if a.components.contains `_native && a.components.contains `native_decide then continue
-    -- statements that the solver has proved in this very run
-    if ← Tactic.Solver.justified a then continue
-    throwError "{root} assumes {a}"
+  discard <| Tactic.Trust.grounds root again
 
 /-- Proves a statement by one run of the prover. -/
 private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
@@ -316,6 +317,10 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let cuts := priced P.spec P.code loops needs
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs}
 
+/-- The places of the tables, if the contract stores strings or this method receives some. -/
+private def Session.texts (s : Session) (inputs : List Spec.Slot) : Option (List (String × Place)) :=
+  if s.P.places.any (·.2.part != .whole) || inputs.any (·.wire == .string) then some s.P.places else none
+
 /-- What is known where the code begins. -/
 private def Session.start (s : Session) (w : Exec.Way) : Exec.Sym := Exec.Route.start (w.given s.needs ++ w.route s.P.spec)
 
@@ -523,7 +528,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
         | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
         | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
         | _ => pure ()
-        admit d
+        adopt d
       let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
       let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
         | some t, _ => basis t
@@ -607,7 +612,7 @@ private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Exc
       | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
       | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
       | _ => pure ()
-      admit d
+      adopt d
     let some (leaf,uses) := used[i]? | throwError "a condition was dropped"
     let name := s.root ++ Name.mkSimple s!"shared_{i}"
     lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
@@ -672,7 +677,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | some .window, .method m | some .window, .receive m => some <| path {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
-              guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
+              guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch
+              texts := s.texts m.inputs}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
@@ -682,7 +688,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
               package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
-              limits := if w.doors s.P = [0] then s.P.limits else []}
+              limits := if w.doors s.P = [0] then s.P.limits else []
+              texts := s.texts m.inputs}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
@@ -743,7 +750,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
         founding {
           package := s.package, spec := s.P.spec, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true
-          start := code.length} g
+          start := code.length, texts := s.texts s.P.spec.creation.inputs} g
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
@@ -754,13 +761,13 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
 
 /-- Reasons that a proof may exclude. The others come from outside the contract. -/
 private def implicit : Spec.Cause → Bool
-  | .arguments | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
+  | .arguments _ | .ether | .static | .reentry _ | .call .. | .send _ | .create _ => false
   | _ => true
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists stays
 in the list, so nothing is owed here. -/
 def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
-  let homes := s.P.places.filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
+  let homes := (s.P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
   let mut skips : List (List Nat) := []
   let mut lits : Array Expr := #[]
@@ -828,10 +835,11 @@ private def Session.calling (s : Session) (x : Option (TSyntax ``loopsFrom)) : M
   | .ok rs => return {s with routines := rs}
   | .error e => throwErrorAt x "the functions cannot be read: {e}"
 
-private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) : MetaM Session := do
+private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) (needs : Exec.Needs := []) :
+    MetaM Session := do
   let package ← realizeGlobalConstNoOverloadWithInfo pkg
   let P ← evalAs Package (.const ``Package []) (.const package [])
-  (← Session.open_ root ref package (← loopsOf P.runtime hints)).calling hints
+  (← Session.open_ root ref package (← loopsOf P.runtime hints) needs).calling hints
 
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
@@ -852,10 +860,7 @@ elab "core_library " name:ident " for " pkg:ident " requires " text:ident hints:
   let needs ← match Exec.Hint.needs hint with
     | .ok ns => pure ns
     | .error e => throwErrorAt text "the bounds of the arguments cannot be read: {e}"
-  let package ← realizeGlobalConstNoOverloadWithInfo pkg
-  let P ← evalAs Package (.const ``Package []) (.const package [])
-  let s ← Session.open_ root name package (← loopsOf P.runtime hints) needs
-  let s ← s.calling hints
+  let s ← session root name pkg hints needs
   let s := {s with contract := some s.P.spec.name}
   unless s.P.computes do
     s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a library has no state and calls nobody"}
@@ -894,7 +899,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
-  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a fixed length"
+  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a form that the encoding knows"
   let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
   prove (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
 

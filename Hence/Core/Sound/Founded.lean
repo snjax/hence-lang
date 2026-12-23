@@ -10,32 +10,34 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Execution Storage Sound
 
-/-- What a deployer chooses. -/
+/-- What a deployer chooses. The default sender is some account that is not precompiled. -/
 structure Sample where
   args : List Nat := []
   value : Nat := 0
   time : Nat := 0
+  sender : Nat := 0xde9107e5
   deriving Repr, DecidableEq, Inhabited
 
 namespace Sample
 variable (x : Sample) (P : Package) (init : Bytes) (need : Nat)
 
-/-- Some account that is not precompiled. -/
-def deployer : Address := ⟨0xde9107e5,by decide⟩
+def deployer : Address := Fin.ofNat _ x.sender
 def place : Address := ⟨0xc0de00000000000000000001,by decide⟩
 
 /-- The deployer owns what it sends, and nothing else exists. -/
 def world : State :=
-  {ledger := {state := {timestamp := Fin.ofNat _ x.time}, balance := fun a => if a = deployer then x.value else 0}}
+  {ledger := {state := {timestamp := Fin.ofNat _ x.time}, balance := fun a => if a = x.deployer then x.value else 0}}
 
 def gas : Nat := EVM.Deployment.base (init ++ Abi.encode P.spec.creation.inputs x.args) + need
 
 /-- A transaction with exactly the gas that the certificate asks for. -/
-def order : Order := {world := x.world, sender := deployer, me := place, value := x.value, gas := x.gas P init need, args := x.args}
+def order : Order := {world := x.world, sender := x.deployer, me := place, value := x.value, gas := x.gas P init need, args := x.args}
 
 /-- Computed: the contract exists afterwards. -/
 def founds : Bool :=
   Spec.accepts P.spec.creation.inputs x.args && decide (x.value < modulus) && decide (x.gas P init need < modulus) &&
+  -- nobody creates itself
+  decide (x.deployer ≠ place) &&
   (match P.clock with | none => true | some n => decide (x.time % modulus < 2^n)) &&
   match birth (H := Hash.keccak) (x.order P init need) (P.initcode init (x.order P init need)) with
   | some (.created _) => true
@@ -53,11 +55,11 @@ structure Package.Founded (P : Package) (init : Bytes) (need : Nat) (x : Sample)
 theorem Package.Founded.of_check {P : Package} {init : Bytes} {need : Nat} {x : Sample}
     (ok : x.founds P init need = true) : P.Founded init need x := by
   simp only [Sample.founds,Bool.and_eq_true,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨args,value⟩,gas⟩,clock⟩,made⟩ := ok
+  obtain ⟨⟨⟨⟨⟨args,value⟩,gas⟩,_⟩,clock⟩,made⟩ := ok
   refine ⟨⟨rfl,rfl,rfl,rfl,show World.Calls.precompile Sample.place = false by decide,?_,?_,gas⟩,args,fun n e => ?_,?_⟩
-  · change _ ≤ if Sample.deployer = Sample.deployer then x.value else 0
+  · change _ ≤ if x.deployer = x.deployer then x.value else 0
     rw [ite_eq_left rfl]; exact Nat.le_refl _
-  · change supply (fun a => if a = Sample.deployer then x.value else 0) < _
+  · change supply (fun a => if a = x.deployer then x.value else 0) < _
     rw [supply_only]; exact value
   · rw [e] at clock
     exact of_decide_eq_true clock

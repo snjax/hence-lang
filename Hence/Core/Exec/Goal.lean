@@ -6,9 +6,23 @@ reads and the flow of one method. Slots, hashes and memory are gone. -/
 namespace Hence.Core
 open EVM World World.Execution
 
+/-- The family has this field, and an entry for all keys of these types. A key without a bound is a word. -/
+def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : Storage.Entry → Bool
+  | .scalar slots => keys.isEmpty && field < slots.length
+  | .direct banks bits => (match keys with | [k] => k.bound.getD modulus ≤ 2^bits | _ => false) && field < banks.length
+  | .hashed _ widths fields => keys.length == widths.length && field < fields &&
+      (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
+
+/-- Every table has a cell of its own, and one that holds strings has a cell of its own for the length and for each
+word. Without one, `Stands` would say nothing about this part. Two parts never share a cell. -/
+def Package.housed (P : Package) : Bool :=
+  decide (P.places.map fun p => (p.1,p.2.part)).Nodup && decide (P.places.map fun p => (p.2.entry,p.2.field)).Nodup &&
+    P.spec.tables.all fun t => t.value.pieces.all fun part => P.places.any fun (name,p) =>
+      name == t.name && p.part == part && (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
-  P.layout.check && decide (P.places.map (·.1)).Nodup && Abi.static P.spec
+  P.layout.check && P.housed && Abi.static P.spec
 
 namespace Exec
 
@@ -18,12 +32,14 @@ structure Read where
   keys : List W
   /-- The call after which the tables are read, or zero for those at entry. -/
   epoch : Nat := 0
+  part : Piece := .whole
   deriving Repr, DecidableEq
 
 structure Row where
   table : String
   keys : List W
   value : W
+  part : Piece := .whole
   deriving Repr, DecidableEq
 
 /-- `same` rewrites a comparison of two slots into one of their keys. -/
@@ -50,6 +66,7 @@ def W.parts : W → List W
     (if a.hashes || b.hashes then [.bin .eq a b] else []) ++ a.parts ++ b.parts
   | .bin _ a b | .cons a b => a.parts ++ b.parts
   | .mulmod a b m | .ite a b m => a.parts ++ b.parts ++ m.parts
+  | .fetch _ a => a.parts
   | .sel e k => .sel e k :: k.parts
   | .tsel _ k | .hash k => k.parts
   | _ => []
@@ -71,13 +88,13 @@ def keysEqual : List W → List W → W
   | a :: as, b :: bs => .bin .and (.bin .eq a b) (keysEqual as bs)
   | _, _ => .lit 0
 
-def tableAt (P : Package) (c : Spot) : Option String :=
-  (P.places.find? fun p => p.2.entry = c.entry ∧ p.2.field = c.field).map (·.1)
+def tableAt (P : Package) (c : Spot) : Option (String × Piece) :=
+  (P.places.find? fun p => p.2.entry = c.entry ∧ p.2.field = c.field).map fun p => (p.1,p.2.part)
 
 section
 variable (P : Package) (l : Leaf)
 
-def Leaf.spot (k : W) : Option (Spot × String) := do
+def Leaf.spot (k : W) : Option (Spot × String × Piece) := do
   let c ← spotOf P.layout l.state.path l.state.asks k
   return (c,← tableAt P c)
 
@@ -86,7 +103,7 @@ def Leaf.read (t : W) : Except String (Option Read) :=
   | .sel e k =>
     if e ≠ 0 ∧ e ∉ l.epochs then .error s!"pc {l.state.pc}: a loop reads storage after a call that left methods open" else
     match l.spot P k with
-    | some (c,name) => .ok (some ⟨t,name,c.keys,e⟩)
+    | some (c,name,part) => .ok (some ⟨t,name,c.keys,e,part⟩)
     | none => .error s!"pc {l.state.pc}: read outside the layout"
   | _ => .ok none
 
@@ -100,14 +117,14 @@ def Leaf.compare (t : W) : Option (W × W) :=
 
 def Leaf.row : W × W → Except String Row
   | (k,v) => match l.spot P k with
-    | some (c,name) => .ok ⟨name,c.keys,v⟩
+    | some (c,name,part) => .ok ⟨name,c.keys,v,part⟩
     | none => .error s!"pc {l.state.pc}: write outside the layout"
 
 /-- The tables that live in a slot of their own. -/
 def _root_.Hence.Core.Package.words : List String :=
   P.places.filterMap fun (t,p) => match P.layout.entries[p.entry]? with
     | some (.scalar slots) =>
-      if p.field < slots.length ∧ tableAt P ⟨p.entry,[],p.field⟩ = some t then some t else none
+      if p.field < slots.length ∧ tableAt P ⟨p.entry,[],p.field⟩ = some (t,.whole) then some t else none
     | _ => none
 
 def Leaf.lower : Except String Lowered := do
@@ -121,11 +138,65 @@ end
 
 variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
 
-/-- The tables after the writes of a leaf, latest first. -/
+/-- The tables after the writes of a leaf, latest first. This is for tables whose values fit one word. -/
 def post (σ : Val) (rows : List Row) (s : Spec.State) : Spec.State :=
   rows.foldr (fun r s t ks => if t = r.table ∧ ks = r.keys.map (W.den σ) then r.value.den σ else s t ks) s
 
-theorem Leaf.spot_is (h : l.Placed P σ s) {k : W} {c : Spot} {t : String}
+/-- What the storage words say: a number for each part of a table. -/
+abbrev Words := String → Piece → List Nat → Nat
+
+def spread (s : Spec.State) : Words := fun t p ks => p.of (s t ks)
+
+/-- The words after the writes of a leaf, latest first. -/
+def written (σ : Val) (rows : List Row) (w : Words) : Words :=
+  rows.foldr (fun r w t p ks => if (t = r.table ∧ p = r.part) ∧ ks = r.keys.map (W.den σ) then r.value.den σ else w t p ks) w
+
+/-- The writes of a leaf turn the tables `s` into `t`, as far as storage shows them. -/
+def Wrote (P : Package) (σ : Val) (rows : List Row) (s t : Spec.State) : Prop :=
+  ∀ x ∈ P.places, ∀ ks, spread t x.1 x.2.part ks = written σ rows (spread s) x.1 x.2.part ks
+
+/-- The storage that these words prescribe. -/
+def _root_.Hence.Core.Package.hold (P : Package) (w : Words) (c : Storage.Cell) : Nat :=
+  match P.places.find? (fun p => p.2.entry = c.entry ∧ p.2.field = c.field) with
+  | some (t,p) => w t p.part c.keys
+  | none => 0
+
+omit H in
+theorem hold_spread (s : Spec.State) : P.hold (spread s) = P.cells s := rfl
+
+theorem Wrote.holds {rows : List Row} {t : Spec.State} (h : Wrote P σ rows s t) :
+    P.hold (written σ rows (spread s)) = P.cells t := by
+  rw [← hold_spread]
+  funext c
+  unfold Package.hold
+  split
+  · next find => exact (h _ (List.mem_of_find?_eq_some find) _).symm
+  · rfl
+
+/-- No table holds strings. -/
+def plain (P : Package) (rows : List Row) : Bool :=
+  rows.all (·.part = .whole) && P.places.all (·.2.part = .whole)
+
+/-- Without strings the final tables are known as a whole. -/
+theorem wrote_plain {rows : List Row} (h : plain P rows = true) : Wrote P σ rows s (post σ rows s) := by
+  simp only [plain,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at h
+  obtain ⟨whole,single⟩ := h
+  intro x m ks
+  rw [single x m]
+  change post σ rows s x.1 ks = _
+  clear m
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    change (if x.1 = r.table ∧ ks = r.keys.map (W.den σ) then r.value.den σ else post σ rows s x.1 ks) =
+      if (x.1 = r.table ∧ Piece.whole = r.part) ∧ ks = r.keys.map (W.den σ) then r.value.den σ
+        else written σ rows (spread s) x.1 .whole ks
+    rw [ih fun r m => whole r (List.mem_cons_of_mem _ m),whole r List.mem_cons_self]
+    by_cases a : x.1 = r.table ∧ ks = r.keys.map (W.den σ)
+    · rw [ite_eq_left a,ite_eq_left ⟨⟨a.1,rfl⟩,a.2⟩]
+    · rw [ite_eq_right a,ite_eq_right fun b => a ⟨b.1.1,b.2⟩]
+
+theorem Leaf.spot_is (h : l.Placed P σ s) {k : W} {c : Spot} {t : String × Piece}
     (e : l.spot P k = some (c,t)) : c.Is P.layout σ k ∧ tableAt P c = some t := by
   simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
     Option.some.injEq,Prod.mk.injEq] at e
@@ -133,13 +204,13 @@ theorem Leaf.spot_is (h : l.Placed P σ s) {k : W} {c : Spot} {t : String}
   exact ⟨spotOf_is h.wf h.path h.asks hd,hu⟩
 
 omit H in
-theorem cells_at [Hash] {c : Spot} {t : String} (h : tableAt P c = some t) (s : Spec.State) :
-    P.cells s (c.cell σ) = s t (c.keys.map (W.den σ)) := by
+theorem hold_at [Hash] {c : Spot} {t : String × Piece} (h : tableAt P c = some t) (w : Words) :
+    P.hold w (c.cell σ) = w t.1 t.2 (c.keys.map (W.den σ)) := by
   simp only [tableAt,Option.map_eq_some_iff] at h
   obtain ⟨p,find,rfl⟩ := h
   have find : (P.places.find? fun p => p.2.entry = (c.cell σ).entry ∧ p.2.field = (c.cell σ).field) =
     some p := find
-  unfold Package.cells
+  unfold Package.hold
   rw [find]
   rfl
 
@@ -147,10 +218,11 @@ theorem cells_at [Hash] {c : Spot} {t : String} (h : tableAt P c = some t) (s : 
 def Stored (P : Package) (σ : Val) (s : Spec.State) (e : Nat) : Prop :=
   Storage.Represents P.layout σ.asked (σ.store e) (P.cells (σ.tables s e))
 
-theorem read_den (h : l.Placed P σ s) {k : W} {c : Spot} {t : String} {n : Nat} (here : Stored P σ s n)
-    (e : l.spot P k = some (c,t)) : (W.sel n k).den σ = σ.tables s n t (c.keys.map (W.den σ)) := by
+theorem read_den (h : l.Placed P σ s) {k : W} {c : Spot} {t : String × Piece} {n : Nat} (here : Stored P σ s n)
+    (e : l.spot P k = some (c,t)) : (W.sel n k).den σ = t.2.of (σ.tables s n t.1 (c.keys.map (W.den σ))) := by
   have ⟨i,at_⟩ := l.spot_is h e
-  rw [← cells_at (σ := σ) at_ (σ.tables s n),W.den,← i.slot]
+  change _ = spread (σ.tables s n) t.1 t.2 _
+  rw [← hold_at (σ := σ) at_ (spread (σ.tables s n)),W.den,← i.slot]
   exact here.read i.valid i.asked
 
 theorem keysEqual_den (as bs : List W) :
@@ -196,8 +268,8 @@ theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {t : W} {e : W 
   · contradiction
 
 omit H in
-private theorem place_unique {ps : List (String × Place)} (nd : (ps.map (·.1)).Nodup)
-    {p q : String × Place} (hp : p ∈ ps) (hq : q ∈ ps) (e : p.1 = q.1) : p = q := by
+private theorem place_unique {ps : List (String × Place)} (nd : (ps.map fun p => (p.1,p.2.part)).Nodup)
+    {p q : String × Place} (hp : p ∈ ps) (hq : q ∈ ps) (e : (p.1,p.2.part) = (q.1,q.2.part)) : p = q := by
   induction ps with
   | nil => cases hp
   | cons x xs ih =>
@@ -208,10 +280,10 @@ private theorem place_unique {ps : List (String × Place)} (nd : (ps.map (·.1))
     · exact absurd (b ▸ e) (nd.1 p a)
     · exact ih nd.2 a b
 
-theorem cells_update (nd : (P.places.map (·.1)).Nodup) {c : Spot} {t : String}
-    (h : tableAt P c = some t) (s : Spec.State) (v : Nat) :
-    Storage.update (P.cells s) (c.cell σ) v =
-      P.cells (fun u ks => if u = t ∧ ks = c.keys.map (W.den σ) then v else s u ks) := by
+theorem hold_update (nd : (P.places.map fun p => (p.1,p.2.part)).Nodup) {c : Spot} {t : String × Piece}
+    (h : tableAt P c = some t) (w : Words) (v : Nat) :
+    Storage.update (P.hold w) (c.cell σ) v =
+      P.hold (fun u p ks => if (u = t.1 ∧ p = t.2) ∧ ks = c.keys.map (W.den σ) then v else w u p ks) := by
   funext d
   unfold Storage.update
   simp only [tableAt,Option.map_eq_some_iff] at h
@@ -221,17 +293,17 @@ theorem cells_update (nd : (P.places.map (·.1)).Nodup) {c : Spot} {t : String}
     have find : (P.places.find? fun p => p.2.entry = (c.cell σ).entry ∧ p.2.field = (c.cell σ).field) =
       some p := find
     rw [ite_eq_left rfl]
-    unfold Package.cells
+    unfold Package.hold
     rw [find]
-    exact (ite_eq_left ⟨rfl,rfl⟩).symm
+    exact (ite_eq_left ⟨⟨rfl,rfl⟩,rfl⟩).symm
   · rw [ite_eq_right e]
-    simp only [Package.cells]
+    simp only [Package.hold]
     split
     · next u q find' =>
       refine (ite_eq_right fun hit => e ?_).symm
       have hp := List.mem_of_find?_eq_some find
       have hq := List.mem_of_find?_eq_some find'
-      have := place_unique nd hq hp hit.1
+      have := place_unique nd hq hp (Prod.ext hit.1.1 hit.1.2)
       subst this
       have a := List.find?_some find
       have b := List.find?_some find'
@@ -244,9 +316,10 @@ theorem cells_update (nd : (P.places.map (·.1)).Nodup) {c : Spot} {t : String}
 
 theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {rows : List Row} {n : Nat}
     (here : Stored P σ s n) (ok : ws.mapM (l.row P) = .ok rows) :
-    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.cells (post σ rows (σ.tables s n))) := by
+    Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.hold (written σ rows (spread (σ.tables s n)))) := by
   have sane' := sane
-  simp only [Package.sane,Bool.and_eq_true,decide_eq_true_eq] at sane
+  simp only [Package.sane,Package.housed,Bool.and_eq_true,decide_eq_true_eq] at sane
+  have names := sane.1.2.1.1
   induction ws generalizing rows with
   | nil => cases ok; exact here
   | cons w ws ih =>
@@ -264,12 +337,12 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {r
     have ⟨i,at_⟩ := l.spot_is h e
     have base := ih ht
     have := base.write sane.1.1 h.safe i.valid i.asked (v.den σ)
-    rw [i.slot,cells_update sane.1.2 at_] at this
+    rw [i.slot,hold_update names at_] at this
     exact this
 
 /-- The facts a condition may use besides the path. -/
 structure Lowered.Holds (L : Lowered) (σ : Val) (s : Spec.State) : Prop where
-  reads : ∀ r ∈ L.reads, r.term.den σ = σ.tables s r.epoch r.table (r.keys.map (W.den σ))
+  reads : ∀ r ∈ L.reads, r.term.den σ = r.part.of (σ.tables s r.epoch r.table (r.keys.map (W.den σ)))
   same : ∀ e ∈ L.same, e.1.den σ = e.2.den σ
   small : ∀ t ∈ L.words, s t [] < modulus
   later : ∀ e ∈ L.epochs, ∀ t ∈ L.words, σ.tables s e t [] < modulus
@@ -304,16 +377,16 @@ theorem words_small (wf : P.layout.WellFormed) (small : σ.WF) {n : Nat} (here :
     split at e
     · next ok =>
       cases e
-      have cell := cells_at (σ := σ) ok.2 (σ.tables s n)
+      have cell := hold_at (σ := σ) ok.2 (spread (σ.tables s n))
       have valid : P.layout.Valid ⟨p.entry,[],p.field⟩ := ⟨_,at_,rfl,ok.1⟩
       have here := Storage.Represents.read here valid (fun b hb => by
         unfold Storage.Layout.preimage at hb
         dsimp only at hb
         rw [at_] at hb; cases hb)
       have low := small.store n _ (Storage.Layout.slot_lt wf valid)
-      change σ.tables s n t (([] : List W).map (W.den σ)) < _
+      change spread (σ.tables s n) (t,Piece.whole).1 (t,Piece.whole).2 (([] : List W).map (W.den σ)) < _
       rw [← cell]
-      exact here ▸ low
+      exact Nat.lt_of_le_of_lt (Nat.le_of_eq here.symm) low
     · cases e
   · cases e
 
@@ -323,7 +396,7 @@ def Leaf.tables (l : Leaf) (σ : Val) (s : Spec.State) : Spec.State := σ.tables
 theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
     (known : ∀ e ∈ l.epochs, Stored P σ s e) (ok : l.lower P = .ok L) : L.Holds σ s ∧ L.epochs = l.epochs ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-        (P.cells (post σ L.writes (l.tables σ s)))) := by
+        (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
   have first : Stored P σ s 0 := h.stands
   have wf : P.layout.WellFormed := by
     simp only [Package.sane,Bool.and_eq_true] at sane
@@ -348,7 +421,7 @@ theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
       · contradiction
       next fine =>
       split at ht <;> cases ht
-      next n _ _ _ _ _ e =>
+      next n _ _ _ _ _ _ e =>
       refine read_den h ?_ e
       by_cases z : n = 0
       · rw [z]; exact first
@@ -397,19 +470,22 @@ theorem glimpse_holds (sane : P.sane = true) (h : l.Placed P σ s) : (l.glimpse 
 
 /-- The call as the specification sees it. -/
 def called (m : Spec.Method) (σ : Val) : List Nat :=
-  Abi.values (Spec.flat m.inputs) (Abi.head σ.frame.data (Abi.words m.inputs))
+  Abi.received m.inputs (σ.frame.data.drop 4) (Abi.head σ.frame.data (Abi.words m.inputs))
 
 /-- The least calldata of a method that has a selector. -/
 def least (m : Spec.Method) : Nat := 4+32*Abi.words m.inputs
 
-def tooShort (n : Nat) (σ : Val) : Prop := σ.frame.data.length < n
+/-- The calldata has fewer than `n` bytes, or a string that does not lie inside of it. -/
+def lacks (m : Spec.Method) (n : Nat) (σ : Val) : Prop :=
+  σ.frame.data.length < n ∨
+    Abi.lies m.inputs (σ.frame.data.drop 4) (Abi.head σ.frame.data (Abi.words m.inputs)) = false
 
-instance (n : Nat) (σ : Val) : Decidable (tooShort n σ) :=
-  inferInstanceAs (Decidable (_ < _))
+instance (m : Spec.Method) (n : Nat) (σ : Val) : Decidable (lacks m n σ) :=
+  inferInstanceAs (Decidable (_ ∨ _))
 
 /-- What is known about the answers on a path of this method. Shorter calldata fails before any call. -/
 def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
-  ¬ tooShort low σ → Sincere P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
+  ¬ lacks m low σ → Sincere P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
     (l.before.map (·.heard σ) ++ l.since.map (·.heard σ))
 
 /-- Once the specification has come through these calls, the claim holds of what
@@ -423,24 +499,24 @@ def Leaf.Asks (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : Lis
   let old := l.before.map (·.heard σ)
   let new := l.since.map (·.heard σ)
   match l.kind with
-  | .fault => ¬ tooShort low σ ∧ σ.frame.readOnly = true ∧ m.view = false
-  | .reverted => (tooShort low σ ∧ l.data.den σ = []) ∨
-      (¬ tooShort low σ ∧ Passed old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
+  | .fault => ¬ lacks m low σ ∧ σ.frame.readOnly = true ∧ m.view = false
+  | .reverted => (lacks m low σ ∧ l.data.den σ = []) ∨
+      (¬ lacks m low σ ∧ Passed old (fun f => ∃ why n g, Follows f (new.take n) g ∧ g.Fails why ∧
         l.data.den σ = Abi.failure P.spec why) flow)
-  | .returned => ¬ tooShort low σ ∧ Passed old (fun f => ∃ r, Follows f new (.done r) ∧
+  | .returned => ¬ lacks m low σ ∧ Passed old (fun f => ∃ r, Follows f new (.done r) ∧
       l.data.den σ = Abi.encode m.outputs r.values ∧
       logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-      r.state = post σ rows (l.tables σ s)) flow
+      Wrote P σ rows (l.tables σ s) r.state) flow
 
 /-- The condition of a call that leaves methods open. Others see the tables that the
 specification commits before it, and these are the ones that the code has written. -/
 def Leaf.Offers (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (rows : List Row) (σ : Val)
     (s : Spec.State) : Prop :=
-  ¬ tooShort low σ ∧ match l.state.sent with
+  ¬ lacks m low σ ∧ match l.state.sent with
   | [] => False
-  | x :: _ => Passed (l.before.map (·.heard σ)) (fun f => ∃ q k,
-      Follows f (l.since.map (·.heard σ)) (.call q (some ⟨post σ rows (l.tables σ s),x.during⟩) k) ∧
-      Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec (post σ rows (l.tables σ s)))
+  | x :: _ => Passed (l.before.map (·.heard σ)) (fun f => ∃ q t k,
+      Follows f (l.since.map (·.heard σ)) (.call q (some ⟨t,x.during⟩) k) ∧
+      Abi.sent q = some (x.asks σ) ∧ Spec.Valid P.spec t ∧ Wrote P σ rows (l.tables σ s) t)
       (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
 
 /-- What the calls that are over leave for a condition. -/
@@ -474,7 +550,7 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
     (sel : (Fact.test (isSelector (methodID m.canonical)) true).holds σ)
     (big : (Fact.test brief false).holds σ) :
     (Abi.input P.spec σ.frame.data =
-      if tooShort (least m) σ then .invalid else .method m.canonical (called m σ)) ∧
+      if lacks m (least m) σ then .invalid else .method m.canonical (called m σ)) ∧
     P.spec.methods.find? (·.canonical == m.canonical) = some m := by
   simp only [Package.sane,Abi.static,Bool.and_eq_true,decide_eq_true_eq] at sane
   have sel := of_decide_eq_true ((selector_test (methodID_lt _) true).mp sel)
@@ -490,7 +566,7 @@ theorem method_input (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P.spe
 theorem lowered (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) (h : l.Assumes P σ s) {f : Spec.Flow}
     (past : Past P σ f l.past) : L.Holds σ s ∧ L.Later P σ s ∧
       (l.loops = false → Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-        (P.cells (post σ L.writes (l.tables σ s)))) := by
+        (P.hold (written σ L.writes (spread (l.tables σ s))))) := by
   have first : Stored P σ s 0 := h.stands
   have known := past_known (s := s) past
   have ⟨eqs,same,stand⟩ := lower_holds sane h.toPlaced (fun e m => by
@@ -517,7 +593,7 @@ theorem Leaf.heard_split (owed : l.owed = none) :
 
 /-- The two ways to end, for a method that the call has reached. -/
 theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
-    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f) (long : ¬ tooShort low σ)
+    (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f) (long : ¬ lacks m low σ)
     (past : Past P σ f l.state.sent) (ask : l.Asks P m low rows σ s) :
     match l.kind with
     | .fault => σ.frame.readOnly = true ∧ m.view = false
@@ -525,7 +601,7 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
         l.data.den σ = Abi.failure P.spec why
     | .returned => ∃ r, Follows f (l.heard σ) (.done r) ∧ l.data.den σ = Abi.encode m.outputs r.values ∧
         logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
-        r.state = post σ rows (l.tables σ s) := by
+        Wrote P σ rows (l.tables σ s) r.state := by
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have heard := l.heard_split (σ := σ) owed
   unfold Leaf.Asks at ask
@@ -558,7 +634,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     unfold Package.entered at told
     rw [inp,ite_eq_right long,l.heard_split owed] at told
     simpa only [Spec.enter,find] using told
-  by_cases short : tooShort (least m) σ
+  by_cases short : lacks m (least m) σ
   · unfold Leaf.Asks at ask
     unfold Leaf.Obeys Package.entered
     dsimp only at ask ⊢
@@ -576,12 +652,19 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
   · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    refine ⟨r,flow,?_,logs,by rw [state]; exact stand⟩
+    refine ⟨r,flow,?_,logs,by rw [← state.holds]; exact stand⟩
     rw [inp,ite_eq_right short]
     simp only [Abi.outputs,find,Option.map_some,Option.getD_some]; exact data
   · exact obeys
   · rw [inp,ite_eq_right short]
     exact ⟨obeys.1,by simp only [writes,find,Option.any_some,obeys.2]; rfl⟩
+
+omit H in
+/-- Without arguments nothing can be missing. -/
+theorem lacks_none {m : Spec.Method} (inputs : m.inputs = []) : ¬ lacks m 0 σ := by
+  rintro (h | h)
+  · exact Nat.not_lt_zero _ h
+  · rw [inputs] at h; cases h
 
 /-- Empty calldata selects `receive`. -/
 theorem receive_input {m : Spec.Method} (mem : P.spec.receive = some m) (inputs : m.inputs = [])
@@ -589,7 +672,7 @@ theorem receive_input {m : Spec.Method} (mem : P.spec.receive = some m) (inputs 
       P.entered σ s = m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) := by
   have none_ := of_decide_eq_true ((empty_test true).mp none_)
   have inp : Abi.input P.spec σ.frame.data = .plain := by unfold Abi.input; rw [ite_eq_left none_]
-  have args : called m σ = [] := by unfold called; rw [inputs]; unfold Abi.values; rfl
+  have args : called m σ = [] := by unfold called; rw [inputs]; unfold Abi.received; rfl
   refine ⟨inp,?_⟩
   unfold Package.entered
   rw [inp,args]
@@ -609,12 +692,12 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
   have ⟨inp,enter⟩ := receive_input (s := s) mem inputs (h.path _ (route _ List.mem_cons_self))
   have ask := vc σ s h.wf h.valid h.path eqs free later fun _ => by
     rw [← enter,← l.heard_split owed]; exact told
-  have obeys := l.obeys owed enter.symm (Nat.not_lt_zero _) past ask
+  have obeys := l.obeys owed enter.symm (lacks_none inputs) past ask
   unfold Leaf.Obeys
   dsimp only
   cases k : l.kind <;> rw [k] at obeys <;> dsimp only at obeys ⊢
   · obtain ⟨r,flow,data,logs,state⟩ := obeys
-    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,by rw [state]; exact stand⟩
+    exact ⟨r,flow,by rw [data,outputs,inp]; rfl,logs,by rw [← state.holds]; exact stand⟩
   · exact obeys
   · rw [inp]
     exact ⟨obeys.1,by simp only [writes,mem,Option.isSome_some]⟩
@@ -623,7 +706,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
 theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
     (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f)
     (stand : Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store l.state.epoch))
-      (P.cells (post σ rows (l.tables σ s))))
+      (P.hold (written σ rows (spread (l.tables σ s)))))
     (past : Past P σ f l.state.sent.tail) (ask : l.Offers P m low rows σ s) : l.Shows P σ f := by
   have old : l.past = l.state.sent.tail := by unfold Leaf.past; rw [owed]
   obtain ⟨_,ask⟩ := ask
@@ -634,8 +717,8 @@ theorem Leaf.shows (owed : l.owed = some .window) {m : Spec.Method} {low : Nat} 
   | cons x xs =>
     rw [sent] at ask past old
     dsimp only at ask ⊢
-    obtain ⟨g,⟨q,k,follows,sends,valid⟩,whole⟩ := ask.whole (old ▸ past)
-    refine ⟨q,_,k,?_,sends,valid,stand⟩
+    obtain ⟨g,⟨q,t,k,follows,sends,valid,state⟩,whole⟩ := ask.whole (old ▸ past)
+    refine ⟨q,_,k,?_,sends,valid,state.holds ▸ stand⟩
     have := whole _ _ follows
     rw [← List.map_append,← l.past_split,old] at this
     exact this

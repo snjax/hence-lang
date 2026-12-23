@@ -520,6 +520,19 @@ theorem copy_sound (h : At ρ s p) {b : Buf} {src : EVM.Bytes} (same : src = ρ.
       congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
     change put p.cpu.memory x (slice src y z) = _
     rw [Mem.put_den,Mem.slice_den,mem_one,slice_slice,h.mem,same]
+  · next x z hx _ hz =>
+    split
+    · next e =>
+      subst e
+      have act := act stk
+      rw [num_den (ρ := ρ) hx,num_den (ρ := ρ) hz,h.grow] at act
+      refine ⟨_,_,_,_,act,by omega,Nat.le_refl _,Nat.le_refl _,regas h.env _,
+        congrArg (·+1) h.pc,rfl,?_,h.ret,h.links.same rfl rfl rfl rfl rfl rfl⟩
+      change put p.cpu.memory x (slice src (o.den ρ) 32) = _
+      rw [Mem.put_den,h.mem,same]
+      congr 1
+      rw [Mem.toWord_den (w := .fetch b o) rfl,W.den,← read_slice,write_read _ _ (slice_length _ _ _)]
+    · trivial
   · trivial
 
 theorem halt_sound (h : At ρ s p) {k : Kind} {rev : Bool} {off n : W}
@@ -691,7 +704,10 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
       · rw [W.den,inp]
       · rw [← num_den (ρ := ρ) ho]
         unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
-    · trivial
+    · next off _ _ _ =>
+      refine word (v := read 32 ((Pure.input p.env).data.drop (off.den ρ))) (by decide) ?_ ?_
+      · rw [W.den,inp]
+      · unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · -- CALLDATACOPY
     exact copy_sound h inp st fun st => step_calldatacopy op st
   · -- CODECOPY

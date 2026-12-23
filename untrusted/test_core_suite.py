@@ -171,7 +171,7 @@ else:
 if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
 rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
-             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
+             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]], **(dict() if FAULT == "no-call" else dict(example=None)))
         for m, kinds in KINDS.items()]
 if FAULT == "extra-revert":
     rows[1]["reverts"].append(dict(kind="require", condition="registry is full", line=None))
@@ -191,7 +191,8 @@ if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        histories="transactions" if FAULT == "narrow" else "foreign code at any point",
-       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0),
+       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0, sender=1),
+       creations="" if FAULT == "any-creation" else "with the standard encoding",
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
@@ -444,8 +445,9 @@ class Gate(unittest.TestCase):
             "drops-require": "did not change the code", "expensive": "no gas bound", "cheap": "storage alone costs",
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
-            "empty": "so the theorem may be empty",
-            "axiom": "unexpected axioms", "compiled": "not verified with interpreted tactics",
+            "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
+            "no-call": "does not say whether a call",
+            "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
@@ -517,10 +519,25 @@ class Gate(unittest.TestCase):
                 core_small.main()
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
 
+    def test_lines_of_premises(self):
+        text = "contract Shop {\n  assumption Positive of Feed { price() > 0 }\n}\n"
+        row = dict(assumption="Positive", method="price()", condition="0 < price()")
+        for given in row, dict(row, line=2):
+            core_suite.check_premises([given], [row], [text])
+        for line in 0, 1, 3, 4, "2", True, None:
+            with self.assertRaisesRegex(core_suite.Failure, "does not declare the assumption Positive"):
+                core_suite.check_premises([dict(row, line=line)], [row], [text])
+        with self.assertRaisesRegex(core_suite.Failure, "has the premises"):
+            core_suite.check_premises([dict(row, line=2, condition="0 <= price()")], [row], [text])
+
     def test_missing_solver(self):
-        said = json.dumps({"status": "rejected", "reason": "condition", "open": [], "warning": "Z3 does not answer"})
-        with self.assertRaisesRegex(core_suite.Failure, "without all of its tools: Z3"):
-            core_suite.outcome("verify", 3, said)
+        said = {"status": "rejected", "reason": "condition", "open": [{"method": None, "goal": "x < y"}]}
+        self.assertEqual(core_suite.outcome("verify", 3, json.dumps(said)), said)
+        # Hence/Core/Tactic/Solver.lean writes this next to a goal that stays open.
+        said["open"].append({"method": None, "goal": "no proof\nZ3 was needed and did not start with `python3 scripts/solver_server.py`"})
+        with self.assertRaisesRegex(core_suite.Failure, "rejected without Z3"):
+            core_suite.outcome("verify", 3, json.dumps(said))
+        self.assertIn("Z3 was needed and did not start", (Path(__file__).resolve().parents[1] / "Hence/Core/Tactic/Solver.lean").read_text())
 
     def test_small_sources_do_what_their_marks_say(self):
         # The verdict of the engine, and whether a source with this mark may have it.

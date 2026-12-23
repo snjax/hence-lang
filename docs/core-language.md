@@ -101,6 +101,18 @@ Line breaks and spaces have no meaning, also for the order.
 * `entity Buyer(owner: address) { deposit: UInt }` gives every address its own record. `Buyer(caller)` names one. An address `a` is not a record, so write `Buyer(a).deposit`. A record can be used as an address without conversion.
 * `relation limit(Buyer, Buyer): UInt` stores a value for each pair. More keys are allowed, and `{ ... }` declares several fields.
 
+A contract that nobody can create would satisfy every specification. The build therefore looks for arguments, a payment and a sender with which the constructor succeeds, runs this creation on the created bytes and shows it in the report as `example`. If it finds none, it refuses the contract with the reason `example`. Either the conditions of the constructor or the invariants contradict each other, or the values are hard to guess. In the second case, name them yourself:
+
+```sh
+python3 scripts/core.py build Contract.hence package --example '{"arguments": [1000, 7], "value": 0, "sender": 3735928559}'
+```
+
+Arguments are numbers in the order of the signature, with arrays written out.
+
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null` and the script prints a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+
+The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
+
 An `invariant` holds after the constructor and after every successful call:
 
 | Form | Meaning |
@@ -244,6 +256,7 @@ contract Market {
 * `view name = value` lets everybody read a value. If the value is a whole table, its keys become parameters: here `balances(uint256)` and `points(address)`. `view x` is short for `view x = x`.
 * A signature lists all types of one method, `constructor` or `event`. The number of values tells methods of the same name apart. `Interface.method(...)` does the same for a method of another contract.
 * The types only change how a value travels. A `UInt` or a member of an `enum` can use any `uintN` or `intN`. If a value does not fit, the call reverts. A `UInt` can also use `(uint256, uint256)`, two words with the high one first. `string` can become `bytes32` in the result of a method that returns a written text. After `Interface.method(...)`, the result `bool?` accepts an empty answer as `true`.
+* A call may encode its strings in any way that `abi.decode` of Solidity accepts: gaps, another order and shared bytes are fine, and the bytes after the last one of a string have no meaning. The call reverts if a position is 2^64 or more, if a string reaches behind the end of the calldata, or if it is longer than its type allows. Arguments cannot be arrays of strings.
 * Without a signature, the first three addresses of an event are indexed. With one, exactly the values marked `indexed` are.
 
 ## Properties
@@ -358,6 +371,7 @@ A version without `upgradeable by` is the last one. It still has the method, bec
 The following is refused for now:
 
 - a second version that can be replaced again, so there are at most two versions;
+- a string in the storage of either version;
 - a new field whose first key is longer than an address, such as `uint256`, if the first version stores its hashed fields under addresses or shorter keys;
 - a version that calls other contracts or needs a loop, in either place;
 - a record that keeps some of its fields for each account and drops others;

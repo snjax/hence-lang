@@ -12,7 +12,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 ## Core engine
 
-**Pending.** The beta engine is in development, and five of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
+**Pending.** The beta engine is in development, and six of its eleven [milestones](../BETA.md#milestones) pass. This section describes what a reader of its certificates will have to believe, so the assumptions can be reviewed early. The rest of this page describes alpha.3.
 
 | Assumption | Why it is needed | What it does not cover |
 | --- | --- | --- |
@@ -25,6 +25,29 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 
 The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
 
+### What the theorem says
+
+The theorem of a package without an upgrade is [`Open.Guarantee`](../Hence/Core/Sound/Open.lean). It speaks about histories: any number of transactions in which other people's code runs before, between and during the calls of the contract. That code can do anything the EVM allows, also with instructions that our model does not know.
+
+| Claim | Where it stands |
+| --- | --- |
+| A call that succeeds returns what the specification says, stores the new state and writes exactly the declared logs | `Acts.done` |
+| A call reverts only for a reason in the specification and with its error data. A call that the specification accepts succeeds if it has enough gas | `Acts.failed`, `Acts.done` |
+| Enough gas is the stated bound plus the gas that the called contracts used. Refused calls do not count | `Acts.short`, `Talk.used` |
+| A successful call changes nothing else: no balance, nonce, code or storage of anybody. Whatever else changed, the called contracts did it | `Threads`, `Alone` |
+| A creation ends as the constructor says, and between two transactions the storage holds a state that the specification can reach | `Begins`, `Settles`, `Explained.now` |
+| Every call comes to an end if the calls it makes do | `Path.ends` in [Likely.lean](../Hence/Core/Sound/Likely.lean) |
+| All of this fails only if two hashed inputs collide, and that is almost impossible | `Guarantee.likely`, see [below](#the-hash-function) |
+| Any run of our EVM model is such a history | `Certificate.mined` in [Runs.lean](../Hence/Core/Sound/Runs.lean) |
+
+It does not say:
+
+* anything about blocks after the time that `--clock N` sets, if you use this option. The theorem then holds as long as every block time is below 2^N seconds, and the report shows the number as `clock`. Without the option `clock` is `null`, and the theorem holds for every block time.
+* anything about a contract that was created in another way than with this creation code and the standard ABI encoding of the arguments. Equal runtime code is not enough.
+* that a call which reverts asks other contracts only what the specification says. After the failure is certain it may call others. Nothing of it remains except the gas used.
+* anything about a contract with certified callees or assumptions once one of them turns out to be wrong. What happened in earlier transactions stays true.
+* that our description of foreign code covers a real chain. The rules for `CREATE2`, `SELFDESTRUCT` and precompiles of other contracts are definitions, and no proof compares them with a client.
+
 ### The hash function
 
 Two different table entries could share a storage slot if their hashes collide. No proof can exclude this for a fixed hash function, because collisions exist. Older profiles either avoid the question with permanent IDs or assume that the keys in use are separated. Core will do neither.
@@ -32,7 +55,7 @@ Two different table entries could share a storage slot if their hashes collide. 
 * The execution model takes the hash of the `KECCAK256` opcode as a parameter. A theorem holds for **every** hash function under which the queried inputs do not collide. No axiom about Keccak is added.
 * A fixed bit in each hashed slot keeps the tables apart from ordinary fields. That separation holds for every hash function and needs no probability.
 * For a uniformly random hash function, the probability of a collision is at most `q · (q − 1) · 2^f / 2^256`. Here `q` bounds all hash queries made by anyone, including the attacker's own computation, and a table record has at most `2^f` fields. For `q = 2^64` and four fields that is below `2^−125`.
-* Lean proves this bound for creation and any later calls by an attacker who adapts to earlier results, as [`launch_sound`](../Hence/Core/Storage/Run.lean). The theorem of a [verified package](../Hence/Core/Sound/Package.lean) supplies the other part, correct behavior for every hash function without a collision, and states both. The report shows the bound under `storage`.
+* Lean proves this bound for an attacker who creates contracts, runs any other code and adapts to earlier results, as `likely` in [`Open.Guarantee`](../Hence/Core/Sound/Open.lean). In `q`, 30 gas burned by our contracts count as one query. The field `exact` of the same theorem states correct behavior for every hash function without a collision. The report shows the bound under `storage`.
 * The deployed chain uses Keccak-256, which is not a random function. Applying the bound to it is the **random oracle assumption**. It is a standard heuristic and not a theorem.
 
 Selectors, event topics and contract addresses use the concrete Keccak-256.
@@ -52,7 +75,7 @@ Selectors, event topics and contract addresses use the concrete Keccak-256.
 
 Some queries are too hard for one question. Then a [small program](../scripts/solver_server.py) asks about each case of the choices that the query contains. Z3 also confirms that these are all cases, and it proves intermediate values before they are used. You believe that the program puts these answers together correctly. The [search](../scripts/solver_unknowns.py) for useful values is not trusted. [Tests](../scripts/test_core_solver.py) give it wrong values and leave out cases.
 
-`verify` asks Z3 again and accepts only answers from the same run. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limit counts the work of Z3 and not the time. Two runs can still find different proofs of the same theorem, so their lists can differ. Without Z3 the engine prints a warning and goes on with Lean's own `omega`. It then needs more time and can reject a correct package.
+`verify` asks Z3 again and accepts only answers from the same run. It also evaluates every fact under `native` once more before it prints the report. An axiom that merely has such a name is [refused](../scripts/test_core_trust.py). A query gets the same answer in every run, because the limit counts the work of Z3 and not the time. Two runs can still find different proofs of the same theorem, so their lists can differ. Without Z3 the engine prints a warning and goes on with Lean's own `omega`. It then needs more time and can reject a correct package.
 
 **Machine code.** `scripts/core.py build` can run the tactics as [machine code](../scripts/core_native.py), made by the C compiler that ships with Lean. This only shortens the search. `verify` interprets them, so its report does not depend on that compiler. Rely on the report of `verify`.
 

@@ -1,0 +1,19 @@
+// VERIFIED without a successful reset()
+// The condition of reset contradicts the invariant, so it always fails. The report shows no example for it.
+contract Stuck {
+  state count: UInt
+
+  invariant count <= 100
+
+  external add() {
+    require count < 100
+    count += 1
+  }
+
+  external reset() {
+    require 100 < count
+    count = 0
+  }
+
+  external view current() = count
+}

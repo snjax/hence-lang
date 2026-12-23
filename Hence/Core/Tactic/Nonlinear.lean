@@ -50,10 +50,6 @@ theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x
   have := Nat.zero_le (d*e)
   omega
 
-theorem quotient_factor {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a/b ≤ c := by
-  rcases Nat.eq_zero_or_pos b with z | pos
-  · rw [z,Nat.div_zero]; exact Nat.zero_le c
-  · exact Nat.div_le_of_le_mul (by rw [e,Nat.mul_comm b c]; exact Nat.mul_le_mul_left c h)
 theorem scaled_eq (c : Nat) {a b : Nat} (h : a = b) : a*c = b*c := congrArg (· * c) h
 theorem scaled (c : Nat) {a b : Nat} (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem difference (c : Nat) {a b : Nat} (h : b ≤ a) : (a-b+b)*c = a*c := by
@@ -81,6 +77,23 @@ def root (n : Nat) : Nat := Id.run do
   for i in (List.range (n.log2/2+1)).reverse do
     if (r+2^i)*(r+2^i) ≤ n then r := r+2^i
   return r
+
+theorem zero_part {s k m r : Nat} (h : s = 0) (e : s = k*m + r) (pos : 0 < k) : m = 0 := by
+  rcases Nat.mul_eq_zero.mp (by omega : k*m = 0) with z | z
+  · omega
+  · exact z
+theorem zero_factor {a m : Nat} {Q : Prop} (rest : m = 0 → Q) (h : a*m = 0) : a = 0 ∨ Q :=
+  (Nat.mul_eq_zero.mp h).imp id rest
+theorem zero_multiple {k m r : Nat} (h : m = 0) (e : k = m*r) : k = 0 := by rw [e,h,Nat.zero_mul]
+
+/-- `m = 0 → x = 0 ∨ y = 0 ∨ ..` for a product `m` of the factors `x`, `y`, .. -/
+private def someFactor (as : Array Expr) : List Nat → Option (Expr × Expr)
+  | [] => none
+  | [i] => some (mkNatEq as[i]! (L 0),.lam `h (mkNatEq as[i]! (L 0)) (.bvar 0) .default)
+  | i :: l => do
+    let (q,pf) ← someFactor as l
+    let m := Mono.monomial as l
+    return (mkOr (mkNatEq as[i]! (L 0)) q,C ``zero_factor #[as[i]!,m,q,pf])
 
 /-- Cofactors of each atom in the monomials of a sum. -/
 private def cofactors (as : Array Expr) (p : Mono.P) : Array (Expr × Expr) := Id.run do
@@ -179,18 +192,12 @@ def consequences (level : Nat) : M (Array Expr) := do
     if let some (x,y) := bin? a ``HMul.hMul then
       if let some h ← derivedLe x b then out := out.push (C ``mul_div_le_right #[x,y,b,h])
       if let some h ← derivedLe y b then out := out.push (C ``mul_div_le_left #[x,y,b,h])
-    else if (lit? b).isNone then
-      -- The same for a product that was multiplied out: a factor of every monomial.
-      let (r,as) ← (Mono.reify a).run atoms
-      atoms := as
-      let p := r.norm
-      if let (_,l) :: _ := p then
-        for i in l.eraseDups do
-          unless p.all fun (_,m) => m.contains i do continue
-          let rest := Mono.build atoms (p.map fun (c,m) => (c,m.erase i))
-          if let some h ← linear (mkNatLE rest b) then
-            if let some e ← Mono.equal? a (mkNatMul atoms[i]! rest) then
-              out := out.push (C ``quotient_factor #[a,b,atoms[i]!,rest,e,h])
+    if (lit? b).isNone then
+      -- The same for any other factor of the whole dividend, however the product was written.
+      let known ← out.mapM fun h => inferType h
+      for (c,h) in ← quotientFactors a b do
+        unless known.contains (mkNatLE q c) do out := out.push h
+  out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
   for r in mods.toArray do
     let some (a,b) := bin? r ``HMod.hMod | continue
@@ -322,6 +329,30 @@ def consequences (level : Nat) : M (Array Expr) := do
       if let some (K,k) ← hi x then
         count := count+1
         out := out.push (C ``rearranged #[x,L K,a,b,k,h])
+  -- A sum is zero: then each of its products is, one of the factors, and what is a multiple of it.
+  let mut empty := 0
+  for f in ← useful do
+    let some (s,z) := eq? (← inferType f) | continue
+    unless lit? z == some 0 do continue
+    let (r,as) ← (Mono.reify s).run atoms
+    atoms := as
+    for (k,l) in r.norm do
+      if k = 0 || l.length < 2 || empty ≥ 12 then continue
+      let m := Mono.monomial atoms l
+      let rest := Mono.build atoms (r.norm.filter (·.2 != l))
+      let some e ← Mono.equal? s (mkNatAdd (mkNatMul (L k) m) rest) | continue
+      let zero := C ``zero_part #[s,L k,m,rest,f,e,C ``lit_lt #[L 0,L k,yes]]
+      let some (q,pf) := someFactor atoms l | continue
+      out := out.push (← mkExpectedTypeHint (mkApp pf zero).headBeta q)
+      empty := empty+1
+      for n in lists do
+        if empty ≥ 12 then break
+        let some c := without n l | continue
+        if c.isEmpty then continue
+        let (n,c) := (Mono.monomial atoms n,Mono.monomial atoms c)
+        let some e ← Mono.equal? n (mkNatMul m c) | continue
+        out := out.push (C ``zero_multiple #[n,m,c,zero,e])
+        empty := empty+1
   modify ({· with atoms := atoms})
   for m in monos.toArray do
     unless (bin? m ``HMul.hMul).isSome do continue

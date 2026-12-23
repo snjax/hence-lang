@@ -67,10 +67,11 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
     `scripts/test_core_upgrade.py` for what happens then. -/
 def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j me) j k
 
-/-- With this gas a method of the second version cannot fail for lack of gas behind the code of the first one. -/
+/-- With this gas a method of the second version cannot fail for lack of gas behind the code of the first one.
+    `Abi.size` is the longest answer, if every string has a bound. -/
 def reach (m : Spec.Method) : Nat :=
-  let n := 4 + 32 * Abi.words m.inputs
-  max (passNeed n ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed n (32 * Abi.words m.outputs))
+  let n := 4 + Abi.size m.inputs
+  max (passNeed n ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed n (Abi.size m.outputs))
 
 /-- The same for an input without data that has the bound `claim`. There is no answer. -/
 def reachBare (claim : Nat) : Nat := max (passNeed 0 claim) (lateNeed 0 0)

@@ -1,0 +1,11 @@
+// VERIFIED
+// One string stored and returned. A short one over a long one leaves nothing of the old bytes, and what a caller
+// puts behind the end of a string is neither stored nor returned.
+contract Caption {
+  state label: String[40]
+  constructor(first: String[40]) { label = first }
+  external put(text: String[40]) { label = text }
+  external view get() = label
+  external view same(text: String[40]) = text == label
+  external view echo(text: String[40]) = text
+}
