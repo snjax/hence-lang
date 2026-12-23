@@ -11,8 +11,8 @@ minimal. Running out of gas is not listed.
 namespace Hence.Core.Spec
 
 inductive Cause where
-  /-- Missing or malformed calldata. -/
-  | arguments
+  /-- Missing or malformed calldata. The strings among the arguments come with the bytes that they can have. -/
+  | arguments (strings : List (String × Nat))
   | ether
   /-- A state-changing method inside a static call. -/
   | static
@@ -384,7 +384,7 @@ private def Expr.negation : Expr → Expr
   | x => .not x
 
 def Cause.kind : Cause → String
-  | .arguments | .ether => "abi"
+  | .arguments _ | .ether => "abi"
   | .static => "static-write"
   | .reentry _ => "reentry"
   | .require _ => "require"
@@ -393,6 +393,10 @@ def Cause.kind : Cause → String
   | .large .. | .outside .. => "result-width"
   | .call .. | .send _ | .create _ => "external-call"
   | .uncovered .. => "debit"
+
+def Cause.isArguments : Cause → Bool
+  | .arguments _ => true
+  | _ => false
 
 /-- It needs a contract that exists already. -/
 def Cause.later : Cause → Bool
@@ -404,7 +408,9 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
   let e := Expr.print p r.known 1
   let place (t : String) (keys : List Expr) := e (.read t keys)
   let text := match r.cause with
-    | .arguments => "the calldata does not match the signature"
+    | .arguments strings => "the calldata does not match the signature" ++ if strings.isEmpty then "" else
+        String.join (strings.map fun (x,n) => s!", {if x.isEmpty then "a string" else x} is longer than {n} bytes") ++
+          ", or a string reaches behind the end of the calldata"
     | .ether => "ether is sent"
     | .static => "it runs inside a static call and has an effect"
     | .reentry lines => "another contract calls it while a call of this contract is running" ++ match lines with
@@ -448,12 +454,16 @@ def Body.leaves (name : String) : Body → List Nat
   | .branch _ _ yes no rest => yes.leaves name ++ no.leaves name ++ rest.leaves name
   | .inline _ _ _ _ body rest => body.leaves name ++ rest.leaves name
 
+/-- The strings among the arguments, with the greatest length in bytes. -/
+def Method.strings (m : Method) : List (String × Nat) :=
+  m.inputs.filterMap fun s => match s.ty with | .text n => some (s.name,n) | _ => none
+
 /-- All revert conditions of one method, except those that `l` excludes. The first
     ones do not depend on its body. -/
 def Method.rows (p : Spec) (l : Limits) (m : Method) : List Revert :=
   let entries := p.methods ++ p.receive.toList
   let guarded := entries.any (·.body.calls)
-  [⟨0,[],[],.arguments,.empty⟩] ++
+  [⟨0,[],[],.arguments m.strings,.empty⟩] ++
   (if m.payable then [] else [⟨0,[],[],.ether,.empty⟩]) ++
   (if m.view then [] else [⟨0,[],[],.static,.empty⟩]) ++
   (if guarded then [⟨0,[],[],.reentry (entries.flatMap (·.body.leaves m.name)).eraseDups,.empty⟩] else []) ++
@@ -647,7 +657,7 @@ def Spec.table (p : Spec) (first later : Spec.Method → Spec.Limits) : List (St
   ("constructor",(p.creation.rows p (first p.creation)).filter fun r => !r.cause.later) ::
     p.methods.map (fun m => (m.canonical,m.rows p (later m))) ++
     -- Empty calldata always matches.
-    (p.receive.toList.map fun m => ("receive()",(m.rows p (later m)).filter (·.cause != .arguments)))
+    (p.receive.toList.map fun m => ("receive()",(m.rows p (later m)).filter (!·.cause.isArguments)))
 
 /-- Every condition that the declared types allow. -/
 def Spec.reverts (p : Spec) : List (String × List Spec.Revert) :=

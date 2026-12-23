@@ -1,0 +1,12 @@
+// OPEN
+// The words of the string stay where they are. The compiler does not follow them from one version to the next yet.
+import "Sign.hence"
+contract SignV2 {
+  upgrade from Sign except (shown) { heading = old.title
+    seen = old.seen }
+  state heading: String[40]
+  state seen: UInt
+  invariant seen <= 10^9
+  external put(text: String[40]) { heading = text }
+  external view shown() = heading
+}

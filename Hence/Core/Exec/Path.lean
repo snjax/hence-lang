@@ -144,6 +144,18 @@ theorem tidy_same : Same s s.tidy ∧ s.tidy.fuel = s.fuel := by
     · exact ⟨⟨rfl,rfl,rfl,[],rfl⟩,rfl⟩
   exact ⟨a.1.trans (b _).1,(b _).2.trans a.2⟩
 
+theorem named_same (is : List Nat) : Same s (s.named is) ∧ (s.named is).fuel = s.fuel := by
+  have one (s : Sym) (i : Nat) : Same s (s.nameAt i) ∧ (s.nameAt i).fuel = s.fuel := by
+    unfold Sym.nameAt
+    split
+    · exact ⟨.refl _,rfl⟩
+    · exact ⟨.refl _,rfl⟩
+    · exact ⟨.refl _,rfl⟩
+    · split <;> exact ⟨⟨rfl,rfl,rfl,[],rfl⟩,rfl⟩
+  induction is generalizing s with
+  | nil => exact ⟨.refl _,rfl⟩
+  | cons i is ih => exact ⟨(one s i).1.trans (ih (s := s.nameAt i)).1,(ih (s := s.nameAt i)).2.trans (one s i).2⟩
+
 /-! ### Phases -/
 
 section
@@ -592,7 +604,24 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
       omega
   · contradiction
   split at run
-  · exact ⟨_,ρ,s,true,hs,.refl h.pos ρ,⟨h.outer,h.sents⟩,.refl _,rfl,{h with run := ⟨n,ls,run,sub⟩}⟩
+  · obtain ⟨σ,ag,wf',path',pos',mono,cost,need,at_,kept⟩ := named_step k.names h.wf h.path h.pos
+    have ⟨same,fuel⟩ := named_same (s := s) k.names
+    generalize s.named k.names = u at run path' pos' mono cost need at_ kept same fuel
+    have ⟨loops,equal⟩ := h.loops.agree ag
+    refine ⟨_,σ,u,true,hs,ag,⟨h.outer,h.sents⟩,same,rfl,⟨n,ls,run,sub⟩,wf',path',pos',at_ p h.at_,?_,?_,?_,?_,?_,
+      kept h.kept,?_,?_,?_,h.bound,loops.more mono,fun x m => Sent.within_more (h.sents x (same.sent ▸ m)) mono,
+      h.pays.agree ag⟩
+    · rw [ag.frame,equal,cost]; exact h.gas
+    · rw [ag.frame]; exact h.most
+    · rw [cost,need]; exact h.need
+    · intro i e
+      rw [fuel] at e
+      have ⟨lt,le⟩ := h.fuel i e
+      exact ⟨Nat.lt_of_lt_of_le lt mono,by rw [ag.var i lt]; exact le⟩
+    · rw [same.outer]; exact Nat.lt_of_lt_of_le h.outer mono
+    · rw [same.outer,ag.world _ h.outer]; exact h.sized
+    · rw [same.outer,ag.world _ h.outer]; exact h.ether
+    · rw [same.outer,ag.world _ h.outer,ag.base]; exact h.time
   split at run
   · contradiction
   next g l made =>

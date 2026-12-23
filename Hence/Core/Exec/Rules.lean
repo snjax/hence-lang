@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Attr
 import Hence.Core.Exec.Quote
 import Hence.Core.Math.Rounding
+import Hence.Core.Exec.Text
 
 /-! Rewrite rules of the condition prover. None of them mentions a contract. -/
 namespace Hence.Core
@@ -279,12 +280,36 @@ simproc_decl text_known (Abi.text (Abi.unpack _)) := fun e => do
   let proof ← mkAppM ``text_spelled #[toExpr bs,toExpr ws,ok]
   return .visit {expr := out, proof? := some (← mkExpectedTypeHint proof (← mkEq e out))}
 
+/-! Strings are seen as a length and a few words. -/
+
+@[core_flow,core_word] theorem piece_whole (v : Nat) : Piece.whole.of v = v := rfl
+@[core_flow] theorem piece_ite (p : Piece) (q : Prop) [Decidable q] (a b : Nat) :
+    p.of (if q then a else b) = if q then p.of a else p.of b := by split <;> rfl
+/-- The type of a string bounds its length. The number itself is never compared. -/
+@[core_flow ↓] theorem packed_length (n most : Nat) : n < packed most ↔ Piece.length.of n ≤ most :=
+  Abi.packed_iff n most
+@[core_flow] theorem text_size (v : Nat) :
+    (Abi.text (Abi.unpack v)).length = 32 + 32*((Piece.length.of v + 31)/32) := Abi.text_length _
+
+/-- The bytes of a string that is known in advance. -/
+def spell (n : Nat) : List Nat := (Abi.unpack n).map (·.toNat)
+
 open Lean Meta in
-simproc_decl packed_known (packed _) := fun e => do
+simproc_decl piece_known (Piece.of _ _) := fun e => do
   let some n ← Nat.fromExpr? e.appArg! | return .continue
-  let out := mkNatLit (packed n)
+  let p := e.appFn!.appArg!
+  let some piece ← (do
+      if p.isConstOf ``Piece.length then return some Piece.length
+      if p.isAppOfArity ``Piece.word 1 then if let some i ← Nat.fromExpr? p.appArg! then return some (Piece.word i)
+      return none) | return .continue
+  let out := mkNatLit (piece.of n)
   let same ← mkEq e out
-  return .done {expr := out, proof? := some (← mkExpectedTypeHint (← mkDecideProof same) same)}
+  let bs := toExpr (spell n)
+  let type := (← whnf (← inferType (← mkAppOptM ``Piece.spelled #[p,mkNatLit n,out,bs]))).bindingDomain!
+  let ok ← mkDecideProof type
+  return .done {expr := out, proof? := some (← mkExpectedTypeHint (← mkAppOptM ``Piece.spelled #[p,mkNatLit n,out,bs,ok]) same)}
+
+theorem _root_.Hence.Core.Exec.joined_not {a b c : Nat} (is : a = b) (no : ¬ a = c) : ¬ b = c := is ▸ no
 
 theorem flag_one {x : Nat} (small : x < 2) (h : ¬ x = 0) : x = 1 := by omega
 
@@ -541,6 +566,21 @@ theorem ctx_entry : ctx σ.base σ.frame = ⟨σ.frame.sender.val,σ.frame.owner
 @[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
 @[core_word] theorem code_value (off : Nat) :
     (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
+@[core_word high] theorem arg_fetch : (W.fetch .data a).den σ = read 32 (σ.frame.data.drop (a.den σ)) := by rw [W.den]; rfl
+@[core_word] theorem code_fetch (b : Buf) : (W.fetch b a).den σ = read 32 ((σ.buf b).drop (a.den σ)) := by rw [W.den]
+/-- The code clears the bytes behind the end of a string. How many depends on its length. -/
+@[core_word high] theorem trimmed_value (n : Nat) (from_ : Buf) :
+    (W.bin .shl (.bin .shl (.lit n) a) (.bin .shr (.bin .shl (.lit n) a) (.fetch from_ b))).den σ =
+      Piece.trimmed ((W.bin .shl (.lit n) a).den σ) ((W.fetch from_ b).den σ) := by
+  generalize W.bin .shl (.lit n) a = c
+  have small : (W.fetch from_ b).den σ < 2^256 := by rw [W.den]; exact read_lt 32 _
+  generalize W.fetch from_ b = b at small
+  change (if c.den σ < 256 then ((b.den σ >>> c.den σ) <<< c.den σ) % modulus else 0) = b.den σ / 2^c.den σ * 2^c.den σ
+  split
+  · rw [Nat.shiftRight_eq_div_pow,Nat.shiftLeft_eq]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self _ _) small)
+  · next far =>
+    rw [Nat.div_eq_of_lt (Nat.lt_of_lt_of_le small (Nat.pow_le_pow_right (by decide) (by omega))),Nat.zero_mul]
 @[core_word] theorem arg_value (off : Nat) :
     (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
 

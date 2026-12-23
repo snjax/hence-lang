@@ -107,7 +107,7 @@ theorem Storage.Entry.houses_admits {E : Storage.Entry} {f : Nat} {ts : List Spe
 
 /-- Every value that the limit speaks about has a place in the storage. -/
 def Package.houses (P : Package) (l : Spec.Limit) : Bool :=
-  P.places.any fun (t,p) => decide (Exec.tableAt P ⟨p.entry,[],p.field⟩ = some l.table) && t == l.table &&
+  P.places.any fun (t,p) => decide (Exec.tableAt P ⟨p.entry,[],p.field⟩ = some (l.table,.whole)) && t == l.table &&
     (P.layout.entries[p.entry]?).any (·.houses p.field l.keys)
 
 /-- Two states of one storage have the same values there. -/
@@ -122,11 +122,14 @@ theorem Package.houses_same {P : Package} [Hash] {asked : List EVM.Bytes} {store
   have valid : P.layout.Valid ⟨p.entry,ks,p.field⟩ := ⟨E,entry,Storage.Entry.houses_admits keys fit⟩
   have cell (u : Spec.State) : P.cells u ⟨p.entry,ks,p.field⟩ = u l.table ks := by
     unfold Exec.tableAt at at_
-    simp only [Option.map_eq_some_iff] at at_
-    obtain ⟨q,find,name⟩ := at_
+    simp only [Option.map_eq_some_iff,Prod.mk.injEq] at at_
+    obtain ⟨q,find,name,whole⟩ := at_
     unfold Package.cells
     dsimp only
     rw [find,← name]
+    dsimp only
+    rw [whole]
+    rfl
   rw [← cell s,← cell t]
   by_cases known : P.layout.Asked asked ⟨p.entry,ks,p.field⟩
   · exact (a.read valid known).symm.trans (b.read valid known)
