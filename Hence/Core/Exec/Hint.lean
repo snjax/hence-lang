@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Loop
+import Hence.Core.Exec.Once
 import Lean.Data.Json
 
 /-! Reads the loop annotations of `hints.json`, see design/CoreHints.md. The
@@ -213,6 +213,16 @@ def cuts (text : String) : Except String (List Cut) := do
     | .ok c => return c
     | .error e => throw s!"{id}: {e}"
   return loops ++ values
+
+/-- The functions of a hint file with the loops and joins inside of them. -/
+def routines (text : String) : Except String (List Routine) := do
+  let j ← Json.parse text
+  (list j "functions").mapM fun f => do
+    let name ← f.getObjValAs? String "name"
+    let own := (list j "cuts").filter fun c => (c.getObjValAs? String "method").toOption == some name
+    -- the return address lies above the arguments
+    return {name, entry := ← f.getObjValAs? Nat "entry", arity := (list f "stack").length-1
+            cuts := own.filterMap fun c => (c.getObjValAs? Nat "pc").toOption}
 
 /-- What the methods of a library may expect of their arguments. Here `arg i` is the argument `i`. -/
 def needs (text : String) : Except String (List (String × Law)) := do

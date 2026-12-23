@@ -181,12 +181,14 @@ def opcodes(code):
 
 
 def annotations(hints):
-    """The loops of the code and the values it names. The prover checks every word of them."""
+    """The loops of the code, the values it names and its functions. The prover checks every word of them."""
     loops = hints.get("loops", [])
     heads = [c for c in hints.get("cuts", []) if c["kind"] == "loop" or c.get("law")]
     if not heads:
         return "", ""
-    return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
+    own = {c["method"] for c in heads}
+    functions = [{k: f[k] for k in ("name", "entry", "stack")} for f in hints.get("functions", []) if f["name"] in own]
+    return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops, functions=functions)))}\n", " loops hints"
 
 
 @dataclass
