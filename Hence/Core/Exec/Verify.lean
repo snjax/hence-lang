@@ -418,22 +418,25 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     let ((label,sig,way) : String × Option String × Expr) ← match w with
       | .brief => pure ("calldata without a selector",none,.const ``Exec.Way.brief [])
       | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
-      | .method m => do
+      | .method m | .receive m => do
+        let (title,head) := match w with
+          | .receive _ => ("receive()",``Exec.Way.receive)
+          | _ => (m.canonical,``Exec.Way.method)
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
           if let .ok leaves := Exec.exec code fuel (w.route s.P.spec).start then
-            unless leaves.zipIdx.any fun (l,j) => ((pathName i j m.canonical l).splitOn filter).length > 1 do
-              s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "skipped"}
-                m!"{m.canonical}: skipped"
+            unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
+              s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"}
+                m!"{title}: skipped"
               continue
         let E ← define method (.const ``Spec.Method []) (toExpr m)
         try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
         catch e =>
-          s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "the normal form of the specification"}
-            m!"{m.canonical}: no normal form of the specification{indentD e.toMessageData}"
+          s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "the normal form of the specification"}
+            m!"{title}: no normal form of the specification{indentD e.toMessageData}"
           continue
-        pure (m.canonical,some m.canonical,mkApp (.const ``Exec.Way.method []) E)
+        pure (title,some title,mkApp (.const head []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
     | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
@@ -443,8 +446,8 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words
-              inputs := match w with | .method m => m.inputs | _ => []}
-          | none, .method m => some <| path {
+              inputs := match w with | .method m | .receive m => m.inputs | _ => []}
+          | none, .method m | none, .receive m => some <| path {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, guard := s.P.guard}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none

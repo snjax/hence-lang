@@ -1,5 +1,6 @@
 import Lean
 import Hence.Core.Math.Cut
+import Hence.Core.Math.Power
 import Hence.Core.Tactic.Word
 
 /-!
@@ -15,6 +16,15 @@ def lit? (e : Expr) : Option Nat :=
   | .const ``EVM.modulus _ => some EVM.modulus
   | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit (.natVal n))) _ => some n
   | _ => none
+
+/-- The invariants of loops that a general theorem explains, with the number of their arguments. -/
+def loopLaws : List (Name × Nat) := [(``Math.Octave.Inv,4),(``Math.Halving.Inv,4),(``Math.Power.Inv,4),(``Math.Power.Capped,6)]
+
+def isLoopLaw (e : Expr) : Bool := loopLaws.any fun (n,k) => e.isAppOfArity n k
+
+/-- Whether something in `e` belongs to such a loop. -/
+def aboutLoop (e : Expr) : Bool :=
+  (e.find? fun e => e.isConstOf ``Math.Top || loopLaws.any (e.isConstOf ·.1)).isSome
 
 /-- Binary operation on `Nat`, by the name of its overloaded function. -/
 def bin? (e : Expr) (f : Name) : Option (Expr × Expr) :=
@@ -187,7 +197,7 @@ partial def conjuncts (e : Expr) (fuel : Nat := 20) : MetaM (List Expr) := do
   match e.consumeMData with
   | .app (.app (.const ``And _) a) b => return (← conjuncts a fuel) ++ (← conjuncts b fuel)
   | e =>
-    if fuel = 0 || !(e.isAppOf ``Math.Octave.Inv || e.isAppOf ``Math.Halving.Inv) then return [e]
+    if fuel = 0 || !isLoopLaw e then return [e]
     match ← delta e with
     | some e' => conjuncts e' (fuel-1)
     | none => return [e]
