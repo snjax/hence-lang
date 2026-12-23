@@ -35,6 +35,7 @@ for file in inputs.json gas.tsv history.jsonl v1/inputs.json v1/gas.tsv v1/histo
     cmp "$checkout/bench/results/v1-market/replay/$file" "$hist/market/$file"
 done
 cmp "$checkout/Hence/DSL/ThreePool/ThreePool.hence" "$hist/three-pool/ThreePool.hence"
+cmp "$checkout/Hence/DSL/ThreePool/Public.hence" "$hist/three-pool/Public.hence"
 for file in inputs.json gas.tsv history.jsonl; do
     cmp "$checkout/bench/results/three_pool/$file" "$hist/three-pool/$file"
 done

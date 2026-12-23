@@ -8,7 +8,7 @@ for model in market three-pool; do
         src=$hist
         options=(--engine market --compare)
     else
-        src=$hist/three-pool/ThreePool.hence
+        src=$hist/three-pool
         options=(--engine three-pool-linked)
     fi
     options+=(--trust native --replay "$hist/$model")
@@ -106,7 +106,7 @@ if (model === 'market') {
     policy:'decoded'});
   assert.deepEqual(counts, [64,47,6117185]);
   assert.deepEqual(b.lpRate, {numerator:3,denominator:8});
-  assert.match(b.sha256['Public.hence'],/^[0-9a-f]{64}$/);
+  assert.equal(b.sha256['Public.hence'], digest('examples/historical/three-pool/Public.hence'));
   assert.equal(b.sha256['ThreePool.hence'], digest('examples/historical/three-pool/ThreePool.hence'));
   assert.equal(r.journals.inputs.jointHistory.theorem,'JournalReplay.JointHistory');
 }

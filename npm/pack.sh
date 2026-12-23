@@ -84,7 +84,8 @@ out = root / "examples/historical"
 (out / "Factory.full.json").write_bytes(encode(workload(Path("bench/results/v1-market/replay"))[0]))
 snapshot_trace("market", Path("bench/results/v1-market/replay"), out / "market", True)
 snapshot_trace("three-pool-linked", Path("bench/results/three_pool"), out / "three-pool", False)
-(out / "three-pool/ThreePool.hence").write_bytes((root / "Hence/DSL/ThreePool/ThreePool.hence").read_bytes())
+for name in ("Public.hence", "ThreePool.hence"):
+    (out / "three-pool" / name).write_bytes((root / "Hence/DSL/ThreePool" / name).read_bytes())
 PY
 for solver in z3 cvc5; do
     "$python" -IB "$root/scripts/solver_query.py" "$solver" '(assert false)' | grep -qx unsat

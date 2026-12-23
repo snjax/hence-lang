@@ -32,8 +32,20 @@ FILES = {*SOURCES, *RECURRENCES, RATE, *IMAGES, "abi.json"}
 RATE_MODULE = "Hence.DSL.Checked.Scale"
 
 
+def interface_query(public):
+    """Resolve the public methods and the optional extension in a single namespace."""
+    if public is None:
+        return "DSL.ThreePool.interfaceFor"
+    return f"""(fun (raw : List Nat) => do
+      let base ← DSL.ThreePool.publicFor (← DSL.Source.tokenize {list(public)})
+      let ext ← DSL.Fixed.Projection.resolve DSL.ThreePool.projections base.methods base.events
+        (← DSL.ThreePool.sourceTail raw) DSL.ThreePool.collections
+      pure (DSL.Fixed.Interface.mk DSL.ThreePool.init.inputs
+        ((base.methods ++ ext.methods).map DSL.Fixed.Endpoint.header) (base.events ++ ext.events)))"""
+
+
 @lru_cache(maxsize=8)
-def parse_config(raw):
+def parse_config(raw, public=None):
     """Only a compilation hint. The proof below rechecks the exact input."""
     if len(raw) > 4096:
         raise ValueError(f"Oversized {RATE}")
@@ -55,7 +67,7 @@ private def display : DSL.Checked.Expr → String
   let raw := {list(raw)}
   match DSL.Checked.Scale.parse raw "ThreePool" "lpRate" with
   | .ok s =>
-    match DSL.ThreePool.sourceTail raw, DSL.ThreePool.interfaceFor raw, DSL.ThreePool.Math.governanceFor raw with
+    match DSL.ThreePool.sourceTail raw, {interface_query(public)} raw, DSL.ThreePool.Math.governanceFor raw with
     | .ok tokens, .ok abi, .ok g =>
       unless abi.valid do throw (IO.userError "Invalid pool ABI")
       let .ok divisor := DSL.Checked.ProductRate.divisor (DSL.ThreePool.Math.chargeSource raw)
@@ -1144,15 +1156,34 @@ end Hence.Request
     return expected, binding
 
 
-def approved(source):
-    files = read(source, SOURCES)
-    if files != read(APPROVED, SOURCES):
-        raise ValueError("Selected DSL differs from the local certified modules")
+def selected_sources(source):
+    """Freeze DSL input. Only the installation supplies executable Lean modules."""
+    files = read(APPROVED, SOURCES)
+    for name in SOURCES:
+        path = source / name
+        if name == PUBLIC:
+            files[name] = bounded(path, 100000)
+        elif (path.exists() or path.is_symlink()) and bounded(path, 100000) != files[name]:
+            raise ValueError(f"Selected DSL differs from the local certified modules in {name}")
     rate = source / RATE
     files[RATE] = bounded(rate if rate.exists() or rate.is_symlink() else APPROVED / RATE, 4096)
     local = any((source / k).exists() or (source / k).is_symlink() for k in RECURRENCES)
     folder = source if local else FORMULAS
     return files | {k: bounded(folder / k, 4096) for k in RECURRENCES}
+
+
+def approved(source):
+    """The inner verifier must be compiled for exactly this public module."""
+    files = selected_sources(source)
+    if files[PUBLIC] != bounded(APPROVED / PUBLIC, 100000):
+        raise ValueError("Selected DSL differs from the local certified modules")
+    return files
+
+
+def public_edit(files):
+    public = files.get(PUBLIC)
+    if public is not None and public != bounded(APPROVED / PUBLIC, 100000):
+        return public
 
 
 def load(source, folder, *, extra=()):

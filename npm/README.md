@@ -44,9 +44,11 @@ hence verify "$hist" LiveFactory "${factory[@]}"
 hence build "$hist" Exchange "${market[@]}" --cover
 hence verify "$hist" Exchange "${market[@]}" --cover
 hence verify "$hist" Exchange "${market[@]}" --requests "$hist/Exchange.requests.json"
-hence build "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
-hence verify "$hist/three-pool/ThreePool.hence" Pool "${pool[@]}"
+hence build "$hist/three-pool" Pool "${pool[@]}"
+hence verify "$hist/three-pool" Pool "${pool[@]}"
 ```
+
+The pool example includes `Public.hence` for methods and events and `ThreePool.hence` for the fee rule. Copy them to a new directory to edit the pool. The supplied receipts describe the original pool. Omit `--replay` and `--cover` until you have a journal for your changes.
 
 Check the final JSON for 173 transactions and 190 child calls on Market, and 64 transactions and 47 child calls on ThreePool. With `--cover`, the `coverage` report should show all 35 entries across both Market pools (including `receive`) and all 38 on ThreePool.
 

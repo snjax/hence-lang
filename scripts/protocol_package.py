@@ -21,7 +21,7 @@ def selected(engine, source, *, model=False):
         import verify_three_pool as pool
         if source.is_file() or source.is_symlink():
             return {pool.RATE: pool.bounded(source, 4096)}
-        return pool.approved(source)
+        return pool.selected_sources(source)
     if engine == "market-factory":
         import verify_atomic_factory as factory
         return market.read(source, factory.SOURCES)
@@ -40,7 +40,8 @@ def explain(engine, files):
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = files[pool.RATE]
-        n, d, terms, (fee, admin, delay, divisor, scale) = pool.parse_config(raw)
+        public = pool.public_edit(files)
+        n, d, terms, (fee, admin, delay, divisor, scale) = pool.parse_config(raw, public)
         print(f"Internal lpRate(fee) = fee * {n} / {d}")
         print(f"Internal charge(amount, rate) = amount * rate / {divisor}")
         print(f"Internal swapOutput(delta) = {terms[0]}")
@@ -59,7 +60,7 @@ def checkUpdate (name : String) (source : List Nat) (reference : Update) : IO Un
 #eval show IO Unit from do
   checkUpdate "Invariant.hence" invSource ThreePool.invUpdate
   checkUpdate "Reserve.hence" reserveSource ThreePool.outUpdate
-  match DSL.ThreePool.interfaceFor """ + str(list(raw)) + """ with
+  match """ + pool.interface_query(public) + " " + str(list(raw)) + """ with
   | .ok abi => IO.println ("ABI " ++ abi.json.compress)
   | .error reason => throw (IO.userError reason)
 """
@@ -201,6 +202,16 @@ def replay(engine, source, folder, create, *, gas=False, history=None, trace=Non
     if engine in ("three-pool", "three-pool-linked"):
         import verify_three_pool as pool
         raw = pool.bounded(source / pool.RATE, 4096)
+        # A method moved between Public.hence and ThreePool.hence must
+        # never be checked against the unedited method list.
+        path = source / pool.PUBLIC
+        if path.exists() or path.is_symlink():
+            public = pool.public_edit({pool.PUBLIC: pool.bounded(path, 100000)})
+            if public is not None:
+                from pool_workspace import specialize
+                pool.parse_config(raw, public)
+                return specialize(engine, source, folder, create, gas=gas, trace=trace,
+                                  requests=requests, cover=cover)
         config = pool.parse_config(raw)
         n, d, terms, (fee, admin, delay, divisor, scale) = config
         # Reuse only identical policy, source tokens and operands. Reducing the

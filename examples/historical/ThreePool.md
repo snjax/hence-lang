@@ -2,6 +2,19 @@
 
 [Public.hence](../../Hence/DSL/ThreePool/Public.hence) defines the 38 entry points and 11 events in ABI order. Fourteen views read fields and seven call typed library functions. The 17 actions cover trading, liquidity, fees, ownership, amplification and emergency controls. Extra methods declared in `ThreePool.hence` follow the shared methods. The [elaborator](../../Hence/DSL/ThreePool/Contract.lean) checks event argument types, vector dimensions and the allowed calls for each action.
 
+To change the pool, copy its two DSL files into an empty directory. For example, change the LP fee factor from `3/8` to `301/800` and rename the fee getter. Run these commands from the checkout. With an npm installation, run `hence examples` first and copy the files from `examples/historical/three-pool` instead.
+
+```sh
+mkdir MyPool
+sed 's/view fee()/view feeRate()/' Hence/DSL/ThreePool/Public.hence > MyPool/Public.hence
+sed 's/fee \* 3 \/ 8/fee * 301 \/ 800/' Hence/DSL/ThreePool/ThreePool.hence > MyPool/ThreePool.hence
+hence explain MyPool --engine three-pool-linked
+hence build MyPool Delivery --engine three-pool-linked --trust native
+hence verify MyPool Delivery --engine three-pool-linked --trust native
+```
+
+Check that `feeRate` appears in the method list and `lpRate` uses the new fraction. Verification binds the selected source to the delivered bytes. The linked model assumes the stated assets, LP code and storage representation. The historical receipts apply to the original pool.
+
 A declaration determines the signature, argument checks and return type. The [constructor](../../Hence/DSL/ThreePool/State.lean) initializes the reserves and pending changes to zero.
 
 The [swap math](../../Hence/DSL/ThreePool/Math.lean) and [liquidity rules](../../Hence/DSL/ThreePool/Liquidity.lean) specify where to check bounds and round integer quotients. For the third asset, a deposit credits the measured change in the token balance. Proportional withdrawals remain available while the pool is paused.

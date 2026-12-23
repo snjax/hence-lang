@@ -109,6 +109,8 @@ The [live factory test](scripts/test_market_factory_history.py) instantiates thi
 
 [ThreePool's shared source](Hence/DSL/ThreePool/Public.hence) declares all 38 methods and 11 events in ABI order. The compiler checks vector dimensions, indexed reads and event payloads. Deposits and both multi-coin exits use typed calls into the [liquidity library](Hence/DSL/ThreePool/Liquidity.lean). Those math functions remain Lean definitions. Moving the actions and events into the shared file preserved all 8,734 creation bytes and 8,553 runtime bytes.
 
+The [public source test](scripts/test_pool_public.py) runs the same edit through the CLI with just two DSL files in an external directory. The supplied methods and the extension share a namespace. The example also moves a getter between files and rejects a duplicate. Run `python3 -B scripts/test_pool_public.py --linked` to build and independently verify the 40-method package. The CLI reproduced all 14 files of the checkout build and rejected a change to a deadline condition even though the ABI stayed the same. This path still uses the installed pool libraries and their assumptions.
+
 At `8c975a52` the [rebuild test](scripts/test_three_pool_rebuild.py) changed the LP fee factor from `3/8` to `301/800`, renamed a method and event, added a getter, a fee postponement action and its event, and reversed the method order. The result had 40 methods, 12 events, 8,883 creation bytes and 8,702 runtime bytes. Independent verification reproduced the same Lean proof file (SHA-256 `143e06a2b65da34c3e70e2cc67176c6d8a48b2123efec076b65e227443866e5f`) and rejected the original bytecode paired with the modified source. This test uses six native checks and retains the linked proof's state and peer premises.
 
 ```sh

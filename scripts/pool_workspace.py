@@ -318,18 +318,18 @@ def specialize(engine, source, folder, create, *, gas=False, trace=None, request
     No shipped script or module may be used as a Lean import.
     """
     import verify_three_pool as pool
-    raw = pool.bounded(source / pool.RATE, 4096)
-    if not create and pool.bounded(folder / pool.RATE, 4096) != raw:
+    inputs = {pool.RATE: pool.bounded(source / pool.RATE, 4096)}
+    if (source / pool.PUBLIC).is_file():
+        inputs[pool.PUBLIC] = pool.bounded(source / pool.PUBLIC, 100000)
+        inputs.update({name: pool.bounded(source / name, 4096) for name in pool.RECURRENCES})
+    if not create and pool.read(folder, inputs) != inputs:
         raise ValueError("Packaged DSL differs from the selected source")
-    pool.parse_rate(raw)
 
     def configure(root):
-        path = root / SOURCE / pool.RATE
-        template = hashlib.sha256(path.read_bytes()).hexdigest()
-        path.write_bytes(raw)
-        if (source / "Contract.lean").is_file():
-            for name in pool.RECURRENCES:
-                (path.parent / name).write_bytes(pool.bounded(source / name, 4096))
+        path = root / SOURCE
+        template = hashlib.sha256((path / pool.RATE).read_bytes()).hexdigest()
+        for name, data in inputs.items():
+            (path / name).write_bytes(data)
         return template
 
     with isolated(engine, folder, configure) as (_, run):

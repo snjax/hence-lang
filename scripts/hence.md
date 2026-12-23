@@ -119,7 +119,7 @@ Pass the source directory or the pool fee file and select a profile explicitly. 
 | `market` | [Three source files](../examples/historical/Exchange.md) | [Market.Delivery](../Hence/Market/Delivery.lean) links deployment, 34 methods and ETH reception to the model. With `--trust native`, [Market.ModelDelivery](../Hence/Market/Equivalent.lean) also accepts a changed swap fee. Both profiles prove [input histories](../Hence/Market/NetworkDelivery.lean) for linked installations, with explicit checks for storage conflicts. |
 | `market-factory` | [Factory and three Exchange files](../examples/historical/Factory.md) | Lean checks the ABI and bytecode of both contracts, including registration and rollback at any gas budget. Exact gas for `setup` assumes cold keys for the new pool and [additional conditions](../examples/historical/Factory.md#what-guarantees-the-certificate). Requires `--trust native`. Add `--history` to [check a specific factory call history](../examples/historical/Factory.md#verification-of-a-specific-history). |
 | `market-slices` | [Three Exchange sources](../Hence/DSL/Exchange/Sources.lean) | **Partial verification**. The generator rebuilds the code. Lean checks [linkage](../Hence/Market/Replay.lean) and [storage history](../Hence/Market/StateHistory.lean) after deployment. Requires `--trust native` for both build and verification. |
-| `three-pool` | [Fee formula](../examples/historical/ThreePool.hence) or the [pool module](../Hence/DSL/ThreePool/Contract.lean) directory with formulas | The [verifier](verify_three_pool.py) checks 38 methods under assumptions about external interfaces. |
+| `three-pool` | [Fee formula](../examples/historical/ThreePool.hence) or a directory containing [Public.hence](../Hence/DSL/ThreePool/Public.hence) and optional formulas | The [verifier](verify_three_pool.py) checks 38 methods by default under assumptions about external interfaces. |
 | `three-pool-linked` | The same sources and two external code images | [ThreePool.Linked](../Hence/ThreePool/Linked.lean) links the pool to its LP token and three instances of the same ERC-20 implementation. Verification requires `--trust native`. |
 
 Read `suffixIndependence` in the JSON from `build` or `verify` for `market --trust native`, Market journal checks and `three-pool-linked`. Every complete static request to a named pool method has [the same execution](../docs/conformance.md#trailing-calldata) after appending any bytes, at equal gas on entry. This includes failures and nested calls. It excludes the transaction's intrinsic gas and the empty input of `receive()`. This proof applies even to requests absent from a supplied journal.
@@ -197,7 +197,7 @@ With `--requests`, only your sequence can supply witnesses. The `market` engine 
 
 In the history of Market, ThreePool, or Fixed, each CREATE and CALL transaction may contain an RPC field of `accessList`. Without him, the list is empty. Specify for each element `address` (20 bytes) and `storageKeys` (an array of 32 byte keys). Each address costs 2 400 gas, each 1 900 key. Repeats are paid every time. Warm-up is valid until the end of the transaction, including embedded calls. The enclosed call does not accept its own list. In [ThreePool history with access lists](../bench/results/three_pool/access/README.md), you can compare the gas cost on the same calls. For Fixed inputs with `gasLimit`, the rules are the same. For ThreePool requests with `frameGas`, the access list is allowed together with `gasPrice`.
 
-Pass the same receipt directory to both commands. Without `--replay` the verifier checks the base delivery certificate only. In the npm distribution, run `hence examples` in an empty directory and use `market=examples/historical/market` and `pool=examples/historical/three-pool` with `src="$pool/ThreePool.hence"`. The following paths are for a Git checkout.
+Pass the same receipt directory to both commands. Without `--replay` the verifier checks the base delivery certificate only. In the npm distribution, run `hence examples` in an empty directory and use `market=examples/historical/market` and `pool=examples/historical/three-pool` with `src="$pool"`. The following paths are for a Git checkout.
 
 ```sh
 market=bench/results/v1-market/replay
@@ -644,11 +644,15 @@ To expose an existing field, add a line such as `external view paused() = killed
 
 A change to either coefficient or to the list of views triggers regeneration in a private workspace. Verification reads candidate images from the package and compiles the approved local model. It never imports the delivered Lean files. The report includes the two coefficients and a digest of the exact source.
 
-For a directory input, place `ThreePool.hence` next to the five Lean modules. Omitting it selects the default rule. Supply both iteration formulas `Invariant.hence` and `Reserve.hence` or use the [library pair](../examples/checked/solvers) by omitting both. You can name subexpressions inside `iterate` with [`let`](../examples/checked/solvers/factored/Invariant.hence) and rename parameters while preserving their positions.
+For a directory input, start with [Public.hence](../Hence/DSL/ThreePool/Public.hence). It declares the methods and events. Add `ThreePool.hence` to override the fee rule or declare extra views. Both files share one namespace. A view moved between files must appear exactly once. The compiler supplies the Lean libraries. If you include copies of those modules they must match the installed versions byte for byte.
+
+A change to `Public.hence` triggers a fresh build of the pool model. The compiler supports the pool's existing typed library calls and the expressions and updates accepted by the pool generator. Unsupported actions fail the build. Verification compares the selected sources with the delivered files, even when a change leaves the ABI intact. After adding a method, include a successful invocation in a new journal to pass `--cover`.
+
+Supply both iteration formulas `Invariant.hence` and `Reserve.hence` or use the [library pair](../examples/checked/solvers) by omitting both. You can name subexpressions inside `iterate` with [`let`](../examples/checked/solvers/factored/Invariant.hence) and rename parameters while preserving their positions.
 
 ```sh
 mkdir .work/PoolSource
-cp Hence/DSL/ThreePool/{Contract,Assets,Liquidity,State,Math}.lean .work/PoolSource/
+cp Hence/DSL/ThreePool/Public.hence .work/PoolSource/
 cp examples/checked/solvers/factored/*.hence .work/PoolSource/
 hence explain .work/PoolSource --engine three-pool
 hence build .work/PoolSource .work/Factored --engine three-pool
