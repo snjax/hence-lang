@@ -271,6 +271,10 @@ partial def quickLe (a b : Expr) (depth : Nat := 4) : M (Option Expr) := do
   if let some (x,y) := bin? a ``HSub.hSub then
     if let some p ← quickLe x b (depth-1) then
       return some (C ``Nat.le_trans #[a,x,b,C ``Nat.sub_le #[x,y],p])
+    if let some (u,v) := bin? b ``HSub.hSub then
+      if let some p ← quickLe x u (depth-1) then
+        if let some q ← quickLe v y (depth-1) then
+          return some (C ``sub_both #[x,u,y,v,p,q])
   if let some (x,y) := bin? a ``HMul.hMul then
     if let some (u,v) := bin? b ``HMul.hMul then
       if let some p ← quickLe x u (depth-1) then

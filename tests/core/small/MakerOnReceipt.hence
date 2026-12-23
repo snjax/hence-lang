@@ -1,0 +1,9 @@
+// REFUSED gas in blocks of 100000 gas
+// Receiving ether creates a contract. Both bounds fit such a block, but not together.
+import "Box.hence"
+
+contract MakerOnReceipt {
+  state last: address
+  receive() { last = create Box(1) }
+  abi { view latest = last }
+}

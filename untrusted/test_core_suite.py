@@ -608,6 +608,25 @@ class Gate(unittest.TestCase):
             with self.assertRaises(core_suite.Failure):
                 core_suite.unlocked(code, lock | {"sites": [site]})
 
+    def test_the_old_lock_value_can_lie_on_the_stack(self):
+        # a call result, a jump if it is zero, then the store of the value that lies below
+        lock = {"slot": 0, "windows": [], "sites": [{"pc": 7, "op": "tstore", "value": "entry"}]}
+        images = core_suite.unlocked(bytes.fromhex("905f14" "600957" "5f5d00" "5b00"), lock)
+        self.assertEqual(images["the lock of the outer call is released at 7"].hex(), "9015" "600957" "5f5f5d00" "5b00")
+        # no comparison to shorten, a jump target between, a later use of the stack
+        for code in ("9050905060" "095f5d00", "5f14" "5b600957" "5f5d00", "5f14" "60095790" "5f5d5000"):
+            code = bytes.fromhex(code)
+            site = {"pc": code.index(0x5d), "op": "tstore", "value": "entry"}
+            with self.assertRaises(core_suite.Failure):
+                core_suite.unlocked(code, lock | {"sites": [site]})
+
+    def test_an_unsupported_step_must_be_the_named_one(self):
+        answer = {"status": "rejected", "reason": "unsupported", "open": [{"method": "a()", "goal": "pc 9: a call while other methods are open"}]}
+        with patch.object(core_suite, "invoke", return_value=answer):
+            core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="while other methods")
+            with self.assertRaises(core_suite.Failure):
+                core_suite.reject(None, "x", reasons={"unsupported"}, methods=["a()"], step="a loop")
+
     def test_images_with_a_wrong_upgrade(self):
         seat, slot = "5f19605f1c", "74" + (1 << 160 | 4).to_bytes(21).hex()
         first = "8060a01c60011015" "5f5f60245f60245f5f37" "60a01c60011016" "3d5f5f3e3d5ffd5b005b50" "543318606457" + seat + "55603a56"

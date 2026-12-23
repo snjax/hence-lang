@@ -323,14 +323,18 @@ def confirm(driver, said, source, package, *options, what="reports"):
     return report
 
 
-def reject(driver, name, *args, reasons=FOUND, methods=None, goal=""):
-    """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its text."""
+def reject(driver, name, *args, reasons=FOUND, methods=None, goal="", step=None):
+    """Require a rejection. With METHODS, require an open condition in one of them, and GOAL in its
+    text. With STEP, a rejection of an unsupported step must name this one."""
     data = invoke(driver, *args)
     need(data["status"] == "rejected", f"negative control '{name}' was accepted")
     need(data["reason"] in reasons, f"'{name}' was rejected for {data['reason']} before its fault was checked")
     if methods is not None:
         shown = {row["method"] for row in data["open"] if row["goal"] and goal in row["goal"]}
         need(shown & set(methods), f"'{name}' was rejected without an open condition in the altered code")
+    if step is not None and data["reason"] == "unsupported":
+        need(any(step in (row["goal"] or "") for row in data["open"]),
+             f"'{name}' was rejected for another unsupported step than {step}")
     print(f"Rejected '{name}' ({data['reason']})\n", end="", flush=True)
 
 
@@ -401,6 +405,27 @@ def unchecked(code, call, fail):
     return None
 
 
+def spare(code, store):
+    """The place of the last PUSH0 EQ before a store to slot 0 and the bytes between them. They can
+    move by one byte: no jump leads there, and nothing after the store looks below the top."""
+    rows = [(pc, code[pc]) for pc in instructions(code)]
+    at = next((i for i, (pc, _) in enumerate(rows) if pc == store), None)
+    need(at and rows[at - 1][1] == 0x5f, f"no store to slot 0 at {store}")
+    for i in range(at - 1, 0, -1):
+        if rows[i][1] == JUMPDEST:
+            break
+        if (rows[i - 1][1], rows[i][1]) == (0x5f, 0x14):
+            rest = []
+            for _, op in rows[at + 1:]:
+                rest.append(op)
+                if op in (0x00, 0xf3, 0xfd):
+                    break
+            need(not any(0x80 <= op <= 0x9f or op in (0x50, 0x56, 0x57) for op in rest),
+                 f"the stack is used after the store at {store}")
+            return rows[i - 1][0], code[rows[i][0] + 1:store - 1]
+    raise Failure(f"no room to release the lock of the outer call at {store}")
+
+
 def unlocked(code, lock, calls=True):
     """Name images that treat the lock wrongly. LOCK is what the hints say about it.
 
@@ -432,9 +457,14 @@ def unlocked(code, lock, calls=True):
             put(f"the lock is not released at {pc}", pc - 2, [JUMPDEST] * 3)
             skipped[pc - 2:pc + 1] = [JUMPDEST] * 3
         elif value == "entry":
-            # Only a copy of the old value can be replaced in place.
+            name = f"the lock of the outer call is released at {pc}"
             if 0x80 <= code[pc - 2] <= 0x8f:
-                put(f"the lock of the outer call is released at {pc}", pc - 2, [0x5f])
+                put(name, pc - 2, [0x5f])
+                continue
+            # The old value lies on the stack. PUSH0 EQ is ISZERO, and the byte that this saves makes
+            # room for the zero. The old value stays below it until the frame ends.
+            start, moved = spare(code, pc)
+            put(name, start, bytes([0x15]) + moved + bytes([0x5f, 0x5f, 0x5d]))
         else:
             need(code[pc - 3:pc - 1] == bytes([0x60, value]), f"the store at {pc} does not take the lock")
             if calls:
@@ -715,13 +745,13 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             else:
                 controls.append((item["name"], partial(undeclared if item["expect"] == "undeclared" else refused, item, changed, folder)))
 
-        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal=""):
+        def image(name, new, reasons=BEHAVIOR, methods=anywhere, old=runtime, goal="", step=None):
             """Install NEW instead of OLD, a part of the creation code, and expect a rejection."""
             need(new != old and len(new) == len(old), f"'{name}' does not alter the code in place")
             folder = altered(name.replace(" ", "-"))
             write_image(folder, creation=creation.replace(old, new),
                         runtime=new if old is runtime else runtime)
-            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal)
+            rejects(name, "verify", source, folder, reasons=reasons, methods=methods, goal=goal, step=step)
 
         # The creation code of other contracts at the end is not code of this one.
         others_code = [read_hex(path / "creation.hex") for name, _, path in others if name in case.get("creates", {})]
@@ -734,7 +764,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         calls = not proved or any(runtime[pc] in CALLS for pc in instructions(runtime[:own]))
         for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
             # The checker follows no external call while the lock is open, and says so.
-            image(name, code, reasons={"condition", "unsupported"})
+            image(name, code, reasons={"condition", "unsupported"}, step="a call while other methods are open")
         for name, code in upgrading(runtime, hints).items():
             # These two use places that the running version does not have, and the checker has to say this.
             outside = name in ("the migration can run twice", "the migration writes a slot that no field has")

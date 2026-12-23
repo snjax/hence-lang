@@ -485,6 +485,13 @@ def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
+/-- Proves `claim` by computing it. If that fails the package is rejected and not the run. -/
+private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : String) : TermElabM Unit := do
+  try prove name claim (← `(by native_decide))
+  catch e =>
+    s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal} m!"{goal}: the check fails{indentD e.toMessageData}"
+    s.settle
+
 /-- A contract that calls others or has loops is explored with its lock. Limits are facts about
 whole histories, and only these certificates speak about them inside of an entry. -/
 def Session.calls (s : Session) : Bool :=
@@ -594,7 +601,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
       let cuts ← define (name ++ `loops) (← mkAppM ``List #[.const ``Exec.Cut []]) (toExpr s.cuts)
       mkAppM ``Package.checkCalls #[s.package,cuts,mkNatLit fuel,table]
     else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
-  prove (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) (← `(by native_decide))
+  s.computed (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) "the paths of the code fit together"
   let paths ← each proofs
   if calls then
     let limited ← s.limited
@@ -634,8 +641,8 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           start := code.length} g
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
-    prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
-      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) (← `(by native_decide))
+    s.computed (name ++ `checked) (← mkEq (← mkAppM ``Package.checkInit #[s.package,.const init [],
+      mkNatLit code.length,mkNatLit need,mkNatLit fuel,part]) (.const ``Bool.true [])) "the paths of the constructor fit together"
     prove name (← mkAppM ``Package.Built #[s.package,.const init [],mkNatLit need])
       (← `(Package.checkInit_sound $(global (name ++ `checked))
         $(← each (names.map fun n => ⟨global n⟩))))
@@ -740,8 +747,7 @@ private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need :
   s.settle
   prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
     (← `(by native_decide))
-  prove (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true []))
-    (← `(by native_decide))
+  s.computed (root ++ `wire) (← mkEq (← mkAppM ``Abi.static #[s.spec]) (.const ``Bool.true [])) "every argument and result has a fixed length"
   let steps := mkAppN (.const ``Exec.alone []) #[← mkAppM ``Exec.Code.ofBytes #[.const init []],mkNatLit fuel,toExpr ({} : Exec.Sym)]
   prove (root ++ `alone) (← mkEq steps (.const ``Bool.true [])) (← `(by native_decide))
 
@@ -806,7 +812,7 @@ def Session.certify (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) 
       s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
         m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
   s.settle
-  prove (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) (← `(by native_decide))
+  s.computed (root ++ `related) (← mkEq (.app (.const ``Child.related []) family) (.const ``Bool.true [])) "the packages fit together"
   let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($(global m)).holds,$rest⟩)
   prove root (← mkAppM ``Open.Guarantee #[family])
     (← `(Child.with_others $(global (root ++ `holds)) $each $(global (root ++ `related))))

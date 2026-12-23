@@ -645,7 +645,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays"}
+            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays. withdraw is not listed: a caller who has the units gets at most the assets, but withdraw(10^77) with total = 0 and assets = 1 computes 2 * 10^77. The debit would refuse that call anyway"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",

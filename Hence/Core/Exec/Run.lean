@@ -8,11 +8,21 @@ gas budget and for every hash, is described by one of the leaves. -/
 namespace Hence.Core.Exec
 open EVM World World.Execution
 
+/-- The number of operations in a term, written out. -/
+def W.weight : W → Nat
+  | .un _ a | .hash a => a.weight+1
+  | .bin _ a b | .cons a b => a.weight+b.weight+1
+  | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
+  | .sel _ k | .tsel _ k => k.weight+1
+  | _ => 0
+
 /-- Results that later code tends to use several times get a name. This keeps
-terms small and gives the arithmetic goals one atom per nonlinear operation. -/
+terms small and gives the arithmetic goals one atom per nonlinear operation.
+A long term gets one as well: code that uses its words twice, step after step,
+would double it each time. -/
 def W.heavy : W → Bool
   | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
-  | _ => false
+  | t => 24 ≤ t.weight
 
 /-- A computed value that the path condition fixes, such as a known selector. -/
 def W.resolve (path : List Fact) (t : W) : W :=

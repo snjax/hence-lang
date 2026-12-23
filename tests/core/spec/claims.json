@@ -224,14 +224,16 @@
   "21 proved"
  ],
  "examples/core/upgrade/Savings.hence": [
-  "7 refuted",
-  "8 proved",
-  "10 refuted"
- ],
- "examples/core/upgrade/SavingsV2.hence": [
   "9 refuted",
   "10 proved",
-  "11 refuted"
+  "12 refuted",
+  "0 proved"
+ ],
+ "examples/core/upgrade/SavingsV2.hence": [
+  "54 refuted",
+  "55 proved",
+  "56 refuted",
+  "0 proved"
  ],
  "examples/fixed/Token.hence": [
   "5 refuted"
@@ -321,6 +323,10 @@
   "13 proved",
   "15 refuted"
  ],
+ "tests/core/callees/Swap.hence": [
+  "24 proved",
+  "24 proved"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],
@@ -330,6 +336,27 @@
  ],
  "tests/core/small/ConstantBonus.hence": [
   "5 proved"
+ ],
+ "tests/core/small/Desk.hence": [
+  "14 proved",
+  "0 proved"
+ ],
+ "tests/core/small/DeskOwners.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/DeskV2.hence": [
+  "60 proved",
+  "61 proved",
+  "0 proved"
+ ],
+ "tests/core/small/DeskVisits.hence": [
+  "71 proved",
+  "72 proved",
+  "73 proved",
+  "0 proved"
+ ],
+ "tests/core/small/Distances.hence": [
+  "6 proved"
  ],
  "tests/core/small/ExactPayment.hence": [
   "5 proved"
@@ -350,15 +377,33 @@
  "tests/core/small/OpenCounter.hence": [
   "8 proved"
  ],
+ "tests/core/small/OwnLock.hence": [
+  "10 proved"
+ ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/Ramp.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/RampedRoot.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/Ringing.hence": [
+  "0 proved"
+ ],
+ "tests/core/small/RootAfter.hence": [
+  "10 proved"
  ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Shapes.hence": [
+  "17 proved"
  ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
