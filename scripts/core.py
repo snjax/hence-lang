@@ -198,6 +198,7 @@ class Part:
     children: list = field(default_factory=list)
     peers: list = field(default_factory=list)
     version: int = 0            # not zero if the code can be replaced, see backend/core/upgrade.py
+    replaces: str = ""          # the name of the version before
 
     def said(self):
         return self.source, self.creation.hex(), self.runtime.hex()
@@ -207,17 +208,25 @@ def approved(source):
     return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
 
 
+def storage(hints):
+    """Where the tables of a specification stand."""
+    layout = hints["layout"]
+    return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
+                      f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
+            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
+                           for t, p in hints["places"].items())}
+
+
+def record(fields):
+    return "{\n  " + ",\n  ".join(f"{k} := {v}" for k, v in fields.items()) + "}"
+
+
 def data(part, limit, initcode, specs):
     """The definitions of one contract and the names of its loops. Everything specific to the package
     is data. `initcode` and `specs` say by name what the others of the family are."""
     creation, runtime, hints = part.creation, part.runtime, part.hints
-    layout = hints["layout"]
     fields = {
-        "spec": "spec", "runtime": "runtime",
-        "layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
-                  f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-        "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                       for t, p in hints["places"].items()),
+        "spec": "spec", "runtime": "runtime", **storage(hints),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit)}
@@ -231,7 +240,6 @@ def data(part, limit, initcode, specs):
         fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
     if part.peers:
         fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
-    package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
     real = ""
     if part.version:
@@ -241,14 +249,41 @@ def data(part, limit, initcode, specs):
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
 {real}{text}core_idle idle for spec runtime{loops}
 
-def package : Package := {{
-  {package}}}
+def package : Package := {record(fields)}
 """, loops
+
+
+def succession(main, old, limit, first):
+    """The Lean file for a version with `upgrade from` and the version that it replaces."""
+    move = main.hints["move"]
+    price = next(m["gas"]["max"] for m in main.hints["methods"] if m["signature"] == move["method"])
+    mover = {"spec": "move", "runtime": "runtime", **storage(move), "gas": rows([f"({quote(move['method'])}, {number(price)})"]),
+             "idle": "0", "block": str(limit)}
+    texts = [f"{approved(part.source)}core_version version := source\n{data(part, limit, {}, {})[0]}" for part in (old, main)]
+    return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+namespace Before
+{texts[0]}end Before
+
+{texts[1]}core_move move := version
+
+def mover : Package := {record(mover)}
+
+core_succession verified : source version package creation move mover from
+  Before.source Before.version Before.package Before.code Before.creation
+core_report verified
+end Certificate
+"""
 
 
 def certificate(main, others, limit, first):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other."""
+    if main.replaces:
+        return succession(main, others[0], limit, first)
     spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
     specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
     initcode = {part.name: part.creation for part in (main, *others)}
@@ -325,6 +360,8 @@ def opened(found, hints):
     fail = hints.get("fail")
 
     def line(row):
+        if row.get("line"):
+            return row["line"]
         if row["method"] == "constructor" or row["pc"] in (0, fail):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
@@ -434,7 +471,8 @@ def member(source, package):
     spec, number = version["host"], version["number"] if version["upgradeable"] else 0
     if number and len(runtime) < upgrade.BEGIN:
         raise Rejected("bytes", "the code is shorter than its prologue")
-    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number)
+    replaces = version["upgrade"]["from"] if version["upgrade"] else ""
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec), number, replaces)
 
 
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
@@ -459,7 +497,13 @@ def verify(source, package, limit, callees=(), first=False):
             for name in names:
                 if name not in family:
                     raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+        if part.replaces and part is not main:
+            raise Rejected("callee", f"{part.name} replaces another version, and only the contract itself can do that")
+    if main.replaces and main.replaces not in family:
+        raise Rejected("callee", f"{main.name} replaces {main.replaces}, so its package is needed")
     others = list(family.values())[1:]
+    if main.replaces and (len(others) != 1 or not others[0].version):
+        raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
     found = check(main, others, limit, first)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
@@ -485,7 +529,14 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
     version = json.loads(specification(source.resolve(), "--version"))
     spec = version["host"]
     try:
-        program, _ = upgrade.lower(version)
+        was = None
+        if version["upgrade"]:
+            old = version["upgrade"]["from"]
+            folder = next((f for path, f in callees if json.loads(specification(path.resolve()))["name"] == old), None)
+            if folder is None:
+                raise Rejected("callee", f"{spec['name']} replaces {old}, so its package is needed")
+            was = json.loads((folder / "hints.json").read_text())
+        program, places = upgrade.lower(version, was)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
@@ -494,7 +545,9 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, library=library), None
+            out, second = codegen.compile(program, options, places=places, library=library), None
+        elif places:
+            raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
         else:
             out, second = placement.compile(program, address, options, library)
     except ir.IRError as exc:

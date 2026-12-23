@@ -23,6 +23,12 @@ def placeOf (keep : List String) : String × Carried → String
       | _ => freshName t
     else freshName t
 
+/-- The numbers that keep their value and can stay where they are. Two fields cannot share one place. -/
+def Upgrade.keeps (u : Upgrade) : List String :=
+  (u.fields.foldl (init := (([] : List String),([] : List String))) fun (keep,taken) l => match l with
+    | (t,.value (.read y [])) => if t = seat ∨ y = seat ∨ taken.contains y then (keep,taken) else (t :: keep,y :: taken)
+    | _ => (keep,taken)).1.reverse
+
 /-- The table of the changed storage that stands for each table of the new version. -/
 def Upgrade.carry (u : Upgrade) (keep : List String) : List (String × String) :=
   u.fields.map fun l => (l.1,placeOf keep l)

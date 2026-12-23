@@ -114,6 +114,7 @@ class Program:
     constructor: Method = None
     receive: Method = None
     version: int = 0            # not zero if the code can be replaced, see upgrade.py
+    follows: dict = None        # for a second version the method that changes the storage, see upgrade.py
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
     windows: dict = field(default_factory=dict)     # value of the lock -> methods that are open then

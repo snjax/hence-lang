@@ -38,6 +38,54 @@ theorem Replaceable.passes_sound {B : Replaceable} {steps : Nat} (h : B.passes s
   simp only [Replaceable.passes,Bool.and_eq_true,decide_eq_true_eq] at h
   exact ⟨Sound.fronts_sound h.1.1.1,runtime,⟨steps,h.1.1.2⟩,h.1.2,h.2⟩
 
+/-! ### Two versions -/
+
+/-- What is computed about two versions and the change between them, each with a text for the reader. -/
+def Succession.conditions (C : Succession) : List (String × Bool) := [
+  ("the upgrade starts from the version whose package is given",decide (C.upgrade.old = C.old.spec)),
+  ("the second version calls nobody and does not look at its own code",C.new.solitary && C.new.guard.isNone),
+  ("the two versions have different code",C.new.runtime != C.code),
+  ("no method of the second version writes the number of the version",C.new.spec.spares Spec.seat),
+  ("every line of the upgrade writes a place of its own",C.upgrade.orderly C.keep),
+  ("the change of the storage is the declared one",decide (C.mover.spec = C.upgrade.move C.keep)),
+  ("the second version changes the storage itself",C.mover.runtime == C.new.runtime && C.mover.guard.isNone),
+  ("the method that changes the storage has the name of the one that upgrades",(C.upgrade.mover C.keep).canonical == C.sig),
+  ("the change finds the storage of the first version",
+    Sound.placed C.mover C.old (C.old.spec.tables.map fun t => (t.name,t.name)) [] (C.upgrade.fresh C.keep)),
+  ("the second version finds every field where the change has left it",Sound.placed C.new C.mover (C.upgrade.carry C.keep)
+    (C.upgrade.fields.filterMap fun l => match l.2 with | .value _ => some l.1 | .table _ => none) []),
+  ("the upgrade writes the number of the next version",decide (C.upgrade.fields.lookup Spec.seat = some (.value
+    (.op .add (.lit ((C.upgrade.number+1) * 2^160)) (.op .mod Spec.held (.lit (2^160))))))),
+  ("the number of the version has a word of its own",C.mover.seats && C.new.seats)]
+
+def Succession.passes (C : Succession) : Bool := C.conditions.all (·.2)
+
+/-- `Succession.Checked` from what is computed, the runs of the code and the proof about the specifications. -/
+theorem Succession.passes_sound {C : Succession} (h : C.passes = true) (base : C.base.Checked) (next : C.new.Runtime)
+    (single : C.mover.Single (C.upgrade.mover C.keep)) (sound : C.upgrade.Sound C.new.spec) : C.Checked := by
+  simp only [Succession.passes,Succession.conditions,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,
+    decide_eq_true_eq,bne_iff_ne,ne_eq,beq_iff_eq,Option.isNone_iff_eq_none] at h
+  obtain ⟨was,⟨alone,free⟩,other,still,orderly,move,⟨same,unlocked⟩,name,before,after,seated,seatBefore,seatAfter⟩ := h
+  exact ⟨base,was,next,alone,other,still,free,orderly,move,same,single,name,unlocked,before,after,seated,seatBefore,
+    seatAfter,sound⟩
+
+/-- What two verified versions prove. `init` creates the second one by itself, and `init'` the first one, which
+    can be upgraded to the second. -/
+structure VerifiedSuccession (source : String) (v : Spec.Version) (C : Succession) (init : Bytes) (need : Nat)
+    (skip : List (List Nat)) (source' : String) (v' : Spec.Version) (init' : Bytes) (need' : Nat) : Prop where
+  source : Spec.version source = .ok v
+  host : v.host = C.new.spec
+  upgrade : v.upgrade.map (·.host) = some C.upgrade
+  /-- The second version, if it is created and not reached by an upgrade. -/
+  own : C.new.Guarantee init need
+  reasons : C.new.Reasons skip
+  first : Spec.version source' = .ok v'
+  was : v'.host = C.old.spec
+  gate : v'.upgradeable = some C.upgrade.gate
+  number : v'.number = C.upgrade.number
+  /-- Every history from the creation of the first version on, with an upgrade at any time. -/
+  guarantee : C.Guarantee init' need'
+
 namespace Verify
 open Lean Meta Elab Command Term
 
@@ -122,6 +170,44 @@ elab "core_replaceable " name:ident " for " rec_:ident " from " init:ident " wit
       (← `(Replaceable.Certificate.guarantee ⟨$(global (root ++ `checked)),Package.Built.constructor $(global (root ++ `built)),
         $(global (root ++ `affordable)),$(global (root ++ `wire))⟩))
     audit root
+
+/-- `core_move m := version` defines the specification of the change that the upgrade of a version makes, with
+`m.upgrade` and `m.keep`. -/
+elab "core_move " name:ident " := " version:ident : command => liftTermElabM do
+  let full := (← getCurrNamespace) ++ name.getId
+  let v ← evalAs Spec.Version (.const ``Spec.Version []) (.const (← realizeGlobalConstNoOverloadWithInfo version) [])
+  let some u := v.upgrade | throwErrorAt version "{v.spec.name} upgrades nothing"
+  let u := u.host
+  discard <| define (full ++ `upgrade) (.const ``Spec.Upgrade []) (toExpr u)
+  discard <| define (full ++ `keep) (toTypeExpr (List String)) (toExpr u.keeps)
+  discard <| define full (.const ``Core.Spec []) (toExpr (u.move u.keeps))
+
+/-- Proves `Package.Single P m` for the only method of a package. Other calldata does not matter. -/
+def Session.single (s : Session) (name : Name) : TermElabM Unit := do
+  let [m] := s.P.spec.methods | throwErrorAt s.ref "one method"
+  let w := Exec.Way.method m
+  let method := s.root ++ `method
+  let flow := s.root ++ `flow
+  let E ← define method (.const ``Spec.Method []) (toExpr m)
+  s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+  let title := s!"{m.canonical}, change of the storage"
+  match Exec.exec (.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
+  | .error e => s.owe {reason := "unsupported", method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
+  | .ok leaves =>
+    let (part,names) ← s.paths 0 title (some m.canonical) leaves (w.doors s.P) (w.claim s.P) 0
+      (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")
+      (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,mkApp (.const ``Exec.Way.method []) E,leaf,low])
+      fun leaf low l => some <| path {
+        package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+        flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+    s.settle
+    let part ← define (name ++ `part) (.const ``Exec.Part []) part
+    prove (name ++ `checked) (← mkEq (← mkAppM ``Package.checkOne #[s.package,E,mkNatLit fuel,part]) (.const ``Bool.true []))
+      (← `(by native_decide))
+    prove name (← mkAppM ``Package.Single #[s.package,E])
+      (← `(let ⟨size,only,bare,explored⟩ := Package.checkOne_sound $(global (name ++ `checked)) $(← each (names.map fun n => ⟨global n⟩))
+        ⟨size,only,bare,explored⟩))
+  s.settle
 
 end Verify
 end Hence.Core

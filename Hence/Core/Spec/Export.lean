@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Source
 import Hence.Core.Spec.Reverts
 import Hence.Core.Spec.Counters
+import Hence.Core.Spec.Move
 import Lean.Data.Json
 
 /-!
@@ -170,12 +171,21 @@ def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
      | .table t => [("text",.str t),("table",.str t)])) u.fields),
    ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
 
+/-- What the compiler needs to change the storage, see `Spec.Upgrade.move`. `places` names for every table of the
+    hosted new version the table of the changed storage at the same place. -/
+def Spec.Upgrade.moving (u : Spec.Upgrade) : Lean.Json :=
+  let u := u.host
+  let keep := u.keeps
+  .mkObj [("spec",(u.move keep).json),("keep",Spec.list Lean.Json.str keep),("new",Spec.list Lean.Json.str (u.fresh keep)),
+    ("places",.mkObj ((u.carry keep).map fun (t,x) => (t,Lean.Json.str x)))]
+
 def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
   [("format","hence-core-version/1"),("spec",v.spec.json),("host",v.host.json),("number",Spec.nat v.number),
    ("upgradeable",match v.upgradeable with
      | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
      | none => .null),
-   ("upgrade",match v.upgrade with | some u => u.json | none => .null)]
+   ("upgrade",match v.upgrade with | some u => u.json | none => .null),
+   ("move",match v.upgrade with | some u => u.moving | none => .null)]
 
 /-- For `hence explain`. The list is complete for valid states whose entries fit
     into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/

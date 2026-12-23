@@ -321,7 +321,7 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
     if let some (T,ks) := entry? a then
       let ks ← ks.mapM (show_ · : Expr → M String)
       let name := T ++ if ks.isEmpty then "" else s!"[{String.intercalate ", " ks}]"
-      if a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
+      if x.s != x.t && a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
     -- only the caller matters if nothing mentions the rest
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
   let changes := (before.map (·.1) ++ after.map (·.1)).eraseDups.map fun name =>
@@ -483,7 +483,9 @@ private partial def total (x : Commit) (all done : Array Place) (rounds : Nat) (
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
       return (.app part next,next.mvarId!)
     let goal ← g.getType
-    match (← x.rules g x.s).lookup x.claim.rule with
+    -- another total of the same table is as good, if both are equal
+    let olds := (← x.rules g x.s).filter fun (r,_) => match r with | .sum T' _ => T' == T | _ => false
+    match (olds.lookup x.claim.rule).orElse fun _ => olds.head?.map (·.2) with
     | some old =>
       let part ← mkAppOptM ``sum_old #[none,none,none,goal,old]
       let next ← mkFreshExprSyntheticOpaqueMVar (← inferType part).bindingDomain!
@@ -530,7 +532,7 @@ private partial def gather (x : Commit) (done : Array Place) (rounds : Nat) (g :
     g ← put g (← g.withContext <| mkAppM ``change_at (#[change] ++ args))
     g ← put g (← g.withContext <| mkAppM ``cover_at (#[cover] ++ args))
   -- their types, and the rules about every key
-  for state in [x.s,x.t] do
+  for state in [x.s,x.t].eraseDups do
     let some valid ← find g ``Valid state | continue
     for (T,ks) in at_ do
       let some i := x.job.spec.tables.findIdx? (·.name == T) | continue
@@ -585,7 +587,7 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
   | r => unless r matches .grows .. do
       g ← g.replaceTargetDefEq (← g.withContext <| mkAppM ``Rule.Holds #[x.t,toExpr r])
   -- the rules about single numbers
-  for state in [x.s,x.t] do
+  for state in [x.s,x.t].eraseDups do
     for (r,proof) in ← x.rules g state do
       if r matches .holds _ then g ← put g proof
   unless x.claim.rule matches .sum .. do
@@ -913,6 +915,26 @@ private def conclude (root : Name) (x : Spec.Property) (p cs : Expr) (ws : Array
   | none => for _ in ← c.applyConst ``none_nil do throwError "receive"
   | some h => for c in ← c.applyConst ``some_one do c.assign (← mkExpectedTypeHint h (← c.getType))
   return .ok (← add (root ++ `holds) type goal)
+
+/-- Proves that a rule holds in every state that the specification allows. `text` names it in reports. -/
+def restful (name : Name) (spec : Core.Spec) (p : Expr) (r : Rule) (line : Nat) (text : String) :
+    TermElabM (Except (Array Open) Expr) := do
+  let k : Job := {spec, claims := [{line,rule := r}], entry := text, first := true, laws := false}
+  let type ← withLocalDeclD `s (.const ``Spec.State []) fun s => do
+    mkForallFVars #[s] (← mkArrow (← mkAppM ``Valid #[p,s]) (← mkAppM ``Rule.Holds #[s,toExpr r]))
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  let run : TacticM Found := do
+    let [g] ← (← getMainGoal).applyConst ``rests | throwError "rests"
+    let (s,g) ← g.intro `s
+    let (_,g) ← g.introN 3 [`cover,`change,`valid]
+    let found := (← (attempt {job := k, line, claim := {line,rule := r}, s := .fvar s, t := .fvar s} g : M Unit).run {}).2
+    setGoals []
+    return found
+  let found ← IO.mkRef {}
+  budget (stopped := fun why => found.set (k.stopped line why)) do
+    discard <| Tactic.run goal.mvarId! do found.set (← run)
+  if !(← found.get).refuted.isEmpty then return .error (← found.get).refuted
+  Walked.finish ⟨k,name,line,type,goal,← found.get⟩
 
 /-- Proves one property, if possible without the assumptions about other contracts. The flag
     tells whether they were needed. All entries are followed first. If numbers break a claim

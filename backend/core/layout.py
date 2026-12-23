@@ -4,7 +4,7 @@ Bit 161 is clear in every direct slot and set in every hashed slot, so the
 regions are disjoint for any hash function. Offsets of record fields are
 combined by XOR, which cannot carry into that bit.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .evm import hash_words
 from .ir import IRError, scalar_bits

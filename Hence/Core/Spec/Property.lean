@@ -346,6 +346,10 @@ theorem Changes.still {us : List Update} {s t : State} {T : String} {xs : List (
   rw [none] at this
   exact this
 
+/-- A rule about a state alone is like a claim after a commit that changes nothing. -/
+theorem rests {r : Rule} (h : ∀ s, Covered [] s → Changes [] s s → Valid p s → r.Holds s) : ∀ s, Valid p s → r.Holds s :=
+  fun s valid => h s (fun _ _ => Nat.zero_le _) (fun _ _ => rfl) valid
+
 /-! ### Claims one by one -/
 
 theorem claimed_nil {s : State} : Claimed [] s := by simp [Claimed]

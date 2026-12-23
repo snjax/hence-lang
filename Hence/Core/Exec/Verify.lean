@@ -137,8 +137,10 @@ structure Debt where
   assumptions : List String := []
   /-- Another member of the family, if the problem is not in the contract itself. -/
   contract : Option String := none
+  /-- A line of the source, if the place in the code does not tell it. -/
+  line : Option Nat := none
 
-def Debt.json (d : Debt) : Json := Json.mkObj [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
+def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
@@ -290,7 +292,7 @@ private def cased (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElab
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
 the arguments found by a valuation. -/
-private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
+def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
     (call : Expr → Expr) : TermElabM Unit := do
   withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
   withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
@@ -353,7 +355,7 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
-private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
+def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
@@ -451,7 +453,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   return (list,names)
 
 /-- `∀ x ∈ list, …` from one proof per element. -/
-private def each (ns : Array Term) : TermElabM Term := do
+def each (ns : Array Term) : TermElabM Term := do
   let done ← `(fun _ h => nomatch h)
   ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
 

@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Renew
+import Hence.Core.Exec.Succeed
 import Hence.Core.Spec.Export
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
@@ -184,6 +184,53 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  liftTermElabM (audit full)
+
+/-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
+proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
+result of `core_move`, and `mover` holds the claims about the change of the storage. The others belong to the first
+version. -/
+elab "core_succession " name:ident " : " source:ident version:ident pkg:ident init:ident move:ident mover:ident " from "
+    source':ident version':ident pkg':ident real:ident init':ident : command => do
+  let full := (← getCurrNamespace) ++ name.getId
+  let const (x : Ident) : CommandElabM Expr := return .const (← resolve x) []
+  let (P,P') := (← liftTermElabM (package (← resolve pkg)),← liftTermElabM (package (← resolve pkg')))
+  let start (P : Package) (x : Ident) : CommandElabM Nat := do
+    return Exec.startGas P.runtime (← liftTermElabM (bytes (← resolve x))) fuel
+  let (need,need') := (← start P init,← start P' init')
+  unless ← sound name P (← liftTermElabM (bytes (← resolve init))) need (replaceable := true) do return
+  unless ← sound name P' (← liftTermElabM (bytes (← resolve init'))) need' (some P'.spec.name) (replaceable := true) do return
+  -- what the specifications have to satisfy
+  let upgrade := mkIdent ((← resolve move) ++ `upgrade)
+  let u ← liftTermElabM do evalAs Spec.Upgrade (.const ``Spec.Upgrade []) (.const upgrade.getId [])
+  let N ← liftTermElabM do define (full ++ `new) (.const ``Core.Spec []) (toExpr P.spec)
+  let undone ← liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) <|
+    upgrades (full ++ `sound) u P.spec (.const upgrade.getId []) N
+  for x in undone do
+    owe name {reason := "condition", method := u.gate.signature, path := "upgrade", pc := 0, goal := x.message, line := x.duty.line}
+  unless undone.isEmpty do return
+  -- the second version by itself
+  let own := mkIdent (name.getId ++ `own)
+  elabCommand (← `(core_certificate $own for $pkg from $init within $(quote need)))
+  unless (← getEnv).contains (full ++ `own) do return
+  -- both of them
+  let record := mkIdent (name.getId ++ `contract)
+  let E := #[← const pkg',← const real,← const pkg,← const mover,.const upgrade.getId [],.const ((← resolve move) ++ `keep) [],
+    mkNatLit (P'.handing u.gate.signature fuel)]
+  liftTermElabM do discard <| define (full ++ `contract) (.const ``Succession []) (← mkAppM ``Succession.mk E)
+  let part := mkIdent (name.getId ++ `guarantee)
+  elabCommand (← `(core_succession $part for $record from $init' within $(quote need') after
+    $(mkIdent (name.getId ++ `own ++ `runtime)) $(mkIdent (name.getId ++ `sound))))
+  unless (← getEnv).contains (full ++ `guarantee) do return
+  let reasons := full ++ `own ++ `reasons
+  let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
+  let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
+  let computed ← `(by native_decide)
+  elabCommand (← `(theorem $name : VerifiedSuccession $source $version $record $init $(quote need) $(quote skip)
+      $source' $version' $init' $(quote need') :=
+    ⟨$(mkIdent (version.getId ++ `parsed)),$computed,$computed,$own,$(mkIdent (`_root_ ++ reasons)),
+      $(mkIdent (version'.getId ++ `parsed)),$computed,$computed,$computed,$part⟩))
   liftTermElabM (audit full)
 
 private def hexOf (bs : EVM.Bytes) : String :=

@@ -74,32 +74,22 @@ def Package.covers (P : Package) (c : Code) (fuel : Nat) (parts : List Part) : B
   ((ways P.spec).zip parts).all fun (w,part) => w.holds P c fuel part
 
 open Exec in
-theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List Part}
-    (ok : P.covers c fuel parts = true)
-    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
-    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
+/-- One way into the code. -/
+theorem Exec.Way.holds_sound {P : Package} {c : Code} {fuel : Nat} {w : Way} {part : Part} (sane : P.sane = true)
+    (bare : P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) = true) (mem : w ∈ ways P.spec)
+    (here : w.holds P c fuel part = true) (asks : ∀ y ∈ part, Condition P w y.1 y.2) :
+    exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
         | none => x.1.held P (w.doors P) = true ∨ x.1.Void
         | some _ => x.1.Proved P (w.doors P) := by
-  simp only [covers,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
-  obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
-  intro w mem
-  obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
-  have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
-    refine List.mem_iff_getElem.mpr ⟨i,by rw [List.length_zip]; omega,?_⟩
-    rw [List.getElem_zip]
-  have here := each _ pair
-  have asks := all _ pair
-  refine ⟨_,pair,?_⟩
-  generalize parts[i]'(len ▸ lt) = part at here asks
   simp only [Way.holds,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at here
   obtain ⟨run,leaves⟩ := here
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
     subst run
-    have bound (x) (my : x ∈ part) : x.1.Void ∨ x.1.state.need ≤ (ways P.spec)[i].claim P := by
+    have bound (x) (my : x ∈ part) : x.1.Void ∨ x.1.state.need ≤ w.claim P := by
       obtain ⟨l,L?⟩ := x
       have rest := (leaves _ my).2
       have cond := asks _ my
@@ -132,7 +122,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
             cases g with
             | window =>
               dsimp only at cond ⊢
-              generalize (ways P.spec)[i] = w at cond route mem
+              generalize w = w at cond route mem
               cases w with
               | brief | unknown => exact cond.elim
               | method m =>
@@ -147,23 +137,37 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
           | none =>
           rw [owed] at cond
           dsimp only at cond ⊢
-          cases w : (ways P.spec)[i] with
+          cases w with
           | brief =>
-            rw [w] at cond route
             intro H; exact l.fine_other (w := .brief) (.inr rfl) route cond
           | unknown =>
-            rw [w] at cond route
             intro H; exact l.fine_other (w := .unknown) (.inl rfl) route cond
           | method m =>
-            rw [w] at cond route mem
             intro H; exact l.fine_method sane (way_method mem) (Leaf.lowers_is low) owed route cond
           | receive m =>
-            rw [w] at cond route mem
             have mm := way_receive mem
             rw [mm] at bare
             simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
             intro H; exact l.fine_receive sane mm bare.1 bare.2 (Leaf.lowers_is low) owed route cond
   · cases run
+
+open Exec in
+theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List Part}
+    (ok : P.covers c fuel parts = true)
+    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
+    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
+      (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
+      ∀ x ∈ part, match x.2 with
+        | none => x.1.held P (w.doors P) = true ∨ x.1.Void
+        | some _ => x.1.Proved P (w.doors P) := by
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
+  intro w mem
+  obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+  have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
+    refine List.mem_iff_getElem.mpr ⟨i,by rw [List.length_zip]; omega,?_⟩
+    rw [List.getElem_zip]
+  exact ⟨_,pair,Exec.Way.holds_sound sane bare mem (List.all_eq_true.mp each _ pair) (all _ pair)⟩
 
 open Exec in
 /-- The computed part of a contract that calls nobody. -/
@@ -182,6 +186,39 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
   have simple := simple part (List.of_mem_zip my).2
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
+  all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
+  · exact (simple x mx).1.1
+  · obtain ⟨⟨plain,alone⟩,ends⟩ := simple x mx
+    have fine := fine _ mx
+    split at fine
+    · rcases fine with held | void
+      · unfold Leaf.held at held; rw [free] at held; contradiction
+      · intro H σ s h; exact (void σ h.wf h.path).elim
+    · have this := fine
+      unfold Leaf.Proved at this
+      rw [ends] at this
+      unfold Leaf.plain at plain
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
+      intro H; exact Leaf.Fine.good this free alone plain.1.1
+
+open Exec in
+/-- The computed part for one method, when nothing is said about other calldata. -/
+def Package.checkOne (P : Package) (m : Spec.Method) (fuel : Nat) (part : Part) : Bool :=
+  P.sane && P.spec.receive.isNone && decide (P.spec.methods = [m]) && decide (P.runtime.length < modulus) && P.guard.isNone &&
+    (Way.method m).holds P (Code.ofBytes P.runtime) fuel part &&
+    part.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone
+
+open Exec in
+theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {part : Part} (ok : P.checkOne m fuel part = true)
+    (all : ∀ y ∈ part, Condition P (.method m) y.1 y.2) :
+    P.runtime.length < modulus ∧ P.spec.methods = [m] ∧ P.spec.receive = none ∧
+      ∃ n ls, exec (Code.ofBytes P.runtime) n ((Way.method m).route P.spec).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
+        (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
+  simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
+  obtain ⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,here⟩,simple⟩ := ok
+  have mem : Way.method m ∈ ways P.spec := by simp [ways,only]
+  obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
+  refine ⟨size,only,bare,fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1.1
   · obtain ⟨⟨plain,alone⟩,ends⟩ := simple x mx

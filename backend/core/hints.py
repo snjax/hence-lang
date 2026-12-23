@@ -227,7 +227,12 @@ def entries(places, logical):
 
 
 def describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared):
+    old = {n: p for n, p in places.items() if n.startswith(upgrade.OLD)}
+    places = {n: p for n, p in places.items() if n not in old}
     layout, index = entries(places, program.logical)
+    after = program.follows and {k: program.follows[k] for k in ("tagBytes", "fieldBits")}
+    if after:
+        layout |= after
     out = {"format": "hence-core-hints/1", "name": program.name, "runtime": digest(runtime),
            "creation": digest(creation) | {"runtimeOffset": start, "argsOffset": start+len(runtime)},
            "layout": layout, "places": index,
@@ -288,6 +293,10 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
         r = routines["receive"]
         out["receive"] = {"entry": marks[r.label(r.g.entry)], "line": program.receive.line, "gas": bounds["receive"]}
     out["idle"] = idle
+    if after:
+        # The storage that the method finds which changes it. The versions share all places.
+        changed, where = entries(old, program.logical)
+        out["move"] = {"method": program.follows["method"], "layout": changed | after, "places": where}
     lines = {marks[r.label(b)]: r.g.blocks[b].line for r in [*routines.values(), *shares.values()]
              for b in r.g.order()}
     lines |= {pc: inst.line for pc, op, inst, _ in spots if inst.line}
