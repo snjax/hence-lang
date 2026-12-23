@@ -60,6 +60,23 @@ theorem level_top {a n S Q : Nat} (ha : 0 < a) (hn : 0 < n) (amgm : Q ≤ S^n) :
   · have : a*S*Q < a*d*Q := Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_left lt ha) pos
     grind
 
+/-- Every value in the exit test is at most `(a+1)*S^(n+1)`, so this bound decides the word size. -/
+theorem level_size {a n S Q d : Nat} (amgm : Q ≤ S^n) (le : d ≤ S) :
+    d^(n+1) + a*Q*d ≤ (a+1)*S^(n+1) ∧ (a*S+d)*Q ≤ (a+1)*S^(n+1) := by
+  have p := Nat.pow_le_pow_left le (n+1)
+  have q := Nat.mul_le_mul amgm le
+  have r := Nat.mul_le_mul_right S amgm
+  rw [← Nat.pow_succ] at q r
+  have q' := Nat.mul_le_mul_left a q
+  have r' := Nat.mul_le_mul_left a r
+  have e := Nat.mul_le_mul_left Q le
+  constructor <;> grind
+
+/-- With another reserve missing no final reserve restores a positive level. -/
+theorem reserve_none {a n S d : Nat} (hd : 0 < d) (y : Nat) : ¬ Curve a n (S+y) (0*y) d := by
+  have := Nat.pow_pos (n := n+1) hd
+  simp [Curve]; omega
+
 /-- `min ? { y : Curve … }` with `y` a further reserve besides those in `S` and `Q`. -/
 def reserve (a n S Q d : Nat) : Convex := ⟨[0,(a*S+d)*Q,a*Q],a*d*Q,d^(n+1)-1⟩
 
@@ -79,5 +96,10 @@ theorem reserve_top {a n S S' Q Q' d y : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ :
     (old : Curve a n (S+y) (Q*y) d) : ∀ z, (reserve a n S' Q' d).Below z → z ≤ y :=
   Newton.top_of_above (by simp [reserve,eval])
     ((reserve_iff hd).mpr (old.grow hd (by omega) (Nat.mul_le_mul_right y hQ)))
+
+/-- A trade never asks for more than the reserve it started from. -/
+theorem reserve_le {a n S S' Q Q' d y v : Nat} (hd : 0 < d) (hS : S ≤ S') (hQ : Q ≤ Q')
+    (old : Curve a n (S+y) (Q*y) d) (new : IsMin (fun v => Curve a n (S'+v) (Q'*v) d) v) : v ≤ y :=
+  new.2 y (old.grow hd (by omega) (Nat.mul_le_mul_right y hQ))
 
 end Hence.Core.Math.Stable

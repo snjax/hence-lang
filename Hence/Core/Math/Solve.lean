@@ -41,12 +41,11 @@ theorem body (h : Ready f k K W R bits N x0) (low : f.root x0 ≤ x) (high : x �
   generalize f.root x0 = t at *
   have ne : t ≠ x := fun e => out (e ▸ max.1)
   have next : t ≤ x-d := by
-    rcases good.safe with one | safe
-    · omega
-    · have r := Convex.reach h.zero out max.1
-      have : (t+d)*f.slope x ≤ x*f.slope x := by rw [Nat.add_mul]; omega
-      have := Nat.le_of_mul_le_mul_right this (Convex.slope_pos h.zero out)
-      omega
+    have safe := good.safe
+    have r := Convex.reach h.zero out max.1
+    have : (t+(d-1))*f.slope x < x*f.slope x := by rw [Nat.add_mul]; omega
+    have := Nat.lt_of_mul_lt_mul_right this
+    omega
   refine ⟨next,by omega,?_⟩
   rw [ite_eq_right out]
   split
@@ -146,9 +145,10 @@ theorem quotient_of {G' M' S : Nat} (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Belo
   generalize hq : G'/M' = q at *
   refine ⟨Nat.le_max_left _ _,?_,?_⟩
   · by_cases small : q ≤ 1
-    · exact .inl (Nat.max_eq_left small)
-    · refine .inr ?_
-      rw [Nat.max_eq_right (by omega)]
+    · rw [Nat.max_eq_left small,Nat.sub_self,Nat.zero_mul]
+      exact Convex.gap_pos out
+    · rw [Nat.max_eq_right (by omega)]
+      refine Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right (show q-1 < q by omega) pos) ?_
       have a := Nat.mul_le_mul_left q over
       have b := Nat.mul_le_mul_right S q1
       grind
@@ -179,6 +179,24 @@ theorem quotient_exact (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x) :
     f.Good W x (max 1 (f.gap x / f.slope x)) :=
   quotient_of (S := 1) zero out (by omega) (by omega) (by omega)
     (by rw [Nat.mul_one]; exact Nat.mul_le_mul_left _ (Nat.le_succ W))
+
+/-- The classical update `⌊(x*slope - gap)/slope⌋`, with any formula `v` for its value. -/
+theorem classical {v : Nat} (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x)
+    (low : v*f.slope x + f.gap x ≤ x*f.slope x) (high : x*f.slope x < (v+1)*f.slope x + f.gap x) :
+    f.Good W x (x-v) := by
+  have pos := Convex.slope_pos zero out
+  have gap := Convex.gap_pos out
+  generalize hM : f.slope x = M at *
+  generalize hG : f.gap x = G at *
+  have lt : v < x := Nat.lt_of_mul_lt_mul_right (a := M) (by omega)
+  obtain ⟨r,rfl⟩ := Nat.exists_eq_add_of_lt lt
+  rw [show v+r+1-v = r+1 by omega]
+  refine ⟨by omega,?_,?_⟩
+  · rw [hM,hG,Nat.add_sub_cancel]; grind
+  · rw [hM,hG]
+    have a : G*W ≤ (r+1)*M*W := Nat.mul_le_mul_right W (by grind)
+    have b : 0 ≤ M*W + (r+2)*M := Nat.zero_le _
+    grind
 
 /-- Largest intermediate values occur at the start. -/
 theorem sizes (le : x ≤ x0) : eval f.p x ≤ eval f.p x0 ∧ deriv f.p x ≤ deriv f.p x0 ∧

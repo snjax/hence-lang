@@ -25,6 +25,8 @@ theorem slope_gt (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x) : f.m < deriv 
 theorem slope_pos (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x) : 0 < f.slope x :=
   Nat.sub_pos_of_lt (slope_gt zero out)
 
+theorem gap_pos (out : ¬ f.Below x) : 0 < f.gap x := Nat.sub_pos_of_lt (not_below.mp out)
+
 /-- No feasible point is passed by the exact Newton decrement. -/
 theorem reach (zero : eval f.p 0 ≤ f.c) (out : ¬ f.Below x) (h : f.Below z) :
     z*f.slope x + f.gap x ≤ x*f.slope x := by
