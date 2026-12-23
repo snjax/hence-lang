@@ -213,6 +213,7 @@ def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h 
   let body := (domain.map fun t => Stmt.require line (.term t) none).toList ++ body
   let mode ← Mode.enter {g, view := h.view} body
   let (code,out,_) ← block mode defs scope fuel body
+  if out.isSome && code.falls then throw s!"{h.name} does not return a value on every path"
   let shapes := out.getD []
   let outputs ← match h.outputs with
     | none => shapes.mapM (slotOf g)
@@ -277,6 +278,8 @@ def parse (source : String) : Except String Spec := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
   Resolve.unique "contract" (all.map fun c => (((c.decls.head?).map (·.1)).getD 1,c.name))
-  Resolve.contract all c
+  let p ← Resolve.contract all c
+  -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
+  if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
 
 end Hence.Core.Spec
