@@ -105,8 +105,8 @@ private def kindName (l : Exec.Leaf) : String :=
 private def depth : Nat := 20000
 
 /-- Every path has its own budget, so a long contract needs no larger one. -/
-private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
-  let max := hence.core.effort.get (← getOptions) * 1000
+private def budget {α : Type} (x : TermElabM α) (part : Nat := 1) : TermElabM α := do
+  let max := hence.core.effort.get (← getOptions) * 1000 / part
   let x := withCurrHeartbeats <| withTheReader Core.Context (fun c =>
     {c with maxHeartbeats := max, maxRecDepth := Nat.max c.maxRecDepth depth}) x
   -- an exhausted budget is an open condition like any other
@@ -273,7 +273,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     if !debts.isEmpty && (bad l).isNone then
       let saved ← getEnv
       try
-        budget <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
+        budget (part := 6) <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
         entries := entries.push (← entry none_)
         debts := []
       catch _ => setEnv saved

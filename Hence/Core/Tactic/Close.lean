@@ -354,6 +354,10 @@ partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) 
   | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
   | none => return (acc.1.push (e,k),acc.2)
 
+/-- Whether `v` occurs in the value once the known definitions are written out. -/
+def circular (v value : Expr) : M Bool :=
+  return ((← normalize value).expr.find? (· == v)).isSome
+
 /-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
 a product or a quotient. Linear uses need no such help. -/
 def express (g : MVarId) : M (Option MVarId) := g.withContext do
@@ -361,8 +365,14 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
   let facts := (← get).facts
   let props ← facts.mapM fun f => inferType f
   let mut deep : ExprSet := {}
+  -- a proposition that is no comparison says nothing about products
   for p in props.push (← instantiateMVars (← g.getType)) do
-    deep := (linearAtoms p).fold (·.insert ·) deep
+    if numeric p then deep := (linearAtoms p).fold (·.insert ·) deep
+  let shaped := deep.toArray.filter fun e => !e.isFVar && !e.isForall && !(e.isAppOfArity ``Not 1)
+  let mut products := #[]
+  for e in shaped do
+    unless e.hasLooseBVars do
+      if (← whnfR (← inferType e)).isConstOf ``Nat then products := products.push e
   let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
   let mut g := g
   for p in props do
@@ -372,7 +382,7 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
     let (terms,c) := combination b (-1) (combination a 1 (#[],0))
     let terms := terms.filter (·.2 != 0)
     let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
-      deep.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
+      products.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
     let free := free.filter fun (v,_) => age v > 0
     let some first := free[0]? | continue
     let (v,k) := free.foldl (fun m x => if age m.1 < age x.1 then x else m) first
@@ -392,6 +402,8 @@ def express (g : MVarId) : M (Option MVarId) := g.withContext do
       | some p, some n => mkNatSub p n
       | some p, none => p
       | none, _ => L 0
+    -- with what is known already the value may lead back to the unknown
+    if (← circular v value) then continue
     let atoms := linearAtoms p
     let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
     if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then

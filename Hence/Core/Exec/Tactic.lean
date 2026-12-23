@@ -1560,6 +1560,98 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     long size
     cases_ k agree wf σ valid s
 
+/-- The words that the constraint of a solver is made of. No round changes them. -/
+private def coefficients (e : Expr) : Array Expr := Id.run do
+  let mut out := #[]
+  let mut todo := [e]
+  let mut inside := false
+  while !todo.isEmpty do
+    let e := todo.head!
+    todo := todo.tail!
+    if e.isAppOfArity ``Math.Convex.mk 3 then
+      out := out ++ e.getAppArgs
+      inside := true
+    else match e with
+      | .app f a => todo := f :: a :: todo
+      | .lam _ _ b _ | .mdata _ b => todo := b :: todo
+      | _ => pure ()
+  return if inside then out else #[]
+
+private def variablesOf (es : Array Expr) : FVarIdSet :=
+  es.foldl (fun out e => (collectFVars {} e).fvarIds.foldl (·.insert ·) out) {}
+
+/-- Splits `(own ∧ main) ∧ rank` into `(main ∧ rank) ∧ own'` and the parts of `own` that speak only
+about the coefficients. -/
+private def settled (g : MVarId) (law rank : Expr) : MetaM (MVarId × List MVarId) := g.withContext do
+  let_expr And own main := law | throwError "one condition"
+  unless main.isAppOf ``Math.Top || Core.Tactic.isLoopLaw main do throwError "no solver"
+  let known := variablesOf (coefficients main)
+  let fixed := fun (e : Expr) => known.size > 0 && (collectFVars {} e).fvarIds.all known.contains && e.hasFVar
+  let rec parts : Expr → List Expr
+    | .app (.app (.const ``And _) a) b => parts a ++ parts b
+    | e => [e]
+  let left := (parts own).filter (!fixed ·)
+  let core := mkAnd main rank
+  let goal := left.foldl mkAnd core
+  let new ← mkFreshExprSyntheticOpaqueMVar goal
+  -- the proofs of the parts that stay, the last one outermost
+  let mut (proofs,here,type) := (#[],new,goal)
+  for p in left.reverse do
+    let_expr And rest _ := type | throwError "parts"
+    proofs := proofs.push (p,mkApp3 (.const ``And.right []) rest p here)
+    (here,type) := (mkApp3 (.const ``And.left []) rest p here,rest)
+  let mut later := []
+  for p in parts own do
+    if fixed p then
+      let m ← mkFreshExprSyntheticOpaqueMVar p
+      later := later ++ [m.mvarId!]
+      proofs := proofs.push (p,m)
+  let known := proofs
+  let rec build (e : Expr) : MetaM Expr := do
+    if let .app (.app (.const ``And _) a) b := e then
+      return mkApp4 (.const ``And.intro []) a b (← build a) (← build b)
+    let some (_,h) := known.find? (·.1 == e) | throwError "parts"
+    return h
+  let first ← build own
+  let second := mkApp3 (.const ``And.left []) main rank here
+  g.assign <| mkApp4 (.const ``And.intro []) law rank (mkApp4 (.const ``And.intro []) own main first second)
+    (mkApp3 (.const ``And.right []) main rank here)
+  return (new.mvarId!,later)
+
+/-- The coefficients of a solver as numbers of which only the size is known. Their definitions are
+long, and no round depends on them. -/
+private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
+  let cs := coefficients (← instantiateMVars (← g.getType))
+  let hits ← IO.mkRef (#[] : Array Expr)
+  for c in cs do
+    c.forEach' fun e => do
+      if e.hasLooseBVars || !e.hasFVar then return true
+      if e.isAppOfArity ``HMod.hMod 6 && (e.getArg! 5).nat?.any (0 < ·) then
+        unless (← hits.get).contains e do hits.modify (·.push e)
+        return false
+      return true
+  let words ← hits.get
+  let mut g := g
+  for w in words do
+    let m := w.getArg! 5
+    let pos ← mkDecideProof (mkNatLT (mkNatLit 0) m)
+    let (_,g') ← g.note `size (mkApp3 (.const ``Nat.mod_lt []) (w.getArg! 4) m pos) (mkNatLT w m)
+    g := g'
+  g ← g.withContext do
+    let hyps := (← factsOf).filterMap fun (h,t) => if words.any (·.occurs t) then some h else none
+    if words.isEmpty then return g
+    return (← g.generalizeHyp (words.map fun w => {expr := w, xName? := `coefficient}) hyps).2.2
+  g.withContext do
+    let known := variablesOf (coefficients (← instantiateMVars (← g.getType)))
+    let mut (new,dropped) := (g,false)
+    for (h,t) in (← factsOf).reverse do
+      let some (_,a,b) := t.eq? | continue
+      let names := fun (x y : Expr) => x.isFVar && known.contains x.fvarId! && y.hasFVar && !y.isFVar
+      if names a b || names b a then
+        new ← new.tryClear h
+        dropped := true
+    return if dropped || !words.isEmpty then some new else none
+
 /-- One arrival at the head of a loop. -/
 def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
@@ -1574,14 +1666,21 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let_expr And law rank := goal | arith g
   if !rank.hasFVar then
     for g in ← g.applyConst ``And.intro do arith g
-  else if let some g ← observing? (solver g law) then arith g
-  else arith g
-where
-  solver (g : MVarId) (law : Expr) : MetaM MVarId := do
-    let_expr And _ main := law | throwError "one condition"
-    unless main.isAppOf ``Math.Top || Core.Tactic.isLoopLaw main do throwError "no solver"
-    let [g] ← g.applyConst ``Spec.regroup | throwError "regroup"
-    return g
+  else
+    let (g,sizes) ← try settled g law rank catch _ => pure (g,[])
+    for g in sizes do
+      unless ← withReducible g.assumptionCore do arith g
+    if let some short ← opaque_ g then
+      let saved ← saveState
+      let half := (← readThe Core.Context).maxHeartbeats / 2
+      let run := withTheReader Core.Context ({· with maxHeartbeats := half}) <| withCurrHeartbeats do
+        arith short; return true
+      if ← tryCatchRuntimeEx run fun e => do
+          if e.isInterrupt then throw e
+          return false
+        then return
+      saved.restore
+    withCurrHeartbeats <| arith g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
