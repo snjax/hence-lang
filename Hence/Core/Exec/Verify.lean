@@ -527,7 +527,9 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
           continue
         pure (title,some title,mkApp (.const head []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
-    | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+    | .error e =>
+      let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
+      s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
