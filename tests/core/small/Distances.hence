@@ -1,0 +1,17 @@
+// VERIFIED
+// Every choice doubles the paths behind it. The compiler lets them go on as one and says what the result is.
+contract Distances {
+  enum Place { a, b, c, d, e }
+  state limit, rate, total: UInt
+  invariant rate <= 1000
+
+  function fee(have, want) = if have < want then (want - have) * rate / 1000 else (have - want) * rate / 2000
+
+  external settle(have: UInt[Place], want: UInt) {
+    require want <= 10^30
+    each k in Place { require have[k] <= 10^30 }
+    let fees = each k in Place { fee(have[k], want) }
+    require (sum k in Place { fees[k] }) <= limit
+    total = sum k in Place { fees[k] }
+  }
+}

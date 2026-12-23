@@ -327,7 +327,7 @@ def grown(g):
         size = new
 
 
-PATHS = 40          # a routine with more paths shares some of them
+PATHS = 8          # a routine with more paths shares some of them
 
 
 def choose_meets(graph):
