@@ -98,6 +98,10 @@ simproc_decl named_brief (named _ _) := fun e => do
   unless brief (← instantiateMVars v) do return .continue
   return .visit {expr := k.beta #[v], proof? := some (← mkAppM ``named_eq #[v,k])}
 
+/-- The value gets its name once it is known. -/
+@[core_flow high] theorem given_value {β : Type} (a : Nat) (n : β) (k : Nat → β) :
+    given (some a) n k = named a k := rfl
+
 @[core_flow] theorem namedAll_nil {β : Type} (k : List Nat → β) : namedAll [] k = k [] := rfl
 @[core_flow] theorem namedAll_cons {β : Type} (v : Nat) (vs : List Nat) (k : List Nat → β) :
     namedAll (v :: vs) k = named v fun v => namedAll vs fun vs => k (v :: vs) := rfl
@@ -137,7 +141,7 @@ noncomputable def choice (k : Choice) (P : Nat → Prop) (next : Nat → Flow) :
 
 @[core_flow] theorem step_choose (k : Choice) (test : Expr) :
     (Step.choose k test).run p first c f next =
-      choice k (fun n => test.eval f.state c (f.env ++ [n]) = some 1) fun n => named n fun n => next (f.bind [n]) := rfl
+      choice k (fun n => test.eval f.state c (f.env ++ [n]) = some 1) fun n => next (f.bind [n]) := rfl
 
 @[core_flow] theorem bool_one (q : Prop) [Decidable q] : ((if q then 1 else 0) = 1) ↔ q := by
   split <;> simp_all
@@ -162,19 +166,19 @@ theorem choice_min {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.
     choice .greatest (fun _ => True) next = .fail .empty :=
   choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
 @[core_flow] theorem max_le (b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => n ≤ b) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+    choice .greatest (fun n => n ≤ b) next = named b next := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
 @[core_flow] theorem max_mul (a b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else named (b / a) next := by
   by_cases h : a = 0
   · rw [ite_eq_left h]; subst h
     exact choice_none (fun n h => by have := h.2 (n+1) (by simp); omega) (by decide)
   · rw [ite_eq_right h]
-    exact choice_eq ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
+    exact choice_eq (next := next) ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
 @[core_flow] theorem max_mul' (a b : Nat) (next : Nat → Flow) :
-    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else named (b / a) next := by
   simp only [Nat.mul_comm a,max_mul]
 @[core_flow] theorem min_le (b : Nat) (next : Nat → Flow) :
-    choice .least (fun n => b ≤ n) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+    choice .least (fun n => b ≤ n) next = named b next := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
 /-- The quotient rounded up, in the form that needs no remainder. -/
 theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
     Math.Rounding.ceil b a = 1 + (b - 1) / a := by
@@ -195,20 +199,19 @@ theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
 
 @[core_flow] theorem min_mul (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ n * a) next =
-      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+      if b ≠ 0 → a ≠ 0 then named (if b = 0 then 0 else 1 + (b - 1) / a) next else .fail .empty := by
   by_cases e : b = 0
-  · rw [ite_eq_left e]
+  · rw [ite_eq_left (fun x => absurd e x),ite_eq_left e]
     exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
-  · rw [ite_eq_right e]
-    by_cases h : a = 0
-    · rw [ite_eq_left h]; subst h
+  · by_cases h : a = 0
+    · rw [ite_eq_right (fun x => x e h)]; subst h
       exact choice_none (fun n h => by have := h.1; simp at this; omega) (by decide)
-    · rw [ite_eq_right h,← ceil_pred h e]
-      exact choice_eq ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
+    · rw [ite_eq_left (fun _ => h),ite_eq_right e,← ceil_pred h e]
+      exact choice_eq (next := next) ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
         fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
 @[core_flow] theorem min_mul' (a b : Nat) (next : Nat → Flow) :
     choice .least (fun n => b ≤ a * n) next =
-      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+      if b ≠ 0 → a ≠ 0 then named (if b = 0 then 0 else 1 + (b - 1) / a) next else .fail .empty := by
   simp only [Nat.mul_comm a,min_mul]
 
 /-! ### Rules about every key -/
@@ -292,7 +295,7 @@ theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
   | some vs => rw [given_some,namedAll_eq]
 
 @[core_flow] theorem step_bind (e : Expr) : (Step.bind e).run p first c f next =
-    given (f.eval c e) (.fail .empty) fun v => named v fun v => next (f.bind [v]) := by
+    given (f.eval c e) (.fail .empty) fun v => next (f.bind [v]) := by
   unfold Step.run; dsimp only; cases f.eval c e <;> rfl
 @[core_flow] theorem step_require (t : Expr) (why : Reason) :
     (Step.require t why).run p first c f next =

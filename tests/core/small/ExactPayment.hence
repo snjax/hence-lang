@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The product has two words, and the payment has to equal it.
 contract ExactPayment {
   state income: UInt

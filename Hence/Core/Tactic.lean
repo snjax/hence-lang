@@ -32,7 +32,7 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     for d in ← getLCtx do
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type)
-    Refute.search hyps (← instantiateMVars (← h.getType))
+    Refute.search hyps (← instantiateMVars (← h.getType)) (known := o.reason == falsifiedReason)
   let rest ← o.goal.withContext do
     ppExpr (← instantiateMVars (← o.goal.getType))
   -- The part that stays open can be false even if the whole goal is not executable.

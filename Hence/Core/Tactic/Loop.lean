@@ -151,18 +151,23 @@ where
     solveAll rest splits
 
 /-- The search over exponents ends next to the greatest solution. The flag tells if there was one. -/
-private def searchExit (g : MVarId) : M (Option (MVarId × Bool)) := g.withContext do
+private def searchExit (g : MVarId) : M (Option (MVarId × Bool)) := do
   let mut g := g
   let mut found := false
   for (p,h) in (← get).raw do
     if p.isAppOfArity ``Octave.Inv 4 then
-      let last := mkNatEq (mkNatSub (p.getArg! 3) (p.getArg! 2)) (mkNatLit 1)
-      let m ← mkFreshExprSyntheticOpaqueMVar last
-      if ← quickly (return (← solve m.mvarId! 0).isNone) then
+      -- One exit adds facts, and the question about the next has to know them.
+      let next ← g.withContext do
+        let last := mkNatEq (mkNatSub (p.getArg! 3) (p.getArg! 2)) (mkNatLit 1)
+        let m ← mkFreshExprSyntheticOpaqueMVar last
+        unless ← quickly (return (← solve m.mvarId! 0).isNone) do return some none
         let pf ← mkAppM ``Octave.exit #[h,← instantiateMVars m]
         let some g' ← learn g (← inferType pf) pf | return none
-        g := g'
-        found := true
+        return some (some g')
+      match next with
+      | none => return none
+      | some none => pure ()
+      | some (some g') => g := g'; found := true
   return some (g,found)
 
 /-- Literals by which the code divides `x`: at `x/c` it may have tested the constraint. -/
