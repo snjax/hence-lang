@@ -67,15 +67,10 @@ private def sameLow (m a b n : Expr) : MetaM (Option Expr) := do
   if ab == n then return some (← mkEqRefl (mkNatMod ab m))
   let bare (x : Expr) : MetaM (Expr × Expr) := do
     return (← strip m x).getD (x,← mkEqRefl (mkNatMod x m))
-  let (n',q) ← bare n
-  for swap in [false,true] do
-    let (x,p) ← if swap then pure (mkNatMul b a,mkApp3 (.const ``mod_mul_comm []) m a b) else pure (ab,← mkEqRefl (mkNatMod ab m))
-    let (x',p') ← bare x
-    if x' == n' then return some (← mkEqTrans p (← mkEqTrans p' (← mkEqSymm q)))
-  -- Products with sums among their factors can be grouped in several ways.
-  let (x,p) ← bare ab
-  let some h ← Mono.equal? x n' | return none
-  return some (← mkEqTrans p (← mkEqTrans (← mkCongrArg (.lam `x (mkConst ``Nat) (mkNatMod (.bvar 0) m) .default) h) (← mkEqSymm q)))
+  let ((x,p),(y,q)) := (← bare ab,← bare n)
+  let some e ← Mono.equal? x y | return none
+  let same ← mkExpectedTypeHint (C ``mod_eq_of_eq #[m,x,y,e]) (mkNatEq (mkNatMod x m) (mkNatMod y m))
+  return some (← mkEqTrans p (← mkEqTrans same (← mkEqSymm q)))
 
 /-- The high half of a product as computed with MULMOD: the factors, the low half and why
 it is one. -/
