@@ -38,11 +38,13 @@ The last line of stdout is a JSON object. A verified package reports
    "blockGasLimit": N, "clock": N or null,
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
-               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
+               "except": [S, ...], "removed": [S, ...], "narrowed": [TEXT, ...],
+               "dropped": [FIELD, ...],
                "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
    "methods": [ENTRY with "example": CALL or null, ...], "uncalled": TEXT or null,
+   "idle": N, "idleAfterUpgrade": N or null,
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -57,6 +59,8 @@ where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 receive(). In the report of an upgrade each method also has "gasAfterUpgrade": N. This is
 enough for a call of the upgraded contract, which hands the call over to the second version. There
 "gas" is only enough for a contract that was created with the code of the second version.
+With "idle" a call that no method answers ends in an empty revert. "idleAfterUpgrade" is enough
+for that in the upgraded contract, if the call sends only a selector.
 "reverts" omits a condition that the proof shows to be impossible. A
 condition is possible if some call fails because of it before any other. The call
 may start in every state that fits the types and the invariants, and other
@@ -69,7 +73,8 @@ Bound and price together must fit N.
 about the version that the contract replaces. Its package is passed with --callee
 too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
-"removed" the methods that the new version does not have, and "dropped" the old
+"removed" the methods that the new version does not have, with receive(), "narrowed" the
+methods that no longer take ether or no longer are views, and "dropped" the old
 fields that none of its lines reads. "trust" says what the authority can do. Its
 "example" is a creation of the first version and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
@@ -643,6 +648,8 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(name == "constructor" or not report.get("upgrade") or row.get("gasAfterUpgrade", 0) > row["gas"],
              f"the report does not say how much gas {name} needs after the upgrade")
         need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
+    need(not report.get("upgrade") or (report.get("idleAfterUpgrade") or 0) > report.get("idle", 0),
+         "the report does not say how much gas a call without a method needs after the upgrade")
     need(bool(report.get("uncalled")) == bool(uncalled(report)), "the report does not explain why the example of a call is missing")
     return found
 

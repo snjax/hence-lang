@@ -67,15 +67,18 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
     `scripts/test_core_upgrade.py` for what happens then. -/
 def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j me) j k
 
-/-- A transaction can pay for the upgrade and for every method of the second version. The types of the results bound
-    the length of an answer, see `Package.Passes.enough`. -/
+/-- A transaction can pay for the upgrade and for every call of the second version, one without data and one that
+    selects no method included. The types of the results bound the length of an answer, see `Package.Passes.enough`. -/
 structure Affordable : Prop where
   upgrade : 21000 + 16*36 + C.need ≤ C.old.block
   methods : ∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧ Package.callPrice m + C.new.passed m ≤ C.old.block
+  bare : 21000 + C.new.passedBare ≤ C.old.block
+  idle : 21000 + 16*4 + C.new.passedIdle ≤ C.old.block
 
 instance : Decidable C.Affordable :=
-  decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ ∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧
-    Package.callPrice m + C.new.passed m ≤ C.old.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
+  decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ (∀ m ∈ C.new.spec.methods, m.outputs.all Abi.Slot.taken = true ∧
+    Package.callPrice m + C.new.passed m ≤ C.old.block) ∧ 21000 + C.new.passedBare ≤ C.old.block ∧
+    21000 + 16*4 + C.new.passedIdle ≤ C.old.block) ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
 
 /-- Everything that is proved about two versions. `init` creates the first one. -/
 structure Certificate (init : Bytes) (need : Nat) : Prop where

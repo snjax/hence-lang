@@ -326,6 +326,18 @@ private def renewed (root record init : Name) (need : Nat) : TermElabM Json := d
   return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("creator",x.sender),
     ("sender","0x" ++ String.ofList (List.replicate (40 - digits.length) '0') ++ digits)]
 
+/-- What the first version accepts and the second one does not. -/
+private def removed (old new : Core.Spec) : List String :=
+  ((old.methods.filter fun m => !new.methods.any (·.canonical == m.canonical)).map (·.canonical)) ++
+    if old.receive.isSome && new.receive.isNone then ["receive()"] else []
+
+/-- Methods that both versions have, but the second one refuses their ether or a static call. -/
+private def narrowed (old new : Core.Spec) : List String :=
+  old.methods.flatMap fun m => match new.methods.find? (·.canonical == m.canonical) with
+    | none => []
+    | some n => (if m.payable && !n.payable then [s!"{m.canonical} takes no ether any more"] else []) ++
+        if m.view && !n.view then [s!"{m.canonical} is not a view any more"] else []
+
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
 elab "core_report " name:ident : command => liftTermElabM do
@@ -399,10 +411,11 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",block),
     ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
+    ("idleAfterUpgrade",if pair.isSome then toJson P.passedIdle else .null),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       -- after an upgrade the call goes through the first version
       let later := fun (gas : Nat) (row : Json) => if pair.isSome then row.setObjVal! "gasAfterUpgrade" (toJson gas) else row
-      if bare then later (max (passNeed 0 P.bare) (lateNeed 0 0)) (entry "receive()" P.bare m.body rs)
+      if bare then later P.passedBare (entry "receive()" P.bare m.body rs)
       else later (P.passed m) (entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs)).toArray),
     ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
@@ -415,7 +428,8 @@ elab "core_report " name:ident : command => liftTermElabM do
       ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
       ("trust",s!"until the upgrade {C.upgrade.gate.who.print C.old.spec [] 0} can name any other code instead, and nothing is claimed about the contract after that"),
       ("except",toJson C.upgrade.except),
-      ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
+      ("removed",toJson (removed C.old.spec P.spec)),("narrowed",toJson (narrowed C.old.spec P.spec)),
+      ("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"
 
 end Verify
