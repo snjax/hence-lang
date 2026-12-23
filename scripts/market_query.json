@@ -3,6 +3,7 @@
   "labels":"../backend/market.json",
   "namespace":"Hence.Market.Quote.Paths",
   "imports":["Hence.Market.Code","Hence.Proof.Blocks"],
+  "scan_region":true,
   "fragments":[
     ["buyInput","getEthToTokenInputPrice.body","getEthToTokenInputPrice.price",""],
     ["buyOutput","getEthToTokenOutputPrice.body","getEthToTokenOutputPrice.price",""],

@@ -3,6 +3,8 @@
   "labels":"../backend/market.json",
   "namespace":"Hence.Market.Liquidity.Paths",
   "imports":["Hence.Market.Code","Hence.Proof.Blocks","Hence.Proof.MemOps"],
+  "scan_region":true,
+  "symbolic_wide":true,
   "fragments":[
     ["addSize","addLiquidity",{"run":0},"sig"],
     ["addDate","addLiquidity",{"run":1},"time short"],

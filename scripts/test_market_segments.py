@@ -18,6 +18,16 @@ def reference():
     for spec, output in specs():
         (_, text), = segments.generate(spec, output)
         assert text.encode() == output.read_bytes(), output
+        assert text.count("IR.Region.scan_drop") == len(json.loads(spec.read_text())["fragments"]), output
+        assert "native_decide" not in text, output
+        # Preserve the goals of the independent per-step generator. In particular
+        # a PUSH4 deposit threshold may change while its instruction stays put.
+        plan = json.loads(spec.read_text())
+        image = segments.read_code(spec.parent / plan["runtime"])
+        labels = json.loads((spec.parent / plan["labels"]).read_text())
+        for row in segments.resolve(image, labels, plan["fragments"]):
+            goal = segments.segment(*row, code=image).split(" := by\n", 1)[0]
+            assert goal + " := by\n" in text, row[0]
 
     # The smaller Exchange links the same four queries at different PCs and
     # has a different return stack in the shared continuation.
@@ -67,7 +77,8 @@ def shifted():
     empty = source.replace(add + " && ", "").replace("require " + remove, "")
     original = json.loads((ROOT / "backend/market.json").read_text())
     plans = market.trade_plans([changed, empty])
-    lake_build.build("Hence.Proof.Blocks", "Hence.Proof.MemOps", stdout=subprocess.DEVNULL)
+    lake_build.build("Hence.Proof.Blocks", "Hence.Proof.MemOps", "Hence.IR.Scan",
+                     "Hence.IR.Region.Steps", stdout=subprocess.DEVNULL)
     for plan, bare in zip(plans, [False, True], strict=True):
         code, labels, _ = market.link_runtime(plan)
         assert all(labels[k] != original[k] for k in ("issued", "refundShares", "routeOutput"))
@@ -77,19 +88,24 @@ def shifted():
         header = market.lean_module("Market", code, init, labels["reject"])
         header = header.replace("maxRecDepth 12000", "maxRecDepth 64000")
         header = header.replace("maxHeartbeats 3000000", "maxHeartbeats 16000000")
-        parts = ["import Hence.Proof.Blocks\nimport Hence.Proof.MemOps", header]
+        parts = ["import Hence.IR.Scan\nimport Hence.IR.Region.Steps\nimport Hence.Proof.Blocks\nimport Hence.Proof.MemOps", header]
         # Render all certificates. Keep the linked regression small by replaying
         # both modified guards, their successors and one later route in Lean.
         replay = {"addLimit", "addFits", "removeLimit", "removeOwner", "maxima", "queryInput"}
         for spec, _ in specs():
             data = json.loads(spec.read_text())
             rows = data["fragments"]
-            segments.render(data["namespace"], rows, code=code, labels=labels, imports=[])
+            options = {k: data[k] for k in ("scan_region", "symbolic_wide") if k in data}
+            segments.render(data["namespace"], rows, code=code, labels=labels, imports=[],
+                            **options)
             selected = [row for row in rows if row[0] in replay]
             replay.difference_update(row[0] for row in selected)
             if selected:
-                parts.append(segments.render(data["namespace"], selected,
-                                             code=code, labels=labels, imports=[]))
+                ns = data["namespace"]
+                parts.append(f"namespace {ns}\nopen EVM\nset_option maxRecDepth 16000")
+                for row in segments.resolve(code, labels, selected):
+                    parts.append(segments.segment(*row, code=code, **options))
+                parts.append(f"end {ns}")
         assert not replay, replay
         try:
             check("\n".join(parts))

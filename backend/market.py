@@ -580,7 +580,8 @@ def route_paths(code, labels):
     for key, stem in (("route", "Route"), ("route_entry", "RouteEntry")):
         spec = json.loads((ROOT / f"scripts/market_{key}.json").read_text())
         rows = list(resolve(code, labels, spec["fragments"]))
-        text = render(spec["namespace"], rows, code=code, imports=spec["imports"])
+        text = render(spec["namespace"], rows, code=code, imports=spec["imports"],
+                      scan_region=spec["scan_region"])
         yield f"Hence/Market/{stem}Paths.lean", rows, text
 
 

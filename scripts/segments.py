@@ -214,7 +214,13 @@ class Region:
             width = op - 0x5f
             self.insns.append(f".lit {width} {literal}")
             value = f"v{index}"
-            self.facts.append(f"⟨{fact}, {value}⟩")
+            # For a symbolic operand the RHS is the very read performed by
+            # PUSH, so simplification reduces the payload equation to True.
+            if isinstance(literal, str):
+                self.facts.append(f"⟨{fact}, _⟩")
+                value = "rfl"
+            else:
+                self.facts.append(f"⟨{fact}, {value}⟩")
             if width <= 2:
                 lemma = "Proof.Steps.push1" if width == 1 else "IR.Region.push2"
                 return f"(Storage.step_next ({lemma} {fact} {value}))"
@@ -246,7 +252,8 @@ class Region:
 
 
 def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_store=False, word_store=False,
-            native_region=False, scan_region=False, fees=None, memories=None, frames=None, outputs=None):
+            native_region=False, scan_region=False, fees=None, memories=None, frames=None, outputs=None,
+            symbolic_wide=False):
     """Emit a lemma for [start,end), optionally recording its Storage.Plain fee by name.
     Stack names are top first, memory low first."""
     if not (0 <= start < end <= len(code)) or not {start, end} <= set(boundaries(code)):
@@ -339,7 +346,11 @@ def segment(name, start, end, stack, memory=(), *, code, token=False, scratch_st
         if 0x60 <= op <= 0x7f:
             width = op - 0x5f
             literal = int.from_bytes(code[pc:pc + width], "big")
-            push(str(literal) if region or width <= 2 else f"(read {width} (code.drop {pc}))")
+            # Keep configurable operands in the statement and the scan witness
+            # alike. The linker may change PUSH data without moving the block.
+            if width > 2 and (symbolic_wide or not region):
+                literal = f"(read {width} (code.drop {pc}))"
+            push(str(literal))
             pc += width
         elif 0x80 <= op <= 0x8f:
             require(len(stack) > op - 0x80, "DUP underflow")
@@ -538,7 +549,7 @@ QUOTE = [
 
 
 def render(namespace, fragments, *, code, imports, token=False, scratch_store=False, labels=None,
-           scan_region=False):
+           scan_region=False, symbolic_wide=False):
     """Imports must provide code : Bytes and, for JUMP/JUMPI, destinations."""
     if scan_region:
         imports = ["Hence.IR.Scan", "Hence.IR.Region.Steps", *imports]
@@ -555,7 +566,7 @@ set_option maxHeartbeats 1000000
         fragments = resolve(code, labels, fragments)
     for entry in fragments:
         chunks.append(segment(*entry, code=code, token=token, scratch_store=scratch_store,
-                              scan_region=scan_region))
+                              scan_region=scan_region, symbolic_wide=symbolic_wide))
     return "\n".join(chunks) + f"\nend {namespace}\n"
 
 
