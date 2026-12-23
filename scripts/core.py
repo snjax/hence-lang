@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -50,13 +51,17 @@ def digest(data):
 
 # --- Lean -----------------------------------------------------------------
 
+# Lean must not outlive this program, also if a timeout kills it.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
+
+
 def lean(*args):
     """Run Lean on the compiled engine. Returns its output and the exit code."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
-    run = subprocess.Popen(["lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
