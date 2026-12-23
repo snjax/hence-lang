@@ -12,8 +12,8 @@ import random
 
 from .evm import MAX
 from .ir import IRError, Node
-from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, factors, ite, lit, mul, rebuild, sub, subterms, term,
-                  value, word)
+from .nat import (INF, ONE, ZERO, Path, Term, add, boolean, compare, div, factors, ite, lit, mul, rebuild, sub,
+                  subterms, term, value, word)
 
 
 class Shape(Exception):
@@ -525,6 +525,48 @@ def search(gen, p, P, M, E, given, violates, monotone):
     return descend(gen, p, P, M, slopes, start, E, factor, monotone)
 
 
+UNKNOWN = "unknown"     # the number that a constraint speaks about, in annotations
+
+
+SIGNS = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%", "pow": "^", "le": "<=", "lt": "<", "eq": "="}
+
+
+def spelled(p, t, n=None, depth=8):
+    """A term as an annotation over names of the program. `n` is the unknown.
+
+    `first(a, b)` offers two spellings: the words of the term, or the same number from its
+    parts. The code may keep only one of them.
+    """
+    if value(t) is not None:
+        return str(value(t))
+    if t is n:
+        return UNKNOWN
+    if n is None or not contains(t, n):
+        t = p.simplify(t)
+        whole = "("+" + ".join(f"{w}*{1 << 256*i}" if i else str(w) for i, w in enumerate(p.words(t)))+")"
+        if t.op not in SIGNS or not depth or not all(value(a) is not None or a in p.done for a in t.args):
+            return whole
+        a, b = (spelled(p, a, n, depth-1) for a in t.args)
+        return f"first({whole}, ({a} {SIGNS[t.op]} {b}))"
+    xs = [spelled(p, a, n, depth) for a in t.args]
+    if t.op == "ite":
+        # As a condition a choice between tests, elsewhere a number.
+        if all(boolean(a) for a in t.args[1:]):
+            c, x, y = xs
+            truth = lambda a, s: "0 = 0" if a is ONE else "0 = 1" if a is ZERO else s
+            x, y = truth(t.args[1], x), truth(t.args[2], y)
+            return f"((({c}) and ({x})) or ((not ({c})) and ({y})))"
+        return f"ite({', '.join(xs)})"
+    if t.op not in SIGNS:
+        raise Shape(f"no annotation for {t.op}")
+    return f"({xs[0]} {SIGNS[t.op]} {xs[1]})"
+
+
+def constraint(p, P, M):
+    """What a solver solves: the sum of below[i]*z^i is at most the sum of above[i]*z^i."""
+    return {"below": "; ".join(spelled(p, t) for t in P), "above": "; ".join(spelled(p, t) for t in M)}
+
+
 def octave(gen, p, P, M, E):
     """The least violating number among 0, 1, 2, 4, ..., 2^E."""
     lo, hi = gen.fresh("lo"), gen.fresh("hi")
@@ -543,7 +585,7 @@ def octave(gen, p, P, M, E):
     q.emit("continue", q.op("xor", lo, q.op("mul", flag, q.op("xor", lo, mid))), q.op("xor", mid, move))
     end = gen.fresh()
     p.out.append(Node("loop", (end,), (0, E+1), {"vars": (lo, hi), "bound": E.bit_length(), "solver": "octave",
-                      "measure": f"{hi} - {lo}"}, (q.out,), p.line))
+                      "measure": f"{hi} - {lo}", "top": E+1, **constraint(p, P, M)}, (q.out,), p.line))
     return number(p, end)
 
 
@@ -583,7 +625,8 @@ def descend(gen, p, P, M, slopes, start, E, factor, monotone):
     n = rounds(k, order, precision, factor, E+1)
     outs = tuple(gen.fresh() for _ in xs)
     p.out.append(Node("loop", outs, tuple(start), {"vars": xs, "bound": n+1, "measure": xs[0], "solver":
-                      f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}"},
+                      f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}",
+                      **constraint(p, P, M)},
                       (q.out,), p.line))
     return word(outs, top)
 
@@ -690,8 +733,9 @@ def bisect(gen, p, cs, n):
         move = r.op("mul", flag, r.op("xor", b, mid))
         r.emit("continue", r.op("xor", a, r.op("mul", flag, r.op("xor", a, mid))), r.op("xor", mid, move))
         out = gen.fresh()
-        q.out.append(Node("loop", (out,), (0, top), {"vars": (a, b), "bound": e, "solver": "bisect",
-                          "measure": f"{b} - {a}"}, (r.out,), p.line))
+        held = spelled(q, test, n)
+        q.out.append(Node("loop", (out,), (0, top), {"vars": (a, b), "bound": e, "solver": "bisect", "top": top,
+                          "test": held if d < 0 else f"not ({held})", "measure": f"{b} - {a}"}, (r.out,), p.line))
         return word((out,), top)
     if d < 0:
         gen.oblige(p, [("need", zero)])

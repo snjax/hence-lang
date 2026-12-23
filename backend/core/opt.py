@@ -1,9 +1,10 @@
 """Passes over the structured IR: inlining, simplification, storage lowering."""
+import re
 from dataclasses import replace
 
 from .evm import MAX, WORD
 from .interp import arithmetic
-from .ir import ENDS, ENV, PURE, IRError, Node
+from .ir import ENDS, ENV, NOTES, PURE, IRError, Node
 from .layout import FORCED
 
 COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
@@ -95,7 +96,7 @@ def rename(nodes, env, names):
         if n.op == "loop":
             inner = env | {v: names(v) for v in attrs["vars"]}
             attrs["vars"] = tuple(inner[v] for v in attrs["vars"])
-            attrs["scope"] = {**attrs.get("scope", {}), **{k: v for k, v in inner.items()}}
+            attrs["scope"] = inner | {k: inner.get(v, v) for k, v in attrs.get("scope", {}).items()}
         if "array" in attrs:
             if n.op == "array":
                 env["array "+attrs["array"]] = names(attrs["array"])
@@ -331,13 +332,20 @@ def simplify(nodes, names):
     return clean(finish(nodes, s))
 
 
+def mentioned(attrs):
+    """The names in the annotations of a loop."""
+    texts = [v for k, v in attrs.items() if k in NOTES and isinstance(v, str)]
+    return {x for t in texts for x in re.findall(r"[A-Za-z_$][\w$.'~]*", t)}
+
+
 def finish(nodes, s):
     """Loop variables may be renamed after a node was emitted. Substitute once more."""
     out = []
     for n in nodes:
         attrs = n.attrs
-        if n.op == "loop" and "scope" in attrs:
-            attrs = attrs | {"scope": {k: s.atom(v) for k, v in attrs["scope"].items()}}
+        if n.op == "loop":
+            scope = {x: x for x in mentioned(attrs)} | attrs.get("scope", {})
+            attrs = attrs | {"scope": {k: s.atom(v) for k, v in scope.items()}}
         out.append(replace(n, args=tuple(s.atom(a) for a in n.args), attrs=attrs,
                            blocks=tuple(finish(b, s) for b in n.blocks)))
     return out

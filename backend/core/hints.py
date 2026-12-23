@@ -73,6 +73,34 @@ def formula(text, name):
     return e
 
 
+class Lost(Exception):
+    """A word that is neither on the stack nor in memory."""
+
+
+# Operations that an annotation may contain
+KNOWN = {op: op for op in ("add", "mul", "div", "mod", "shl", "shr")}
+
+
+def lost(e):
+    return isinstance(e, list) and (e[:1] == ["lost"] or any(map(lost, e)))
+
+
+def pick(e):
+    """Decide between the spellings of a number. A word that nothing holds any more keeps its history."""
+    if not isinstance(e, list):
+        return e
+    if e[:1] == ["first"]:
+        return next((x for x in map(pick, e[1:]) if not lost(x)), pick(e[1]))
+    return [pick(x) for x in e]
+
+
+def settle(e):
+    """An annotation as it goes into the file."""
+    def strip(e):
+        return e if not isinstance(e, list) else strip(e[1]) if e[:1] == ["lost"] else [strip(x) for x in e]
+    return strip(pick(e))
+
+
 class Terms:
     """SSA names of one routine as expressions over the call and earlier state."""
     def __init__(self, routine, selector):
@@ -99,20 +127,6 @@ class Terms:
         return [i.op, *(self.term(x, depth+1) for x in i.args)]
 
 
-def natural(b, block):
-    """Blocks of the natural loop with this head."""
-    g = b.g
-    preds, inside, todo = g.preds(), {block}, []
-    order = {x: k for k, x in enumerate(g.order())}
-    todo = [p for p in preds[block] if order[p] >= order[block]]
-    while todo:
-        x = todo.pop()
-        if x not in inside:
-            inside.add(x)
-            todo += preds[x]
-    return inside
-
-
 def cut(routine, b, marks, selector):
     """The state at a loop head or a join. Positions outside `vars` keep their incoming terms."""
     g, block = routine.g, routine.g.blocks[b]
@@ -133,27 +147,56 @@ def cut(routine, b, marks, selector):
         # Everything some branch may have changed since it left the common path.
         d["memory"] = [[w, terms.term(x)] for w, x in sorted(g.known[b].items()) if x is not None]
         return d, None
-    inside = natural(routine, b)
+    inside = g.natural(b)
     writes = sorted({i.write for x in inside for i in g.blocks[x].insts if i.write})
     d["clobbers"] = [list(w) for w in writes if not any(v["at"] == ["memory", w[0]] for v in out)]
     d["stores"] = sorted({i.attrs["family"].split("+")[0] for x in inside for i in g.blocks[x].insts if i.op == "store"})
     d["logs"] = any(i.op == "log" for x in inside for i in g.blocks[x].insts)
     scope = block.loop.get("scope", {})
 
+    def place(x, depth=0):
+        """Where a word stands at the head, or how it is computed from such words."""
+        if isinstance(x, int):
+            return x
+        if x in layout:
+            return ["stack", layout.index(x)]
+        if x in routine.spilled:
+            return ["memory", routine.spilled[x]]
+        kind = routine.source.leaves.get(x)
+        if kind and kind[0] == "arg":
+            return list(kind)
+        i = terms.defs.get(x)
+        if kind or i is None or x in terms.free or depth > 12 or i.op not in KNOWN:
+            raise Lost(x)
+        return [KNOWN[i.op], *(place(a, depth+1) for a in i.args)]
+
     def name(t):
+        if t == "unknown":
+            return "?n"
         x = scope.get(t, t)
-        return terms.term(routine.source.sub(x)) if isinstance(x, str) else x
+        x = routine.source.sub(x) if isinstance(x, str) else x
+        try:
+            return x if any(v["name"] == x for v in out) else place(x)
+        except Lost:
+            return ["lost", terms.term(x)]
+    read = lambda text: settle(formula(text, name))
     loop = {"cut": d["id"]}
     if "invariant" in block.loop:
-        loop["invariant"] = [formula(x, name) for x in block.loop["invariant"].split(";")]
+        loop["invariant"] = [read(x) for x in block.loop["invariant"].split(";")]
     if "measure" in block.loop:
         m = block.loop["measure"]
-        loop["measure"] = formula(m, name) if isinstance(m, str) else m
+        loop["measure"] = read(m) if isinstance(m, str) else m
     if "bound" in block.loop:
         n = block.loop["bound"]
-        loop["bound"] = formula(n, name) if isinstance(n, str) else n
+        loop["bound"] = read(n) if isinstance(n, str) else n
     if "solver" in block.loop:
         loop["solver"] = block.loop["solver"]
+    if "below" in block.loop:
+        loop["constraint"] = {k: [read(x) for x in block.loop[k].split(";")] for k in ("below", "above")}
+    if "test" in block.loop:
+        loop["test"] = read(block.loop["test"])
+    if "top" in block.loop:
+        loop["top"] = block.loop["top"]
     return d, loop
 
 
