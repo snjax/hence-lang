@@ -1041,7 +1041,7 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
         | x :: rest =>
           if x.request = .create name inputs vs v ∧ x.window.isNone then match x.reply with
             | .returned [a] =>
-              if a < 2^160 then next {g with env := g.env ++ [a], calls := rest} else {g with calls := rest}.failed .empty
+              if a ≠ 0 ∧ a < 2^160 then next {g with env := g.env ++ [a], calls := rest} else {g with calls := rest}.failed .empty
             | _ => {g with calls := rest}.failed .empty
           else none
         | [] => none

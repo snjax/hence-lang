@@ -1,0 +1,18 @@
+// OPEN
+// Every name has one owner, and holdings count the names of an owner.
+contract Names {
+  relation owner(address): address
+  relation holdings(address): UInt
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    holdings(caller) += 1
+  }
+  external give(name: address, to: address) {
+    require owner(name) == caller && to != zero && caller != zero && holdings(caller) > 0
+    owner(name) = to
+    holdings(caller) -= 1
+    holdings(to) += 1
+  }
+  abi { view ownerOf = owner, balanceOf = holdings }
+}
