@@ -13,6 +13,8 @@ The beta is not released. Its [engine](../design/Core.md) has not certified a co
 
 ## Planned differences
 
+The [Core language](core-language.md) page describes the source format of the beta.
+
 | Topic | Alpha.3 | Beta (pending) |
 | --- | --- | --- |
 | Engine | Chosen from about twenty profiles | One engine. Alpha profiles remain as regressions |

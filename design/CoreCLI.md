@@ -47,10 +47,10 @@ redeem(address,uint256) -> bool
     gas           less than the proved bound, printed by build
 ```
 
-The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solution`, `result-width`, `abi`, `static-write`, `reentry`, `external-call` and `gas`. The list comes from the specification, so it is available before a build. The certificate then says that the bytes revert in no other case.
+The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solution`, `result-width`, `abi`, `static-write`, `reentry`, `external-call` and `gas`. The list comes from the specification, so it is available before a build. At that point it can include conditions that never occur, such as a sum that always fits. The certificate lists only the conditions that the proof did not rule out, and says that the bytes revert in no other case. `build` prints that shorter list.
 
 ## Open questions
 
 * **Trust options.** Core may use native evaluation and both solvers by default. Decide whether `--trust` narrows that set or disappears. The report lists what a proof used in either case.
-* **`prove`.** Properties of the model alone need a front end for Core specifications. No milestone covers this yet.
-* **`upgrade`.** The same applies to migrations.
+* **`prove`.** Properties of the model alone need a front end for Core specifications. The `property` milestone needs it.
+* **`upgrade`.** The `upgrade` milestone needs a command that verifies a migration between two packages.
