@@ -3,7 +3,8 @@
     python3 -B untrusted/core_small.py           sources marked VERIFIED must verify
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
 
-The first line of each source in tests/core/small says which of the two it is.
+The first line of each source in tests/core/small says which of the two it is. A source that
+does not say it is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
 """
 import argparse
@@ -18,12 +19,10 @@ MARKS = "// VERIFIED", "// OPEN"
 
 
 def sources():
-    """Every small source and whether it is still open."""
-    marks = {path: path.read_text().split("\n", 1)[0] for path in sorted((ROOT / "tests/core/small").glob("*.hence"))}
-    for path, mark in marks.items():
-        if mark not in MARKS:
-            raise SystemExit(f"{path}: the first line has to be one of {', '.join(MARKS)}")
-    return {path: mark == MARKS[1] for path, mark in marks.items()}
+    """The small sources that must verify, those that are open and those that do not say."""
+    paths = sorted((ROOT / "tests/core/small").glob("*.hence"))
+    marks = [path.read_text().split("\n", 1)[0] for path in paths]
+    return [[p for p, m in zip(paths, marks) if m == mark] for mark in MARKS] + [[p for p, m in zip(paths, marks) if m not in MARKS]]
 
 
 def attempt(source, seconds):
@@ -48,16 +47,18 @@ def main():
     args = parser.parse_args()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
-    for source, still in sources().items():
-        if still != args.open:
-            continue
+    closed, still, unmarked = sources()
+    for source in unmarked:
+        print(f"{source.stem}  not tried, the first line is none of {', '.join(MARKS)}", flush=True)
+    for source in still if args.open else closed:
         start = time.monotonic()
         verified, why = attempt(source, args.seconds)
         note = ("verified, now mark it so" if args.open else "verified") if verified else why
         print(f"{source.stem}  {time.monotonic() - start:.0f} s  {note}", flush=True)
         if not verified and not args.open:
             failed.append(source.stem)
-    raise SystemExit(f"no longer verified: {', '.join(failed)}" if failed else 0)
+    said = [f"{word}: {', '.join(names)}" for word, names in (("no longer verified", failed), ("unmarked", [p.stem for p in unmarked])) if names]
+    raise SystemExit("\n".join(said) or 0)
 
 
 if __name__ == "__main__":
