@@ -11,8 +11,6 @@ theorem Spec.Limited.of {p : Spec} {ls : List Spec.Limit} (free : p.assumes = []
 namespace Prove
 open Spec hiding Expr
 
-deriving instance ToExpr for Limit
-
 /-- `core_limits ls for p` defines `ls : List Spec.Limit` and proves `ls.proved : p.Limited ls`. What
     counts entries is found in the specification. A limit without a proof is left out. -/
 elab "core_limits " name:ident " for " spec:ident : command =>

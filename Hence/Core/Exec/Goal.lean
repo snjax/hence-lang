@@ -390,7 +390,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) : l.Fine P := by
+      L.Holds σ s → P.Free σ s → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) : l.Fine P := by
   intro H σ s h free told
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
@@ -424,7 +424,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     (inputs : m.inputs = []) (outputs : m.outputs = []) {L : Lowered} (ok : l.lower P = .ok L)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P := by
+      L.Holds σ s → P.Free σ s → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P := by
   intro H σ s h free told
   have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
   have none_ := of_decide_eq_true ((empty_test true).mp (h.path _ (route _ List.mem_cons_self)))
@@ -509,7 +509,7 @@ theorem Leaf.proved_void (void : l.Void) : l.Proved P := by
 omit H in
 theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) {g : Owed}
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Free σ → g.holds σ) : l.Owes P g :=
+      L.Holds σ s → P.Free σ s → g.holds σ) : l.Owes P g :=
   fun σ s h free => vc σ s h.wf h.valid h.path (lower_holds sane h.toPlaced ok).1 free
 
 end Exec

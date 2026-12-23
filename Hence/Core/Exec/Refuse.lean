@@ -214,13 +214,14 @@ theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (t 
   rw [find] at this
   exact this
 
-/-- What is known before an entry: empty tables or a valid state. -/
+/-- What is known before an entry: empty tables, or a valid state within the limits. -/
 def Package.Begin (P : Package) (first : Bool) (s : Spec.State) : Prop :=
-  if first then s.Blank else P.Stored s ∧ Spec.Valid P.spec s
+  if first then s.Blank else P.Stored s ∧ Spec.Valid P.spec s ∧ ∀ l ∈ P.limits, l.Holds s
 
 theorem Package.Begin.blank {P : Package} {s : Spec.State} (h : P.Begin true s) : s.Blank := h
 theorem Package.Begin.stored {P : Package} {s : Spec.State} (h : P.Begin false s) : P.Stored s := h.1
-theorem Package.Begin.valid {P : Package} {s : Spec.State} (h : P.Begin false s) : Spec.Valid P.spec s := h.2
+theorem Package.Begin.valid {P : Package} {s : Spec.State} (h : P.Begin false s) : Spec.Valid P.spec s := h.2.1
+theorem Package.Begin.limits {P : Package} {s : Spec.State} (h : P.Begin false s) : ∀ l ∈ P.limits, l.Holds s := h.2.2
 
 /-- No failure of this method satisfies the row. -/
 def Package.Never (P : Package) (first : Bool) (m : Spec.Method) (r : Spec.Revert) : Prop :=
@@ -274,7 +275,7 @@ theorem Package.refuses {P : Package} {first : Bool} {m : Spec.Method} (skip : L
     unfold Begin at start
     split at start
     · exact start.typed zero
-    · exact start.2.1
+    · exact start.2.1.1
   obtain ⟨r,mem,points,reach,pt,at_,holds⟩ := Method.failure_listed real typed formed fails
   obtain ⟨i,lt,e⟩ := List.mem_iff_getElem.mp mem
   have here : (m.reverts P.spec)[i]? = some r := by rw [List.getElem?_eq_getElem lt,e]

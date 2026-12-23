@@ -82,8 +82,12 @@ def Leaf.Obeys (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Pro
         r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0)) (P.cells r.state)
 
-/-- The lock is open when the frame starts. -/
-def _root_.Hence.Core.Package.Free (P : Package) (σ : Val) : Prop := ∀ g, P.guard = some g → σ.tstore 0 g = 0
+/-- What is known when a frame starts and nothing else of the contract is running. -/
+structure _root_.Hence.Core.Package.Free (P : Package) (σ : Val) (s : Spec.State) : Prop where
+  /-- The lock is open. -/
+  lock : ∀ g, P.guard = some g → σ.tstore 0 g = 0
+  /-- A history reaches only states within the limits. -/
+  limits : ∀ l ∈ P.limits, l.Holds s
 
 /-- What is known about the answers that the path received. -/
 def Leaf.Told (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
@@ -92,7 +96,7 @@ def Leaf.Told (P : Package) [Hash] (l : Leaf) (σ : Val) (s : Spec.State) : Prop
 /-- What is to be shown about a path of an entry between two calls of the
 contract. Then the lock is open. -/
 def Leaf.Fine (P : Package) (l : Leaf) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → l.Told P σ s → l.Obeys P σ s
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ s → l.Told P σ s → l.Obeys P σ s
 
 /-- The path knows the lock: `some true` if it is taken. -/
 def Sym.lock (g : Nat) (s : Sym) : Option Bool :=
@@ -126,7 +130,7 @@ def Leaf.free (guard : Option Nat) (l : Leaf) : Bool :=
 
 /-- What is to be shown about a path that ends at the head of a loop. -/
 def Leaf.Owes (P : Package) (l : Leaf) (g : Owed) : Prop :=
-  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ → g.holds σ
+  ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → P.Free σ s → g.holds σ
 
 def Leaf.Proved (P : Package) (l : Leaf) : Prop :=
   match l.owed with | none => l.Fine P | some g => l.Owes P g
@@ -141,10 +145,10 @@ def Leaf.Settled (P : Package) (l : Leaf) : Prop :=
 
 variable [H : Hash] {P : Package} {l : Leaf} {σ : Val} {s : Spec.State}
 
-theorem Leaf.Fine.good (fine : l.Fine P) (none_ : P.guard = none) (alone : l.state.sent = []) : l.Good P := by
+theorem Leaf.Fine.good (fine : l.Fine P) (none_ : P.guard = none) (any : P.limits = []) (alone : l.state.sent = []) : l.Good P := by
   intro H σ s h
   have empty : l.heard σ = [] := by unfold Leaf.heard Leaf.calls; rw [alone]; rfl
-  have := fine σ s h (fun g e => by rw [none_] at e; contradiction) (by unfold Leaf.Told; rw [empty]; exact .nil _)
+  have := fine σ s h ⟨fun g e => by rw [none_] at e; contradiction,fun l m => by rw [any] at m; cases m⟩ (by unfold Leaf.Told; rw [empty]; exact .nil _)
   have none_ : l.calls = [] := by unfold Leaf.calls; rw [alone]; rfl
   have quiet : l.heard σ = [] := empty
   unfold Leaf.Obeys at this

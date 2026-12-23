@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Path
+import Hence.Core.Exec.Bounded
 
 /-! From verified leaves to the certificate of a contract that calls others. -/
 namespace Hence.Core
@@ -267,6 +268,9 @@ structure Package.Checked (P : Package) : Prop where
     (∀ l ∈ ls, l.Void ∨ l.state.need ≤ w.claim P) ∧ ∀ l ∈ ls, l.Settled P
   /-- The constructors of the contracts that it creates can run under CREATE. -/
   kids : ∀ x ∈ P.children, Exec.Quiet x.2
+  /-- The limits follow from the specification, and every value that they bound has a place in storage. -/
+  limited : P.spec.Limited P.limits
+  housed : ∀ l ∈ P.limits, P.houses l = true
 
 namespace Exec
 open EVM World World.Execution
@@ -297,8 +301,7 @@ theorem lock_eq {σ : Val} (frame : σ.frame = f) (base : σ.base = j) (own : f.
   rw [frame,base,own]; rfl
 
 /-- In every phase, a path that found the lock open owes nothing. -/
-theorem pays (e : Open.Entry P asked me j f φ) {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P)
-    (single : P.windows = []) : Pays ls (entryVal asked j f) := by
+theorem pays (cert : P.Checked) (e : Open.Entry P asked me j f φ) {ls : List Leaf} (settled : ∀ l ∈ ls, l.Settled P) : Pays ls (entryVal asked j f) := by
   intro l mem g owed σ ag wf holds asks
   have ⟨open_,owes⟩ : l.free P.guard = true ∧ l.Owes P g := by
     have := settled l mem
@@ -310,7 +313,7 @@ theorem pays (e : Open.Entry P asked me j f φ) {ls : List Leaf} (settled : ∀ 
   match φ, e.at_ with
   | .busy (some w), at_ =>
     have := at_.phase.2.1
-    rw [single] at this; contradiction
+    rw [cert.single] at this; contradiction
   | .busy none, here =>
     have shut := here.phase.1
     cases guard : P.guard with
@@ -324,7 +327,7 @@ theorem pays (e : Open.Entry P asked me j f φ) {ls : List Leaf} (settled : ∀ 
   | .idle s, here =>
     obtain ⟨unlocked,stands,valid⟩ := here.phase
     refine owes σ s ⟨⟨wf,holds,asks,by rw [same]; exact e.safe,
-      by rw [same,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩ ?_
+      by rw [same,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩ ⟨?_,Open.Past.limits cert.limited cert.housed e.past here⟩
     intro g guard
     rw [← lock_eq frame base e.own.1 guard]; exact unlocked
 
@@ -348,7 +351,7 @@ theorem reaches (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Op
   have stage : Stage (P.code.cutting cuts) (P.claim f.data) 0 ls (entryVal asked j f) (w.route P.spec).start (start j f)
       false [] :=
     ⟨⟨n,ls,ok,fun _ m => m⟩,open_wf e,facts,Nat.succ_pos 0,start_.toAt,Nat.le_refl _,Nat.le_refl _,Nat.le_refl _,nofun,
-      Nat.succ_pos 0,rfl,e.sized,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays e settled cert.single⟩
+      Nat.succ_pos 0,rfl,e.sized,rfl,fun l m => claim ▸ bound l m,.nil,nofun,pays cert e settled⟩
   obtain ⟨⟨_,σ,t,hot,hs,new,ag,_,stage,sent,tells,threads⟩,fed⟩ := follow path stage set fair
   obtain ⟨m,τ,u,hot,hs,ag',told,same,none_,stage⟩ := stage.land
   have sent : u.sent = new.reverse := by rw [same.sent,sent]; exact List.append_nil _
@@ -435,7 +438,8 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
         simp [open_] at this
     have obeys := (good.resolve_left free) σ s ⟨⟨wf,holds,at_.links.asks,by rw [asks]; exact e.safe,
       by rw [asks,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
-      (fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_)
+      ⟨fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_,
+        Open.Past.limits cert.limited cert.housed e.past here⟩
       (by unfold Leaf.Told Leaf.heard; rw [frame,base]; exact tells.kept honest)
     unfold Leaf.Obeys at obeys
     dsimp only at obeys

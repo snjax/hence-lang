@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // Every name has one owner, and holdings count the names of an owner.
 contract Names {
   relation owner(address): address

@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The size of a group counts its members. A member that leaves makes room for another.
 contract Groups {
   relation joined(UInt, address): address

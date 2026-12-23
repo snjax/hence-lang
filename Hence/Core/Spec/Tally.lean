@@ -216,13 +216,13 @@ private theorem long : ∀ (ts : List Ty) (k : List Nat), keysFit ts k → k.len
   | _ :: _, [], h => h.elim
 
 /-- What a tally says about the counter alone. -/
-def limit (x : Tally) : Option Limit := (room x.owner x.keys 0).map fun n => ⟨x.counter,x.fields,x.step * n⟩
+def limit (x : Tally) : Option Limit := (room x.owner x.keys 0).map fun n => ⟨x.counter,x.fields.map Ty.key,x.step * n⟩
 
 theorem Holds.limit {l : Limit} (h : x.Holds s) (known : x.limit = some l) : l.Holds s := by
   unfold Tally.limit at known
   obtain ⟨n,hn,rfl⟩ := Option.map_eq_some_iff.mp known
   intro a fit
-  obtain ⟨l,nd,each,le⟩ := h a fit
+  obtain ⟨l,nd,each,le⟩ := h a (keysFit_key fit)
   refine Nat.le_trans le (Nat.mul_le_mul_left _ (room_bounds x.keys 0 n l hn nd (fun k m => (each k m).1) ?_))
   -- entries that count for the same key of the counter agree where they name it
   intro k m k' m' j pin

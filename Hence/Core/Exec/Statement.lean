@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Abi
+import Hence.Core.Spec.Limit
 import Hence.Core.Storage.Represent
 import Hence.World.Series
 
@@ -44,6 +45,8 @@ structure Package where
   /-- The assumptions about the answers of others that the proof may use, by name. Each one is a
   premise of the guarantee. -/
   laws : List String := []
+  /-- Bounds of tables that the proof may use. The certificate proves that every history keeps them. -/
+  limits : List Spec.Limit := []
 
 namespace Package
 variable (P : Package)
