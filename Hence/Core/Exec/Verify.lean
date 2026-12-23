@@ -20,11 +20,6 @@ register_option hence.core.only : String := {defValue := "", descr := "restrict 
 /-- For controls, which need only one reason to refuse a package. -/
 register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
 
-register_option hence.core.progress : String := {
-  defValue := ""
-  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
-}
-
 unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
 @[implemented_by evalUnsafe]
@@ -97,11 +92,6 @@ private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM U
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
-
-/-- Progress of a long run. -/
-private def say (line : String) : TermElabM Unit := do
-  let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn line
 
 private def kindName (l : Exec.Leaf) : String :=
   match l.owed, l.kind with

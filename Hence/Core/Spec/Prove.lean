@@ -8,7 +8,8 @@ condition over numbers for each claim and each commit. The result is a proof of
 `Spec.Fulfils` that the kernel checks, so nothing here has to be trusted.
 
 Facts are hypotheses. New ones are called `raw` until `learn` has turned them
-into plain arithmetic.
+into plain arithmetic. A fact that is too large for the simplifier is `lost`:
+it stays unused, and numbers that break a claim are not reported without it.
 -/
 namespace Hence.Core.Prove
 open Lean Meta Elab Tactic
@@ -23,7 +24,8 @@ structure Open where
   /-- The lines of the claim and of the last step before the commit. -/
   claim : Nat
   line : Nat
-  example? : Option (List (String × Nat))
+  /-- Values of the call, and entries of tables before and after it. -/
+  example? : Option (List (String × Nat) × List (String × Option Nat × Option Nat))
   text : String
   deriving Inhabited
 
@@ -75,6 +77,17 @@ private partial def merge (g : MVarId) : MetaM MVarId := g.withContext do
         return ← merge g
   return g
 
+/-- A list that is written out, after joining the parts it was made of. -/
+private partial def listOf (e : Expr) : MetaM (List Expr) := do
+  let e ← whnf e
+  match e.getAppFnArgs with
+  | (``List.nil,_) => return []
+  | (``List.cons,#[_,a,rest]) => return a :: (← listOf rest)
+  | _ => throwError "not a finite list{indentExpr e}"
+
+private def nat : Expr := .const ``Nat []
+private def nats : Expr := mkApp (.const ``List [0]) nat
+
 /-- A fact `x = some v` about a variable `v`. If `x` always has a value, `v` disappears. -/
 private def value (g : MVarId) (h : FVarId) : MetaM (Option MVarId) := g.withContext do
   let some (_,x,y) := (← instantiateMVars (← h.getType)).eq? | return none
@@ -86,31 +99,43 @@ private def value (g : MVarId) (h : FVarId) : MetaM (Option MVarId) := g.withCon
   if r.appArg! == y.appArg! then return some (← g.clear e)
   return some (← merge g)
 
-/-- Turns every `raw` fact into arithmetic. `none` if one of them is false. -/
-private partial def learn (g : MVarId) : MetaM (Option MVarId) := do
-  let some h := (← g.getDecl).lctx.findFromUserName? `raw | return some g
-  if let some g ← value g h.fvarId then return ← learn g
+/-- The assumption about an answer, applied to its values. -/
+private def law (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := g.withContext do
+  let (``Trust.Obeyed,#[trust,args,results]) := (← instantiateMVars h.type).getAppFnArgs | return none
+  let trust ← whnf trust
+  unless trust.isAppOf ``Trust.assumed do return some (← g.clear h.fvarId)
+  let env ← mkListLit nat ((← listOf args) ++ (← listOf results))
+  let holds ← mkEq (← mkAppM ``Expr.eval #[.const ``Spec.State.empty [],.const ``nobody [],env,trust.appArg!])
+    (← mkAppM ``Option.some #[mkNatLit 1])
+  let proof ← mkExpectedTypeHint (← mkAppM ``obeyed_law #[h.toExpr]) holds
+  return some (← (← put g proof).clear h.fvarId)
+
+/-- One fact as arithmetic. `none` if it is false. -/
+private def digest (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := do
+  if let some g ← value g h.fvarId then return some g
+  if let some g ← law g h then return some g
+  -- that values fit their slots matters to the caller, not to the state
+  if h.type.eq?.any (·.2.1.isAppOf ``accepts) then return some (← g.clear h.fvarId)
   let some (h,g) ← simpFact g h.fvarId true more (← keyFacts g) | return none
   let g ← g.rename h `h
   let some g ← scatter g h | return none
-  learn (← merge g)
+  return some (← merge g)
+
+/-- Turns every `raw` fact into arithmetic. `none` if one of them is false. -/
+private partial def learn (g : MVarId) : MetaM (Option MVarId) := do
+  -- the oldest first, because later ones speak about its variables
+  let some h := (← g.getDecl).lctx.foldl (init := none) fun h d =>
+      if h.isNone && d.userName == `raw && !d.isImplementationDetail then some d else h
+    | return some g
+  let old ← saveState
+  let some g ← (try digest g h catch _ => do old.restore; return some (← g.rename h.fvarId `lost)) | return none
+  learn g
 
 private def simpAll (g : MVarId) : MetaM (Option MVarId) := do simpGoal g true more (← keyFacts g)
 
 /-! ### Steps of a method -/
 
 private def isState (e : Expr) : MetaM Bool := return (← inferType e).isConstOf ``Spec.State
-
-/-- A list that is written out, after joining the parts it was made of. -/
-private partial def listOf (e : Expr) : MetaM (List Expr) := do
-  let e ← whnf e
-  match e.getAppFnArgs with
-  | (``List.nil,_) => return []
-  | (``List.cons,#[_,a,rest]) => return a :: (← listOf rest)
-  | _ => throwError "not a finite list{indentExpr e}"
-
-private def nat : Expr := .const ``Nat []
-private def nats : Expr := mkApp (.const ``List [0]) nat
 
 /-- A field of a frame, looked up through the frames it was copied from. -/
 private partial def field (i : Nat) (f : Expr) : MetaM Expr := do
@@ -264,28 +289,66 @@ private def covers (us T xs : Expr) : MetaM Expr := do
 
 private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Example) (text : MessageData) : M Unit :=
   g.withContext do
+  let lost := (← getLCtx).any (·.userName == `lost)
+  let example? := if lost then none else example?
+  let text := if lost then m!"a condition of the method was too large for the search\n{text}" else text
+  let entry? (e : Expr) : Option (String × List Expr) := do
+    guard (e.getAppNumArgs == 2 && e.getAppFn.isFVar)
+    let (.lit (.strVal T),some (_,ks)) := (e.getArg! 0,(e.getArg! 1).listLit?) | none
+    return (T,ks)
+  -- the projections of a call have the names of the language
+  let ambient := fun (e : Expr) => match e with
+    | .proj ``Ctx i _ => ["caller","self","paid","balance","now"][i]?
+    | _ => ([(``Ctx.sender,"caller"),(``Ctx.self,"self"),(``Ctx.value,"paid"),(``Ctx.balance,"balance"),
+        (``Ctx.time,"now")].find? (e.isAppOf ·.1)).map (·.2)
   let show_ (e : Expr) : MetaM String := do
-    if e.getAppNumArgs == 2 && e.getAppFn.isFVar then
-      if let (.lit (.strVal T),some (_,ks)) := (e.getArg! 0,(e.getArg! 1).listLit?) then
-        let ks ← ks.mapM fun k => return toString (← ppExpr k)
-        let late := if e.getAppFn == x.t then "'" else ""
-        return T ++ late ++ if ks.isEmpty then "" else s!"[{String.intercalate ", " ks}]"
-    match e with
-    | .proj ``Ctx i _ => return ["caller","self","paid","balance","now"].getD i "?"
-    | _ => return ((toString (← ppExpr e)).replace "c.sender" "caller").replace "c.time" "now"
-  let values ← example?.mapM fun e => e.values.toList.mapM fun (a,n) => return (← show_ a,n)
-  let text ← text.toString
-  modify (·.push ⟨x.job.entry,x.claim.line,x.line,values,text⟩)
+    if let some a := ambient e then return a
+    return toString (← ppExpr e)
+  let some e := example? | modify (·.push ⟨x.job.entry,x.claim.line,x.line,none,← text.toString⟩)
+  let mut values := []
+  let mut before := []
+  let mut after := []
+  for (a,n) in e.values do
+    if let some (T,ks) := entry? a then
+      let ks ← ks.mapM (show_ · : Expr → M String)
+      let name := T ++ if ks.isEmpty then "" else s!"[{String.intercalate ", " ks}]"
+      if a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
+    -- only the caller matters if nothing mentions the rest
+    else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
+  let changes := (before.map (·.1) ++ after.map (·.1)).eraseDups.map fun name =>
+    (name,before.lookup name,after.lookup name)
+  modify (·.push ⟨x.job.entry,x.claim.line,x.line,some (values,changes),← text.toString⟩)
+
+/-- Without the bounds of numbers that nothing else mentions. They only slow down the search. -/
+private def relevant (g : MVarId) : MetaM MVarId := g.withContext do
+  let mut facts := #[]
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && (← isProp d.type) then facts := facts.push (d.fvarId,← instantiateMVars d.type)
+  let goal ← instantiateMVars (← g.getType)
+  let mut g := g
+  for (h,t) in facts do
+    let some x := (match t.getAppFnArgs with | (``LT.lt,#[_,_,x,_]) => some x | _ => none) | continue
+    if x.isFVar || (goal.find? (· == x)).isSome then continue
+    unless facts.any (fun (h',t') => h' != h && (t'.find? (· == x)).isSome) do g ← g.tryClear h
+  return g
 
 /-- The arithmetic that is left. -/
 private def close (x : Commit) (g : MVarId) : M Unit := do
   let some g ← simpAll g | return
+  let g ← relevant g
   for g in ← pieces g do
     if ← linear g then continue
     match ← Core.Tactic.attempt g with
     | .proved => pure ()
     | .refuted e text => note x g e text
-    | .stuck text => note x g none text
+    | .stuck text =>
+      -- A search among more values than the prover has time for. An open claim should have an example.
+      let found ← g.withContext do
+        let mut hyps := #[]
+        for d in ← getLCtx do
+          if d.userName.eraseMacroScopes == `h && !d.isImplementationDetail then hyps := hyps.push (← instantiateMVars d.type)
+        Tactic.Refute.search hyps (← instantiateMVars (← g.getType)) 10000
+      note x g found text
 
 mutual
 
@@ -413,6 +476,14 @@ private def condition (x : Commit) (g : MVarId) : M Unit := do
     g := g'
   gather x #[] 4 g
 
+/-- A claim that the search cannot follow stays open like one that it cannot prove. -/
+private def attempt (x : Commit) (g : MVarId) : M Unit := do
+  let old ← Tactic.saveState
+  try condition x g catch e =>
+    let text ← e.toMessageData.toString
+    old.restore
+    note x g none s!"the search stopped: {text}"
+
 /-- All claims after one commit. -/
 private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
   let (goal,s) ← g.withContext do
@@ -431,7 +502,7 @@ private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
   for claim in k.claims do
     let [one,rest] ← g.applyConst ``claimed_cons | throwError "claims"
     if claim.rule matches .grows .. then for _ in ← one.applyConst ``trivial do throwError "claims"
-    else condition {job := k, line, claim, s, t := .fvar t} one
+    else attempt {job := k, line, claim, s, t := .fvar t} one
     g := rest
   for _ in ← g.applyConst ``claimed_nil do throwError "claims"
   g := change
@@ -445,7 +516,7 @@ private def settle (k : Job) (line : Nat) (g : MVarId) : M Unit := do
       g := rest
     else
       let [one,rest] ← g.applyConst ``kept_cons | throwError "claims"
-      if claim.rule matches .grows .. then condition {job := k, line, claim, s, t := .fvar t} one
+      if claim.rule matches .grows .. then attempt {job := k, line, claim, s, t := .fvar t} one
       -- the other forms say nothing about a change
       else for _ in ← one.applyConst ``trivial do throwError "claims"
       g := rest
@@ -521,8 +592,8 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
     for g in ← rule g ``safe_finish do
       let t ← g.withContext do instantiateMVars (← g.getType)
       if t.isForall then
-        let (_,g) ← g.intro `results
-        settle k line g
+        let (results,g) ← g.intro `results
+        settle k line (← g.clear results)
       else calm g
   | _ =>
     if flow != goal.appArg! then go line names (← g.replaceTargetDefEq (.app goal.appFn! flow))
@@ -617,7 +688,14 @@ private def one (name : Name) (k : Job) (m : Method) (p cs : Expr) : TermElabM (
     let g' ← put g' (← g'.withContext <| mkAppM ``real_facts #[.fvar hs[0]!])
     let (_,g') ← g'.revert #[args]
     g ← spread g' ((flat m.inputs).map (·.name))
-    let (_,opens) ← (do walk k m.line [] (← intros g []) : M Unit).run #[]
+    let (pays,g') ← g.intro `pays
+    unless m.payable do
+      g ← put g' (← g'.withContext do
+        let no ← mkExpectedTypeHint (← mkEqRefl (.const ``Bool.false [])) (← mkEq (← mkAppM ``Method.payable #[m']) (.const ``Bool.false []))
+        mkAppM ``unpaid #[.fvar pays,no])
+    if m.payable then g := g'
+    g ← g.clear pays
+    let (_,opens) ← (do walk k m.line [] g : M Unit).run #[]
     setGoals []
     return opens
   let opens ← IO.mkRef #[]
@@ -686,7 +764,10 @@ def prove (root : Name) (x : Spec.Property) : TermElabM (Except (Array Open) Exp
 
 private def Open.json (o : Open) : Json := .mkObj [("entry",o.entry),("claim",o.claim),("line",o.line),
   ("example",match o.example? with
-    | some xs => .mkObj (xs.map fun (a,n) => (a,.str (toString n)))
+    | some (xs,ys) =>
+      let number := fun (n : Option Nat) => match n with | some n => Json.str (toString n) | none => .null
+      .mkObj [("call",.arr (xs.map fun (a,n) => .arr #[a,number n]).toArray),
+        ("state",.arr (ys.map fun (a,n,m) => .arr #[a,number n,number m]).toArray)]
     | none => .null),("goal",o.text)]
 
 /-- `core_properties proved := source` proves `Proved source …` and reports each property. The

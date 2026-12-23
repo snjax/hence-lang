@@ -138,6 +138,9 @@ theorem yes_none : Yes none ↔ False := by simp [Yes]
 theorem yes_ite {q : Prop} [Decidable q] {a b : Option Nat} :
     Yes (if q then a else b) ↔ q ∧ Yes a ∨ ¬ q ∧ Yes b := by by_cases h : q <;> simp [h]
 
+theorem unpaid {q : Prop} {payable : Bool} (h : q ∨ payable = true) (no : payable = false) : q :=
+  h.resolve_right (by simp [no])
+
 /-- The numbers of a call fit their words. -/
 theorem real_facts (real : c.Real) : c.sender < 2^160 ∧ c.self < 2^160 ∧ c.value < 2^256 ∧
     c.balance < 2^256 ∧ c.time < 2^256 := ⟨real.1,real.2,real.3,real.4,real.5⟩
@@ -193,6 +196,10 @@ def Trust.Obeyed (trust : Trust) (args results : List Nat) : Prop :=
   match trust with
   | .assumed _ law => lawful law args results = true
   | _ => True
+
+theorem obeyed_law {x : String} {law : Expr} {args results : List Nat}
+    (h : (Trust.assumed x law).Obeyed args results) : law.eval .empty nobody (args ++ results) = some 1 := by
+  simpa [Trust.Obeyed,lawful] using h
 
 private theorem obeyed {a v : Nat} {sig : Signature} {args rs : List Nat} {trust : Trust}
     (h : (Request.call a v sig args trust).keeps (.returned rs) = true) : trust.Obeyed args rs := by

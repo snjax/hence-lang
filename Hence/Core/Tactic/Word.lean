@@ -229,6 +229,8 @@ theorem mul_div_le_right (h : a ≤ c) : a*b/c ≤ b := by
   · exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right b h)
 theorem mul_div_le_left (h : b ≤ c) : a*b/c ≤ a := by
   rw [Nat.mul_comm]; exact mul_div_le_right b a c h
+theorem mod_parts : a/b*b + a%b = a := by rw [Nat.mul_comm]; exact Nat.div_add_mod a b
+theorem mod_below (pos : 0 < b) : a%b < b := Nat.mod_lt a pos
 theorem div_floor : a/b*b ≤ a := Nat.div_mul_le_self a b
 theorem div_above (pos : 0 < b) : a < a/b*b+b := by
   have := Nat.lt_mul_div_succ a pos
