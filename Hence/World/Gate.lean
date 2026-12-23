@@ -9,6 +9,8 @@ open Calls
 set_option maxRecDepth 8000
 set_option maxHeartbeats 450000
 
+variable [H : EVM.Hash]
+
 /-- PUSH0 TLOAD PUSH1 reject JUMPI, with a checked JUMPDEST. -/
 structure Check (code : Bytes) (pc reject : Nat) : Prop where
   zero : (code[pc]?.getD 0).toNat = 0x5f
@@ -69,6 +71,7 @@ def refusal (j : State) (gas : Nat) (obs : List Observation := []) : Outcome :=
 
 variable {code : Bytes} {d pc : Nat} {f : Frame}
 
+omit H in
 theorem pushZero {i : EVM.Input} {s : List Nat} {m : Bytes}
     (op : (code[pc]?.getD 0).toNat = 0x5f) :
     EVM.step code i ⟨pc,s,m⟩ = .next 2 ⟨pc+1,0::s,m⟩ := by
@@ -104,6 +107,7 @@ theorem Check.opened (h : Check (image p) p.cpu.pc d)
   rw [ite_eq_left free] at ok
   exact ok
 
+omit H in
 theorem Deny.path (h : Deny code d) (i : EVM.Input) (s : List Nat) (m : Bytes)
     (width : s.length ≤ 1022) :
     EVM.Path code i ⟨d,s,m⟩ 5 ⟨d+3,0::0::s,m⟩ := by
