@@ -89,9 +89,18 @@ def canonical (e : Expr) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
+theorem same_sub {a b c d : Nat} (h : a = c) (g : b = d) : a-b = c-d := by rw [h,g]
+
 /-- A dividend or divisor in canonical form. A product by a sum over a literal stays a product,
 because its factors say more about the quotient than its expansion does. -/
-def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := do
+partial def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := do
+  if let some (a,b) := bin? e ``HSub.hSub then
+    let p ← ordered a false
+    let q ← ordered b false
+    if p.isNone && q.isNone then return none
+    let (a',p) ← match p with | some r => pure r | none => pure (a,← mkEqRefl a)
+    let (b',q) ← match q with | some r => pure r | none => pure (b,← mkEqRefl b)
+    return some (mkNatSub a' b',mkAppN (mkConst ``same_sub) #[a,b,a',b',p,q])
   let product (e : Expr) : Bool := (e.find? fun t => match bin? t ``HMul.hMul with
     | some (a,b) => (lit? a).isNone && (lit? b).isNone
     | none => (bin? t ``HPow.hPow).isSome).isSome
