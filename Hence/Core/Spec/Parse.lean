@@ -23,11 +23,10 @@ inductive Term where
   | tuple (xs : List Term)
   deriving Repr, Inhabited
 
-/-- `UInt`, `String[64]`, `UInt[Coin]`, `UInt@uint8`, `bool?`. -/
+/-- `UInt`, `String[64]`, `UInt[Coin]`. -/
 structure Type' where
   name : String
   size : Option String := none
-  ack : Bool := false
   deriving Repr, Inhabited
 
 structure Param where
@@ -352,7 +351,7 @@ def type' : P Type' := do
       expect "]"
       pure (some n)
     else pure none
-  return ⟨name,size,← accept "?"⟩
+  return ⟨name,size⟩
 
 /-- `x: T`, `x`, and inside events also `T`, `indexed T` and `x: indexed T`. -/
 def param (typeOnly : Bool) : P Param := do
@@ -414,13 +413,20 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
   | .ok r => .ok r
   | .error _ => second ts
 
+/-- A word that is also free as a name. It is one if an index, a field, arguments or a change follow. -/
+private def acceptWord (word : String) : P Bool := do
+  if (← sees word) && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
+    skip
+    return true
+  return false
+
 /-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
     demand that it succeeds. Without `x` it is the caller. -/
 private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   let amount ← expression
   expect "of"
   let token ← place
-  let other ← if ← accept (if incoming then "from" else "to") then expression
+  let other ← if ← acceptWord (if incoming then "from" else "to") then expression
     else pure (.field (.name "msg") "sender")
   return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
     else .invoke token "transfer" [other,amount]) none []) none
@@ -465,10 +471,7 @@ def statement : Nat → P Stmt
       return .each line i set (← block n)
     if ← accept "invariant" then return .want line (← expression)
     if ← accept "receive" then return ← payment line true
-    -- `pay` can also be a name.
-    if (← sees "pay") && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
-      skip
-      return ← payment line false
+    if ← acceptWord "pay" then return ← payment line false
     if ← accept "return" then return .ret line (← source)
     if (← sees "call") || (← sees "create") then return .perform line (← source)
     let place ← place

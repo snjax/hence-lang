@@ -125,7 +125,7 @@ def Globals.travels (g : Globals) (peer : Bool) (name : String) (inputs outputs 
     M (List Slot × List Slot) := do
   let some x := g.outside false name inputs.length | return (inputs,outputs)
   locate x.line do
-    return (← Resolve.travels peer (x.inputs.map (·.2)) inputs,
+    return (← Resolve.travels false (x.inputs.map (·.2)) inputs,
       ← match x.outputs with | some ws => Resolve.travels peer ws outputs | none => pure outputs)
 
 def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
@@ -143,8 +143,7 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
       | _, _, some n => pure {n.key with kind := .named name}
       | _, _, _ => throw s!"unknown type {name}"
   if let some set := t.size then let _ ← g.size set
-  if t.ack && base.wire != .bool then throw s!"{t.name}? is not supported"
-  return {base with set := t.size, wire := if t.ack then .ack else base.wire}
+  return {base with set := t.size}
 
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
   return ⟨name,r.ty,r.wire,← r.set.mapM g.size⟩

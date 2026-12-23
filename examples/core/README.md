@@ -5,11 +5,13 @@
 | `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
 | `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
 | `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
-| `tokens/` | ERC-20 events and errors, and a token with a fixed supply, to be extended |
+| `tokens/` | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended |
 | `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
-These files parse and pass the tests below. None of them is compiled or proved yet. `FixedToken.hence`
-is valid only together with the constants that a token declares.
+These files parse and pass the tests below. The exchanges, the pool and the factory also compile, and
+`scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet.
+`ERC20.hence` holds only an interface for other files, and `FixedToken.hence` is valid only together
+with the constants that a token declares.
 
 ```
 lake build Hence.Core.Spec.Export Hence.Core.Spec.Remaining
@@ -81,6 +83,9 @@ Other differences:
   not depend on the limit, the fees, the curve or the stop switch. It fails only for a missing share
   balance, an unmet minimum or a failed transfer of one of the tokens. `test_pools.py` checks this on
   full pools, on pools where one unit of an asset is left and with holders of a single unit of shares.
+* Uncollected fees never close the pool for a trade that fits. A trade lowers the holdings of the asset it
+  pays out by exactly the payout, because the admin share only moves from the reserve to `accrued`. So
+  whatever a trade paid out fits in again. `test_pools.py` trades back in full pools with the largest fees.
 * Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
   and its reserves, so tokens sent to it by mistake became admin fees.
 * The received amount equals the requested amount. The old contract measured it for the third asset,
@@ -104,7 +109,7 @@ stays small enough to be stored:
 ## External signatures
 
 Methods and events use the types of the protocol. The `abi` section at the end of a contract gives the
-external signature where it differs from what the types give. Without it numbers and members of a finite
+external signature where it differs from what the types give, and the values that everybody can read. Without it numbers and members of a finite
 set travel as `uint256`, and the first three addresses of an event are indexed.
 
 ## Where Uniswap differs from the 2018 contract
