@@ -34,6 +34,8 @@ structure Sent where
   data : Mem
   /-- The logs since the call before. -/
   logs : List SLog
+  /-- The methods that stay open meanwhile. -/
+  during : List String := []
   deriving DecidableEq, Repr, Hashable
 
 /-- `epoch` and `outer` name the journals that own storage and everything else
@@ -201,6 +203,44 @@ theorem Agree.over (h : Agree n ρ σ) {ws : Writes} (ok : ws.within n = true) (
     simp only [Writes.within,List.all_cons,Bool.and_eq_true] at ok
     funext x
     simp only [Writes.over,h.den ok.1.1,h.den ok.1.2,ih ok.2]
+
+omit H in
+theorem over_append [Hash] {ρ : Val} (us ws : Writes) (f : Nat → Nat) :
+    Writes.over ρ (us ++ ws) f = us.over ρ (ws.over ρ f) := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    funext x
+    change (if x = u.1.den ρ then u.2.den ρ else Writes.over ρ (us ++ ws) f x) = _
+    rw [ih]; rfl
+
+/-- Transient storage is what the frame made of that at entry, because others
+never change it. After a call that left methods open storage starts anew. -/
+def Kept (ρ : Val) (s : Sym) : Prop :=
+  s.epoch = 0 ∨ s.twrites ≠ [] ∧ s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0)
+
+omit H in
+theorem Kept.eq [Hash] {ρ : Val} {s : Sym} (h : Kept ρ s) :
+    s.twrites.over ρ (ρ.tstore s.epoch) = s.twrites.over ρ (ρ.tstore 0) := by
+  rcases h with e | h
+  · rw [e]
+  · exact h.2
+
+omit H in
+theorem Kept.grow [Hash] {ρ : Val} {s t : Sym} (h : Kept ρ s) (e : t.epoch = s.epoch)
+    (more : ∃ us, t.twrites = us ++ s.twrites) : Kept ρ t := by
+  obtain ⟨us,more⟩ := more
+  rcases h with h | ⟨some_,h⟩
+  · exact .inl (e.trans h)
+  · refine .inr ⟨by rw [more]; exact fun n => some_ (List.append_eq_nil_iff.mp n).2,?_⟩
+    rw [more,e,over_append,over_append,h]
+
+theorem Agree.kept (h : Agree n ρ σ) (ok : s.within n = true) (k : Kept ρ s) : Kept σ s := by
+  simp only [Sym.within,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_,ts⟩,_⟩,_⟩,_⟩,_⟩,ep⟩,_⟩,_⟩,_⟩ := ok
+  refine k.imp_right fun ⟨some_,k⟩ => ⟨some_,?_⟩
+  rw [h.over ts,h.over ts,Val.tstore,Val.tstore,h.world _ ep,h.world _ h.pos,h.frame]
+  exact k
 
 theorem Agree.log (h : Agree n ρ σ) {l : SLog} (ok : l.within n = true) :
     l.den σ = l.den ρ := by

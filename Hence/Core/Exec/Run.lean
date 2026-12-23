@@ -50,6 +50,13 @@ def Sym.reading (s : Sym) : Sym :=
 def Sym.pay (s : Sym) (cost : Nat) (t : Sym) : Sym :=
   {t with cost := s.cost+cost, need := max s.need (s.cost+cost)}
 
+/-- The last call leaves methods open. -/
+def Sym.opens (t : Sym) : Bool := match t.sent with | x :: _ => !x.during.isEmpty | [] => false
+
+/-- The path up to a call that leaves methods open. -/
+def Sym.offers (s : Sym) (cost : Nat) (t : Sym) : Leaf :=
+  ⟨{s with sent := t.sent, cost := s.cost+cost, need := max s.need (s.cost+cost)},.fault,[],some .window⟩
+
 /-- `loops` are the heads that the path has passed, the last one first. A path
 that is `hot` has just arrived at one and goes on from there. -/
 def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List Leaf)
@@ -80,7 +87,10 @@ def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List
       if s.stack.length < 1024 ∧ s.within s.vars then walk c n false hs s.reading
       else .error s!"pc {s.pc}: stack limit"
     | .call cost t =>
-      if s.within s.vars ∧ t.within t.vars then walk c n false hs (s.pay cost t)
+      if s.within s.vars ∧ t.within t.vars then
+        match walk c n false hs (s.pay cost t) with
+        | .error e => .error e
+        | .ok ls => if t.opens then .ok (s.offers cost t :: ls) else .ok ls
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
       if t.stack.length ≤ 1024 then walk c n false hs (s.charge cost guard t).tidy
@@ -95,7 +105,7 @@ def Val.with (ρ : Val) (n v : Nat) : Val := {ρ with var := fun i => if i = n t
 
 omit H in
 theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ (ρ.with n v) :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ lt => ite_eq_right (Nat.ne_of_lt lt),fun _ _ => rfl,fun _ _ => rfl⟩
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
@@ -161,7 +171,7 @@ theorem assume_holds (wf : ρ.WF) (path : s.holds ρ) {f : Fact} (h : f.holds ρ
 theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
     ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.label.holds σ ∧ 0 < s.label.vars ∧
       s.vars ≤ s.label.vars ∧ s.label.cost = s.cost ∧ s.label.need = s.need ∧
-      ∀ p, At ρ s p → At σ s.label p := by
+      (∀ p, At ρ s p → At σ s.label p) ∧ (Kept ρ s → Kept σ s.label) := by
   unfold Sym.label
   split
   next t r st =>
@@ -176,7 +186,7 @@ theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
         exact List.all_eq_true.mp all.1.1.1.1.1.1.1.1.1.1.1 t (by rw [st]; exact List.mem_cons_self)
       have var : (ρ.with s.vars (t.den ρ)).var s.vars = t.den ρ := ite_eq_left rfl
       refine ⟨ρ.with s.vars (t.den ρ),agree,wf.with (W.den_lt wf t),?_,Nat.succ_pos _,
-        Nat.le_succ _,rfl,rfl,fun p h => ?_⟩
+        Nat.le_succ _,rfl,rfl,fun p h => ?_,fun k => (agree.kept (s := s) scope k :)⟩
       · intro f mem
         rcases List.mem_cons.mp mem with rfl | m
         · exact var.trans (agree.den top).symm
@@ -187,18 +197,19 @@ theorem label_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
         change _ :: _ = _ :: _
         rw [agree.den top]
         exact congrArg (· :: _) var.symm
-    · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
-  · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h⟩
+    · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
+  · exact ⟨ρ,.refl pos ρ,wf,path,pos,Nat.le_refl _,rfl,rfl,fun _ h => h,id⟩
 
 theorem tidy_step (wf : ρ.WF) (path : s.holds ρ) (pos : 0 < s.vars) :
     ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ s.tidy.holds σ ∧ 0 < s.tidy.vars ∧
       s.vars ≤ s.tidy.vars ∧ s.tidy.cost = s.cost ∧ s.tidy.need = s.need ∧
-      ∀ p, At ρ s p → At σ s.tidy p := by
+      (∀ p, At ρ s p → At σ s.tidy p) ∧ (Kept ρ s → Kept σ s.tidy) := by
   obtain ⟨a,b,c,d⟩ := s.settle_same
   have := label_step (s := s.settle) wf (by unfold Sym.holds; rw [a]; exact path) (by rw [b]; exact pos)
   rw [b,c,d] at this
-  obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_⟩ := this
-  exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path)⟩
+  obtain ⟨σ,ag,wf',hold,pos',le,cost,need,at_,kept⟩ := this
+  exact ⟨σ,ag,wf',hold,pos',le,cost,need,fun p h => at_ p (h.settle wf path),
+    fun k => kept (k.grow (by unfold Sym.settle; split <;> rfl) ⟨[],by unfold Sym.settle; split <;> rfl⟩)⟩
 
 theorem At.keep (h : At ρ s p) (pc : t.pc = s.pc) (stack : t.stack = s.stack)
     (mem : t.mem = s.mem) (ret : t.ret = s.ret) (a : t.writes = s.writes)
@@ -234,6 +245,21 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
     rw [W.den,W.den,show (ρ.hears s.vars ρ.base 0 0 [] []).var s.vars = 0 from ite_eq_left rfl]
     decide
   · exact agree.holds scope path f m
+
+omit H in
+/-- The leaves after a call, and the one for the call itself. -/
+theorem walk_offers {r : Except String (List Leaf)} {cost : Nat}
+    (run : (match r with
+      | .error e => .error e
+      | .ok ls => if t.opens then .ok (s.offers cost t :: ls) else .ok ls) = Except.ok ls) :
+    ∃ ls', r = .ok ls' ∧ (∀ l ∈ ls', l ∈ ls) ∧ (t.opens = true → s.offers cost t ∈ ls) := by
+  split at run
+  · contradiction
+  · next ls' =>
+    refine ⟨ls',rfl,?_⟩
+    split at run <;> cases run
+    · exact ⟨fun _ m => List.mem_cons_of_mem _ m,fun _ => List.mem_cons_self⟩
+    · next no => exact ⟨fun _ m => m,fun h => absurd h no⟩
 
 /-- A leaf below a state costs as much as the state, unless it ends a round. -/
 def Reach (hs : List Loop) (need : Nat) (l : Leaf) : Prop :=
@@ -295,9 +321,10 @@ theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs
     · next cost t act =>
       split at run
       · next ok =>
+        obtain ⟨ls',run,sub,_⟩ := walk_offers run
         obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
-        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
+        exact ⟨τ,ag.trans ag' le,wf'',l,sub l mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
     · next cost guard t act =>
       split at run
@@ -416,7 +443,7 @@ theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c
       split at run <;> try contradiction
       next wide =>
       obtain ⟨paid,floor,cpu,k,act,pos',le,leg,at'⟩ := sound
-      obtain ⟨σ,ag,wf',path',pos'',mono,cost_,need_,same⟩ :=
+      obtain ⟨σ,ag,wf',path',pos'',mono,cost_,need_,same,_⟩ :=
         tidy_step (s := s.charge cost guard t) wf path pos
       have gas := h.gas
       have most := h.most

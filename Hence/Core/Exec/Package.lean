@@ -37,6 +37,11 @@ def Way.claim (P : Package) : Way → Nat
   | .receive _ => P.bare
   | _ => P.idle
 
+/-- The method that the selector names. -/
+def Way.method? : Way → Option Spec.Method
+  | .method m => some m
+  | _ => none
+
 variable [H : Hash] {ρ : Val}
 
 theorem brief_test (b : Bool) :
@@ -71,7 +76,8 @@ theorem selector_test {k : Nat} (small : k < 2^32) (b : Bool) :
     Classical.not_not]
 
 theorem ways_cover (P : Package) (ρ : Val) :
-    ∃ w ∈ ways P.spec, (∀ x ∈ w.route P.spec, x.holds ρ) ∧ w.claim P = P.claim ρ.frame.data := by
+    ∃ w ∈ ways P.spec, (∀ x ∈ w.route P.spec, x.holds ρ) ∧ w.claim P = P.claim ρ.frame.data ∧
+      Abi.target P.spec ρ.frame.data = w.method? := by
   unfold Package.claim Abi.target
   by_cases short : ρ.frame.data.length < 4
   · rw [ite_eq_left short]
@@ -79,11 +85,11 @@ theorem ways_cover (P : Package) (ρ : Val) :
     by_cases none_ : ρ.frame.data = [] ∧ P.spec.receive.isSome = true
     · obtain ⟨none_,some_⟩ := none_
       obtain ⟨m,e⟩ := Option.isSome_iff_exists.mp some_
-      refine ⟨.receive m,by simp [ways,e],fun x mem => ?_,(ite_eq_left none_).symm⟩
+      refine ⟨.receive m,by simp [ways,e],fun x mem => ?_,(ite_eq_left none_).symm,rfl⟩
       rcases List.mem_cons.mp mem with rfl | mem
       · exact (empty_test true).mpr (decide_eq_true none_)
       · rw [List.mem_singleton.mp mem]; exact few
-    · refine ⟨.brief,List.mem_cons_self,fun x mem => ?_,?_⟩
+    · refine ⟨.brief,List.mem_cons_self,fun x mem => ?_,?_,rfl⟩
       · rcases List.mem_cons.mp mem with rfl | mem
         · exact few
         · exact filled_holds (fun h e => none_ ⟨e,h⟩) x mem
@@ -99,7 +105,7 @@ theorem ways_cover (P : Package) (ρ : Val) :
   have size := (brief_test (ρ := ρ) false).mpr (decide_eq_false short)
   cases e : P.spec.methods.find? (fun m => methodID m.canonical = read 4 ρ.frame.data) with
   | none =>
-    refine ⟨.unknown,List.mem_cons_of_mem _ List.mem_cons_self,?_,(ite_eq_right full).symm⟩
+    refine ⟨.unknown,List.mem_cons_of_mem _ List.mem_cons_self,?_,(ite_eq_right full).symm,rfl⟩
     intro x m
     have m : x ∈ Fact.test brief false :: ((P.spec.methods.map fun m =>
       Fact.test (isSelector (methodID m.canonical)) false) ++ filled P.spec) := m
@@ -112,7 +118,7 @@ theorem ways_cover (P : Package) (ρ : Val) :
   | some y =>
     have hit := List.find?_some e
     refine ⟨.method y,List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_append_left _ (List.mem_map_of_mem (List.mem_of_find?_eq_some e)))),?_,rfl⟩
+      (List.mem_append_left _ (List.mem_map_of_mem (List.mem_of_find?_eq_some e)))),?_,rfl,rfl⟩
     intro x m
     rcases List.mem_cons.mp m with rfl | m
     · exact (selector_test (methodID_lt _) true).mpr (decide_eq_true (by simpa using hit))
@@ -138,7 +144,7 @@ theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s) (p
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
-  obtain ⟨w,mem,facts,claim⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
+  obtain ⟨w,mem,facts,claim,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
   exact Exec.entry_sound ready phys cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
     plain (fun l m => claim ▸ bound l m)

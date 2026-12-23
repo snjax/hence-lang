@@ -53,6 +53,9 @@ structure Val where
   world : Nat → Journal
   var : Nat → Nat
   reply : Nat → EVM.Bytes
+  /-- The tables of the specification when call `i` returned. They matter only if
+  the call left methods open. -/
+  state : Nat → String → List Nat → Nat := fun _ _ _ => 0
 
 abbrev Val.base (ρ : Val) : Journal := ρ.world 0
 
@@ -256,10 +259,11 @@ structure Agree (n : Nat) (ρ σ : Val) : Prop where
   world : ∀ i, i < n → σ.world i = ρ.world i
   var : ∀ i, i < n → σ.var i = ρ.var i
   reply : ∀ i, i < n → σ.reply i = ρ.reply i
+  state : ∀ i, i < n → σ.state i = ρ.state i
 
 omit H in
 theorem Agree.refl {n : Nat} (pos : 0 < n) (ρ : Val) : Agree n ρ ρ :=
-  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
+  ⟨pos,rfl,rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl,fun _ _ => rfl⟩
 
 omit H in
 theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree m σ τ)
@@ -267,7 +271,8 @@ theorem Agree.trans {n m : Nat} {ρ σ τ : Val} (h : Agree n ρ σ) (k : Agree 
   ⟨h.pos,k.frame.trans h.frame,k.asked.trans h.asked,
    fun i lt => (k.world i (Nat.lt_of_lt_of_le lt le)).trans (h.world i lt),
    fun i lt => (k.var i (Nat.lt_of_lt_of_le lt le)).trans (h.var i lt),
-   fun i lt => (k.reply i (Nat.lt_of_lt_of_le lt le)).trans (h.reply i lt)⟩
+   fun i lt => (k.reply i (Nat.lt_of_lt_of_le lt le)).trans (h.reply i lt),
+   fun i lt => (k.state i (Nat.lt_of_lt_of_le lt le)).trans (h.state i lt)⟩
 
 omit H in
 theorem Agree.base {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) : σ.base = ρ.base := h.world 0 h.pos
