@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Normal
+import Hence.Core.Tactic.Canonical
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -68,8 +68,18 @@ def useful : M (Array Expr) := do
       | some (a,b) => [a,b].find? fun v => (s.defs[v]?).isSome &&
           !(types.zipIdx.any fun (t,j) => j != i && (t.find? (· == v)).isSome)
       | none => none
-    if own.isNone then out := out.push s.facts[i]
+    let far := s.focus.any fun vs => (collectFVars {} types[i]!).fvarIds.any (!vs.contains ·)
+    if own.isNone && !far then out := out.push s.facts[i]
   return out
+
+/-- `m` without the factors of `l`, if it has them all. -/
+def without (m l : List Nat) : Option (List Nat) :=
+  l.foldl (fun r i => r.bind fun r => if r.contains i then some (r.erase i) else none) (some m)
+
+/-- A comparison that needs no new question to the solver. -/
+def knownLe (a b : Expr) : M (Option Expr) := do
+  if let some p ← quickLe a b then return some p
+  return ((← get).asked[mkNatLE a b]?).join
 
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
@@ -106,6 +116,9 @@ def consequences (level : Nat) : M (Array Expr) := do
   for t in types do queue := (products t).toArray ++ queue
   for f in out do queue := queue ++ (products (← inferType f)).toArray
   let mut round := 0
+  -- Every monomial, also those of one factor: a cofactor that occurs is worth a comparison.
+  let mut monos : ExprSet := {}
+  let mut lists : Array (List Nat) := #[]
   while round < 3 do
     let mut fresh := #[]
     for e in queue do
@@ -119,7 +132,25 @@ def consequences (level : Nat) : M (Array Expr) := do
             let (r,as) ← (Mono.reify e).run atoms
             atoms := as
             pure r.norm
+        for (_,l) in p do
+          let m := Mono.monomial atoms l
+          unless l.isEmpty || monos.contains m do
+            monos := monos.insert m
+            lists := lists.push l
         fresh := fresh ++ cofactors atoms p
+    -- A difference `u-v` with cofactor `c`, where products of `u*c` with one more factor `r` occur:
+    -- then `r` is compared under `c*(u-v)`, and the difference is taken apart under `c*r`.
+    if round ≤ 1 then
+      for (t,c) in pairs ++ fresh do
+        if let some (u,_) := bin? t ``HSub.hSub then
+          let (((p,q),i),as) ← (do
+            return (((← Mono.reify u).norm,(← Mono.reify c).norm),← Mono.index t) : Mono.R _).run atoms
+          atoms := as
+          let (some (_,l),[(1,c)]) := (p.find? (!·.2.isEmpty),q) | continue
+          for m in lists do
+            if let some [r] := without m (Mono.merge l c) then
+              fresh := (fresh.push (t,Mono.monomial atoms (Mono.put r c))).push
+                (atoms[r]!,Mono.monomial atoms (Mono.put i c))
     let mut new := #[]
     for c in fresh do
       unless pairs.contains c do
@@ -130,7 +161,7 @@ def consequences (level : Nat) : M (Array Expr) := do
     -- Differences.
     for (t,c) in new do
       if let some (a,b) := bin? t ``HSub.hSub then
-        match ← proveLe b a with
+        match ← knownLe b a with
         | some h => out := out.push (C ``difference #[c,a,b,h])
         | none => out := out.push (C ``difference' #[a,b,c])
     -- Comparisons of factors.
@@ -154,7 +185,7 @@ def consequences (level : Nat) : M (Array Expr) := do
           let quotient := quots.contains t || quots.contains other
           let simple := factors.contains other || other.isFVar || quots.contains other
           let fits := match level with
-            | 1 => known || (quotient && simple)
+            | 1 => known || (quotient && simple) || ((lit? other).isSome && monos.contains c)
             | 2 => simple
             | _ => true
           unless fits do continue
@@ -166,12 +197,11 @@ def consequences (level : Nat) : M (Array Expr) := do
     if queue.isEmpty then break
     round := round+1
   modify ({· with atoms := atoms})
+  for m in monos.toArray do
+    unless (bin? m ``HMul.hMul).isSome do continue
+    let (l,p) ← lo m
+    if 0 < l then out := out.push p
+    if let some (_,p) ← hi m then out := out.push p
   return out
-
-/-- A condition inside a flag or a conditional value, without conditions of its own. -/
-partial def condition? (e : Expr) : Option Expr := Id.run do
-  let isCond (e : Expr) := e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5
-  let found := (heads isCond e).toArray.map fun c => if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
-  return found.find? fun p => (heads isCond p).isEmpty
 
 end Hence.Core.Tactic

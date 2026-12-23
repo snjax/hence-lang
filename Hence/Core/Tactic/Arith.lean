@@ -10,6 +10,12 @@ modulus when the bound allows it. What remains is ordinary arithmetic over `Nat`
 namespace Hence.Core.Tactic
 open Lean Meta
 
+def mkNatLT (a b : Expr) : Expr := mkApp4 (mkConst ``LT.lt [0]) Nat.mkType Nat.mkInstLT a b
+def mkNatMod (a b : Expr) : Expr :=
+  mkApp6 (mkConst ``HMod.hMod [0,0,0]) Nat.mkType Nat.mkType Nat.mkType Nat.mkInstHMod a b
+def mkNatDiv (a b : Expr) : Expr :=
+  mkApp6 (mkConst ``HDiv.hDiv [0,0,0]) Nat.mkType Nat.mkType Nat.mkType Nat.mkInstHDiv a b
+
 /-- Inequalities by term: `above e` lists `(t, proof of e ≤ t)`, `below e` lists `(t, proof of t ≤ e)`. -/
 structure State where
   above : ExprMap (Array (Expr × Expr)) := {}
@@ -31,6 +37,8 @@ structure State where
   models : Array Refute.Env := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
+  /-- The operations as the code states them, before any normalization. -/
+  code : FVarIdMap (Expr × Expr) := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -41,6 +49,10 @@ structure State where
   back : Nat := 1000000000
   /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
   keep : Bool := false
+  /-- Variables of the goal: at first only the facts about them are used. -/
+  focus : Option FVarIdSet := none
+  /-- Reading a part of a term under an assumption. Only cheap questions are asked there. -/
+  inside : Bool := false
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
 
@@ -344,7 +356,7 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
 def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
-  if facts.length > 100 then return false
+  if facts.length > 40 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
@@ -374,6 +386,26 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -461,24 +493,6 @@ def restrict (e : Expr) : M Unit := do
     let left := s.models.filter c.run
     let left := if left.isEmpty then p.models 1 30 2000 else left
     modify fun s => {s with problem := some p, models := left}
-
-/-- `a ≤ b`, by the cheap rules first. -/
-def proveLe (a b : Expr) : M (Option Expr) := do
-  if let some p ← quickLe a b then return some p
-  let goal := mkNatLE a b
-  if let some r := (← get).asked[goal]? then return r
-  -- Remainders by different numbers are not comparable.
-  if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
-    if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
-  if ← falsified goal then return none
-  let r ← match ← linear goal with
-    | some p => pure (some p)
-    | none =>
-      let more ← saturate goal
-      if more.isEmpty then pure none else linear goal more
-  if r.isNone then discard <| falsified goal true
-  modify fun s => {s with asked := s.asked.insert goal r}
-  return r
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
 only defines a variable that the question does not have. -/

@@ -179,6 +179,8 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   for (p,h) in hyps do
     if let some (.fvar v,e) := eq? p then
       if (lit? e).isNone && !e.isFVar && !code.contains v then code := code.insert v (e,h)
+  let equations := code
+  modify ({· with code := equations})
   let mut found : Array (Array Found) := #[]
   for (p,_) in hyps do found := found.push (← findSequences code p)
   let mut last ← findSequences code (← instantiateMVars (← g.getType))

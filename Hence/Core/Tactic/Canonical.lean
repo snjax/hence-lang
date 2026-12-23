@@ -109,20 +109,6 @@ def atomsOf (e : Expr) : MetaM (Array Expr) := return (← (reify e).run #[]).2
 
 end Mono
 
-/-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. -/
-def canonical (e : Expr) : M Simp.Result := fun ref => do
-  let ctx ← Simp.mkContext {} #[] {}
-  let post (e : Expr) : SimpM Simp.Step := do
-    unless (bin? e ``HMul.hMul).isSome || (bin? e ``HAdd.hAdd).isSome || (bin? e ``HPow.hPow).isSome do
-      return .done {expr := e}
-    if e.hasLooseBVars then return .done {expr := e}
-    let (r,as) ← (Mono.expand? e).run (← ref.get).atoms
-    ref.modify ({· with atoms := as})
-    match r with
-    | some (_,e',pf) => return .done {expr := e', proof? := pf}
-    | none => return .done {expr := e}
-  return (← Simp.main e ctx {} {post}).1
-
 theorem same_sub {a b c d : Nat} (h : a = c) (g : b = d) : a-b = c-d := by rw [h,g]
 
 private partial def factors (e : Expr) : Array Expr :=
@@ -175,5 +161,48 @@ partial def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := d
   let (r,as) ← (Mono.expand? e).run s.atoms
   set {s with atoms := as}
   return r.map fun (_,e',pf) => (e',pf)
+
+theorem over_difference {e k a b c d : Nat} (h : e = k*(a-b)) (p : k*a = c) (q : k*b = d) : e = c-d := by
+  rw [h,Nat.mul_sub,p,q]
+
+/-- A divisor in canonical form. Products by a difference are taken apart here: `k*(a-b)` is
+`k*a - k*b`. The bounds of a divisor matter less than its shape. -/
+def orderedDivisor (e : Expr) (always := false) : M (Option (Expr × Expr)) := do
+  let fs := factors e
+  let some i := fs.findIdx? fun t => (bin? t ``HSub.hSub).isSome | ordered e false
+  -- A literal factor stays: the product is linear already.
+  let unknown := (fs.filter fun t => (lit? t).isNone).size
+  if fs.size = 1 || unknown = 1 && !always then return ← ordered e false
+  let some (a,b) := bin? fs[i]! ``HSub.hSub | return none
+  let rest := fs.eraseIdxIfInBounds i
+  let some first := rest[0]? | return none
+  let k := rest[1:].foldl mkNatMul first
+  let some h ← Mono.equal? e (mkNatMul k fs[i]!) | return none
+  let side (t : Expr) : M (Expr × Expr) := do
+    let t := mkNatMul k t
+    match ← ordered t false with
+    | some r => return r
+    | none => return (t,← mkEqRefl t)
+  let (c,p) ← side a
+  let (d,q) ← side b
+  return some (mkNatSub c d,mkAppN (mkConst ``over_difference) #[e,k,a,b,c,d,h,p,q])
+
+/-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. -/
+def canonical (e : Expr) : M Simp.Result := fun ref => do
+  let ctx ← Simp.mkContext {} #[] {}
+  let post (e : Expr) : SimpM Simp.Step := do
+    unless (bin? e ``HMul.hMul).isSome || (bin? e ``HAdd.hAdd).isSome || (bin? e ``HPow.hPow).isSome do
+      return .done {expr := e}
+    if e.hasLooseBVars then return .done {expr := e}
+    if (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HSub.hSub).isSome then
+      match ← orderedDivisor e true ref with
+      | some (e',pf) => return .done {expr := e', proof? := pf}
+      | none => return .done {expr := e}
+    let (r,as) ← (Mono.expand? e).run (← ref.get).atoms
+    ref.modify ({· with atoms := as})
+    match r with
+    | some (_,e',pf) => return .done {expr := e', proof? := pf}
+    | none => return .done {expr := e}
+  return (← Simp.main e ctx {} {post}).1
 
 end Hence.Core.Tactic
