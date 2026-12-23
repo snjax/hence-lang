@@ -7,8 +7,8 @@ version=$(node -p "require('./package.json').version")
 package="$PWD/dist/hence-lang-cli-$version.tgz"
 if [[ $# == 0 ]]; then
     npm run bundle
-elif [[ $1 != --packed && $1 != --protocols ]]; then
-    echo "usage: npm test [-- --packed | --protocols]" >&2
+elif [[ $1 != --packed && $1 != --protocols && $1 != --core ]]; then
+    echo "usage: npm test [-- --packed | --protocols | --core]" >&2
     exit 2
 fi
 tmp=$(mktemp -d)
@@ -44,6 +44,10 @@ if [[ ${1:-} == --protocols ]]; then
     for image in creation runtime; do
         cmp "$checkout/bench/results/three_pool/pool.$image.hex" "incoming/three-pool/$image.hex"
     done
+    exit
+fi
+if [[ ${1:-} == --core ]]; then
+    . "$checkout/npm/core.sh"
     exit
 fi
 src=examples/auto/Allocation.hence
