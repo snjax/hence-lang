@@ -452,6 +452,8 @@ def member(source, package):
     return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
 
 
+EMPTY = ("no arguments were found with which the contract can be created. If there are none, the theorem says nothing.\n"
+         "Look at the conditions of the constructor and at the invariants.")
 DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
               "of this package. The certificate cannot see this, so check the transaction that created that contract. "
               "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
@@ -487,7 +489,7 @@ def verify(source, package, limit, callees=(), first=False):
                   for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
-            "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
+            "blockGasLimit": limit, "constructor": found["constructor"], "example": found["example"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
@@ -570,6 +572,8 @@ def main():
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
+    if report["example"] is None:
+        print(f"core: warning: {EMPTY}", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

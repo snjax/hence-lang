@@ -321,6 +321,10 @@
   "13 proved",
   "15 refuted"
  ],
+ "tests/core/callees/Swap.hence": [
+  "24 proved",
+  "24 proved"
+ ],
  "tests/core/round/Cellar/Cellar.hence": [
   "14 refuted"
  ],
@@ -350,15 +354,27 @@
  "tests/core/small/OpenCounter.hence": [
   "8 proved"
  ],
+ "tests/core/small/OwnLock.hence": [
+  "10 proved"
+ ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"
+ ],
+ "tests/core/small/RampedRoot.hence": [
+  "5 proved"
+ ],
+ "tests/core/small/RootAfter.hence": [
+  "10 proved"
  ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Shapes.hence": [
+  "17 proved"
  ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
