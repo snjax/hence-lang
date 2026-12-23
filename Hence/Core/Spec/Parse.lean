@@ -292,7 +292,8 @@ def term (level : Nat) : Nat → P Term
       let x ← term 1 n
       expect "else"
       return .ite c x (← term 1 n)
-    let x ← if ← accept "!" then return .not (← term 7 n) else postfix' (← atom n) n
+    -- A negation is an operand like any other, so an operator may follow it.
+    let x ← if ← accept "!" then .not <$> term 7 n else postfix' (← atom n) n
     operators level x n
 
 def operators (level : Nat) (x : Term) : Nat → P Term
