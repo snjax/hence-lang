@@ -1,0 +1,30 @@
+// Two kinds of calls leave different methods open. accept() is open during an
+// offer and calls the buyer itself, who can still ask for the price then.
+contract NestedOffer {
+  interface Party { offered(price: UInt)  settled() }
+  endpoint Buyer using Party
+
+  state price, open, sold: UInt
+
+  invariant price < 2^128 && open <= 1 && sold <= 2^200
+
+  external offer(buyer: Buyer, amount: UInt) {
+    require 0 < amount && amount < 2^128 && open == 0
+    price = amount
+    open = 1
+    call buyer.offered(amount) during (accept, quote)
+    require open == 0 else "Nobody accepted"
+    price = 0
+  }
+
+  external accept(buyer: Buyer) {
+    require open == 1 && sold + price <= 2^200
+    open = 0
+    sold += price
+    call buyer.settled() during (quote)
+  }
+
+  external view quote() = price
+
+  abi { view soldFor = sold, isOpen = open }
+}
