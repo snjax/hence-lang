@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Run examples/core/{ThreePool,CurveLP} and the Uniswap V1 specifications on
+random scenarios and compare their numbers with the historical arithmetic.
+Usage: test_pools.py [STEPS] [SEED]"""
+import random, sys
+from collections import Counter
+from compare_stable import PARTS, UNIT, kept, old_d, old_y
+from simulate import Revert, Stuck, World, load
+
+OWNER, ALICE, BOB = 11, 12, 13
+MAX = 2**256 - 1
+
+
+def historical(x, supply, a, rate, share, name, args):
+    """What the 2020 contract pays, mints or burns, or None if it reverts."""
+    scale = lambda v: [n * u for n, u in zip(v, UNIT)]
+    lp = rate * 3 // 8
+    try:
+        if name == "exchange":
+            i, j, dx, _ = args
+            z = scale(x)
+            d = old_d(z, a)
+            z[i] += dx * UNIT[i]
+            gross = z[j] - old_y(z, j, a, d) - 1
+            return None if gross < 0 else (gross - gross * rate // PARTS) // UNIT[j]
+        if name == "remove_liquidity_one_coin":
+            n, i, _ = args
+            z = scale(x)
+            d0 = old_d(z, a)
+            d1 = d0 - n * d0 // supply
+            y = old_y(z, i, a, d1)
+            r = [z[k] - lp * ((z[k] * d1 // d0 - y) if k == i else (z[k] - z[k] * d1 // d0)) // PARTS for k in range(3)]
+            return (r[i] - old_y(r, i, a, d1) - 1) // UNIT[i]
+        amounts, limit = args[:3], args[3]
+        sign = 1 if name == "add_liquidity" else -1
+        new = [v + sign * n for v, n in zip(x, amounts)]
+        d0 = old_d(scale(x), a) if supply else 0
+        d1 = old_d(scale(new), a)
+        if supply:
+            fees = [lp * abs(d1 * v // d0 - w) // PARTS for v, w in zip(x, new)]
+            d2 = old_d(scale([w - f for w, f in zip(new, fees)]), a)
+        else:
+            return d1
+        if sign > 0:
+            return supply * (d2 - d0) // d0 if d1 > d0 and d2 >= d0 else None
+        burned = (d0 - d2) * supply // d0
+        return burned + 1 if burned else None
+    except ZeroDivisionError:
+        return None
+
+
+def three_pool(steps, rng):
+    spec, lp, coin = load("examples/core/ThreePool.hence"), load("examples/core/CurveLP.hence"), load("examples/fixed/Token.hence")
+    ends, gaps, refused, largest = Counter(), {}, Counter(), 0
+    for round_ in range(max(1, steps // 40)):
+        w = World()
+        coins = [w.deploy(coin, OWNER, 10**33 // u) for u in UNIT]
+        a, rate, share = rng.choice([1, 100, 2000]), rng.choice([0, 4 * 10**6, 10**8]), rng.choice([0, 5 * 10**9, 10**10])
+        shares = w.deploy(lp, OWNER, 0, 0, 18, 0)
+        pool = w.deploy(spec, OWNER, OWNER, *coins, shares, a, rate, share)
+        w.call(OWNER, shares, "set_minter", pool)
+        for user in (ALICE, BOB):
+            for c, u in zip(coins, UNIT):
+                w.call(OWNER, c, "transfer", user, 10**32 // u)
+                w.call(user, c, "approve", pool, MAX)
+        read = lambda: ([w.call(ALICE, pool, "balances", k) for k in range(3)], w.call(ALICE, shares, "totalSupply"))
+        size = rng.choice([10**21, 10**26])
+        plan = [("add_liquidity", [int(size * (1 + rng.random())) // u for u in UNIT] + [0])]
+        for _ in range(40):
+            x, supply = read()
+            some = lambda k: rng.choice([0, 1, int(x[k] * rng.random() ** 3 / 2)])
+            i, j = rng.sample(range(3), 2)
+            held = w.call(ALICE, shares, "balanceOf", ALICE)
+            name, args = plan.pop() if plan else rng.choice([
+                ("exchange", [i, j, some(i), 0]), ("exchange", [i, j, some(i), 0]),
+                ("add_liquidity", [some(k) for k in range(3)] + [0]),
+                ("remove_liquidity", [int(held * rng.random() ** 2 / 2), 0, 0, 0]),
+                ("remove_liquidity_imbalance", [some(k) // 3 for k in range(3)] + [MAX]),
+                ("remove_liquidity_one_coin", [int(held * rng.random() ** 2 / 3), i, 0])])
+            expected = historical(x, supply, a, rate, share, name, args) if name != "remove_liquidity" else "same"
+            price = w.call(ALICE, pool, "get_virtual_price") if supply else 0
+            before = [w.call(ALICE, c, "balanceOf", ALICE) for c in coins] + [held]
+            try:
+                w.call(ALICE, pool, name, *args)
+            except Revert as e:
+                ends[name, "fails", "old fails" if expected is None else "old succeeds" if expected != "same" else ""] += 1
+                if expected not in (None, "same") and expected > 0:
+                    refused[name, "no input" if args[2 if name == "exchange" else 0] == 0 else "with input"] += 1
+                    largest = max(largest, expected)
+                continue
+            after = [w.call(ALICE, c, "balanceOf", ALICE) for c in coins] + [w.call(ALICE, shares, "balanceOf", ALICE)]
+            y, supply2 = read()
+            for k, c in enumerate(coins):
+                own = w.call(ALICE, c, "balanceOf", pool)
+                assert own == y[k] + w.call(ALICE, pool, "admin_balances", k), "the pool does not own its reserves"
+            if supply and supply2:
+                assert w.call(ALICE, pool, "get_virtual_price") >= price, f"{name} lowers the price of a share"
+            got = {"exchange": lambda: after[args[1]] - before[args[1]], "remove_liquidity": lambda: "same",
+                   "remove_liquidity_one_coin": lambda: after[args[1]] - before[args[1]]}.get(name, lambda: abs(after[3] - before[3]))()
+            ends[name, "succeeds", "old fails" if expected is None else ""] += 1
+            if expected not in (None, "same"):
+                low, high = gaps.get(name, (0, 0))
+                gaps[name] = (min(low, got - expected), max(high, got - expected))
+        # Administration
+        due = [w.call(ALICE, pool, "admin_balances", k) for k in range(3)]
+        w.call(OWNER, pool, "withdraw_admin_fees")
+        assert [w.call(ALICE, pool, "admin_balances", k) for k in range(3)] == [0, 0, 0]
+        w.time += 86400
+        target = min(10 * a, 10**6 - 1)
+        w.call(OWNER, pool, "ramp_A", target, w.time + 2 * 86400)
+        w.time += 86400
+        assert w.call(ALICE, pool, "A") == a + (target - a) // 2
+        try:
+            w.call(ALICE, pool, "kill_me")
+            raise AssertionError("anyone can stop the pool")
+        except Revert:
+            pass
+    print("three pool")
+    for key, n in sorted(ends.items()):
+        print("  " + ", ".join(k for k in key if k) + f": {n}")
+    print("  specification minus historical, smallest and largest:", gaps)
+    print("  refused although the historical result is positive:", dict(refused), "largest:", largest)
+    # Balances stay within a factor of about 100 here, see compare_stable.py for others.
+    assert all(-10 <= low and high <= 10 for low, high in gaps.values()), "too far from the historical results"
+
+
+def uniswap(steps, rng):
+    base = "examples/core/uniswap/"
+    market = load(base + "Exchange.hence")
+    factory, coin = load(base + "Exchange.hence", base + "Factory.hence"), load("examples/fixed/Token.hence")
+    ends, gaps = Counter(), {}
+    for _ in range(max(1, steps // 40)):
+        w = World()
+        w.plans["Exchange"] = market
+        for user in (OWNER, ALICE, BOB):
+            w.ether[user] = 10**27
+        hub = w.deploy(factory, OWNER)
+        coins = [w.deploy(coin, ALICE, 10**30) for _ in range(2)]
+        pools = [w.call(ALICE, hub, "createExchange", c) for c in coins]
+        assert [w.call(ALICE, hub, "getExchange", c) for c in coins] == pools
+        assert [w.call(ALICE, hub, "getTokenWithId", k + 1) for k in range(2)] == coins
+        try:
+            w.call(BOB, hub, "createExchange", coins[0])
+            raise AssertionError("two markets for one token")
+        except Revert:
+            pass
+        far = w.time + 1000
+        for c, p in zip(coins, pools):
+            w.call(ALICE, c, "approve", p, MAX)
+            w.call(ALICE, p, "addLiquidity", 0, rng.randrange(10**18, 10**24), far, value=rng.randrange(10**9, 10**24))
+        def old_in(x, y, n): return n * 997 * y // (x * 1000 + n * 997)
+        def old_out(x, y, n): return x * n * 1000 // ((y - n) * 997) + 1
+        for _ in range(40):
+            k = rng.randrange(2)
+            p, c = pools[k], coins[k]
+            x, y = w.ether[p], w.call(ALICE, c, "balanceOf", p)
+            n = rng.choice([0, 1, 10**9, int(min(x, y) * rng.random() ** 3)])
+            product, supply = x * y, w.call(ALICE, p, "totalSupply")
+            name, args, value, old = rng.choice([
+                ("ethToTokenSwapInput", [1, far], n, lambda: old_in(x, y, n)),
+                ("ethToTokenSwapOutput", [n, far], 10**25, lambda: old_out(x, y, n)),
+                ("tokenToEthSwapInput", [n, 1, far], 0, lambda: old_in(y, x, n)),
+                ("tokenToEthSwapOutput", [n, MAX, far], 0, lambda: old_out(y, x, n)),
+                ("tokenToTokenSwapInput", [n, 1, 1, far, coins[1 - k]], 0, lambda: None),
+                ("tokenToTokenSwapOutput", [n, MAX, MAX, far, coins[1 - k]], 0, lambda: None),
+                ("addLiquidity", [1, MAX, far], n, lambda: n * supply // x),
+                ("removeLiquidity", [n, 1, 1, far], 0, lambda: None)])
+            try:
+                got = w.call(ALICE, p, name, *args, value=value)
+            except Revert:
+                ends[name, "fails"] += 1
+                continue
+            ends[name, "succeeds"] += 1
+            after = w.ether[p] * w.call(ALICE, c, "balanceOf", p)
+            supply2 = w.call(ALICE, p, "totalSupply")
+            assert after * supply**2 >= product * supply2**2, f"{name} takes value from the shares"
+            assert w.ether[hub] == 0 if hub in w.ether else True
+            if old() is not None:
+                low, high = gaps.get(name, (0, 0))
+                gaps[name] = (min(low, got - old()), max(high, got - old()))
+        w.call(BOB, pools[0], "receive", value=10**12) if w.ether[pools[0]] else None
+    print("uniswap")
+    for key, n in sorted(ends.items()):
+        print("  " + ", ".join(key) + f": {n}")
+    print("  specification minus historical, smallest and largest:", gaps)
+    # The historical price is one too high when the quotient is exact.
+    assert all(-1 <= low and high <= 0 for low, high in gaps.values()), "too far from the historical results"
+
+
+if __name__ == "__main__":
+    steps = int(sys.argv[1]) if len(sys.argv) > 1 else 800
+    rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+    three_pool(steps, rng)
+    uniswap(steps, rng)

@@ -1,0 +1,71 @@
+# Core specifications
+
+| File | Contents |
+|---|---|
+| `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
+| `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
+| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory is read together with the exchange |
+
+These files parse and pass the tests below. None of them is compiled or proved yet.
+
+```
+lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts
+lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
+python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
+python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
+```
+
+The tests use a Python interpreter of the exported specification and a hand port of the old
+arithmetic. Neither is derived from the Lean semantics or from deployed bytecode.
+
+## Where the pool differs from the 2020 contract
+
+The deployed contract stops an integer iteration when two steps differ by at most one. The
+specification defines the same quantities by the equation, so the last digits differ. We do not
+claim equivalence with the deployed contract.
+
+| Quantity | 2020 contract | Specification |
+|---|---|---|
+| Level `D` in a trade | Result of the iteration, may be above or below the exact level | The least integer not below the exact level |
+| Balance `y` that stays | Result of the iteration, then one unit is subtracted from the payout | The least integer that keeps the level at `D` or above, nothing subtracted |
+| Shares for a deposit | Both levels from the iteration | Level before rounded up, level after rounded down |
+| Shares burned by an unbalanced withdrawal | Rounded down, plus one | Rounded up |
+| Withdrawal in one asset | Payout minus one unit | Balance that stays is rounded up |
+
+Every rounding favours the pool: in the exact equation a trade cannot lower the level before fees.
+The old arithmetic does not have this property. In a run of 18,034 random trades it certainly lowered
+the level in 189.
+
+Payouts in the smallest units of the asset, from `compare_stable.py 20000` with seeds 1 and 2
+(36,054 trades). The ratio is the largest balance divided by the smallest one after the trade:
+
+| Ratio | Specification pays more by at most | Old contract pays more by at most |
+|---|---:|---:|
+| below 100 | 4 | 5 |
+| below 10,000 | 105 | 9 |
+| below 1,000,000 | 69,364 | 17 |
+| above | 8,109,096,967 | 81 |
+
+These are the largest differences seen, not proved bounds. The large ones come from pools where one
+balance is almost gone. There the old rounding of `D` is wrong by up to millions of units.
+
+Other differences:
+
+* A trade with zero input fails when the exact level is not an integer. The old contract usually paid
+  zero. An unbalanced withdrawal of nothing burns at most a few units of shares instead of failing.
+* Balances are limited to 10^30 units of 10^-18 dollars and every balance must be positive. The old
+  contract had no explicit limit and failed when an intermediate product overflowed.
+* Admin fees are recorded in `accrued`. The old contract used the difference between its token balance
+  and its reserves, so tokens sent to it by mistake became admin fees.
+* The received amount equals the requested amount. The old contract measured it for the third asset,
+  in case that token takes a fee. A certified token has no such fee.
+* No method can be entered during an outgoing call, views included.
+* The constructor checks the amplification and the fees.
+
+## Where Uniswap differs from the 2018 contract
+
+* The price for an exact output is the least input that satisfies the equation. The old contract
+  rounds down and adds one, so it asks for one unit more when the division is exact. The same holds for
+  the tokens taken by `addLiquidity`. In the random scenarios all prices were equal.
+* Large products do not make a method fail. The old contract failed on overflow.
+* The factory creates an exchange with a constructor. The old one deployed a proxy and called `setup`.

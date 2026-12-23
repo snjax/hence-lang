@@ -16,7 +16,7 @@ contract Exchange {
 
   state token: Token[Coin]
   state reserve: UInt[Coin]
-  state accrued: UInt[Coin]
+  state accrued: uint256[Coin]
   state amplification, fee, adminShare: UInt
 
   invariant 0 < amplification && amplification <= 10^6

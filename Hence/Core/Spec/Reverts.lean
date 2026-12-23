@@ -31,7 +31,7 @@ inductive Cause where
   | outside (table : String) (keys : List Expr) (type : Ty)
   /-- No final value satisfies the invariants. -/
   | unbalanced (table : String) (keys : List Expr) (choice : Choice)
-  deriving Repr
+  deriving Repr, DecidableEq
 
 /-- What is known about the variables: a printable form and a strict upper bound. -/
 abbrev Known := List (String × Option Nat)
@@ -40,7 +40,7 @@ structure Branch where
   known : Known
   test : Expr
   taken : Bool
-  deriving Repr
+  deriving Repr, DecidableEq
 
 structure Revert where
   line : Nat
@@ -105,6 +105,20 @@ def partialsAll (k : Known) : List Expr → List (List Branch × Cause)
   | e :: es => e.partials k ++ partialsAll k es
 end
 
+/-- `y ≤ x` follows from this branch. -/
+private def Branch.orders (b : Branch) (y x : Expr) : Bool :=
+  if b.taken then b.test == .op .lt y x || b.test == .op .le y x
+  else b.test == .op .lt x y || b.test == .op .le x y
+
+/-- Undefined operations of expressions that are read in one state. A row goes
+    away if its own path excludes it, or if it also occurs on a shorter path. -/
+private def undefineds (k : Known) (es : List Expr) : List (List Branch × Cause) :=
+  let rows := (partialsAll k es).filter fun (path,c) => match c with
+    | .undefined .sub x y => !path.any (·.orders y x)
+    | _ => true
+  rows.eraseDups.filter fun (path,c) =>
+    !rows.any fun (path',c') => c == c' && path'.length < path.length && path'.isPrefixOf path
+
 private structure Place' where
   line : Nat
   path : List Branch
@@ -114,7 +128,7 @@ private def Place'.at (w : Place') (c : Cause) (data : Reason := .empty) : Rever
   ⟨w.line,w.path,w.known,c,data⟩
 
 private def Place'.values (w : Place') (es : List Expr) : List Revert :=
-  (partialsAll w.known es).map fun (p,c) => {w with path := w.path ++ p}.at c
+  (undefineds w.known es).map fun (p,c) => {w with path := w.path ++ p}.at c
 
 private def Place'.fits (w : Place') (p : Spec) (use : String) (slots : List Slot) (es : List Expr) : List Revert :=
   ((flat slots).zip es).filterMap fun (s,e) =>
