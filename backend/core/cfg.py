@@ -37,13 +37,15 @@ class Block:
 
 FAIL = "fail"
 IMPURE = {"load", "store", "log", "call", "staticcall", "create", "balance", "selfbalance",
-          "extcodesize", "returndatasize"}
+          "extcodesize", "returndatasize", "perform"}
+RET = "$ret"            # the return address of a shared function
 SWAPPED = {"lt": "gt", "gt": "lt", "slt": "sgt", "sgt": "slt"}
 
 
 class Builder:
     """One method body. `entry` guards come from the ABI."""
-    def __init__(self, program, names, method, constructor=False):
+    def __init__(self, program, names, method, constructor=False, frames=None):
+        self.frames, self.function = frames or {}, None     # memory used by shared functions
         self.p, self.names, self.m = program, names, method
         self.blocks, self.leaves, self.defs = {}, {}, {}
         self.arrays, self.shared, self.loops = {}, {}, []
@@ -166,6 +168,8 @@ class Builder:
         elif op == "array":
             if self.loops:
                 raise IRError(f"line {line}: arrays must be declared outside loops")
+            if self.function:
+                raise IRError(f"line {line}: a shared function cannot hold arrays")
             self.arrays[n.attrs["array"]] = n.attrs["size"]
         elif op in ("aload", "astore"):
             a = n.attrs["array"]
@@ -191,6 +195,18 @@ class Builder:
             self.call(n)
         elif op == "create":
             raise IRError(f"line {line}: create needs linked initcode")
+        elif op == "invoke":
+            # The callee owns low memory up to its frame. Results after the first come back there.
+            frame = self.frames[n.attrs["function"]]
+            self.scratch = max(self.scratch, frame)
+            self.add("invoke" if n.attrs["pure"] else "perform", *n.args, out=n.out[0] if n.out else True,
+                     write=(0, frame) if frame else None, attrs={"function": n.attrs["function"]}, line=line)
+            for i, r in enumerate(n.out[1:]):
+                self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
+        elif op == "return" and self.function:
+            for i, x in enumerate(n.args[1:]):
+                self.mstore(32*i, x, line)
+            self.block.term = "leave", (n.args[0] if n.args else 0,)
         elif op == "return":
             if self.constructor:
                 self.block.insts.append(Inst("deploy", line=line))
@@ -337,9 +353,11 @@ class Builder:
         self.block = exit
 
 
-def build(program, method, nodes, names, guard_value=False, constructor=False):
-    b = Builder(program, names, method, constructor)
-    if not constructor and method.name != "receive":
+def build(program, method, nodes, names, guard_value=False, constructor=False, frames=None):
+    b = Builder(program, names, method, constructor, frames)
+    if isinstance(method, ir.Function):
+        b.function = method
+    elif not constructor and method.name != "receive":
         b.entry(guard_value)
     b.body(nodes)
     f = Graph(b)
@@ -351,7 +369,7 @@ def build(program, method, nodes, names, guard_value=False, constructor=False):
 class Graph:
     def __init__(self, b):
         self.blocks, self.leaves, self.scratch = b.blocks, b.leaves, b.scratch
-        self.method, self.names = b.m, b.names
+        self.method, self.names, self.function = b.m, b.names, b.function
         self.entry = next(iter(b.blocks))
         self.arrays, at = {}, b.scratch
         for a, size in b.arrays.items():
@@ -450,6 +468,8 @@ class Graph:
                 b.term = "jump", t[1], tuple(atom(a) for a in t[2])
             elif t[0] == "branch":
                 b.term = "branch", atom(t[1]), *t[2:]
+            elif t[0] == "leave":
+                b.term = "leave", tuple(atom(a) for a in t[1])
         self.sub = atom
 
     def merge_guards(self):
@@ -482,7 +502,8 @@ class Graph:
             b.insts = out
 
     def memory(self):
-        """Drop stores of a value the word already holds. Fresh memory is zero."""
+        """Drop stores of a value the word already holds. A call starts with zeros, a shared function does not."""
+        blank = None if self.function else 0
         order = self.order()
         state = {self.entry: {}}
         work = [self.entry]
@@ -493,7 +514,7 @@ class Graph:
                 if i.write:
                     lo, hi = i.write
                     if i.op == "mstore" and i.args[0] == lo and lo % 32 == 0:
-                        if s.get(lo, 0) == i.args[1]:
+                        if s.get(lo, blank) == i.args[1]:
                             continue
                         s[lo] = i.args[1]
                     else:
@@ -511,7 +532,7 @@ class Graph:
                 if old is None:
                     new = s
                 else:
-                    new = {k: old.get(k, 0) if old.get(k, 0) == s.get(k, 0) else None for k in {*old, *s}}
+                    new = {k: old.get(k, blank) if old.get(k, blank) == s.get(k, blank) else None for k in {*old, *s}}
                 if self.blocks[b].loop is None and old == new:
                     continue
                 if old != new:
@@ -535,10 +556,12 @@ class Graph:
                     used.update(b.term[2])
                 elif b.term[0] == "branch":
                     used.add(b.term[1])
+                elif b.term[0] == "leave":
+                    used.update(b.term[1])
             changed = False
             for b in self.blocks.values():
                 keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
-                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy")]
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy", "invoke", "perform")]
                 changed |= len(keep) != len(b.insts)
                 b.insts = keep
             for b in self.blocks.values():
@@ -565,7 +588,8 @@ class Graph:
                 t = block.term
                 for x in self.targets(block):
                     need |= live[x] - set(self.blocks[x].params)
-                need.update(t[2] if t[0] == "jump" else [t[1]] if t[0] == "branch" else [])
+                need.update(t[2] if t[0] == "jump" else [t[1]] if t[0] == "branch" else
+                            [*t[1], RET] if t[0] == "leave" else [])
                 for i in reversed(block.insts):
                     need.discard(i.out)
                     need.update(i.args)

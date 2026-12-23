@@ -129,6 +129,12 @@ def scan(steps):
     return out
 
 
+def rename(nodes, env):
+    """Replace free names. Inner definitions are unique already."""
+    return [replace(n, args=tuple(env.get(a, a) for a in n.args), blocks=tuple(rename(b, env) for b in n.blocks))
+            for n in nodes]
+
+
 def variables(e):
     if not isinstance(e, list):
         return set()
@@ -164,6 +170,21 @@ def ceiling(steps, v):
     return None
 
 
+@dataclass
+class Site:
+    """An inlined transition in one context, over all places that use it."""
+    count: int = 0
+    size: int = 0
+    bounds: list = None     # (least, greatest) of each argument
+
+
+def nodes(body):
+    return sum(1+sum(nodes(b) for b in n.blocks) for n in body)
+
+
+SHARE = 40      # IR nodes that make a function worth its calls
+
+
 class Result:
     """How a region ended: with values, or by falling off its end."""
     def __init__(self, values=None):
@@ -171,7 +192,7 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec):
+    def __init__(self, spec, plan=None):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         self.spec = spec
@@ -180,6 +201,17 @@ class Stock:
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
+        self.solvers, self.functions = {}, {}
+        # A first pass counts what occurs several times and with which operands.
+        self.uses, self.once = {}, None
+        if plan:
+            from .solve import merge_shapes
+            merged, count = merge_shapes(plan.uses), {}
+            for k, n in plan.uses.items():
+                count[merged[k]] = count.get(merged[k], 0)+n
+            self.once = merged, count
+        self.sites, self.plan = {}, plan and plan.sites
+        self.transitions = {}
         self.first = False
         methods = [m for m in [*spec["methods"], spec["receive"]] if m]
         whole = Later()
@@ -203,6 +235,13 @@ class Stock:
     def fresh(self, base="v"):
         self.count += 1
         return f"{base}{self.count}"
+
+    def function(self, base, params, results, body):
+        """Declare a function that is compiled once if it is used more than once."""
+        name = f"{base}{len(self.functions)+1}"
+        env = {x: f"{x}'{name}" for x in params}
+        self.functions[name] = ir.Function(name, tuple(env.values()), results, rename(body, env), shared=True)
+        return name
 
     def version(self):
         self.versions += 1
@@ -338,7 +377,9 @@ class Stock:
     def eval(self, p, st, e):
         t, o = self.expr(p, st, e)
         self.oblige(p, o)
-        return p.simplify(t)
+        t = p.simplify(t)
+        p.refine(t)
+        return t
 
     def need(self, p, st, e, why=None):
         """A requirement. Conjuncts are separate so that later ones know the earlier."""
@@ -450,13 +491,24 @@ class Stock:
                 self.create(p, st, s, scan(rest) | later)
             elif op == "inline":
                 args = [self.eval(p, st, a) for a in s["args"]]
+                key = self.site(p, st, s)
+                if key and self.plan and self.plan[key].count > 1 and self.plan[key].size >= SHARE:
+                    st.env += self.perform(p, st, s, args, key)
+                    continue
+                before = nodes(p.out)
                 inner = st.copy()
-                inner.env = args
+                inner.env = list(args)
                 r = self.run(p, inner, s["body"], scan(rest) | later, False)
                 if r is None:
                     return None
                 st.updates, st.base, st.lock, st.credited = inner.updates, inner.base, inner.lock, inner.credited
                 st.env += r.values or []
+                if key:
+                    bounds = [p.bounds(a) for a in args]
+                    site = self.sites.setdefault(key, Site(bounds=bounds))
+                    site.count += 1
+                    site.size = max(site.size, nodes(p.out)-before)
+                    site.bounds = [(min(a, c), max(b, d)) for (a, b), (c, d) in zip(site.bounds, bounds)]
             elif op == "return":
                 values = [self.eval(p, st, v) for v in s["values"]]
                 if tail:
@@ -475,6 +527,59 @@ class Stock:
             self.finish(p, st, [])
             return None
         return Result()
+
+    def site(self, p, st, s):
+        """The context in which a transition could be shared, or None."""
+        body = scan(s["body"])
+        if body.writes or self.windows or self.first or any(t in p.versions for t in body.reads):
+            return None
+        value = self.payable and "value" in body.ambient
+        return s["name"], json.dumps(s["body"], sort_keys=True), value
+
+    def perform(self, p, st, s, args, key):
+        """Call a transition compiled as a function. It knows its arguments only by their bounds."""
+        balance = term("ctx", "balance", MAX)
+        body = scan(s["body"])
+        ambient = "balance" in body.ambient
+        if body.calls and self.locked and not self.view and not st.lock:
+            # The caller sets the lock, so that views can use the same code.
+            p.emit("tstore", 1, family="lock", field="")
+            st.lock = 1
+        if key not in self.transitions:
+            q = Path(self)
+            q.line = p.line
+            names, env = [], []
+            for i, (lo, hi) in enumerate(self.plan[key].bounds):
+                xs = tuple(f"a{i}_{j}" for j in range(max(1, (hi.bit_length()+255)//256)))
+                names += xs
+                env.append(word(xs, hi))
+                q.floor(env[-1], lo)
+            if ambient:
+                names.append("held")
+                q.done[balance] = {0: "held"}
+            inner = State(env, base=st.base, lock=st.lock)
+            self.facts(q, inner)
+            view, self.view = self.view, True
+            r = self.run(q, inner, s["body"], Later(), False)
+            self.view = view
+            if r is None:
+                raise IRError(f"line {p.line}: {s['name']} never returns")
+            shape = [(q.width(v), *q.bounds(v)) for v in r.values or []]
+            flat = [w for v, (k, _, _) in zip(r.values or [], shape) for w in q.words(v, k)]
+            q.emit("return", *flat)
+            self.transitions[key] = self.function(s["name"], names, len(flat), q.out), shape
+        name, shape = self.transitions[key]
+        words = [w for a, (_, hi) in zip(args, self.plan[key].bounds) for w in p.words(a, max(1, (hi.bit_length()+255)//256))]
+        if ambient:
+            words.append(p.one(balance))
+        out, values = [], []
+        for k, lo, hi in shape:
+            xs = tuple(self.fresh() for _ in range(k))
+            out += xs
+            values.append(word(xs, hi))
+            p.floor(values[-1], lo)
+        p.emit("invoke", *words, out=out, function=name)
+        return values
 
     def dead(self, p):
         """A point that no admitted state reaches."""
@@ -897,6 +1002,8 @@ class Stock:
         out.methods = [self.method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
             out.receive = self.method(spec["receive"], "receive")
+        out.functions = self.functions
+        out.logical = True
         ir.validate(out)
         return out
 
@@ -911,7 +1018,11 @@ class Stock:
 def lower(spec):
     """The program and the facts its certificate must prove."""
     s = Stock(spec)
-    return s.program(), s.notes
+    program = s.program()
+    if s.uses or any(site.count > 1 for site in s.sites.values()):
+        s = Stock(spec, s)
+        program = s.program()
+    return program, s.notes
 
 
 def load(path):

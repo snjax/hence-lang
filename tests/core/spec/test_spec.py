@@ -51,6 +51,23 @@ REJECTED = [
     ("entity U(o: address) { n: UInt } transition g(u: U) { u.n = 1 } external f(a: address) { g(a) }",
      "expected U, found address"),
 ]
+PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { x: UInt } "
+        "external view look() { return 1 } ")
+# A body, conditions that the list must contain and conditions that it must not contain.
+# Completeness is a theorem (Hence/Core/Spec/Explained.lean), this fixes what is left out.
+EXPLAINED = [
+    ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
+     "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
+    ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
+    ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
+    ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
+    ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
+    ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),
+    (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() u.x -= u.x - b }",
+     [], ["undefined"]),
+    (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() during (look) "
+     "u.x -= u.x - b }", ["U(u).x < b, so the difference is undefined"], []),
+]
 
 
 def run(*args):
@@ -108,9 +125,15 @@ def main():
         for (body, message), row in zip(REJECTED, rows):
             if row.startswith("ok") or message not in row:
                 failures.append(f"{body}\n    expected: {message}\n    got: {row}")
+        for k, (body, present, absent) in enumerate(EXPLAINED):
+            path = Path(tmp) / f"explained{k}.hence"
+            path.write_text("contract C { " + body + " }")
+            got = run("--reverts", path).stdout
+            if not got or any(x not in got for x in present) or any(x in got for x in absent):
+                failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

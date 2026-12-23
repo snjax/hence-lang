@@ -3,7 +3,7 @@ from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 
 from . import cfg, evm, ir, layout, opt
-from .cfg import FAIL
+from .cfg import FAIL, RET
 from .evm import OPS, constant
 from .stack import Scheduler, Spill
 
@@ -41,13 +41,16 @@ class Routine:
         self.base, self.spilled = base, {}
         # A narrow search finds which values must live in memory. Only then
         # is the full width worth its time.
+        self.params = base
         while True:
             self.g = spill(graph, self.spilled)
+            if RET in base:
+                self.enter()
             try:
                 self.compile(min(4, options.width))
                 break
             except Spill as s:
-                live = {x for x in s.stack if x and x != SELECTOR}
+                live = {x for x in s.stack if x and x not in (SELECTOR, RET)}
                 self.evict(s.stack, max(1, len(live)-11))
         narrow = self.layouts, self.code
         try:
@@ -55,6 +58,16 @@ class Routine:
         except Spill:
             self.layouts, self.code = narrow
         self.audit()
+
+    def enter(self):
+        """Parameters that live in memory are stored first. Their stack names differ."""
+        g = self.g
+        self.base = tuple(f"{x}'in" if x in self.spilled else x for x in self.params)
+        first = [cfg.Inst("mstore", None, (self.spilled[x], y), write=(self.spilled[x], self.spilled[x]+32))
+                 for x, y in zip(self.params, self.base) if x != y]
+        if first:
+            entry = g.blocks[g.entry]
+            g.blocks[g.entry] = replace(entry, insts=first+entry.insts)
 
     def audit(self):
         """Replay stack depths over the emitted bytes against the planned layouts."""
@@ -68,8 +81,11 @@ class Routine:
                         depth -= 1
                         want = len(i[2])
                     else:
-                        code = [x for x in self.machine(i[1], i[2], i[3]) if isinstance(x, bytes)]
-                        depth = evm.effect(code[0], depth) if code else depth
+                        if i[1] in ("invoke", "perform"):
+                            depth += 1-len(i[2].args)
+                        else:
+                            code = [x for x in self.machine(i[1], i[2], i[3]) if isinstance(x, bytes)]
+                            depth = evm.effect(code[0], depth) if code else depth
                         want = len(i[3]) + (i[2].out is not None)
                     if depth != want:
                         fail(b, f"depth {depth}, planned {want}")
@@ -79,6 +95,8 @@ class Routine:
                     fail(b, "stack underflow or overflow")
             term = self.g.blocks[b].term
             depth -= term[0] == "branch"
+            if term[0] == "leave" and depth != 1+len(term[1]):
+                fail(b, f"leaves at depth {depth}")
             for t in self.g.targets(self.g.blocks[b]):
                 if depth != len(self.layouts[t]):
                     fail(b, f"enters {t} at depth {depth}")
@@ -89,10 +107,12 @@ class Routine:
         uses = {}
         for b in g.blocks.values():
             for a in [a for i in b.insts for a in i.args] + list(
-                    b.term[2] if b.term[0] == "jump" else [b.term[1]] if b.term[0] == "branch" else []):
+                    b.term[2] if b.term[0] == "jump" else [b.term[1]] if b.term[0] == "branch" else
+                    b.term[1] if b.term[0] == "leave" else []):
                 uses[a] = uses.get(a, 0) + 8**b.depth
         known = {i.out for b in g.blocks.values() for i in b.insts} | {
-            p for b in g.blocks.values() for p in b.params}
+            p for b in g.blocks.values() for p in b.params} | {x for x in self.params if x not in (SELECTOR, RET)}
+        stack = [x[:-3] if x and x.endswith("'in") else x for x in stack]
         options = [x for x in dict.fromkeys(stack) if x and x in known and x not in self.spilled]
         if not options:
             raise ir.IRError(f"{g.method.name}: cannot schedule the stack")
@@ -150,6 +170,8 @@ class Routine:
                 else:
                     body += self.machine(i[1], i[2], i[3])
             t = block.term
+            if t[0] == "leave":
+                body.append(b"\x56")
             if t[0] == "jump":
                 if t[1] in placed:
                     body += [("ref", self.label(t[1])), b"\x56"]
@@ -172,8 +194,10 @@ class Routine:
                 out.append(i)
         return out
 
-    @staticmethod
-    def machine(op, inst, stack):
+    def machine(self, op, inst, stack):
+        if op in ("invoke", "perform"):
+            back = f"{self.prefix}/back~{inst.out}"
+            return [("ref", back), ("ref", f"{inst.attrs['function']}/entry"), b"\x56", ("label", back)]
         if op in ("load", "store"):
             name = ("t" if inst.attrs.get("transient") else "s") + op
         elif op == "log":
@@ -220,27 +244,67 @@ def spill(graph, spilled):
     return g
 
 
-def compile_body(program, places, method, names, options, prefix, base, guard_value, constructor=False):
-    nodes = opt.inline(program, method.body, names)
+def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
+    nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
     nodes = opt.simplify(opt.lower(nodes, places, names), names)
-    graph = cfg.build(program, method, nodes, names, guard_value, constructor)
+    graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     return Routine(graph, prefix, options, base)
+
+
+def invoked(nodes, out):
+    """Count the calls of each function in a body."""
+    for n in nodes:
+        if n.op == "invoke":
+            name = n.attrs["function"]
+            out[name] = out.get(name, 0)+1
+        for b in n.blocks:
+            invoked(b, out)
+    return out
+
+
+def functions(program, places, names, options):
+    """Compile the functions that are called more than once, callees first."""
+    count = {}
+    for m in [*program.methods, *([program.receive] if program.receive else [])]:
+        invoked(m.body, count)
+    todo = list(count)
+    for f in todo:
+        for g, k in invoked(program.functions[f].body, {}).items():
+            count[g] = count.get(g, 0)+k
+            if g not in todo:
+                todo.append(g)
+    wanted = {f for f, k in count.items() if k > 1 and program.functions[f].shared}
+    routines, frames = {}, {}
+
+    def visit(name, path=()):
+        if name in path:
+            raise ir.IRError(f"function {name} is recursive")
+        f = program.functions[name]
+        for g in invoked(f.body, {}):
+            visit(g, (*path, name))
+        if name in wanted and name not in routines:
+            r = compile_body(program, places, f, names, options, name, (RET, *f.params), False, frames)
+            routines[name] = r
+            frames[name] = r.g.top
+    for f in todo:
+        visit(f)
+    return routines, frames
 
 
 def dispatcher(methods, options, fallback):
     """Selector search. Small sets are compared in sequence, larger ones split first."""
-    weight = lambda m: options.weights.get(m.name, 1)
+    weight = lambda m: options.weights.get(m.signature, 1)
     last = []
 
     def search(ms, items):
         if len(ms) <= 5:
             ms = sorted(ms, key=lambda m: -weight(m))
             for m in ms[:-1]:
-                items += [b"\x80" + evm.push(m.selector) + b"\x14", ("ref", f"{m.name}/{entry[m.name]}"), b"\x57"]
+                items += [b"\x80" + evm.push(m.selector) + b"\x14", ("ref", f"{m.signature}/{entry[m.signature]}"), b"\x57"]
             m = ms[-1]
-            items += [evm.push(m.selector) + b"\x18", ("ref", fallback), b"\x57", ("fall", m.name)]
-            last.append(m.name)
+            items += [evm.push(m.selector) + b"\x18", ("ref", fallback), b"\x57", ("fall", m.signature)]
+            last.append(m.signature)
             return
         ms = sorted(ms, key=lambda m: m.selector)
         half = len(ms)//2
@@ -280,20 +344,22 @@ def compile(program, options=None, places=None):
               and (2*len(free)-4)*216 > 10*options.runs)
     search, entry, last = dispatcher(program.methods, options, FAIL)
     items = [b"\x34", ("ref", FAIL), b"\x57"] if shared else []
-    if program.receive:
-        items += [b"\x36\x15", ("ref", "receive/entry"), b"\x57"]
+    shares, frames = functions(program, places, names, options)
     routines = {}
+    if program.receive:
+        receiver = routines["receive"] = compile_body(program, places, program.receive, names, options, "receive", (), False, frames)
+        items += [b"\x36\x15", ("ref", receiver.label(receiver.g.entry)), b"\x57"]
     # The method reached by falling through has consumed the selector.
     trial = []
     if program.methods:
-        entry.update({m.name: "?" for m in program.methods})
+        entry.update({m.signature: "?" for m in program.methods})
         search(program.methods, trial)
     for m in program.methods:
-        base = () if m.name in last else (SELECTOR,)
-        r = compile_body(program, places, m, names, options, m.name, base,
-                         m.mutability != "payable" and not shared)
-        routines[m.name] = r
-        entry[m.name] = r.g.entry
+        base = () if m.signature in last else (SELECTOR,)
+        r = compile_body(program, places, m, names, options, m.signature, base,
+                         m.mutability != "payable" and not shared, frames)
+        routines[m.signature] = r
+        entry[m.signature] = r.g.entry
     prologue = []
     last.clear()
     if program.methods:
@@ -316,17 +382,19 @@ def compile(program, options=None, places=None):
     if FAIL not in placed:
         items += [("label", FAIL), b"\x5f\x5f\xfd"]
     for m in program.methods:
-        if m.name not in placed:
-            items += routines[m.name].items()
+        if m.signature not in placed:
+            items += routines[m.signature].items()
     if program.receive:
-        r = routines["receive"] = compile_body(program, places, program.receive, names, options, "receive", (), False)
+        items += receiver.items()
+    for name, r in shares.items():
         body = r.items()
-        items += [("label", "receive/entry")] + body[1:]
+        items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
     runtime, marks, spots = link(items)
     creation, start = construct(program, places, names, options, runtime)
-    out = Output(creation, runtime, places, None, program, sum(len(r.spilled) for r in routines.values()))
+    out = Output(creation, runtime, places, None, program,
+                 sum(len(r.spilled) for r in [*routines.values(), *shares.values()]))
     from .hints import describe
-    out.hints = describe(program, places, routines, runtime, creation, start, marks, spots, shared)
+    out.hints = describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared)
     return out
 
 
@@ -359,7 +427,7 @@ def construct(program, places, names, options, runtime):
         for k, (t, n) in enumerate(words):
             b.leaves[n] = "mem", base+32*k
         b.leaves["codesize"] = "codesize",
-        b.guard(b.pure("lt", "codesize", ("end",)) if False else b.add("lt", "codesize", ("end",), out=True), FAIL, m.line)
+        b.guard(b.add("lt", "codesize", ("end",), out=True), FAIL, m.line)
         prologue = [evm.push(32*len(words)), ("ref", "args"), evm.push(base), b"\x39"]
         bad = []
         for t, n in words:

@@ -7,7 +7,7 @@ from collections import Counter
 from compare_stable import CAP, PARTS, UNIT, kept, least, old_d, old_y, reached, settle
 from simulate import Revert, Stuck, World, load
 
-OWNER, ALICE, BOB = 11, 12, 13
+OWNER, ALICE, BOB, CAROL = 11, 12, 13, 14
 MAX = 2**256 - 1
 
 
@@ -33,7 +33,7 @@ def slice_(steps, rng):
             if i != j and z[i] <= CAP:
                 d = least(lambda t: reached(x, a, t), sum(x))
                 y = least(lambda t: kept([t if k == j else z[k] for k in range(3)], a, d), x[j])
-                want = settle(x[j] - y, rate, share, j)
+                want = settle(max(x[j] - y, 0), rate, share, j)
             limit = 0 if want is None else want[0] + rng.choice([0, 0, 1])
             broken = rng.random() < 0.1
             tokens = w.at[coins[j]].state
@@ -184,6 +184,79 @@ def three_pool(steps, rng):
     assert all(-10 <= low and high <= 10 for low, high in gaps.values()), "too far from the historical results"
 
 
+def leave(steps, rng):
+    """Extreme pools: one coin almost gone, the limit reached, the largest fees, holders of
+    one unit of shares. A withdrawal must never fail for a reason of its own."""
+    spec, lp, coin = load("examples/core/ThreePool.hence"), load("examples/core/CurveLP.hence"), load("examples/fixed/Token.hence")
+    ends, thinnest, ratio = Counter(), CAP, 1
+    for _ in range(max(1, steps // 20)):
+        w = World()
+        coins = [w.deploy(coin, OWNER, 10**36 // u) for u in UNIT]
+        a, rate, share = rng.choice([1, 3, 100, 999999]), rng.choice([0, 4 * 10**6, 5 * 10**9]), rng.choice([0, 5 * 10**9, 10**10])
+        shares = w.deploy(lp, OWNER, 0, 0, 18, 0)
+        pool = w.deploy(spec, OWNER, OWNER, *coins, shares, a, rate, share)
+        w.call(OWNER, shares, "set_minter", pool)
+        users = [ALICE, BOB, CAROL]
+        for user in users:
+            for c, u in zip(coins, UNIT):
+                w.call(OWNER, c, "transfer", user, 10**35 // u)
+                w.call(user, c, "approve", pool, MAX)
+        reserves = lambda: [w.call(ALICE, pool, "balances", k) for k in range(3)]
+        shape = rng.choice([[1, 1, 1], [10**12, 1, 1], [10**18, 10**6, 10**6], [CAP, CAP // 10**12, 1], [10**24, 1, 10**12]])
+        w.call(ALICE, pool, "add_liquidity", *shape, 0)
+        for _ in range(12):
+            # Push one coin up to the limit so that another one runs out.
+            i, j = rng.sample(range(3), 2)
+            x = reserves()
+            room = CAP // UNIT[i] - x[i]
+            n = min(room, rng.choice([0, 1, 2, room, room, room // 2, x[i], 10**6]))
+            w.call(rng.choice(users), pool, "exchange", i, j, n, 0)
+            ends["trades"] += 1
+            user, x = rng.choice(users), reserves()
+            held = w.call(ALICE, shares, "balanceOf", user)
+            supply = w.call(ALICE, shares, "totalSupply")
+            name, args = rng.choice([
+                ("add_liquidity", [rng.choice([0, 1, x[k] // 3]) for k in range(3)] + [0]),
+                ("remove_liquidity_imbalance", [rng.choice([0, 1, x[k] // 4]) for k in range(3)] + [MAX]),
+                ("remove_liquidity_one_coin", [min(held, rng.choice([0, 1, held // 2, held])), i, 0]),
+                ("transfer", [rng.choice(users), rng.choice([1, held // 2, max(held - 1, 0)])]),
+                ("remove_liquidity", [max(held - rng.choice([1, 2]), 0), 0, 0, 0])])
+            if name == "transfer" and args[1] <= held:
+                w.call(user, shares, name, *args)
+            elif name == "remove_liquidity":
+                w.call(user, pool, name, *args)
+                ends["withdrawals of all coins"] += 1
+            elif name == "remove_liquidity_one_coin" and args[0] < supply:
+                w.call(user, pool, name, *args)
+                ends["withdrawals of one coin"] += 1
+            elif name in ("add_liquidity", "remove_liquidity_imbalance"):
+                try:
+                    w.call(user, pool, name, *args)
+                    ends[name, "succeeds"] += 1
+                except Revert as e:
+                    ends[name, str(e).split(": ")[-1]] += 1
+            z = [v * u for v, u in zip(reserves(), UNIT)]
+            assert min(z) > 0, "a coin is gone while there are shares"
+            assert w.call(ALICE, shares, "totalSupply") > 0, "the coins belong to nobody"
+            thinnest, ratio = min(thinnest, min(z)), max(ratio, max(z) // min(z))
+        if rng.random() < 0.5:
+            w.call(OWNER, pool, "kill_me")
+        order = users * 3
+        rng.shuffle(order)
+        for k, user in enumerate(order + users):
+            held = w.call(ALICE, shares, "balanceOf", user)
+            n = held if k >= len(order) else rng.choice([0, 1, held // 2, held - 1, rng.randrange(held + 1)])
+            if w.call(ALICE, shares, "totalSupply") and 0 <= n <= held:
+                w.call(user, pool, "remove_liquidity", n, 0, 0, 0)
+                ends["withdrawals of all coins"] += 1
+        assert reserves() == [0, 0, 0] and w.call(ALICE, shares, "totalSupply") == 0, "somebody could not leave"
+        w.call(OWNER, pool, "withdraw_admin_fees")
+        assert [w.call(ALICE, c, "balanceOf", pool) for c in coins] == [0, 0, 0], "tokens are left behind"
+    print("extreme pools, smallest balance in 10^-18 dollars:", thinnest, "largest ratio:", ratio)
+    for key, n in sorted(ends.items(), key=str):
+        print("  " + (key if isinstance(key, str) else ", ".join(key)) + f": {n}")
+
+
 def uniswap(steps, rng):
     base = "examples/core/uniswap/"
     market = load(base + "Exchange.hence")
@@ -252,4 +325,5 @@ if __name__ == "__main__":
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
     slice_(steps, rng)
     three_pool(steps, rng)
+    leave(steps, rng)
     uniswap(steps, rng)

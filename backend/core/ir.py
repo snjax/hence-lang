@@ -95,6 +95,7 @@ class Function:
     results: int
     body: list
     line: int = 0
+    shared: bool = False    # compiled once and called, not expanded
 
 
 @dataclass
@@ -107,6 +108,7 @@ class Program:
     methods: list = field(default_factory=list)
     constructor: Method = None
     receive: Method = None
+    logical: bool = False       # fields carry the full names of specification tables
 
 
 def flatten(type, name):
@@ -466,13 +468,15 @@ class Parser:
                 name = self.ident()
                 self.need("(")
                 p.errors[name] = tuple(self.list(")", self.type))
-            elif word == "function":
+            elif word in ("function", "shared"):
+                if word == "shared":
+                    self.need("function")
                 name = self.ident()
                 self.need("(")
                 params = tuple(self.list(")", self.ident))
                 self.need("->")
                 results = number(self.next())
-                p.functions[name] = Function(name, params, results, self.block(), line)
+                p.functions[name] = Function(name, params, results, self.block(), line, word == "shared")
             elif word in ("method", "constructor", "receive"):
                 name = self.ident() if word == "method" else word
                 m = Method(name, self.params() if word != "receive" else (), line=line)
@@ -662,13 +666,14 @@ def to_json(p):
     def method(m):
         return m and {"name": m.name, "params": [list(x) for x in m.params], "returns": list(m.returns),
                       "mutability": m.mutability, "line": m.line, "body": [node(x) for x in m.body]}
-    return {"format": "hence-core-ir/1", "name": p.name,
+    return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical,
             "families": [{"name": f.name, "keys": list(f.keys), "fields": [list(x) for x in f.fields],
                           "transient": f.transient} for f in p.families.values()],
             "events": [{"name": e.name, "types": list(e.types), "indexed": list(e.indexed)}
                        for e in p.events.values()],
             "errors": {k: list(v) for k, v in p.errors.items()},
             "functions": [{"name": f.name, "params": list(f.params), "results": f.results, "line": f.line,
+                           "shared": f.shared,
                            "body": [node(x) for x in f.body]} for f in p.functions.values()],
             "methods": [method(m) for m in p.methods],
             "constructor": method(p.constructor), "receive": method(p.receive)}
@@ -690,13 +695,14 @@ def from_json(d):
     def method(m):
         return m and Method(m["name"], tuple(tuple(x) for x in m["params"]), tuple(m["returns"]),
                             m["mutability"], [node(x) for x in m["body"]], m.get("line", 0))
-    p = Program(d["name"])
+    p = Program(d["name"], logical=d.get("logical", False))
     p.families = {f["name"]: Family(f["name"], tuple(f["keys"]), tuple(tuple(x) for x in f["fields"]),
                                     f.get("transient", False)) for f in d["families"]}
     p.events = {e["name"]: Event(e["name"], tuple(e["types"]), tuple(e["indexed"])) for e in d["events"]}
     p.errors = {k: tuple(v) for k, v in d["errors"].items()}
     p.functions = {f["name"]: Function(f["name"], tuple(f["params"]), f["results"],
-                                       [node(x) for x in f["body"]], f.get("line", 0)) for f in d["functions"]}
+                                       [node(x) for x in f["body"]], f.get("line", 0),
+                                       f.get("shared", False)) for f in d["functions"]}
     p.methods = [method(m) for m in d["methods"]]
     p.constructor, p.receive = method(d.get("constructor")), method(d.get("receive"))
     validate(p)
