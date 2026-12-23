@@ -9,6 +9,7 @@ from .stack import Scheduler, Spill
 
 SELECTOR = "$sel"       # the word a dispatcher leaves under every method
 DISPATCH = b"\x5f\x35\x60\xe0\x1c"
+LIMIT = 24576           # the longest runtime that can be deployed
 
 
 @dataclass
@@ -17,6 +18,7 @@ class Options:
     width: int = 48
     packing: bool = True
     weights: dict = field(default_factory=dict)     # expected calls per method
+    search: bool = False        # compile at several prices of a byte and keep the best for each method
 
     @property
     def weight(self):
@@ -334,8 +336,8 @@ def invoked(nodes, out):
     return out
 
 
-def functions(program, places, names, options):
-    """Compile the functions that are called more than once, callees first."""
+def functions(program):
+    """The functions that are called more than once, callees first."""
     count = {}
     for m in [*program.methods, *([program.receive] if program.receive else [])]:
         invoked(m.body, count)
@@ -346,28 +348,21 @@ def functions(program, places, names, options):
             if g not in todo:
                 todo.append(g)
     wanted = {f for f, k in count.items() if k > 1 and program.functions[f].shared}
-    routines, frames = {}, {}
+    out = []
     bodies = [m.body for m in [*program.methods, *([program.receive] if program.receive else [])]]
     if sum(map(opt.divisions, bodies + [program.functions[f].body for f in todo])) > 1:
-        params = "hi", "lo", "d", "r"
-        body = opt.exact("q", *params, names, 0) + [ir.Node("return", args=("q",))]
-        f = ir.Function(opt.EXACT, params, 1, body, shared=True)
-        routines[f.name] = compile_body(program, places, f, names, options, f.name, (RET, *params), False, frames)
-        frames[f.name] = routines[f.name].g.top
+        out.append(opt.EXACT)
 
     def visit(name, path=()):
         if name in path:
             raise ir.IRError(f"function {name} is recursive")
-        f = program.functions[name]
-        for g in invoked(f.body, {}):
+        for g in invoked(program.functions[name].body, {}):
             visit(g, (*path, name))
-        if name in wanted and name not in routines:
-            r = compile_body(program, places, f, names, options, name, (RET, *f.params), False, frames)
-            routines[name] = r
-            frames[name] = r.g.top
+        if name in wanted and name not in out:
+            out.append(name)
     for f in todo:
         visit(f)
-    return routines, frames
+    return out
 
 
 def dispatcher(methods, options, fallback):
@@ -423,79 +418,109 @@ def children(program):
     return sorted(set().union(*(created(b.body) for b in bodies)))
 
 
+class Build:
+    """One contract, whose routines can be compiled apart from each other and linked in any combination."""
+    def __init__(self, program, options, places, library):
+        self.program, self.options, self.names = program, options, opt.Names()
+        self.tail = b""
+        program.library = {}
+        for name in children(program):
+            if name not in (library or {}):
+                raise ir.IRError(f"{program.name} creates {name}, which is not in the library")
+            self.tail = library[name].creation + self.tail
+            program.library[name] = library[name].creation, len(self.tail)
+        self.places = places or layout.allocate(program.families.values(), usage(program), options.packing)
+        # One shared value check is cheaper to deploy, one per method is cheaper to run.
+        free = [m for m in program.methods if m.mutability != "payable"]
+        self.shared = (len(free) == len(program.methods) and not program.receive
+                       and (2*len(free)-4)*216 > 10*options.runs)
+        self.functions = functions(program)
+        # The method reached by falling through has consumed the selector.
+        search, entry, self.last = dispatcher(program.methods, options, FAIL)
+        if program.methods:
+            entry.update({m.signature: "?" for m in program.methods})
+            search(program.methods, [])
+        self.methods = {m.signature: m for m in program.methods}
+        if program.receive:
+            self.methods = {"receive": program.receive} | self.methods
+
+    def function(self, name, frames, options):
+        if name == opt.EXACT:
+            params = "hi", "lo", "d", "r"
+            body = opt.exact("q", *params, self.names, 0) + [ir.Node("return", args=("q",))]
+            f = ir.Function(opt.EXACT, params, 1, body, shared=True)
+        else:
+            f = self.program.functions[name]
+        return compile_body(self.program, self.places, f, self.names, options, name, (RET, *f.params), False, frames)
+
+    def method(self, name, frames, options):
+        m = self.methods[name]
+        base = () if name == "receive" or name in self.last else (SELECTOR,)
+        return compile_body(self.program, self.places, m, self.names, options, name, base,
+                            name != "receive" and m.mutability != "payable" and not self.shared, frames)
+
+    def link(self, routines, shares, weight):
+        """The contract made of these routines. `weight` is the price of a byte."""
+        program = self.program
+        search, entry, last = dispatcher(program.methods, self.options, FAIL)
+        items = [b"\x34", ("ref", FAIL), b"\x57"] if self.shared else []
+        if program.receive:
+            receiver = routines["receive"]
+            items += [b"\x36\x15", ("ref", receiver.label(receiver.g.entry)), b"\x57"]
+        entry.update({m.signature: routines[m.signature].g.entry for m in program.methods})
+        prologue = []
+        if program.methods:
+            items.append(DISPATCH)
+            search(program.methods, prologue)
+        else:
+            prologue += [("ref", FAIL), b"\x56"]
+        placed = set()
+        for i in prologue:
+            if i[0] == "fall" if isinstance(i, tuple) else False:
+                body = routines[i[1]].items()
+                items += [("data", body[0][1])] + body[1:]
+                placed.add(i[1])
+                if FAIL not in placed:
+                    items += [("label", FAIL), b"\x5f\x5f\xfd"]
+                    placed.add(FAIL)
+            else:
+                items.append(i)
+        if FAIL not in placed:
+            items += [("label", FAIL), b"\x5f\x5f\xfd"]
+        for m in program.methods:
+            if m.signature not in placed:
+                items += routines[m.signature].items()
+        if program.receive:
+            items += receiver.items()
+        for name, r in shares.items():
+            body = r.items()
+            items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
+        items = share_tails(items, weight)
+        if self.tail:
+            items += [("data", "library"), self.tail]
+        runtime, marks, spots = link(items)
+        creation, start = construct(program, self.places, self.names, self.options, runtime)
+        out = Output(creation, runtime, self.places, None, program,
+                     sum(len(r.spilled) for r in [*routines.values(), *shares.values()]))
+        from .hints import describe
+        out.hints = describe(program, self.places, routines, shares, runtime, creation, start, marks, spots, self.shared)
+        return out
+
+
 def compile(program, options=None, places=None, library=None):
     """`library` gives the outputs of the contracts that this one creates."""
     options = options or Options()
-    tail = b""
-    program.library = {}
-    for name in children(program):
-        if name not in (library or {}):
-            raise ir.IRError(f"{program.name} creates {name}, which is not in the library")
-        tail = library[name].creation + tail
-        program.library[name] = library[name].creation, len(tail)
-    names = opt.Names()
-    places = places or layout.allocate(program.families.values(), usage(program), options.packing)
-    # One shared value check is cheaper to deploy, one per method is cheaper to run.
-    free = [m for m in program.methods if m.mutability != "payable"]
-    shared = (len(free) == len(program.methods) and not program.receive
-              and (2*len(free)-4)*216 > 10*options.runs)
-    search, entry, last = dispatcher(program.methods, options, FAIL)
-    items = [b"\x34", ("ref", FAIL), b"\x57"] if shared else []
-    shares, frames = functions(program, places, names, options)
-    routines = {}
-    if program.receive:
-        receiver = routines["receive"] = compile_body(program, places, program.receive, names, options, "receive", (), False, frames)
-        items += [b"\x36\x15", ("ref", receiver.label(receiver.g.entry)), b"\x57"]
-    # The method reached by falling through has consumed the selector.
-    trial = []
-    if program.methods:
-        entry.update({m.signature: "?" for m in program.methods})
-        search(program.methods, trial)
-    for m in program.methods:
-        base = () if m.signature in last else (SELECTOR,)
-        r = compile_body(program, places, m, names, options, m.signature, base,
-                         m.mutability != "payable" and not shared, frames)
-        routines[m.signature] = r
-        entry[m.signature] = r.g.entry
-    prologue = []
-    last.clear()
-    if program.methods:
-        items.append(DISPATCH)
-        search(program.methods, prologue)
-    else:
-        prologue.append(("ref", FAIL))
-        prologue.append(b"\x56")
-    placed = set()
-    for i in prologue:
-        if i[0] == "fall" if isinstance(i, tuple) else False:
-            body = routines[i[1]].items()
-            items += [("data", body[0][1])] + body[1:]
-            placed.add(i[1])
-            if FAIL not in placed:
-                items += [("label", FAIL), b"\x5f\x5f\xfd"]
-                placed.add(FAIL)
-        else:
-            items.append(i)
-    if FAIL not in placed:
-        items += [("label", FAIL), b"\x5f\x5f\xfd"]
-    for m in program.methods:
-        if m.signature not in placed:
-            items += routines[m.signature].items()
-    if program.receive:
-        items += receiver.items()
-    for name, r in shares.items():
-        body = r.items()
-        items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
-    items = share_tails(items, options.weight)
-    if tail:
-        items += [("data", "library"), tail]
-    runtime, marks, spots = link(items)
-    creation, start = construct(program, places, names, options, runtime)
-    out = Output(creation, runtime, places, None, program,
-                 sum(len(r.spilled) for r in [*routines.values(), *shares.values()]))
-    from .hints import describe
-    out.hints = describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared)
-    return out
+    build = Build(program, options, places, library)
+    if not options.search:
+        shares, frames = {}, {}
+        for name in build.functions:
+            shares[name] = build.function(name, frames, options)
+            frames[name] = shares[name].g.top
+        out = build.link({m: build.method(m, frames, options) for m in build.methods}, shares, options.weight)
+        if len(out.runtime) <= LIMIT:
+            return out
+    from .choose import choose
+    return choose(build)
 
 
 ENDS = {b"\xf3", b"\xfd", b"\x00", b"\x56", b"\xfe"}

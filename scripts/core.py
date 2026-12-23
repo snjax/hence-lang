@@ -319,7 +319,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
     spec = json.loads(specification(source.resolve()))
     try:
         program, _ = stock.lower(spec)
-        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs)
+        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in callees}
