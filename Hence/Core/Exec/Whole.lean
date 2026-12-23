@@ -13,15 +13,15 @@ open EVM World.Execution Sound Exec
 structure _root_.Hence.Core.Child.Holds (C : Child) : Prop where
   runtime : C.package.Checked
   built : C.package.Built C.init C.need
-  isolated : C.package.Isolated C.init
+  alone : C.package.Alone C.init
   affordable : C.package.Affordable C.init C.need
   wire : Abi.static C.package.spec = true
   code : C.package.runtime ≠ []
 
 theorem _root_.Hence.Core.Child.Holds.of {name : String} {P : Package} {init : Bytes} {need n : Nat} (runtime : P.Checked)
-    (built : P.Built init need) (apart : isolated (Code.ofBytes init) n {} = true) (affordable : P.Affordable init need)
+    (built : P.Built init need) (alone : alone (Code.ofBytes init) n {} = true) (affordable : P.Affordable init need)
     (wire : Abi.static P.spec = true) (code : P.runtime.isEmpty = false) : Child.Holds ⟨name,P,init,need⟩ :=
-  ⟨runtime,built,Package.Isolated.of_check apart,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
+  ⟨runtime,built,Package.Alone.of_check alone,affordable,wire,fun e : P.runtime = [] => by simp [e] at code⟩
 
 /-- Computed: whatever a member creates is a member with the same initcode. -/
 def _root_.Hence.Core.Child.raised (C : Child) (cs : List Child) : Bool :=
@@ -51,7 +51,7 @@ theorem _root_.Hence.Core.Child.family {cs : List Child} (each : ∀ C ∈ cs, C
     List.all_eq_true,List.any_eq_true,decide_eq_true_eq] at related
   obtain ⟨names,related⟩ := related
   exact Open.whole _ ⟨names,fun C m => (each C m).runtime.frames,fun C m => (each C m).built.constructor,
-    fun C m => (each C m).isolated,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
+    fun C m => (each C m).alone,fun C m => (each C m).affordable,fun C m => (related C m).1.1.1,
     fun C m => (each C m).wire,fun C m => (each C m).code,fun C m => (related C m).1.1.2,
     fun C m => (related C m).1.2,fun C m => (related C m).2⟩
 
