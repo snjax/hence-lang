@@ -302,7 +302,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) false | return none
     learn g b (mkApp3 (mkConst ``And.right) a b pf) false
   | .app (.app (.const ``Exists _) _) _ =>
-    let (h,g) ← (← g.assert `h p pf).intro1P
+    let (h,g) ← haveFact g `h p pf
     let #[s] ← g.cases h | throwError "unexpected cases"
     s.mvarId.withContext do
       let some h := s.fields.back? | return some s.mvarId
@@ -314,7 +314,7 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     modify fun s => {s with optima := s.optima.push (false,P,x,pf)}
     learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
   | _ =>
-    let (h,g) ← (← g.assert `h p pf).intro1P
+    let (h,g) ← haveFact g `h p pf
     g.withContext do
       let mut seen := true
       if let some (.fvar v,t) := eq? p then
