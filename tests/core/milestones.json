@@ -93,7 +93,7 @@
           "Prove the loop that solves for the level (tests/core/small/LevelOfThree, no answer in 200 seconds)"
         ],
         "core-paths": [
-          "Reach a verdict about all paths. A trial was stopped after 900 seconds"
+          "Prove the ten open conditions of exchange(int128,int128,uint256,uint256). Nine run out of 1,000,000 heartbeats: the start and four rounds of the payout solver and four reverts. On the success path the code does not find the payout. The other methods have no open condition. A build takes 687 seconds"
         ]
       },
       "cases": [
@@ -269,17 +269,17 @@
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
       "missing": {
-        "core-backend": [
-          "Name every word of a loop's invariant at its head. The engine stops with \"no place for v49\" in getEthToTokenInputPrice (Exchange)"
-        ],
         "core-checker": [
-          "Answer \"rejected\" with a reason when a hint cannot be read, instead of exit 1 (Exchange)"
+          "Answer \"rejected\" when a hint cannot be read. An unknown word such as v49 in \"constraint\" of a loop still ends with exit 1 and \"failed for no stated reason\""
         ],
         "core-create": [
           "Certify the factory together with the exchange that it creates. Small contracts that create others verify (tests/core/small/Maker)"
         ],
         "core-storage": [
           "Report no \"undefined\" for self.balance - paid, since the balance already includes the ether of the call (Exchange). In tests/core/small/Till all paths verify without this, and only the report needs it. Decision of the lead, of core-spec and of core-upgrade: (1) Ctx.Real and Genuine get value <= balance, (2) Open.Entry and Package.Entry get the same for the frame, (3) Open.Frames.calls concludes it for every child frame of the own account, (4) Sound/History proves it for frames of foreign code from the transfer. Then the backend may leave out its test"
+        ],
+        "core-paths": [
+          "Reach a verdict about Exchange. A build gave no answer in 1,500 seconds"
         ]
       },
       "cases": [
@@ -528,7 +528,7 @@
     {
       "id": "upgrade",
       "title": "Upgrade with a proven migration",
-      "ready": false,
+      "ready": true,
       "shows": [
         "A second version with another storage layout keeps every observation that the two specifications share",
         "This holds from every reachable state of the first version, and the invariants of the second version hold after it",
@@ -536,11 +536,6 @@
         "A migration that would have to visit an unbounded table is refused",
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
-      "missing": {
-        "core-release": [
-          "Run the whole milestone once with all its controls"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/upgrade/Savings.hence",

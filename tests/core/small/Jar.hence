@@ -1,0 +1,14 @@
+// VERIFIED
+// A payment to a contract that can be replaced. The next version runs behind the code of this one.
+contract Jar {
+  upgradeable by keeper
+
+  state keeper: address
+  state before: UInt
+
+  constructor() { keeper = caller }
+
+  external payable put() { before = self.balance - paid }
+
+  abi { setCode(address) = upgrade }
+}

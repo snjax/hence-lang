@@ -1,5 +1,4 @@
-import Hence.Core.Tactic.Undecided
-import Hence.Core.Tactic.Model
+import Hence.Core.Tactic.Samples
 import Hence.Core.Tactic.Solver
 
 /-!
@@ -43,6 +42,8 @@ structure State where
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
   code : FVarIdMap (Expr × Expr) := {}
+  /-- The variables of sequences whose conditions did not hold when the facts were learned. -/
+  pending : FVarIdSet := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/

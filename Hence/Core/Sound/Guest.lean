@@ -16,12 +16,12 @@ def _root_.Hence.Core.Package.solitary (P : Package) : Bool :=
 
 /-- The checked theorem about one call, for the calldata that `sel` accepts. -/
 def _root_.Hence.Core.Package.Serves (P : Package) (sel : Bytes → Prop) : Prop := ∀ [H : Hash] {asked : List Bytes} {a : Address} {j : State}
-  {f : Frame} {s : Spec.State}, P.Ready asked a j s → Physical a f → supply j.ledger.balance < modulus → sel f.data →
+  {f : Frame} {s : Spec.State}, P.Ready asked a j s → Physical a f → f.value ≤ j.ledger.balance a → supply j.ledger.balance < modulus → sel f.data →
   (∀ b ∈ hashed j (start j f), b ∈ asked) → ¬ Collides H P.layout.fieldBits asked →
   ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t
 
 theorem serves_all {P : Package} (cert : P.Runtime) : Package.Serves P fun _ => True :=
-  fun ready phys ether _ hashes safe => cert.call ready phys ether hashes safe
+  fun ready phys funds ether _ hashes safe => cert.call ready phys funds ether hashes safe
 
 /-- A package with one method. Nothing is said about other calldata. -/
 structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Prop where
@@ -33,7 +33,7 @@ structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Pro
 
 theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     Package.Serves P (Selects · m.canonical) := by
-  intro H asked a j f s ready phys ether chosen hashes safe
+  intro H asked a j f s ready phys funds ether chosen hashes safe
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored
   have route : ∀ x ∈ (Exec.Way.method m).route P.spec, x.holds (Exec.entryVal asked j f) := by
     unfold Exec.Way.route Exec.filled
@@ -48,14 +48,14 @@ theorem serves_one {P : Package} {m : Spec.Method} (cert : Package.Single P m) :
     unfold Package.claim Abi.target
     rw [ite_eq_right chosen.1,cert.only,List.find?_cons_of_pos (by simpa using chosen.2)]
     rfl
-  exact Exec.entry_sound ready phys ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok route good
+  exact Exec.entry_sound ready phys funds ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok route good
     plain fun l ml => claim ▸ bound l ml
 
 variable [H : Hash] {P : Package} {me x : Address} {j : State} {f : Frame} {s : Spec.State} {asked : List Bytes}
 
 /-- One call of the account that the code at `x` answers. -/
 theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert : Package.Serves P sel) (chosen : sel f.data) (owner : f.owner = me) (at_x : f.codeAt = x)
-    (native : precompile me = false) (native' : precompile x = false) (sane : Sane j f) (code : j.ledger.code x = P.runtime)
+    (native : precompile me = false) (native' : precompile x = false) (sane : Sane j f) (funds : f.value ≤ j.ledger.balance me) (code : j.ledger.code x = P.runtime)
     (tick : P.Ticks (blockTime j)) (at_ : P.At asked (account me (install me P.runtime j)) (.idle s))
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (safe : ¬ Collides H P.layout.fieldBits asked) :
     ∃ b t, run j f = some b ∧ (∀ Q, Watched Q j (start j f) b) ∧ b.observed = [] ∧
@@ -77,7 +77,7 @@ theorem guest {sel : Bytes → Prop} (closed : Package.solitary P = true) (cert 
       change 0 ∈ if 0 < (b :: bs).length then 0 :: _ else []
       rw [ite_eq_left (show 0 < (b :: bs).length from Nat.succ_pos _)]
       exact List.mem_cons_self
-  obtain ⟨o,t,ran,meets,after⟩ := cert ready (f := {f with codeAt := me}) ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ sane.ether chosen
+  obtain ⟨o,t,ran,meets,after⟩ := cert ready (f := {f with codeAt := me}) ⟨owner,rfl,native,sane.gas,sane.value,sane.data⟩ funds sane.ether chosen
     (twin_hashed (me := me) same (fun _ m => absurd m List.not_mem_nil) (p := start j f) img entry j _ |> fun h b m => known b (h b m)) safe
   obtain ⟨q,a,b,done⟩ := twin_walk (me := me) same (p := start j f) img entry
   have mine := run_eval ran

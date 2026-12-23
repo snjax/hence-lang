@@ -135,7 +135,7 @@ private theorem empty_disciplined (asked : List Bytes) : Disciplined me asked st
   trans := fun ⟨a,b,c⟩ ⟨d,e,f⟩ => ⟨d.trans a,e.trans b,f.trans c⟩
   credit := fun _ h => ⟨h,rfl,rfl,rfl⟩
   frame := by
-    intro j f a own _ inv _ ran _
+    intro j f a own _ _ inv _ ran _
     have stop := step_empty (p := start j f) (by
       change j.ledger.code f.codeAt = []
       rw [own.2]; exact inv)

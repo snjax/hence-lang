@@ -71,9 +71,29 @@ Put each field of an `entity` on its own line if there are several. A file can h
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
 * If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
-* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`.
+* Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`. [Which operator comes first](#order-of-operators) is fixed.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
-* `const`, `function` and `enum` give names to values and formulas. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+* `const`, `function` and `enum` give names to values and formulas. The value of a function is a value like any other, so `function price() = a / b` rounds down. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
+
+### Order of operators
+
+Parentheses always decide. Without them, the operator that stands higher in this table takes its operands first:
+
+| Operators | Several of them in a row |
+| --- | --- |
+| `x[i]`, `x.field`, `f(x)` | From the left |
+| `!` | `!a.b` is `!(a.b)`, and `!p == q` is `(!p) == q` |
+| `^` | From the right: `a ^ b ^ c` is `a ^ (b ^ c)` |
+| `*`, `/`, `%` | From the left: `a / b * c` is `(a / b) * c`, so it rounds before it multiplies |
+| `+`, `-` | From the left: `a - b + c` is `(a - b) + c` |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | An error: write `a < b && b < c` for `a < b < c`, and `(a < b) == p` with parentheses |
+| `&&` | From the left |
+| `\|\|` | From the left |
+| `if c then a else b` | Everything after `else` belongs to it: `if c then a else b + 1` adds 1 only in the second case |
+
+An `if` can also stand after an operator, as in `n + if c then a else b`. Its last part again reaches as far as it can, up to the closing parenthesis, comma or brace, or up to `then` or `else`. No number is negative, so `-a` is an error.
+
+Line breaks and spaces have no meaning, also for the order.
 
 ## State
 
@@ -89,7 +109,7 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
-| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
+| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. No other division can stand in it, also not in a function that it calls, because that one would round. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -191,7 +211,7 @@ An answer counts as proved only as far as the specification of the callee goes. 
 
 While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, so they have to satisfy the invariants at that point, and `repay` works with them. After such a call, expressions read the state that it left. An allowed method can make calls of its own. While several calls are open, the latest one decides which methods may be entered.
 
-`send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`.
+`send(to, n)` pays ether. `self.balance` is the balance at entry, including `paid`. So `self.balance - paid`, the balance before the call, always has a value.
 
 ## ABI
 

@@ -1,4 +1,4 @@
-// REFUSED gas in blocks of 100000 gas
+// REFUSED gas with --block-gas-limit 100000
 // Receiving ether creates a contract. Both bounds fit such a block, but not together.
 import "Box.hence"
 

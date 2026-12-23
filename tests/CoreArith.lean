@@ -437,6 +437,128 @@ example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y �
       else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
     (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
 
+open Lean Elab Tactic in
+/-- Whether the search has values that satisfy the facts, and can drop comparisons that are false for them. -/
+elab "has_models" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  if ((← Refute.setup facts (mkConst ``False)).models 1 20).isEmpty then throwError "no model"
+
+-- A fact that mentions no number changes none.
+example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : True := by has_models; trivial
+-- One that does, and that cannot be evaluated, may exclude the values.
+/-- error: no model -/
+#guard_msgs in
+example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
+
+open Lean Elab Tactic in
+/-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
+elab "recalled" n:num : tactic => withMainContext do
+  let setup : TacticM Refute.Problem := do
+    let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+      if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+    Refute.setup facts (mkConst ``False)
+  let p ← setup
+  let found := (p.recall (← Undecided.known).samples).size
+  unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
+  discard <| Refute.samples p
+
+-- Values of one goal serve the next one, with a new number, but only if they satisfy its own facts.
+example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
+  recalled 0
+  constructor
+  · have ⟨z,hz⟩ : ∃ z, z = x+y := ⟨_,rfl⟩
+    recalled 1; trivial
+  · intro other
+    recalled 0; trivial
+
+-- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
+example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :
+    w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+1+y)%modulus ||| y/8)%modulus) :
+    w = z*(x*y%modulus ||| y/8)%modulus := by core_arith
+
+/-! The normal form of a path, before the specification has said everything. -/
+
+open Lean Elab Tactic in
+/-- The facts as the goals of a path get them. -/
+elab "condensed" : tactic => do
+  match ← condense (← getMainGoal) fun _ => false with
+  | some g => replaceMainGoal [g]
+  | none => replaceMainGoal []
+
+-- The payout of a pool, a product of two words by one. Only the goal says that the quotient is a word, and until
+-- then the code of the division has to stay as it is.
+example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w20 w22 w23 w24 w26 w27 w28 w29 w30 :
+    Nat) (h0 : T < modulus) (h1 : u < modulus) (h2 : w2 = T) (h3 : w2 < modulus) (h4 : w3 < modulus) (h5 : w3 = (w2 +
+    1) % modulus / ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) (h6 : w4 < modulus) (h7 : w4 =
+    w3 * 3 % modulus) (h8 : w5 < modulus) (h9 : w5 = w3 * (2 ^^^ w4) % modulus) (h10 : w6 < modulus) (h11 : w6 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w5) % modulus * (2 ^^^ w4) %
+    modulus) (h12 : w7 < modulus) (h13 : w7 = w3 * w6 % modulus) (h14 : w8 < modulus) (h15 : w8 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w7) % modulus * w6 % modulus)
+    (h16 : w9 < modulus) (h17 : w9 = w3 * w8 % modulus) (h18 : w10 < modulus) (h19 : w10 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w9) % modulus * w8 % modulus)
+    (h20 : w11 < modulus) (h21 : w11 = w3 * w10 % modulus) (h22 : w12 < modulus) (h23 : w12 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w11) % modulus * w10 % modulus)
+    (h24 : w13 < modulus) (h25 : w13 = w3 * w12 % modulus) (h26 : w14 < modulus) (h27 : w14 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w13) % modulus * w12 % modulus)
+    (h28 : w15 < modulus) (h29 : w15 = w3 * w14 % modulus) (h30 : w16 < modulus) (h31 : w16 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w15) % modulus * w14 % modulus)
+    (h32 : w17 < modulus) (h33 : w17 = (modulus - ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) %
+    modulus / ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) (h34 : w18 = A) (h35 : w18 < modulus)
+    (h36 : w19 < modulus) (h37 : w19 = if (w2 + 1) % modulus = 0 then 0 else (modulus-1) % ((w2 + 1) % modulus)) (h38
+    : w20 < modulus) (h39 : w20 = if (w2 + 1) % modulus = 0 then 0 else (1 + w19) % modulus % ((w2 + 1) % modulus))
+    (h40 : w22 < modulus) (h41 : w22 = (w18 + 1) % modulus * u % modulus) (h42 : w23 < modulus) (h43 : w23 = if (w2 +
+    1) % modulus = 0 then 0 else w22 % ((w2 + 1) % modulus)) (h44 : w24 < modulus) (h45 : w24 = u * ((w18 + 1) %
+    modulus) % (modulus-1)) (h46 : w26 < modulus) (h47 : w26 = if (w2 + 1) % modulus = 0 then 0 else (((w24 + modulus
+    - w22) % modulus + modulus - if w24 < w22 then 1 else 0) % modulus + modulus) % modulus * w20 % ((w2 + 1) %
+    modulus)) (h48 : w27 < modulus) (h49 : w27 = ((w2 + 1) % modulus * if ((w2 + 1) % modulus + modulus - w26) %
+    modulus ≤ w23 then 1 else 0) % modulus) (h50 : w28 < modulus) (h51 : w28 = (1 + w17) % modulus * (((((w24 +
+    modulus - w22) % modulus + modulus - if w24 < w22 then 1 else 0) % modulus + modulus) % modulus + modulus - if w22
+    < ((w23 + w26) % modulus + modulus - w27) % modulus then 1 else 0) % modulus) % modulus) (h52 : w29 < modulus)
+    (h53 : w29 = (w22 + modulus - ((w23 + w26) % modulus + modulus - w27) % modulus) % modulus / ((w2 + 1) % modulus
+    &&& (modulus - (w2 + 1) % modulus) % modulus)) (h54 : w30 < modulus) (h55 : w30 = w16 * (w28 ||| w29) % modulus)
+    (h56 : A ≤ 1000000000000000000000000000) (h57 : T ≤ A) :
+    u*(A+1)/(T+1) < modulus → w30 = u*(A+1)/(T+1) := by
+  condensed; intro fits; core_arith
+-- Without that the result is only its low word.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (T u w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 A w19 w20 w22 w23 w24 w26 w27 w28 w29 w30 :
+    Nat) (h0 : T < modulus) (h1 : u < modulus) (h2 : w2 = T) (h3 : w2 < modulus) (h4 : w3 < modulus) (h5 : w3 = (w2 +
+    1) % modulus / ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) (h6 : w4 < modulus) (h7 : w4 =
+    w3 * 3 % modulus) (h8 : w5 < modulus) (h9 : w5 = w3 * (2 ^^^ w4) % modulus) (h10 : w6 < modulus) (h11 : w6 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w5) % modulus * (2 ^^^ w4) %
+    modulus) (h12 : w7 < modulus) (h13 : w7 = w3 * w6 % modulus) (h14 : w8 < modulus) (h15 : w8 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w7) % modulus * w6 % modulus)
+    (h16 : w9 < modulus) (h17 : w9 = w3 * w8 % modulus) (h18 : w10 < modulus) (h19 : w10 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w9) % modulus * w8 % modulus)
+    (h20 : w11 < modulus) (h21 : w11 = w3 * w10 % modulus) (h22 : w12 < modulus) (h23 : w12 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w11) % modulus * w10 % modulus)
+    (h24 : w13 < modulus) (h25 : w13 = w3 * w12 % modulus) (h26 : w14 < modulus) (h27 : w14 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w13) % modulus * w12 % modulus)
+    (h28 : w15 < modulus) (h29 : w15 = w3 * w14 % modulus) (h30 : w16 < modulus) (h31 : w16 =
+    (115792089237316195423570985008687907853269984665640564039457584007913129639938 - w15) % modulus * w14 % modulus)
+    (h32 : w17 < modulus) (h33 : w17 = (modulus - ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) %
+    modulus / ((w2 + 1) % modulus &&& (modulus - (w2 + 1) % modulus) % modulus)) (h34 : w18 = A) (h35 : w18 < modulus)
+    (h36 : w19 < modulus) (h37 : w19 = if (w2 + 1) % modulus = 0 then 0 else (modulus-1) % ((w2 + 1) % modulus)) (h38
+    : w20 < modulus) (h39 : w20 = if (w2 + 1) % modulus = 0 then 0 else (1 + w19) % modulus % ((w2 + 1) % modulus))
+    (h40 : w22 < modulus) (h41 : w22 = (w18 + 1) % modulus * u % modulus) (h42 : w23 < modulus) (h43 : w23 = if (w2 +
+    1) % modulus = 0 then 0 else w22 % ((w2 + 1) % modulus)) (h44 : w24 < modulus) (h45 : w24 = u * ((w18 + 1) %
+    modulus) % (modulus-1)) (h46 : w26 < modulus) (h47 : w26 = if (w2 + 1) % modulus = 0 then 0 else (((w24 + modulus
+    - w22) % modulus + modulus - if w24 < w22 then 1 else 0) % modulus + modulus) % modulus * w20 % ((w2 + 1) %
+    modulus)) (h48 : w27 < modulus) (h49 : w27 = ((w2 + 1) % modulus * if ((w2 + 1) % modulus + modulus - w26) %
+    modulus ≤ w23 then 1 else 0) % modulus) (h50 : w28 < modulus) (h51 : w28 = (1 + w17) % modulus * (((((w24 +
+    modulus - w22) % modulus + modulus - if w24 < w22 then 1 else 0) % modulus + modulus) % modulus + modulus - if w22
+    < ((w23 + w26) % modulus + modulus - w27) % modulus then 1 else 0) % modulus) % modulus) (h52 : w29 < modulus)
+    (h53 : w29 = (w22 + modulus - ((w23 + w26) % modulus + modulus - w27) % modulus) % modulus / ((w2 + 1) % modulus
+    &&& (modulus - (w2 + 1) % modulus) % modulus)) (h54 : w30 < modulus) (h55 : w30 = w16 * (w28 ||| w29) % modulus)
+    (h56 : A ≤ 1000000000000000000000000000) (h57 : T ≤ A) :
+    w30 = u*(A+1)/(T+1) := by
+  condensed; core_arith
+
 /-! A finished part of a proof becomes a theorem of its own. -/
 
 open Lean Meta Elab Command in
@@ -502,6 +624,16 @@ example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 �
 #guard_msgs (error, substring := true) in
 example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
 
+/-! ### Large offsets -/
+
+example (t d : Nat) (_ : t < 2^64) (_ : d ≤ 5184000) : (t + 5184000 - d) % 2^256 + d = t + 5184000 := by core_arith
+example (t s : Nat) (_ : t + 86400 ≤ s + 5184000) : t ≤ s + 5097600 := by core_arith
+example (t s : Nat) (_ : t + 5184000 ≤ s + 86400) (_ : s < 6000000) : t < 902400 := by core_arith
+example (s : Nat) (_ : 5184000 < s + 86400) : 5097600 < s := by core_arith
+/-- error: core_arith: the condition is false for t = -/
+#guard_msgs (error, substring := true) in
+example (t : Nat) (_ : t < 2^256) : t + 5184000 < 2^256 := by core_arith
+
 /-! ### Problems that `omega` does not finish -/
 
 open Lean Meta in
@@ -527,6 +659,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A long division that is over -/
+
+-- The low word and the high word of the divisor come from one sum in two orders.
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*997) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
+
+-- They come from two sums.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (v d n q t x : Nat) (_ : t ≤ q) (_ : x = (1000*d + v*996) % 2^256)
+    (_ : q = n / (x + (997*v+1000*d)/2^256*2^256)) : t ≤ n / (997*v+1000*d) := by core_arith
 
 /-! ### A cap less a number -/
 
