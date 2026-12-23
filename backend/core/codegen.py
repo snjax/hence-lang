@@ -346,13 +346,18 @@ def created(nodes):
     return {n.attrs["name"] for n in nodes if n.op == "create"} | {x for n in nodes for b in n.blocks for x in created(b)}
 
 
+def children(program):
+    """Contracts that a program creates."""
+    bodies = [*program.methods, *program.functions.values(), *([program.receive] if program.receive else [])]
+    return sorted(set().union(*(created(b.body) for b in bodies)))
+
+
 def compile(program, options=None, places=None, library=None):
     """`library` gives the outputs of the contracts that this one creates."""
     options = options or Options()
     tail = b""
     program.library = {}
-    for name in sorted(set().union(*(created(b.body) for b in [
-            *program.methods, *program.functions.values(), *([program.receive] if program.receive else [])]))):
+    for name in children(program):
         if name not in (library or {}):
             raise ir.IRError(f"{program.name} creates {name}, which is not in the library")
         tail = library[name].creation + tail

@@ -111,8 +111,12 @@ class Run(simulate.Run):
         base = gaps(*[0]*n)
         slopes = [[b-a for a, b in zip(base, gaps(*[int(i == j) for i in range(n)]))] for j in range(n)]
         probe = [random.randrange(1000) for _ in range(n)]
-        if gaps(*probe) != [a+sum(s[i]*x for s, x in zip(slopes, probe)) for i, a in enumerate(base)]:
-            raise Unjudged("the invariants are not linear in the unknown values")
+        linear = [a+sum(s[i]*x for s, x in zip(slopes, probe)) == g for i, (a, g) in enumerate(zip(base, gaps(*probe)))]
+        if not all(linear):
+            # One value may follow from the linear rules alone. The others then accept or refuse it.
+            if n != 1 or unknown[0][2] != "only":
+                raise Unjudged("the invariants are not linear in the unknown values")
+            base, slopes = [a for a, k in zip(base, linear) if k], [[a for a, k in zip(slopes[0], linear) if k]]
 
         def interval(c, s, least):
             lo, hi = least, None
@@ -130,7 +134,9 @@ class Run(simulate.Run):
             if hi is not None and lo > hi:
                 raise Revert("no value satisfies the invariants")
             if how == "greatest" and hi is None or how == "only" and lo != hi:
-                raise Stuck("no single best value")
+                raise (Stuck if all(linear) else Unjudged)("no single best value")
+            if min(gaps(lo)) < 0 and not all(linear):
+                raise Revert("no value satisfies the invariants")
             return [hi if how == "greatest" else lo]
         if n != 2 or any(how != "only" for _, _, how in unknown):
             raise Unjudged("too many unknown values")
@@ -402,6 +408,7 @@ if __name__ == "__main__":
     ap.add_argument("files", nargs="*")
     ap.add_argument("--calls", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--runs", type=int, default=codegen.Options.runs, help="the optimization target")
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
     # Old examples count in their converted form.
@@ -420,7 +427,7 @@ if __name__ == "__main__":
                 continue
             try:
                 program, _ = stock.lower(spec)
-                out = codegen.compile(program, codegen.Options(packing=False))
+                out = codegen.compile(program, codegen.Options(packing=False, runs=a.runs))
             except ir.IRError as e:
                 refused.append((f, str(e)))
                 continue

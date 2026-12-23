@@ -204,6 +204,8 @@ structure Known where
   first : Bool := false
   /-- Where the tables live: entry, field and the entry itself. -/
   homes : List (String × Nat × Nat × Storage.Entry) := []
+  /-- The transient slot of the lock. -/
+  guard : Option Nat := none
   /-- Tables of single words. -/
   words : List String := []
   /-- Offset of the first argument in its buffer. -/
@@ -329,8 +331,25 @@ def dead? (g : MVarId) : MetaM Bool := do
     Omega.omega (← facts g) g; return true
   catch _ => s.restore; return false
 
+/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
+the kernel would unfold them to compare two sums. -/
+def tidy (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx.decls.toArray.reverse do
+    let some d := d | continue
+    if d.isImplementationDetail then continue
+    let t ← g.withContext <| instantiateMVars d.type
+    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
+    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
+        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
+      g ← g.tryClear d.fvarId
+  return g
+
 /-- Closes a goal over numbers or fails with a report. -/
-def arith (g : MVarId) : TacticM Unit := g.withContext do
+def arith (g : MVarId) : TacticM Unit := do
+  let g ← tidy g
+  g.withContext do
   let t ← instantiateMVars (← g.getType)
   trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
   if !t.hasFVar && !t.isConstOf ``False then
@@ -1034,9 +1053,15 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM U
 
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 7 [`H,`σ,`s,`wf,`valid,`path,`eqs]
-  let #[_,σ,s,wf,valid,path,eqs] := xs | throwError "the condition has no path"
-  let some (g,reads) ← prepare k g path eqs | return
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let more ← match k.guard with
+    | none => pure #[]
+    | some n => g.withContext do
+      let e := toExpr n
+      let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
+      pure #[← mkExpectedTypeHint (mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))) slot]
+  let some (g,reads) ← prepare k g path eqs more | return
   let short := [``Exec.tooShort,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
@@ -1256,7 +1281,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,

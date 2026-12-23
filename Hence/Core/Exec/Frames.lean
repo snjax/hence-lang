@@ -330,6 +330,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
         simp [open_] at this
     have obeys := (good.resolve_left free) σ s ⟨⟨wf,holds,at_.links.asks,by rw [asks]; exact e.safe,
       by rw [asks,frame,base,e.own.1]; exact stands,by rw [base]; exact e.tick⟩,valid⟩
+      fun g guard => by rw [← lock_eq frame base e.own.1 guard]; exact open_
     unfold Leaf.Obeys at obeys
     dsimp only at obeys
     rw [frame,base] at obeys

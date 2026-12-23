@@ -17,9 +17,6 @@
             "redeem(address,uint256)": ["debit", "static-write"],
             "draw(address,uint256)": ["debit", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "methods": ["remaining", "grantedToMe"], "because": "A stored number, an argument and an answer of another contract fit a word"}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
             "remaining(address,address)": 2100,
@@ -56,10 +53,6 @@
             "approve(address,uint256)": ["static-write"],
             "transferFrom(address,address,uint256)": ["debit", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "methods": ["totalSupply", "balanceOf", "allowance"], "because": "A stored number, an argument and an answer of another contract fit a word"},
-            {"kind": "no-solution", "methods": ["transfer", "transferFrom"], "because": "The sum of the balances is constant, so the balance of the recipient is what the others leave"}
-          ],
           "gasBelow": {
             "comment": "Proved frame bounds of the indexed build, hence build Token.hence --engine auto --qualify at 1ec8d470",
             "allowance(address,address)": 4542,
@@ -118,8 +111,7 @@
           "impossible": [
             {"kind": "no-solution", "methods": ["exchange"], "because": "The amplification and all balances are positive. The curve is a polynomial that changes its sign once, so the level and the missing balance exist"},
             {"kind": "undefined", "methods": ["exchange"], "because": "The fee is at most the whole amount"},
-            {"kind": "debit", "methods": ["exchange"], "because": "paid and admin together are at most the distance from the reserve to the balance that stays"},
-            {"kind": "result-width", "methods": ["exchange", "balances", "admin_balances"], "because": "The pool holds at most 10^30 of each coin"}
+            {"kind": "debit", "methods": ["exchange"], "because": "paid and admin together are at most the distance from the reserve to the balance that stays"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of cold token accounts and of the storage accesses that no implementation can avoid in some valid call",
@@ -177,10 +169,6 @@
             "approve(address,uint256)": ["reentry", "require", "static-write"],
             "transferFrom(address,address,uint256)": ["debit", "reentry", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "methods": ["constructor"], "because": "amount <= most is required first"},
-            {"kind": "result-width", "methods": ["decimals", "totalSupply", "balanceOf", "allowance"], "because": "A stored number, an argument and an answer of another contract fit a word"}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
             "balanceOf(address)": 2100,
@@ -244,15 +232,14 @@
             "future_owner()": ["reentry"]
           },
           "impossible": [
-            {"kind": "no-solution", "because": "The amplification and all balances are positive. The curve is a polynomial that changes its sign once, so every level and every missing balance exists", "methods": ["get_dy", "exchange", "add_liquidity", "remove_liquidity_imbalance", "calc_withdraw_one_coin", "remove_liquidity_one_coin"]},
+            {"kind": "no-solution", "methods": ["get_dy", "exchange", "add_liquidity", "remove_liquidity_imbalance", "calc_withdraw_one_coin", "remove_liquidity_one_coin"], "because": "The amplification and all balances are positive. The curve is a polynomial that changes its sign once, so every level and every missing balance exists"},
             {"kind": "debit", "methods": ["exchange", "remove_liquidity_one_coin"], "because": "paid and kept together are at most the distance from the reserve to the balance that stays"},
             {"kind": "debit", "methods": ["remove_liquidity"], "because": "It needs burned > supply, and then supply - burned is undefined first"},
             {"kind": "undefined", "methods": ["ramp_A"], "because": "block.timestamp >= startTime + day is required first, so a running ramp has started and has a length"},
-            {"kind": "result-width", "methods": ["get_dy", "exchange", "remove_liquidity_imbalance", "calc_withdraw_one_coin", "remove_liquidity_one_coin", "withdraw_admin_fees", "balances", "admin_balances"], "because": "The pool holds at most 10^30 of each coin, a level is at most three times as large and the burned shares are at most maximum"},
+            {"kind": "result-width", "methods": ["remove_liquidity_imbalance"], "because": "The pool holds at most 10^30 of each coin, a level is at most three times as large and the burned shares are at most maximum"},
             {"kind": "result-width", "methods": ["get_virtual_price"], "because": "The level is at most 3 * 10^30, so the quotient is at most 3 * 10^48"},
-            {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A", "initial_A", "future_A", "fee", "admin_fee", "future_fee", "future_admin_fee", "apply_new_fee"], "because": "The invariants limit the amplification and all rates"},
-            {"kind": "result-width", "methods": ["commit_new_fee", "commit_transfer_ownership"], "because": "Block times are below 2^64"},
-            {"kind": "result-width", "methods": ["initial_A_time", "future_A_time", "admin_actions_deadline", "transfer_ownership_deadline"], "because": "A stored number, an argument and an answer of another contract fit a word"}
+            {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A"], "because": "The invariants limit the amplification and all rates"},
+            {"kind": "result-width", "methods": ["commit_new_fee", "commit_transfer_ownership"], "because": "Block times are below 2^64"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of cold token accounts and of the storage accesses that no implementation can avoid in some valid call",
@@ -340,8 +327,7 @@
             {"kind": "no-solution", "methods": ["receive", "getEthToTokenInputPrice", "getTokenToEthInputPrice", "ethToTokenSwapInput", "ethToTokenTransferInput", "tokenToEthSwapInput", "tokenToEthTransferInput", "tokenToTokenSwapInput", "tokenToTokenTransferInput", "tokenToExchangeSwapInput", "tokenToExchangeTransferInput"], "because": "Nothing bought is always fair, and a positive reserve limits what is fair"},
             {"kind": "result-width", "methods": ["receive", "getEthToTokenInputPrice", "getTokenToEthInputPrice", "ethToTokenSwapInput", "ethToTokenTransferInput", "tokenToEthSwapInput", "tokenToEthTransferInput", "tokenToTokenSwapInput", "tokenToTokenTransferInput", "tokenToExchangeSwapInput", "tokenToExchangeTransferInput"], "because": "A trade buys less than the reserve that pays, and a reserve fits a word"},
             {"kind": "result-width", "methods": ["ethToTokenSwapOutput", "ethToTokenTransferOutput", "tokenToEthSwapOutput", "tokenToEthTransferOutput", "tokenToTokenSwapOutput", "tokenToTokenTransferOutput", "tokenToExchangeSwapOutput", "tokenToExchangeTransferOutput"], "because": "The price is at most msg.value or maxTokens, and this is required first"},
-            {"kind": "result-width", "methods": ["addLiquidity"], "because": "tokens <= maxTokens and shares + minted <= most are required first"},
-            {"kind": "result-width", "methods": ["totalSupply", "balanceOf", "allowance"], "because": "A stored number, an argument and an answer of another contract fit a word"}
+            {"kind": "result-width", "methods": ["addLiquidity"], "because": "tokens <= maxTokens and shares + minted <= most are required first"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of cold accounts and of the storage accesses that no implementation can avoid in some valid call",
@@ -375,9 +361,6 @@
             "getTokenWithId(uint256)": ["reentry"],
             "tokenCount()": ["reentry"]
           },
-          "impossible": [
-            {"kind": "result-width", "methods": ["tokenCount"], "because": "A stored number, an argument and an answer of another contract fit a word"}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the new account and of the storage accesses that no implementation can avoid in some valid call",
             "createExchange(address)": 120400,
@@ -387,7 +370,7 @@
             "tokenCount()": 2100
           },
           "edits": [
-            {"name": "refuse a token that asks for its own market", "expect": "undeclared", "method": "createExchange(address)", "replace": ["    let pool = create", "    require token != msg.sender\n    let pool = create"]},
+            {"name": "refuse a token that asks for its own market", "expect": "undeclared", "method": "createExchange(address)", "replace": ["    let pool = create", "    require token != caller\n    let pool = create"]},
             {"name": "replace an existing market", "expect": "stale", "method": "createExchange(address)", "replace": ["token != zero && market(token) == zero", "token != zero"]},
             {"name": "number the markets from zero", "expect": "stale", "method": "createExchange(address)", "replace": ["listed(count + 1)", "listed(count)"]},
             {"name": "forget the token of the market", "expect": "stale", "method": "createExchange(address)", "replace": ["    asset(pool) = token\n", ""]}
@@ -428,9 +411,6 @@
             "price()": [],
             "set(uint256)": ["require", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "methods": ["price"], "because": "A stored number, an argument and an answer of another contract fit a word"}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
             "price()": 2100,
@@ -438,8 +418,8 @@
           },
           "edits": [
             {"name": "refuse the price 7", "expect": "undeclared", "method": "set(uint256)", "replace": ["    current = next\n", "    require next != 7\n    current = next\n"]},
-            {"name": "let everybody set the price", "expect": "stale", "method": "set(uint256)", "replace": ["msg.sender == owner && next > 0", "next > 0"]},
-            {"name": "allow the price zero", "expect": "refused", "replace": ["msg.sender == owner && next > 0", "msg.sender == owner"]}
+            {"name": "let everybody set the price", "expect": "stale", "method": "set(uint256)", "replace": ["caller == owner && next > 0", "next > 0"]},
+            {"name": "allow the price zero", "expect": "refused", "replace": ["caller == owner && next > 0", "caller == owner"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
@@ -451,67 +431,58 @@
             "totals()": ["reentry"],
             "buy(uint256)": ["external-call", "reentry", "require", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "because": "The invariants limit both numbers by 10^27", "methods": ["ticketsOf", "totals"]}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the cold price feed and of the storage accesses that no implementation can avoid in some valid call",
             "ticketsOf(address)": 2100,
             "buy(uint256)": 12800
           },
           "edits": [
-            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require msg.value == count * price\n", "require msg.value == count * price && count != 7\n"]},
-            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(msg.sender, count, msg.value)", "emit Sold(msg.sender, msg.value, count)"]},
+            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
+            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
             {"name": "trust every price", "expect": "refused", "replace": ["    require price > 0 else \"no price\"\n", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
         {
           "source": "examples/core/external/TrustingShop.hence",
-          "relies": "The price is not zero",
           "premises": [{"endpoint": "Source", "assumption": "PositivePrice"}],
+          "relies": "The price is not zero",
           "methods": {
             "constructor": [],
             "ticketsOf(address)": ["reentry"],
             "totals()": ["reentry"],
             "buy(uint256)": ["external-call", "reentry", "require", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "because": "The invariants limit both numbers by 10^27", "methods": ["ticketsOf", "totals"]}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the cold price feed and of the storage accesses that no implementation can avoid in some valid call",
             "ticketsOf(address)": 2100,
             "buy(uint256)": 12800
           },
           "edits": [
-            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require msg.value == count * price\n", "require msg.value == count * price && count != 7\n"]},
-            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(msg.sender, count, msg.value)", "emit Sold(msg.sender, msg.value, count)"]},
+            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
+            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
             {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
         {
           "source": "examples/core/external/BoundShop.hence",
-          "relies": "The price is not zero",
           "callees": {"PriceFeed": "examples/core/external/PriceFeed.hence"},
+          "relies": "The price is not zero",
           "methods": {
             "constructor": [],
             "ticketsOf(address)": ["reentry"],
             "totals()": ["reentry"],
             "buy(uint256)": ["external-call", "reentry", "require", "static-write"]
           },
-          "impossible": [
-            {"kind": "result-width", "because": "The invariants limit both numbers by 10^27", "methods": ["ticketsOf", "totals"]}
-          ],
           "gasFloor": {
             "comment": "Cancun cost of the cold price feed and of the storage accesses that no implementation can avoid in some valid call",
             "ticketsOf(address)": 2100,
             "buy(uint256)": 12800
           },
           "edits": [
-            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require msg.value == count * price\n", "require msg.value == count * price && count != 7\n"]},
-            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(msg.sender, count, msg.value)", "emit Sold(msg.sender, msg.value, count)"]},
+            {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
+            {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
             {"name": "use the price of an unknown contract", "expect": "refused", "replace": [" certified PriceFeed", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
@@ -555,7 +526,7 @@
           "impossible": [
             {"kind": "no-solution", "methods": ["add", "remove", "sizeOf"], "because": "A number has a largest square root, and a sum that fits the invariants determines the total"},
             {"kind": "undefined", "methods": ["add"], "because": "The size does not fall when an amount grows"},
-            {"kind": "result-width", "because": "The invariants limit both amounts by 10^30, and with them the size and the total"}
+            {"kind": "result-width", "methods": ["add", "remove", "sizeOf"], "because": "The invariants limit both amounts by 10^30, and with them the size and the total"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
@@ -613,8 +584,7 @@
             "owner()": []
           },
           "impossible": [
-            {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"},
-            {"kind": "result-width", "methods": ["pointsOf", "totalPoints", "bonus"], "because": "The invariants limit the total, each member's points and the bonus"}
+            {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
@@ -625,7 +595,7 @@
           "edits": [
             {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["external spend(points: UInt) {\n", "external spend(points: UInt) {\n    require points != 7\n"]},
             {"name": "forget the bonus", "expect": "stale", "method": "grant(address,uint256)", "replace": ["points + points * percent / 100", "points"]},
-            {"name": "let everybody grant points", "expect": "stale", "method": "grant(address,uint256)", "replace": ["    require msg.sender == manager\n", ""]}
+            {"name": "let everybody grant points", "expect": "stale", "method": "grant(address,uint256)", "replace": ["    require caller == manager\n", ""]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
@@ -645,8 +615,7 @@
             "owner()": []
           },
           "impossible": [
-            {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"},
-            {"kind": "result-width", "methods": ["pointsOf", "totalPoints", "bonus"], "because": "The invariants limit the total, each member's points and the bonus"}
+            {"kind": "no-solution", "methods": ["spend"], "because": "The sum of the points falls, so it stays within the invariants"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
@@ -657,8 +626,8 @@
           "edits": [
             {"name": "refuse to spend 7 points", "expect": "undeclared", "method": "spend(uint256)", "replace": ["external spend(points: UInt) {\n", "external spend(points: UInt) {\n    require points != 7\n"]},
             {"name": "show the bonus in basis points", "expect": "stale", "method": "bonus()", "replace": ["view bonus() = basisPoints / 100", "view bonus() = basisPoints"]},
-            {"name": "let everybody take the contract over", "expect": "stale", "method": "accept()", "replace": ["msg.sender == successor && msg.sender != zero", "msg.sender != zero"]},
-            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(msg.sender).points -= points\n    to.points += points\n", "    to.points += points\n"]}
+            {"name": "let everybody take the contract over", "expect": "stale", "method": "accept()", "replace": ["caller == successor && caller != zero", "caller != zero"]},
+            {"name": "pass points without losing them", "expect": "refused", "replace": ["    Member(caller).points -= points\n    to.points += points\n", "    to.points += points\n"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }
@@ -700,7 +669,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and the payout is at most the assets"}
+            {"kind": "result-width", "methods": ["deposit", "withdraw", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and the payout is at most the assets"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",
@@ -712,8 +681,8 @@
           "edits": [
             {"name": "refuse to lend 7 wei", "expect": "undeclared", "method": "borrow(address,uint256)", "replace": ["require 0 < amount && amount <= assets", "require 0 < amount && amount <= assets && amount != 7"]},
             {"name": "lend for free", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["toll = min ? { 1000 * toll >= amount }", "toll = 0"]},
-            {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["msg.value == lent + toll", "msg.value >= lent + toll"]},
-            {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let paid = max ? { paid * (total + 1) <= units * (assets + 1) }", "let paid = min ? { paid * (total + 1) >= units * (assets + 1) }"]},
+            {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll", "paid >= lent + toll"]},
+            {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let payout = max ? { payout * (total + 1) <= units * (assets + 1) }", "let payout = min ? { payout * (total + 1) >= units * (assets + 1) }"]},
             {"name": "close the window for repayments", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["during (repay, owed)", "during (owed)"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
@@ -761,7 +730,7 @@
           "impossible": [
             {"kind": "undefined", "methods": ["mint"], "because": "The invariants limit both totals by 10^18"},
             {"kind": "no-solution", "methods": ["withdraw", "redeem"], "because": "A positive number of assets or units is required first"},
-            {"kind": "result-width", "because": "The invariants limit both totals, and each result is at most one of them or the limit of the caller"}
+            {"kind": "result-width", "methods": ["mint", "withdraw", "redeem"], "because": "The invariants limit both totals, and each result is at most one of them or the limit of the caller"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
@@ -811,8 +780,7 @@
           },
           "impossible": [
             {"kind": "debit", "methods": ["allocate"], "because": "amount + fee <= free is required first"},
-            {"kind": "no-solution", "methods": ["allocate"], "because": "The equation of the three parts determines the missing one"},
-            {"kind": "result-width", "methods": ["available"], "because": "A stored number, an argument and an answer of another contract fit a word"}
+            {"kind": "no-solution", "methods": ["allocate"], "because": "The equation of the three parts determines the missing one"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",

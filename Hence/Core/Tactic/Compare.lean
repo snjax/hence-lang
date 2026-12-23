@@ -81,14 +81,14 @@ def multiplied (a b : Expr) : M (Option Expr) := do
     let vs := (collectFVars {} goal).fvarIds.foldl (·.insert ·) ({} : FVarIdSet)
     modify ({· with facts := s.facts.push h, focus := some vs})
     let facts := (← useful) ++ (← consequences 1)
-    let some p ← omega? facts.toList (mkConst ``False) | return none
+    let some p ← refute facts | return none
     return some (C ``Nat.le_of_not_lt #[b,a,← mkLambdaFVars #[h] p])
   let as := (← get).atoms
   set {s with atoms := as}
   return r
 
 /-- `a ≤ b`, by the cheap rules first. -/
-def proveLe (a b : Expr) : M (Option Expr) := do
+partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
   let goal := mkNatLE a b
   if let some r := (← get).asked[goal]? then return r
@@ -102,11 +102,20 @@ def proveLe (a b : Expr) : M (Option Expr) := do
       let more ← saturate goal
       match ← if more.isEmpty then pure none else linear goal more with
       | some p => pure (some p)
-      | none => cancel a b
+      | none =>
+        -- Parts of two numbers compare like the numbers.
+        match bin? a ``HDiv.hDiv, bin? b ``HDiv.hDiv with
+        | some (A,k), some (B,k') =>
+          if k == k' then return ← note goal ((← proveLe A B).map fun h => C ``Nat.div_le_div_right #[A,B,k,h])
+          cancel a b
+        | _, _ => cancel a b
   let r ← if r.isNone then do
       if (← falsified goal true) || (← get).inside then pure none else multiplied a b
     else pure r
-  modify fun s => {s with asked := s.asked.insert goal r}
-  return r
+  note goal r
+where
+  note (goal : Expr) (r : Option Expr) : M (Option Expr) := do
+    modify fun s => {s with asked := s.asked.insert goal r}
+    return r
 
 end Hence.Core.Tactic

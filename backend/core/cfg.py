@@ -508,12 +508,20 @@ class Graph:
         self.sub = atom
 
     def merge_guards(self):
-        """Two failures with one outcome need one JUMPI if nothing happens between them."""
+        """Two failures with one outcome need one JUMPI if nothing happens between them.
+
+        The lock keeps its own. A proof has to tell a call that the lock refused from one that failed.
+        """
+        def locked(x, defs):
+            i = defs.get(x)
+            return i is not None and (i.attrs.get("transient") or any(locked(a, defs) for a in i.args if isinstance(a, str)))
         for b in self.blocks.values():
             defs = {i.out: i for i in b.insts if i.out}
             last, out = None, []
             for i in b.insts:
-                if i.op == "guard" and last and last.attrs["to"] == i.attrs["to"]:
+                if i.op == "guard" and locked(i.args[0], defs):
+                    last = None
+                elif i.op == "guard" and last and last.attrs["to"] == i.attrs["to"]:
                     x, y = last.args[0], i.args[0]
                     if x == y:
                         continue

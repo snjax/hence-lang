@@ -6,14 +6,16 @@ contract PriceFeed {
 
   constructor(initial: UInt) {
     require initial > 0
-    owner = msg.sender
+    owner = caller
     current = initial
   }
 
-  external view price() = current
-
   external set(next: UInt) {
-    require msg.sender == owner && next > 0
+    require caller == owner && next > 0
     current = next
+  }
+
+  abi {
+    view price = current
   }
 }

@@ -140,7 +140,7 @@ private def negation (p : Expr) : Expr × Expr :=
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
   let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
-  let ctx ← Simp.mkContext {} #[← ext.getTheorems] (← getSimpCongrTheorems)
+  let ctx ← Simp.mkContext {implicitDefEqProofs := false} #[← ext.getTheorems] (← getSimpCongrTheorems)
   let base := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
   let methods := {base with
     pre := fun e => do
@@ -358,7 +358,7 @@ def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
     for l in [1:level+1] do
       let more ← consequences l
       trace[core.arith] "level {l}: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
-      if let some p ← omega? (facts ++ more).toList (mkConst ``False) then
+      if let some p ← refute (facts ++ more) then
         g.assign (← mkFalseElim (← g.getType) p)
         return true
     return false
@@ -515,12 +515,13 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
       return none
   if let some (a,b) := eq? t then
     -- Equal after expansion.
-    let r ← canonical t
-    if let some (a',b') := eq? r.expr then
-      if a' == b' then
-        let eq ← mkEqRefl a'
-        g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
-        return none
+    for apart in [false,true] do
+      let r ← canonical t apart
+      if let some (a',b') := eq? r.expr then
+        if a' == b' then
+          let eq ← mkEqRefl a'
+          g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
+          return none
     for op in [``HDiv.hDiv,``HMod.hMod] do
       if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
         let ok ← quickly do
@@ -542,6 +543,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             let some [e] ← applyTo g name h | return false
             return (← solve e 0).isNone
           if ok then return none
+  orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← quickly (contradictionOf g level focus) then return none
   return some ⟨g,"no rule applies"⟩
