@@ -18,7 +18,7 @@ The beta is not released. In development three of the eleven milestones of its [
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| Older examples [converted](../examples/core/migrated) to the new language | 18 of 25 | Two are refused for the same reason, three have open conditions and two ran out of time |
+| Older examples [converted](../examples/core/migrated) to the new language | 20 of 25 | Two are refused for the same reason, and three have one or two open conditions |
 
 The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 
@@ -34,7 +34,7 @@ The [Core language](core-language.md) page describes the source format of the be
 | Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
 | Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
 | Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
-| Trust | Kernel by default, `--trust` for more | Native evaluation and solvers allowed, listed per package |
+| Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |
 
 ## Spelling
 
