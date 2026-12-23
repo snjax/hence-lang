@@ -216,4 +216,32 @@ def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
+theorem le_of_same {a b x y : Nat} (e : a+y = b+x) (h : x ≤ y) : a ≤ b := by omega
+
+/-- A comparison that is a known one, except for how sums and products are grouped. The facts have
+their products expanded, and expanding the goal as well can take the solver long. -/
+def known? (a b : Expr) : M (Option Expr) := do
+  let product (e : Expr) := (e.find? fun e => (bin? e ``HMul.hMul).any fun (x,y) => (lit? x).isNone && (lit? y).isNone).isSome
+  unless product a || product b do return none
+  let vars (e : Expr) := (collectFVars {} e).fvarSet
+  let own := vars (mkNatAdd a b)
+  let mut goal : Option (Mono.P × Mono.P × Array Expr) := none
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    let some (x,y) := (rel? p ``LE.le).orElse fun _ => (rel? p ``LT.lt).map fun (x,y) => (mkNatAdd x (L 1),y) | continue
+    unless product x || product y do continue
+    if (vars p).any fun v => !own.contains v then continue
+    let (pa,pb,as) ← match goal with
+      | some g => pure g
+      | none =>
+        let ((pa,pb),as) ← (do return ((← Mono.reify a).norm,(← Mono.reify b).norm) : Mono.R (Mono.P × Mono.P)).run #[]
+        goal := some (pa,pb,as)
+        pure (pa,pb,as)
+    -- An atom that the goal does not have settles the question before anything is expanded.
+    let ((x',y'),as') ← (do return (← Mono.reify x,← Mono.reify y) : Mono.R (Mono.E × Mono.E)).run as
+    if as'.size > as.size then continue
+    unless Mono.addP pa y'.norm == Mono.addP pb x'.norm do continue
+    if let some e ← Mono.equal? (mkNatAdd a y) (mkNatAdd b x) then return some (mkAppN (mkConst ``le_of_same) #[a,b,x,y,e,f])
+  return none
+
 end Hence.Core.Tactic

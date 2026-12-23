@@ -245,9 +245,13 @@ def newtonStart (g : MVarId) (x0 : Expr) (splits : Nat) : M (Option Open) := do
             | none => solveAll rest splits
           | none => solveAll rest splits
         catch _ => pure (some ⟨g,"the number of rounds is too small for this start"⟩)
-      if r.isNone then return none
-      if first.isNone then first := r
-    return first
+      let some o := r | return none
+      -- The open goal exists only in the state in which it was found.
+      if first.isNone then first := some (o,← get,← Meta.saveState)
+    let some (o,s,m) := first | return none
+    set s
+    m.restore
+    return some o
 
 /-- One factor more. The new product is at most the result, which shows that it does not wrap. -/
 def powerRound (g : MVarId) (p h : Expr) (rule : Name) (splits : Nat) : M (Option Open) := do

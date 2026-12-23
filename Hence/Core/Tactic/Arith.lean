@@ -36,6 +36,8 @@ structure State where
   /-- Concrete values that satisfy every fact, and the conditions for more of them. -/
   problem : Option Refute.Problem := none
   models : Array Refute.Env := #[]
+  /-- The last choices that were known before an assumption that none of them satisfies. -/
+  before : Array Refute.Env := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
@@ -712,11 +714,10 @@ def falsified (e : Expr) (look := false) : M Bool := do
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
-/-- The models of a problem with a new unknown. -/
+/-- A new unknown. The models stay: nothing is known about it yet. -/
 def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
-    let p := p.extend x
-    modify fun s => {s with problem := some p, models := p.models 3 30 3000 (quick := true)}
+    modify fun s => {s with problem := some (p.extend x)}
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
@@ -727,9 +728,21 @@ def restrict (e : Expr) : M Unit := do
   | none => modify fun s => {s with problem := none, models := #[]}
   | some c =>
     let p := p.add c
-    let left := s.models.filter c.run
-    let left := if left.isEmpty then p.models 1 30 2000 (quick := true) else left
-    modify fun s => {s with problem := some p, models := left}
+    let left := s.models.foldl (init := #[]) fun out ρ => match p.repair c ρ with
+      | some ρ' => if out.contains ρ' then out else out.push ρ'
+      | none => out
+    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
+    let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
+    modify fun s => {s with problem := some p, models := left, before}
+
+/-- No choice of values satisfies the assumptions, but the condition was false before the last of
+them. It holds now only if that one says so, and a long search for another reason is wasted. -/
+def unlikely (e : Expr) : M Bool := do
+  let s ← get
+  if !s.models.isEmpty || s.before.isEmpty then return false
+  let some p := s.problem | return false
+  let some c ← p.compile e | return false
+  return s.before.any (!c.run ·)
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
 only defines a variable that the question does not have. -/
