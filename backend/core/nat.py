@@ -170,6 +170,16 @@ def compare(op, a, b):
         return ZERO
     if op == "eq" and x is not None:
         a, b = b, a
+    # Constant factors and summands move to the constant side: t*c <= n is t <= n/c.
+    # A limit at the edge of a word stays, since only the high words of the product count there.
+    if op != "eq" and y is not None and (y+(op == "le"))%WORD and a.op in ("mul", "add") and (c := value(a.args[1])):
+        most = y-(op == "lt")
+        if a.op == "add" and c > most:
+            return ZERO
+        return compare("le", a.args[0], lit(most//c if a.op == "mul" else most-c))
+    if op != "eq" and x is not None and (x+(op == "lt"))%WORD and b.op in ("mul", "add") and (c := value(b.args[1])):
+        least = x+(op == "lt")
+        return compare("le", lit(-(-least//c) if b.op == "mul" else max(least-c, 0)), b.args[0])
     return term(op, a, b)
 
 
@@ -338,6 +348,9 @@ class Path:
             self.cap(a[0], (v+1)*value(a[1])-1)
         elif t.op == "sub":
             self.cap(a[0], v+self.hi(a[1]))
+        # A bound passes along a chain such as a <= b && b <= limit, in either order.
+        for x in self.below.get(t, ()):
+            self.cap(x, v)
 
     def floor(self, t, v):
         """Learn v <= t."""
@@ -669,6 +682,11 @@ class Path:
             a = term("sat", a, lit(self.hi(b)))
         elif b.op == "pow" and self.width(b) > 4 >= self.width(a):
             b = term("sat", b, lit(self.hi(a)))
+        if op != "eq" and a.op == "add" and self.width(a) > self.width(b):
+            # A sum that may exceed a word is not needed if a part of it can change sides.
+            for p, q in (a.args, a.args[::-1]):
+                if self.leq(p, b):
+                    return self.test(op, q, sub(b, p))
         k = max(self.width(a), self.width(b))
         x, y = self.words(a, k), self.words(b, k)
         if op == "eq":

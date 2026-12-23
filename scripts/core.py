@@ -129,6 +129,15 @@ def opcodes(code):
         pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
 
 
+def annotations(hints):
+    """The loops of the code. The prover checks every word of them."""
+    loops = hints.get("loops", [])
+    if not loops:
+        return "", ""
+    heads = [c for c in hints["cuts"] if c["kind"] == "loop"]
+    return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
+
+
 def certificate(source, creation, runtime, hints, limit, first):
     """The Lean file. Everything specific to the package is data."""
     layout = hints["layout"]
@@ -145,6 +154,7 @@ def certificate(source, creation, runtime, hints, limit, first):
     if guard is not None:
         fields["guard"] = f"some {number(guard)}"
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
+    text, loops = annotations(hints)
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
@@ -155,12 +165,12 @@ def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
 
 core_spec spec := source
-core_idle idle for spec runtime
+{text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
   {package}}}
 
-core_verified verified : source spec package creation
+core_verified verified : source spec package creation{loops}
 core_report verified
 end Certificate
 """

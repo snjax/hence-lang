@@ -90,11 +90,10 @@
       ],
       "missing": {
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Read the lock as the condition reentry",
-          "Certify calls: a certified callee, and one known only by its interface",
           "Prove the loops of the solvers from their bounds in the hints",
-          "Reach a verdict. A trial was stopped after 400 seconds"
+          "Accept --callee and bind its address to its bytes",
+          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
+          "Reach a verdict. A trial was stopped after 420 seconds"
         ]
       },
       "cases": [
@@ -139,14 +138,11 @@
         "The pool and its LP token are deployed and verified together"
       ],
       "missing": {
-        "core-backend": [
-          "Compile String[N] in storage, arguments and results (CurveLP)"
-        ],
         "core-checker": [
           "Everything that slice needs",
-          "Reach a verdict. A trial stopped at Lean's recursion limit",
-          "Accept String[N] in the ABI and in storage (CurveLP)",
-          "Accept --clock and print it in the report, also for histories. ThreePool stores block.timestamp + 60 days"
+          "Accept String[N] in arguments, results and storage (CurveLP)",
+          "Reach a verdict. A trial was stopped after 420 seconds",
+          "Accept --clock and print it in the report, also for histories. ThreePool stores now + 60 days"
         ]
       },
       "cases": [
@@ -270,16 +266,14 @@
         "The factory creates exchanges with the verified bytes, and trades between two exchanges are covered"
       ],
       "missing": {
-        "core-backend": [
-          "Take the sources of --callee as the library for create (Factory)"
-        ],
         "core-checker": [
-          "Everything that slice needs except the solvers",
           "Certify receive() (Exchange)",
-          "Assume msg.value <= self.balance at entry, which every transaction guarantees (Exchange)",
+          "Accept --callee and bind its address to its bytes",
+          "Read the lock in a view that asks another contract (tests/core/small/AskPrice)",
+          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
+          "Assume paid <= self.balance at entry, which every transaction guarantees (Exchange)",
           "Certify create of a verified package (Factory)",
-          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)",
-          "Let the driver put the text of `core_spec.lean --source` into the package"
+          "Keep the number of markets below 2^256: each listed token is new, and there are 2^160 addresses (Factory)"
         ]
       },
       "cases": [
@@ -390,17 +384,11 @@
         "Control: removing a needed assumption or changing the bytes of the verified callee is rejected"
       ],
       "missing": {
-        "core-spec": [
-          "A way to write what `assumed PositivePrice` means (TrustingShop)",
-          "Decide whether a caller may use the invariants of a certified contract (BoundShop needs a positive price)"
-        ],
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "See that x ^^^ y = 0 means x = y inside a joined test (PriceFeed)",
-          "Read the lock as the condition reentry",
-          "Certify calls: a certified callee, and one known only by its interface",
-          "Turn a stated assumption into the only premise of the theorem",
-          "Let the driver put the text of `core_spec.lean --source` into the package"
+          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment). Nothing else is open in PriceFeed and OpenShop",
+          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop)",
+          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop)",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
       },
       "cases": [
@@ -445,8 +433,7 @@
         },
         {
           "source": "examples/core/external/TrustingShop.hence",
-          "premises": [{"endpoint": "Source", "assumption": "PositivePrice"}],
-          "relies": "The price is not zero",
+          "premises": [{"assumption": "PositivePrice", "method": "price()", "condition": "0 < price()"}],
           "methods": {
             "constructor": [],
             "ticketsOf(address)": ["reentry"],
@@ -461,7 +448,8 @@
           "edits": [
             {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
             {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
-            {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]}
+            {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]},
+            {"name": "accept a price of zero", "expect": "refused", "replace": ["price() > 0", "price() >= 0"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
@@ -499,21 +487,17 @@
         "Control: a missing library, a library that always reverts and one with a wrong result are rejected"
       ],
       "missing": {
-        "core-backend": [
-          "Place shared mathematics in a second contract, chosen by an option of the driver"
-        ],
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 900 seconds",
-          "Bind the address and the bytes of a library in the theorem"
-        ],
-        "core-release": [
-          "Build one case with two placements and alter the images of the library, once the option exists"
+          "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 300 seconds",
+          "Solve `total = ?` from a sum when an entry falls or the limit is passed (tests/core/small/TotalBelow and TotalAbove)",
+          "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
       },
       "cases": [
         {
           "source": "examples/core/Pot.hence",
+          "variants": [{"library": "0x1111111111111111111111111111111111111111"}],
           "methods": {
             "constructor": [],
             "add(uint256,uint256)": ["require", "static-write"],
@@ -556,19 +540,17 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
-        "core-spec": [
-          "A way to write a migration: who may start it, and every new field over the old state"
+        "core-checker": [
+          "Solve `total = ?` from a sum when an entry falls or the limit is passed (tests/core/small/TotalBelow and TotalAbove)",
+          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
+          "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ],
         "core-backend": [
-          "Compile a migration. Refuse one that visits every member"
-        ],
-        "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Use the invariants to resolve wrapped sums and differences in joined tests (grant)",
-          "A command that proves a migration between two packages"
+          "Compile `upgradeable by` and `upgrade from`"
         ],
         "core-release": [
-          "Controls that drop a table, swap two fields and migrate twice, once the command exists"
+          "Move the declarations of tests/core/spec/test_upgrades.py into both sources, with its faulty lines as controls, once the engine accepts them"
         ]
       },
       "cases": [
@@ -645,9 +627,10 @@
       ],
       "missing": {
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Read the lock as the condition reentry",
-          "Certify a call with an open window, for every sequence of permitted entries"
+          "Certify a call with an open window, for every sequence of permitted entries",
+          "Reach a verdict. A trial was stopped after 300 seconds",
+          "Read `x ^^^ y = 0` as an equality inside a joined test (tests/core/small/OwnerAndMore and ExactPayment)",
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ],
         "core-release": [
           "Altered images that remove the lock, release it early or leave a view open, once the hints name its instructions"
@@ -699,25 +682,16 @@
         "Control: a false property is not proved, and the proof does not apply after the rounding in the source changes"
       ],
       "missing": {
-        "core-spec": [
-          "A way to write a property of all histories, apart from the source"
-        ],
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Use the invariants to resolve wrapped sums and differences in joined tests (mint)",
-          "Recognize a rounded quotient as the least or the greatest solution",
-          "A command that proves a property once and binds it to a package"
-        ],
-        "core-backend": [
-          "An option of the driver for the optimization target, so that one source has two packages"
-        ],
-        "core-release": [
-          "Build one case with two targets, and a false property as a control, once the command exists"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves all three packages, and every control is rejected",
+          "A theorem that carries Spec.Fulfils to the histories of a verified package"
         ]
       },
       "cases": [
         {
           "source": "examples/auto/ShareLedger.hence",
+          "variants": [{"runs": 1}, {"runs": 100000}],
+          "properties": {"source": "examples/core/properties/ShareLedger.hence", "false": [{"name": "the price never rises", "replace": ["nondecreasing(assets / issued)", "nondecreasing(issued / assets)"]}, {"name": "nobody holds everything", "replace": ["member.units <= issued", "member.units < issued"]}], "broken": ["round a payout up", "round a payment down"]},
           "methods": {
             "constructor": [],
             "mint(uint256,uint256)": ["require", "no-solution", "static-write"],
@@ -760,11 +734,13 @@
       ],
       "missing": {
         "core-storage": [
-          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,387 gas in the recorded calls because of it"
+          "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
+        ],
+        "core-backend": [
+          "Decide whether a transfer of zero skips the storage. Token loses 33,978 gas in the recorded calls only there"
         ],
         "core-checker": [
-          "Leave impossible conditions out of the report. \"impossible\" in the case gives the reason for each",
-          "Use the invariants to resolve wrapped sums and differences in joined tests (allocate)"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves Allocation, and every control is rejected"
         ],
         "core-release": [
           "Reference contracts and recorded calls of 3pool and Uniswap V1 with the rounding of the Core specifications"

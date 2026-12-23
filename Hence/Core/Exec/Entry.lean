@@ -100,7 +100,7 @@ theorem after_nil (g : Spec.Flow) : g.after [] = some g := by cases g <;> rfl
 
 /-- One entry through one route. -/
 theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
-    (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (img : c.For P.runtime)
+    (size : P.runtime.length < modulus) {c : Code} (closed : c.outside = none) (uncut : c.cuts = []) (img : c.For P.runtime)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked)
     {r : Route} {n : Nat} {ls : List Leaf} (run_ : exec c n r.start = .ok ls)
@@ -114,7 +114,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
     unfold Execution.run; rw [ite_eq_right (by rw [native]; decide)]; rfl
   have image_ : Execution.image (start j f) = P.runtime := by
     change j.ledger.code f.codeAt = _; rw [phys.code,ready.code]
-  obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := exec_sound closed run_ wf route (Nat.succ_pos 0)
+  obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := exec_sound closed uncut run_ wf route (Nat.succ_pos 0)
     (by rw [image_]; exact img) (entry_rep r) j hashes
   have frame : σ.frame = f := ag.frame
   have base : σ.base = j := ag.base

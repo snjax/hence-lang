@@ -30,8 +30,8 @@ private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
   | .error _ => 0
 
 /-- The gas that covers every path which selects no method. -/
-def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (fuel : Nat) : Nat :=
-  let gas (w : Way) := most (·.state.need) (exec (Code.ofBytes runtime) fuel (w.route p).start)
+def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (cuts : List Cut) (fuel : Nat) : Nat :=
+  let gas (w : Way) := most (·.state.need) (exec ((Code.ofBytes runtime).cutting cuts) fuel (w.route p).start)
   max (gas .brief) (gas .unknown)
 
 /-- The gas of a constructor with the deposit of the code. -/
@@ -54,12 +54,13 @@ private def resolve (x : Ident) : CommandElabM Name :=
 
 /-- `core_idle n for spec runtime` computes a bound for calls without a method.
 It is a proposal like every other claim of a package. -/
-elab "core_idle " name:ident " for " spec:ident runtime:ident : command => do
+elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)? : command => do
   let (spec,runtime) := (← resolve spec,← resolve runtime)
   liftTermElabM do
     let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
-    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat [])
-      (mkNatLit (Exec.idleGas p (← bytes runtime) fuel))
+    let code ← bytes runtime
+    let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
+    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
@@ -83,14 +84,14 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
 
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. -/
-elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident : command => do
+elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident hints:(loopsFrom)? : command => do
   let P ← liftTermElabM (package (← resolve pkg))
   let code ← liftTermElabM (bytes (← resolve init))
   let need := Exec.startGas P.runtime code fuel
   unless ← sound name P code need do return
   let part := mkIdent (name.getId ++ `guarantee)
   let full := (← getCurrNamespace) ++ name.getId
-  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need)))
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need) $[$hints:loopsFrom]?))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `guarantee ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"

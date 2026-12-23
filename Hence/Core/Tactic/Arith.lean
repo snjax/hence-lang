@@ -487,9 +487,20 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
     if n > 8 then return false
   return true
 
+/-- Whether a proposition compares numbers somewhere under its connectives. -/
+partial def numeric (p : Expr) : Bool :=
+  match p with
+  | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b
+  | .app (.app (.const ``Iff _) a) b => numeric a || numeric b
+  | .app (.const ``Not _) a => numeric a
+  | .forallE _ a b _ => !b.hasLooseBVars && (numeric a || numeric b)
+  | _ => p.isConstOf ``False || (rel? p ``LE.le <|> rel? p ``LT.lt <|> eq? p).isSome
+
 /-- Runs a linear solver on `goal` with the given proofs. `omega` is faster on small problems, but
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+  -- Other facts cost much and tell nothing: a solver may even unfold them.
+  let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
 
 

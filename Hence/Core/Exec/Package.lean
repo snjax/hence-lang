@@ -95,7 +95,7 @@ theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s) (p
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
   obtain ⟨w,mem,facts,claim⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
-  exact Exec.entry_sound ready phys cert.size rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
+  exact Exec.entry_sound ready phys cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
     plain (fun l m => claim ▸ bound l m)
 
 theorem Package.Ready.enter (ready : P.Ready asked a j s) (any : P.clock = none) (o : Opening) :

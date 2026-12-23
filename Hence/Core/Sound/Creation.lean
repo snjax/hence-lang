@@ -99,7 +99,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     have blank : j.ledger.state.current o.me = fun _ => 0 := by rw [accounts]; exact ok.storage
     have clear : j.ledger.state.transient o.me = fun _ => 0 := by rw [accounts]; exact ok.transient
     have wf : (Exec.entryVal asked j f).WF := ok.wf (Nat.lt_of_le_of_lt small (by decide))
-    obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound rfl run_ wf (fun _ m => absurd m List.not_mem_nil)
+    obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound rfl rfl run_ wf (fun _ m => absurd m List.not_mem_nil)
       (Nat.succ_pos 0) (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep []) j known
     have frame : σ.frame = f := ag.frame
     have base : σ.base = j := ag.base

@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Memory
+import Hence.Core.Exec.Law
 
 /-! Symbolic machine states and the processes they describe. -/
 namespace Hence.Core.Exec
@@ -10,6 +11,8 @@ inductive Fact where
   /-- The definition of a named intermediate value. -/
   | name (i : Nat) (w : W)
   | readOnly (b : Bool)
+  /-- The invariant of a loop at its head. -/
+  | law (l : Law) (args : List W)
   deriving DecidableEq, Repr, Hashable
 
 structure SLog where
@@ -67,6 +70,7 @@ def Fact.holds (ρ : Val) : Fact → Prop
   | .test w false => w.den ρ = 0
   | .name i w => ρ.var i = w.den ρ
   | .readOnly b => ρ.frame.readOnly = b
+  | .law l args => l.holds (args.map (W.den ρ)) 0
 
 def SLog.den (ρ : Val) (l : SLog) : Storage.Log :=
   ⟨ρ.frame.owner.val, l.topics.map (W.den ρ), l.data.den ρ⟩
@@ -142,6 +146,7 @@ def Fact.within (n : Nat) : Fact → Bool
   | .test w _ => w.within n
   | .name i w => i < n && w.within n
   | .readOnly _ => true
+  | .law _ args => args.all (W.within n)
 
 def Sym.within (n : Nat) (s : Sym) : Bool :=
   s.stack.all (W.within n) && s.mem.within n && s.writes.within n && s.twrites.within n &&
@@ -150,6 +155,23 @@ def Sym.within (n : Nat) (s : Sym) : Bool :=
   s.sent.all (Sent.within n)
 
 variable {n : Nat} {ρ σ : Val} {s : Sym} {p : Process}
+
+omit H in
+theorem Sent.within_more {x : Sent} {m n : Nat} (h : x.within m = true) (le : m ≤ n) : x.within n = true := by
+  have word {w : W} (h : w.within m = true) : w.within n = true := W.within_more h le
+  have mem {b : Mem} (h : b.within m = true) : b.within n = true := by
+    refine List.all_eq_true.mpr fun c hc => ?_
+    have := List.all_eq_true.mp h c hc
+    cases e : c.src with
+    | word w => rw [e] at this; exact word this
+    | buf b => rw [e] at this; exact Buf.within_more this le
+    | zero => rfl
+  simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at h ⊢
+  obtain ⟨⟨⟨⟨a,b⟩,c⟩,d⟩,e⟩ := h
+  refine ⟨⟨⟨⟨by omega,word b⟩,word c⟩,mem d⟩,List.all_eq_true.mpr fun l hl => ?_⟩
+  have := List.all_eq_true.mp e l hl
+  simp only [SLog.within,Bool.and_eq_true] at this ⊢
+  exact ⟨List.all_eq_true.mpr fun w hw => word (List.all_eq_true.mp this.1 w hw),mem this.2⟩
 
 theorem Agree.mem (h : Agree n ρ σ) {m : Mem} (ok : m.within n = true) :
     m.den σ = m.den ρ := by
@@ -193,6 +215,7 @@ theorem Agree.fact (h : Agree n ρ σ) {f : Fact} (ok : f.within n = true) :
     simp only [Fact.within,Bool.and_eq_true,decide_eq_true_eq] at ok
     simp only [Fact.holds,h.den ok.2,h.var i ok.1]
   | readOnly b => simp only [Fact.holds,h.frame]
+  | law l args => simp only [Fact.holds,h.words ok]
 
 theorem Agree.holds (h : Agree n ρ σ) (ok : s.within n = true) (all : s.holds ρ) :
     s.holds σ := by

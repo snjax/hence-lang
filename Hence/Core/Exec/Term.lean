@@ -242,6 +242,13 @@ def W.within (n : Nat) : W → Bool
   | .cons a b => a.within n && b.within n
   | _ => true
 
+theorem Buf.within_more {b : Buf} {m n : Nat} (h : b.within m = true) (le : m ≤ n) : b.within n = true := by
+  cases b <;> simp only [within,decide_eq_true_eq] at h ⊢ <;> omega
+
+theorem W.within_more {w : W} {m n : Nat} (h : w.within m = true) (le : m ≤ n) : w.within n = true := by
+  induction w <;> simp_all only [within,Bool.and_eq_true,decide_eq_true_eq,and_self,and_true] <;>
+    first | omega | exact Buf.within_more h le
+
 structure Agree (n : Nat) (ρ σ : Val) : Prop where
   pos : 0 < n
   frame : σ.frame = ρ.frame

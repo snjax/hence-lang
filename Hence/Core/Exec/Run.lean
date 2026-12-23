@@ -1,16 +1,11 @@
 import Hence.Core.Exec.Call
+import Hence.Core.Exec.Loop
 
 /-! The executor walks every path of the literal code and returns its leaves.
 `exec_sound` is the only link to the machine: every real execution, at every
 gas budget and for every hash, is described by one of the leaves. -/
 namespace Hence.Core.Exec
 open EVM World World.Execution
-
-structure Leaf where
-  state : Sym
-  kind : Kind
-  data : Mem
-  deriving Repr, DecidableEq
 
 /-- Results that later code tends to use several times get a name. This keeps
 terms small and gives the arithmetic goals one atom per nonlinear operation. -/
@@ -55,26 +50,43 @@ def Sym.reading (s : Sym) : Sym :=
 def Sym.pay (s : Sym) (cost : Nat) (t : Sym) : Sym :=
   {t with cost := s.cost+cost, need := max s.need (s.cost+cost)}
 
-def exec (c : Code) : Nat → Sym → Except String (List Leaf)
-  | 0, s => .error s!"pc {s.pc}: step limit"
-  | n+1, s =>
+/-- `loops` are the heads that the path has passed, the last one first. A path
+that is `hot` has just arrived at one and goes on from there. -/
+def walk (c : Code) : Nat → Bool → List Loop → Sym → Except String (List Leaf)
+  | 0, _, _, s => .error s!"pc {s.pc}: step limit"
+  | n+1, hot, hs, s =>
+    match if hot then none else c.cutAt s.pc with
+    | some k =>
+      match returns s hs with
+      | some (.ok l) => .ok [l]
+      | some (.error e) => .error e
+      | none =>
+        match s.arrive k with
+        | .error e => .error e
+        | .ok (h,l) =>
+          match walk c n true (h :: hs) h.head with
+          | .error e => .error e
+          | .ok ls => .ok (l :: ls)
+    | none =>
     match symStep c s with
     | .stuck why => .error s!"pc {s.pc}: {why}"
     | .stop cost k data =>
-      .ok [⟨{s with cost := s.cost+cost, need := max s.need (s.cost+cost)},k,data⟩]
+      .ok [⟨{s with cost := s.cost+cost, need := max s.need (s.cost+cost)},k,data,none⟩]
     | .ask q =>
-      match exec c n (s.assume (q.fact true)), exec c n (s.assume (q.fact false)) with
+      match walk c n true hs (s.assume (q.fact true)), walk c n true hs (s.assume (q.fact false)) with
       | .ok a, .ok b => .ok (a ++ b)
       | .error e, _ | _, .error e => .error e
     | .gas =>
-      if s.stack.length < 1024 ∧ s.within s.vars then exec c n s.reading
+      if s.stack.length < 1024 ∧ s.within s.vars then walk c n false hs s.reading
       else .error s!"pc {s.pc}: stack limit"
     | .call cost t =>
-      if s.within s.vars ∧ t.within t.vars then exec c n (s.pay cost t)
+      if s.within s.vars ∧ t.within t.vars then walk c n false hs (s.pay cost t)
       else .error s!"pc {s.pc}: scope of a call"
     | .go cost guard t =>
-      if t.stack.length ≤ 1024 then exec c n (s.charge cost guard t).tidy
+      if t.stack.length ≤ 1024 then walk c n false hs (s.charge cost guard t).tidy
       else .error s!"pc {s.pc}: stack limit"
+
+def exec (c : Code) (n : Nat) (s : Sym) : Except String (List Leaf) := walk c n false [] s
 
 variable [H : Hash] {ρ : Val} {s t : Sym} {p q : Process} {c : Code} {ls : List Leaf}
 
@@ -223,20 +235,46 @@ theorem answer_some {cost : Nat} (act : symStep c s = .call cost t) (scope : s.w
     decide
   · exact agree.holds scope path f m
 
+/-- A leaf below a state costs as much as the state, unless it ends a round. -/
+def Reach (hs : List Loop) (need : Nat) (l : Leaf) : Prop :=
+  need ≤ l.state.need ∨ ∃ pre h outer t, hs = pre ++ h :: outer ∧ h.Closed t l ∧ need ≤ t.need
+
+omit H in
+theorem Reach.down {hs : List Loop} {m n : Nat} {l : Leaf} (h : Reach hs n l) (le : m ≤ n) : Reach hs m l :=
+  h.imp (Nat.le_trans le) fun ⟨a,b,c,d,e,f,g⟩ => ⟨a,b,c,d,e,f,Nat.le_trans le g⟩
+
 /-- Purely symbolic: some leaf below a reachable state is itself reachable and
 its price dominates the price so far. This turns an early exhaustion into a
 bound on the gas at entry. -/
-theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
-    (pos : 0 < s.vars) :
-    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ s.need ≤ l.state.need := by
-  induction n generalizing s ls ρ with
+theorem walk_leaf {n : Nat} {hot : Bool} {hs : List Loop} (run : walk c n hot hs s = .ok ls) (wf : ρ.WF)
+    (path : s.holds ρ) (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ Reach hs s.need l := by
+  induction n generalizing s ls ρ hot with
   | zero => contradiction
   | succ n ih =>
-    rw [exec] at run
+    rw [walk] at run
+    split at run
+    · -- the head of a loop
+      split at run
+      · next l back =>
+        cases run
+        obtain ⟨pre,h,outer,e,ok⟩ := returns_some back
+        obtain ⟨now,g,_,rfl⟩ := ok.now
+        exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inr ⟨pre,h,outer,s,e,ok,Nat.le_refl _⟩⟩
+      · contradiction
+      split at run
+      · contradiction
+      next h l made =>
+      split at run <;> cases run
+      obtain ⟨rfl,rfl,ok⟩ := arrive_made made
+      obtain ⟨now,_,rfl⟩ := ok.now
+      refine ⟨ρ,.refl pos ρ,wf,_,List.mem_cons_self,path,.inl ?_⟩
+      change _ ≤ h.head.need
+      rw [ok.head]; exact Nat.le_max_left _ _
     split at run
     · contradiction
     · cases run
-      exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,Nat.le_max_left _ _⟩
+      exact ⟨ρ,.refl pos ρ,wf,_,List.mem_singleton_self _,path,.inl (Nat.le_max_left _ _)⟩
     · next q act =>
       split at run <;> cases run
       next a b ha hb =>
@@ -253,13 +291,13 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
       obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := ih run (wf.with (n := s.vars) (v := 0) (by decide))
         (have h := agree.holds ok.2 path; h) (Nat.succ_pos s.vars)
       exact ⟨σ,agree.trans ag (Nat.le_succ s.vars),wf,l,mem,ok,
-        Nat.le_trans (Nat.le_max_left _ _) le⟩
+        le.down (Nat.le_max_left _ _)⟩
     · next cost t act =>
       split at run
       · next ok =>
         obtain ⟨σ,ag,wf',path',le⟩ := answer_some act ok.1 wf path pos
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' (Nat.lt_of_lt_of_le pos le)
-        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,Nat.le_trans (Nat.le_max_left _ _) le'⟩
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
     · next cost guard t act =>
       split at run
@@ -267,21 +305,30 @@ theorem exec_leaf {n : Nat} (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.h
           path pos
         obtain ⟨τ,ag',wf'',l,mem,ok,le'⟩ := ih run wf' path' pos'
         rw [need] at le'
-        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,Nat.le_trans (Nat.le_max_left _ _) le'⟩
+        exact ⟨τ,ag.trans ag' le,wf'',l,mem,ok,le'.down (Nat.le_max_left _ _)⟩
       · contradiction
+
+theorem exec_leaf {n : Nat} {hot : Bool} (run : walk c n hot [] s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+    (pos : 0 < s.vars) :
+    ∃ σ, Agree s.vars ρ σ ∧ σ.WF ∧ ∃ l ∈ ls, l.state.holds σ ∧ s.need ≤ l.state.need := by
+  obtain ⟨σ,ag,wf,l,mem,ok,le⟩ := walk_leaf run wf path pos
+  exact ⟨σ,ag,wf,l,mem,ok,le.resolve_right fun ⟨pre,_,_,_,e,_⟩ => by cases pre <;> contradiction⟩
 
 set_option maxHeartbeats 800000 in
 /-- For code that calls nobody. -/
-theorem exec_sound {n : Nat} (closed : c.outside = none) (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+theorem walk_sound {n : Nat} {hot : Bool} (closed : c.outside = none) (plain : c.cuts = []) (run : walk c n hot [] s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
     (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal)
     (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
     Covers ρ s.vars j p ls := by
-  induction n generalizing s ls ρ p with
+  induction n generalizing s ls ρ p hot with
   | zero => contradiction
   | succ n ih =>
     have sound := step_sound h.toAt wf path (fun b e => asked b (Storage.hashed_here e)) img
     have h' := h
-    rw [exec] at run
+    have none_ : (if hot then none else c.cutAt s.pc) = none := by
+      unfold Code.cutAt; rw [plain]; cases hot <;> rfl
+    rw [walk,none_] at run
+    dsimp only at run
     split at run <;> rename_i act <;> rw [act] at sound
     · contradiction
     · -- halt
@@ -407,5 +454,11 @@ theorem exec_sound {n : Nat} (closed : c.outside = none) (run : exec c n s = .ok
             rw [ag.asked]
             exact asked b (Storage.hashed_next act (by change p.env.gas-paid < p.env.gas; omega) b m))
         exact ⟨τ,ag.trans ag' mono,wf'',l,mem,ok,done.back (eval_next act j) rfl⟩
+
+/-- For code that calls nobody and has no loops. -/
+theorem exec_sound {n : Nat} (closed : c.outside = none) (plain : c.cuts = []) (run : exec c n s = .ok ls) (wf : ρ.WF) (path : s.holds ρ)
+    (pos : 0 < s.vars) (img : c.For (Execution.image p)) (h : Rep ρ s p) (j : Journal)
+    (asked : ∀ b ∈ Storage.hashed j p, b ∈ ρ.asked) :
+    Covers ρ s.vars j p ls := walk_sound closed plain run wf path pos img h j asked
 
 end Hence.Core.Exec

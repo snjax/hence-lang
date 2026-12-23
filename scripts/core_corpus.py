@@ -34,8 +34,9 @@ def text(source, output, whole):
     the runtime code, which is faster: no constructor and no list of reasons."""
     file = core.certificate(source, output.creation, output.runtime, output.hints, 2**24, False)
     if not whole:
-        head, _ = file.split("\ncore_verified ")
-        file = head + "\ncore_runtime verified for package\nend Certificate\n"
+        head, rest = file.split("\ncore_verified ")
+        loops = " loops hints" if rest.split("\n")[0].endswith(" loops hints") else ""
+        file = f"{head}\ncore_runtime verified for package{loops}\nend Certificate\n"
     return file
 
 

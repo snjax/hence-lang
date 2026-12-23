@@ -33,10 +33,13 @@ parser.add_argument("--block-gas-limit", type=int, required=True)
 parser.add_argument("--clock", type=int)
 parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[])
 parser.add_argument("--first", action="store_true")
+parser.add_argument("--runs", type=int)
+parser.add_argument("--library", type=lambda x: int(x, 16))
 args = parser.parse_args()
 source, package, limit = args.source.read_text(), args.package, args.block_gas_limit
 GAS = 40_000_000 if FAULT == "expensive" else 50_000
 START, SIZE = 4, 20  # length of the dispatcher and of one method
+LIBRARY = bytes.fromhex("5f35600101")
 digest = lambda data: sha256(data).hexdigest()
 
 def values(source, key):
@@ -73,7 +76,7 @@ def reject(reason, method=None):
 def read(package):
     return [bytes.fromhex((package / f).read_text().strip()[2:]) for f in ("creation.hex", "runtime.hex")]
 
-def compile(source, created):
+def compile(source, created, choice=b""):
     """JUMPDEST, PUSH9 with a hash of the method's source line, PUSH0 SLOAD OR, a call or padding, SSTORE STOP."""
     runtime = bytes.fromhex("5f355000")
     for method, kinds in METHODS[values(source, "contract")[0]].items():
@@ -83,7 +86,7 @@ def compile(source, created):
                 line = line.replace("require n != 7, ", "")
             runtime += bytes.fromhex("5b68") + sha256(line.encode()).digest()[:9] + bytes.fromhex(
                 "5f5417" + ("f1600057" if "external-call" in kinds else "5b5b5b5b") + "5500")
-    runtime += b"".join(created)
+    runtime += b"".join(created) + choice
     return bytes.fromhex("6001600255") + runtime, runtime
 
 # Rebuild every callee from its source. The last one in the list may need the ones before it.
@@ -102,9 +105,22 @@ if missing:
     reject("callee")
 if "invariant" not in source:
     reject("condition")
-creation, runtime = compile(source, [known[c][0] for c in values(source, "creates") if c in known])
+saved = json.loads((package / "hints.json").read_text()) if args.action == "verify" else {{}}
+runs, place = (saved.get("runs"), int(saved["placement"]["address"], 16) if "placement" in saved else None) if saved else (args.runs, args.library)
+if FAULT == "deaf":
+    runs = None
+# The end of the code depends on the options: a number, or the address of the library with a call and its check.
+choice = b"" if runs is None else bytes([0x5b] * runs)
+if place is not None:
+    choice += bytes.fromhex("73") + place.to_bytes(20) + bytes.fromhex("fa600057")
+creation, runtime = compile(source, [known[c][0] for c in values(source, "creates") if c in known], choice)
 if args.action == "build":
     package.mkdir()
+    if place is not None:
+        (package / "library").mkdir()
+        for k in ("creation", "runtime"):
+            (package / f"library/{{k}}.hex").write_text("0x" + LIBRARY.hex())
+        (package / "library/hints.json").write_text(json.dumps({{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}}))
     (package / "source.hence").write_text(source)
     (package / "creation.hex").write_text("0x" + creation.hex())
     (package / "runtime.hex").write_text("0x" + runtime.hex())
@@ -112,7 +128,13 @@ if args.action == "build":
     image = lambda code: dict(size=len(code), sha256=digest(code))
     calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
     (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
-        dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)])))
+        dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)],
+        **(dict(runs=runs) if runs is not None else {{}}),
+        **(dict(placement=dict(address=f"{{place:#042x}}")) if place is not None else {{}}))))
+    if place is not None:
+        hints = json.loads((package / "hints.json").read_text())
+        hints["calls"].append(dict(pc=len(runtime) - 4))
+        (package / "hints.json").write_text(json.dumps(hints))
 else:
     expected = creation, runtime
     creation, runtime = read(package)
@@ -129,6 +151,14 @@ else:
         first = next(i for i, (a, b) in enumerate(zip(runtime, expected[1])) if a != b)
         # The code of a created contract follows the methods. Blame the last one for it.
         reject("condition", None if first < START else NAMES[min((first - START) // SIZE, len(NAMES) - 1)])
+    if place is not None:
+        if not (package / "library").exists():
+            reject("callee")
+        elif [digest(bytes.fromhex((package / f"library/{{k}}.hex").read_text().strip()[2:])) for k in ("creation", "runtime")] != [
+                hints["placement"][k]["sha256"] if k in hints["placement"] else digest(LIBRARY) for k in ("creation", "runtime")]:
+            raise SystemExit("the suite left stale hints for the library")
+        elif "runtime" in hints["placement"]:
+            reject("condition")
     for row in hints.get("methods", ()):
         if row["gas"]["max"] < GAS:
             reject("gas", row["signature"])
@@ -143,22 +173,38 @@ if FAULT == "moved" and args.action == "verify":
     rows[1]["gas"] += 1
 if FAULT == "cheap":
     rows[1]["gas"] = 100
-premises = [dict(zip(("endpoint", "assumption"), x.split(": "))) for x in values(source, "assumes")]
+premises = [dict(zip(("assumption", "method", "condition"), x.split(": "))) for x in values(source, "assumes")]
 if FAULT == "premise":
-    premises.append(dict(endpoint="LP", assumption="separate keys"))
+    premises.append(dict(assumption="Separate", method="", condition="separate keys"))
 if FAULT == "hidden-premise":
     premises = premises[1:]
+libraries = [dict(address=f"{{place:#042x}}", creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY))] if place is not None else []
+if FAULT == "unbound-library":
+    libraries = []
 if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
-       storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises,
+       storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
        axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[])
+'''
+# Proves a claim if the source credits `give` and the claim says so.
+PROVER = '''
+import json, re, sys
+from pathlib import Path
+FAULT = {fault!r}
+path = Path(sys.argv[2])
+claims = path.read_text()
+source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
+good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
+print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
+                       assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [])]))
+raise SystemExit(3 * (not good))
 '''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
 COIN = "contract Coin\ninvariant sum = supply\nmove: balance -= amount\n"
-SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Oracle: price > 0\ninvariant open\nsell: pay\nopen: create\n"
+SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
 STALE = dict(name="other", expect="stale", replace=["invariant", "new invariant"])
 
 
@@ -194,7 +240,7 @@ class Gate(unittest.TestCase):
                     gasFloor={"move(uint256)": 5000}, opcodes=[],
                     edits=[dict(name="credit", expect="stale", replace=["-=", "+="])])
         shop = dict(source="Shop.hence", callees={"Coin": "Coin.hence", "Sample": "Sample.hence"},
-                    creates={"Sample": "open()"}, premises=[dict(endpoint="Oracle", assumption="price > 0")],
+                    creates={"Sample": "open()"}, premises=[dict(assumption="Positive", method="price()", condition="price > 0")],
                     methods={"constructor": [], "sell(uint256)": ["external-call"], "open()": []},
                     gasFloor={"sell(uint256)": 5000}, opcodes=[],
                     edits=[dict(name="give away", expect="stale", replace=["pay", "free"])])
@@ -278,6 +324,41 @@ class Gate(unittest.TestCase):
         for name, message in (("sample", "gate stays closed"), ("absent", "unknown milestone")):
             with self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(only=name)
+
+    def test_variants(self):
+        self.case["variants"] = [dict(runs=1), dict(runs=2, library=f"{7:#042x}")]
+        methods = "constructor", "spend(uint256)", "give(uint256)"
+        self.every_control([
+            *self.common(*methods), "credit", "refuse 7", "no invariant", "SSTORE replaced by TSTORE",
+            "OR replaced by XOR", *(f"{m} claims too little gas" for m in methods[1:]),
+            "credit, runs 1", f"credit, runs 2, library {7:#042x}",
+            *(f"library {x}" for x in ("stops", "reverts", "is invalid", "subtracts instead of adding",
+                                       "at another address", "is missing")), "failed library call 1 is ignored"])
+        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries")):
+            with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
+                self.run_suite(fault)
+
+    def test_properties(self):
+        (self.root / "Claims.hence").write_text('import "Sample.hence"\nproperty Grows of Sample { limit += amount }\n')
+        self.case["edits"].append(dict(name="debit twice", expect="stale", replace=["give: limit +=", "give: limit -="]))
+        self.case["properties"] = dict(source="Claims.hence", broken=["debit twice"],
+                                       false=[dict(name="it falls", replace=["+=", "-="])])
+
+        def suite(fault):
+            (self.root / "prover.py").write_text(PROVER.format(fault=fault))
+            with patch.object(core_suite, "PROVER", (sys.executable, "-B", str(self.root / "prover.py"))):
+                self.run_suite()
+
+        suite(None)
+        self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
+        for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises")):
+            with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
+                suite(fault)
+        (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
+        path = self.root / "milestones.json"
+        path.write_text(json.dumps(self.data))
+        with self.assertRaisesRegex(core_suite.Failure, "is about another source"):
+            core_suite.load(path)
 
     def test_callees_and_premises(self):
         shop = self.add_shop()
@@ -412,8 +493,8 @@ class Repository(unittest.TestCase):
         self.assertEqual(data["blockGasLimit"], 2**24)
 
     def test_a_release_runs_every_milestone(self):
-        jobs = {name: commands[:1] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
-        self.assertEqual(jobs, {f"core-{row['id']}": [(*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
+        jobs = {name: commands[:2] for name, commands in beta_ci.SUITES.items() if name in beta_ci.CORE}
+        self.assertEqual(jobs, {f"core-{row['id']}": [beta_ci.ENGINE, (*beta_ci.PY, "untrusted/core_suite.py", "--milestone", row["id"])]
                                 for row in core_suite.load()["milestones"]})
         ready = {name for name, done in beta_ci.CORE.items() if done}
         self.assertEqual(ready, beta_ci.CORE.keys() & set(beta_ci.jobs(False)["checks"]))

@@ -36,7 +36,10 @@ def Way.holds (P : Package) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bo
 /-- What the prover owes for one path. -/
 def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
   | none => l.held P.guard = true ∨ l.Void
-  | some L => match w with
+  | some L => match l.owed with
+  | some g => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+      l.state.holds σ → L.Holds σ s → P.Free σ → g.holds σ
+  | none => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → P.Free σ → l.Asks P m L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
@@ -55,7 +58,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
     ∀ w ∈ ways P.spec, ∃ part ∈ parts, exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
-      ∀ l ∈ part.map (·.1), l.held P.guard = true ∨ l.Fine P := by
+      ∀ l ∈ part.map (·.1), l.held P.guard = true ∨ l.Proved P := by
   simp only [covers,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true] at ok
   obtain ⟨⟨⟨sane,quiet⟩,len⟩,each⟩ := ok
   intro w mem
@@ -82,7 +85,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
       | none, rest, cond =>
         simp only [Bool.or_eq_true,Bool.not_eq_true',decide_eq_true_eq] at rest
         first
-        | exact cond.imp_right l.fine_void
+        | exact cond.imp_right l.proved_void
         | (rcases rest with no | need
            · exact .inl (cond.resolve_left (by rw [no]; nofun))
            · exact .inr need)
@@ -92,6 +95,14 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
         first
         | exact .inr need
         | refine .inr ?_
+          unfold Condition at cond
+          unfold Leaf.Proved
+          dsimp only at cond ⊢
+          cases owed : l.owed with
+          | some g => rw [owed] at cond; exact l.owes_of sane (Leaf.lowers_is low) cond
+          | none =>
+          rw [owed] at cond
+          dsimp only at cond ⊢
           cases w : (ways P.spec)[i] with
           | brief =>
             rw [w] at cond route
@@ -112,7 +123,7 @@ open Exec in
 /-- The computed part of a contract that calls nobody. -/
 def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
-  P.guard.isNone && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty)
+  P.guard.isNone && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone)
 
 open Exec in
 theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
@@ -126,7 +137,10 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   have simple := simple part my
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
-  · exact (simple x mx).1
-  · exact Leaf.Fine.good ((fine _ m).resolve_left (by rw [free]; nofun)) free (simple x mx).2
+  · exact (simple x mx).1.1
+  · have := (fine _ m).resolve_left (by rw [free]; nofun)
+    unfold Leaf.Proved at this
+    rw [(simple x mx).2] at this
+    intro H; exact Leaf.Fine.good this free (simple x mx).1.2
 
 end Hence.Core

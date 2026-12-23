@@ -1,0 +1,11 @@
+// OPEN
+// Two conditions in one test, one of them an equality.
+contract OwnerAndMore {
+  state owner: address
+  state current: uint256
+  constructor() { owner = caller }
+  external set(next: UInt) {
+    require caller == owner && next > 0
+    current = next
+  }
+}

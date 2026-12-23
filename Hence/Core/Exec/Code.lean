@@ -1,4 +1,5 @@
 import Hence.EVM.Machine
+import Hence.Core.Exec.Law
 
 /-! Constant-time access to the literal prefix of a code image. Constructor
 arguments may follow the prefix, so nothing is assumed about later bytes. -/
@@ -17,6 +18,8 @@ structure Code where
   dest : Array Bool
   /-- Without this the code may not call anybody. -/
   outside : Option Outside := none
+  /-- The heads of loops. A wrong list makes the code impossible to follow. -/
+  cuts : List Cut := []
 
 namespace Code
 
@@ -101,6 +104,13 @@ theorem ofBytes_self (bs : Bytes) : (ofBytes bs).For bs := by
   simpa using ofBytes_for bs []
 
 def facing (c : Code) (o : Outside) : Code := {c with outside := some o}
+
+def cutAt (c : Code) (pc : Nat) : Option Cut := c.cuts.find? (·.pc = pc)
+
+def cutting (c : Code) (cuts : List Cut) : Code := {c with cuts}
+
+theorem For.cutting {c : Code} {bs : Bytes} (h : c.For bs) (cuts : List Cut) : (c.cutting cuts).For bs :=
+  ⟨h.at_,h.push,h.dest⟩
 
 theorem For.facing {c : Code} {bs : Bytes} (h : c.For bs) (o : Outside) : (c.facing o).For bs :=
   ⟨h.at_,h.push,h.dest⟩
