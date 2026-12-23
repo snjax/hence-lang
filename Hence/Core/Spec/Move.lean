@@ -326,5 +326,80 @@ theorem Upgrade.move_flow {u : Upgrade} {keep : List String} (O : u.Orderly keep
   · exact .inl rfl
   · exact .inr rfl
 
+/-- Without an unknown a commit gives the updated state, or none. -/
+theorem commit_plain {p : Spec} {us : List Update} {t : State} (some_ : us ≠ [])
+    (plain : us.any (fun u => solved (deltas us u.table u.keys)) = false) (h : commit p false s us = .ok t) :
+    t = s.update us := by
+  unfold commit at h
+  rw [ite_eq_right (by simp [some_])] at h
+  split at h
+  · contradiction
+  split at h
+  · contradiction
+  rw [ite_eq_right (by rw [plain]; decide)] at h
+  dsimp only at h
+  split at h
+  · contradiction
+  split at h
+  · cases h; rfl
+  · contradiction
+
+/-- A successful call of the method that upgrades comes from the authority, and it writes the seat and nothing else. -/
+theorem entry_success {p : Spec} {g : Upgradeable} {n : Nat} {sig : String} {args : List Nat} {r : Outcome}
+    (find : p.methods.find? (·.canonical == sig) = some (g.entry n)) (closed : g.who.within ts = true)
+    (h : p.enter s c (.method sig args) = .done r) :
+    ∃ x, args = [x] ∧ x < 2^160 ∧ g.Allows s c ∧ r = ⟨s.update [⟨seat,[],.set (seated n x)⟩],[],[]⟩ := by
+  unfold Spec.enter at h
+  dsimp only at h
+  rw [find] at h
+  dsimp only at h
+  unfold Method.flow at h
+  split at h
+  · contradiction
+  next take =>
+  split at h
+  · contradiction
+  next free =>
+  have take := Classical.not_not.mp take
+  obtain ⟨x,rfl,small⟩ : ∃ x, args = [x] ∧ x < 2^160 := by
+    have shape : args.length = 1 := by
+      simp only [accepts,Bool.and_eq_true,beq_iff_eq] at take
+      exact take.1.symm
+    match args,shape with
+    | [x],_ =>
+      refine ⟨x,rfl,?_⟩
+      simp only [accepts,Bool.and_eq_true] at take
+      have := take.2
+      simp [flat,Upgradeable.entry,Slot.accepts,Ty.has,Ty.bound] at this
+      exact this.1
+  have who := g.who.eval_within (c := c) (env := [x]) (c' := nobody) (env' := []) (s := s) (s' := s) (fun _ _ => rfl) closed
+  change (Body.step g.line [] (.require (.op .eq (.ctx .sender) g.who) .empty)
+    (.step g.line [] (.write seat [] (.set (.op .add (.lit (n * 2^160)) (.var 0)))) .stop)).run _ _ _ _ _ _ = _ at h
+  rw [Body.run,Step.run] at h
+  simp only [Frame.eval,Expr.eval,who,Option.bind_eq_bind,Option.bind_some,Op.apply] at h
+  cases e : g.who.eval s nobody [] with
+  | none => rw [e] at h; cases h
+  | some v =>
+    rw [e] at h
+    simp only [Option.bind_some] at h
+    by_cases mine : Ctx.get c .sender = v
+    · rw [ite_eq_left mine] at h
+      rw [Body.run,Step.run] at h
+      simp only [Frame.evalAll,evalAll,Change.eval,Frame.eval,Expr.eval,Option.map_eq_map,Option.bind_eq_bind,
+        Option.bind_some,Op.apply,List.getElem?_cons_zero,Option.map_some,Body.run,List.nil_append] at h
+      unfold finish at h
+      split at h
+      · contradiction
+      split at h
+      · next t ok =>
+        cases h
+        refine ⟨x,rfl,small,⟨by rw [e,← mine]; rfl,?_⟩,?_⟩
+        · exact Classical.not_not.mp fun v => free ⟨v,rfl⟩
+        · rw [commit_plain (List.cons_ne_nil _ _) (by simp [deltas,solved]) ok]; rfl
+      · contradiction
+      · contradiction
+    · rw [ite_eq_right mine] at h
+      cases h
+
 end
 end Hence.Core.Spec
