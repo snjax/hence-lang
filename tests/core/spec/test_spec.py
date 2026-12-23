@@ -77,6 +77,8 @@ PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { 
         "external view look() { return 1 } ")
 # A body, conditions that the list must contain and conditions that it must not contain.
 # Completeness is a theorem (Hence/Core/Spec/Explained.lean), this fixes what is left out.
+BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
+        "invariant sum(U.x) = n0 invariant sum(U.y) = n1 ")
 EXPLAINED = [
     ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
@@ -89,6 +91,25 @@ EXPLAINED = [
      [], ["undefined"]),
     (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() during (look) "
      "u.x -= u.x - b }", ["U(u).x < b, so the difference is undefined"], []),
+    # Entries of a valid state fit one word, and invariants bound them further.
+    ("state x: UInt external view f() = x external view g() = 2 * x", ["2 * x does not fit"], [": x does not fit"]),
+    ("state x: UInt invariant x <= 10 external view g() = 2^250 * x", [], ["does not fit"]),
+    ("state x: UInt invariant x <= 100 external view g() = 2^250 * x", ["2^250 * x does not fit"], []),
+    ("enum E { a, b } state r: UInt[E] invariant r[a] + 2 * r[b] <= 60 external view g() = r[a] * 2^250 external view h() = r[b] * 2^251",
+     ["r[1] * 2^251 does not fit"], ["r[0] * 2^250 does not fit"]),
+    ("enum E { a, b } state r: UInt[E] invariant each k in E { r[k] <= 7 } external view g(k: E) = r[k] * 2^253", [], ["does not fit"]),
+    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n invariant n <= 7 external view g(u: U) = u.x * 2^253",
+     [], ["does not fit"]),
+    ("external view f(a: UInt, b: UInt) { require a + b <= 2^256 - 1 return b }", [], ["b does not fit"]),
+    # The recipient takes the debit, unless another rule has a say.
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["U(u).x at entry does not cover"], ["satisfies the invariants"]),
+    (BANK + "invariant each u: U, u.x <= 9 external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(v: U, n: UInt) { n0 = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x += n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.y -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.z = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? u.w += n }", [], ["satisfies the invariants"]),
+    (BANK.replace("x: UInt", "x: uint8") + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
 ]
 
 
