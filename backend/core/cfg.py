@@ -10,7 +10,7 @@ from . import evm, ir
 from .evm import MAX
 from .interp import reason
 from .ir import IRError
-from .opt import FLAGS, STORES, fold
+from .opt import FLAGS, STORES, fold, repeats
 
 
 @dataclass
@@ -219,7 +219,8 @@ class Builder:
             frame = self.frames[n.attrs["function"]]
             self.scratch = max(self.scratch, frame)
             self.add("invoke" if n.attrs["pure"] else "perform", *n.args, out=n.out[0] if n.out else True,
-                     write=(0, frame) if frame else None, attrs={"function": n.attrs["function"]}, line=line)
+                     write=(0, frame) if frame else None, line=line,
+                     attrs={"function": n.attrs["function"], "loops": repeats(self.p, n.attrs["function"])})
             for i, r in enumerate(n.out[1:]):
                 self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
         elif op == "return" and self.function:
@@ -521,6 +522,7 @@ class Graph:
         """Two failures with one outcome need one JUMPI if nothing happens between them.
 
         The lock keeps its own. A proof has to tell a call that the lock refused from one that failed.
+        A loop comes between them as well. Its bounds, and so its gas, rest on the checks before it.
         """
         def locked(x, defs):
             i = defs.get(x)
@@ -549,7 +551,7 @@ class Graph:
                     last = i
                 elif i.op == "guard":
                     last = i
-                elif i.op in IMPURE:
+                elif i.op in IMPURE or i.attrs.get("loops"):
                     last = None
                 out.append(i)
             b.insts = out
