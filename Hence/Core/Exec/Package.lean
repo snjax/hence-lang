@@ -42,7 +42,48 @@ def Way.method? : Way → Option Spec.Method
   | .method m => some m
   | _ => none
 
+/-- What each method may expect of its arguments, by signature. -/
+abbrev Needs := List (String × Law)
+
+/-- The same as facts about the calldata, known before the first instruction. -/
+def Way.given (N : Needs) : Way → Route
+  | .method m => match N.lookup m.canonical with
+    | some l => [.law l ((List.range (Abi.words m.inputs)).map fun i => .word .data (4+32*i))]
+    | none => []
+  | _ => []
+
+theorem given_nil (w : Way) : w.given [] = [] := by cases w <;> rfl
+
+/-- The arguments in this calldata are what the method expects. -/
+def Needs.Hold (N : Needs) (p : Core.Spec) (data : EVM.Bytes) : Prop :=
+  ∀ m l, Abi.target p data = some m → N.lookup m.canonical = some l → l.holds (Abi.head data (Abi.words m.inputs)) 0
+
+theorem Needs.none (p : Core.Spec) (data : EVM.Bytes) : Needs.Hold [] p data := fun _ _ _ h => nomatch h
+
 variable [H : Hash] {ρ : Val}
+
+/-- The words behind the selector are the arguments. -/
+theorem words_den (n : Nat) : ((List.range n).map fun i => W.word .data (4+32*i)).map (W.den ρ) =
+    Abi.head ρ.frame.data n := by
+  unfold Abi.head
+  induction List.range n with
+  | nil => rfl
+  | cons i is ih => rw [List.map_cons,List.map_cons,List.map_cons,ih,W.den,Val.buf]
+
+theorem Needs.given {N : Needs} {p : Core.Spec} (h : N.Hold p ρ.frame.data) {w : Way}
+    (target : Abi.target p ρ.frame.data = w.method?) : ∀ x ∈ w.given N, x.holds ρ := by
+  intro x m
+  unfold Way.given at m
+  split at m
+  · next meth =>
+    split at m
+    · next l at_ =>
+      have here := h meth l target at_
+      rw [← words_den] at here
+      rw [List.mem_singleton.mp m]
+      exact here
+    · cases m
+  · cases m
 
 theorem brief_test (b : Bool) :
     (Fact.test brief b).holds ρ ↔ (decide (ρ.frame.data.length < 4) = b) := by

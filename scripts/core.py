@@ -241,6 +241,18 @@ def package : Package := {{
 """, loops
 
 
+def library(part, limit):
+    """What the bytes of a library prove, as part of a Lean file. The library tests no bounds of its arguments. It is
+    right for those that its hints name, and every contract that asks it has to show them."""
+    text, loops = data(part, limit, {}, {})
+    return f"""{approved(part.source)}
+{text}
+def bounds : String := {quote(json.dumps(dict(requires=part.hints["requires"])))}
+core_library proof for package requires bounds{loops}
+theorem verified : Library source package proof.needs := ⟨spec.parsed,proof,proof.computes⟩
+"""
+
+
 def certificate(main, others, limit, first, alone=False):
     """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
     specifications come first, since any contract may rely on any other. With `alone` the file has no
@@ -496,9 +508,9 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
             if name not in library:
                 raise Rejected("callee", f"{name} is created, so its package is needed")
         if address is None:
-            out, second = codegen.compile(program, options, library=library), None
+            out, second, text = codegen.compile(program, options, library=library), None, None
         else:
-            out, second = placement.compile(program, address, options, library)
+            out, second, text = placement.compile(program, address, options, library)
     except ir.IRError as exc:
         raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -513,6 +525,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
             (folder / "library").mkdir()
+            (folder / "library/source.hence").write_text(text)
             (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
             (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
             (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")

@@ -31,8 +31,8 @@ theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L 
   · cases h
 
 /-- The computed part for one way. -/
-def Way.holds (P : Package) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
-  (match exec c fuel (w.route P.spec).start with
+def Way.holds (P : Package) (N : Needs) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
+  (match exec c fuel (Route.start (w.given N ++ w.route P.spec)) with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => (w.route P.spec).all (· ∈ l.state.path) &&
@@ -78,15 +78,15 @@ end Exec
 
 open Exec in
 /-- Everything about the paths that is computed, for the code as `c` sees it. -/
-def Package.covers (P : Package) (c : Code) (fuel : Nat) (parts : List Part) : Bool :=
+def Package.covers (P : Package) (N : Needs) (c : Code) (fuel : Nat) (parts : List Part) : Bool :=
   P.sane && P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) && decide (parts.length = (ways P.spec).length) &&
-  ((ways P.spec).zip parts).all fun (w,part) => w.holds P c fuel part
+  ((ways P.spec).zip parts).all fun (w,part) => w.holds P N c fuel part
 
 open Exec in
-theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List Part}
-    (ok : P.covers c fuel parts = true)
+theorem Package.covers_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {parts : List Part}
+    (ok : P.covers N c fuel parts = true)
     (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
-    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
+    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (Route.start (w.given N ++ w.route P.spec)) = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
         | .closed => x.1.held P (w.doors P) = true
@@ -178,7 +178,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
 open Exec in
 /-- The computed part of a contract that calls nobody. -/
 def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
-  P.covers (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
+  P.covers [] (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
   P.guard.isNone && P.limits.isEmpty && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone)
 
 open Exec in
@@ -190,6 +190,7 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   obtain ⟨⟨⟨⟨ok,size⟩,free⟩,any⟩,simple⟩ := ok
   refine ⟨size,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
+  rw [given_nil] at run
   have simple := simple part (List.of_mem_zip my).2
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
