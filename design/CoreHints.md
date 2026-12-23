@@ -115,7 +115,7 @@ The IR of `draw` above has no loop and no call. Its only cut is the entry, and t
 {"format": "hence-core-hints/1",
  "layout": [{"name": "quota", "class": "hashed", "tag": 0, "keys": ["address", "address"],
              "fields": [{"name": "", "offset": 0, "shift": 0, "bits": 256}]}],
- "methods": [{"name": "draw", "signature": "draw(address,uint256)", "selector": "0x3b304147",
+ "methods": [{"name": "draw", "signature": "draw(address,uint256)", "selector": "0x4a03707c",
               "entry": 60, "gas": {"max": 5400, "segments": []}}],
  "cuts": [{"id": "draw", "pc": 60, "kind": "entry", "method": "draw", "vars": [],
            "stack": [], "memory": [], "msize": 0, "writes": [], "logs": 0, "facts": []}],
