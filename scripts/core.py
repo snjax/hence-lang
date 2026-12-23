@@ -657,6 +657,12 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
     return report
 
 
+def uncalled(report):
+    """The methods for which no successful call was found. A method that upgrades needs code that the search does not have."""
+    upgrades = {(report[key] or {}).get("method") for key in ("upgradeable", "upgrade")}
+    return [m["signature"] for m in report["methods"] if not m["example"] and m["signature"] not in upgrades]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("build", "verify"))
@@ -698,6 +704,9 @@ def main():
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"core: {exc}", file=sys.stderr)
         return 1
+    if names := uncalled(report):
+        print(f"core: warning: no successful call of {', '.join(names)} was found. There may be one that the search misses. But if the "
+              "conditions of a method contradict each other, it always fails, and its certificate says nothing else.", file=sys.stderr, flush=True)
     print(json.dumps(report, ensure_ascii=False))
     return 0
 

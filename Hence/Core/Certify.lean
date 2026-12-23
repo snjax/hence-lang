@@ -1,5 +1,5 @@
 import Hence.Core.Exec.Succeed
-import Hence.Core.Exec.Example
+import Hence.Core.Exec.Tries
 import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
 import Hence.Core.Spec.Limits
@@ -35,16 +35,6 @@ def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.R
       if first then !r.cause.later && r.cause != .arguments
       -- `receive` takes no arguments, so its calldata always matches
       else i ≤ P.spec.methods.length || r.cause != .arguments
-
-/-- The most calls to other contracts that one run of a block makes. Of two branches only one runs. -/
-def Spec.Body.asking : Spec.Body → Nat
-  | .stop | .ret _ => 0
-  | .step _ _ s rest =>
-    (match s with
-      | .call .. | .send .. | .create .. => 1
-      | _ => 0) + rest.asking
-  | .branch _ _ yes no rest => max yes.asking no.asking + rest.asking
-  | .inline _ _ _ _ body rest => body.asking + rest.asking
 
 namespace Exec
 
@@ -291,14 +281,28 @@ private def hexOf (bs : EVM.Bytes) : String :=
   .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
 
 /-- The example of a creation that belongs to a certificate, read off its type. -/
-private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
-  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return .null
+private def founded (root pkg init : Name) (need : Nat) : TermElabM (Option Sample) := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return none
   let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root} is not an example"
   unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
     throwError "{root} is about another package"
   audit root (again := true)
-  let x ← evalAs Sample (.const ``Sample []) x
-  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
+  evalAs Sample (.const ``Sample []) x
+
+private def sampleJson (x : Sample) : Json :=
+  .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time),("sender",x.sender)]
+
+private def shownJson (x : Shown) : Json :=
+  let fields (a : Attempt) := [("arguments",.arr (a.args.map toJson).toArray),("value",toJson a.value),("time",toJson a.time),
+    ("sender",toJson a.sender),("others",(a.others.map fun o => Json.mkObj [("answer",toJson o.word),
+      ("callsBack",(o.back.map fun (m,args,pays) => Json.mkObj [("method",.str m),("arguments",.arr (args.map toJson).toArray),("pays",(pays.map toJson).getD .null)]).getD .null)]).getD .null)]
+  .mkObj (fields x.call ++ [("creation",(x.creation.map sampleJson).getD .null),("inside",.bool x.inside),("after",.arr (x.before.map fun a => .mkObj (("method",.str a.method) :: fields a)).toArray)])
+
+/-- The example of an upgrade that belongs to a certificate. -/
+private def renewal (root : Name) : TermElabM (Option (Sample × World.Address)) := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return none
+  let (``Succession.Renewed,#[_,_,_,x,who]) := info.type.getAppFnArgs | return none
+  return some (← evalAs Sample (.const ``Sample []) x,← evalAs World.Address (.const ``World.Address []) who)
 
 /-- The same for an upgrade that succeeds. `creator` creates the contract first, and `sender` upgrades it. -/
 private def renewed (root record init : Name) (need : Nat) : TermElabM Json := do
@@ -363,6 +367,16 @@ elab "core_report " name:ident : command => liftTermElabM do
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  let example_ ← founded (root ++ `example) pkg init need
+  let starts ← match says,args with
+    | ``VerifiedSuccession,#[_,_,_,_,_,_,_,_,c,d] => do
+      let (some C,some (x,who)) := (pair,← renewal (root ++ `renewed)) | pure []
+      C.starts (← evalAs EVM.Bytes (.const ``EVM.Bytes []) c) (← evalAs Nat (.const ``Nat []) d) x who
+    | _,_ => do
+      let (code,some x) := (← bytes init,example_) | pure []
+      P.starts code need x
+  let (trials,_) ← P.trials starts
+  let tried := fun (i : Nat) (row : Json) => row.setObjVal! "example" ((trials[i]?.join.map shownJson).getD .null)
   let first ← match says,args with
     | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
       let (some record,some init) := (b.constName?,c.constName?) | throwError "{info.type}"
@@ -371,8 +385,8 @@ elab "core_report " name:ident : command => liftTermElabM do
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
     ("histories","foreign code at any point"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need P.spec.creation.body build),("example",← founded (root ++ `example) pkg init need),("idle",P.idle),
-    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
+    ("constructor",entry "constructor" need P.spec.creation.body build),("example",(example_.map sampleJson).getD .null),("idle",P.idle),
+    ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).zipIdx.map fun (((m,bare),rs),i) => tried i <|
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
     ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),

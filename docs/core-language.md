@@ -89,6 +89,8 @@ python3 scripts/core.py build Contract.hence package --example '{"arguments": [1
 
 Arguments are numbers in the order of the signature, with arrays written out.
 
+A method can have the same mistake: if its conditions contradict each other or the invariants, it always fails, and the certificate is true but useless. The report therefore shows a successful call of each method under `methods`, with the calls that come before it. Called contracts do not exist in this search. Each of them is played by a simple one that gives the same answer to everything and may call back once. If no successful call is found, `example` is `null` and the script prints a warning. The package is still accepted, since the search can miss calls that need special numbers or answers.
+
 The certificate covers creations with exactly the creation code of the package, followed by the standard ABI encoding of the arguments. It says nothing about any other creation, for example with arguments that are too short, too long or outside of their types. The report repeats this under `creations`.
 
 An `invariant` holds after the constructor and after every successful call:

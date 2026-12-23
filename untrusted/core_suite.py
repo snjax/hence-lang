@@ -42,7 +42,7 @@ The last line of stdout is a JSON object. A verified package reports
                "trust": TEXT, "example": as below, with "creator": N and "sender": A} or null,
    "constructor": ENTRY, "creations": TEXT,
    "example": {"arguments": [N, ...], "value": N, "time": N, "sender": N},
-   "methods": [ENTRY, ...],
+   "methods": [ENTRY with "example": CALL or null, ...],
    "storage": {"queries": Q, "bound": B},
    "callees": [{"contract": NAME, "sourceSha256": H, "creationSha256": H,
                 "runtimeSha256": H}, ...],
@@ -78,6 +78,14 @@ that this code is not limited to instructions which the model of the EVM knows.
 verification. Without it the theorem can be empty: if no creation succeeds, no history
 contains the contract. So the reason "example" rejects a package for which none is found.
 "creations" says which creations the theorem covers.
+
+CALL is one successful call of the method, run in the same way. It is {"arguments": [N, ...],
+"value": N, "time": N, "sender": N, "others": OTHERS, "inside": BOOL, "creation": like "example",
+or null if it is the one of the report, "after": [CALL with "method", ...]}. "after" are the calls
+before it. OTHERS is what every contract does that is called, {"answer": N, "callsBack": {"method": S,
+"arguments": [N, ...], "pays": N or null} or null}, or null if nobody is called. With "inside" the
+call is the one that a called contract makes during the last one of "after". If the search finds no
+call, the example is null. This is no error: the method may be hard to call, or it always fails.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -610,7 +618,14 @@ def check_package(report, package, source, limit, premises=(), others=()):
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+        need(name == "constructor" or "example" in row, f"the report does not say whether a call of {name} is known to succeed")
     return found
+
+
+def uncalled(report):
+    """The methods without an example. A method that upgrades needs code that the search does not have."""
+    upgrades = {(report.get(key) or {}).get("method") for key in ("upgradeable", "upgrade")}
+    return [m["signature"] for m in report["methods"] if not m["example"] and m["signature"] not in upgrades]
 
 
 def check_versions(report, case):

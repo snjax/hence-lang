@@ -171,7 +171,7 @@ else:
 if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
 rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
-             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
+             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]], **(dict() if FAULT == "no-call" else dict(example=None)))
         for m, kinds in KINDS.items()]
 if FAULT == "extra-revert":
     rows[1]["reverts"].append(dict(kind="require", condition="registry is full", line=None))
@@ -446,6 +446,7 @@ class Gate(unittest.TestCase):
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
             "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
+            "no-call": "does not say whether a call",
             "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):

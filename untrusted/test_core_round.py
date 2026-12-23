@@ -51,7 +51,7 @@ for item in abi:
         view = item["stateMutability"] == "view"
         rows.append(dict(signature=item["name"] + "(" + ",".join(x["type"] for x in item["inputs"]) + ")",
                          gas=(100 if FAULT == "gas" else 5000) if view else 200_000, calls=0 if view else 1,
-                         reverts=[] if view else [dict(kind="external-call", condition="the token fails", line=1)]))
+                         reverts=[] if view else [dict(kind="external-call", condition="the token fails", line=1)], example=None))
 print("Checking", source.name)
 print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem="Package.verified",
     histories="foreign code at any point", example=dict(arguments=[], value=0, time=0, sender=1), creations="with the standard encoding",
