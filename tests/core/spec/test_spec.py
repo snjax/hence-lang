@@ -102,6 +102,10 @@ SAME = [
      "require call t.transfer(msg.sender, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
     ("contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }",
      "contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }"),
+    # `to` and `from` stay names of parameters.
+    ("contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { pay x of t to.x += x receive x of t from.x -= x pay x of t to from } }",
+     "contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { require call t.transfer(caller, x) to.x += x "
+     "require call t.transferFrom(caller, self, x) from.x -= x require call t.transfer(from, x) } }"),
     # Public values. The keys of a table become parameters.
     ("contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
      "function two() = 2 * n abi { view n, size = n, z, x = U.x, y = U.y, r, twice = two(), one = 1, first = z[a] } }",

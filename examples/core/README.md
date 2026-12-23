@@ -9,9 +9,9 @@
 | `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
 These files parse and pass the tests below. The exchanges, the pool and the factory also compile, and
-`scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet. `ERC20.hence` holds
-only an interface for other files, and `FixedToken.hence` is valid only together with the constants that
-a token declares.
+`scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet.
+`ERC20.hence` holds only an interface for other files, and `FixedToken.hence` is valid only together
+with the constants that a token declares.
 
 ```
 lake build Hence.Core.Spec.Export Hence.Core.Spec.Remaining

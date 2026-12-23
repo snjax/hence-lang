@@ -413,13 +413,20 @@ private def orElse {α} (first second : P α) : P α := fun ts =>
   | .ok r => .ok r
   | .error _ => second ts
 
+/-- A word that is also free as a name. It is one if an index, a field, arguments or a change follow. -/
+private def acceptWord (word : String) : P Bool := do
+  if (← sees word) && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
+    skip
+    return true
+  return false
+
 /-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
     demand that it succeeds. Without `x` it is the caller. -/
 private def payment (line : Nat) (incoming : Bool) : P Stmt := do
   let amount ← expression
   expect "of"
   let token ← place
-  let other ← if ← accept (if incoming then "from" else "to") then expression
+  let other ← if ← acceptWord (if incoming then "from" else "to") then expression
     else pure (.field (.name "msg") "sender")
   return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
     else .invoke token "transfer" [other,amount]) none []) none
@@ -464,10 +471,7 @@ def statement : Nat → P Stmt
       return .each line i set (← block n)
     if ← accept "invariant" then return .want line (← expression)
     if ← accept "receive" then return ← payment line true
-    -- `pay` can also be a name.
-    if (← sees "pay") && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
-      skip
-      return ← payment line false
+    if ← acceptWord "pay" then return ← payment line false
     if ← accept "return" then return .ret line (← source)
     if (← sees "call") || (← sees "create") then return .perform line (← source)
     let place ← place
