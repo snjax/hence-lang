@@ -278,7 +278,8 @@ def spill(graph, spilled):
             insts += [cfg.Inst("mload", t, (spilled[x],), read=cell(x)) for x, t in temps.items()]
             insts += [store(p, temps.get(x, x)) for p, x in moves]
             term = "jump", term[1], tuple(temps.get(x, x) for p, x in zip(params, term[2]) if p not in spilled)
-        g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term)
+        g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term,
+                                 keeps=tuple(x for x in b.keeps if x not in spilled))
     return g
 
 
@@ -330,7 +331,16 @@ def compile_body(program, places, method, names, options, prefix, base, guard_va
     nodes = opt.simplify(nodes, names)
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
-    return Routine(graph, prefix, options, base)
+    routine = Routine(graph, prefix, options, base)
+    from .hints import missing
+    while lost := missing(routine):
+        new = {b: tuple(sorted({*graph.blocks[b].keeps, *(x for x in xs if x not in graph.leaves)})) for b, xs in lost.items()}
+        if all(xs == graph.blocks[b].keeps for b, xs in new.items()):
+            break
+        for b, xs in new.items():
+            graph.blocks[b].keeps = xs
+        routine = Routine(graph, prefix, options, base)
+    return routine
 
 
 def invoked(nodes, out):
