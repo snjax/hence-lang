@@ -217,8 +217,16 @@ def storage(hints):
     layout = hints["layout"]
     return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
                       f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                           for t, p in hints["places"].items())}
+            "places": rows(place(name, p, hints["places"]) for name, p in hints["places"].items())}
+
+
+def place(name, p, places):
+    """A table and its word. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
+    table, _, last = name.rpartition(".")
+    part = ""
+    if f"{table}.0" in places and (last == "length" or last.isdigit()):
+        name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
+    return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
 
 
 def record(fields):
@@ -365,21 +373,28 @@ def expensive(main, limit):
 
 def endless(part):
     """A place in a loop that has no annotated head, or None. It looks at jumps to fixed targets only.
-    The engine would follow such a loop round by round and give no answer."""
+    The engine would follow such a loop round by round and give no answer. The creation code of a child
+    is data here, whatever its bytes look like: nothing jumps into it."""
     code = part.runtime
     known = [l["cut"] for l in loops] if isinstance(loops := part.hints.get("loops", []), list) else []
     heads = {c["pc"] for c in part.hints.get("cuts", []) if c.get("law") or c.get("id") in known}
-    after, pc, target = {}, 0, None
-    while pc < len(code):
+    after, todo = {}, [(0, None)]
+    while todo:
+        pc, target = todo.pop()
+        if pc in after or pc >= len(code):
+            continue
         op, size = code[pc], max(0, code[pc] - 0x5f) if code[pc] <= 0x7f else 0
         there = [] if op in (0x00, 0x56, 0xf3, 0xfd, 0xfe, 0xff) else [pc + 1 + size]
         if op in (0x56, 0x57) and target is not None:
             there.append(target)
         after[pc] = [x for x in there if x not in heads]
-        target = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
-        pc += 1 + size
+        pushed = int.from_bytes(code[pc + 1:pc + 1 + size], "big") if 0x5f <= op <= 0x7f else None
+        todo += [(x, pushed) for x in there]
+        # It can also be the place where a shared function returns to.
+        if pushed is not None and code[pushed:pushed + 1] == b"\x5b":
+            todo.append((pushed, None))
     done, open_ = set(), set()
-    for start in after:
+    for start in sorted(after):
         path = [(start, iter(after[start]))] if start not in done else []
         open_.update(pc for pc, _ in path)
         while path:

@@ -396,6 +396,9 @@
   "6 proved",
   "7 proved"
  ],
+ "tests/core/small/Raised.hence": [
+  "7 proved"
+ ],
  "tests/core/small/Ramp.hence": [
   "5 proved"
  ],
@@ -408,11 +411,17 @@
  "tests/core/small/RootAfter.hence": [
   "10 proved"
  ],
+ "tests/core/small/RootOf.hence": [
+  "9 proved"
+ ],
  "tests/core/small/RootOfSums.hence": [
   "6 proved"
  ],
  "tests/core/small/RootStored.hence": [
   "6 proved"
+ ],
+ "tests/core/small/Scale.hence": [
+  "7 proved"
  ],
  "tests/core/small/Season.hence": [
   "8 proved"
@@ -424,6 +433,14 @@
   "6 proved",
   "6 proved",
   "6 proved"
+ ],
+ "tests/core/small/Sign.hence": [
+  "8 proved",
+  "0 proved"
+ ],
+ "tests/core/small/SignV2.hence": [
+  "23 proved",
+  "0 proved"
  ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",

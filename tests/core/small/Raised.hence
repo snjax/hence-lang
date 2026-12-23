@@ -1,0 +1,16 @@
+// VERIFIED
+// A power whose exponent is an argument of the constructor. The loop ends because the exponent is bounded.
+contract Raised {
+  state precision: UInt
+  state shares: UInt
+  const most = 2^256 - 1
+  invariant shares <= most
+  constructor(places: UInt, initial: UInt) {
+    require places <= 18
+    let amount = initial * 10^places
+    require amount <= most
+    precision = places
+    shares = amount
+  }
+  external view total() = shares
+}

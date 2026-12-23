@@ -49,6 +49,7 @@ def W.put (ws : List W) : W → W
   | .word b off => .word (b.put ws) off
   | .sel e k => .sel (turn ws e) (k.put ws)
   | .tsel e k => .tsel (turn ws e) (k.put ws)
+  | .fetch b k => .fetch (b.put ws) (k.put ws)
   | .hash a => .hash (a.put ws)
   | .cons a b => .cons (a.put ws) (b.put ws)
   | w => w
@@ -127,6 +128,8 @@ theorem W.put_both (t : W) : (t.put ws).den σ = t.den (σ.put ws) ∧ (t.put ws
     constructor <;> simp only [W.put,W.den,W.bytes,ih.1,ih.2,Val.put_store,Val.put_tstore]
   | bin _ _ _ ha hb => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1]
   | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1,hm.1]
+  | fetch b _ ih =>
+    exact ⟨by simp only [W.put,W.den,ih.1,b.put_buf],by rw [W.put,W.bytes,W.bytes] <;> (intros; contradiction)⟩
 
 theorem W.put_den (t : W) : (t.put ws).den σ = t.den (σ.put ws) := t.put_both.1
 

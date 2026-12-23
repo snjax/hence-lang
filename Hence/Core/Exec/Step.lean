@@ -97,6 +97,10 @@ def symCopy (s : Sym) (b : Buf) (dst src n : W) (rest : List W) : Move :=
   | some d, some o, some k =>
     .go (3+3*words k+grow s d k) 0
       {s.step rest with mem := s.mem.put d (Mem.slice [⟨.buf b,o,k⟩] 0 k)}
+  | some d, none, some k =>
+    -- one word from a place that the input names
+    if k = 32 then .go (3+3*words 32+grow s d 32) 0 {s.step rest with mem := s.mem.put d [⟨.word (.fetch b src),0,32⟩]}
+    else .stuck "symbolic copy range"
   | _, _, _ => .stuck "symbolic copy range"
 
 def symLog (s : Sym) (count : Nat) (off n : W) (rest : List W) : Move :=
@@ -240,7 +244,7 @@ def symSpecial (c : Code) (s : Sym) : Nat → List W → Move
   | 0x35, off :: r =>
     match off.num? with
     | some o => .go 3 0 (s.step (.word .data o :: r))
-    | none => .stuck "symbolic calldata offset"
+    | none => .go 3 0 (s.step (.fetch .data off :: r))
   | 0x37, dst :: src :: n :: r => symCopy s .data dst src n r
   | 0x39, dst :: src :: n :: r => symCopy s .code dst src n r
   | 0x3b, a :: r =>

@@ -13,7 +13,7 @@ def W.weight : W → Nat
   | .un _ a | .hash a => a.weight+1
   | .bin _ a b | .cons a b => a.weight+b.weight+1
   | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
-  | .sel _ k | .tsel _ k => k.weight+1
+  | .sel _ k | .tsel _ k | .fetch _ k => k.weight+1
   | _ => 0
 
 /-- Results that later code tends to use several times get a name. This keeps
