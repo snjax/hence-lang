@@ -9,25 +9,19 @@ transition can take the rest of a known sum.
 namespace Hence.Core.Spec
 variable {p : Spec} {s t : State} {b : Caps}
 
+/-- One storage word holds each entry whose keys have the declared types. -/
+def Words (p : Spec) (s : State) : Prop := ∀ t ∈ p.tables, ∀ ks, keysFit t.keys ks → s t.name ks < 2^256
+
 /-- The state of a deployed contract between two calls. -/
 structure Stored (p : Spec) (s : State) : Prop where
   valid : Valid p s
-  word : ∀ t ks, s t ks < 2^256
+  word : Words p s
 
 /- ## Bounds -/
 
 theorem Bounded.uncons {a : Option Nat} {us : List (Option Nat)} {k : Nat} {ks : List Nat}
     (h : Bounded (a :: us) (k :: ks)) : Below a k ∧ Bounded us ks :=
   ⟨h.2 0 a k rfl rfl,by simpa using h.1,fun i x v hx hv => h.2 (i+1) x v (by simpa using hx) (by simpa using hv)⟩
-
-theorem Low.words (typed : Typed p.tables s) (word : ∀ t ks, s t ks < 2^256) : Low (.words p) s := by
-  intro t us ks known m hm
-  have := word t ks
-  cases e : p.declared t us with
-  | none => simp only [Caps.words,e,Option.some.injEq] at hm; omega
-  | some n =>
-    have := Low.declared typed t us ks known n e
-    simp only [Caps.words,e,Option.some.injEq] at hm; omega
 
 theorem Low.min {a b : Caps} (x : Low a s) (y : Low b s) : Low (a.min b) s := by
   intro t us ks known m hm
@@ -41,7 +35,7 @@ theorem Low.min {a b : Caps} (x : Low a s) (y : Low b s) : Low (a.min b) s := by
 
 def Cap.True (s : State) (c : Cap) : Prop := ∀ ks, c.contains ks = true → s c.table ks < c.limit
 
-theorem box_covers : ∀ {box : List (Nat × Option Nat)} {us : List (Option Nat)} {ks : List Nat},
+private theorem box_covers : ∀ {box : List (Nat × Option Nat)} {us : List (Option Nat)} {ks : List Nat},
     box.length = us.length → ((box.zip us).all fun ((lo,hi),u) => lo == 0 && hi.all fun h => u.any (· ≤ h)) = true →
     Bounded us ks → box.length = ks.length ∧ ((box.zip ks).all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true
   | [], [], ks, _, _, known => ⟨by simpa using known.1,by simp⟩
@@ -71,7 +65,7 @@ theorem Cap.covers_contains {c : Cap} {us : List (Option Nat)} {ks : List Nat} (
     simp only [e,Option.all_some,Bool.and_eq_true,beq_iff_eq] at h ⊢
     exact box_covers h.1 h.2 known
 
-theorem least_mem : ∀ {ns : List Nat} {n : Nat}, least ns = some n → n ∈ ns
+private theorem least_mem : ∀ {ns : List Nat} {n : Nat}, least ns = some n → n ∈ ns
   | a :: ns, n, h => by
     simp only [least,Option.some.injEq] at h
     cases e : least ns with
@@ -84,7 +78,7 @@ theorem least_mem : ∀ {ns : List Nat} {n : Nat}, least ns = some n → n ∈ n
       · rw [Nat.min_eq_left l] at h; exact h ▸ List.mem_cons_self
       · rw [Nat.min_eq_right (by omega)] at h; exact h ▸ List.mem_cons_of_mem _ this
 
-theorem mem_tuples : ∀ {us : List (Option Nat)} {all : List (List Nat)} {ks : List Nat},
+private theorem mem_tuples : ∀ {us : List (Option Nat)} {all : List (List Nat)} {ks : List Nat},
     tuples us = some all → Bounded us ks → ks ∈ all
   | [], all, ks, h, known => by
     cases h
@@ -104,7 +98,7 @@ theorem mem_tuples : ∀ {us : List (Option Nat)} {all : List (List Nat)} {ks : 
       · cases h
         exact List.mem_flatMap.mpr ⟨k,List.mem_range.mpr (below u rfl),List.mem_map.mpr ⟨ks,mem_tuples e known,rfl⟩⟩
 
-theorem mapM_mem {α β} {f : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
+private theorem mapM_mem {α β} {f : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
     ∀ x ∈ xs, ∃ y ∈ ys, f x = some y
   | [], _, _, _, m => by cases m
   | a :: xs, ys, h, x, m => by
@@ -121,7 +115,7 @@ theorem mapM_mem {α β} {f : α → Option β} : ∀ {xs : List α} {ys : List 
         · obtain ⟨y,hy,e⟩ := mapM_mem es x m
           exact ⟨y,List.mem_cons_of_mem _ hy,e⟩
 
-theorem le_foldl_max : ∀ (ns : List Nat) (a : Nat), a ≤ ns.foldl max a ∧ ∀ n ∈ ns, n ≤ ns.foldl max a
+private theorem le_foldl_max : ∀ (ns : List Nat) (a : Nat), a ≤ ns.foldl max a ∧ ∀ n ∈ ns, n ≤ ns.foldl max a
   | [], a => ⟨Nat.le_refl a,by simp⟩
   | n :: ns, a => by
     obtain ⟨x,y⟩ := le_foldl_max ns (max a n)
@@ -154,9 +148,22 @@ theorem Low.of {cs : List Cap} (h : ∀ c ∈ cs, c.True s) : Low (.of cs) s := 
         obtain ⟨n,hn,e⟩ := mapM_mem em ks (mem_tuples et known)
         exact hm ▸ Nat.lt_of_lt_of_le (use _ _ e fun _ => id) ((le_foldl_max ns 0).2 n hn)
 
+private theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
+    (((tys.map fun t => (0,t.bound)).zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true → keysFit tys at'
+  | [], [], _, _ => trivial
+  | t :: tys, a :: at', len, h => by
+    simp only [List.map_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at h
+    exact ⟨h.1.2,keysFit_of (by simpa using len) h.2⟩
+
+theorem Low.words (typed : Typed p.tables s) (word : Words p s) : Low (.words p) s := by
+  refine .min (.declared typed) (.of fun c hc ks inside => ?_)
+  obtain ⟨t,ht,rfl⟩ := List.mem_map.mp hc
+  simp only [Cap.contains,Option.all_some,Bool.and_eq_true,beq_iff_eq] at inside
+  exact word t ht ks (keysFit_of (by simpa using inside.1) inside.2)
+
 /- ### What the invariants say about single entries -/
 
-theorem parts_le {env : List Nat} : ∀ (x : Expr) (n v : Nat), x.eval s nobody env = some v → v ≤ n →
+private theorem parts_le {env : List Nat} : ∀ (x : Expr) (n v : Nat), x.eval s nobody env = some v → v ≤ n →
     ∀ q ∈ x.parts n, ∃ vs, evalAll s nobody env q.2.1 = some vs ∧ s q.1 vs ≤ q.2.2
   | x, n, v, ev, le, q, hq => by
     unfold Expr.parts at hq
@@ -200,7 +207,7 @@ theorem parts_le {env : List Nat} : ∀ (x : Expr) (n v : Nat), x.eval s nobody 
           exact parts_le x (n/k) a ex ((Nat.le_div_iff_mul_le (by omega)).mpr (by rw [Nat.mul_comm]; omega)) q hq
     · cases hq
 
-theorem caps_true {box : List Expr → Option (List (Nat × Option Nat))} {e : Expr}
+private theorem caps_true {box : List Expr → Option (List (Nat × Option Nat))} {e : Expr}
     (h : ∀ ks b, box ks = some b → ∀ at', (Cap.mk "" (some b) 0).contains at' = true →
       ∃ env, e.True s nobody env ∧ ∀ vs, evalAll s nobody env ks = some vs → vs = at') :
     ∀ c ∈ e.caps box, c.True s := by
@@ -246,7 +253,7 @@ theorem caps_true {box : List Expr → Option (List (Nat × Option Nat))} {e : E
       exact z.mpr rfl hw.symm
   · cases hcap
 
-theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List (Nat × Option Nat)}, single ks = some box →
+private theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List (Nat × Option Nat)}, single ks = some box →
     ∀ {at' vs : List Nat}, box.length = at'.length →
     ((box.zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true →
     evalAll s nobody env ks = some vs → vs = at'
@@ -273,7 +280,7 @@ theorem single_eval {env : List Nat} : ∀ {ks : List Expr} {box : List (Nat × 
         congr 1
         omega
 
-theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.length) {vs : List Nat}
+private theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.length) {vs : List Nat}
     (h : evalAll s nobody at' ((List.range tys.length).map .var) = some vs) : vs = at' := by
   have go : ∀ (ns vs : List Nat), (∀ i ∈ ns, i < at'.length) →
       evalAll s nobody at' (ns.map .var) = some vs → vs = ns.map (at'[·]!) := by
@@ -294,13 +301,6 @@ theorem whole_eval {tys : List Ty} {at' : List Nat} (len : tys.length = at'.leng
   rw [go _ vs (by simp [len]) h,len]
   exact List.ext_getElem (by simp) fun i a b => by simp [b]
 
-theorem keysFit_of : ∀ {tys : List Ty} {at' : List Nat}, tys.length = at'.length →
-    (((tys.map fun t => (0,t.bound)).zip at').all fun ((lo,hi),k) => lo ≤ k && hi.all (k < ·)) = true → keysFit tys at'
-  | [], [], _, _ => trivial
-  | t :: tys, a :: at', len, h => by
-    simp only [List.map_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true] at h
-    exact ⟨h.1.2,keysFit_of (by simpa using len) h.2⟩
-
 theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s := by
   cases r with
   | holds e =>
@@ -319,7 +319,7 @@ theorem Rule.caps_true {r : Rule} (h : r.Holds s) : ∀ c ∈ r.caps, c.True s :
     · cases hb
   | sum | grows => intro c hc; cases hc
 
-theorem mem_le_sum {α} (f : α → Nat) {x : α} : ∀ {xs : List α}, x ∈ xs → f x ≤ (xs.map f).sum
+private theorem mem_le_sum {α} (f : α → Nat) {x : α} : ∀ {xs : List α}, x ∈ xs → f x ≤ (xs.map f).sum
   | a :: xs, h => by
     simp only [List.map_cons,List.sum_cons]
     rcases List.mem_cons.mp h with rfl | h
@@ -334,7 +334,7 @@ theorem Total.entry {T : String} {n : Nat} (h : Total s T n) (ks : List Nat) : s
     rw [← this]
     exact mem_le_sum _ (mem_distinct.mpr (cover ks z))
 
-theorem nobody_real : nobody.Real := by constructor <;> decide
+private theorem nobody_real : nobody.Real := by constructor <;> decide
 
 theorem Rule.sums_true {r : Rule} (low : Low b s) (h : r.Holds s) : ∀ c ∈ r.sums b, c.True s := by
   cases r with
@@ -359,7 +359,7 @@ theorem Low.stored (h : Stored p s) : Low (.stored p) s := by
 /- ## Open values -/
 
 mutual
-theorem reads_eval (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads T = true → s T = t T) →
+private theorem reads_eval (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads T = true → s T = t T) →
     e.eval s c env = e.eval t c env
   | .lit _, _ | .var _, _ | .ctx _, _ => rfl
   | .read T keys, h => by
@@ -372,7 +372,7 @@ theorem reads_eval (c : Ctx) (env : List Nat) : ∀ (e : Expr), (∀ T, e.reads 
     simp only [Expr.reads,Bool.or_eq_true] at h
     rw [Expr.eval,Expr.eval,reads_eval c env x fun T h' => h T (.inl (.inl h')),
       reads_eval c env y fun T h' => h T (.inl (.inr h')),reads_eval c env z fun T h' => h T (.inr h')]
-theorem readsAny_eval (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T, readsAny T es = true → s T = t T) →
+private theorem readsAny_eval (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T, readsAny T es = true → s T = t T) →
     evalAll s c env es = evalAll t c env es
   | [], _ => rfl
   | e :: es, h => by
@@ -381,7 +381,7 @@ theorem readsAny_eval (c : Ctx) (env : List Nat) : ∀ (es : List Expr), (∀ T,
 end
 
 /-- The open entry `k` takes whatever the smaller entries `g` leave of the sum. -/
-theorem sum_refill {f g : List Nat → Nat} {n : Nat} {u : List (List Nat)} (k : List Nat)
+private theorem sum_refill {f g : List Nat → Nat} {n : Nat} {u : List (List Nat)} (k : List Nat)
     (cover : ∀ x, f x ≠ 0 → x ∈ u) (sum : ∀ ks : List (List Nat), ks.Nodup → u ⊆ ks → (ks.map f).sum = n)
     (less : ∀ x, g x ≤ f x) (zero : g k = 0) : ∃ v ≤ n,
     let h := fun x => if x = k then v else g x
@@ -408,12 +408,12 @@ theorem sum_refill {f g : List Nat → Nat} {n : Nat} {u : List (List Nat)} (k :
       have := less x
       omega
 
-theorem deltas_none {us : List Update} {T : String} (h : ∀ u ∈ us, u.table ≠ T) (ks : List Nat) : deltas us T ks = [] := by
+private theorem deltas_none {us : List Update} {T : String} (h : ∀ u ∈ us, u.table ≠ T) (ks : List Nat) : deltas us T ks = [] := by
   simp only [deltas,List.map_eq_nil_iff,List.filter_eq_nil_iff]
   intro u hu
   simp [h u hu]
 
-theorem only_debits {ds : List Delta} (h : ∀ d ∈ ds, (∃ n, d = .sub n) ∨ ∃ k, d = .solve k) (v : Nat) :
+private theorem only_debits {ds : List Delta} (h : ∀ d ∈ ds, (∃ n, d = .sub n) ∨ ∃ k, d = .solve k) (v : Nat) :
     credits ds = 0 ∧ result ds v = v - debits ds := by
   have a : assigned ds = [] := by
     simp only [assigned,List.filterMap_eq_nil_iff]
@@ -424,7 +424,7 @@ theorem only_debits {ds : List Delta} (h : ∀ d ∈ ds, (∃ n, d = .sub n) ∨
     rcases h d hd with ⟨n,rfl⟩ | ⟨k,rfl⟩ <;> rfl
   exact ⟨b,by simp [result,a,b]⟩
 
-theorem restores_kind {T table : String} {d : Delta} : restores p T table d.kind = restores p T table d := by
+private theorem restores_kind {T table : String} {d : Delta} : restores p T table d.kind = restores p T table d := by
   cases d <;> rfl
 
 /-- If only a covered part of a known sum moves, the open entry has a value that
@@ -569,7 +569,7 @@ theorem restored {T : String} {us : List Update} (low : Low b s) (valid : Valid 
 
 /- ## The shorter list -/
 
-theorem balances_sound {body : Body} {T : String} (h : body.balances p b = some T) :
+private theorem balances_sound {body : Body} {T : String} (h : body.balances p b = some T) :
     (∀ w ∈ body.writes, restores p T w.1 w.2 = true) ∧
     (∃ i ∈ p.invariants, ∃ total, i.rule = .sum T total ∧
       ∀ r ∈ p.tables, r.name = T → ∀ n, r.value.bound = some n → total.exceeds b [] n = false) ∧
@@ -612,7 +612,7 @@ theorem Limits.stored_knows (m : Method) : p.Knows false (.stored p m) (Stored p
 /-- The state of a contract whose constructor has not finished. -/
 structure Fresh (p : Spec) (s : State) : Prop where
   typed : Typed p.tables s
-  word : ∀ t ks, s t ks < 2^256
+  word : Words p s
 
 theorem Limits.words_knows (m : Method) : p.Knows true ⟨.words p,false⟩ (Fresh p) m :=
   ⟨fun _ => True,⟨Fresh.typed,fun h => .words h.typed h.word,nofun⟩,fun _ _ _ _ _ => trivial⟩
@@ -625,14 +625,14 @@ variable {p : Core.Spec} {c : Ctx} {why : Failure}
 
 /-- The shorter list explains every failure of a call to a deployed contract. -/
 theorem Spec.enter_remaining (formed : p.formed = true) (real : c.Real) {s : State} (stored : Stored p s)
-    {i : Input} (h : (p.enter s c i).CanFail (Stored p) why) :
+    {i : Input} (h : (p.enter s c i).CanFailIn (Stored p) why) :
     p.Unknown i ∨ ∃ title m args, Listed p (Stored p) p.remaining title m false s c args why :=
   enter_table formed Limits.stored_knows real stored h
 
 /-- The shorter list explains every failure of the constructor. -/
 theorem Spec.create_remaining (formed : p.formed = true) (real : c.Real) {args : List Nat}
-    (h : (p.create c args).CanFail (Fresh p) why) :
+    (h : (p.create c args).CanFailIn (Fresh p) why) :
     Listed p (Fresh p) p.remaining "constructor" p.creation true State.empty c args why :=
-  create_table formed (Limits.words_knows _) real ⟨typed_empty formed,fun _ _ => Nat.two_pow_pos 256⟩ h
+  create_table formed (Limits.words_knows _) real ⟨start_typed formed,fun _ _ _ _ => Nat.two_pow_pos 256⟩ h
 
 end Hence.Core

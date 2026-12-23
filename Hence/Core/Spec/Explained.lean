@@ -692,16 +692,16 @@ structure Revert.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input :
 
 /-- Some answers of the other contracts lead to this failure. An open window
     lets them change the state, but only to one with values of the declared types. -/
-inductive Trace.Reaches (G : State → Prop) (why : Failure) (points : List Point) : Trace → Prop
-  | now : Reaches G why points (.fail why points)
-  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : Reaches G why points (k s r)) :
-      Reaches G why points (.call q w k)
+inductive Trace.ReachesIn (G : State → Prop) (why : Failure) (points : List Point) : Trace → Prop
+  | now : ReachesIn G why points (.fail why points)
+  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : ReachesIn G why points (k s r)) :
+      ReachesIn G why points (.call q w k)
 
 section
 variable {G : State → Prop} {K : Update → Prop} {l : Limits} {cap : Caps} {R : List Revert} {first : Bool} {m : Method} {input : List Nat}
 
 def Explained (p : Spec) (G : State → Prop) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (R : List Revert) (t : Trace) : Prop :=
-  ∀ why points, t.Reaches G why points → ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why
+  ∀ why points, t.ReachesIn G why points → ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why
 
 theorem explained_fail {why : Failure} {points : List Point}
     (h : ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why) : Explained p G first c m input R (.fail why points) := by
@@ -1675,13 +1675,18 @@ end
 
 /-- Some answers of the other contracts lead to this failure. With an open window
     they find or leave the contract in a state from `G`. -/
-inductive Flow.CanFail (G : State → Prop) (why : Failure) : Flow → Prop
-  | now : CanFail G why (.fail why)
-  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : CanFail G why (k s r)) :
-      CanFail G why (.call q w k)
+inductive Flow.CanFailIn (G : State → Prop) (why : Failure) : Flow → Prop
+  | now : CanFailIn G why (.fail why)
+  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : CanFailIn G why (k s r)) :
+      CanFailIn G why (.call q w k)
 
-theorem Trace.reaches {G : State → Prop} {why : Failure} {t : Trace} (h : t.flow.CanFail G why) :
-    ∃ points, t.Reaches G why points := by
+/-- The same for all states with values of the declared types. -/
+abbrev Flow.CanFail (tables : List Table) (why : Failure) (f : Flow) : Prop := f.CanFailIn (Typed tables) why
+abbrev Trace.Reaches (p : Spec) (why : Failure) (points : List Point) (t : Trace) : Prop :=
+  t.ReachesIn (Typed p.tables) why points
+
+theorem Trace.reaches {G : State → Prop} {why : Failure} {t : Trace} (h : t.flow.CanFailIn G why) :
+    ∃ points, t.ReachesIn G why points := by
   generalize e : t.flow = f at h
   induction h generalizing t with
   | now =>
@@ -1697,8 +1702,8 @@ theorem Trace.reaches {G : State → Prop} {why : Failure} {t : Trace} (h : t.fl
 /-- Every failure that `Permits` accepts can happen in this sense. -/
 theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) :
     ∀ {calls : List Exchange} {f : Flow}, f.Permits calls (.failure why) →
-    (∀ x ∈ calls, G x.state) → f.CanFail G why := by
-  have sure : ∀ {g : Flow}, g.Fails why → g.CanFail G why := by
+    (∀ x ∈ calls, G x.state) → f.CanFailIn G why := by
+  have sure : ∀ {g : Flow}, g.Fails why → g.CanFailIn G why := by
     intro g h
     induction h with
     | now => exact .now
@@ -1727,20 +1732,29 @@ theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (g
 def Listed (p : Spec) (G : State → Prop) (table : List (String × List Revert)) (title : String) (m : Method)
     (first : Bool) (s : State) (c : Ctx) (args : List Nat) (why : Failure) : Prop :=
   ∃ rows, (title,rows) ∈ table ∧ ∃ r ∈ rows, ∃ points,
-    (m.trace p first s c args).Reaches G why points ∧ ∃ pt ∈ points, r.Holds p first c m args pt why
+    (m.trace p first s c args).ReachesIn G why points ∧ ∃ pt ∈ points, r.Holds p first c m args pt why
 
 section
 variable {G : State → Prop} {K : Update → Prop} {l : Limits}
 
-theorem Method.failure_listed {first : Bool} (fine : Fine p first l G K) (real : c.Real) {m : Method}
+theorem Method.failure_known {first : Bool} (fine : Fine p first l G K) (real : c.Real) {m : Method}
     (mild : Allows K m.body.writes) {s : State} (good : G s) (formed : m.formed p = true) {args : List Nat} {why : Failure}
-    (h : (m.flow p first s c args).CanFail G why) :
-    ∃ r ∈ m.rows p l, ∃ points, (m.trace p first s c args).Reaches G why points ∧
+    (h : (m.flow p first s c args).CanFailIn G why) :
+    ∃ r ∈ m.rows p l, ∃ points, (m.trace p first s c args).ReachesIn G why points ∧
       ∃ pt ∈ points, r.Holds p first c m args pt why := by
   rw [← method_flow] at h
   obtain ⟨points,reach⟩ := Trace.reaches h
   obtain ⟨r,hr,pt,hpt,holds⟩ := method_explained fine real m mild good formed args why points reach
   exact ⟨r,hr,points,reach,pt,hpt,holds⟩
+
+theorem typed_fine (first : Bool) : Fine p first ⟨p.declared,false⟩ (Typed p.tables) fun _ => True :=
+  ⟨id,.declared,nofun⟩
+
+theorem Method.failure_listed (real : c.Real) {first : Bool} {m : Method} {s : State} (typed : Typed p.tables s)
+    (formed : m.formed p = true) {args : List Nat} {why : Failure} (h : (m.flow p first s c args).CanFail p.tables why) :
+    ∃ r ∈ m.reverts p, ∃ points, (m.trace p first s c args).Reaches p why points ∧
+      ∃ pt ∈ points, r.Holds p first c m args pt why :=
+  Method.failure_known (typed_fine first) real (fun _ _ _ _ _ => trivial) typed formed h
 
 end
 end Hence.Core.Spec
@@ -1760,7 +1774,7 @@ def Spec.Knows (p : Core.Spec) (first : Bool) (l : Limits) (G : State → Prop) 
   ∃ K, Fine p first l G K ∧ Allows K m.body.writes
 
 theorem Spec.enter_table (formed : p.formed = true) (fine : ∀ m, p.Knows false (later m) G m) (real : c.Real) {s : State}
-    (good : G s) {i : Input} {why : Failure} (h : (p.enter s c i).CanFail G why) :
+    (good : G s) {i : Input} {why : Failure} (h : (p.enter s c i).CanFailIn G why) :
     p.Unknown i ∨ ∃ title m args, Listed p G (p.table first later) title m false s c args why := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
   obtain ⟨⟨⟨_,_⟩,methods⟩,receive⟩ := formed
@@ -1774,7 +1788,7 @@ theorem Spec.enter_table (formed : p.formed = true) (fine : ∀ m, p.Knows false
       rw [e] at h
       have ⟨f,empty⟩ := receive m (by simp [e])
       obtain ⟨_,fine,mild⟩ := fine m
-      obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed fine real mild good f h
+      obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_known fine real mild good f h
       refine .inr ⟨"receive()",m,[],(m.rows p (later m)).filter (·.cause != .arguments),?_,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
       · simp only [Spec.table,List.mem_append]
         exact .inr (by simp [e])
@@ -1794,41 +1808,41 @@ theorem Spec.enter_table (formed : p.formed = true) (fine : ∀ m, p.Knows false
       rw [e] at h
       have mem := List.mem_of_find?_eq_some e
       obtain ⟨_,fine,mild⟩ := fine m
-      obtain ⟨r,hr,rest⟩ := Method.failure_listed fine real mild good (methods m mem) h
+      obtain ⟨r,hr,rest⟩ := Method.failure_known fine real mild good (methods m mem) h
       refine .inr ⟨m.canonical,m,args,_,?_,r,hr,rest⟩
       simp only [Spec.table,List.mem_append,List.mem_cons]
       exact .inl (.inr (List.mem_map.mpr ⟨m,mem,rfl⟩))
 
 theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first p.creation) G p.creation) (real : c.Real)
-    (good : G State.empty) {args : List Nat} {why : Failure} (h : (p.create c args).CanFail G why) :
+    (good : G State.empty) {args : List Nat} {why : Failure} (h : (p.create c args).CanFailIn G why) :
     Listed p G (p.table first later) "constructor" p.creation true State.empty c args why := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
   obtain ⟨⟨⟨_,creation⟩,_⟩,_⟩ := formed
   obtain ⟨_,fine,mild⟩ := fine
-  obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed fine real mild good creation h
+  obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_known fine real mild good creation h
   refine ⟨_,List.mem_cons_self,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
   have := holds.cause
   simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
   constructor <;> intro e <;> rw [e] at this <;> exact this
 
-theorem Spec.typed_empty (formed : p.formed = true) : Typed p.tables State.empty := by
+theorem Spec.start_typed (formed : p.formed = true) : Typed p.tables State.empty := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
   exact fun t ht _ => formed.1.1.1 t ht
 
 theorem Spec.typed_knows (first : Bool) (m : Method) : p.Knows first ⟨p.declared,false⟩ (Typed p.tables) m :=
-  ⟨fun _ => True,⟨id,.declared,nofun⟩,fun _ _ _ _ _ => trivial⟩
+  ⟨fun _ => True,typed_fine first,fun _ _ _ _ _ => trivial⟩
 
 /-- The list printed by `hence explain` is complete. A call can fail only if the
     contract has no such method or if one of the listed conditions is true. -/
 theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State} (typed : Typed p.tables s)
-    {i : Input} {why : Failure} (h : (p.enter s c i).CanFail (Typed p.tables) why) :
+    {i : Input} {why : Failure} (h : (p.enter s c i).CanFail p.tables why) :
     p.Unknown i ∨ ∃ title m args, Listed p (Typed p.tables) p.reverts title m false s c args why :=
   enter_table formed (typed_knows false) real typed h
 
 theorem Spec.create_listed (formed : p.formed = true) (real : c.Real) {args : List Nat} {why : Failure}
-    (h : (p.create c args).CanFail (Typed p.tables) why) :
+    (h : (p.create c args).CanFail p.tables why) :
     Listed p (Typed p.tables) p.reverts "constructor" p.creation true State.empty c args why :=
-  create_table formed (typed_knows true _) real (typed_empty formed) h
+  create_table formed (typed_knows true _) real (start_typed formed) h
 
 /-- The hypothesis of these theorems holds for everything the parser returns. -/
 theorem Spec.parse_formed {source : String} (h : parse source = .ok p) : p.formed = true := by
