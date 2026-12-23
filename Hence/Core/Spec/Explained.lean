@@ -266,9 +266,58 @@ theorem Ty.has_iff (t : Ty) (n : Nat) : t.has n = true ↔ Below t.bound n := by
   unfold Ty.has Below
   cases t.bound <;> simp
 
+theorem Bounded.nil : Bounded [] [] := ⟨rfl,by simp⟩
+
+theorem Bounded.cons {b : Option Nat} {k : List (Option Nat)} {v : Nat} {vs : List Nat} (h : Below b v)
+    (t : Bounded k vs) : Bounded (b :: k) (v :: vs) := by
+  refine ⟨by simp [t.1],fun i a w ha hw => ?_⟩
+  cases i with
+  | zero => simp only [List.getElem?_cons_zero,Option.some.injEq] at ha hw; subst ha hw; exact h
+  | succ i => exact t.2 i a w (by simpa using ha) (by simpa using hw)
+
+/-- The bounds of the tables are true in this state. -/
+def Low (cap : Caps) (s : State) : Prop := ∀ t us ks, Bounded us ks → Below (cap t us) (s t ks)
+
+/-- What `l` claims is true in all states of `G` for updates of `K`. -/
+structure Fine (p : Spec) (first : Bool) (l : Limits) (G : State → Prop) (K : Update → Prop) : Prop where
+  typed : ∀ {s}, G s → Typed p.tables s
+  low : ∀ {s}, G s → Low l.caps s
+  solves : l.solves = true → ∀ {s us}, G s → (∀ u ∈ us, K u) → (∃ u ∈ us, ∃ k, u.delta = .solve k) →
+    (∀ u ∈ us, clash (deltas us u.table u.keys) = false ∧ funded (deltas us u.table u.keys) (s u.table u.keys) = true) →
+    ∃ t, Solution p first us s t
+
+/-- Every value of such an update is in `K`. -/
+def Allows (K : Update → Prop) (writes : List (String × Delta)) : Prop :=
+  ∀ w ∈ writes, ∀ keys d, d.kind = w.2 → K ⟨w.1,keys,d⟩
+
+theorem Allows.left {K : Update → Prop} {a b} (h : Allows K (a ++ b)) : Allows K a :=
+  fun w m => h w (List.mem_append_left _ m)
+
+theorem Allows.right {K : Update → Prop} {a b} (h : Allows K (a ++ b)) : Allows K b :=
+  fun w m => h w (List.mem_append_right _ m)
+
+theorem Change.eval_kind {ch : Change} {f : Frame} {d : Delta} (h : ch.eval f c = some d) : d.kind = ch.kind := by
+  cases ch with
+  | solve => cases h; rfl
+  | set e | add e | sub e =>
+    simp only [Change.eval] at h
+    cases ev : f.eval c e <;> simp [ev] at h
+    subst h; rfl
+
+theorem Low.declared {s : State} (typed : Typed p.tables s) : Low p.declared s := by
+  intro t us ks _ m hm
+  simp only [Spec.declared] at hm
+  cases e : p.tables.find? (·.name == t) with
+  | none => simp [e] at hm
+  | some row =>
+    simp only [e,Option.bind_some] at hm
+    have name : row.name = t := by simpa using List.find?_some e
+    exact name ▸ (Ty.has_iff _ _).mp (typed row (List.mem_of_find?_eq_some e) ks) m hm
+
+mutual
 theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real : c.Real)
-    (typed : Typed p.tables s) (known : Bounded k env) : ∀ (e : Expr) (v : Nat),
-    e.eval s c env = some v → Below (e.upper p k) v
+    (low : Low cap s) (known : Bounded k env) : ∀ (e : Expr) (v : Nat),
+    e.eval s c env = some v → Below (e.upper cap k) v
   | .lit n, v, h => by simp [Expr.eval] at h; intro m hm; simp [Expr.upper] at hm; omega
   | .var i, v, h => by
     intro m hm
@@ -287,18 +336,12 @@ theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real :
   | .read t keys, v, h => by
     intro m hm
     simp only [Expr.upper] at hm
-    cases e : p.tables.find? (·.name == t) with
-    | none => simp [e] at hm
-    | some row =>
-      simp only [e,Option.bind_some] at hm
-      simp only [Expr.eval] at h
-      cases ek : evalAll s c env keys with
-      | none => simp [ek] at h
-      | some ks =>
-        simp [ek] at h
-        have name : row.name = t := by simpa using List.find?_some e
-        have := (Ty.has_iff _ _).mp (typed row (List.mem_of_find?_eq_some e) ks) m hm
-        rwa [name,h] at this
+    simp only [Expr.eval] at h
+    cases ek : evalAll s c env keys with
+    | none => simp [ek] at h
+    | some ks =>
+      simp [ek] at h
+      exact h ▸ low t _ ks (uppers_sound real low known keys ks ek) m hm
   | .ite t x y, v, h => by
     intro m hm
     simp only [Expr.eval] at h
@@ -310,8 +353,8 @@ theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real :
       | none => simp [et] at h
       | some w =>
         by_cases z : w = 0
-        · simp [et,z] at h; have := upper_sound real typed known y v h b eb; omega
-        · simp [et,z] at h; have := upper_sound real typed known x v h a ea; omega
+        · simp [et,z] at h; have := upper_sound real low known y v h b eb; omega
+        · simp [et,z] at h; have := upper_sound real low known x v h a ea; omega
     · cases hm
   | .op o x y, v, h => by
     intro m hm
@@ -322,12 +365,12 @@ theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real :
       | none => simp [ex,ey] at h
       | some b =>
         simp only [ex,ey,Option.bind_eq_bind,Option.bind_some] at h
-        have hx := upper_sound real typed known x a ex
-        have hy := upper_sound real typed known y b ey
+        have hx := upper_sound real low known x a ex
+        have hy := upper_sound real low known y b ey
         simp only [Expr.upper] at hm
         cases o with
         | add | mul =>
-          cases ux : x.upper p k <;> cases uy : y.upper p k <;>
+          cases ux : x.upper cap k <;> cases uy : y.upper cap k <;>
             simp only [ux,uy,Option.some.injEq,reduceCtorEq] at hm
           have hx := hx _ ux
           have hy := hy _ uy
@@ -346,7 +389,25 @@ theorem upper_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real :
           simp only [Op.apply,Option.some.injEq] at h
           simp only [Option.some.injEq] at hm
           split at h <;> omega
-        | pow => cases x.upper p k <;> cases y.upper p k <;> simp at hm
+        | pow => cases x.upper cap k <;> cases y.upper cap k <;> simp at hm
+theorem uppers_sound {s : State} {env : List Nat} {k : List (Option Nat)} (real : c.Real)
+    (low : Low cap s) (known : Bounded k env) : ∀ (es : List Expr) (vs : List Nat),
+    evalAll s c env es = some vs → Bounded (uppers cap k es) vs
+  | [], vs, h => by simp [evalAll] at h; subst h; exact .nil
+  | e :: es, vs, h => by
+    simp only [evalAll] at h
+    cases e1 : e.eval s c env with
+    | none => simp [e1] at h
+    | some v => cases e2 : evalAll s c env es with
+      | none => simp [e1,e2] at h
+      | some us =>
+        simp [e1,e2] at h; subst h
+        exact .cons (upper_sound real low known e v e1) (uppers_sound real low known es us e2)
+end
+
+theorem uppers_map (k : List (Option Nat)) : ∀ es : List Expr, uppers cap k es = es.map (·.upper cap k)
+  | [] => rfl
+  | e :: es => by simp [uppers,uppers_map k es]
 
 /- ## Runs that remember where they fail -/
 
@@ -631,33 +692,33 @@ structure Revert.Holds (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input :
 
 /-- Some answers of the other contracts lead to this failure. An open window
     lets them change the state, but only to one with values of the declared types. -/
-inductive Trace.Reaches (p : Spec) (why : Failure) (points : List Point) : Trace → Prop
-  | now : Reaches p why points (.fail why points)
-  | later {q w k} (s : State) (r : Reply) (typed : Typed p.tables s) (rest : Reaches p why points (k s r)) :
-      Reaches p why points (.call q w k)
+inductive Trace.Reaches (G : State → Prop) (why : Failure) (points : List Point) : Trace → Prop
+  | now : Reaches G why points (.fail why points)
+  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : Reaches G why points (k s r)) :
+      Reaches G why points (.call q w k)
 
 section
-variable {R : List Revert} {first : Bool} {m : Method} {input : List Nat}
+variable {G : State → Prop} {K : Update → Prop} {l : Limits} {cap : Caps} {R : List Revert} {first : Bool} {m : Method} {input : List Nat}
 
-def Explained (p : Spec) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (R : List Revert) (t : Trace) : Prop :=
-  ∀ why points, t.Reaches p why points → ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why
+def Explained (p : Spec) (G : State → Prop) (first : Bool) (c : Ctx) (m : Method) (input : List Nat) (R : List Revert) (t : Trace) : Prop :=
+  ∀ why points, t.Reaches G why points → ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why
 
 theorem explained_fail {why : Failure} {points : List Point}
-    (h : ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why) : Explained p first c m input R (.fail why points) := by
+    (h : ∃ r ∈ R, ∃ pt ∈ points, r.Holds p first c m input pt why) : Explained p G first c m input R (.fail why points) := by
   intro why' points' reach
   cases reach
   exact h
 
-theorem explained_call {q w k} (h : ∀ s r, Typed p.tables s → Explained p first c m input R (k s r)) :
-    Explained p first c m input R (.call q w k) := by
+theorem explained_call {q w k} (h : ∀ s r, G s → Explained p G first c m input R (k s r)) :
+    Explained p G first c m input R (.call q w k) := by
   intro why points reach
   cases reach with
   | later s r typed rest => exact h s r typed _ _ rest
 
-theorem explained_done {r : Outcome} : Explained p first c m input R (.done r) := by
+theorem explained_done {r : Outcome} : Explained p G first c m input R (.done r) := by
   intro why points reach; cases reach
 
-theorem explained_stuck : Explained p first c m input R .stuck := by
+theorem explained_stuck : Explained p G first c m input R .stuck := by
   intro why points reach; cases reach
 
 /-- What the listing knows about a place is true when the run gets there. -/
@@ -677,7 +738,7 @@ theorem Fits.row {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {cause :
 
 theorem Fits.values {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {es : List Expr}
     (sc : scopedAll f.env.length es = true) (none : f.evalAll c es = none) (rows : w.values es ⊆ R) :
-    Explained p first c m input R (.fail .empty [h.point f]) := by
+    Explained p G first c m input R (.fail .empty [h.point f]) := by
   obtain ⟨path,o,x,y,mem,all,lack⟩ := undefineds_complete w.known fit.facts sc none
   refine explained_fail ⟨_,rows (List.mem_map.mpr ⟨_,mem,rfl⟩),_,List.mem_singleton.mpr rfl,?_⟩
   exact ⟨fit.line,rfl,⟨path,by simp [Site.row,Here.point,fit.path],fit.taken,all⟩,lack⟩
@@ -685,7 +746,7 @@ theorem Fits.values {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {es :
 theorem Fits.single {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) {cause : Cause}
     (mem : w.row cause ∈ R) (reply : Option Reply)
     (holds : cause.Holds p first c m input {h.point f with reply}) :
-    Explained p first c m input R (.fail .empty [{h.point f with reply}]) := by
+    Explained p G first c m input R (.fail .empty [{h.point f with reply}]) := by
   obtain ⟨r,hr,k⟩ := fit.row (data := .empty) mem {h.point f with reply} rfl rfl rfl holds
   exact explained_fail ⟨r,hr,_,List.mem_singleton.mpr rfl,k⟩
 
@@ -699,13 +760,53 @@ theorem Slot.accepts_iff (s : Slot) (v : Nat) : s.accepts v = true ↔ Below s.l
   unfold Slot.limit Below
   cases s.wire.limit <;> cases s.ty.bound <;> simp <;> omega
 
-theorem exceeds_of {f : Frame} {k : List (Option Nat)} (real : c.Real) (typed : Typed p.tables f.state)
+theorem dominates_le {f : Frame} {y : Expr} {v : Nat} (ev : f.eval c y = some v) : ∀ (x : Expr) (n : Nat),
+    x.dominates y = true → f.eval c x = some n → v ≤ n
+  | x, n, h, ex => by
+    unfold Expr.dominates at h
+    rcases Bool.or_eq_true _ _ ▸ h with h | h
+    · rw [beq_iff_eq.mp h,ev] at ex; cases ex; exact Nat.le_refl _
+    · split at h
+      · next x y' _ =>
+        simp only [Frame.eval,Expr.eval] at ex
+        cases ea : x.eval f.state c f.env with
+        | none => simp [ea] at ex
+        | some i => cases eb : y'.eval f.state c f.env with
+          | none => simp [ea,eb] at ex
+          | some j =>
+            simp [ea,eb,Op.apply] at ex
+            rcases Bool.or_eq_true _ _ ▸ h with h | h
+            · have := dominates_le ev x i h ea; omega
+            · have := dominates_le ev y' j h eb; omega
+      · cases h
+
+theorem Expr.exceeds_of {f : Frame} {k : List (Option Nat)} (real : c.Real) (low : Low cap f.state)
     (known : Bounded k f.env) {e : Expr} {v n : Nat} (ev : f.eval c e = some v) (big : n ≤ v) :
-    e.exceeds p k n = true := by
+    e.exceeds cap k n = true := by
   unfold Expr.exceeds
-  cases u : e.upper p k with
+  cases u : e.upper cap k with
   | none => rfl
-  | some b => have := upper_sound real typed known e v ev b u; simp; omega
+  | some b => have := upper_sound real low known e v ev b u; simp; omega
+
+theorem Fits.exceeds {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real) (low : Low cap f.state)
+    {e : Expr} {v n : Nat} (ev : f.eval c e = some v) (big : n ≤ v) : w.exceeds cap e n = true := by
+  rw [Site.exceeds,Expr.exceeds_of real low fit.known ev big,Bool.true_and,Bool.not_eq_true']
+  refine Bool.eq_false_iff.mpr fun bad => ?_
+  obtain ⟨q,hq,hit⟩ := List.any_eq_true.mp bad
+  have true_ := fit.facts q hq
+  split at hit
+  all_goals first | cases hit | skip
+  all_goals
+    next x m =>
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at hit
+    obtain ⟨n',hn,z⟩ := true_
+    simp only [Frame.eval,Expr.eval] at hn
+    cases ex : x.eval f.state c f.env with
+    | none => simp [ex] at hn
+    | some a =>
+      have := dominates_le ev x a hit.2 ex
+      simp [ex,Op.apply] at hn
+      split at hn <;> simp_all <;> omega
 
 /-- `accepts` without the comparison of lengths. -/
 def allFit (ss : List Slot) (vs : List Nat) : Bool := (ss.zip vs).all fun (s,n) => s.accepts n
@@ -746,22 +847,22 @@ theorem evalAll_length {f : Frame} : ∀ {es : List Expr} {vs : List Nat}, f.eva
       | some us => simp [e1,e2] at h; subst h; simp [evalAll_length (f := f) (es := es) e2]
 
 theorem Fits.slots {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real)
-    (typed : Typed p.tables f.state) {use : String} {slots : List Slot} {es : List Expr} {vs : List Nat}
+    (low : Low cap f.state) {use : String} {slots : List Slot} {es : List Expr} {vs : List Nat}
     (ev : f.evalAll c es = some vs) (len : (flat slots).length = es.length) (bad : accepts slots vs = false)
-    (rows : w.fits p use slots es ⊆ R) : Explained p first c m input R (.fail .empty [h.point f]) := by
+    (rows : w.fits cap use slots es ⊆ R) : Explained p G first c m input R (.fail .empty [h.point f]) := by
   have : allFit (flat slots) vs = false := by
     rw [accepts,evalAll_length ev,len] at bad
     simpa [allFit] using bad
   obtain ⟨s,e,v,n,mem,e1,lim,big⟩ := refused ev len this
   refine fit.single (cause := .large use s.wire.abi n e) (rows ?_) none ⟨v,e1,big⟩
-  exact List.mem_flatMap.mpr ⟨(s,e),mem,by simp [Site.large,lim,exceeds_of real typed fit.known e1 big]⟩
+  exact List.mem_flatMap.mpr ⟨(s,e),mem,by simp [Site.large,lim,fit.exceeds real low e1 big]⟩
 
 theorem Fits.ether {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (real : c.Real)
-    (typed : Typed p.tables f.state) {use abi : String} {e : Expr} {v : Nat} (ev : f.eval c e = some v)
-    (big : 2^256 ≤ v) (rows : w.large p use abi (some (2^256)) e ⊆ R) :
-    Explained p first c m input R (.fail .empty [h.point f]) :=
+    (low : Low cap f.state) {use abi : String} {e : Expr} {v : Nat} (ev : f.eval c e = some v)
+    (big : 2^256 ≤ v) (rows : w.large cap use abi (some (2^256)) e ⊆ R) :
+    Explained p G first c m input R (.fail .empty [h.point f]) :=
   fit.single (cause := .large use abi (2^256) e)
-    (rows (by simp only [Site.large,exceeds_of real typed fit.known ev big]; simp)) none ⟨v,ev,big⟩
+    (rows (by simp only [Site.large,fit.exceeds real low ev big]; simp)) none ⟨v,ev,big⟩
 
 /- ### Changes that cannot be committed -/
 
@@ -810,7 +911,8 @@ theorem outgrown {ds : List Delta} {ty : Ty} {start : Nat} (before : ty.has star
 theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
     (h : commit p first s us = .fail) :
     (∃ u ∈ us, ∃ n, u.delta = .sub n ∧ s u.table u.keys < debits (deltas us u.table u.keys)) ∨
-    (∃ u ∈ us, (∃ k, u.delta = .solve k) ∧ ¬ ∃ t, Solution p first us s t) ∨
+    (∃ u ∈ us, (∃ k, u.delta = .solve k) ∧ (¬ ∃ t, Solution p first us s t) ∧
+      ∀ u ∈ us, clash (deltas us u.table u.keys) = false ∧ funded (deltas us u.table u.keys) (s u.table u.keys) = true) ∨
     (∃ u ∈ us, ∃ row ∈ p.tables, row.name = u.table ∧
       row.value.has (s.update us u.table u.keys) = false ∧
       ((∃ n, u.delta = .set n ∧ s.update us u.table u.keys = n) ∨ ∃ n, u.delta = .add n)) := by
@@ -819,6 +921,7 @@ theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
   · cases h
   split at h
   · cases h
+  next calm =>
   split at h
   · next bad =>
     simp only [Bool.not_eq_true,List.all_eq_false] at bad
@@ -827,6 +930,7 @@ theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
     obtain ⟨n,hn⟩ := debits_pos (Nat.lt_of_le_of_lt (Nat.zero_le _) low)
     obtain ⟨v,hv,t,k,d⟩ := mem_deltas.mp hn
     exact .inl ⟨v,hv,n,d,by rw [t,k]; exact low⟩
+  next paid =>
   split at h
   · next some_ =>
     obtain ⟨u,_,sol⟩ := List.any_eq_true.mp some_
@@ -837,7 +941,8 @@ theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
     · split at h
       · cases h
       · next none_ =>
-        refine .inr (.inl ⟨v,hv,?_,none_⟩)
+        refine .inr (.inl ⟨v,hv,?_,none_,fun u hu => ⟨by simpa using fun e => calm (List.any_eq_true.mpr ⟨u,hu,e⟩),
+          List.all_eq_true.mp (Classical.not_not.mp paid) u hu⟩⟩)
         cases d <;> simp at e
         exact ⟨_,dv⟩
   · dsimp only at h
@@ -856,24 +961,25 @@ theorem commit_fail {s : State} {us : List Update} (typed : Typed p.tables s)
     · split at h <;> cases h
 
 /-- Where an update was written, and that its rows are in the list. -/
-def Origin (p : Spec) (c : Ctx) (R : List Revert) (s : State) (u : Update) (pt : Point) : Prop :=
+def Origin (p : Spec) (l : Limits) (c : Ctx) (R : List Revert) (s : State) (u : Update) (pt : Point) : Prop :=
   ∃ w keys change, Fits c w ⟨pt.line,pt.path⟩ pt.frame ∧ pt.frame.state = s ∧
     pt.frame.evalAll c keys = some u.keys ∧ change.eval pt.frame c = some u.delta ∧
-    w.update p u.table keys change ⊆ R
+    w.update p l u.table keys change ⊆ R
 
-structure Held (p : Spec) (c : Ctx) (R : List Revert) (t : Track) : Prop where
-  typed : Typed p.tables t.state
-  origin : ∀ u ∈ t.updates, ∃ pt ∈ t.writes, Origin p c R t.state u pt
+structure Held (p : Spec) (G : State → Prop) (K : Update → Prop) (l : Limits) (c : Ctx) (R : List Revert) (t : Track) : Prop where
+  good : G t.state
+  kinds : ∀ u ∈ t.updates, K u
+  origin : ∀ u ∈ t.updates, ∃ pt ∈ t.writes, Origin p l c R t.state u pt
 
-theorem Held.blame {t : Track} (held : Held p c R t) (real : c.Real)
-    (h : commit p first t.state t.updates = .fail) : Explained p first c m input R (.fail .empty t.blame) := by
-  suffices ∃ u ∈ t.updates, ∀ pt, Origin p c R t.state u pt →
+theorem Held.blame (fine : Fine p first l G K) {t : Track} (held : Held p G K l c R t) (real : c.Real)
+    (h : commit p first t.state t.updates = .fail) : Explained p G first c m input R (.fail .empty t.blame) := by
+  suffices ∃ u ∈ t.updates, ∀ pt, Origin p l c R t.state u pt →
       ∃ r ∈ R, r.Holds p first c m input {pt with updates := t.updates} .empty by
     obtain ⟨u,hu,k⟩ := this
     obtain ⟨pt,hpt,o⟩ := held.origin u hu
     obtain ⟨r,hr,holds⟩ := k pt o
     exact explained_fail ⟨r,hr,_,List.mem_map.mpr ⟨pt,hpt,rfl⟩,holds⟩
-  rcases commit_fail held.typed h with ⟨u,hu,n,d,low⟩ | ⟨u,hu,⟨k,d⟩,none_⟩ | ⟨u,hu,row,hrow,name,out,how⟩
+  rcases commit_fail (fine.typed held.good) h with ⟨u,hu,n,d,low⟩ | ⟨u,hu,⟨k,d⟩,none_,calm⟩ | ⟨u,hu,row,hrow,name,out,how⟩
   · refine ⟨u,hu,fun pt ⟨w,keys,change,fit,st,ks,dv,rows⟩ => ?_⟩
     cases change with
     | sub e =>
@@ -885,7 +991,9 @@ theorem Held.blame {t : Track} (held : Held p c R t) (real : c.Real)
   · refine ⟨u,hu,fun pt ⟨w,keys,change,fit,st,ks,dv,rows⟩ => ?_⟩
     cases change with
     | solve k' =>
-      refine fit.row (cause := .unbalanced u.table keys k') (data := .empty) (rows (by simp [Site.update]))
+      have open_ : l.solves = false := Bool.eq_false_iff.mpr fun yes =>
+        none_ (fine.solves yes held.good held.kinds ⟨u,hu,k,d⟩ calm)
+      refine fit.row (cause := .unbalanced u.table keys k') (data := .empty) (rows (by simp [Site.update,open_]))
         {pt with updates := t.updates} rfl rfl rfl ?_
       show ¬ ∃ s', Solution p first t.updates pt.frame.state s'
       rw [st]; exact none_
@@ -908,7 +1016,7 @@ theorem Held.blame {t : Track} (held : Held p c R t) (real : c.Real)
     · cases change with
       | set x =>
         have ev : pt.frame.eval c x = some n := by simpa [Change.eval,d] using dv
-        have := exceeds_of (p := p) real (st ▸ held.typed) fit.known ev (e ▸ big)
+        have := fit.exceeds real (st ▸ fine.low held.good) ev (e ▸ big)
         exact List.mem_flatMap.mpr ⟨_,typ,by simp [hb,this]⟩
       | add x | sub x => simp [Change.eval,d] at dv
       | solve k => simp [Change.eval,d] at dv
@@ -984,8 +1092,6 @@ theorem Bounded.append {k l : List (Option Nat)} {env vs : List Nat} (a : Bounde
     rw [List.getElem?_append_right (by have := a.1; omega),← a.1] at hv
     exact b.2 _ x v hx hv
 
-theorem Bounded.nil : Bounded [] [] := ⟨rfl,by simp⟩
-
 theorem Bounded.one {b : Option Nat} {v : Nat} (h : Below b v) : Bounded [b] [v] := by
   refine ⟨rfl,fun i x w hx hw => ?_⟩
   cases i with
@@ -1003,20 +1109,9 @@ theorem accepts_bounded {slots : List Slot} {vs : List Nat} (h : accepts slots v
   refine (s.accepts_iff v).mp (h.2 (s,v) (List.mem_of_getElem? (i := i) ?_))
   simp [List.getElem?_zip_eq_some,hs,hv]
 
-theorem uppers_sound {f : Frame} {k : List (Option Nat)} (real : c.Real) (typed : Typed p.tables f.state)
-    (known : Bounded k f.env) : ∀ {es : List Expr} {vs : List Nat}, f.evalAll c es = some vs →
-    Bounded (es.map (·.upper p k)) vs
-  | [], vs, h => by simp [Frame.evalAll,evalAll] at h; subst h; exact .nil
-  | e :: es, vs, h => by
-    simp only [Frame.evalAll,evalAll] at h
-    cases e1 : e.eval f.state c f.env with
-    | none => simp [e1] at h
-    | some v => cases e2 : evalAll f.state c f.env es with
-      | none => simp [e1,e2] at h
-      | some us =>
-        simp [e1,e2] at h; subst h
-        exact (Bounded.one (upper_sound real typed known e v e1)).append
-          (uppers_sound real typed known (es := es) e2)
+theorem all_upper {f : Frame} {k : List (Option Nat)} (real : c.Real) (low : Low cap f.state)
+    (known : Bounded k f.env) {es : List Expr} {vs : List Nat} (h : f.evalAll c es = some vs) :
+    Bounded (es.map (·.upper cap k)) vs := uppers_map (cap := cap) k es ▸ uppers_sound real low known es vs h
 
 theorem Site.tops_bind (w : Site) (names : List String) (other : Nat → String) (bs : List (Option Nat)) :
     (w.bind names other bs).tops = w.tops ++ bs := by
@@ -1052,25 +1147,25 @@ theorem evalAll_none' {f : Frame} : ∀ {es : List Expr}, f.evalAll c es = none 
       exact ⟨x,List.mem_cons_of_mem _ mem,hx⟩
 
 theorem after_tops (st : Step) (names : List String) (w : Site) :
-    (st.after p names w).tops = w.tops ++ st.tops p w.tops := Site.tops_bind _ _ _ _
+    (st.after l.caps names w).tops = w.tops ++ st.tops l.caps w.tops := Site.tops_bind _ _ _ _
 
-theorem tops_length (st : Step) (k : List (Option Nat)) : (st.tops p k).length = st.width := by
+theorem tops_length (st : Step) (k : List (Option Nat)) : (st.tops cap k).length = st.width := by
   cases st <;> simp [Step.tops,Step.width,answers]
 
 /- ### Statements -/
 
-theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Site} {h : Here} {t : Track}
-    {next : Track → Trace} (held : Held p c R t) (fit : Fits c w h t.toFrame)
-    (formed : st.formed p t.env.length = true) (rows : st.reverts p names w ⊆ R)
-    (go : ∀ g : Track, Held p c R g → Fits c (st.after p names w) h g.toFrame →
+theorem step_explained (fine : Fine p first l G K) (real : c.Real) (st : Step) (mild : Allows K st.writes) {names : List String} {w : Site}
+    {h : Here} {t : Track} {next : Track → Trace} (held : Held p G K l c R t) (fit : Fits c w h t.toFrame)
+    (formed : st.formed p t.env.length = true) (rows : st.reverts p l names w ⊆ R)
+    (go : ∀ g : Track, Held p G K l c R g → Fits c (st.after l.caps names w) h g.toFrame →
       (st.opens = false → g.state = t.state) → g.env.length = t.env.length + st.width →
-      Explained p first c m input R (next g)) :
-    Explained p first c m input R (st.trace p first c h t next) := by
+      Explained p G first c m input R (next g)) :
+    Explained p G first c m input R (st.trace p first c h t next) := by
   -- Usually the state stays and only new variables appear.
-  have on : ∀ (g : Track) (vs : List Nat), Held p c R g → g.state = t.state → g.env = t.env ++ vs →
-      Bounded (st.tops p w.tops) vs →
-      (FactsTrue g.toFrame c w.facts → FactsTrue g.toFrame c (st.after p names w).facts) →
-      Explained p first c m input R (next g) := fun g vs hg hs he hb hf =>
+  have on : ∀ (g : Track) (vs : List Nat), Held p G K l c R g → g.state = t.state → g.env = t.env ++ vs →
+      Bounded (st.tops l.caps w.tops) vs →
+      (FactsTrue g.toFrame c w.facts → FactsTrue g.toFrame c (st.after l.caps names w).facts) →
+      Explained p G first c m input R (next g) := fun g vs hg hs he hb hf =>
     go g hg ⟨fit.line,fit.path,fit.taken,by rw [after_tops,he]; exact fit.known.append hb,hf (fit.facts.more hs he)⟩
       (fun _ => hs) (by rw [he,List.length_append,← hb.1,tops_length])
   cases st with
@@ -1083,14 +1178,14 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
       exact fit.values (es := [e]) (by simpa [scopedAll] using formed)
         (evalAll_none ⟨e,by simp,ev⟩) rows
     | some v =>
-      exact on _ [v] ⟨held.typed,held.origin⟩ rfl rfl
-        (.one (upper_sound real held.typed fit.known e v ev)) id
+      exact on _ [v] ⟨held.good,held.kinds,held.origin⟩ rfl rfl
+        (.one (upper_sound real (fine.low held.good) fit.known e v ev)) id
   | choose k test =>
     unfold Step.trace
     dsimp only
     split
     · next e =>
-      exact on _ [e.choose] ⟨held.typed,held.origin⟩ rfl rfl (.one .none) id
+      exact on _ [e.choose] ⟨held.good,held.kinds,held.origin⟩ rfl rfl (.one .none) id
     · next none_ =>
       split
       · exact explained_stuck
@@ -1138,7 +1233,12 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
           exact ⟨e,by simp [Change.exprs],by simpa [Change.eval] using ed⟩
         | solve k => simp [Change.eval] at ed
       | some d =>
-        refine on _ [] ⟨held.typed,?_⟩ rfl (by simp) .nil id
+        refine on _ [] ⟨held.good,?_,?_⟩ rfl (by simp) .nil id
+        · intro u hu
+          rcases List.mem_append.mp hu with hu | hu
+          · exact held.kinds u hu
+          · cases List.mem_singleton.mp hu
+            exact mild _ (List.mem_singleton.mpr rfl) ks d (Change.eval_kind ed)
         intro u hu
         rcases List.mem_append.mp hu with hu | hu
         · obtain ⟨pt,hpt,o⟩ := held.origin u hu
@@ -1159,10 +1259,10 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
         dsimp only
         have len : (flat (d.inputs.map Prod.fst)).length = es.length := by simpa [ed] using formed.2
         split
-        · exact on _ [] ⟨held.typed,held.origin⟩ rfl (by simp) .nil id
+        · exact on _ [] ⟨held.good,held.kinds,held.origin⟩ rfl (by simp) .nil id
         · next bad =>
           have slots : Event.slots p event = d.inputs.map Prod.fst := by simp [Event.slots,ed]
-          exact fit.slots real held.typed ev len (by simpa using bad) (slots ▸ rows.2)
+          exact fit.slots real (fine.low held.good) ev len (by simpa using bad) (slots ▸ rows.2)
   | call target sig es value trust during =>
     simp only [Step.formed,Bool.and_eq_true,beq_iff_eq] at formed
     simp only [Step.reverts,List.append_subset] at rows
@@ -1177,7 +1277,7 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
       · exact scopedAll_iff.mp sce e he
       · exact scv
     have undef : (∃ e ∈ target :: es ++ [value], t.toFrame.eval c e = none) →
-        Explained p first c m input R (.fail .empty [h.point t.toFrame]) := fun e => fit.values sc (evalAll_none e) rv
+        Explained p G first c m input R (.fail .empty [h.point t.toFrame]) := fun e => fit.values sc (evalAll_none e) rv
     unfold Step.trace
     dsimp only
     cases et : t.toFrame.eval c target with
@@ -1193,11 +1293,11 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
           split
           · next bad =>
             by_cases big : 2^256 ≤ v
-            · exact fit.ether real held.typed ev big rl
-            · refine fit.slots real held.typed ee len ?_ rf
+            · exact fit.ether real (fine.low held.good) ev big rl
+            · refine fit.slots real (fine.low held.good) ee len ?_ rf
               refine Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
           · have failed : ∀ r : Reply, (∀ us, r = .returned us → accepts sig.outputs us = false) →
-                Explained p first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
+                Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
               fun r bad => fit.single (cause := .call sig target) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
             split
             · next empty =>
@@ -1208,13 +1308,13 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
                 dsimp only
                 split
                 · next ok =>
-                  refine on _ rs ⟨held.typed,held.origin⟩ rfl rfl (accepts_bounded ok) fun known => ?_
+                  refine on _ rs ⟨held.good,held.kinds,held.origin⟩ rfl rfl (accepts_bounded ok) fun known => ?_
                   simpa [Step.after,Step.opens,empty,Site.bind] using known
                 · next bad => exact failed _ fun us e => by cases e; simpa using bad
             · next open_ =>
               cases committed : commit p first t.state t.updates with
               | ok u =>
-                refine explained_call fun s r typed => ?_
+                refine explained_call fun s r good => ?_
                 cases r with
                 | failed => exact failed .failed (by simp)
                 | returned rs =>
@@ -1224,20 +1324,20 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
                     have opens : (Step.call target sig es value trust during).opens = true := by
                       cases during <;> simp [Step.opens] at open_ ⊢
                     have bounds := accepts_bounded ok
-                    refine go _ ⟨typed,by simp [Track.bind]⟩ ⟨fit.line,fit.path,fit.taken,?_,?_⟩
+                    refine go _ ⟨good,by simp [Track.bind],by simp [Track.bind]⟩ ⟨fit.line,fit.path,fit.taken,?_,?_⟩
                       (fun e => by simp [opens] at e) ?_
                     · rw [after_tops]; exact fit.known.append bounds
                     · simp only [Step.after,opens,Site.bind,ite_true]; intro q hq; cases hq
                     · have := bounds.1; simp [answers] at this; simp [Track.bind,Step.width,this]
                   · next bad => exact failed _ fun us e => by cases e; simpa using bad
-              | fail => exact held.blame real committed
+              | fail => exact held.blame fine real committed
               | stuck => exact explained_stuck
   | send target value =>
     simp only [Step.formed,Bool.and_eq_true] at formed
     simp only [Step.reverts,List.append_subset] at rows
     obtain ⟨⟨rv,rl⟩,rs⟩ := rows
     have undef : (∃ e ∈ [target,value], t.toFrame.eval c e = none) →
-        Explained p first c m input R (.fail .empty [h.point t.toFrame]) := fun e =>
+        Explained p G first c m input R (.fail .empty [h.point t.toFrame]) := fun e =>
       fit.values (by simp [scopedAll,formed.1,formed.2]) (evalAll_none e) rv
     unfold Step.trace
     dsimp only
@@ -1248,7 +1348,7 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
       | some v =>
         dsimp only
         split
-        · next big => exact fit.ether real held.typed ev big rl
+        · next big => exact fit.ether real (fine.low held.good) ev big rl
         · refine explained_call fun _ r _ => ?_
           cases r with
           | failed => exact fit.single (cause := .send target) (rs List.mem_cons_self) _ rfl
@@ -1260,7 +1360,7 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
     obtain ⟨⟨sce,scv⟩,len⟩ := formed
     obtain ⟨⟨⟨rv,rf⟩,rl⟩,rc⟩ := rows
     have undef : (∃ e ∈ es ++ [value], t.toFrame.eval c e = none) →
-        Explained p first c m input R (.fail .empty [h.point t.toFrame]) := fun e => by
+        Explained p G first c m input R (.fail .empty [h.point t.toFrame]) := fun e => by
       refine fit.values (scopedAll_iff.mpr fun e he => ?_) (evalAll_none e) rv
       simp only [List.mem_append,List.mem_singleton] at he
       rcases he with he | rfl
@@ -1279,18 +1379,18 @@ theorem step_explained (real : c.Real) (st : Step) {names : List String} {w : Si
         split
         · next bad =>
           by_cases big : 2^256 ≤ v
-          · exact fit.ether real held.typed ev big rl
-          · refine fit.slots real held.typed ee len ?_ rf
+          · exact fit.ether real (fine.low held.good) ev big rl
+          · refine fit.slots real (fine.low held.good) ee len ?_ rf
             exact Bool.eq_false_iff.mpr fun ok => bad ⟨ok,by omega⟩
         · have failed : ∀ r : Reply, (∀ a, r = .returned [a] → 2^160 ≤ a) →
-              Explained p first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
+              Explained p G first c m input R (.fail .empty [{h.point t.toFrame with reply := some r}]) :=
             fun r bad => fit.single (cause := .create name) (rc List.mem_cons_self) _ ⟨r,rfl,bad⟩
           refine explained_call fun _ r _ => ?_
           split
           · next a =>
             split
             · next ok =>
-              exact on _ [a] ⟨held.typed,held.origin⟩ rfl rfl
+              exact on _ [a] ⟨held.good,held.kinds,held.origin⟩ rfl rfl
                 (.one fun n hn => Option.some.inj hn ▸ ok) id
             · next bad => exact failed _ fun x e => by cases e; omega
           · next other => exact failed _ fun x e => absurd e (other x)
@@ -1308,7 +1408,7 @@ theorem join_length {n : Nat} : ∀ {a b : Option (List (Option Nat))}, (∀ x, 
     simp [ha a rfl,hb b rfl]
 
 theorem bounds_length (b : Body) : ∀ {n r : Nat} {k ks : List (Option Nat)}, b.formed p n r = true →
-    b.bounds p k = some ks → ks.length = r := by
+    b.bounds cap k = some ks → ks.length = r := by
   induction b with
   | stop => intro n r k ks _ h; cases h
   | ret es =>
@@ -1368,17 +1468,17 @@ theorem Within.join {a b : Option (List (Option Nat))} {vs : List Nat}
 theorem Fits.at {w : Site} {h : Here} {f : Frame} (fit : Fits c w h f) (line : Nat) :
     Fits c {w with line} {h with line} f := ⟨rfl,fit.path,fit.taken,fit.known,fit.facts⟩
 
-theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Body) :
+theorem body_explained (fine : Fine p first l G K) (real : c.Real) (see : Known → Expr → String) (b : Body) (mild : Allows K b.writes) :
     ∀ {outputs : Option (List Slot)} {r : Nat} {w : Site} {h : Here} {t : Track}
       {back : Point → List Nat → Track → Trace} {next : Track → Trace},
-    Held p c R t → Fits c w h t.toFrame → b.formed p t.env.length r = true → b.reverts p outputs see w ⊆ R →
-    (∀ pt vs g, Held p c R g → (b.opens = false → g.state = t.state) → Within (b.bounds p w.tops) vs →
+    Held p G K l c R t → Fits c w h t.toFrame → b.formed p t.env.length r = true → b.reverts p l outputs see w ⊆ R →
+    (∀ pt vs g, Held p G K l c R g → (b.opens = false → g.state = t.state) → Within (b.bounds l.caps w.tops) vs →
       vs.length = r →
       (∀ slots, outputs = some slots → (flat slots).length = r → accepts slots vs = false →
-        Explained p first c m input R (.fail .empty [pt])) → Explained p first c m input R (back pt vs g)) →
-    (b.falls = true → ∀ g, Held p c R g → (b.opens = false → g.state = t.state) →
-      Explained p first c m input R (next g)) →
-    Explained p first c m input R (b.trace p first c h t back next) := by
+        Explained p G first c m input R (.fail .empty [pt])) → Explained p G first c m input R (back pt vs g)) →
+    (b.falls = true → ∀ g, Held p G K l c R g → (b.opens = false → g.state = t.state) →
+      Explained p G first c m input R (next g)) →
+    Explained p G first c m input R (b.trace p first c h t back next) := by
   induction b with
   | stop => intro _ _ _ _ _ _ _ held _ _ _ _ hn; exact hn rfl _ held fun _ => rfl
   | ret es =>
@@ -1389,16 +1489,16 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
     cases ev : t.toFrame.evalAll c es with
     | none => exact fit.values formed.1 ev rows.1
     | some vs =>
-      refine hb _ vs t held (fun _ => rfl) ⟨_,rfl,uppers_sound real held.typed fit.known ev⟩
+      refine hb _ vs t held (fun _ => rfl) ⟨_,rfl,all_upper real (fine.low held.good) fit.known ev⟩
         (by rw [evalAll_length ev,formed.2]) fun slots e len bad => ?_
       subst e
-      exact fit.slots real held.typed ev (by rw [len,formed.2]) bad (by simpa using rows.2)
+      exact fit.slots real (fine.low held.good) ev (by rw [len,formed.2]) bad (by simpa using rows.2)
   | step line names st rest ih =>
     intro outputs r w h t back next held fit formed rows hb hn
     simp only [Body.formed,Bool.and_eq_true] at formed
     simp only [Body.reverts,List.append_subset] at rows
-    refine step_explained real st held (fit.at line) formed.1 rows.1 fun g hg fg same len => ?_
-    refine ih hg fg (len ▸ formed.2) rows.2 (fun pt vs g' hg' same' within => ?_) fun falls g' hg' same' => ?_
+    refine step_explained fine real st mild.left held (fit.at line) formed.1 rows.1 fun g hg fg same len => ?_
+    refine ih mild.right hg fg (len ▸ formed.2) rows.2 (fun pt vs g' hg' same' within => ?_) fun falls g' hg' same' => ?_
     · refine hb pt vs g' hg' (fun closed => ?_) (by rw [after_tops] at within; exact within)
       simp only [Body.opens,Bool.or_eq_false_iff] at closed
       rw [same' closed.2,same closed.1]
@@ -1412,17 +1512,17 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
     simp only [Body.reverts,List.append_subset] at rows
     obtain ⟨⟨⟨rt,ry⟩,rno⟩,rr⟩ := rows
     have size : ∀ {vs : List Nat}, vs.length = r →
-        (∀ x, yes.bounds p w.tops = some x → x.length = vs.length) ∧
-        (∀ x, no.bounds p w.tops = some x → x.length = vs.length) ∧
-        ∀ x, rest.bounds p w.tops = some x → x.length = vs.length := fun e =>
+        (∀ x, yes.bounds l.caps w.tops = some x → x.length = vs.length) ∧
+        (∀ x, no.bounds l.caps w.tops = some x → x.length = vs.length) ∧
+        ∀ x, rest.bounds l.caps w.tops = some x → x.length = vs.length := fun e =>
       ⟨fun x hx => e ▸ bounds_length _ fy hx,fun x hx => e ▸ bounds_length _ fno hx,
         fun x hx => e ▸ bounds_length _ fr hx⟩
     -- What follows both sides.
-    have after : (yes.falls || no.falls) = true → ∀ g, Held p c R g →
+    have after : (yes.falls || no.falls) = true → ∀ g, Held p G K l c R g →
         ((yes.opens || no.opens) = false → g.state = t.state) →
-        Explained p first c m input R (rest.trace p first c {h with line} {g with env := t.env} back next) := by
+        Explained p G first c m input R (rest.trace p first c {h with line} {g with env := t.env} back next) := by
       intro falls g hg same
-      refine ir (t := {g with env := t.env}) ⟨hg.typed,hg.origin⟩ ?_ fr rr
+      refine ir mild.right (t := {g with env := t.env}) ⟨hg.good,hg.kinds,hg.origin⟩ ?_ fr rr
         (fun pt vs g' hg' same' within len => ?_) fun falls' g' hg' same' => ?_
       · refine ⟨rfl,fit.path,fit.taken,fit.known,?_⟩
         dsimp only
@@ -1455,14 +1555,14 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
     | none => exact (fit.at line).values (es := [test]) (by simpa [scopedAll] using sc) (evalAll_none ⟨test,by simp,ev⟩) rt
     | some v => cases v with
       | zero =>
-        refine ino held (side false 0 ev (by simp)) fno rno (fun pt vs g hg same within len => ?_)
+        refine ino mild.left.right held (side false 0 ev (by simp)) fno rno (fun pt vs g hg same within len => ?_)
           fun falls g hg same => after (by simp [falls]) g hg fun closed => same (by simp at closed; exact closed.2)
         refine hb pt vs g hg (fun closed => same ?_) (.join (size len).1 (join_length (size len).2.1 (size len).2.2)
           (.inr (.join (size len).2.1 (size len).2.2 (.inl within)))) len
         simp only [Body.opens,Bool.or_eq_false_iff] at closed
         exact closed.1.2
       | succ v =>
-        refine iy held (side true (v+1) ev (by simp)) fy ry (fun pt vs g hg same within len => ?_)
+        refine iy mild.left.left held (side true (v+1) ev (by simp)) fy ry (fun pt vs g hg same within len => ?_)
           fun falls g hg same => after (by simp [falls]) g hg fun closed => same (by simp at closed; exact closed.1)
         refine hb pt vs g hg (fun closed => same ?_) (.join (size len).1 (join_length (size len).2.1 (size len).2.2)
           (.inl within)) len
@@ -1481,13 +1581,13 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
     | some us =>
       have inner : ({w with
           line
-          known := args.map (fun e => (see w.known e,e.upper p ({w with line} : Site).tops))
-          facts := []} : Site).tops = args.map (·.upper p w.tops) := by simp [Site.tops]
-      have after : ∀ vs g, Held p c R g → (body.opens = false → g.state = t.state) → vs.length = body.width →
-          Bounded ((body.bounds p (args.map (·.upper p w.tops))).getD []) vs →
-          Explained p first c m input R (rest.trace p first c {h with line} {g with env := t.env ++ vs} back next) := by
+          known := args.map (fun e => (see w.known e,e.upper l.caps ({w with line} : Site).tops))
+          facts := []} : Site).tops = args.map (·.upper l.caps w.tops) := by simp [Site.tops]
+      have after : ∀ vs g, Held p G K l c R g → (body.opens = false → g.state = t.state) → vs.length = body.width →
+          Bounded ((body.bounds l.caps (args.map (·.upper l.caps w.tops))).getD []) vs →
+          Explained p G first c m input R (rest.trace p first c {h with line} {g with env := t.env ++ vs} back next) := by
         intro vs g hg same len bounded
-        refine ir (t := {g with env := t.env ++ vs}) ⟨hg.typed,hg.origin⟩ ?_
+        refine ir mild.right (t := {g with env := t.env ++ vs}) ⟨hg.good,hg.kinds,hg.origin⟩ ?_
           (by simpa [len] using fr) rr (fun pt vs' g' hg' same' within len' => ?_) fun falls' g' hg' same' => ?_
         · refine ⟨rfl,fit.path,fit.taken,by rw [Site.tops_bind,inner]; exact fit.known.append bounded,?_⟩
           simp only [Site.bind]
@@ -1500,16 +1600,16 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
         · refine hn falls' g' hg' fun closed => ?_
           simp only [Body.opens,Bool.or_eq_false_iff] at closed
           rw [same' closed.2]; exact same closed.1
-      refine ib (t := {t with env := us}) (r := body.width) ⟨held.typed,held.origin⟩ ?_
+      refine ib mild.left (t := {t with env := us}) (r := body.width) ⟨held.good,held.kinds,held.origin⟩ ?_
         (by simpa [evalAll_length ev] using fb) rb (fun pt vs g hg same within len _ => ?_) fun falls g hg same => ?_
-      · exact ⟨rfl,fit.path,fit.taken,by rw [inner]; exact uppers_sound real held.typed fit.known ev,
+      · exact ⟨rfl,fit.path,fit.taken,by rw [inner]; exact all_upper real (fine.low held.good) fit.known ev,
           by intro q hq; cases hq⟩
       · obtain ⟨ks,e,bounded⟩ := within
         rw [inner] at e
         exact after vs g hg same len (by rw [e]; exact bounded)
       · have none_ : body.width = 0 := by simpa [falls] using whole
         refine after [] g hg same (by simp [none_]) ?_
-        cases e : body.bounds p (args.map (·.upper p w.tops)) with
+        cases e : body.bounds l.caps (args.map (·.upper l.caps w.tops)) with
         | none => exact .nil
         | some ks =>
           have := bounds_length _ fb e
@@ -1518,38 +1618,39 @@ theorem body_explained (real : c.Real) (see : Known → Expr → String) (b : Bo
 
 /- ### Methods -/
 
-theorem method_explained (real : c.Real) (m : Method) {s : State} (typed : Typed p.tables s)
+theorem method_explained (fine : Fine p first l G K) (real : c.Real) (m : Method)
+    (mild : Allows K m.body.writes) {s : State} (good : G s)
     (formed : m.formed p = true) (args : List Nat) :
-    Explained p first c m args (m.reverts p) (m.trace p first s c args) := by
+    Explained p G first c m args (m.rows p l) (m.trace p first s c args) := by
   simp only [Method.formed,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.not_eq_true'] at formed
   replace formed := formed.1
-  have head : ∀ cause : Cause, (⟨0,[],[],cause,.empty⟩ : Revert) ∈ m.reverts p →
+  have head : ∀ cause : Cause, (⟨0,[],[],cause,.empty⟩ : Revert) ∈ m.rows p l →
       cause.Holds p first c m args ((Here.mk 0 []).point {state := s, env := args}) →
-      Explained p first c m args (m.reverts p) (.fail .empty [(Here.mk 0 []).point {state := s, env := args}]) := by
+      Explained p G first c m args (m.rows p l) (.fail .empty [(Here.mk 0 []).point {state := s, env := args}]) := by
     intro cause mem holds
     exact explained_fail ⟨_,mem,_,List.mem_singleton.mpr rfl,rfl,rfl,⟨[],by simp [Here.point],by simp [Here.point],
       by simp [AllTrue]⟩,holds⟩
-  have finishing : ∀ pts vs (g : Track), Held p c (m.reverts p) g → (accepts m.outputs vs = false →
-      Explained p first c m args (m.reverts p) (.fail .empty pts)) →
-      Explained p first c m args (m.reverts p) (ending p first m.outputs pts vs g) := by
+  have finishing : ∀ pts vs (g : Track), Held p G K l c (m.rows p l) g → (accepts m.outputs vs = false →
+      Explained p G first c m args (m.rows p l) (.fail .empty pts)) →
+      Explained p G first c m args (m.rows p l) (ending p first m.outputs pts vs g) := by
     intro pts vs g hg bad
     unfold ending
     split
     · next no => exact bad (by simpa using no)
     · cases committed : commit p first g.state g.updates with
       | ok u => exact explained_done
-      | fail => exact hg.blame real committed
+      | fail => exact hg.blame fine real committed
       | stuck => exact explained_stuck
   unfold Method.trace
   dsimp only
   split
-  · next bad => exact head .arguments (by simp [Method.reverts]) (Bool.eq_false_iff.mpr bad)
+  · next bad => exact head .arguments (by simp [Method.rows]) (Bool.eq_false_iff.mpr bad)
   · next ok =>
     have bounds := accepts_bounded (by simpa using ok)
     split
-    · next ether => exact head .ether (by simp [Method.reverts,ether.2]) ether
-    · refine body_explained real (fun k e => e.print p k 1) m.body (outputs := some m.outputs) (w := m.site)
-        (r := (flat m.outputs).length) ⟨typed,by simp⟩ ⟨rfl,rfl,by simp,?_,by intro q hq; cases hq⟩ ?_ ?_ ?_ ?_
+    · next ether => exact head .ether (by simp [Method.rows,ether.2]) ether
+    · refine body_explained fine real (fun k e => e.print p k 1) m.body mild (outputs := some m.outputs) (w := m.site)
+        (r := (flat m.outputs).length) ⟨good,by simp,by simp⟩ ⟨rfl,rfl,by simp,?_,by intro q hq; cases hq⟩ ?_ ?_ ?_ ?_
       · show Bounded m.site.tops args
         unfold Method.site
         rw [Site.tops_bind]
@@ -1558,7 +1659,7 @@ theorem method_explained (real : c.Real) (m : Method) {s : State} (typed : Typed
         simp only [answers,List.length_map] at this
         exact this ▸ formed.1
       · intro r hr
-        simp only [Method.reverts,List.mem_append]
+        simp only [Method.rows,List.mem_append]
         exact .inr hr
       · intro pt vs g hg _ _ _ bad
         exact finishing [pt] vs g hg (bad m.outputs rfl rfl)
@@ -1571,14 +1672,15 @@ end
 
 /- ## The theorem -/
 
-/-- Some answers of the other contracts lead to this failure. -/
-inductive Flow.CanFail (tables : List Table) (why : Failure) : Flow → Prop
-  | now : CanFail tables why (.fail why)
-  | later {q w k} (s : State) (r : Reply) (typed : Typed tables s) (rest : CanFail tables why (k s r)) :
-      CanFail tables why (.call q w k)
+/-- Some answers of the other contracts lead to this failure. With an open window
+    they find or leave the contract in a state from `G`. -/
+inductive Flow.CanFail (G : State → Prop) (why : Failure) : Flow → Prop
+  | now : CanFail G why (.fail why)
+  | later {q w k} (s : State) (r : Reply) (good : G s) (rest : CanFail G why (k s r)) :
+      CanFail G why (.call q w k)
 
-theorem Trace.reaches {why : Failure} {t : Trace} (h : t.flow.CanFail p.tables why) :
-    ∃ points, t.Reaches p why points := by
+theorem Trace.reaches {G : State → Prop} {why : Failure} {t : Trace} (h : t.flow.CanFail G why) :
+    ∃ points, t.Reaches G why points := by
   generalize e : t.flow = f at h
   induction h generalizing t with
   | now =>
@@ -1592,14 +1694,14 @@ theorem Trace.reaches {why : Failure} {t : Trace} (h : t.flow.CanFail p.tables w
     exact ⟨points,.later s r typed h⟩
 
 /-- Every failure that `Permits` accepts can happen in this sense. -/
-theorem Flow.Permits.canFail {tables : List Table} {why : Failure} {s : State} (typed : Typed tables s) :
+theorem Flow.Permits.canFail {G : State → Prop} {why : Failure} {s : State} (good : G s) :
     ∀ {calls : List Exchange} {f : Flow}, f.Permits calls (.failure why) →
-    (∀ x ∈ calls, Typed tables x.state) → f.CanFail tables why := by
-  have sure : ∀ {g : Flow}, g.Fails why → g.CanFail tables why := by
+    (∀ x ∈ calls, G x.state) → f.CanFail G why := by
+  have sure : ∀ {g : Flow}, g.Fails why → g.CanFail G why := by
     intro g h
     induction h with
     | now => exact .now
-    | later _ ih => exact .later s .failed typed (ih _ _)
+    | later _ ih => exact .later s .failed good (ih _ _)
   intro calls
   induction calls with
   | nil =>
@@ -1621,26 +1723,30 @@ theorem Flow.Permits.canFail {tables : List Table} {why : Failure} {s : State} (
 
 /-- A row of the list `title` explains the failure: some statement was reached
     where the condition of the row is true. -/
-def Listed (p : Spec) (title : String) (m : Method) (first : Bool) (s : State) (c : Ctx) (args : List Nat)
-    (why : Failure) : Prop :=
-  ∃ rows, (title,rows) ∈ p.reverts ∧ ∃ r ∈ rows, ∃ points,
-    (m.trace p first s c args).Reaches p why points ∧ ∃ pt ∈ points, r.Holds p first c m args pt why
+def Listed (p : Spec) (G : State → Prop) (table : List (String × List Revert)) (title : String) (m : Method)
+    (first : Bool) (s : State) (c : Ctx) (args : List Nat) (why : Failure) : Prop :=
+  ∃ rows, (title,rows) ∈ table ∧ ∃ r ∈ rows, ∃ points,
+    (m.trace p first s c args).Reaches G why points ∧ ∃ pt ∈ points, r.Holds p first c m args pt why
 
-theorem Method.failure_listed (real : c.Real) {first : Bool} {m : Method} {s : State} (typed : Typed p.tables s)
-    (formed : m.formed p = true) {args : List Nat} {why : Failure}
-    (h : (m.flow p first s c args).CanFail p.tables why) :
-    ∃ r ∈ m.reverts p, ∃ points, (m.trace p first s c args).Reaches p why points ∧
+section
+variable {G : State → Prop} {K : Update → Prop} {l : Limits}
+
+theorem Method.failure_listed {first : Bool} (fine : Fine p first l G K) (real : c.Real) {m : Method}
+    (mild : Allows K m.body.writes) {s : State} (good : G s) (formed : m.formed p = true) {args : List Nat} {why : Failure}
+    (h : (m.flow p first s c args).CanFail G why) :
+    ∃ r ∈ m.rows p l, ∃ points, (m.trace p first s c args).Reaches G why points ∧
       ∃ pt ∈ points, r.Holds p first c m args pt why := by
   rw [← method_flow] at h
   obtain ⟨points,reach⟩ := Trace.reaches h
-  obtain ⟨r,hr,pt,hpt,holds⟩ := method_explained real m typed formed args why points reach
+  obtain ⟨r,hr,pt,hpt,holds⟩ := method_explained fine real m mild good formed args why points reach
   exact ⟨r,hr,points,reach,pt,hpt,holds⟩
 
+end
 end Hence.Core.Spec
 
 namespace Hence.Core
 open Spec
-variable {p : Core.Spec} {c : Ctx}
+variable {p : Core.Spec} {c : Ctx} {G : State → Prop} {first later : Method → Limits}
 
 /-- A call that names no method of the contract. -/
 def Spec.Unknown (p : Core.Spec) : Input → Prop
@@ -1648,11 +1754,13 @@ def Spec.Unknown (p : Core.Spec) : Input → Prop
   | .plain => p.receive = none
   | .method sig _ => p.methods.find? (·.canonical == sig) = none
 
-/-- The list printed by `hence explain` is complete. A call can fail only if the
-    contract has no such method or if one of the listed conditions is true. -/
-theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State} (typed : Typed p.tables s)
-    {i : Input} {why : Failure} (h : (p.enter s c i).CanFail p.tables why) :
-    p.Unknown i ∨ ∃ title m args, Listed p title m false s c args why := by
+/-- What `l` claims is true whenever this method runs in a state of `G`. -/
+def Spec.Knows (p : Core.Spec) (first : Bool) (l : Limits) (G : State → Prop) (m : Method) : Prop :=
+  ∃ K, Fine p first l G K ∧ Allows K m.body.writes
+
+theorem Spec.enter_table (formed : p.formed = true) (fine : ∀ m, p.Knows false (later m) G m) (real : c.Real) {s : State}
+    (good : G s) {i : Input} {why : Failure} (h : (p.enter s c i).CanFail G why) :
+    p.Unknown i ∨ ∃ title m args, Listed p G (p.table first later) title m false s c args why := by
   simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
   obtain ⟨⟨⟨_,_⟩,methods⟩,receive⟩ := formed
   cases i with
@@ -1664,9 +1772,10 @@ theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State}
     | some m =>
       rw [e] at h
       have ⟨f,empty⟩ := receive m (by simp [e])
-      obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed real typed f h
-      refine .inr ⟨"receive()",m,[],(m.reverts p).filter (·.cause != .arguments),?_,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
-      · simp only [Spec.reverts,List.mem_append]
+      obtain ⟨_,fine,mild⟩ := fine m
+      obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed fine real mild good f h
+      refine .inr ⟨"receive()",m,[],(m.rows p (later m)).filter (·.cause != .arguments),?_,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
+      · simp only [Spec.table,List.mem_append]
         exact .inr (by simp [e])
       · -- Empty calldata cannot be the reason.
         have := holds.cause
@@ -1683,10 +1792,42 @@ theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State}
     | some m =>
       rw [e] at h
       have mem := List.mem_of_find?_eq_some e
-      obtain ⟨r,hr,rest⟩ := Method.failure_listed real typed (methods m mem) h
+      obtain ⟨_,fine,mild⟩ := fine m
+      obtain ⟨r,hr,rest⟩ := Method.failure_listed fine real mild good (methods m mem) h
       refine .inr ⟨m.canonical,m,args,_,?_,r,hr,rest⟩
-      simp only [Spec.reverts,List.mem_append,List.mem_cons]
+      simp only [Spec.table,List.mem_append,List.mem_cons]
       exact .inl (.inr (List.mem_map.mpr ⟨m,mem,rfl⟩))
+
+theorem Spec.create_table (formed : p.formed = true) (fine : p.Knows true (first p.creation) G p.creation) (real : c.Real)
+    (good : G State.empty) {args : List Nat} {why : Failure} (h : (p.create c args).CanFail G why) :
+    Listed p G (p.table first later) "constructor" p.creation true State.empty c args why := by
+  simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
+  obtain ⟨⟨⟨_,creation⟩,_⟩,_⟩ := formed
+  obtain ⟨_,fine,mild⟩ := fine
+  obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed fine real mild good creation h
+  refine ⟨_,List.mem_cons_self,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
+  have := holds.cause
+  simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
+  constructor <;> intro e <;> rw [e] at this <;> exact this
+
+theorem Spec.typed_empty (formed : p.formed = true) : Typed p.tables State.empty := by
+  simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
+  exact fun t ht _ => formed.1.1.1 t ht
+
+theorem Spec.typed_knows (first : Bool) (m : Method) : p.Knows first ⟨p.declared,false⟩ (Typed p.tables) m :=
+  ⟨fun _ => True,⟨id,.declared,nofun⟩,fun _ _ _ _ _ => trivial⟩
+
+/-- The list printed by `hence explain` is complete. A call can fail only if the
+    contract has no such method or if one of the listed conditions is true. -/
+theorem Spec.enter_listed (formed : p.formed = true) (real : c.Real) {s : State} (typed : Typed p.tables s)
+    {i : Input} {why : Failure} (h : (p.enter s c i).CanFail (Typed p.tables) why) :
+    p.Unknown i ∨ ∃ title m args, Listed p (Typed p.tables) p.reverts title m false s c args why :=
+  enter_table formed (typed_knows false) real typed h
+
+theorem Spec.create_listed (formed : p.formed = true) (real : c.Real) {args : List Nat} {why : Failure}
+    (h : (p.create c args).CanFail (Typed p.tables) why) :
+    Listed p (Typed p.tables) p.reverts "constructor" p.creation true State.empty c args why :=
+  create_table formed (typed_knows true _) real (typed_empty formed) h
 
 /-- The hypothesis of these theorems holds for everything the parser returns. -/
 theorem Spec.parse_formed {source : String} (h : parse source = .ok p) : p.formed = true := by
@@ -1695,17 +1836,6 @@ theorem Spec.parse_formed {source : String} (h : parse source = .ok p) : p.forme
   repeat' split at h
   all_goals first | cases h | skip
   all_goals assumption
-
-theorem Spec.create_listed (formed : p.formed = true) (real : c.Real) {args : List Nat} {why : Failure}
-    (h : (p.create c args).CanFail p.tables why) :
-    Listed p "constructor" p.creation true State.empty c args why := by
-  simp only [Spec.formed,Bool.and_eq_true,List.all_eq_true] at formed
-  obtain ⟨⟨⟨zero,creation⟩,_⟩,_⟩ := formed
-  obtain ⟨r,hr,points,reach,pt,hpt,holds⟩ := Method.failure_listed real (fun t ht _ => zero t ht) creation h
-  refine ⟨_,List.mem_cons_self,r,List.mem_filter.mpr ⟨hr,?_⟩,points,reach,pt,hpt,holds⟩
-  have := holds.cause
-  simp only [Bool.and_eq_true,bne_iff_ne,ne_eq]
-  constructor <;> intro e <;> rw [e] at this <;> exact this
 
 def Spec.Flow.Waits : Flow → Prop
   | .call .. => True
@@ -1755,8 +1885,8 @@ theorem Spec.Body.waits {first : Bool} (b : Body) : ∀ {f : Frame} {back : List
 
 /-- Another entry during a call is possible only if some method waits for an
     answer, and then every method lists it. -/
-theorem Spec.reentry_listed {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) {s : State} {args : List Nat}
-    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.reverts p, r.cause = .reentry := by
+theorem Spec.reentry_listed {l : Limits} {m : Method} (mem : m ∈ p.methods ++ p.receive.toList) {s : State} {args : List Nat}
+    (waits : (m.flow p false s c args).Waits) (m' : Method) : ∃ r ∈ m'.rows p l, r.cause = .reentry := by
   have calls : m.body.calls = true := by
     refine Classical.byContradiction fun no => ?_
     have quiet : m.body.calls = false := by simpa using no
@@ -1773,15 +1903,15 @@ theorem Spec.reentry_listed {m : Method} (mem : m ∈ p.methods ++ p.receive.toL
       · exact waits
       · exact m.body.waits quiet done (done []) waits
   have guarded : (p.methods ++ p.receive.toList).any (·.body.calls) = true := List.any_eq_true.mpr ⟨m,mem,calls⟩
-  exact ⟨⟨0,[],[],.reentry,.empty⟩,by simp only [Method.reverts,guarded]; simp,rfl⟩
+  exact ⟨⟨0,[],[],.reentry,.empty⟩,by simp only [Method.rows,guarded]; simp,rfl⟩
 
 /- ## Static calls -/
 
 /-- A static call to a method that is not a view fails, and every such method
     lists it. The call ends in an exception and not in a revert, so the certificate
     describes it next to the flow. -/
-theorem Spec.static_listed {m : Method} (view : m.view = false) : ∃ r ∈ m.reverts p, r.cause = .static :=
-  ⟨⟨0,[],[],.static,.empty⟩,by simp [Method.reverts,view],rfl⟩
+theorem Spec.static_listed {l : Limits} {m : Method} (view : m.view = false) : ∃ r ∈ m.rows p l, r.cause = .static :=
+  ⟨⟨0,[],[],.static,.empty⟩,by simp [Method.rows,view],rfl⟩
 
 /-- The flow leaves everything as it is and asks others only for views. -/
 def Spec.Flow.Quiet (s : State) : Flow → Prop
