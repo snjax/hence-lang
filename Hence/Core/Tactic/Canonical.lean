@@ -200,7 +200,7 @@ def orderedDivisor (e : Expr) (always := false) : M (Option (Expr × Expr)) := d
 /-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. A difference
 is one unknown, unless `apart` asks to take products by a difference apart. -/
 def canonical (e : Expr) (apart := false) : M Simp.Result := fun ref => do
-  let ctx ← Simp.mkContext {} #[] {}
+  let ctx ← Simp.mkContext {implicitDefEqProofs := false} #[] {}
   let post (e : Expr) : SimpM Simp.Step := do
     unless (bin? e ``HMul.hMul).isSome || (bin? e ``HAdd.hAdd).isSome || (bin? e ``HPow.hPow).isSome do
       return .done {expr := e}

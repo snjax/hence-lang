@@ -103,15 +103,25 @@ def others (text : String) : Except String Unit := do
     if let .error e := p then
       if created.contains c.name || !all.any (·.base.any (·.1 == c.name)) then throw e
 
-/-- Read a protocol. The last contract of the first file is the subject. -/
-def parseFiles (files : List File) : Except Fault (Spec × Joined) := do
+/-- Errors belong to the file and the line where they stand. -/
+private def reading {α} (files : List File) (read : String → Except String α) : Except Fault (α × Joined) := do
   let j ← join files
-  match (do let p ← parse j.text; others j.text; return p) with
-  | .ok p => return (p,j)
+  match read j.text with
+  | .ok a => return (a,j)
   | .error e =>
     let (line,message) := (located e).getD (1,e)
     let (name,line) := j.locate line
     throw (name,line,message)
+
+/-- Read a protocol. The last contract of the first file is the subject. -/
+def parseFiles (files : List File) : Except Fault (Spec × Joined) :=
+  reading files fun text => do let p ← parse text; others text; return p
+
+/-- Read a file of properties with the contracts that it imports. -/
+def readProperties (files : List File) : Except Fault (List Property × Joined) := do
+  let (xs,j) ← reading files properties
+  if xs.isEmpty then throw ((files.head?.map (·.name)).getD "",1,"expected a property")
+  return (xs,j)
 
 /-- The main file and all files it needs, with names seen from its folder. -/
 partial def readFiles (path : System.FilePath) : IO (List File) := do

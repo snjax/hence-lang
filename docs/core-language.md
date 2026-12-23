@@ -218,6 +218,38 @@ contract Market {
 * The types only change how a value travels. A `UInt` or a member of an `enum` can use any `uintN` or `intN`. If a value does not fit, the call reverts. A `UInt` can also use `(uint256, uint256)`, two words with the high one first. `string` can become `bytes32` in the result of a method that returns a written text. After `Interface.method(...)`, the result `bool?` accepts an empty answer as `true`.
 * Without a signature, the first three addresses of an event are indexed. With one, exactly the values marked `indexed` are.
 
+## Properties
+
+An invariant is a part of the protocol: it can determine unknown values, and it limits which code is acceptable. A `property` only states what you expect to follow. It stands in a file of its own that imports the contract:
+
+```hence
+import "ShareLedger.hence"
+
+property FairPrice of ShareLedger {
+  nondecreasing(assets / issued)
+}
+
+property Backed of ShareLedger {
+  each member: Member, member.units <= issued
+}
+```
+
+A property has the same forms as an `invariant`. It never determines a `?`, never makes a call fail and does not change the contract. `scripts/core_property.py FILE.hence` proves it from the specification alone, without any bytecode. The proof covers every sequence of calls by any callers, including failed calls and calls that arrive while another one is waiting for an answer.
+
+If the proof fails, the report names the method. If it finds numbers that break the claim, it prints them:
+
+```text
+Reversed of ShareLedger: open
+  nondecreasing(issued / assets)
+    fails in mint(uint256,uint256), ShareLedger.hence, line 24
+      n = 1, limit = 1, due = 1, caller = 0
+      assets 1 → 2, issued 2 → 3, Member.units[caller] 0 → 1
+```
+
+The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
+
+`nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
+
 ## When a call reverts
 
 A call reverts only for a reason that the source implies: a false `require`, a debit that is not covered, an expression without a value, an unknown without a solution, a result that does not fit its type, malformed calldata, unexpected ether, a change inside a static call, a denied reentry or a failed external call. It also reverts when the caller provides too little gas. `hence explain` will list the conditions of every method.

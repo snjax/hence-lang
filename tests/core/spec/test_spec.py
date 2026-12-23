@@ -282,6 +282,7 @@ def main():
     failures = []
     files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
                             "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    files = [f for f in files if "/properties/" not in f]  # See test_properties.py.
     for texts, expected in PROTOCOLS:
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in texts.items():

@@ -140,7 +140,7 @@ private def negation (p : Expr) : Expr × Expr :=
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
   let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
-  let ctx ← Simp.mkContext {} #[← ext.getTheorems] (← getSimpCongrTheorems)
+  let ctx ← Simp.mkContext {implicitDefEqProofs := false} #[← ext.getTheorems] (← getSimpCongrTheorems)
   let base := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
   let methods := {base with
     pre := fun e => do
@@ -543,6 +543,7 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             let some [e] ← applyTo g name h | return false
             return (← solve e 0).isNone
           if ok then return none
+  orderDifferences t
   for (level,focus) in [(1,true),(2,true),(1,false),(2,false),(3,false)] do
     if ← quickly (contradictionOf g level focus) then return none
   return some ⟨g,"no rule applies"⟩
