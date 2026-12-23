@@ -275,8 +275,9 @@ class Evidence(unittest.TestCase):
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:5]],
-                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean", "scripts/test_core_math.py"])
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:7]],
+                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean",
+                          "tests/CoreSolver.lean", "tests/CoreAbi.lean", "scripts/test_core_math.py"])
 
     def test_no_script_starts_another_lean(self):
         """Outside of a project elan takes its default version and downloads it. A start has to name its folder."""
@@ -302,7 +303,7 @@ class Evidence(unittest.TestCase):
 
     def test_the_engine_is_compiled_before_its_driver_starts(self):
         starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
-                  "tests/core/spec/test_properties.py")
+                  "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():
             for i, command in enumerate(commands):
