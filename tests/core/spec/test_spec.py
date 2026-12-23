@@ -14,6 +14,8 @@ UNSUPPORTED = {
     "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
 }
+# These need the contracts of another file.
+JOINED = {"examples/core/uniswap/Factory.hence": ["examples/core/uniswap/Exchange.hence"]}
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
@@ -47,6 +49,10 @@ def main():
     failures = []
     files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
                             "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    files = [f for f in files if f not in JOINED]
+    for file, others in JOINED.items():
+        if run("--check", "--join", *others, file).returncode:
+            failures.append(f"{file} joined with {others}")
     rows = run("--check", *files).stdout.splitlines()
     if len(rows) != len(files):
         failures.append(f"checked {len(rows)} of {len(files)} files")
@@ -73,7 +79,7 @@ def main():
                 failures.append(f"{body}\n    expected: {message}\n    got: {row}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(failures)} failures")
+    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(failures)} failures")
     return bool(failures)
 
 
