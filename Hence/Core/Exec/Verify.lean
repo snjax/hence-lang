@@ -17,10 +17,13 @@ register_option hence.core.effort : Nat := {
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
-private unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
+/-- For controls, which need only one reason to refuse a package. -/
+register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
+
+unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
 @[implemented_by evalUnsafe]
-private opaque evalAs (α : Type) (type value : Expr) : MetaM α
+opaque evalAs (α : Type) (type value : Expr) : MetaM α
 
 /-- Adds a declaration that the kernel has accepted. By default Lean checks
 declarations later and turns a rejected theorem into an axiom of the same
@@ -38,7 +41,7 @@ private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   if value.hasSyntheticSorry || value.hasSorry then throwError "open"
   admit (.thmDecl {name, levelParams := [], type, value})
 
-private def define (name : Name) (type value : Expr) : MetaM Expr := do
+def define (name : Name) (type value : Expr) : MetaM Expr := do
   admit (compile := true) (.defnDecl {
     name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   enableRealizationsForConst name
@@ -75,7 +78,7 @@ private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM 
 
 /-- Assumptions of a certificate: the logic, and evaluations by compiled code
 that are part of the same certificate. -/
-private def audit (root : Name) : MetaM Unit := do
+def audit (root : Name) : MetaM Unit := do
   let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   for a in ← collectAxioms root do
     if [``propext,``Classical.choice,``Quot.sound].contains a then continue
@@ -132,6 +135,7 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   s.debts.modify (·.push d)
   logErrorAt s.ref report
   logInfoAt s.ref m!"hence-open {d.json.compress}"
+  if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
 private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM Session := do
   let E := Expr.const package []
@@ -189,7 +193,8 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     let mut debts : List (Debt × MessageData) := []
     let debt : Debt := {reason := "condition", method, path := s!"{kindName l.kind} {index}.{j}", pc := l.state.pc, goal := ""}
     unless l.plain do
-      debts := ({debt with reason := "unsupported", goal := "the path calls or uses transient storage"},
+      -- the specification of a contract without calls mentions neither
+      debts := ({debt with goal := "the path makes no call and writes no transient storage"},
         m!"{at_}: calls and transient storage are not supported yet") :: debts
     let need := max l.state.need (l.state.cost + extra)
     unless need ≤ claim do
@@ -211,7 +216,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
           debts := [({debt with goal := ← e.toMessageData.toString},
             m!"{at_}: open condition{indentD e.toMessageData}")]
     -- nothing is owed for a path that no call takes
-    if !debts.isEmpty && debts.all (·.1.reason != "unsupported") then
+    if !debts.isEmpty && l.plain then
       let saved ← getEnv
       let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
       try
@@ -231,7 +236,7 @@ private def each (ns : Array Term) : TermElabM Term := do
 
 private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
-private def fuel : Nat := 1000000
+def fuel : Nat := 1000000
 
 private def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
@@ -239,9 +244,11 @@ private def Session.settle (s : Session) : MetaM Unit := do
 
 /-- Proves `P.Runtime`. -/
 private def Session.runtime (s : Session) (name : Name) : TermElabM Unit := do
-  let mut parts : Array Expr := #[]
-  let mut proofs : Array Term := #[]
-  for (w,i) in (Exec.ways s.P.spec).zipIdx do
+  let ways := (Exec.ways s.P.spec).zipIdx
+  let mut parts : Array Expr := .replicate ways.length default
+  let mut proofs : Array Term := .replicate ways.length default
+  -- Methods first. Other calldata can run into a faulty method, which should be named.
+  for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
     let flow := s.root ++ (`flow).appendIndexAfter i
     let ((label,sig,way) : String × Option String × Expr) ← match w with
@@ -261,8 +268,8 @@ private def Session.runtime (s : Session) (name : Name) : TermElabM Unit := do
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
           | _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
-      parts := parts.push part
-      proofs := proofs.push (← each (names.map fun n => ⟨global n⟩))
+      parts := parts.set! i part
+      proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle
   let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
     (← mkListLit (.const ``Exec.Part []) parts.toList)
@@ -322,7 +329,8 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
       s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
         m!"a claimed gas bound does not fit the limit of {s.P.block}"
     -- both halves report before one of them stops
-    try s.creation (root ++ `built) init code need catch e => logException e
+    try s.creation (root ++ `built) init code need catch e =>
+      if hence.core.first.get (← getOptions) then throw e else logException e
     s.runtime (root ++ `runtime)
     s.settle
     prove (root ++ `affordable) (← mkAppM ``Package.Affordable #[s.package,.const init [],mkNatLit need])
@@ -332,7 +340,7 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
     prove root (← mkAppM ``Package.Guarantee #[s.package,.const init [],mkNatLit need])
       (← `(Package.Certificate.guarantee ⟨Package.Runtime.frames $(global (root ++ `runtime)) rfl,
         Package.Built.constructor $(global (root ++ `built)),$(global (root ++ `affordable)),
-        $(global (root ++ `wire))⟩))
+        $(global (root ++ `wire)),by native_decide⟩))
     audit root
 
 /-- `core_audit c` fails when `c` rests on anything that was not proved. -/

@@ -1,0 +1,32 @@
+# examples/auto/Limits.hence, written by hand until the stock lowering reads its AST.
+contract Limits
+storage quota(address, address)
+
+method remaining(address grantor, address delegate) view returns (uint256) {
+  return (sload quota[grantor, delegate])
+}
+method grantedToMe(address grantor) view returns (uint256) {
+  return (sload quota[grantor, caller])
+}
+method authorize(uint256 limit, address delegate) returns (bool) {
+  sstore quota[caller, delegate] limit
+  return 1
+}
+method revoke(address delegate) returns (bool) {
+  sstore quota[caller, delegate] 0
+  return 1
+}
+method redeem(address grantor, uint256 amount) returns (bool) {
+  q = sload quota[grantor, caller]
+  require (ge q amount)
+  sstore quota[grantor, caller] (sub q amount)
+  return 1
+}
+method draw(address grantor, uint256 amount) returns (bool) {
+  q = sload quota[grantor, caller]
+  if (ne q MAX) {
+    require (ge q amount)
+    sstore quota[grantor, caller] (sub q amount)
+  }
+  return 1
+}

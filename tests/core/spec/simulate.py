@@ -1,27 +1,32 @@
 """An interpreter for exported Core specifications, for tests only.
 It follows Hence/Core/Spec/Meaning.lean by hand and is not derived from it.
 Differences: a choice is found by bisection, so its condition has to be
-monotone, and an unknown field is found from a `sum` invariant only."""
-import json, subprocess
+monotone, and an unknown field is found from a `sum` invariant only.
+Every run can be recorded and checked against the semantics, see test_replay.py."""
+import itertools, json, subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 class Revert(Exception):
-    """The transition fails."""
+    """The transition fails. `why` is the data it returns."""
+
+    def __init__(self, text, why=None):
+        super().__init__(text)
+        self.why = why
 
 
 class Stuck(Exception):
     """The specification itself is wrong."""
 
 
-def load(*files):
-    run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", "--join", *files],
+def load(file):
+    run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", file],
                          cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(run.stderr)
-    return json.loads(run.stdout)
+    return {**json.loads(run.stdout), "file": file}
 
 
 def bound(ty):
@@ -49,10 +54,12 @@ class Contract:
     def __init__(self, spec):
         self.spec, self.state = spec, {}
         self.types = {t["name"]: t["value"] for t in spec["tables"]}
-        self.running = False
+        self.running = False  # During a call: the state and the methods of the open window, or None.
 
 
 class World:
+    records = None  # A list collects every run.
+
     def __init__(self, time=10**9):
         self.at, self.ether, self.time, self.logs = {}, {}, time, []
         self.plans = {}
@@ -89,15 +96,18 @@ class World:
         target = self.at.get(address)
         if target is None:
             raise Revert(f"no code at {address}")
-        if target.running:
-            raise Revert("reentry")
         if name == "receive":
-            method = target.spec["receive"]
+            method, entry = target.spec["receive"], ["plain"]
         else:
             method = next((m for m in target.spec["methods"] if name in (m["name"], m["signature"])), None)
-        if method is None:
-            raise Revert(f"no method {name}")
-        return self.enter(sender, address, method, args, value)
+            entry = ["method", method["signature"] if method else name, list(args)]
+        door = ["enter", entry]
+        if target.running is not False:
+            window = target.running and [rows(target.running[0]), target.running[1]]
+            door = ["reenter", window, entry]
+            if not (window and method and method["name"] in window[1] and name != "receive"):
+                method = None
+        return self.enter(sender, address, method, args, value, door=door)
 
     def pay(self, sender, to, value):
         if self.ether.get(sender, 0) < value:
@@ -105,17 +115,34 @@ class World:
         self.ether[sender] = self.ether.get(sender, 0) - value
         self.ether[to] = self.ether.get(to, 0) + value
 
-    def enter(self, sender, address, method, args, value, first=False):
+    def enter(self, sender, address, method, args, value, first=False, door=None):
         contract = self.at[address]
-        if not accepts(method["inputs"], args) or (value and not method["payable"]):
-            raise Revert("bad call")
         self.pay(sender, address, value)
-        return Run(self, contract, sender, address, value).method(method, list(args), first)
+        run = Run(self, contract, sender, address, value)
+        # A compiler test can export a specification without a file.
+        record = {"spec": contract.spec.get("file"),
+                  "door": door or ["create", list(args)], "ctx": run.ctx, "state": [] if first else rows(contract.state),
+                  "choices": run.choices, "calls": run.calls}
+        try:
+            result = run.method(method, list(args), first)
+            record["result"] = ["done", rows(contract.state), run.values, [[e, list(vs)] for _, e, *vs in run.logs]]
+            return result
+        except Revert as e:
+            record["result"] = ["fail", e.why]
+            raise
+        finally:
+            if self.records is not None and "result" in record:
+                self.records.append(record)
+
+
+def rows(state):
+    return [[table, list(keys), v] for (table, keys), v in state.items() if v]
 
 
 class Run:
     def __init__(self, world, contract, sender, me, value):
         self.w, self.c = world, contract
+        self.choices, self.calls, self.values = [], [], []
         self.state = dict(contract.state)
         self.updates, self.logs = [], []
         self.ctx = {"sender": sender, "self": me, "value": value, "balance": world.ether.get(me, 0), "time": world.time}
@@ -141,6 +168,34 @@ class Run:
                     "le": lambda: a <= b}[op]())
 
     def choose(self, how, test, env):
+        try:
+            n = self.only(test, env) if how == "only" else self.extreme(how, test, env)
+        except Revert:
+            self.choices.append(None)
+            raise
+        self.choices.append(n)
+        return n
+
+    def only(self, test, env):
+        """The solution of an equation whose sides cross once."""
+        assert test[0] == "eq", "not an equation"
+        gap = lambda n: self.eval(test[1], env + [n]) - self.eval(test[2], env + [n])
+        lo, hi, start = 0, 1, gap(0)
+        while start * gap(hi) > 0:
+            lo, hi = hi, 2 * hi
+            if hi > 2**512:
+                raise Revert("no solution")
+        for n in (lo, hi):
+            if gap(n) == 0:
+                return n
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if gap(mid) == 0:
+                return mid
+            lo, hi = (mid, hi) if start * gap(mid) > 0 else (lo, mid)
+        raise Revert("no solution")
+
+    def extreme(self, how, test, env):
         def holds(n):
             try:
                 return self.eval(test, env + [n]) == 1
@@ -163,13 +218,18 @@ class Run:
         return hi if want else lo
 
     def method(self, m, args, first):
+        if m is None:
+            raise Revert("no such method or reentry")
         self.name = m["name"]
+        if not accepts(m["inputs"], args) or (self.ctx["value"] and not m["payable"]):
+            raise Revert("bad call")
         done, values, _ = self.body(m["body"], args)
         values = values if done else []
         if not accepts(m["outputs"], values):
             raise Revert("result too large")
         self.commit(first)
         self.w.logs += self.logs
+        self.values = values
         return values[0] if len(values) == 1 else tuple(values)
 
     def body(self, steps, env):
@@ -182,7 +242,7 @@ class Run:
                 env.append(self.choose(s["choice"], s["test"], env))
             elif op == "require":
                 if not ev(s["test"]):
-                    raise Revert(f"line {s['line']}: {s['why'][1] if s['why'] else 'require'}")
+                    raise Revert(f"line {s['line']}: {s['why'][1] if s['why'] else 'require'}", self.why(s["why"], ev))
             elif op == "write":
                 how, x = s["change"]
                 self.updates.append((s["table"], tuple(map(ev, s["keys"])), how, x if how == "solve" else ev(x)))
@@ -205,31 +265,55 @@ class Run:
                 env += self.outside(s, ev)
         return False, [], env
 
-    def outside(self, s, ev):
-        me, value = self.ctx["self"], ev(s["value"])
-        assert not s.get("during"), "windows are not supported"
-        self.c.running = True
+    def why(self, why, ev):
+        if why is None or why[0] == "text":
+            return why
         try:
-            if s["op"] == "send":
-                to = ev(s["target"])
-                if to in self.w.at:
-                    self.w.message(me, to, "receive", [], value)
+            values = list(map(ev, why[2]))
+        except Revert:
+            return None
+        decl = next(e for e in self.c.spec["errors"] if e["name"] == why[1])
+        return ["error", why[1], values] if accepts(decl["inputs"], values) else None
+
+    def outside(self, s, ev):
+        op, me, value = s["op"], self.ctx["self"], ev(s["value"])
+        target = ev(s["target"]) if "target" in s else None
+        args = list(map(ev, s.get("args", [])))
+        inputs = s["method"]["inputs"] if op == "call" else s.get("inputs", [])
+        if not accepts(inputs, args) or value >= 2**256:
+            raise Revert("argument too large")
+        window = None
+        if s.get("during"):
+            self.commit(False)
+            self.updates, window = [], (dict(self.c.state), s["during"])
+        call = {"request": {"send": ["send", target, value], "create": ["create", s.get("contract"), args, value],
+                            "call": ["call", target, value, s.get("method"), s.get("trust"), args]}[op],
+                "window": window and [rows(window[0]), window[1]], "reply": None}
+        self.calls.append(call)
+        before, self.c.running = self.c.running, window
+        try:
+            if op == "send":
+                if target in self.w.at:
+                    self.w.message(me, target, "receive", [], value)
                 else:
-                    self.w.pay(me, to, value)
-                return []
-            if s["op"] == "create":
-                args = list(map(ev, s["args"]))
-                return [self.w.deploy(self.w.plans[s["contract"]], me, *args, value=value)]
-            m, args = s["method"], list(map(ev, s["args"]))
-            if not accepts(m["inputs"], args):
-                raise Revert("argument too large")
-            out = self.w.message(me, ev(s["target"]), m["signature"], args, value)
-            out = list(out) if isinstance(out, tuple) else [out]
-            if not accepts(m["outputs"], out):
-                raise Revert("malformed answer")
-            return out
+                    self.w.pay(me, target, value)
+                out = []
+            elif op == "create":
+                out = [self.w.deploy(self.w.plans[s["contract"]], me, *args, value=value)]
+            else:
+                out = self.w.message(me, target, s["method"]["signature"], args, value)
+                out = list(out) if isinstance(out, tuple) else [out]
+            call["reply"] = out
+        except Revert as e:
+            raise Revert(str(e))  # The reason is not passed on.
         finally:
-            self.c.running = False
+            self.c.running = before
+            if window:
+                self.state = dict(self.c.state)
+            call["store"] = rows(self.state)
+        if op == "call" and not accepts(s["method"]["outputs"], out):
+            raise Revert("malformed answer")
+        return out
 
     def commit(self, first):
         places = {}
@@ -252,8 +336,9 @@ class Run:
         table_sum = lambda t: sum(v for (name, _), v in state.items() if name == t)
         if unknown:
             [(place, least)] = unknown
-            [rule] = [r for r in rules if r[0] == "sum" and r[1] == place[0]]
-            state[place] = self.eval(rule[2], [], state) - table_sum(place[0])
+            rule = next(r for r in rules if r[0] == "sum" and (r[1] == place[0] or r[2] == ["read", place[0], []]))
+            own = self.eval(rule[2], [], state) - table_sum(place[0]) if rule[1] == place[0] else table_sum(rule[1])
+            state[place] = own
             if state[place] < least:
                 raise Revert("no value satisfies the invariants")
         for (table, _), v in state.items():
@@ -267,5 +352,17 @@ class Run:
                 raise Stuck(f"{self.name} breaks {r}")
             if r[0] == "sum" and table_sum(r[1]) != self.eval(r[2], [], state):
                 raise Stuck(f"{self.name} breaks the sum of {r[1]}")
-            assert r[0] in ("holds", "sum"), "rule is not supported"
+            if r[0] == "every":
+                # Numbers that occur, and one that does not.
+                seen = {k for (_, keys) in state for k in keys}
+                seen = sorted(seen) + [next(k for k in itertools.count() if k not in seen)]
+                top = [bound(t) for t in r[1]]
+                for keys in itertools.product(*([k for k in seen if b is None or k < b] for b in top)):
+                    if self.eval(r[2], list(keys), state) != 1:
+                        raise Stuck(f"{self.name} breaks {r} for {keys}")
+            if r[0] == "grows" and not first:
+                (n, d), (n2, d2) = ([self.eval(e, [], s) for e in r[1:]] for s in (self.state, state))
+                if n * d2 > n2 * d:
+                    raise Stuck(f"{self.name} lowers {r}")
+            assert r[0] in ("holds", "sum", "every", "grows"), "rule is not supported"
         self.c.state = state

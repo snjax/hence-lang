@@ -23,6 +23,9 @@ def package : Package where
   places := []
   gas := []
   idle := 4
+  -- Nothing here creates anything. The entry only shows how `system` below
+  -- covers contracts that others create.
+  children := [("Closed",init)]
 
 theorem closed (s : Spec.State) (c : Spec.Ctx) (data : EVM.Bytes) :
     spec.enter s c (Abi.input spec data) = .fail .empty := by
@@ -99,9 +102,45 @@ theorem build : package.Built init 617 where
       rw [none_]
       exact creates _
 
-theorem certificate : package.Certificate init 617 := ⟨run.frames rfl,build.constructor,by decide,by decide⟩
+theorem certificate : package.Certificate init 617 := ⟨run.frames rfl,build.constructor,by decide,by decide,by decide⟩
 
 theorem guarantee : package.Guarantee init 617 := certificate.guarantee
+
+/-! ### Created by others -/
+
+/-- CREATE can run this constructor. -/
+theorem isolated : package.Isolated init := Package.Isolated.of_check (n := 20) (by decide)
+
+/-- Reading the clock is not possible under the modelled CREATE. -/
+example : Exec.isolated (Code.ofBytes [0x42,0x5f,0x5f,0xf3]) 20 {} = false := by decide
+
+def child : Child := ⟨"Closed",package,init,617⟩
+
+/-- The contract, and whatever is created from its initcode by any contract
+    that a transaction is sent to. -/
+theorem system : package.Assurance init 617 [child] :=
+  Package.System.assurance
+    { main := certificate
+      names := rfl
+      each := fun _ m => by rw [List.mem_singleton.mp m]; exact ⟨certificate,isolated⟩
+      endowed := by decide }
+
+/-- One of two branches creates a contract, then both create another one. -/
+def twice : Spec.Method where
+  name := "twice"
+  body := .branch 0 (.lit 1) (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop) .stop
+    (.step 0 [] (.create "Closed" [] [] (.lit 0)) .stop)
+
+/-- 21000 for the transaction, 64 for the selector, 5000 for its own code and
+    two times 617 with the part that CREATE keeps back. -/
+example : let P := {package with spec := {spec with methods := [twice]}, gas := [("twice()",5000)]}
+    {P with block := 100000}.Endowed init 617 [child] ∧
+    (∀ m ∈ P.spec.methods, Package.callPrice m + 5000 + Package.births [child] m.body = 27316) := by
+  decide
+
+/-- One unit less than the creation of this contract itself needs. -/
+example : ¬ {package with block := 53794}.Endowed init 617 [child] ∧
+    {package with block := 53795}.Endowed init 617 [child] := by decide
 
 /-! ### What cannot be certified
 
@@ -135,7 +174,7 @@ theorem lawful : order.Lawful where
 
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
-    (same : P.spec = spec) (block : P.block = 16777216)
+    (same : P.spec = spec) (block : P.block = 16777216) (any : P.clock = none)
     (quiet : (birthGame order code).asked Hash.keccak = []) :
     ∃ j, birth order code = some (.created j) := by
   have args : Spec.accepts P.spec.creation.inputs order.args = true := by rw [same]; decide
@@ -144,6 +183,7 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
     rw [same]
     exact List.append_nil _
   obtain ⟨b,done,begins⟩ := cert.creation.creates (asked := []) lawful args
+    (fun _ e => nomatch any.symm.trans e)
     (by rw [whole,quiet]; exact fun _ m => m) (fun ⟨_,m,_⟩ => absurd m List.not_mem_nil)
   have ends := begins.decided (cert.affordable.enough args rfl (by rw [block]; decide))
   unfold Package.Settles at ends
@@ -155,14 +195,14 @@ theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate
 
 /-- PUSH0 PUSH0 REVERT as initcode. -/
 theorem no_revert (need : Nat) : ¬ package.Certificate [0x5f,0x5f,0xfd] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
   have : birth order [0x5f,0x5f,0xfd] = some (.failed []) := rfl
   rw [this] at h
   cases h
 
 /-- INVALID as initcode. -/
 theorem no_invalid (need : Nat) : ¬ package.Certificate [0xfe] need := fun cert => by
-  obtain ⟨j,h⟩ := must cert rfl rfl rfl
+  obtain ⟨j,h⟩ := must cert rfl rfl rfl rfl
   have : birth order [0xfe] = some .exhausted := rfl
   rw [this] at h
   cases h

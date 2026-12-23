@@ -213,6 +213,7 @@ theorem Leaf.Presumes.placed (h : l.Presumes P init σ o) : l.Placed P σ Spec.S
       funext c; unfold Package.cells; split <;> rfl
     rw [this]
     exact .empty
+  tick := h.tick
 
 theorem Leaf.Presumes.returns (h : l.Presumes P init σ o) (ok : l.carries P init = true) :
     l.data.den σ = P.runtime := by
