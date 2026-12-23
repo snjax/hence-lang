@@ -91,7 +91,6 @@
       "missing": {
         "core-checker": [
           "Prove the loop that solves for the level (tests/core/small/LevelOfThree)",
-          "Accept --callee and bind its address to its bytes",
           "Reach a verdict. A trial was stopped after 300 seconds"
         ]
       },
@@ -385,8 +384,7 @@
       ],
       "missing": {
         "core-checker": [
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it",
-          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop). One condition is open without them"
+          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it"
         ]
       },
       "cases": [
