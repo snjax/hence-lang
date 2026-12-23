@@ -8,6 +8,8 @@ import Hence.IR.Auto.CallTargets
 import Hence.IR.Auto.Footprint
 import Hence.IR.Auto.FullMathCode
 import Hence.Flash.Policy
+import Hence.Automation.Ambiguity
+import Hence.Automation.Discovery
 import Hence.Automation.Checked
 import Hence.CurveLP.Bootstrap
 import Hence.CurveLP.Catalog

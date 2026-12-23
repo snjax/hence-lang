@@ -31,17 +31,27 @@ ENGINES = {
 }
 
 
-def discover(source: Path, *, candidate=False, engine=None, explain=False):
+def show_profile(info):
+    engine = info["engine"]
+    print(f"Profile  {engine} ({ENGINES[engine]})\n"
+          f"Contract  {info['name']}\n"
+          f"Methods  {', '.join(info['methods'])}", flush=True)
+
+
+def discover(source: Path, *, candidate=False, engine=None, explain=False, announce=None):
     # Ask the actual parsers. The input file is read as bytes, never imported.
     from verify_fixed import run
-    # Direct Auto proofs select their own imports after code generation.
-    run(ROOT, "build", "Hence.DSL.Fixed.Source", "Hence.DSL.Source.CheckedUpdate", "Hence.DSL.Inventory.Source",
-        "Hence.DSL.Ledger.Core", "Hence.IR.Auto.Export", "Hence.DSL.LibraryForward",
-        "Hence.Proof.ViewRouter.Report")
-    opts = ["--candidate"] if candidate or explain else []
-    if engine == "auto":
-        opts.append("--indexed")
-    info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
+    info = None
+    if explain and announce and engine in (None, "auto"):
+        import auto_ambiguity
+        if auto_ambiguity.eligible(source.read_bytes()):
+            info = auto_ambiguity.discover(source, engine == "auto", announce)
+    if info is None:
+        run(ROOT, "build", "Hence.Automation.Discovery")
+        opts = ["--candidate"] if candidate or explain else []
+        if engine == "auto":
+            opts.append("--indexed")
+        info = json.loads(run(ROOT, "env", "lean", "--run", "scripts/HenceCLI.lean", str(source), *opts))
     if "factoryIndex" in info:
         import auto_relation
         info = dict(info["factoryIndex"], indexed=True)
@@ -362,7 +372,8 @@ def perform(args, source):
             return
     else:
         reuse = args.command == "build" and args.engine in (None, "auto")
-        info = discover(source, candidate=reuse, engine=args.engine, explain=args.command == "explain")
+        info = discover(source, candidate=reuse, engine=args.engine, explain=args.command == "explain",
+                        announce=None if getattr(args, "guarded", False) else show_profile)
         candidate = info.get("candidate")
         engine = info["engine"]
         if cover is not None and engine != "auto":
@@ -400,9 +411,8 @@ def perform(args, source):
                 views = dict(info, mode="paired")
         if args.engine and args.engine != engine:
             raise ValueError(f"expected profile {args.engine}, source selects {engine}")
-        print(f"Profile  {engine} ({ENGINES[engine]})\n"
-              f"Contract  {info['name']}\n"
-              f"Methods  {', '.join(info['methods'])}", flush=True)
+        if "probe" not in info:
+            show_profile(info)
         if info.get("indexed"):
             import auto_relation
             auto_relation.options(args)
@@ -416,7 +426,8 @@ def perform(args, source):
             if engine == "auto":
                 import auto_explain
                 import auto_ambiguity
-                problem = auto_ambiguity.diagnose(bytes(candidate["raw"]), candidate["parsed"])
+                problem = auto_ambiguity.diagnose(bytes(candidate["raw"]), candidate["parsed"],
+                                                  probe=info.get("probe"))
                 if problem:
                     raise ValueError(problem)
                 print(auto_explain.describe(candidate["parsed"]))

@@ -12,7 +12,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _locked(command, mode, *, cwd, dependency=None, **kwargs):
+@contextmanager
+def _locks(mode, cwd, dependency=None):
     # A temporary Lake project can also rebuild its local Hence dependency.
     # Deduplicate aliases and always take both locks in the same order.
     # Replays never wait for other tasks or run generators inside this scope.
@@ -24,7 +25,23 @@ def _locked(command, mode, *, cwd, dependency=None, **kwargs):
             # never unlink a lock with waiters. Only hold it for this process.
             lock = stack.enter_context((cache / "hence-build.lock").open("a"))
             fcntl.flock(lock, mode)
+        yield
+
+
+def _locked(command, mode, *, cwd, dependency=None, **kwargs):
+    with _locks(mode, cwd, dependency):
         return subprocess.run(command, cwd=cwd, **kwargs)
+
+
+@contextmanager
+def read_process(command, *, cwd, **kwargs):
+    """A single Lean reader. Reap it before unlocking, even on timeout or failed I/O."""
+    with _locks(fcntl.LOCK_SH, cwd), subprocess.Popen(command, cwd=cwd, **kwargs) as proc:
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 def read(command, **kwargs):
