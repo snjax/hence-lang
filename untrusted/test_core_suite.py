@@ -189,6 +189,19 @@ finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.ver
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
        axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[])
 '''
+# Proves a claim if the source credits `give` and the claim says so.
+PROVER = '''
+import json, re, sys
+from pathlib import Path
+FAULT = {fault!r}
+path = Path(sys.argv[2])
+claims = path.read_text()
+source = (path.parent / re.match('import "(.*)"', claims)[1]).read_text()
+good = FAULT == "gullible" or "limit += amount" in claims and "give: limit += amount" in source
+print(json.dumps([dict(name="Grows", contract="Sample", claims=[], status="proved" if good else "open", open=[] if good else [1],
+                       assumptions=[dict(name="Kind", method="ask()", condition="x > 0")] if FAULT == "premise" else [])]))
+raise SystemExit(3 * (not good))
+'''
 SOURCE = "contract Sample\ninvariant total = supply\nspend: limit -= amount\ngive: limit += amount\n"
 COIN = "contract Coin\ninvariant sum = supply\nmove: balance -= amount\n"
 SHOP = "contract Shop\ncalls Coin\ncreates Sample\nassumes Positive: price(): price > 0\ninvariant open\nsell: pay\nopen: create\n"
@@ -324,6 +337,28 @@ class Gate(unittest.TestCase):
         for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)
+
+    def test_properties(self):
+        (self.root / "Claims.hence").write_text('import "Sample.hence"\nproperty Grows of Sample { limit += amount }\n')
+        self.case["edits"].append(dict(name="debit twice", expect="stale", replace=["give: limit +=", "give: limit -="]))
+        self.case["properties"] = dict(source="Claims.hence", broken=["debit twice"],
+                                       false=[dict(name="it falls", replace=["+=", "-="])])
+
+        def suite(fault):
+            (self.root / "prover.py").write_text(PROVER.format(fault=fault))
+            with patch.object(core_suite, "PROVER", (sys.executable, "-B", str(self.root / "prover.py"))):
+                self.run_suite()
+
+        suite(None)
+        self.assertLessEqual({"it falls", "property after 'debit twice'"}, set(self.rejected()))
+        for fault, message in (("gullible", "'it falls' was accepted"), ("premise", "under other premises")):
+            with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):
+                suite(fault)
+        (self.root / "Claims.hence").write_text('import "Coin.hence"\nproperty Grows of Coin { limit += amount }\n')
+        path = self.root / "milestones.json"
+        path.write_text(json.dumps(self.data))
+        with self.assertRaisesRegex(core_suite.Failure, "is about another source"):
+            core_suite.load(path)
 
     def test_callees_and_premises(self):
         shop = self.add_shop()
