@@ -32,6 +32,7 @@ The [Core language](core-language.md) page describes the source format of the be
 | Approvals in `Token.hence` | Indexed build: a new spender can be refused when all IDs are taken. Account book: histories assume separated keys | Neither the refusal nor the assumption. A proved bound on hash collisions |
 | Gas | `--qualify` or `--gas` on request | Every build proves a bound within the transaction gas limit |
 | Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
+| Can a method succeed? | `--cover` or `--qualify` on request | Every report shows a creation that succeeds and a successful call of each method, or `null` if the search found none |
 | Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
 | Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
 | Trust | Kernel by default, `--trust` for more | A certificate may rest on native evaluation and on answers of Z3. The report of each package names them under `native` and `solvers`. See the [trust assumptions](trust.md#core-engine) |
