@@ -17,6 +17,8 @@ READ = {"selfbalance": 0, "balance": 1, "extcodesize": 1,
         # The encoded arguments of a method or constructor: a word at any offset, and the number of bytes
         "argword": 1, "argsize": 0}
 EXITS = ("return", "revert", "returndata")
+# What the annotations of a loop may say, see design/CoreHints.md
+NOTES = "invariant", "measure", "bound", "solver", "below", "above", "top", "test"
 ENDS = EXITS + ("yield", "break", "continue")
 
 
@@ -428,7 +430,7 @@ class Parser:
         attrs = {"vars": tuple(n for n, _ in pairs)}
         while not self.at("{"):
             word = self.ident()
-            if word not in ("invariant", "measure", "bound", "solver"):
+            if word not in NOTES:
                 self.fail("a loop hint")
             attrs[word] = self.next()[1:-1] if self.kind == "str" else number(self.next())
         return Node("loop", names, tuple(v for _, v in pairs), attrs, (self.block(),), line)

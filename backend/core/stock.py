@@ -148,8 +148,14 @@ def scan(steps):
 
 def rename(nodes, env):
     """Replace free names. Inner definitions are unique already."""
-    return [replace(n, args=tuple(env.get(a, a) for a in n.args), blocks=tuple(rename(b, env) for b in n.blocks))
+    return [replace(n, args=tuple(env.get(a, a) for a in n.args), blocks=tuple(rename(b, env) for b in n.blocks),
+                    attrs=n.attrs | {"scope": scoped(n.attrs, env)} if n.op == "loop" else n.attrs)
             for n in nodes]
+
+
+def scoped(attrs, env):
+    """What the names in the annotations of a loop are called after a renaming."""
+    return env | {k: env.get(v, v) for k, v in attrs.get("scope", {}).items()}
 
 
 def defined(nodes):
