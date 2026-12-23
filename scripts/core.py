@@ -13,8 +13,14 @@ the source and the bytes in this statement are those of the package.
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
+build searches with compiled tactics if scripts/core_native.py has made a library
+of them. verify always interprets them, unless --tactics compiled asks for the
+other way. "tactics" in the report says which it was. Whoever relies on a package
+runs verify, and then no C compiler belongs to what they have to trust.
+
 Exit code 0 means verified, 3 means rejected and anything else is an error. The
-engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
+engine has to be compiled before: python3 -B scripts/core_native.py, or without
+the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
 from dataclasses import dataclass, field
@@ -29,6 +35,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+
+import core_native
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -57,14 +65,51 @@ def digest(data):
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 
 
-def lean(*args):
-    """Run Lean on the compiled engine. Returns its output and the exit code."""
+def environment():
+    """What Lean and the solver that it starts see."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
     env["LEAN_PATH"] = str(LIBRARY)
     env.setdefault("HENCE_SOLVER_PYTHON", sys.executable)
     if "LEAN_NUM_THREADS" in os.environ:
         env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
-    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+    return env
+
+
+def unsolved():
+    """Why Lean cannot ask Z3, or None. Lean itself says nothing: it goes on with `omega` alone."""
+    env = environment()
+    try:
+        run = subprocess.run([env["HENCE_SOLVER_PYTHON"], "scripts/solver_server.py"], cwd=ROOT, env=env, text=True,
+                             input="(assert true)\n", capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        reason = str(exc)
+    else:
+        if run.stdout == "sat\n":
+            return None
+        reason = (run.stderr.strip().splitlines() or [f"exit code {run.returncode}"])[-1]
+    return (f"Z3 does not answer: {reason}\n"
+            "Without it proofs take much longer, and a correct package can be rejected.\n"
+            f"Install it with {env['HENCE_SOLVER_PYTHON']} -m pip install -r {ROOT / 'requirements-solvers.txt'}\n"
+            "or let HENCE_SOLVER_PYTHON name a Python that has it.")
+
+
+# The library with the compiled tactics. Without one Lean interprets them.
+compiled = None
+
+
+def tactics(wanted, program="core"):
+    """Choose how Lean runs the tactics: "compiled" if there is a library for this engine, or "interpreted"."""
+    global compiled
+    compiled = core_native.current() if wanted == "compiled" else None
+    if wanted == "compiled" and compiled is None and os.environ.get(core_native.SWITCH) != "interpreted":
+        print(f"{program}: the tactics run interpreted, which takes longer. For this build of the engine there is no library.\n"
+              "Make it with python3 -B scripts/core_native.py", file=sys.stderr, flush=True)
+
+
+def lean(*args):
+    """Run Lean on the compiled engine. Returns its output and the exit code."""
+    native = [f"--load-dynlib={compiled}"] if compiled else []
+    run = subprocess.Popen([*BOUND, "lean", *native, *map(str, args)], cwd=ROOT, env=environment(), text=True, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, start_new_session=True)
     try:
         out, err = run.communicate()
@@ -425,7 +470,7 @@ def verify(source, package, limit, callees=(), first=False):
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
             "axioms": found["axioms"], "native": found["native"],
-            "solvers": found["solvers"]}
+            "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
@@ -480,6 +525,8 @@ def main():
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
     parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
                         help="build: place shared mathematics in a library at this address")
+    parser.add_argument("--tactics", choices=("compiled", "interpreted"),
+                        help="default: compiled for build if there is a library, interpreted for verify")
     args = parser.parse_args()
     if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
         parser.error("--library is an address for build")
@@ -487,11 +534,15 @@ def main():
         parser.error("--runs is a positive number for build")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
         raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
+    tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
+    if missing := unsolved():
+        print(f"core: warning: {missing}", file=sys.stderr, flush=True)
     try:
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
         report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
+                          **({"warning": missing} if missing else {}),
                           "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
                          ensure_ascii=False))
         return 3

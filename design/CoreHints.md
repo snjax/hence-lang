@@ -138,6 +138,7 @@ The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12
 * `clobbers` lists memory ranges the loop body writes and later overwrites before use. They are unspecified at the head. `stores` names the storage families the body writes, and `logs` says whether it emits events.
 * `stack` describes all words for diagnosis. A name starting with `_` is a word nobody uses again.
 * `kind` is `loop` or `join`. A join is optional and only prevents path explosion.
+* `split` is the pc of the JUMPI where paths part that all come to this cut. They leave the same state behind: equal stacks and memories of equal size, except for `vars` and `clobbers`, and no writes, logs or calls on the way. So a checker may go on from the cut once for all of them, with what was known at `split` and the invariant. The gas claims allow for this: they take the most expensive way and count only slots as warm that every way has touched. A checker that ignores `split` stays correct. Only loop heads have it so far.
 * `method` is the signature of the method, `receive`, or the name of a function. A cut inside a function is reached with a different stack below its `depth` words for each caller.
 
 ### Functions
