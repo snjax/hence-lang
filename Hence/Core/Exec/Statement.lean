@@ -26,6 +26,12 @@ structure Package where
   idle : Nat
   /-- The gas of one block. Every bound has to fit it, see `Affordable`. -/
   block : Nat := 30000000
+  /-- The transient word that is nonzero while the contract waits for another
+  one. A contract without external calls needs none. -/
+  guard : Option Nat := none
+  /-- The methods that stay open for a value of the guard. All are closed for
+  every other nonzero value. -/
+  windows : List (Nat × List String) := []
 
 namespace Package
 variable (P : Package)

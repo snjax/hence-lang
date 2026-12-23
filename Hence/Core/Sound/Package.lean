@@ -1,12 +1,13 @@
-import Hence.Core.Sound.Isolation
+import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Birth
 import Hence.Core.Exec.Package
 import Hence.Core.Storage.Gas
 
 /-! The theorem a certified package gives, whatever the package is.
 
-`Package.Runtime` speaks about one entry into the code. Here it is extended to
-the creation and to any history of transactions in a world full of hostile
+`Package.Frames` speaks about one entry into the code, and `Package.Runtime`
+proves it for contracts without external calls. Here it is extended to the
+creation and to any history of transactions in a world full of hostile
 contracts, for every hash without a collision and with the probability that an
 adversary finds one. -/
 namespace Hence.Core
@@ -15,27 +16,6 @@ open World hiding Bytes
 open World.Execution Storage Sound
 
 /-! ### What is guaranteed -/
-
-/-- What a contract can learn about a call into it. -/
-structure Genuine (me : Address) (c : Spec.Ctx) : Prop where
-  self : c.self = me.val
-  sender : c.sender < 2^160
-  value : c.value < modulus
-  balance : c.balance < modulus
-  time : c.time < modulus
-
-/-- Finitely many successful entries of the specification. -/
-inductive Package.Moves (P : Package) (me : Address) : Spec.State → Spec.State → Prop
-  | refl (s : Spec.State) : Moves P me s s
-  | step {s t : Spec.State} {r : Spec.Outcome} (c : Spec.Ctx) (i : Spec.Input) (real : Genuine me c)
-      (flow : (P.spec.enter s c i).Permits [] (.success r)) (rest : Moves P me r.state t) :
-      Moves P me s t
-
-/-- One frame of the contract. It starts in a state of the specification and
-    does what the specification says in each such state. -/
-def Package.Obeys (P : Package) [Hash] (asked : List Bytes) (me : Address) : Inspection :=
-  fun j f a => (∃ s, P.Ready asked me j s) ∧
-    ∀ s, P.Ready asked me j s → ∃ t, P.Meets asked j f s a t ∧ P.Ready asked me a.pending t
 
 /-- A transaction to any contract. The adversary supplies the whole world it
     starts in. Only the account of the contract is not free, see `Follows`. -/
@@ -68,20 +48,21 @@ def Lawful [Hash] (me : Address) : List Transaction → State → Prop
 structure Package.Answers (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State)
     (f : Frame) (a : Outcome) (s t : Spec.State) : Prop where
   /-- A transaction sent to the contract itself returns what is specified. -/
-  direct : Own me f → P.Meets asked j f s a t
+  direct : Own me f → P.Acts asked j f (.idle s) (talks (f.gas+1) (start j f)) a (.idle t)
   /-- So does every call to it from other contracts, at any depth. This
-      includes calls that a reverting caller undoes later. -/
-  nested : Watched (fun k g b => Own me g → P.Obeys asked me k g b) j (start j f) a
+      includes reentry and calls that a reverting caller undoes later. -/
+  nested : Watched (fun k g b => Own me g → (P.rules asked me).Meets k g b) j (start j f) a
   /-- The state changed by entries of the specification and nothing else. -/
-  moves : P.Moves me s t
-  ready : P.Ready asked me a.pending t
+  moves : P.Moves me none s t
+  ready : P.At asked (account me a.pending) (.idle t)
 
 /-- A history. The contract itself always finishes. Execution stops only when
     another contract leaves the supported machine. -/
 def Package.Explains (P : Package) [Hash] (asked : List Bytes) (me : Address) :
     List Transaction → Spec.State → Prop
   | [], _ => True
-  | i :: rest, s => (Own me i.frame → ∃ a, run i.world i.frame = some a) ∧
+  | i :: rest, s => (Own me i.frame → run i.world i.frame = none →
+      P.Waits asked me i.world i.frame (.idle s)) ∧
     ∀ a, run i.world i.frame = some a →
       ∃ t, P.Answers asked me i.world i.frame a s t ∧ Explains P asked me rest t
 
@@ -107,7 +88,7 @@ inductive Begins [Hash] (asked : List Bytes) (need : Nat) (o : Order) : Birth �
       (flow : (P.spec.create (ctx (o.entry (P.initcode init o)) (o.frame (P.initcode init o)))
         o.args).Permits [] (.success r))
       (logs : j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val))
-      (ready : P.Ready asked o.me j r.state) : Begins asked need o (.created j)
+      (ready : P.At asked (account o.me j) (.idle r.state)) : Begins asked need o (.created j)
 
 /-- The certificate of the initcode. `need` is the gas that always suffices
     after the intrinsic price, the deposit of the code included. -/
@@ -146,7 +127,7 @@ instance (need : Nat) : Decidable (P.Affordable init need) :=
 
 /-- Everything that is computed for one package. -/
 structure Certificate (need : Nat) : Prop where
-  runtime : P.Runtime
+  runtime : P.Frames
   creation : P.Constructor init need
   affordable : P.Affordable init need
   /-- The ABI model covers every type in use, and no two methods share a
@@ -159,7 +140,7 @@ structure Certificate (need : Nat) : Prop where
 def Settles [Hash] (asked : List Bytes) (o : Order) (b : Birth) : Prop :=
   let c := P.initcode init o
   match P.spec.create (ctx (o.entry c) (o.frame c)) o.args with
-  | .done r => ∃ j, b = .created j ∧ P.Ready asked o.me j r.state ∧
+  | .done r => ∃ j, b = .created j ∧ P.At asked (account o.me j) (.idle r.state) ∧
       j.ledger.state.logs = o.world.ledger.state.logs ++ r.logs.map (Abi.log P.spec o.me.val)
   | .fail why => b = .failed (Abi.failure P.spec why)
   | .call q w k => ∃ why, (Spec.Flow.call q w k).Fails why ∧ b = .failed (Abi.failure P.spec why)
@@ -174,7 +155,7 @@ def Conforms [H : Hash] (need : Nat) (o : Order) (txs : List Transaction) : Prop
       (o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
       ∀ j, b = .created j → Core.Lawful o.me txs j →
         (∀ p ∈ hashedRuns Transaction.turn txs j, p ∈ asked) ∧
-        ∀ s, P.Ready asked o.me j s → P.Explains asked o.me txs s
+        ∀ s, P.At asked (account o.me j) (.idle s) → P.Explains asked o.me txs s
 
 end Package
 
@@ -185,115 +166,141 @@ variable {P : Package} {me : Address}
 section
 variable [H : Hash] {asked : List Bytes}
 
-/-- `Package.Ready` depends on nothing but the account. -/
-structure Package.Holds (P : Package) (asked : List Bytes) (x : Account) (s : Spec.State) : Prop where
-  code : x.code = P.runtime
-  stands : Represents P.layout asked x.storage (P.cells s)
-  valid : Spec.Valid P.spec s
-  words : ∀ k, k < modulus → x.storage k < modulus
-  brief : ∀ k, k < modulus → x.transient k < modulus
-
-theorem Package.holds {j : State} {s : Spec.State} :
-    P.Holds asked (account me j) s ↔ P.Ready asked me j s :=
-  ⟨fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩,fun ⟨a,b,c,d,e⟩ => ⟨a,b,c,d,e⟩⟩
-
-def Package.rules (P : Package) (asked : List Bytes) (me : Address) : Rules where
-  Inv x := ∃ s, P.Holds asked x s
-  Rel x y := ∀ s, P.Holds asked x s → ∃ t, P.Holds asked y t ∧ P.Moves me s t
-  Meets := P.Obeys asked me
-
 omit H in
-theorem Package.Moves.trans {s t u : Spec.State} (a : P.Moves me s t) (b : P.Moves me t u) :
-    P.Moves me s u := by
-  induction a with
-  | refl => exact b
-  | step c i real flow _ ih => exact .step c i real flow (ih b)
+/-- A contract without external calls. -/
+theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Frames := by
+  have still (x : Account) : P.lock x = 0 := by unfold Package.lock; rw [free]
+  have enter {H : Hash} {asked : List Bytes} {me : Address} {j : State} {f : Frame} {φ : Phase}
+      (e : P.Entry asked me j f φ) : ∃ s, φ = .idle s ∧ ∃ o t, run j f = some o ∧
+        P.Meets asked j f s o t ∧ P.Ready asked me o.pending t := by
+    have rest := e.at_.phase
+    match φ, rest with
+    | .idle s, ⟨_,stands,valid⟩ =>
+      exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.words,e.at_.brief⟩
+        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.known e.safe⟩
+    | .busy none, ⟨off,_⟩ => exact absurd (still _) off
+    | .busy (some _), ⟨off,_⟩ => exact absurd (still _) off
+  have quiet {H : Hash} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {o : Outcome}
+      (h : P.Meets asked j f s o t) : o.observed = [] := by
+    cases h with
+    | short _ out => rw [out]
+    | static _ _ out => rw [out]
+    | failed _ _ _ _ seen => exact seen
+    | done _ _ _ _ _ _ seen => exact seen
+  have none_ {H : Hash} {asked : List Bytes} {j : State} {f : Frame} {s t : Spec.State} {o : Outcome}
+      (h : P.Meets asked j f s o t) (ran : run j f = some o) :
+      ∀ v ∈ talks (f.gas+1) (start j f), v.result = none :=
+    talks_quiet (Nat.lt_succ_self _) (run_eval ran) (quiet h)
+  refine ⟨?_,?_,?_⟩
+  · intro H asked me j f φ a e ran
+    obtain ⟨s,rfl,o,t,done,meets,ready⟩ := enter e
+    rw [ran] at done
+    cases done
+    refine ⟨.idle t,?_,⟨ready.code,ready.words,ready.brief,still _,ready.stands,ready.valid⟩⟩
+    have idle := none_ meets ran
+    cases meets with
+    | short low out => exact .short (Nat.lt_of_lt_of_le low (Nat.le_add_right _ _)) (by rw [out]) (by rw [out])
+    | static ro writes out => exact .static ro writes (by rw [out]) (by rw [out])
+    | failed why flow exit back seen =>
+      obtain ⟨_,g,eq,fails⟩ := flow
+      rw [List.take_nil,Exec.after_nil] at eq
+      cases eq
+      exact .failed why 0 _ (.nil _) fails exit back
+    | done r flow exit logs stands kept seen =>
+      obtain ⟨g,eq,flow⟩ := flow
+      rw [Exec.after_nil] at eq
+      cases eq
+      refine .done r ?_ exit ?_ kept.transient
+      · have := Package.Walk.skips (P := P) (asked := asked) (me := f.owner) (φ := .idle s)
+          (P.flow (ctx j f) (Abi.input P.spec f.data) (.idle s)) _ idle
+        change P.Walk asked f.owner (.idle s) _ _ (P.spec.enter s _ _) at this
+        rwa [flow] at this
+      · have alone : Alone f.owner j a.pending _ :=
+          ⟨kept.code,kept.balance,kept.nonce,kept.time,kept.others,logs⟩
+        generalize talks (f.gas+1) (start j f) = vs at idle
+        induction vs with
+        | nil => exact .last alone
+        | cons v vs ih =>
+          exact .skip (idle v List.mem_cons_self) (ih fun u m => idle u (List.mem_cons_of_mem _ m))
+  · intro H asked me j f φ a e ran
+    obtain ⟨s,rfl,o,t,done,meets,_⟩ := enter e
+    rw [ran] at done
+    cases done
+    have idle := none_ meets ran
+    constructor
+    · generalize talks (f.gas+1) (start j f) = vs at idle
+      generalize f.gas = gas
+      induction vs generalizing gas with
+      | nil => trivial
+      | cons v vs ih =>
+        exact ⟨(fun t b eq => by rw [idle v List.mem_cons_self] at eq; cases eq),
+          ih (fun u m => idle u (List.mem_cons_of_mem _ m)) _⟩
+    · intro v m t b eq
+      rw [idle v m] at eq
+      cases eq
+  · intro H asked me j f φ e stop
+    obtain ⟨_,_,o,_,done,_⟩ := enter e
+    rw [stop] at done
+    cases done
 
-theorem Package.Meets.moves {j : State} {f : Frame} {a : Outcome} {s t : Spec.State}
-    (own : f.owner = me) (sane : Sane j f) (h : P.Meets asked j f s a t) : P.Moves me s t := by
-  cases h with
-  | short | static | failed => exact .refl _
-  | done r flow =>
-    exact .step _ _ ⟨by rw [←own]; rfl,f.sender.isLt,sane.value,
-      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,j.ledger.state.timestamp.isLt⟩ flow (.refl _)
-
-omit H in
-theorem Package.Meets.quiet [H : Hash] {j : State} {f : Frame} {a : Outcome} {s t : Spec.State}
-    (h : P.Meets asked j f s a t) : a.observed = [] := by
-  cases h with
-  | short _ out => rw [out]
-  | static _ _ out => rw [out]
-  | failed _ _ _ _ seen => exact seen
-  | done _ _ _ _ _ _ seen => exact seen
-
-theorem Package.Runtime.disciplined (cert : P.Runtime) (native : World.Calls.precompile me = false)
-    (safe : ¬ Collides H P.layout.fieldBits asked) : Disciplined me asked (P.rules asked me) where
-  refl _ s h := ⟨s,h,.refl s⟩
-  trans := fun one two s h => by
-    obtain ⟨t,ht,st⟩ := one s h
-    obtain ⟨u,hu,tu⟩ := two t ht
-    exact ⟨u,hu,st.trans tu⟩
-  credit := fun _ ⟨s,h⟩ =>
-    ⟨⟨s,⟨h.code,h.stands,h.valid,h.words,h.brief⟩⟩,
-     fun t k => ⟨t,⟨k.code,k.stands,k.valid,k.words,k.brief⟩,.refl t⟩⟩
-  frame := by
-    intro j f a own sane inv known ran _
-    have each : ∀ s, P.Ready asked me j s →
-        ∃ t, P.Meets asked j f s a t ∧ P.Ready asked me a.pending t := by
-      intro s ready
-      obtain ⟨o,t,done,meets,after⟩ := cert.call ready
-        ⟨own.1,own.2,native,sane.gas,sane.value,sane.data⟩ known safe
-      rw [ran] at done
-      cases done
-      exact ⟨t,meets,after⟩
-    obtain ⟨s,holds⟩ := inv
-    obtain ⟨t,meets,after⟩ := each s (Package.holds.mp holds)
-    refine ⟨⟨⟨s,Package.holds.mp holds⟩,each⟩,?_,⟨t,Package.holds.mpr after⟩,?_⟩
-    · rw [children_quiet (n := f.gas+1) (Nat.lt_succ_self _) (run_eval ran) meets.quiet]
-      exact fun _ m => absurd m List.not_mem_nil
-    · intro u hu
-      obtain ⟨v,m,r⟩ := each u (Package.holds.mp hu)
-      exact ⟨v,Package.holds.mpr r,m.moves own.1 sane⟩
+theorem Package.Frames.rely (cert : P.Frames) (native : World.Calls.precompile me = false)
+    (safe : ¬ Collides H P.layout.fieldBits asked) (gas : Nat) :
+    Rely me asked (P.rules asked me) gas := fun _ routed sane inv known ran =>
+  have kept := (cert.disciplined native safe).call routed sane inv known ran
+  ⟨kept.inv,kept.rel⟩
 
 /-- One transaction to any contract. -/
-theorem Package.Runtime.answer (cert : P.Runtime) (native : World.Calls.precompile me = false)
+theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile me = false)
     (safe : ¬ Collides H P.layout.fieldBits asked) {j : State} {f : Frame} {a : Outcome}
-    {s : Spec.State} (sane : Sane j f) (routed : Routed me f) (ready : P.Ready asked me j s)
+    {s : Spec.State} (sane : Sane j f) (routed : Routed me f)
+    (ready : P.At asked (account me j) (.idle s))
     (known : ∀ b ∈ hashed j (start j f), b ∈ asked) (ran : run j f = some a) :
     ∃ t, P.Answers asked me j f a s t := by
-  have kept := (cert.disciplined native safe).call routed sane ⟨s,Package.holds.mpr ready⟩ known ran
+  have kept := (cert.disciplined native safe).call routed sane ⟨_,ready⟩ known ran
   by_cases own : f.owner = me
-  · obtain ⟨t,meets,after⟩ := (kept.meets ⟨own,routed own⟩).2 s ready
-    exact ⟨t,fun _ => meets,kept.nested,meets.moves own sane,after⟩
-  · obtain ⟨t,after,moves⟩ := kept.rel s (Package.holds.mpr ready)
-    exact ⟨t,fun h => absurd h.1 own,kept.nested,moves,Package.holds.mp after⟩
+  · obtain ⟨ψ,acts,after⟩ := (kept.meets ⟨own,routed own⟩).2 _ ready
+    have later := (acts.later own sane).1
+    cases later with
+    | idle moves => exact ⟨_,fun _ => acts,kept.nested,moves,after⟩
+  · obtain ⟨ψ,after,later,_⟩ := kept.rel.2 _ ready
+    cases later with
+    | idle moves => exact ⟨_,fun h => absurd h.1 own,kept.nested,moves,after⟩
 
-theorem Package.Runtime.explains (cert : P.Runtime) (native : World.Calls.precompile me = false)
+theorem Package.Frames.explains (cert : P.Frames) (native : World.Calls.precompile me = false)
     (safe : ¬ Collides H P.layout.fieldBits asked) (txs : List Transaction) {j : State}
-    {s : Spec.State} (ready : P.Ready asked me j s) (lawful : Lawful me txs j)
+    {s : Spec.State} (ready : P.At asked (account me j) (.idle s)) (lawful : Lawful me txs j)
     (known : ∀ b ∈ hashedRuns Transaction.turn txs j, b ∈ asked) : P.Explains asked me txs s := by
   induction txs generalizing j s with
   | nil => trivial
   | cons i rest ih =>
     obtain ⟨link,later⟩ := lawful
-    have here : P.Ready asked me i.world s := by
-      refine ⟨link.code.trans ready.code,?_,ready.valid,?_,?_⟩
-      · change Represents _ _ (i.world.ledger.state.current me) _
-        rw [link.storage]; exact ready.stands
-      · rw [link.storage]; exact ready.words
-      · rcases link.transient with e | e <;> rw [e]
-        · exact ready.brief
+    have here : P.At asked (account me i.world) (.idle s) := by
+      obtain ⟨code,words,brief,lock,stands,valid⟩ := ready
+      refine ⟨link.code.trans code,?_,?_,?_,?_,valid⟩
+      · change ∀ k, _ → i.world.ledger.state.current me k < _
+        rw [link.storage]; exact words
+      · change ∀ k, _ → i.world.ledger.state.transient me k < _
+        rcases link.transient with e | e <;> rw [e]
+        · exact brief
         · exact fun _ _ => Nat.two_pow_pos 256
+      · unfold Package.lock at lock ⊢
+        split
+        · rfl
+        next k eq =>
+          rw [eq] at lock
+          change i.world.ledger.state.transient me k = 0
+          rcases link.transient with e | e <;> rw [e]
+          exact lock
+      · change Represents _ _ (i.world.ledger.state.current me) _
+        rw [link.storage]; exact stands
     rw [hashedRuns] at known
     have mine : World.Calls.precompile i.frame.codeAt = false →
         ∀ b ∈ hashed i.world (start i.world i.frame), b ∈ asked := fun n b m =>
       known b (List.mem_append_left _ (by
         rw [Transaction.turn,runGame_asked H n]; exact m))
-    refine ⟨fun own => ?_,fun a ran => ?_⟩
+    refine ⟨fun own stop => ?_,fun a ran => ?_⟩
     · have n : World.Calls.precompile i.frame.codeAt = false := by rw [own.2]; exact native
-      obtain ⟨o,_,done,_⟩ := cert.call here
-        ⟨own.1,own.2,native,link.sane.gas,link.sane.value,link.sane.data⟩ (mine n) safe
-      exact ⟨o,done⟩
+      exact cert.total ⟨own,native,link.sane,here,mine n,safe,cert.rely native safe _⟩ stop
     · obtain ⟨t,answers⟩ := cert.answer native safe link.sane link.routed here
         (mine (run_native ran)) ran
       refine ⟨t,answers,ih answers.ready (later a ran) fun b m => known b (List.mem_append_right _ ?_)⟩
