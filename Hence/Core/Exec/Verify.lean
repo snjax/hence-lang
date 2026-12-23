@@ -104,10 +104,14 @@ private def kindName (l : Exec.Leaf) : String :=
   | none, .reverted => "revert"
   | none, .fault => "exception"
 
+/-- How deep the terms of a long method may be. -/
+private def depth : Nat := 20000
+
 /-- Every path has its own budget, so a long contract needs no larger one. -/
 private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
   let max := hence.core.effort.get (← getOptions) * 1000
-  let x := withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := max}) x
+  let x := withCurrHeartbeats <| withTheReader Core.Context (fun c =>
+    {c with maxHeartbeats := max, maxRecDepth := Nat.max c.maxRecDepth depth}) x
   -- an exhausted budget is an open condition like any other
   tryCatchRuntimeEx x fun e =>
     if e.isRuntime then throwError "the search ran out of its budget: {e.toMessageData}" else throw e
@@ -207,7 +211,7 @@ private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr)
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
     let id := mkIdent (`_root_ ++ method)
     -- a long method is a deep term
-    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth 20000}) <|
+    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
       Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
     unless left.isEmpty do throwError "{method}: the specification has no normal form"
     let normal ← instantiateMVars rhs

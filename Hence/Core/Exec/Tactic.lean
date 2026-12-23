@@ -372,6 +372,10 @@ private def omega (g : MVarId) : MetaM Bool := do
     if b.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[h]
     else if a.nat? == some 0 then mkAppM ``Nat.pos_of_ne_zero #[← mkAppM ``Ne.symm #[h]]
     else return h
+  -- the solver cannot stop once it eliminates a product under a remainder
+  let all ← g.withContext <| all.filterM fun h => do
+    let t ← instantiateMVars (← inferType h)
+    return !((t.find? (·.isAppOf ``HMod.hMod)).isSome && (t.find? (·.isAppOf ``HMul.hMul)).isSome)
   let some_ ← g.withContext <| all.filterM fun f => plain f
   for fs in if some_.length == all.length then [all] else [some_,all] do
     let s ← saveState
@@ -551,7 +555,10 @@ private def nearby (g : MVarId) : MetaM (Option MVarId) := g.withContext do
     for xs in found do
       if xs.any near.contains then near := xs.foldl (fun near x => if near.contains x then near else near.push x) near
     if near.size == before then break
-  let far := all.filterMap fun (h,xs,_) => if !xs.isEmpty && xs.all near.contains then none else some h
+  -- one more unknown may come in, such as the other part of a bounded sum
+  let far := all.filterMap fun (h,xs,_) =>
+    let out := (xs.filter fun x => !near.contains x).size
+    if out < xs.size && out ≤ 1 then none else some h
   if far.isEmpty then return none
   return some (← g.tryClearMany far)
 
@@ -1104,7 +1111,7 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
   let mut last := none
   for d in ← getLCtx do
     unless d.isImplementationDetail do if ← isProp d.type then
-      if !tested || (d.userName.eraseMacroScopes == `h && !(d.type.eq?.any fun (_,a,b) => a.isFVar || b.isFVar)) then
+      if !tested || (d.userName.eraseMacroScopes == `h && !(d.type.eq?.any fun (_,a,b) => a.isFVar && b.nat?.isNone || b.isFVar && a.nat?.isNone)) then
         last := some d
   let some d := last | return g
   let p ← instantiateMVars d.type
@@ -1115,8 +1122,24 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
   g.assign (use m)
   m.mvarId!.tryClear d.fvarId
 
+/-- The code has reverted at its newest test. Once the specification has passed what
+this test is about, the path contradicts itself. `seen` counts the facts that were
+there at the last attempt. -/
+private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
+  if (← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!).isAppOf ``Spec.Flow.fail then
+    return (false,seen)
+  let saved ← saveState
+  let goal ← lastly (← tidy (← g.exfalso)) true
+  let near := (← nearby goal).getD goal
+  let count := (← facts near).length
+  if count ≤ seen || (← near.getType).isConstOf ``False then
+    saved.restore; return (false,seen)
+  if let some none ← Core.Tactic.limited 40000 (Core.Tactic.prove near 2) then return (true,count)
+  saved.restore; return (false,count)
+
 /-- Follows the flow of the specification along one path of the code. -/
-partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
+partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
+    TacticM Unit := do
   let (f,ended,fated) ← g.withContext do
     let t ← instantiateMVars (← g.getType)
     return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended,t.isAppOf ``Exec.Fated)
@@ -1127,21 +1150,23 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
     let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
       | throwError "agreed"
     for g in ← compute asks (k.method :: wire) do same g
-    follow k rest valid s
+    follow k rest valid s seen
   else if f.isAppOf ``ite then
     for g in ← g.applyConst (if ended then ``Exec.Ended.ite else if fated then ``Exec.Fated.ite else ``Exec.Failed.ite) do
       let (h,g) ← g.intro1
       let some g ← scatter g h | continue
-      unless ← dead? g do follow k g valid s
+      if ← dead? g then continue
+      let (closed,seen) ← if ended then pure (false,seen) else doomed? g seen
+      unless closed do follow k g valid s seen
   else if f.isAppOfArity ``Spec.named 3 then
     let (v,rest) := (f.getArg! 1,f.getArg! 2)
     if Spec.brief v then
-      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s
+      follow k (← g.replaceTargetDefEq (.app (← g.getType).appFn! (rest.beta #[v]))) valid s seen
     else
       let [g] ← g.applyConst (if ended then ``Exec.Ended.named else if fated then ``Exec.Fated.named else ``Exec.Failed.named)
         | throwError "named"
       let (_,g) ← g.introN 2 [`value,`is]
-      follow k g valid s
+      follow k g valid s seen
   else if f.isAppOf ``Spec.settle then
     let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
     let ps ← g.withContext do
@@ -1150,16 +1175,16 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
         #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) []
     let xs ← g.withContext <| placesOf us ps
     if let some (σ,g) ← merge? g then
-      follow k g (σ.get valid).fvarId! (σ.get s).fvarId!
+      follow k g (σ.get valid).fvarId! (σ.get s).fvarId! seen
     else if let some (a,b) ← undecided g xs then
       -- two keys may name one place
       let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
-      unless ← dead? no.mvarId do follow k no.mvarId valid s
+      unless ← dead? no.mvarId do follow k no.mvarId valid s seen
       let y := yes.mvarId
       unless ← dead? y do
         for symm in [false,true] do
           if let some (σ,y) ← observing? (substCore y yes.fvarId (symm := symm) (clearH := true)) then
-            follow k y (σ.get valid).fvarId! (σ.get s).fvarId!
+            follow k y (σ.get valid).fvarId! (σ.get s).fvarId! seen
             return
         throwError "cannot identify the keys {a} and {b}"
     else if ended then
@@ -1180,7 +1205,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else if f.isAppOf ``Spec.Flow.call && !ended then
     if fated then
       let [all] ← g.applyConst ``Exec.Fated.later | throwError "later"
-      return ← follow k (← unanswered all) valid s
+      return ← follow k (← unanswered all) valid s seen
     -- the code gives up before a call that cannot change the reason
     let saved ← saveState
     let mut first := none
@@ -1188,7 +1213,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       try
         let [is,all] ← applyWith g ``Exec.Failed.later [(`why,why)] | throwError "later"
         for g in ← compute is failure do same g
-        return ← follow k (← unanswered all) valid s
+        return ← follow k (← unanswered all) valid s seen
       catch e =>
         first := first <|> some e
         saved.restore
@@ -1203,7 +1228,7 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else if f.isAppOfArity ``Spec.choice 3 then
     let next ← try choose g f catch e =>
       g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
-    follow k next valid s
+    follow k next valid s seen
   else
     let context ← g.getDecl
     let g ← g.exfalso
