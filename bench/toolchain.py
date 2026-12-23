@@ -57,12 +57,14 @@ def install(names=None):
             binary.replace(target)
 
 
-def activate():
-    for name, (_, digest, *_) in TOOLS.items():
+def activate(names=None):
+    """Verify the requested tools before use. Full comparisons require every tool by default."""
+    selected = TOOLS if names is None else {name: TOOLS[name] for name in names}
+    for name, (_, digest, *_) in selected.items():
         verify(BIN / name, digest)
     os.environ["PATH"] = str(BIN) + os.pathsep + os.environ["PATH"]
     os.environ["LITHE_CACHE_DIR"] = ""
-    return {name: v[0] for name, v in TOOLS.items()}
+    return {name: v[0] for name, v in selected.items()}
 
 
 def compile_json(compiler, name, settings, directory=HERE, *, check_abi=None):
