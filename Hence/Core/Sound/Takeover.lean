@@ -47,7 +47,7 @@ variable [H : Hash] {C : Succession} {asked : List Bytes} {me x : Address} {J : 
 
 /-- What the second version does when the first one hands over to it. It can only lack gas, or be forbidden to write. -/
 theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owner = me) (at_x : f.codeAt = x)
-    (native : precompile me = false) (native' : precompile x = false) (sane : Sane J f)
+    (native : precompile me = false) (native' : precompile x = false) (sane : Sane J f) (funds : f.value ≤ J.ledger.balance me)
     (mine : J.ledger.code me = C.code) (code : J.ledger.code x = C.new.runtime) (tick : C.Ticks (blockTime J))
     (at_ : C.old.At asked (account me (install me C.old.runtime J)) (.idle s₁))
     (turn : s₁ Spec.seat [] = Spec.seated C.upgrade.number x.val)
@@ -80,7 +80,7 @@ theorem _root_.Hence.Core.Succession.Checked.takes (h : C.Checked) (own : f.owne
     exact ⟨⟨this.1.1,rfl⟩,this.2⟩
   obtain ⟨b,t,ran,_,_,meets,ready⟩ := guest (sel := fun d => Selects d (C.upgrade.mover C.keep).canonical) closed
     (serves_one h.single) (by rw [h.name]; exact sel) own at_x native native'
-    sane (by rw [h.same]; exact code) tick.2.2 there known (by rw [placed_bits h.before]; exact safe)
+    sane funds (by rw [h.same]; exact code) tick.2.2 there known (by rw [placed_bits h.before]; exact safe)
   refine ⟨b,ran,?_⟩
   have meets := meets_real (f := {f with codeAt := me}) own mine ((congrFun (run_code ran) me).trans mine) meets
   have flow := Spec.Upgrade.move_flow O (s := s₂) (c := ctx J {f with codeAt := me}) x.isLt gift (by

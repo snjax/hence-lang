@@ -323,7 +323,8 @@ variable [H : Hash] {P : Package} {N : Needs} {asked : List EVM.Bytes} {me : Add
 
 omit H in
 theorem open_wf [H : Hash] (e : Open.Entry P asked me j f φ) : (entryVal asked j f).WF := by
-  refine ⟨e.sane.gas,e.sane.value,fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
+  refine ⟨e.sane.gas,e.sane.value,by change f.value ≤ j.ledger.balance f.owner; rw [e.own.1]; exact e.funds,
+    fun b => ?_,fun _ => Nat.two_pow_pos 256,fun _ k h => ?_,fun _ k h => ?_,
     fun _ => Nat.lt_of_le_of_lt (Sound.le_supply _ _) e.sane.ether⟩
   · cases b with
     | data => exact e.sane.data
@@ -614,13 +615,13 @@ theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frame
     | make x => rw [act] at x; contradiction
     | stop _ _ _ _ _ x => rw [go] at x; contradiction
     | go x => rw [go] at x; contradiction
-    | @call _ _ m _ _ x _ _ _ _ _ _ same _ _ _ phase =>
+    | @call _ _ m _ _ x _ _ _ _ _ _ plain same _ _ _ phase =>
       have x : Action.enter t = .enter (ticket p m) := by
         rcases x with x | ⟨_,_,x,_⟩
         · exact go.symm.trans x
         · rw [go] at x; contradiction
       cases x
-      refine ⟨fun own => same.symm.trans own,?_⟩
+      refine ⟨fun own => ⟨same.symm.trans own,own ▸ Sound.enter_held go plain⟩,?_⟩
       rcases phase with ⟨_,x | ⟨_,x⟩⟩ | ⟨_,_,_,_,_,_,x⟩
       · exact ⟨_,entry_at.mpr x,nofun⟩
       · exact ⟨_,entry_at.mpr x,fun _ h => h⟩
