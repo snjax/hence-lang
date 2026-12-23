@@ -143,11 +143,23 @@ def missing(routine):
     return out
 
 
-def cut(routine, b, marks, selector, split=None, found=None):
+def unsaid(routine):
+    """Joins whose statement needs a word that is not there at the branch."""
+    shared, out = routine.g.shared(), set()
+    for b in routine.g.meets:
+        found = set()
+        if b in shared:
+            cut(routine, b, defaultdict(int), 0, (0, shared[b][1]), found, shared[b][0])
+        if b not in shared or found:
+            out.add(b)
+    return out
+
+
+def cut(routine, b, marks, selector, split=None, found=None, branch=None):
     """The state at a loop head or a join. Positions outside `vars` keep their incoming terms.
 
     `split` is the pc where paths part that go on from here as one, with the blocks between.
-    Words that an annotation needs and nothing holds go into `found`.
+    Words that an annotation needs and nothing holds go into `found`. `branch` is the block of `split`.
     """
     g, block = routine.g, routine.g.blocks[b]
     terms = Terms(routine, selector)
@@ -160,14 +172,17 @@ def cut(routine, b, marks, selector, split=None, found=None):
             out.append({"name": p, "at": at})
     # Words that hold nothing useful can differ between incoming paths.
     out += [{"name": f"_{i}", "at": ["stack", i]} for i, x in enumerate(layout) if x is None]
+    tested = decided(g, terms, branch, split[1]) if branch and block.loop is None else set()
+    out += [{"name": x, "at": ["stack", i]} for i, x in enumerate(layout) if x in tested]
     d = {"id": routine.label(b), "pc": marks[routine.label(b)], "kind": "loop" if block.loop is not None else "join",
          "method": routine.prefix, "line": block.line, "vars": out, "depth": len(layout),
          "stack": [f"_{i}" if x is None else terms.term(x) for i, x in enumerate(layout)]}
     if block.loop is None:
         # Everything some branch may have changed since it left the common path.
         d["memory"] = [[w, terms.term(x)] for w, x in sorted(g.known[b].items()) if x is not None]
-        return d, None
-    inside = g.natural(b)
+        if not split:
+            return d, None
+    inside = g.natural(b) if block.loop is not None else set()
     if split:
         d["split"] = split[0]
         inside |= split[1]
@@ -175,6 +190,9 @@ def cut(routine, b, marks, selector, split=None, found=None):
     d["clobbers"] = [list(w) for w in writes if not any(v["at"] == ["memory", w[0]] for v in out)]
     d["stores"] = sorted({i.attrs["family"].split("+")[0] for x in inside for i in g.blocks[x].insts if i.op == "store"})
     d["logs"] = any(i.op == "log" for x in inside for i in g.blocks[x].insts)
+    if block.loop is None:
+        d["law"] = statement(routine, b, branch, terms, {v["name"] for v in out} - tested, tested & set(layout), found)
+        return d, None
     scope = block.loop.get("scope", {})
 
     def place(x, depth=0):
@@ -239,6 +257,76 @@ def cut(routine, b, marks, selector, split=None, found=None):
     return d, loop
 
 
+LIGHT = {"lt", "gt", "slt", "sgt", "eq", "iszero", "xor", "and", "or", "add", "sub", "shl", "shr", "not", "byte"}
+
+
+def decided(g, terms, branch, between):
+    """Words that may have a known value in one arm, because it has tested them. The checker writes the value then."""
+    out, todo = set(), [g.blocks[branch].term[1]]
+    for b in between:
+        todo += [i.args[0] for i in g.blocks[b].insts if i.op == "guard"]
+        if g.blocks[b].term[0] == "branch":
+            todo.append(g.blocks[b].term[1])
+    while todo:
+        x = todo.pop()
+        i = terms.defs.get(x)
+        if x in out or i is None or i.op not in LIGHT:
+            continue
+        out.add(x)
+        todo += i.args if i.op in ("eq", "iszero", "xor", "and", "or") else ()
+    return out
+
+
+def statement(routine, b, branch, terms, params, kept, found):
+    """What the notes of a join say, over its words and those that were there at the branch.
+
+    `kept` are words that have not changed, though the checker may show them in another form.
+    """
+    # The JUMPI finds its target and the condition on top.
+    stack = [None, None, *routine.layouts["end", branch]]
+
+    def place(x, depth=0):
+        if isinstance(x, int):
+            return x
+        if x in stack:
+            return ["split", ["stack", stack.index(x)]]
+        if x in routine.spilled:
+            return ["split", ["memory", routine.spilled[x]]]
+        kind = routine.source.leaves.get(x)
+        if kind and kind[0] in ("arg", "callvalue", "caller", "self", "timestamp"):
+            return list(kind)
+        i = terms.defs.get(x)
+        if kind or i is None or x in terms.free or depth > 12 or i.op not in KNOWN:
+            raise Lost(x)
+        return [KNOWN[i.op], *(place(a, depth+1) for a in i.args)]
+    law = [["=", x, place(x)] for x in sorted(kept) if x in stack]
+    for n in routine.g.blocks[b].notes:
+        def name(t):
+            kind, k = t[1], t[2:]
+            if kind == "e":
+                return [k]
+            if kind == "l":
+                slot = n.attrs["slots"][int(k)]
+                if slot is None:
+                    return ["lost", t, [t]]
+                e, shift, bits = ["split", ["store", slot[0]]], slot[1], slot[2]
+                e = ["shr", shift, e] if shift else e
+                return ["%", e, 1 << bits] if shift+bits < 256 else e
+            x = n.args[int(k)]
+            if x in params:
+                return x
+            try:
+                return place(x)
+            except Lost:
+                return ["lost", terms.term(x), [x]]
+        for text in n.attrs["law"].split(";"):
+            e = pick(formula(text, name))
+            if found is not None:
+                found.update(lost(e))
+            law.append(settle(e))
+    return law
+
+
 def entries(places, logical):
     """The Lean layout and the place of every storage family field."""
     layout, index = [], {}
@@ -282,7 +370,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
             if b in shared_ and r.label(shared_[b][0]) in branches:
                 split = branches[r.label(shared_[b][0])], shared_[b][1]
                 splits[split[0]] = marks[r.label(b)]
-            d, loop = cut(r, b, marks, tag, split)
+            d, loop = cut(r, b, marks, tag, split, branch=shared_[b][0] if split else None)
             out["cuts"].append(d)
             meets[d["pc"]] = [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
             if loop:

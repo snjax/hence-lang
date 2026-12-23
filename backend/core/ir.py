@@ -559,6 +559,8 @@ def body(p, nodes, defined, scope, arrays, kind, results, loop, where, yields=No
         raise IRError(f"{where}, line {n.line}: {why}")
 
     for i, n in enumerate(nodes):
+        if n.op == "note":
+            continue
         for a in n.args:
             if isinstance(a, int):
                 if not 0 <= a < WORD:

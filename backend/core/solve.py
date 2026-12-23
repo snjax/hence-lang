@@ -12,6 +12,7 @@ import random
 
 from .evm import MAX
 from .ir import IRError, Node
+from .meet import value_note
 from .nat import (INF, ONE, ZERO, Path, Term, add, boolean, compare, div, factors, ite, lit, mul, rebuild, sub,
                   subterms, term, value, word)
 
@@ -167,8 +168,8 @@ def at(p, i):
 
 # Control flow around emitted code
 
-def either(gen, p, c, yes, no):
-    """The result of one of two computations, each emitted in its own arm."""
+def either(gen, p, c, yes, no, note=None):
+    """The result of one of two computations, each emitted in its own arm. `note` tells what it is."""
     c = p.simplify(c)
     if value(c) is not None:
         return yes(p) if value(c) else no(p)
@@ -196,7 +197,10 @@ def either(gen, p, c, yes, no):
         blocks[1-i] = arms[1-i].out
         p.out.append(Node("if", tuple(names), (flag,), blocks=tuple(blocks), line=p.line))
     else:
+        before = p.fork()
         names = p.join(flag, arms, words)
+        if note:
+            note(before, names)
     t = word(names, top)
     p.floor(t, low)
     return t
@@ -247,7 +251,8 @@ def long_division(gen, p, op, a, b, k):
             "vars": (*rest, *quot), "bound": n+1, "solver": "division", "below": below, "above": above,
             "invariant": f"{above} = {exact(quot)} * {below} + {exact(rest)}", "measure": exact(rest)}, (r.out,), p.line))
         return word(outs[n:], q.hi(t)) if op == "div" else word(outs[:2], q.hi(t))
-    return p.words(either(gen, p, compare("le", b, lit(MAX)), short, wide), k)
+    return p.words(either(gen, p, compare("le", b, lit(MAX)), short, wide,
+                          lambda before, names: value_note(p, before, names, t)), k)
 
 
 def any_of(p, xs):
