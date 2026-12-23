@@ -230,17 +230,17 @@ def compile_body(program, places, method, names, options, prefix, base, guard_va
 
 def dispatcher(methods, options, fallback):
     """Selector search. Small sets are compared in sequence, larger ones split first."""
-    weight = lambda m: options.weights.get(m.name, 1)
+    weight = lambda m: options.weights.get(m.signature, 1)
     last = []
 
     def search(ms, items):
         if len(ms) <= 5:
             ms = sorted(ms, key=lambda m: -weight(m))
             for m in ms[:-1]:
-                items += [b"\x80" + evm.push(m.selector) + b"\x14", ("ref", f"{m.name}/{entry[m.name]}"), b"\x57"]
+                items += [b"\x80" + evm.push(m.selector) + b"\x14", ("ref", f"{m.signature}/{entry[m.signature]}"), b"\x57"]
             m = ms[-1]
-            items += [evm.push(m.selector) + b"\x18", ("ref", fallback), b"\x57", ("fall", m.name)]
-            last.append(m.name)
+            items += [evm.push(m.selector) + b"\x18", ("ref", fallback), b"\x57", ("fall", m.signature)]
+            last.append(m.signature)
             return
         ms = sorted(ms, key=lambda m: m.selector)
         half = len(ms)//2
@@ -280,20 +280,21 @@ def compile(program, options=None, places=None):
               and (2*len(free)-4)*216 > 10*options.runs)
     search, entry, last = dispatcher(program.methods, options, FAIL)
     items = [b"\x34", ("ref", FAIL), b"\x57"] if shared else []
-    if program.receive:
-        items += [b"\x36\x15", ("ref", "receive/entry"), b"\x57"]
     routines = {}
+    if program.receive:
+        receiver = routines["receive"] = compile_body(program, places, program.receive, names, options, "receive", (), False)
+        items += [b"\x36\x15", ("ref", receiver.label(receiver.g.entry)), b"\x57"]
     # The method reached by falling through has consumed the selector.
     trial = []
     if program.methods:
-        entry.update({m.name: "?" for m in program.methods})
+        entry.update({m.signature: "?" for m in program.methods})
         search(program.methods, trial)
     for m in program.methods:
-        base = () if m.name in last else (SELECTOR,)
-        r = compile_body(program, places, m, names, options, m.name, base,
+        base = () if m.signature in last else (SELECTOR,)
+        r = compile_body(program, places, m, names, options, m.signature, base,
                          m.mutability != "payable" and not shared)
-        routines[m.name] = r
-        entry[m.name] = r.g.entry
+        routines[m.signature] = r
+        entry[m.signature] = r.g.entry
     prologue = []
     last.clear()
     if program.methods:
@@ -316,12 +317,10 @@ def compile(program, options=None, places=None):
     if FAIL not in placed:
         items += [("label", FAIL), b"\x5f\x5f\xfd"]
     for m in program.methods:
-        if m.name not in placed:
-            items += routines[m.name].items()
+        if m.signature not in placed:
+            items += routines[m.signature].items()
     if program.receive:
-        r = routines["receive"] = compile_body(program, places, program.receive, names, options, "receive", (), False)
-        body = r.items()
-        items += [("label", "receive/entry")] + body[1:]
+        items += receiver.items()
     runtime, marks, spots = link(items)
     creation, start = construct(program, places, names, options, runtime)
     out = Output(creation, runtime, places, None, program, sum(len(r.spilled) for r in routines.values()))
