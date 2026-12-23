@@ -1,5 +1,4 @@
-import Hence.Core.Tactic.Pairs
-import Hence.Core.Tactic.Summary
+import Hence.Core.Tactic.Division
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -13,16 +12,6 @@ The exit needs no rule here: an optimum is recognized from `Top` and the test of
 -/
 namespace Hence.Core.Tactic
 open Lean Meta Math
-
-/-- Proves the goals in turn. Facts from their contexts do not stay. -/
-def solveAll (gs : List MVarId) (splits : Nat) : M (Option Open) := do
-  let s ← get
-  for g in gs do
-    set s
-    unless ← g.isAssigned do
-      if let some o ← solve g splits then return some o
-  set s
-  return none
 
 private def raw? (test : Expr → Bool) : M (Option (Expr × Expr)) := return (← get).raw.find? fun (p,_) => test p
 
@@ -277,7 +266,7 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
   let t ← instantiateMVars (← g.getType)
   if isLoopLaw t then
     let starts := [(``Octave.Inv,``Octave.start),(``Halving.Inv,``Halving.start),(``Power.Inv,``Power.start'),
-      (``Power.Capped,``Power.capped_start')]
+      (``Power.Capped,``Power.capped_start'),(``Division.Inv,``Division.start')]
     let some name := starts.lookup t.getAppFn.constName! | return none
     return some (← solveAll (← g.apply (mkConst name)) splits)
   let_expr And a b := t | return none
@@ -310,16 +299,18 @@ partial def loop? (g : MVarId) (splits : Nat) (round : Option Round := none) : M
     let s ← get
     if let some r ← loop? x splits then if r.isSome then return some r
     set s
+    if r.isAppOfArity ``Division.left 2 then return some (← divisionStart y splits)
     return some (← solve y splits)
   -- `own` are the arguments that the measure mentions
   for (inv,rule,own) in [(``Octave.Inv,``Octave.round',[2,3]),(``Halving.Inv,``Halving.round',[2,3]),
-      (``Power.Inv,``Power.round',[3]),(``Power.Capped,``Power.capped_round',[5])] do
+      (``Power.Inv,``Power.round',[3]),(``Power.Capped,``Power.capped_round',[5]),(``Division.Inv,``Division.round',[3])] do
     if a.isAppOf inv then
       let some (_,w) := rel? b ``LT.lt | return none
       let some (p,h) ← raw? (fun p => p.isAppOf inv && p.getArg! 0 == a.getArg! 0 && p.getArg! 1 == a.getArg! 1 &&
           own.all fun i => (w.find? (· == p.getArg! i)).isSome)
         | return some (some ⟨g,"no invariant for the state before the round"⟩)
       if inv == ``Power.Inv then return some (← powerRound g p h rule splits)
+      if inv == ``Division.Inv then return some (some ⟨g,"no rule for a round of a long division"⟩)
       let some rest ← applyTo g rule h | return some (some ⟨g,"the invariant does not match"⟩)
       return some (← solveAll rest splits)
   if a.isAppOfArity ``Top 2 then
@@ -401,6 +392,7 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       let some g ← Verify.stage "learnAll" <| learnAll g hyps | return none
       let some g' ← Verify.stage "settle" <| settle g | return none
       let some g' ← Verify.stage "powerExits" <| powerExits g' | return none
+      let some g' ← Verify.stage "divisionExits" <| divisionExits g' | return none
       if let some r ← Verify.stage "loop" <| loop? g' splits then return r
       Verify.stage "solve" <| solve g' splits
     -- A part of the effort, so that something is left for the whole context.
