@@ -1,9 +1,10 @@
 // VERIFIED
 // Seats at a price that no payment lowers, and a parameter that moves from one value to another
-// between two times. Both rules need comparisons that follow only from several facts together.
+// between two times. The first two rules need comparisons that follow only from several facts.
 contract Tour {
   state seats, fund, first, last, begin, end: UInt
   invariant first <= 10^6 && last <= 10^6 && 0 < last && 0 < first
+  invariant seats <= fund
   invariant nondecreasing((fund + 1) / (seats + 1))
 
   constructor(f: UInt, l: UInt) { require 0 < f && f <= 10^6 && 0 < l && l <= 10^6 first = f last = l }
