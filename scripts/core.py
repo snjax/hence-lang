@@ -115,7 +115,6 @@ def certificate(source, creation, runtime, hints, limit, first):
         "idle": "idle", "block": str(limit)}
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     return f"""import {ENGINE}
-set_option hence.core.json true
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
@@ -130,9 +129,7 @@ core_idle idle for spec runtime
 def package : Package := {{
   {package}}}
 
-core_runtime calls for package
-core_creation birth for package from creation
-core_certificate verified : source spec package creation from calls birth
+core_verified verified : source spec package creation
 core_report verified
 end Certificate
 """
@@ -152,10 +149,10 @@ def check(source, creation, runtime, hints, limit, first):
     for line in out.splitlines():
         message = json.loads(line)
         data = message["data"]
-        if data.startswith("core-open "):
-            found.append(json.loads(data.removeprefix("core-open ")))
-        elif data.startswith("core-report ") and message["severity"] == "information":
-            report = json.loads(data.removeprefix("core-report "))
+        if data.startswith("hence-open "):
+            found.append(json.loads(data.removeprefix("hence-open ")))
+        elif data.startswith("hence-report ") and message["severity"] == "information":
+            report = json.loads(data.removeprefix("hence-report "))
         elif message["severity"] == "error":
             failures.append(data)
     if found:
@@ -173,7 +170,7 @@ def opened(found, hints):
     fail = hints.get("fail")
 
     def line(row):
-        if row["pc"] is None or row["first"] or row["pc"] == fail:
+        if row["method"] == "constructor" or row["pc"] in (0, fail):
             return None
         return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
 

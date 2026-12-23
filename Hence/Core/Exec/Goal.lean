@@ -103,7 +103,7 @@ variable [H : Hash] {σ : Val} {P : Package} {l : Leaf} {s : Spec.State}
 def post (σ : Val) (rows : List Row) (s : Spec.State) : Spec.State :=
   rows.foldr (fun r s t ks => if t = r.table ∧ ks = r.keys.map (W.den σ) then r.value.den σ else s t ks) s
 
-theorem Leaf.spot_is (h : l.Assumes P σ s) {k : W} {c : Spot} {t : String}
+theorem Leaf.spot_is (h : l.Placed P σ s) {k : W} {c : Spot} {t : String}
     (e : l.spot P k = some (c,t)) : c.Is P.layout σ k ∧ tableAt P c = some t := by
   simp only [Leaf.spot,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
     Option.some.injEq,Prod.mk.injEq] at e
@@ -121,7 +121,7 @@ theorem cells_at [Hash] {c : Spot} {t : String} (h : tableAt P c = some t) (s : 
   rw [find]
   rfl
 
-theorem read_den (h : l.Assumes P σ s) {k : W} {c : Spot} {t : String}
+theorem read_den (h : l.Placed P σ s) {k : W} {c : Spot} {t : String}
     (e : l.spot P k = some (c,t)) : (W.sel 0 k).den σ = s t (c.keys.map (W.den σ)) := by
   have ⟨i,at_⟩ := l.spot_is h e
   rw [← cells_at (σ := σ) at_ s,W.den,← i.slot]
@@ -144,7 +144,7 @@ theorem keysEqual_den (as bs : List W) :
     · cases e
     · exact h3 _ _ _ _ rfl rfl
 
-theorem compare_den (sane : P.sane = true) (h : l.Assumes P σ s) {t : W} {e : W × W}
+theorem compare_den (sane : P.sane = true) (h : l.Placed P σ s) {t : W} {e : W × W}
     (ok : l.compare P t = some e) : e.1.den σ = e.2.den σ := by
   simp only [Package.sane,Bool.and_eq_true] at sane
   unfold Leaf.compare at ok
@@ -216,7 +216,7 @@ theorem cells_update (nd : (P.places.map (·.1)).Nodup) {c : Spot} {t : String}
       exact ⟨b.1.symm.trans a.1,hit.2,b.2.symm.trans a.2⟩
     · rfl
 
-theorem rows_stand (sane : P.sane = true) (h : l.Assumes P σ s) {ws : Writes} {rows : List Row}
+theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {rows : List Row}
     (ok : ws.mapM (l.row P) = .ok rows) :
     Storage.Represents P.layout σ.asked (ws.over σ (σ.store 0)) (P.cells (post σ rows s)) := by
   have sane' := sane
@@ -263,7 +263,7 @@ private theorem mapM_mem {α β : Type} {f : α → Except String β} {xs : List
     · obtain ⟨u,mu,hu⟩ := ih hs m
       exact ⟨u,List.mem_cons_of_mem _ mu,hu⟩
 
-theorem lower_holds (sane : P.sane = true) (h : l.Assumes P σ s) {L : Lowered}
+theorem lower_holds (sane : P.sane = true) (h : l.Placed P σ s) {L : Lowered}
     (ok : l.lower P = .ok L) : L.Holds σ s ∧
       Storage.Represents P.layout σ.asked (l.state.writes.over σ (σ.store 0))
         (P.cells (post σ L.writes s)) := by
@@ -346,7 +346,7 @@ theorem Leaf.good_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
       L.Holds σ s → l.Asks P m L.writes σ s) : l.Good P := by
   intro H σ s h
-  have ⟨eqs,stand⟩ := lower_holds sane h ok
+  have ⟨eqs,stand⟩ := lower_holds sane h.toPlaced ok
   have ask := vc σ s h.wf h.valid h.path eqs
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
