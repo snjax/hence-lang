@@ -220,4 +220,237 @@ theorem input_encode {p : Core.Spec} {m : Spec.Method} {args : List Nat} (mem : 
 
 end Abi
 
+/-! ### One call from both sides -/
+
+namespace Abi
+
+/-- The same types on the wire. Names do not matter, and a caller may take a truth value for an
+    acknowledgement. -/
+def Slot.like (mine theirs : Spec.Slot) : Bool :=
+  mine.ty == theirs.ty && mine.count == theirs.count &&
+    (mine.wire == theirs.wire || mine.wire == .ack && theirs.wire == .bool)
+
+def alike : List Spec.Slot → List Spec.Slot → Bool
+  | [], [] => true
+  | a :: as, b :: bs => Slot.like a b && alike as bs
+  | _, _ => false
+
+/-- Computed: this contract has the method that an interface describes. -/
+def offers (p : Core.Spec) (sig : Spec.Signature) : Bool :=
+  p.methods.any fun m => m.canonical == sig.canonical && m.view == sig.view && alike sig.inputs m.inputs &&
+    alike sig.outputs m.outputs && plain m.inputs && plain m.outputs
+
+omit H in
+private theorem alike_flat {as bs : List Spec.Slot} (h : alike as bs = true) :
+    alike (Spec.flat as) (Spec.flat bs) = true := by
+  have many (a b : Spec.Slot) (e : Slot.like a b = true) (n : Nat) {xs ys : List Spec.Slot} (r : alike xs ys = true) :
+      alike (List.replicate n {a with count := none} ++ xs) (List.replicate n {b with count := none} ++ ys) = true := by
+    induction n with
+    | zero => exact r
+    | succ n ih =>
+      rw [List.replicate_succ,List.replicate_succ,List.cons_append,List.cons_append,alike,Bool.and_eq_true]
+      refine ⟨?_,ih⟩
+      unfold Slot.like at e ⊢
+      simp only [Bool.and_eq_true] at e ⊢
+      exact ⟨⟨e.1.1,beq_self_eq_true _⟩,e.2⟩
+  fun_induction alike as bs with
+  | case1 => rfl
+  | case2 a as b bs ih =>
+    rw [Bool.and_eq_true] at h
+    have count : a.count = b.count := by
+      have := h.1; unfold Slot.like at this; simp only [Bool.and_eq_true,beq_iff_eq] at this; exact this.1.2
+    unfold Spec.flat
+    rw [List.flatMap_cons,List.flatMap_cons,count]
+    exact many a b h.1 _ (ih h.2)
+  | case3 => cases h
+
+omit H in
+/-- Lists of single values that are alike carry, encode and decode the same. -/
+private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs ws : List Nat) :
+    as.length = bs.length ∧
+    ((as.zip vs).all fun (s,n) => s.accepts n) = ((bs.zip vs).all fun (s,n) => s.accepts n) ∧
+    ((as.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v) =
+      ((bs.zip vs).flatMap fun (s,v) => EVM.write (32 * Wire.words s.wire) v) ∧
+    (as.map fun s => Wire.words s.wire) = (bs.map fun s => Wire.words s.wire) ∧ values as ws = values bs ws := by
+  fun_induction alike as bs generalizing vs ws with
+  | case1 => exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+  | case2 a as b bs ih =>
+    rw [Bool.and_eq_true] at h
+    obtain ⟨like,rest⟩ := h
+    unfold Slot.like at like
+    simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at like
+    have words : Wire.words a.wire = Wire.words b.wire := by
+      rcases like.2 with e | ⟨e,e'⟩
+      · rw [e]
+      · rw [e,e']; rfl
+    have carries (n : Nat) : a.accepts n = b.accepts n := by
+      unfold Spec.Slot.accepts
+      rw [like.1.1]
+      rcases like.2 with e | ⟨e,e'⟩
+      · rw [e]
+      · rw [e,e']; rfl
+    refine ⟨congrArg (·+1) (ih rest [] []).1,?_,?_,?_,?_⟩
+    · cases vs with
+      | nil => rfl
+      | cons v vs => simp only [List.zip_cons_cons,List.all_cons,carries,(ih rest vs []).2.1]
+    · cases vs with
+      | nil => rfl
+      | cons v vs => simp only [List.zip_cons_cons,List.flatMap_cons,words,(ih rest vs []).2.2.1]
+    · rw [List.map_cons,List.map_cons,words,(ih rest [] []).2.2.2.1]
+    · cases ws with
+      | nil => rfl
+      | cons w ws =>
+        have tail (ws) := (ih rest [] ws).2.2.2.2
+        rcases like.2 with e | ⟨e,e'⟩
+        · unfold values; rw [e]; split <;> simp only [tail]
+        · unfold values; rw [e,e']; dsimp only; rw [tail]
+  | case3 => cases h
+
+omit H in
+/-- The caller encodes what the callee would encode. -/
+private theorem alike_encode {as bs : List Spec.Slot} (h : alike as bs = true) (ok : plain bs = true) (vs : List Nat) :
+    encode as vs = encode bs vs := by
+  have flat := alike_flat h
+  have static_ : ∀ s ∈ Spec.flat as, Wire.static s.wire = true := by
+    have there : ∀ s ∈ Spec.flat bs, fits s.wire = true := by
+      unfold plain at ok
+      rw [Bool.and_eq_true] at ok
+      exact List.all_eq_true.mp ok.2
+    generalize Spec.flat as = xs at flat
+    generalize Spec.flat bs = ys at flat there
+    fun_induction alike xs ys with
+    | case1 => exact fun _ m => nomatch m
+    | case2 a as b bs ih =>
+      rw [Bool.and_eq_true] at flat
+      refine List.forall_mem_cons.mpr ⟨?_,ih flat.2 fun s m => there s (List.mem_cons_of_mem _ m)⟩
+      have fit := there b List.mem_cons_self
+      have like := flat.1
+      unfold Slot.like at like
+      simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at like
+      rcases like.2 with e | ⟨e,_⟩
+      · rw [e]; revert fit; cases b.wire <;> first | exact fun _ => rfl | exact fun x => nomatch x
+      · rw [e]; rfl
+    | case3 => cases flat
+  have both : plain bs = true := ok
+  unfold plain at both
+  rw [Bool.and_eq_true] at both
+  rw [encode_static both.1 vs,← (alike_same flat vs []).2.2.1]
+  exact layout_static fun a m => static_ _ (List.of_mem_zip m).1
+
+omit H in
+private theorem alike_accepts {as bs : List Spec.Slot} (h : alike as bs = true) (vs : List Nat) :
+    Spec.accepts as vs = Spec.accepts bs vs := by
+  have ⟨len,all,_⟩ := alike_same (alike_flat h) vs []
+  unfold Spec.accepts
+  rw [len,all]
+
+omit H in
+/-- The caller reads the values that the callee returned. -/
+private theorem alike_results {as bs : List Spec.Slot} {vs : List Nat} (h : alike as bs = true) (ok : plain bs = true)
+    (typed : Spec.accepts bs vs = true) : results as (encode bs vs) = some vs := by
+  have ⟨size,back⟩ := encode_back ok typed
+  have ⟨len,_,_,widths,_⟩ := alike_same (alike_flat h) [] []
+  have words_ : words as = words bs := by unfold words; rw [widths]
+  unfold results
+  rw [ite_eq_right,ite_eq_right (by omega),words_,(alike_same (alike_flat h) [] _).2.2.2.2]
+  · exact congrArg some back
+  rintro ⟨empty,wire,one⟩
+  -- one acknowledgement takes one word, so there is an answer
+  have : words as = 1 := by
+    clear h size back len widths words_ empty
+    rcases as with _ | ⟨s,_ | ⟨u,rest⟩⟩
+    · cases wire
+    · have wire : s.wire = .ack := (List.cons.inj wire).1
+      unfold Spec.flat at one
+      rw [List.flatMap_cons,List.flatMap_nil,List.append_nil,List.length_replicate] at one
+      unfold words Spec.flat
+      rw [List.flatMap_cons,List.flatMap_nil,List.append_nil,one,List.replicate_succ,List.replicate_zero,
+        List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,wire]
+      rfl
+    · cases (List.cons.inj wire).2
+  have := congrArg List.length empty
+  rw [size,List.length_nil] at this
+  omega
+
+end Abi
+
+/-- The frame that a request enters: the account it names, with its calldata. A request never
+    asks for a delegation. -/
+theorem asked_frame {p : Process} {t : Call} {e : Event} {k : Kind} {to : Nat} {bs : Bytes}
+    (act : step p = .enter t) (asks : (Talk.mk p e).asks = some (k,to,bs)) (plain : k ≠ .delegateCall) :
+    t.child.owner.val = to ∧ t.child.codeAt = t.child.owner ∧ t.child.data = bs := by
+  have go := entered_step act
+  unfold Talk.asks image at asks
+  unfold beginCall at go
+  dsimp only at asks go
+  split at go <;> try contradiction
+  next msg parsed =>
+  rw [parsed] at asks
+  dsimp only at asks
+  cases asks
+  simp only [invoke] at go
+  split at go <;> try contradiction
+  split at go <;> try contradiction
+  next child routed =>
+  split at go <;> try contradiction
+  cases go
+  dsimp only
+  unfold Frame.child at routed
+  split at routed
+  · split at routed <;> cases routed; exact ⟨rfl,rfl,rfl⟩
+  · cases routed; exact ⟨rfl,rfl,rfl⟩
+  · next e => exact absurd e plain
+
+/-- What the package `D` proves about one call of a method that it offers: the call fails, or its
+    results are an answer of the specification of `D` to these arguments. -/
+theorem Package.Acts.replies {D : Package} {p : Process} {t : Call} {b : Outcome} {to value : Nat}
+    {sig : Spec.Signature} {args : List Nat} {trust : Spec.Trust} (act : step p = .enter t)
+    (sends : (Talk.mk p (.called t b)).asks = Abi.sent (.call to value sig args trust))
+    (typed : Spec.accepts sig.inputs args = true) (offers : Abi.offers D.spec sig = true) (wire : Abi.static D.spec = true)
+    (at_ : D.At asked (account t.child.owner t.entry) φ) (acts : D.Acts asked t.entry t.child φ vs b ψ) :
+    (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .failed ∨ ∃ values,
+      (Talk.mk p (.called t b)).reply (.call to value sig args trust) = .returned values ∧
+        D.spec.Answers sig.canonical args values := by
+  obtain ⟨m,mem,fits⟩ := List.any_eq_true.mp offers
+  simp only [Bool.and_eq_true,beq_iff_eq] at fits
+  obtain ⟨⟨⟨⟨⟨name,_⟩,ins⟩,outs⟩,plainIn⟩,plainOut⟩ := fits
+  have apart : (D.spec.methods.map fun m => EVM.methodID m.canonical).Nodup := by
+    unfold Abi.static at wire
+    simp only [Bool.and_eq_true] at wire
+    exact of_decide_eq_true wire.1.2
+  have ⟨_,_,data⟩ := asked_frame act (k := if sig.view then .staticCall else .call value) sends (by split <;> nofun)
+  have asks : Abi.input D.spec t.child.data = .method m.canonical args := by
+    rw [data,← name,Abi.alike_encode ins plainIn]
+    exact Abi.input_encode mem apart plainIn (Abi.alike_accepts ins args ▸ typed)
+  change Abi.reply _ _ b.exit = _ ∨ ∃ values, Abi.reply _ _ b.exit = _ ∧ _
+  cases exit : b.exit with
+  | returned bs =>
+    obtain ⟨n,values,found,answer,typed,rfl⟩ := acts.answers at_ asks exit
+    -- the names of all methods differ
+    have same : n = m := by
+      have names : (D.spec.methods.map (·.canonical)).Nodup := by
+        unfold Abi.static at wire
+        simp only [Bool.and_eq_true] at wire
+        exact of_decide_eq_true wire.2
+      have hit : n.canonical = m.canonical := by simpa using List.find?_some found
+      have there := List.mem_of_find?_eq_some found
+      generalize D.spec.methods = ms at names there mem
+      induction ms with
+      | nil => cases mem
+      | cons x xs ih =>
+        rw [List.map_cons,List.nodup_cons] at names
+        rcases List.mem_cons.mp there with e | low <;> rcases List.mem_cons.mp mem with e' | low'
+        · exact e.trans e'.symm
+        · exact absurd (e ▸ hit ▸ List.mem_map_of_mem low') names.1
+        · exact absurd (e' ▸ hit ▸ List.mem_map_of_mem low) names.1
+        · exact ih names.2 low low'
+    subst same
+    unfold Abi.reply
+    dsimp only
+    split
+    · exact .inl rfl
+    · rw [Abi.alike_results outs plainOut typed]
+      exact .inr ⟨values,rfl,name ▸ answer⟩
+  | reverted | exception | refused => exact .inl rfl
+
 end Hence.Core
