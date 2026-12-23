@@ -2,7 +2,7 @@
 import hashlib
 import re
 
-from . import gas
+from . import gas, upgrade
 from .cfg import FAIL
 from .evm import MAX, disassemble
 
@@ -253,7 +253,9 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
     if program.library:
         out["library"] = {name: digest(code) | {"offset": len(runtime)-distance, "size": len(code)}
                           for name, (code, distance) in program.library.items()}
-    bounds, idle = gas.claims(runtime, program, heads, tops, meets,
+    if program.version:
+        out["version"] = program.version
+    bounds, idle = gas.claims(upgrade.mask(runtime) if program.version else runtime, program, heads, tops, meets,
                               {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()})
     for m in program.methods:
         r = routines[m.signature]

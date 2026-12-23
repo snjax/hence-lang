@@ -171,7 +171,7 @@ def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
    ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
 
 def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
-  [("format","hence-core-version/1"),("spec",v.spec.json),
+  [("format","hence-core-version/1"),("spec",v.spec.json),("host",v.host.json),("number",Spec.nat v.number),
    ("upgradeable",match v.upgradeable with
      | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
      | none => .null),

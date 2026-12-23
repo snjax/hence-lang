@@ -313,12 +313,13 @@ def verify(source, package, limit, callees=(), first=False):
 
 
 def build(source, package, limit, callees=(), first=False, runs=None, address=None):
-    from backend.core import codegen, ir, placement, stock
+    from backend.core import codegen, ir, placement, upgrade
     if package.exists():
         raise FileExistsError(f"{package} exists")
-    spec = json.loads(specification(source.resolve()))
+    version = json.loads(specification(source.resolve(), "--version"))
+    spec = version["host"]
     try:
-        program, _ = stock.lower(spec)
+        program, _ = upgrade.lower(version)
         options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs, search=True)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))

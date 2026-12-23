@@ -94,6 +94,9 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) :
     return false
   unless Abi.static P.spec do
     return ← fault "unsupported" "arguments and answers of other contracts have static types, an array has no texts, and no two methods share a selector"
+  -- The code of such a contract hands calls on, and nothing here speaks about that.
+  if P.spec.tables.any (·.name == Spec.seat) then
+    return ← fault "unsupported" "contracts with upgrades cannot be certified yet"
   unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)

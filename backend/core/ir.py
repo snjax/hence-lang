@@ -79,6 +79,7 @@ class Method:
     mutability: str = "nonpayable"
     body: list = field(default_factory=list)
     line: int = 0
+    handover: bool = False      # the next version finishes a successful call, see upgrade.py
 
     @property
     def signature(self):
@@ -112,6 +113,7 @@ class Program:
     methods: list = field(default_factory=list)
     constructor: Method = None
     receive: Method = None
+    version: int = 0            # not zero if the code can be replaced, see upgrade.py
     logical: bool = False       # fields carry the full names of specification tables
     library: dict = field(default_factory=dict)     # contract -> (creation code, its distance from the end of this one)
 
@@ -678,8 +680,9 @@ def to_json(p):
 
     def method(m):
         return m and {"name": m.name, "params": [list(x) for x in m.params], "returns": list(m.returns),
-                      "mutability": m.mutability, "line": m.line, "body": [node(x) for x in m.body]}
-    return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical,
+                      "mutability": m.mutability, "line": m.line, "body": [node(x) for x in m.body]} | (
+                          {"handover": True} if m.handover else {})
+    return {"format": "hence-core-ir/1", "name": p.name, "logical": p.logical, **({"version": p.version} if p.version else {}),
             "families": [{"name": f.name, "keys": list(f.keys), "fields": [list(x) for x in f.fields],
                           "transient": f.transient} for f in p.families.values()],
             "events": [{"name": e.name, "types": list(e.types), "indexed": list(e.indexed)}
