@@ -1590,9 +1590,14 @@ private partial def evaluated (g : MVarId) (keep : FVarSubst) : MetaM (Option (M
   let some (σ,next) ← observing? (substCore g h (symm := symm) (clearH := true) (fvarSubst := keep)) | return some (g,keep)
   evaluated next σ
 
+/-- One of a few cases, with an effort of its own that the others do not pay for. -/
+private def separately (x : TacticM Unit) : TacticM Unit := do
+  let spent ← IO.getNumHeartbeats
+  try withCurrHeartbeats x finally IO.setNumHeartbeats spent
+
 /-- An invariant about the entries 0, 1 and 2 says something about entry `i` only
 once `i` is one of these numbers. So a key is replaced by the numbers that the
-facts mention for the same table. -/
+facts mention for the same table. These are few, and each has an effort of its own. -/
 private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → FVarId → FVarId → TacticM Unit) :
     TacticM Unit := do
   let places ← mentioned g s
@@ -1606,7 +1611,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       match ks'[i]? with
       | some n => if t == t' && n.nat?.isSome && !known.contains (x,n) then some (x,n) else none
       | none => none
-  let some (x,n) := pick | next g valid s
+  let some (x,n) := pick | separately <| next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
   unless ← nowhere no.mvarId x do numbered no.mvarId valid s next
   let y := yes.mvarId
