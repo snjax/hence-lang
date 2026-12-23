@@ -1,14 +1,62 @@
 #!/usr/bin/env python3
-"""Run examples/core/{ThreePool,CurveLP} and the Uniswap V1 specifications on
+"""Run the specifications in examples/core on
 random scenarios and compare their numbers with the historical arithmetic.
 Usage: test_pools.py [STEPS] [SEED]"""
 import random, sys
 from collections import Counter
-from compare_stable import PARTS, UNIT, kept, old_d, old_y
+from compare_stable import CAP, PARTS, UNIT, kept, least, old_d, old_y, reached, settle
 from simulate import Revert, Stuck, World, load
 
 OWNER, ALICE, BOB = 11, 12, 13
 MAX = 2**256 - 1
+
+
+def slice_(steps, rng):
+    """examples/core/Exchange.hence against the exact formulas in compare_stable.py."""
+    spec, coin = load("examples/core/Exchange.hence"), load("examples/fixed/Token.hence")
+    ends = Counter()
+    for _ in range(max(1, steps // 40)):
+        w = World()
+        coins = [w.deploy(coin, ALICE, 10**33 // u) for u in UNIT]
+        a, rate, share = rng.choice([1, 100, 10**6]), rng.choice([0, 4 * 10**6, 10**10]), rng.choice([0, 5 * 10**9, 10**10])
+        pool = w.deploy(spec, OWNER, *coins, a, rate, share)
+        for c in coins:
+            w.call(ALICE, c, "approve", pool, MAX)
+        size = rng.choice([10**20, 10**29])
+        w.call(ALICE, pool, "fund", *[int(size * (1 + rng.random())) // u for u in UNIT])
+        for _ in range(40):
+            i, j = rng.choice([(rng.randrange(3), rng.randrange(3)), tuple(rng.sample(range(3), 2))])
+            x = [w.call(ALICE, pool, "balances", k) * UNIT[k] for k in range(3)]
+            n = rng.choice([0, 1, int(x[i] // UNIT[i] * rng.random() ** 3), CAP // UNIT[i]])
+            z = [x[k] + (n * UNIT[k] if k == i else 0) for k in range(3)]
+            want = None
+            if i != j and z[i] <= CAP:
+                d = least(lambda t: reached(x, a, t), sum(x))
+                y = least(lambda t: kept([t if k == j else z[k] for k in range(3)], a, d), x[j])
+                want = settle(x[j] - y, rate, share, j)
+            limit = 0 if want is None else want[0] + rng.choice([0, 0, 1])
+            broken = rng.random() < 0.1
+            tokens = w.at[coins[j]].state
+            mine, other = ("Account.balance", (pool,)), ("Account.balance", (BOB,))
+            if broken:  # The pool cannot pay, so the second transfer fails. The supply stays.
+                hidden = tokens[mine]
+                tokens[mine], tokens[other] = 0, hidden
+            old = [dict(c.state) for c in w.at.values()]
+            try:
+                got = w.call(ALICE, pool, "exchange", i, j, n, limit)
+                assert want and got == want[0] >= limit
+                assert w.call(ALICE, pool, "balances", j) * UNIT[j] == x[j] - (want[0] + want[1]) * UNIT[j]
+                ends["succeeds"] += 1
+            except Revert:
+                assert broken or want is None or want[0] < limit, "a valid trade fails"
+                assert old == [c.state for c in w.at.values()], "a failed trade leaves a trace"
+                ends["second transfer fails" if broken and want and want[0] >= limit else "refused"] += 1
+            if broken:
+                tokens = w.at[coins[j]].state
+                assert tokens[mine] == 0 and tokens[other] == hidden
+                tokens[mine], tokens[other] = hidden, 0
+    print("exchange:", dict(ends))
+    assert min(ends[k] for k in ("succeeds", "refused", "second transfer fails")) > 0
 
 
 def historical(x, supply, a, rate, share, name, args):
@@ -190,5 +238,6 @@ def uniswap(steps, rng):
 if __name__ == "__main__":
     steps = int(sys.argv[1]) if len(sys.argv) > 1 else 800
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+    slice_(steps, rng)
     three_pool(steps, rng)
     uniswap(steps, rng)
