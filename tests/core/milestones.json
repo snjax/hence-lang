@@ -92,7 +92,7 @@
         "core-checker": [
           "Prove the loops of the solvers from their bounds in the hints",
           "Accept --callee and bind its address to its bytes",
-          "Reach a verdict. A trial was stopped after 420 seconds",
+          "Reach a verdict. A trial was stopped after 300 seconds",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
       },
@@ -141,7 +141,7 @@
         "core-checker": [
           "Everything that slice needs",
           "Accept String[N] in arguments, results and storage (CurveLP)",
-          "Reach a verdict. A trial was stopped after 420 seconds",
+          "Reach a verdict. A trial was stopped after 300 seconds",
           "Accept --clock and print it in the report, also for histories. ThreePool stores now + 60 days"
         ]
       },
@@ -386,9 +386,8 @@
       "missing": {
         "core-checker": [
           "Certify a contract with calls. Every condition of OpenShop is proved, but the engine answers \"unsupported\"",
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop)",
-          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop)",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it",
+          "Accept --callee and bind its address to its bytes, and use its invariants for its answers (BoundShop). One condition is open without them"
         ]
       },
       "cases": [
@@ -490,7 +489,6 @@
       "missing": {
         "core-checker": [
           "Prove the loops of the solvers from their bounds in the hints (the square root of Pot). A trial was stopped after 300 seconds",
-          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
           "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ]
@@ -542,9 +540,8 @@
       ],
       "missing": {
         "core-checker": [
-          "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Without a migration the engine already proves both versions, and every control is rejected"
         ],
         "core-backend": [
           "Compile `upgradeable by` and `upgrade from`"
