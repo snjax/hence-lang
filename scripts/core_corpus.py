@@ -54,7 +54,8 @@ def attempt(path, out, seconds, whole):
     start = time.monotonic()
     try:
         # Lean runs below lake, so the limit has to end the whole group.
-        run = subprocess.Popen(["lake", "env", "lean", str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        engine = [f"--load-dynlib={core.native()}"] if core.native() else []
+        run = subprocess.Popen(["lake", "env", "lean", *engine, str(file)], cwd=ROOT, stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.STDOUT, start_new_session=True,
                                env={**os.environ, "LEAN_NUM_THREADS": "2"})
         said, _ = run.communicate(timeout=seconds)
@@ -83,6 +84,7 @@ def main():
         out = (args.out or Path(tmp)).resolve()
         out.mkdir(parents=True, exist_ok=True)
         counts = {}
+        core.native()
         with ThreadPoolExecutor(args.jobs) as pool:
             rows = pool.map(lambda p: attempt(current(p), out, args.seconds, args.whole), args.sources)
             for path, (result, detail) in zip(args.sources, rows):
