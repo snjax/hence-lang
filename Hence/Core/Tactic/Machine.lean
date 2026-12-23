@@ -317,6 +317,9 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     let some g' ← learn g p h | return none
     g := g'
   for f in last do discard <| g.withContext (accept f)
+  let known := (← get).known
+  let open_ := (found.flatten ++ last).filter fun f => !known.contains f.term
+  modify fun s => {s with pending := open_.foldl (fun m f => f.used.foldl (·.insert ·) m) {}}
   return some g
 where
   mkSides (f : Found) : MetaM Expr := do

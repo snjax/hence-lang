@@ -44,9 +44,13 @@ def modulusPred (k : Expr) : Bool :=
   | some (a,b) => lit? a == some EVM.modulus && lit? b == some 1
   | none => false
 
-/-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products. -/
+/-- `x%m = x'%m` where `x'` has no reduction modulo `m` in its sums and products, and no number from `m` on: a
+difference with nothing subtracted leaves `a+m`. -/
 partial def strip (m x : Expr) : MetaM (Option (Expr × Expr)) := do
   let refl (x : Expr) := mkEqRefl (mkNatMod x m)
+  if let (some k,some n) := (lit? x,lit? m) then
+    unless 0 < n && n ≤ k do return none
+    return some (L (k%n),C ``mod_lit #[m,x,L (k%n),yes])
   if let some (y,k) := bin? x ``HMod.hMod then
     unless k == m do return none
     match ← strip m y with
