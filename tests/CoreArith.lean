@@ -857,6 +857,11 @@ example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < 
     (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e)
     (test : (h/e + flag ((v+1)%modulus < v))%modulus = 0)
     (hu : u = if p*r = 0 then 0 else 1 + (p*r-1)/e) : (v+1)%modulus = u ∧ u < modulus := by core_arith
+-- One factor is known to be positive, so the test for a product of zero is about the other one. No size is known for the result.
+example (p r h w l e v : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (p0 : p ≠ 0) (hw : w = p*r % modulus)
+    (pos : ¬(p*r/modulus = 0 ∧ ¬(¬w = 0 ∧ p*r/modulus = 0))) (hl : l = (w + (modulus-1))%modulus)
+    (hh : h = (p*r/modulus + modulus - flag (w = 0))%modulus) (hv : v = (h%e*modulus + l)/e) :
+    (v+1)%modulus + (h/e + flag ((v+1)%modulus < v))%modulus*modulus = if p*r = 0 then 0 else 1 + (p*r-1)/e := by core_arith
 /-- error: core_arith: no proof -/
 #guard_msgs (error, substring := true) in
 example (p r h w l e v u : Nat) (hp : p < modulus) (hr : r < modulus) (he : e < modulus) (e0 : e ≠ 0) (hw : w = p*r % modulus)

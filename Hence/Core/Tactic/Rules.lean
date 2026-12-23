@@ -635,6 +635,16 @@ half of the test says nothing new. As a choice it would hide that the product is
   · rintro rfl; rw [Nat.mul_zero] at h; exact Nat.not_lt_zero _ h
 @[word_simp] theorem or_product_positive {k a b : Nat} : (¬a = 0 ∧ ¬b = 0 ∨ k < a*b) = (¬a = 0 ∧ ¬b = 0) := by
   rw [or_comm]; exact product_positive_or
+/-- The same if one factor is known to be positive. -/
+@[word_simp] theorem product_or_left {k a b : Nat} : (k < a*b ∨ ¬a = 0) = ¬a = 0 := by
+  refine propext ⟨fun h => h.elim (fun h => ?_) id,.inr⟩
+  rintro rfl; rw [Nat.zero_mul] at h; exact Nat.not_lt_zero _ h
+@[word_simp] theorem product_or_right {k a b : Nat} : (k < a*b ∨ ¬b = 0) = ¬b = 0 := by
+  rw [Nat.mul_comm]; exact product_or_left
+@[word_simp] theorem or_product_left {k a b : Nat} : (¬a = 0 ∨ k < a*b) = ¬a = 0 := by
+  rw [or_comm]; exact product_or_left
+@[word_simp] theorem or_product_right {k a b : Nat} : (¬b = 0 ∨ k < a*b) = ¬b = 0 := by
+  rw [or_comm]; exact product_or_right
 
 /-! Long division of a double word: the high word is reduced first. -/
 @[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]
