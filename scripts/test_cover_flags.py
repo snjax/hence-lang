@@ -17,7 +17,7 @@ from test_hence_replay import MARKET, POOL, SOURCE, THREE
 TRUST = {"policy": "native", "sourceProofSHA256": "ab" * 32}
 COVER = dict(required=1, covered=1, missing=[],
              targets=[dict(address="0x" + "10" * 20, direct=["0x12345678"], nested=[])])
-CONFIG = (3, 8, ("(delta - 1)",), (1, 2, 3, 4, 5))
+CONFIG = (3, 8, ("(delta - 1)",), (1, 2, 3, 4, 5, 6))
 
 
 class CoverFlags(unittest.TestCase):
