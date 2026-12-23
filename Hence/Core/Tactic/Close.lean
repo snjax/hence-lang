@@ -1,0 +1,368 @@
+import Hence.Core.Tactic.Nonlinear
+
+/-! The driver: facts are normalized into the table, then the goal is reduced and closed. -/
+namespace Hence.Core.Tactic
+open Lean Meta
+
+private def L (n : Nat) : Expr := mkNatLit n
+private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
+private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+
+/-! ### Normal form -/
+
+private def highHalf (e : Expr) : M (Option Simp.Result) := do
+  let some (a,b) ← high? e | return none
+  let some p ← under a (L EVM.modulus) | return none
+  let some q ← under b (L EVM.modulus) | return none
+  let r := mkNatDiv (mkNatMul a b) (L EVM.modulus)
+  return some {expr := r, proof? := ← mkExpectedTypeHint (C ``word_high #[a,b,p,q]) (mkNatEq e r)}
+
+private def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
+  let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
+  let ctx ← Simp.mkContext {} #[← ext.getTheorems] (← getSimpCongrTheorems)
+  let base := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
+  let methods := {base with
+    pre := fun e => do
+      if let some r ← highHalf e ref then return .visit r
+      base.pre e
+    post := fun e => do
+      if let some r ← step e ref then return .visit r
+      base.post e }
+  return (← Simp.main (← instantiateMVars e) ctx {} methods).1
+
+def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
+
+/-! ### The table -/
+
+/-- Records `a ≤ b` and what follows for the parts of both sides. -/
+partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
+  if depth = 0 then return
+  if (lit? a).isSome && (lit? b).isSome then return
+  if lit? a == some 0 then return
+  let old := (← get).above.getD a #[]
+  if old.any (·.1 == b) then return
+  modify fun s => {s with
+    above := s.above.insert a (old.push (b,pf))
+    below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
+    hi := {}, lo := {}}
+  if let some (x,y) := bin? a ``HAdd.hAdd then
+    if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
+    if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
+  if let some (x,y) := bin? a ``HMul.hMul then
+    let bound ← hi b
+    for (left,u,v) in [(true,x,y),(false,y,x)] do
+      if (lit? u).isSome then continue
+      let (k,p) ← lo v
+      if k = 0 then continue
+      if let some (B,q) := bound then
+        let pf := C (if left then ``factor_left else ``factor_right) #[x,y,b,L k,L B,L (B/k),pf,p,q,yes,yes]
+        order u (L (B/k)) pf (depth-1)
+      let one := C ``lo_weaken #[v,L k,L 1,p,yes]
+      if (lit? b).isNone then
+        order u b (C (if left then ``factor_left' else ``factor_right') #[x,y,b,pf,one]) (depth-1)
+  if let some (x,y) := bin? a ``HDiv.hDiv then
+    let (k,p) ← lo y
+    if 0 < k then
+      if let some (K,q) ← hi y then
+        if let some (B,r) ← hi b then
+          let M := B*K+(K-1)
+          order x (L M) (C ``quotient_hi #[x,y,b,L B,L K,L M,pf,r,q,
+            C ``lo_weaken #[y,L k,L 1,p,yes],yes]) (depth-1)
+  let (k,p) ← lo a
+  let one := C ``lo_weaken #[a,L k,L 1,p,yes]
+  if let some (x,y) := bin? b ``HMul.hMul then
+    if 0 < k then
+      if (lit? x).isNone then order (L 1) x (C ``product_left #[x,y,a,pf,one]) (depth-1)
+      if (lit? y).isNone then order (L 1) y (C ``product_right #[x,y,a,pf,one]) (depth-1)
+  if let some (x,y) := bin? b ``HSub.hSub then
+    order a x (C ``minuend #[x,y,a,pf]) (depth-1)
+    if 0 < k then order y x (C ``subtrahend #[x,y,a,pf,one]) (depth-1)
+  if let some (x,y) := bin? b ``HDiv.hDiv then
+    order a x (C ``dividend #[x,y,a,pf]) (depth-1)
+    if 0 < k then
+      order y x (C ``divisor #[x,y,a,pf,one]) (depth-1)
+      order (L 1) y (C ``divisor_pos #[x,y,a,pf,one]) (depth-1)
+
+/-- Records a normalized fact. -/
+def record (p pf : Expr) : M Unit := do
+  match p.not? with
+  | some q => modify fun s => {s with truths := s.truths.insert q (false,pf)}
+  | none => modify fun s => {s with truths := s.truths.insert p (true,pf)}
+  if let some (a,b) := rel? p ``LE.le then order a b pf
+  if let some (a,b) := rel? p ``LT.lt then
+    if let some n := lit? b then
+      if 0 < n then order a (L (n-1)) (C ``pred_hi #[a,b,L (n-1),pf,yes])
+    else
+      order (L 1) b (C ``lt_one #[a,b,pf])
+      order a b (C ``Nat.le_of_lt #[a,b,pf])
+    match lit? a with
+    | some n => order (L (n+1)) b pf
+    | none => order (mkNatAdd a (L 1)) b pf
+  if let some (a,b) := eq? p then
+    order a b (C ``Nat.le_of_eq #[a,b,pf])
+    order b a (C ``Nat.le_of_eq #[b,a,← mkEqSymm pf])
+  if let some q := p.not? then
+    if let some (a,b) := eq? q then
+      if lit? b == some 0 then order (L 1) a (C ``ne_one #[a,pf])
+      if lit? a == some 0 then order (L 1) b (C ``ne_one' #[b,pf])
+
+/-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
+def rebuild : M Unit := do
+  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, asked := {}, truths := {}}
+  for _ in [0:2] do
+    for f in (← get).facts do record (← inferType f) f
+
+/-- Adds a proved proposition. The result is `none` if it closes the goal. -/
+partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
+  let mut p ← instantiateMVars p
+  let mut pf := pf
+  if norm then
+    let r ← normalize p
+    pf ← r.mkCast pf
+    p := r.expr
+  match p with
+  | .const ``True _ => return some g
+  | .const ``False _ => g.assign (← mkFalseElim (← g.getType) pf); return none
+  | .app (.app (.const ``And _) a) b =>
+    let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) false | return none
+    learn g b (mkApp3 (mkConst ``And.right) a b pf) false
+  | .app (.app (.const ``Exists _) _) _ =>
+    let (h,g) ← (← g.assert `h p pf).intro1P
+    let #[s] ← g.cases h | throwError "unexpected cases"
+    s.mvarId.withContext do
+      let some h := s.fields.back? | return some s.mvarId
+      learn s.mvarId (← inferType h) h
+  | .app (.app (.const ``Math.IsMax _) P) x =>
+    modify fun s => {s with optima := s.optima.push (true,P,x,pf)}
+    learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
+  | .app (.app (.const ``Math.IsMin _) P) x =>
+    modify fun s => {s with optima := s.optima.push (false,P,x,pf)}
+    learn g (P.beta #[x]) (← mkAppM ``And.left #[pf])
+  | _ =>
+    let (h,g) ← (← g.assert `h p pf).intro1P
+    g.withContext do
+      modify fun s => {s with facts := s.facts.push (.fvar h), asked := {}}
+      record p (.fvar h)
+      return some g
+
+/-- Normalizes facts again while the table still removes wraps. -/
+partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
+  rebuild
+  if fuel = 0 then return some g
+  let facts := (← get).facts
+  let mut g := g
+  let mut changed := false
+  for f in facts do
+    let p ← inferType f
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) p).isEmpty do
+      let r ← g.withContext <| withoutFact f <| normalize p
+      if r.expr != p then
+        changed := true
+        modify fun s => {s with facts := s.facts.filter (· != f)}
+        let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+        g := g'
+  if changed then settle g (fuel-1) else return some g
+where
+  -- A fact must not be used to simplify itself to `True`.
+  withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
+    let s ← get
+    set {s with facts := s.facts.filter (· != f)}
+    rebuild
+    let a ← k
+    set s
+    return a
+
+/-- Normalizes the facts that contain a condition, after a case distinction. -/
+def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
+  rebuild
+  let mut g := g
+  for f in (← get).facts do
+    let p ← inferType f
+    if (condition? p).isSome then
+      let r ← normalize p
+      if r.expr != p then
+        modify fun s => {s with facts := s.facts.filter (· != f)}
+        let some g' ← learn g r.expr (← g.withContext <| r.mkCast f) false | return none
+        g := g'
+  return some g
+
+/-! ### Goals -/
+
+/-- What remains of a goal, and the facts at that point. -/
+structure Open where
+  goal : MVarId
+  reason : String
+
+/-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
+def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
+  let some p ← omega? (← get).facts.toList (mkConst ``False) | do
+    if level = 0 then return false
+    for l in [1:level+1] do
+      let more ← consequences l
+      trace[core.arith] "level {l}: {← ((← get).facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
+      if let some p ← omega? ((← get).facts ++ more).toList (mkConst ``False) then
+        g.assign (← mkFalseElim (← g.getType) p)
+        return true
+    return false
+  g.assign (← mkFalseElim (← g.getType) p)
+  return true
+
+theorem optimum_max {P Q : Nat → Prop} {x : Nat} (h : Math.IsMax P x) (e : ∀ z, P z ↔ Q z) :
+    Math.IsMax Q x := ⟨(e x).mp h.1,fun z q => h.2 z ((e z).mpr q)⟩
+theorem optimum_min {P Q : Nat → Prop} {x : Nat} (h : Math.IsMin P x) (e : ∀ z, P z ↔ Q z) :
+    Math.IsMin Q x := ⟨(e x).mp h.1,fun z q => h.2 z ((e z).mpr q)⟩
+theorem same_max {P : Nat → Prop} {x y : Nat} (h : Math.IsMax P x) (g : Math.IsMax P y) : y = x := g.unique h
+theorem same_max' {P : Nat → Prop} {x y : Nat} (h : Math.IsMax P x) (g : Math.IsMax P y) : x = y := h.unique g
+theorem same_min {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : y = x := g.unique h
+theorem same_min' {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : x = y := h.unique g
+
+mutual
+/-- Closes the goal, or returns the first part that stays open. -/
+partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  let r ← normalize t
+  let g ← applySimpResultToTarget g t r
+  let t := r.expr
+  match t with
+  | .const ``True _ => g.assign (mkConst ``True.intro); return none
+  | .app (.app (.const ``And _) _) _ =>
+    let [a,b] ← g.apply (mkConst ``And.intro) | return some ⟨g,"and"⟩
+    let s ← get
+    if let some o ← solve a splits then return some o
+    set s
+    solve b splits
+  | .app (.app (.const ``Iff _) _) _ =>
+    if ← quickly (contradictionOf g 0) then return none
+    let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩
+    let s ← get
+    if let some o ← solve a splits then return some o
+    set s
+    solve b splits
+  | .forallE .. =>
+    let (h,g) ← g.intro1P
+    g.withContext do
+      let p ← h.getType
+      if ← isProp p then
+        let some g ← learn g p (.fvar h) | return none
+        let some g ← settle g 1 | return none
+        solve g splits
+      else solve g splits
+  | .app (.const ``Not _) p =>
+    let g ← g.replaceTargetDefEq (.forallE `h p (mkConst ``False) .default)
+    solve g splits
+  | .app (.app (.const ``Math.IsMax _) P) x => optimum g true P x splits
+  | .app (.app (.const ``Math.IsMin _) P) x => optimum g false P x splits
+  | _ => close g t splits
+
+partial def quickly (k : M Bool) : M Bool := do
+  let s ← get
+  let saved ← (saveState : MetaM _)
+  let ok ← try k catch e => trace[core.arith] "failed: {e.toMessageData}"; pure false
+  unless ok do saved.restore
+  set s
+  return ok
+
+partial def contradictionOf (g : MVarId) (level : Nat) : M Bool := g.withContext do
+  let t ← g.getType
+  if t.isConstOf ``False then contradiction g level else
+  let not := mkNot t
+  let m ← mkFreshExprMVar (some (Expr.forallE `h not (mkConst ``False) .default))
+  g.assign (mkApp2 (mkConst ``Classical.byContradiction) t m)
+  let (h,g1) ← m.mvarId!.intro1P
+  let some g2 ← g1.withContext <| learn g1 not (.fvar h) | return true
+  g2.withContext do
+    rebuild
+    contradiction g2 level
+
+/-- Optima: a known optimum of an equivalent condition, or the definition. -/
+partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  for (max',Q,y,h) in (← get).optima do
+    if max' == max && y == x then
+      if Q == P then g.assign h; return none
+      let ok ← quickly do
+        let [e] ← g.apply (← mkAppM (if max then ``optimum_max else ``optimum_min) #[h]) | return false
+        return (← solve e 0).isNone
+      if ok then return none
+  let [a,b] ← g.apply (mkConst ``And.intro) | return some ⟨g,"optimum"⟩
+  let s ← get
+  let a ← a.replaceTargetDefEq (P.beta #[x])
+  if let some o ← solve a splits then return some o
+  set s
+  let z := .bvar 0
+  let b ← b.replaceTargetDefEq (.forallE `z (mkConst ``Nat)
+    (.forallE `h (P.beta #[z]) (if max then mkNatLE (.bvar 1) x else mkNatLE x (.bvar 1)) .default) .default)
+  solve b splits
+
+/-- A goal without logical structure to follow. -/
+partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  if let some (a,b) := rel? t ``LE.le then
+    if let some p ← quickLe a b then g.assign p; return none
+  if ← quickly (contradictionOf g 0) then return none
+  if splits > 0 then
+    let mut found := condition? t
+    if found.isNone then
+      for f in (← get).facts do
+        if found.isNone then found := condition? (← inferType f)
+    if let some p := found then
+      let d := mkApp (mkConst ``Classical.propDecidable) p
+      let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
+      let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
+      g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
+      let s ← get
+      for side in [yes,no] do
+        set s
+        let (h,g) ← side.mvarId!.intro1P
+        let o ← g.withContext do
+          let some g ← learn g (← h.getType) (.fvar h) | return none
+          let some g ← refresh g | return none
+          solve g (splits-1)
+        if o.isSome then return o
+      return none
+  if let some (a,b) := eq? t then
+    -- Equal after expansion.
+    let r ← canonical t
+    if let some (a',b') := eq? r.expr then
+      if a' == b' then
+        let eq ← mkEqRefl a'
+        g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
+        return none
+    for (max,_,y,h) in (← get).optima do
+      for side in [b,a] do
+        if y == side then
+          let name := match max, side == b with
+            | true, true => ``same_max | true, false => ``same_max'
+            | false, true => ``same_min | false, false => ``same_min'
+          let ok ← quickly do
+            let [e] ← g.apply (← mkAppM name #[h]) | return false
+            return (← solve e 0).isNone
+          if ok then return none
+  for level in [1,2,3] do
+    if ← quickly (contradictionOf g level) then return none
+  return some ⟨g,"no rule applies"⟩
+end
+
+/-! ### The tactic -/
+
+/-- Proves the goal from the local context, or returns what stays open. -/
+def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
+  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
+    let mut hyps := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then hyps := hyps.push (d.type,d.toExpr)
+    let run : M (Option Open) := do
+      let mut g := g
+      for (p,h) in hyps do
+        let some g' ← learn g p h | return none
+        g := g'
+      let some g' ← settle g | return none
+      solve g' splits
+    run.run' {}
+
+elab "core_arith" : tactic => Elab.Tactic.withMainContext do
+  let g ← Elab.Tactic.getMainGoal
+  match ← prove g with
+  | none => Elab.Tactic.replaceMainGoal []
+  | some o => throwError "core_arith: {o.reason}\n{o.goal}"
+
+end Hence.Core.Tactic
