@@ -372,13 +372,13 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
         g := g'
   if changed then settle g (fuel-1) else return some g
 
-/-- Normalizes the facts that contain a condition, after a case distinction. -/
+/-- Normalizes the facts that contain a condition or a choice, after a case distinction. -/
 def refresh (g : MVarId) : M (Option MVarId) := g.withContext do
   rebuild
   let mut g := g
   for f in (← get).facts do
     let p ← inferType f
-    if (condition? p).isSome then
+    if (condition? p).isSome || p.isAppOfArity ``Or 2 then
       let r ← g.withContext <| withoutFact f <| normalize p
       if r.expr != p then
         modify fun s => {s with facts := s.facts.filter (· != f)}
@@ -470,6 +470,17 @@ private def nearest (t : Expr) : M (Option Expr) := do
     let k := score vs
     if best.all fun (_,l) => k ≤ l then best := some (c,k)
   return best.map (·.1)
+
+/-- A proof of `a = b` if both sides are equal after expansion. -/
+def expanded (t : Expr) : M (Option Expr) := do
+  if (eq? t).isNone then return none
+  for apart in [false,true] do
+    let r ← canonical t apart
+    if let some (a,b) := eq? r.expr then
+      if a == b then
+        let eq ← mkEqRefl a
+        return some (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
+  return none
 
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
@@ -578,10 +589,11 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
 
 /-- `a ≤ b` if the facts put a power with the exponent `a` below one with an exponent of at most `b+1`. -/
 partial def exponents (g : MVarId) (a b : Expr) : M Bool := do
-  let st ← get
   let mut powers : Array (Nat × Expr) := #[]
-  for (e,_) in st.above.toList ++ st.below.toList do
-    if let some (k,n) := bin? e ``HPow.hPow then
+  for f in (← get).facts do
+    -- a power can also stand in one case of a fact
+    for e in (heads (fun e => (bin? e ``HPow.hPow).isSome) (← instantiateMVars (← inferType f))).toArray do
+      let some (k,n) := bin? e ``HPow.hPow | continue
       if let some k := lit? k then
         if 1 < k && !powers.contains (k,n) then powers := powers.push (k,n)
   for (k,n) in powers do
@@ -610,6 +622,12 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
     if let some p ← known? a b then g.assign p; return none
   if let some (a,b) := rel? t ``LT.lt then
     if let some p ← known? (mkNatAdd a (L 1)) b then g.assign (← mkExpectedTypeHint p t); return none
+  if let some (t',h) ← aligned t then
+    let g' ← mkFreshExprSyntheticOpaqueMVar t'
+    g.assign (← mkEqMPR h g')
+    return ← solve g'.mvarId! splits
+  if let some r ← expanded t then g.assign r; return none
+  if let some r ← byFactor t then g.assign r; return none
   if ← falsified t then return some ⟨g,falsifiedReason⟩
   if let some (a,b) := rel? t ``LE.le then
     if let some (k,x,y) ← commonFactor? a b then
@@ -638,14 +656,6 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
         if o.isSome then return o
       return none
   if let some (a,b) := eq? t then
-    -- Equal after expansion.
-    for apart in [false,true] do
-      let r ← canonical t apart
-      if let some (a',b') := eq? r.expr then
-        if a' == b' then
-          let eq ← mkEqRefl a'
-          g.assign (← match r.proof? with | some p => mkEqMPR p eq | none => pure eq)
-          return none
     for op in [``HDiv.hDiv,``HMod.hMod] do
       if let (some (x,y),some (u,v)) := (bin? a op,bin? b op) then
         let ok ← quickly do

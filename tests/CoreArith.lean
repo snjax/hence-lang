@@ -286,4 +286,46 @@ recheck heavy_octave
 recheck heavy_share
 recheck heavy_root
 
+/-! ### Numbers of three words -/
+
+-- A carry and the part above it.
+example (x y : Nat) (_ : x*y/2^256 < 2^256) :
+    EVM.flag ((1+x*y)/2^256%2^256 < x*y/2^256) = (1+x*y)/2^512 := by core_arith
+example (x y : Nat) (_ : x < 2^256) :
+    EVM.flag (x*y/2^256%2^256 < x*(y/2^256)%2^256) + (x*(y/2^256%2^256)/2^256 + x*(y/2^512)) = x*y/2^512 := by
+  core_arith
+-- The same with a common factor.
+example (x y z k : Nat) (_ : x < 2^256) (_ : z < 2^256) :
+    k*EVM.flag ((x*y+z)/2^256%2^256 < x*(y/2^256)%2^256) + k*(x*(y/2^256)/2^256) = k*((x*y+z)/2^512) := by core_arith
+example (a b k c : Nat) : k*((a%2^256*b+c)/2^256) + (c + k*(b*(a/2^256))) = k*((a*b+c)/2^256) + c := by core_arith
+-- A product and its expansion have the same quotient.
+example (d x : Nat) : ((x + (1+(2*d+d*d))%2^256)/2^256) + (1+d)*(1+d)/2^256 = (x+(1+d)^2)/2^256 := by core_arith
+-- The borrow of a difference when one side has no third word.
+example (u v : Nat) (_ : v < 2^512) (_ : v ≤ u) (_ : u < 2^768) :
+    (2^256 + u/2^512 - EVM.flag (u/2^256%2^256 = v/2^256 ∧ u%2^256 < v%2^256 ∨ u/2^256%2^256 < v/2^256)) % 2^256
+      = (u-v)/2^512 := by core_arith
+
+/-! ### A difference and its expansion -/
+
+example (a b c d : Nat) (_ : 2^256 ≤ 27*(a*(b*(1+c-3*d)))) :
+    2^64 < (27*(a*b) + 27*(a*(b*c)) - 81*(a*(b*d)))/2^70 := by core_arith
+-- A quotient is less than its divisor by the coefficients.
+example (x a b c : Nat) (_ : x < 2^256) (_ : a*c < b) : (x*b+7 - (7+x*(a*c)))/2^256 < b-a*c := by core_arith
+example (x a b : Nat) (_ : x < 2^256) : x*a*b/(2^256*1024) < 1 + a*b/1024 := by core_arith
+
+/-! ### Selections -/
+
+-- The solver needs only the bounds of the two selected numbers.
+example (i p q v hi : Nat) (_ : i ≤ 1) (_ : 0 < p) (_ : 0 < q) (_ : p ≤ 10^20) (_ : q*10^6 ≤ 10^20)
+    (_ : ¬q*10^6 = 0) (l : 1 = hi-v)
+    (_ : Math.Octave.Inv (⟨[p ^^^ (p ^^^ q*10^6)*EVM.flag (i = 1),0,1],0,10^12*(p ^^^ (p ^^^ q*10^6)*EVM.flag (i = 1))⟩ : Convex).Below 60 v hi) :
+    v < 60 := by core_arith
+-- A disjunction among the facts is read again after a case distinction.
+example (i : Nat) (r : Nat → Nat) (_ : i ≤ 1) (_ : r 0 ≤ 10^30) (_ : r 1 ≤ 10^30)
+    (_ : 7*r i%2^256 ≤ 100 ∨ 2^256-1 < r i) : (if i = 1 then r 1 else 0) ≤ 14 := by core_arith
+-- The entries `r i` and `r 0` are the same for `i = 0`, so this has no counterexample.
+/-- error: core_arith: the condition is false for r i = 1, r 0 = 0, i = 1 -/
+#guard_msgs (error, substring := true) in
+example (i : Nat) (r : Nat → Nat) (_ : r 0 = 0) (_ : i ≤ 1) (_ : r i ≤ 1) : r i = 0 := by core_arith
+
 end Hence.Core.Tactic.Tests
