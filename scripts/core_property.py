@@ -73,7 +73,9 @@ def show(report):
                 how = "fails" if example else "is not proved"
                 yield f"    {how} in {o['entry']}, {o['file']}, line {o['line']}"
                 if example:
-                    yield "      " + ", ".join(f"{k} = {v}" for k, v in example.items())
+                    yield "      " + ", ".join(f"{k} = {v}" for k, v in example["call"])
+                    yield "      " + ", ".join(f"{k} {a}" if b in (a, None) else f"{k} {'?' if a is None else a} → {b}"
+                                               for k, a, b in example["state"])
     for a in report["assumptions"]:
         yield f"  assumes {a['name']}: {a['condition']}"
 

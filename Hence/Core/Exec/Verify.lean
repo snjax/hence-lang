@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Tactic
 import Hence.Core.Exec.CheckCalls
+import Hence.Core.Exec.Hint
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -18,11 +19,6 @@ register_option hence.core.only : String := {defValue := "", descr := "restrict 
 
 /-- For controls, which need only one reason to refuse a package. -/
 register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open condition"}
-
-register_option hence.core.progress : String := {
-  defValue := ""
-  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
-}
 
 unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
@@ -97,15 +93,13 @@ private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM U
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
 
-/-- Progress of a long run. -/
-private def say (line : String) : TermElabM Unit := do
-  let file := hence.core.progress.get (← getOptions)
-  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn line
-
-private def kindName : Exec.Kind → String
-  | .returned => "success"
-  | .reverted => "revert"
-  | .fault => "exception"
+private def kindName (l : Exec.Leaf) : String :=
+  match l.owed, l.kind with
+  | some (.start ..), _ => "start of the loop"
+  | some (.round ..), _ => "round of the loop"
+  | none, .returned => "success"
+  | none, .reverted => "revert"
+  | none, .fault => "exception"
 
 /-- Every path has its own budget, so a long contract needs no larger one. -/
 private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
@@ -114,6 +108,8 @@ private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
   -- an exhausted budget is an open condition like any other
   tryCatchRuntimeEx x fun e =>
     if e.isRuntime then throwError "the search ran out of its budget: {e.toMessageData}" else throw e
+
+def fuel : Nat := 1000000
 
 /-- Something that the certificate still owes. -/
 structure Debt where
@@ -151,6 +147,8 @@ private structure Session where
   package : Expr
   spec : Expr
   P : Package
+  /-- The heads of the loops with their prices. -/
+  cuts : List Exec.Cut
   debts : IO.Ref (Array Debt)
 
 private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
@@ -159,7 +157,24 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   logInfoAt s.ref m!"hence-open {d.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
-private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM Session := do
+/-- The gas of one round of every loop. A round is explored with a price that
+exceeds everything else. A loop inside of another one is priced first. -/
+def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
+  let starts := (Exec.ways p).map fun w => (w.route p).start
+  let huge := 2^64
+  let step (cuts : List Exec.Cut) : List Exec.Cut :=
+    let rounds := starts.flatMap fun s => match Exec.exec (code.cutting cuts) fuel s with
+      | .ok ls => ls.filterMap fun l => match l.owed with
+        | some (.round c _ _ spent) => some (c.pc,spent)
+        | _ => none
+      | .error _ => []
+    cuts.map fun c =>
+      let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
+      if most < huge then {c with price := most} else c
+  (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
+    (cuts.map ({· with price := huge}))
+
+private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
@@ -172,7 +187,8 @@ private def Session.open_ (name : Name) (ref : Syntax) (package : Name) : MetaM 
     theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
     let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
     addSimpTheorem ext (name ++ n) true false .local 1000
-  return {root := name, ref, package := E, spec, P, debts := ← IO.mkRef #[]}
+  let cuts := priced P.spec P.code loops
+  return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
 the arguments found by a valuation. -/
@@ -205,7 +221,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
   for (l,j) in leaves.zipIdx do
-    let at_ := s!"{label}, {kindName l.kind} at pc {l.state.pc}"
+    let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
     let leaf ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
     let entry := fun (e : Expr) => mkAppM ``Prod.mk #[leaf,e]
@@ -216,7 +232,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     let start ← IO.monoMsNow
     say s!"{index}.{j}/{leaves.length} {at_}"
     let mut debts : List (Debt × MessageData) := []
-    let debt : Debt := {reason := "condition", method, path := s!"{kindName l.kind} {index}.{j}", pc := l.state.pc, goal := ""}
+    let debt : Debt := {reason := "condition", method, path := s!"{kindName l} {index}.{j}", pc := l.state.pc, goal := ""}
     if let some goal := bad l then
       debts := ({debt with goal},m!"{at_}: {goal}") :: debts
     let need := max l.state.need (l.state.cost + extra)
@@ -264,15 +280,13 @@ private def each (ns : Array Term) : TermElabM Term := do
 
 private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
-def fuel : Nat := 1000000
-
 private def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
-/-- A contract that calls others is explored with its lock. -/
+/-- A contract that calls others or has loops is explored with its lock. -/
 private def Session.calls (s : Session) : Bool :=
-  s.P.guard.isSome || (Exec.ways s.P.spec).any fun w =>
+  s.P.guard.isSome || !s.cuts.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
@@ -280,10 +294,12 @@ private def Session.calls (s : Session) : Bool :=
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. -/
 private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
-  let code := if calls then s.P.code else Exec.Code.ofBytes s.P.runtime
+  let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (l : Exec.Leaf) =>
     if calls then
-      if l.locked s.P.guard then none
+      if l.owed.isSome then
+        if l.free s.P.guard then none else some "the lock is open before a loop"
+      else if l.locked s.P.guard then none
       else some "every path that passes the lock finds it open and opens it again"
     else if l.plain && l.state.sent.isEmpty then none
     else some "the path makes no call and writes no transient storage"
@@ -309,19 +325,25 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.claim s.P) 0 bad
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
-        fun leaf low l => match w with
-          | .method m => some <| path {
+        fun leaf low l => match l.owed, w with
+          | some _, _ => some <| arrival {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, words := s.P.words
+              inputs := match w with | .method m => m.inputs | _ => []}
+          | none, .method m => some <| path {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, guard := s.P.guard}
-          | _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
+          | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle
   let table ← define (name ++ `parts) (← mkAppM ``List #[.const ``Exec.Part []])
     (← mkListLit (.const ``Exec.Part []) parts.toList)
-  let check := if calls then ``Package.checkCalls else ``Package.check
-  prove (name ++ `checked) (← mkEq (← mkAppM check #[s.package,mkNatLit fuel,table])
-    (.const ``Bool.true [])) (← `(by native_decide))
+  let checked ← if calls then do
+      let cuts ← define (name ++ `loops) (← mkAppM ``List #[.const ``Exec.Cut []]) (toExpr s.cuts)
+      mkAppM ``Package.checkCalls #[s.package,cuts,mkNatLit fuel,table]
+    else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
+  prove (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) (← `(by native_decide))
   let paths ← each proofs
   let (goal,sound) := if calls then (``Package.Checked,``Package.checkCalls_sound)
     else (``Package.Runtime,``Package.check_sound)
@@ -408,22 +430,33 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   prove name (← mkAppM ``Package.Reasons #[s.package,toExpr skips])
     (← `(Package.reasons $(global (name ++ `checked)) $(← each proofs)))
 
+syntax loopsFrom := " loops " ident
+
+/-- The loops of a package, read from the text of a hint file. -/
+def loopsOf (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
+  let some x := x | return []
+  let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
+  let text ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
+  match Exec.Hint.cuts text with
+  | .ok cs => return cs
+  | .error e => throwErrorAt x "the loop annotations cannot be read: {e}"
+
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
 reported with its method, program counter and assumptions. -/
-elab "core_runtime " name:ident " for " pkg:ident : command =>
+elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root := (← getCurrNamespace) ++ name.getId
-  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+  let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
   s.runtime root s.calls
   audit root
 
 /-- `core_certificate c for p from init within need` proves the final guarantee
 `c : p.Guarantee init need` of a package without external calls. -/
-elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num : command =>
+elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " within " need:num hints:(loopsFrom)? : command =>
   liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
     let root := (← getCurrNamespace) ++ name.getId
-    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
+    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) (← loopsOf hints)
     let init ← realizeGlobalConstNoOverloadWithInfo init
     let code ← evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const init [])
     let need := need.getNat
