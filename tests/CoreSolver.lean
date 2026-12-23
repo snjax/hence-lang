@@ -1,0 +1,55 @@
+import Hence.Core.Tactic.Solver
+
+/-! The trusted translation of linear conditions: what it proves holds, and what fails is refuted. -/
+open Lean Meta Elab Hence.Core.Tactic
+
+elab "solver_proves " t:term : command => Command.liftTermElabM do
+  let p ← instantiateMVars (← Term.elabType t)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let (a,h) ← Solver.decide (← instantiateMVars p)
+  unless a == .proved && h.isSome do throwError "not proved: {p}"
+
+elab "solver_refutes " t:term : command => Command.liftTermElabM do
+  let p ← instantiateMVars (← Term.elabType t)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  unless (← Solver.decide (← instantiateMVars p)).1 == .refuted do throwError "not refuted: {p}"
+
+elab "solver_skips " t:term : command => Command.liftTermElabM do
+  let p ← instantiateMVars (← Term.elabType t)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let (a,h) ← Solver.decide (← instantiateMVars p)
+  unless a == .unknown && h.isNone do throwError "read: {p}"
+
+-- numbers are natural
+solver_proves ∀ x : Nat, 0 ≤ x
+solver_refutes ∀ x : Nat, 0 < x
+-- a difference stops at zero
+solver_proves ∀ x y : Nat, x ≤ y → x - y = 0
+solver_proves ∀ x y : Nat, x ≤ x - y + y
+solver_refutes ∀ x y : Nat, x - y + y = x
+-- quotients and remainders round down
+solver_proves ∀ x : Nat, 3 * (x / 3) + x % 3 = x
+solver_proves ∀ x : Nat, x % 7 < 7
+solver_refutes ∀ x : Nat, 3 * (x / 3) = x
+-- connectives keep their sides
+solver_proves ∀ x y : Nat, x < y → ¬ y ≤ x ∧ (x = y ∨ x ≠ y)
+solver_refutes ∀ x y : Nat, x < y → y < x
+solver_refutes ∀ x y : Nat, (x < y ∨ y < x)
+solver_proves ∀ x y : Nat, (x < y ↔ ¬ y ≤ x)
+solver_proves ∀ x : Nat, (if x < 5 then x else 4) ≤ 4
+solver_refutes ∀ x : Nat, (if x < 5 then x else 4) ≤ 3
+solver_proves ∀ x : Nat, Hence.EVM.flag (x < 5) = 1 → x ≤ 4
+solver_refutes ∀ x : Nat, Hence.EVM.flag (x < 5) = 0 → x ≤ 4
+-- a hypothesis moves the names of the variables after it
+solver_refutes ∀ x : Nat, x = 1 → ∀ y : Nat, y = 2 → x = y
+solver_proves ∀ x : Nat, x = 1 → ∀ y : Nat, y = 2 → x + 1 = y
+-- words
+solver_proves ∀ x y : Nat, x < 2^4 → (x + 16 - y % 16) % 16 < 16
+-- the solver says nothing about products, other types and other instances
+solver_skips ∀ x y : Nat, x * y = y * x
+solver_skips ∀ x : Int, x ≤ x
+solver_skips ∀ x : Nat, x / 0 = 0
+solver_skips (letI : HAdd Nat Nat Nat := ⟨fun _ _ => 0⟩; ∀ x : Nat, x + 1 = x + 1)
+
+private def odd : Add Nat := ⟨fun _ _ => 0⟩
+solver_skips ∀ x : Nat, @HAdd.hAdd Nat Nat Nat (@instHAdd Nat odd) x 1 = 0

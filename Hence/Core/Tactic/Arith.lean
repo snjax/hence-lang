@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Model
+import Hence.Core.Tactic.Solver
 
 /-!
 Bounds, removal of wraps and closing steps for conditions over words.
@@ -585,12 +586,27 @@ partial def numeric (p : Expr) : Bool :=
   | .forallE _ a b _ => !b.hasLooseBVars && (numeric a || numeric b)
   | _ => p.isConstOf ``False || (rel? p ``LE.le <|> rel? p ``LT.lt <|> eq? p).isSome
 
-/-- Runs a linear solver on `goal` with the given proofs. `omega` is faster on small problems, but
+/-- Asks Z3 whether `goal` follows from the given proofs. -/
+def z3? (facts : List Expr) (goal : Expr) : MetaM (Solver.Answer × Option Expr) := do
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  -- quotients and remainders become unknowns, so what defines them has to come along
+  let more ← quotientFacts (goal :: types)
+  let facts := facts.toArray ++ more.map (·.1)
+  let types := types.toArray ++ more.map (·.2)
+  let (statement,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) goal)
+  let (answer,proof) ← Solver.decide statement
+  return (answer,proof.map fun p => mkAppN p (terms ++ facts))
+
+/-- Runs a linear solver on `goal` with the given proofs. Z3 answers first, and values that
+contradict the goal end the search. Without an answer, `omega` is faster on small problems, but
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   -- Other facts cost much and tell nothing: a solver may even unfold them.
   let facts ← facts.filterM fun f => return numeric (← instantiateMVars (← inferType f))
-  if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+  match ← z3? facts goal with
+  | (.proved,p) => return p
+  | (.refuted,_) => return none
+  | (.unknown,_) => if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
 
 
 
