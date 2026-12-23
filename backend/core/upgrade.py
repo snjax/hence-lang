@@ -154,11 +154,16 @@ def empty(families, blank, places, was):
 
 def follow(program, version, was):
     """The program of a second version whose method `gate` changes the storage of the first one."""
-    from . import ir, layout, stock
+    from . import ir, layout, stock, texts
     from .ir import IRError
     move, places = version["move"], {}
     if was is None:
         raise IRError(f"{program.name} replaces {version['upgrade']['from']}, whose package is missing")
+    # A string has several words, and the certificate does not follow them from one version to the next.
+    for spec in move["spec"], version["host"]:
+        for t in spec["tables"]:
+            if texts.is_text(t["value"]):
+                raise IRError(f"upgrades do not support strings in the storage yet, such as {t['name']}")
     mover, _ = stock.lower(move["spec"])
     fresh = set(move["new"])
     olds = {n: f for n, f in mover.families.items() if not fresh & {x for x, _ in f.fields}}

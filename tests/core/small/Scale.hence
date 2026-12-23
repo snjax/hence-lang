@@ -1,0 +1,22 @@
+// VERIFIED
+// A string among the arguments of a method with a loop, and in its answer.
+contract Scale {
+  state unit: String[40]
+  state size: UInt
+  const most = 2^256 - 1
+  invariant size <= most
+  constructor(first: String[40]) { unit = first }
+  external set(name: String[40], places: UInt, base: UInt) {
+    require places <= 40
+    let next = base * 10^places
+    require next <= most
+    unit = name
+    size = next
+  }
+  external view raised(name: String[40], places: UInt): (String[40], UInt) {
+    require places <= 90
+    let n = 3^places
+    require n <= most
+    return (name, n)
+  }
+}

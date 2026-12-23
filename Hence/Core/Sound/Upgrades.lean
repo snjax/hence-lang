@@ -70,13 +70,13 @@ def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j m
 /-- A transaction can pay for the upgrade and for every method of the second version. -/
 structure Affordable : Prop where
   upgrade : 21000 + 16*36 + C.need ≤ C.old.block
-  methods : ∀ m ∈ C.new.spec.methods, Package.callPrice m + max (passNeed (4 + 32 * Abi.words m.inputs)
-    ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed (4 + 32 * Abi.words m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block
+  methods : ∀ m ∈ C.new.spec.methods, Package.callPrice m + max (passNeed (4 + Abi.size m.inputs)
+    ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed (4 + Abi.size m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block
 
 instance : Decidable C.Affordable :=
   decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ ∀ m ∈ C.new.spec.methods, Package.callPrice m +
-    max (passNeed (4 + 32 * Abi.words m.inputs) ((C.new.gas.lookup m.canonical).getD 0))
-      (lateNeed (4 + 32 * Abi.words m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
+    max (passNeed (4 + Abi.size m.inputs) ((C.new.gas.lookup m.canonical).getD 0))
+      (lateNeed (4 + Abi.size m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
 
 /-- Everything that is proved about two versions. `init` creates the first one. -/
 structure Certificate (init : Bytes) (need : Nat) : Prop where

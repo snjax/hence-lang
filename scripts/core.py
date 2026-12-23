@@ -234,8 +234,16 @@ def storage(hints):
     layout = hints["layout"]
     return {"layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
                       f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
-            "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
-                           for t, p in hints["places"].items())}
+            "places": rows(place(name, p, hints["places"]) for name, p in hints["places"].items())}
+
+
+def place(name, p, places):
+    """A table and its word. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`."""
+    table, _, last = name.rpartition(".")
+    part = ""
+    if f"{table}.0" in places and (last == "length" or last.isdigit()):
+        name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
+    return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
 
 
 def record(fields):

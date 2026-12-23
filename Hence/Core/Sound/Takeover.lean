@@ -31,7 +31,9 @@ theorem handed_input {p : Core.Spec} {m : Spec.Method} {sig : String} {data : By
   rw [ite_eq_right (by rintro e; rw [e] at size; cases size),target]
   dsimp only
   have words : Abi.words m.inputs = 1 := by rw [inputs]; rfl
-  rw [words,ite_eq_right (by omega),name,address_args inputs,word]
+  have static : m.inputs.all Abi.Slot.static = true := by rw [inputs]; rfl
+  rw [words,Abi.lies_static static,Abi.received_static static,
+    ite_eq_right (by rw [size]; rintro (h | h); omega; cases h),name,address_args inputs,word]
 
 theorem lookup_self {ts : List String} {x y : String} (h : (ts.map fun t => (t,t)).lookup x = some y) : y = x := by
   induction ts with
