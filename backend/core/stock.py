@@ -9,7 +9,7 @@ choice without a solution, or a rejected call.
 from dataclasses import dataclass, field, replace
 import json
 
-from . import ir, texts
+from . import excess, ir, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
@@ -234,7 +234,7 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec, plan=None):
+    def __init__(self, spec, plan=None, probe=False):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         self.spec = spec
@@ -243,6 +243,7 @@ class Stock:
         self.events = {e["name"]: e for e in spec["events"]}
         self.count, self.versions = 0, 0
         self.notes = []             # what a certificate still has to prove
+        self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
         self.solvers, self.functions = {}, {}
         self.guess = lambda: None   # a likely start for the solver of the current choice
         # A first pass counts what occurs several times and with which operands.
@@ -795,7 +796,14 @@ class Stock:
         if top is not None:
             self.fit(p, new, top)
         elif p.hi(new) > MAX:
+            place = table, p.line
+            if place not in self.large:
+                self.large.append(place)
             self.note(p, f"the new value of {table} must be proved to fit a word")
+            if self.probe:
+                log = Node("log", (), (self.large.index(place),), {"event": excess.EVENT}, line=p.line)
+                p.out.append(Node("if", (), (p.truth(compare("le", new, lit(MAX))),), line=p.line,
+                                  blocks=([Node("yield")], [log, Node("yield")])))
 
     def join(self, p, flag, c, st, paths, states, results):
         """Merge two finished arms: result values, waiting updates and the lock."""
@@ -1200,6 +1208,8 @@ class Stock:
         for e in spec["events"]:
             out.events[e["name"]] = ir.Event(e["name"], tuple(abi_type(s) for s in e["inputs"]),
                                              tuple(s["indexed"] for s in e["inputs"]))
+        if self.probe:
+            out.events[excess.EVENT] = ir.Event(excess.EVENT, ("uint256",), (False,))
         for e in spec["errors"]:
             out.errors[e["name"]] = tuple(abi_type(s) for s in e["inputs"])
         out.constructor = self.method(spec["constructor"], "constructor")
@@ -1227,6 +1237,12 @@ def lower(spec):
     if s.uses or any(site.count > 1 for site in s.sites.values()):
         s = Stock(spec, s)
         program = s.program()
+    if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
+        probe = Stock(spec, probe=True)
+        found = excess.Search(spec, probe.program()).find()
+        if found:
+            table, line = probe.large[found[0]]
+            raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}")
     return program, s.notes
 
 
