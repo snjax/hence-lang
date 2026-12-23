@@ -67,16 +67,26 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
     `scripts/test_core_upgrade.py` for what happens then. -/
 def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j me) j k
 
-/-- A transaction can pay for the upgrade and for every method of the second version. -/
+/-- With this gas a method of the second version cannot fail for lack of gas behind the code of the first one. -/
+def reach (m : Spec.Method) : Nat :=
+  let n := 4 + 32 * Abi.words m.inputs
+  max (passNeed n ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed n (32 * Abi.words m.outputs))
+
+/-- The same for an input without data that has the bound `claim`. There is no answer. -/
+def reachBare (claim : Nat) : Nat := max (passNeed 0 claim) (lateNeed 0 0)
+
+/-- A transaction can pay for the upgrade and for every call of the second version, one without data and one that
+    selects no method included. -/
 structure Affordable : Prop where
   upgrade : 21000 + 16*36 + C.need ≤ C.old.block
-  methods : ∀ m ∈ C.new.spec.methods, Package.callPrice m + max (passNeed (4 + 32 * Abi.words m.inputs)
-    ((C.new.gas.lookup m.canonical).getD 0)) (lateNeed (4 + 32 * Abi.words m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block
+  methods : ∀ m ∈ C.new.spec.methods, Package.callPrice m + C.reach m ≤ C.old.block
+  bare : 21000 + reachBare C.new.bare ≤ C.old.block
+  idle : 21000 + reachBare C.new.idle ≤ C.old.block
 
 instance : Decidable C.Affordable :=
-  decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ ∀ m ∈ C.new.spec.methods, Package.callPrice m +
-    max (passNeed (4 + 32 * Abi.words m.inputs) ((C.new.gas.lookup m.canonical).getD 0))
-      (lateNeed (4 + 32 * Abi.words m.inputs) (32 * Abi.words m.outputs)) ≤ C.old.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
+  decidable_of_iff (21000 + 16*36 + C.need ≤ C.old.block ∧ (∀ m ∈ C.new.spec.methods, Package.callPrice m + C.reach m ≤ C.old.block) ∧
+    21000 + reachBare C.new.bare ≤ C.old.block ∧ 21000 + reachBare C.new.idle ≤ C.old.block)
+    ⟨fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩,fun ⟨a,b,c,d⟩ => ⟨a,b,c,d⟩⟩
 
 /-- Everything that is proved about two versions. `init` creates the first one. -/
 structure Certificate (init : Bytes) (need : Nat) : Prop where

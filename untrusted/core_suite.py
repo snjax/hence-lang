@@ -38,7 +38,8 @@ The last line of stdout is a JSON object. A verified package reports
    "blockGasLimit": N, "clock": N or null,
    "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
    "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
-               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...],
+               "except": [S, ...], "removed": [S, ...], "narrowed": [TEXT, ...],
+               "dropped": [FIELD, ...], "calls": [{"signature": S, "gas": N or null}, ...],
                "trust": TEXT, "example": as below, with "sender": A} or null,
    "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
    "methods": [ENTRY, ...],
@@ -65,8 +66,11 @@ Bound and price together must fit N.
 about the version that the contract replaces. Its package is passed with --callee
 too, and the theorem then covers both, from the creation of the first one on.
 "gas" bounds the whole upgrade. "except" lists the views whose answer changes,
-"removed" the methods that the new version does not have, and "dropped" the old
-fields that none of its lines reads. "trust" says what the authority can do. Its
+"removed" the methods that the new version does not have, with receive(), "narrowed" the
+methods that no longer take ether or no longer are views, and "dropped" the old
+fields that none of its lines reads. "calls" says how much gas a call of the new version
+needs behind the code of the old one. This is more than its own bound under "methods".
+It is null for a method that returns a string, because the length of the answer counts. "trust" says what the authority can do. Its
 "example" is a creation of the first version and an upgrade by "sender" that succeeds.
 "deployment" then says what has to hold about the account with the new code.
 
@@ -612,8 +616,8 @@ def check_package(report, package, source, limit, premises=(), others=()):
 def check_versions(report, case):
     """What the report says about upgrades. Nothing that the theorem needs or leaves out may be hidden."""
     for key in "upgradeable", "upgrade":
-        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
-        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
+        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example", "calls")}
+        need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example", "calls"])),
              f"the report about '{key}' is incomplete")
         if key == "upgrade" and report.get(key):
             need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")

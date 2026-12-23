@@ -629,7 +629,8 @@ class Gate(unittest.TestCase):
 
     def test_a_report_about_an_upgrade_hides_nothing(self):
         case = dict(upgrade={"from": "Old", "method": "upgradeTo(address)"})
-        said = dict(case["upgrade"], gas=9, trust="the owner can name any code", example=dict(arguments=[], sender="0x01"))
+        said = dict(case["upgrade"], gas=9, trust="the owner can name any code", example=dict(arguments=[], sender="0x01"),
+                    calls=[dict(signature="upgradeTo(address)", gas=9)])
         kept = [dict(contract="Old", callee="New", condition="the account keeps its code")]
         core_suite.check_versions(dict(upgrade=said, deployment=kept), case)
         core_suite.check_versions({}, {})
@@ -640,6 +641,7 @@ class Gate(unittest.TestCase):
                 (dict(upgrade=dict(said, example=None), deployment=kept), "'upgrade' is incomplete"),
                 (dict(upgrade=dict(said, example=dict(arguments=[])), deployment=kept), "no upgrade is known to succeed"),
                 (dict(upgrade=dict(said, trust=""), deployment=kept), "'upgrade' is incomplete"),
+                (dict(upgrade=dict(said, calls=[]), deployment=kept), "'upgrade' is incomplete"),
                 ({}, "as 'upgrade'"), (dict(upgrade=said, deployment=kept, upgradeable=dict(trust="all")), "as 'upgradeable'")]:
             with self.subTest(message), self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.check_versions(report, case)
