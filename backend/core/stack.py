@@ -45,7 +45,7 @@ def arrange(pattern, goal, keep, loads, weight):
 
     start = tuple(pattern)
     queue, best, tick = [(bound(start), 0, 0, start, ())], {start: 0}, 0
-    for _ in range(4000):
+    for _ in range(4000 if n <= 8 else 1000):
         if not queue:
             return None
         _, _, cost, s, path = heappop(queue)

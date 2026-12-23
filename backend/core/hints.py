@@ -206,7 +206,8 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
             n = inst.attrs.get("logical")
             out["calls"].append({"pc": pc, "kind": op, "line": inst.line,
                                  "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []})
-    bounds, idle = gas.claims(runtime, program, heads, tops, meets)
+    bounds, idle = gas.claims(runtime, program, heads, tops, meets,
+                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()})
     for m in program.methods:
         r = routines[m.signature]
         out["methods"].append({"name": m.name, "signature": m.signature, "selector": f"0x{m.selector:08x}",

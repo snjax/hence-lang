@@ -30,17 +30,21 @@ class Cost:
     calls: int = 0
     back: dict = field(default_factory=dict)    # loop head -> (gas, calls) of the worst way back
     size: int = 0
+    leave: tuple = None     # (gas, calls, warm slots) of the worst way out of a shared function
 
     def join(self, other):
         back = dict(self.back)
         for h, v in other.back.items():
             back[h] = max(back.get(h, v), v)
         worst = max((self.gas, self.calls), (other.gas, other.calls))
-        return Cost(*worst, back, max(self.size, other.size))
+        a, b = self.leave, other.leave
+        leave = (*max(a[:2], b[:2]), a[2] & b[2]) if a and b else a or b
+        return Cost(*worst, back, max(self.size, other.size), leave)
 
     def after(self, gas, calls=0, size=0):
         return Cost(self.gas+gas, self.calls+calls, {h: (g+gas, c+calls) for h, (g, c) in self.back.items()},
-                    max(self.size, size))
+                    max(self.size, size),
+                    self.leave and (self.leave[0]+gas, self.leave[1]+calls, self.leave[2]))
 
 
 def memory(size):
@@ -49,10 +53,13 @@ def memory(size):
 
 
 class Walk:
-    def __init__(self, code, loops, joins, top=0):
-        self.joins = joins      # pc -> stack positions that differ between incoming paths
-        """loops: head pc -> (bound, stack positions that vary). top: end of all arrays."""
-        self.top = top
+    def __init__(self, code, loops, joins, functions, top=0):
+        """loops: head pc -> (bound, stack positions that vary). top: end of all arrays.
+
+        joins: pc -> stack positions that differ between incoming paths.
+        functions: entry pc -> number of parameters, below the return address on the stack.
+        """
+        self.joins, self.functions, self.summaries, self.top = joins, functions, {}, top
         self.code, self.loops, self.fresh, self.steps = code, loops, 0, 0
         self.dests, pc = set(), 0
         while pc < len(code):
@@ -92,10 +99,28 @@ class Walk:
             self.memo[key] = self.walk(pc, stack, warm, heads, 0)
         return self.memo[key]
 
+    def invoke(self, pc, stack, warm, heads):
+        """A function is walked once for each set of warm slots, whatever its arguments are."""
+        n = 1+self.functions[pc]
+        back, rest = stack[0], stack[n:]
+        fixed = frozenset(x for x in warm if isinstance(x[1], int))
+        if (pc, fixed) not in self.summaries:
+            frame = [("leave",)] + [self.unknown() for _ in range(n-1)]
+            self.summaries[pc, fixed] = self.visit(pc, frame, fixed, ())
+        s = self.summaries[pc, fixed]
+        out = Cost(s.gas, s.calls, {}, s.size)
+        if s.leave is None:
+            return out
+        gas, calls, seen = s.leave
+        seen = frozenset(x for x in seen if isinstance(x[1], int))
+        return out.join(self.visit(back, [self.unknown()]+rest, warm | seen, heads).after(gas, calls))
+
     def walk(self, pc, stack, warm, heads, size):
         gas = calls = 0
-        stack = list(stack)
+        stack, start = list(stack), pc
         while True:
+            if pc in self.joins and pc != start:        # entered without a jump
+                return self.visit(pc, stack, warm, heads).after(gas, calls, size)
             self.steps += 1
             if self.steps > STEPS:
                 raise Unbounded("too many paths")
@@ -135,6 +160,10 @@ class Walk:
             elif name == "jump":
                 gas += 8
                 pc = stack.pop(0)
+                if pc == ("leave",):
+                    return Cost(size=size, leave=(gas, calls, warm))
+                if pc in self.functions:
+                    return self.invoke(pc, stack, warm, heads).after(gas, calls, size)
                 if pc not in self.dests:
                     raise Unbounded(f"jump to {pc}")
                 return self.visit(pc, stack, warm, heads).after(gas, calls, size)
@@ -219,9 +248,9 @@ class Walk:
         return count(a) <= 60
 
 
-def claims(runtime, program, loops, tops, joins=None):
+def claims(runtime, program, loops, tops, joins=None, functions=None):
     """Bounds per method signature and for all other inputs."""
-    w = Walk(runtime, loops, joins or {})
+    w = Walk(runtime, loops, joins or {}, functions or {})
     out = {}
 
     def bound(selector, top):

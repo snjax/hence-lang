@@ -66,9 +66,30 @@ class Maker:
         self.emit(0, "error Bad(uint256, uint256)")
         self.emit(0, "error Plain()")
         self.emit(0, "function mix(a, b) -> 2 {\n  c = add a b\n  if (lt c a) {\n    return b a\n  }\n  d = mul c b\n  return d c\n}")
+        self.functions = {"mix": (2, 2)}
+        for i in range(r.choice([0, 1, 1, 2, 3])):
+            self.function(i)
         for i in range(r.randrange(2, 5)):
             self.method(i)
         return "\n".join(self.lines) + "\n"
+
+    def function(self, i):
+        """Compiled once and called with a return address if it is used twice."""
+        r = self.r
+        name, params = f"f{i}", [self.name("a") for _ in range(r.choice([0, 1, 2, 3, 5, 9, 13]))]
+        results = r.randrange(0, 5)
+        self.emit(0, f"shared function {name}({', '.join(params)}) -> {results} {{")
+        self.arrays, self.loops = [], 0
+
+        def end(depth, scope):
+            if r.random() < .3:
+                self.emit(depth, f"if {self.atom(scope)} {{")
+                self.emit(depth+1, "return " + " ".join(self.atom(scope) for _ in range(results)))
+                self.emit(depth, "}")
+            self.emit(depth, "return " + " ".join(r.choice(["0", self.atom(scope)]) for _ in range(results)))
+        self.block(1, params, r.randrange(1, 10), 1, end)
+        self.emit(0, "}")
+        self.functions[name] = len(params), results
 
     def method(self, i):
         r = self.r
@@ -85,6 +106,15 @@ class Maker:
         self.loops = 0
         scope = [n for _, n in params]
         kept = []
+        # Every program calls each function with results that matter.
+        for f, (count, results) in list(self.functions.items())[1:]:
+            xs = [self.name() for _ in range(results)]
+            self.emit(1, f"log Sum({self.atom(scope)})")
+            self.emit(1, (f"({', '.join(xs)}) = " if xs else "") +
+                      f"invoke {f}({', '.join(self.atom(scope) for _ in range(count))})")
+            for x in xs:
+                self.emit(1, f"log Sum({x})")
+            scope += xs
         if self.pressure:
             for _ in range(r.randrange(12, 24)):
                 x = self.name("p")
@@ -162,10 +192,13 @@ class Maker:
                     self.emit(depth, f"{x} = aload {a} {r.choice([i, r.randrange(n)])}")
                     scope.append(x)
                 scope.append(i)
-            elif kind < .87:
-                x, y = self.name(), self.name()
-                self.emit(depth, f"({x}, {y}) = invoke mix({self.atom(scope)}, {self.atom(scope)})")
-                scope += [x, y]
+            elif kind < .90:
+                f = r.choice(list(self.functions)[-3:])
+                count, results = self.functions[f]
+                xs = [self.name() for _ in range(results)]
+                self.emit(depth, (f"({', '.join(xs)}) = " if xs else "") +
+                          f"invoke {f}({', '.join(self.atom(scope) for _ in range(count))})")
+                scope += xs
             elif kind < .95 and nest < 3:
                 self.conditional(depth, scope, nest)
             elif nest < 2 and self.loops < 2:
@@ -256,7 +289,7 @@ def trial(node, seed, calls, options=None):
             ok, _, _ = pair.call(rng.choice(people), a, chain.calldata(m.signature, *args),
                                  rng.choice([0, 0, 0, 7]))
             good += ok
-        return len(out.runtime), good, out.spills, pair.claimed
+        return len(out.runtime), good, out.spills, pair.claimed, len(out.hints["functions"])
     except Exception:
         path = Path(tempfile.gettempdir()) / f"core_random_{seed}.ir"
         path.write_text(text)
@@ -271,13 +304,14 @@ if __name__ == "__main__":
     ap.add_argument("--seconds", type=float, default=45)
     ap.add_argument("--calls", type=int, default=16)
     a = ap.parse_args()
-    began, done, size, good, spills, claimed = time.time(), 0, 0, 0, 0, 0
+    began, done, size, good, spills, claimed, shared = time.time(), 0, 0, 0, 0, 0, 0
     with chain.anvil() as node:
         seeds = [a.seed] if a.seed is not None else range(a.start, a.start+100000)
         for seed in seeds:
-            n, g, s, c = trial(node, seed, a.calls)
+            n, g, s, c, f = trial(node, seed, a.calls)
+            shared += f
             done, size, good, spills, claimed = done+1, size+n, good+g, spills+s, claimed+c
             if time.time()-began > a.seconds:
                 break
     print(f"{done} random programs, {done*a.calls} calls ({good} successful), {size:,} bytes of runtime, "
-          f"{spills} spilled values, {claimed} calls at exactly the claimed gas, all agree")
+          f"{spills} spilled values, {shared} shared functions, {claimed} calls at exactly the claimed gas, all agree")
