@@ -29,6 +29,7 @@ class Worlds:
         for p in people:
             self.ref.ether[p] = 10**24
         self.specs, self.gas, self.count = {}, {}, {True: 0, False: 0}
+        self.payers = set()     # contracts that a test lets pay for gas
 
     def deploy(self, sender, spec, out, *args, value=0):
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
@@ -47,7 +48,7 @@ class Worlds:
             want = {k: v for k, v in self.ref.at[a].state.items() if v}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
-            assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
+            assert a in self.payers or ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
 
     def call(self, sender, a, name, *args, value=0):
         spec = self.specs[a]
@@ -138,6 +139,7 @@ def drain(w, a, coins, amount, method):
     """The pool pays with coins it does not have: the first transfer must be undone."""
     cell = ("Account", (a,), "Account.balance")
     held = w.pair.world.at(coins[1]).storage[cell]
+    w.payers.add(a)
     w.node.many([("anvil_impersonateAccount", chain.address(a)), ("anvil_setBalance", chain.address(a), hex(10**18))])
     w.pair.world.at(a).balance = w.ref.ether[a] = 10**18
     w.pair.world.at(a).nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(a), "latest"), 16)
