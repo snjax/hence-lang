@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import beta_ci
+import core_cases
 import core_suite
 
 # Compiles a source to one block per method and accepts exactly those bytes.
@@ -29,6 +30,7 @@ parser.add_argument("action", choices=["build", "verify"])
 parser.add_argument("source", type=Path)
 parser.add_argument("package", type=Path)
 parser.add_argument("--block-gas-limit", type=int, required=True)
+parser.add_argument("--clock", type=int)
 parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[])
 parser.add_argument("--first", action="store_true")
 args = parser.parse_args()
@@ -150,7 +152,7 @@ if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
-       blockGasLimit=limit, constructor=rows[0], methods=rows[1:],
+       blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises,
        axioms=["sorryAx"] if FAULT == "axiom" else ["propext"], native=[], solvers=[])
 '''
@@ -307,6 +309,39 @@ class Gate(unittest.TestCase):
         with self.assertRaisesRegex(core_suite.Failure, "the target is below 50000"):
             self.run_suite()
 
+    def test_clock(self):
+        self.case["clock"] = 64
+        self.run_suite()
+        with self.assertRaisesRegex(core_suite.Failure, "block times to None bits, expected 64"):
+            self.run_suite("no-clock")
+
+    def test_imports(self):
+        files = {"main.hence": '// Main\n import "lib/b.hence"\nimport "a.hence" // twice\n\ncontract Main\nimport "c"\n',
+                 "a.hence": "contract A\n", "lib/b.hence": 'import "../a.hence"\ncontract B\n',
+                 "loop.hence": 'import "loop.hence"\n', "root.hence": 'import "/a.hence"\n'}
+        (self.root / "lib").mkdir()
+        for name, text in files.items():
+            (self.root / name).write_text(text)
+        self.assertEqual(core_suite.joined(self.root / "main.hence"),
+                         'contract A\n\n\ncontract B\n\n// Main\n\n\n\ncontract Main\nimport "c"\n')
+        for name in "loop.hence", "root.hence":
+            with self.assertRaisesRegex(core_suite.Failure, "circular or absolute"):
+                core_suite.joined(self.root / name)
+
+    def test_expected_reverts(self):
+        listed = {"constructor": {"abi"}, "spend(uint256)": {"abi", "debit", "undefined"}, "give(uint256)": {"debit"}}
+        reason = [dict(kind="undefined", because="total > 0"), dict(kind="debit", methods=["give"], because="nothing is taken")]
+        case = dict(self.case, impossible=reason)
+        self.assertEqual(core_cases.compare(case, listed), [("spend(uint256)", "debit")])
+        for change in (dict(impossible=reason[:1]), dict(impossible=reason[1:]),
+                       dict(impossible=[*reason, dict(kind="require", because="no condition")]),
+                       dict(impossible=[reason[0], dict(reason[1], methods=["give", "spend"])]),
+                       dict(impossible=[*reason, reason[0]]),
+                       dict(methods={**self.case["methods"], "give(uint256)": ["require"]}),
+                       dict(methods={"constructor": []})):
+            with self.subTest(change), self.assertRaises(core_suite.Failure):
+                core_cases.compare(case | change, listed)
+
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):
             core_suite.run(self.data, driver=(sys.executable, "-B", str(self.root / "absent.py")))
@@ -329,7 +364,12 @@ class Gate(unittest.TestCase):
 
         check()
         for change in (lambda m, c: m.update(cases=[]), lambda m, c: m.update(ready="yes"),
-                       lambda m, c: m.update(missing=["a migration check"]),
+                       lambda m, c: m.update(missing={"core-spec": ["a migration check"]}),
+                       lambda m, c: m.update(ready=False, missing={"somebody": ["a migration check"]}),
+                       lambda m, c: m.update(ready=False, missing={"core-spec": []}),
+                       lambda m, c: c.update(impossible=[{"kind": "debit", "because": ""}]),
+                       lambda m, c: c.update(impossible=[{"kind": "gas", "because": "never"}]),
+                       lambda m, c: c.update(clock=0),
                        lambda m, c: c["methods"].pop("constructor"),
                        lambda m, c: c["methods"].update(spend=["registry"]),
                        lambda m, c: c.update(gasBelow={"absent()": 1}),

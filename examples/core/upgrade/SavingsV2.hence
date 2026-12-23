@@ -1,0 +1,55 @@
+// Second version. The bonus is finer, members can pass points on, and the
+// manager can be replaced. The fields have other names and another order.
+contract SavingsV2 {
+  state basisPoints: UInt
+  state successor: address
+  state admin: address
+  entity Member(owner: address) { points: UInt }
+  state supply: UInt
+  invariant sum(Member.points) = supply
+  invariant basisPoints <= 10000
+  invariant supply <= 10^30
+
+  constructor(bonus: UInt) {
+    require bonus <= 100
+    admin = msg.sender
+    basisPoints = 100 * bonus
+  }
+
+  external grant(to: Member, points: UInt) {
+    require msg.sender == admin
+    to.points += points + points * basisPoints / 10000
+    supply = ?
+  }
+
+  external spend(points: UInt) {
+    Member(msg.sender).points -= points
+    supply = ?
+  }
+
+  external pass(to: Member, points: UInt) {
+    Member(msg.sender).points -= points
+    to.points += points
+  }
+
+  external setBonus(rate: UInt) {
+    require msg.sender == admin && rate <= 10000
+    basisPoints = rate
+  }
+
+  external nominate(next: address) {
+    require msg.sender == admin
+    successor = next
+  }
+
+  external accept() {
+    require msg.sender == successor && msg.sender != zero
+    admin = msg.sender
+    successor = zero
+  }
+
+  external view pointsOf(member: Member) = member.points
+  external view totalPoints() = supply
+  external view bonus() = basisPoints / 100
+  external view owner() = admin
+}
