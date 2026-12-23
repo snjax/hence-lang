@@ -592,7 +592,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
-  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000
+  let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000 (quick := true)
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
@@ -600,7 +600,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
 def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
     let p := p.extend x
-    modify fun s => {s with problem := some p, models := p.models 3 30 3000}
+    modify fun s => {s with problem := some p, models := p.models 3 30 3000 (quick := true)}
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
@@ -612,7 +612,7 @@ def restrict (e : Expr) : M Unit := do
   | some c =>
     let p := p.add c
     let left := s.models.filter c.run
-    let left := if left.isEmpty then p.models 1 30 2000 else left
+    let left := if left.isEmpty then p.models 1 30 2000 (quick := true) else left
     modify fun s => {s with problem := some p, models := left}
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
