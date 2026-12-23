@@ -1,0 +1,499 @@
+import Hence.Core.Spec.Explained
+import Hence.Core.Spec.Assume
+import Hence.Core.Exec.Commit
+
+/-!
+Properties of a protocol that follow from its specification alone. A property
+consists of claims with the forms of invariants. An invariant is a part of the
+specification: it determines unknown values, and code that cannot keep it is
+refused. A claim does nothing of this kind. It is only proved.
+-/
+namespace Hence.Core
+namespace Spec
+
+/-- The claims about single states. -/
+def Claimed (cs : List Claim) (s : State) : Prop := ∀ c ∈ cs, c.rule.Holds s
+
+/-- The claims about a change that `entry` makes. An entry without a signature is a plain payment. -/
+def Kept (cs : List Claim) (entry : String) (s t : State) : Prop :=
+  t ≠ s → ∀ c ∈ cs, entry ∉ c.except → c.rule.Keeps s t
+
+/-- Every state that the flow commits satisfies `I`, and `K` relates it to the state before.
+    During a call with a window others may change the state, but they keep `I`. Nothing is
+    claimed from the first answer that breaks an assumption. -/
+def Flow.Keeps (I : State → Prop) (K : State → State → Prop) : Flow → State → Prop
+  | .done r, s => I r.state ∧ K s r.state
+  | .fail _, _ | .stuck, _ => True
+  | .call q none k, s => ∀ t a, q.keeps a = true → (k t a).Keeps I K s
+  | .call q (some w) k, s => I w.state ∧ K s w.state ∧
+      ∀ t a, I t → q.keeps a = true → (k t a).Keeps I K t
+
+end Spec
+
+def Spec.Input.entry : Spec.Input → String
+  | .method signature _ => signature
+  | .plain => "receive()"
+  | .invalid => ""
+
+/-- The claims hold in every history. The constructor establishes them, and every entry keeps
+    them, whatever the state before it, the caller and the answers of other contracts are.
+    Failed calls change nothing. An entry during a call is an entry like any other. -/
+structure Spec.Fulfils (p : Spec) (cs : List Spec.Claim) : Prop where
+  starts : ∀ c args, c.Real → (p.create c args).Keeps
+    (fun s => Spec.Valid p s ∧ Spec.Claimed cs s) (fun _ _ => True) Spec.State.empty
+  lasts : ∀ s c i, c.Real → Spec.Valid p s → Spec.Claimed cs s → (p.enter s c i).Keeps
+    (fun s => Spec.Valid p s ∧ Spec.Claimed cs s) (Spec.Kept cs i.entry) s
+
+namespace Spec
+variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {cs : List Claim} {K : State → State → Prop}
+
+/-! ### One entry, step by step -/
+
+/-- The state before a step is valid. Nothing precedes a constructor. -/
+def Good (p : Core.Spec) (cs : List Claim) (first : Bool) (s : State) : Prop :=
+  first = true ∨ Valid p s ∧ Claimed cs s
+
+/-- `Flow.Keeps` for the claims of a property. -/
+def Safe (p : Core.Spec) (cs : List Claim) (K : State → State → Prop) (s : State) (f : Flow) : Prop :=
+  f.Keeps (fun s => Valid p s ∧ Claimed cs s) K s
+
+/-- Every debit is covered by the value before the commit. -/
+def Covered (us : List Update) (s : State) : Prop := ∀ T ks, debits (deltas us T ks) ≤ s T ks
+
+private theorem covered {us : List Update} {s : State}
+    (h : us.all (fun u => funded (deltas us u.table u.keys) (s u.table u.keys)) = true) : Covered us s := by
+  intro T ks
+  by_cases m : ∃ u ∈ us, u.table = T ∧ u.keys = ks
+  · obtain ⟨u,m,rfl,rfl⟩ := m
+    exact of_decide_eq_true (List.all_eq_true.mp h u m)
+  · have : deltas us T ks = [] := by
+      simp only [deltas,List.map_eq_nil_iff,List.filter_eq_nil_iff,Bool.and_eq_true,beq_iff_eq]
+      exact fun u um e => m ⟨u,um,e⟩
+    simp [this,debits]
+
+theorem commit_change {s t : State} {us : List Update} (h : commit p first s us = .ok t) :
+    t = s ∧ first = false ∨ (us ≠ [] ∨ first = true) ∧ Covered us s ∧ Solution p first us s t := by
+  by_cases e : us = [] ∧ first = false
+  · rw [commit,ite_eq_left e] at h
+    cases h; exact .inl ⟨rfl,e.2⟩
+  have some_ : us ≠ [] ∨ first = true := by
+    by_cases u : us = []
+    · exact .inr (by simpa [u] using e)
+    · exact .inl u
+  rw [commit,ite_eq_right e] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  next all =>
+  refine .inr ⟨some_,covered (Classical.not_not.mp all),?_⟩
+  split at h
+  · split at h
+    · next e => cases h; exact e.choose_spec.1
+    · split at h <;> cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · next e => cases h; exact e
+      · cases h
+
+/-- What has to be shown for the updates of one commit. -/
+def Commits (p : Core.Spec) (cs : List Claim) (K : State → State → Prop) (first : Bool) (s : State)
+    (us : List Update) : Prop :=
+  (us ≠ [] ∨ first = true) → ∀ t, Covered us s → Changes us s t → Valid p t →
+    (first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) → Claimed cs t ∧ K s t
+
+/-- An entry that changes nothing keeps everything. -/
+def Still (K : State → State → Prop) : Prop := ∀ s, K s s
+
+theorem still_kept {entry : String} : Still (Kept cs entry) := fun _ h => absurd rfl h
+theorem still_true : Still (fun _ _ => True) := fun _ => trivial
+
+theorem Commits.ok {s t : State} {us : List Update} (still : Still K) (good : Good p cs first s)
+    (h : Commits p cs K first s us) (ok : commit p first s us = .ok t) :
+    (Valid p t ∧ Claimed cs t) ∧ K s t := by
+  rcases commit_change ok with ⟨rfl,no⟩ | ⟨some_,cover,sol⟩
+  · exact ⟨good.resolve_left (by simp [no]),still _⟩
+  · have := h some_ t cover sol.1 sol.2.1 sol.2.2
+    exact ⟨⟨sol.2.1,this.1⟩,this.2⟩
+
+theorem safe_finish {outs : List Slot} {vs : List Nat} (still : Still K) (good : Good p cs first f.state)
+    (h : accepts outs vs = true → Commits p cs K first f.state f.updates) :
+    Safe p cs K f.state (finish p first outs vs f) := by
+  unfold finish
+  split
+  · trivial
+  · next fits =>
+    split
+    · next e => exact (h (Classical.not_not.mp fits)).ok still good e
+    · trivial
+    · trivial
+
+/-- A condition with a value other than zero. -/
+def Yes (x : Option Nat) : Prop := ∃ v, x = some v ∧ v ≠ 0
+
+theorem yes_some {v : Nat} : Yes (some v) ↔ v ≠ 0 := by simp [Yes]
+theorem yes_none : Yes none ↔ False := by simp [Yes]
+theorem yes_ite {q : Prop} [Decidable q] {a b : Option Nat} :
+    Yes (if q then a else b) ↔ q ∧ Yes a ∨ ¬ q ∧ Yes b := by by_cases h : q <;> simp [h]
+
+theorem unpaid {q : Prop} {payable : Bool} (h : q ∨ payable = true) (no : payable = false) : q :=
+  h.resolve_right (by simp [no])
+
+/-- The numbers of a call fit their words. -/
+theorem real_facts (real : c.Real) : c.sender < 2^160 ∧ c.self < 2^160 ∧ c.value < 2^256 ∧
+    c.balance < 2^256 ∧ c.time < 2^256 := ⟨real.1,real.2,real.3,real.4,real.5⟩
+
+/- Each rule gives names to the values that a step computes. -/
+
+theorem safe_bind {e : Expr} {next : Frame → Flow}
+    (h : ∀ v, f.eval c e = some v → Safe p cs K f.state (next (f.bind [v]))) :
+    Safe p cs K f.state ((Step.bind e).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · next e => exact h _ e
+  · trivial
+
+theorem safe_choose {k : Choice} {test : Expr} {next : Frame → Flow}
+    (h : ∀ n, k.Picks (fun n => test.True f.state c (f.env ++ [n])) n → Safe p cs K f.state (next (f.bind [n]))) :
+    Safe p cs K f.state ((Step.choose k test).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · next e => exact h _ e.choose_spec
+  · split <;> trivial
+
+theorem safe_require {test : Expr} {why : Reason} {next : Frame → Flow}
+    (h : Yes (f.eval c test) → Safe p cs K f.state (next f)) :
+    Safe p cs K f.state ((Step.require test why).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · trivial
+  · trivial
+  · next v no e => exact h (by rw [e]; exact yes_some.mpr no)
+
+theorem safe_write {table : String} {keys : List Expr} {change : Change} {next : Frame → Flow}
+    (h : ∀ ks d, f.evalAll c keys = some ks → change.eval f c = some d →
+      Safe p cs K f.state (next {f with updates := f.updates ++ [⟨table,ks,d⟩]})) :
+    Safe p cs K f.state ((Step.write table keys change).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · next a b => exact h _ _ a b
+  · trivial
+
+theorem safe_emit {event : String} {es : List Expr} {next : Frame → Flow}
+    (h : ∀ logs, Safe p cs K f.state (next {f with logs})) :
+    Safe p cs K f.state ((Step.emit event es).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · split
+    · exact h _
+    · trivial
+  · trivial
+
+/-- The answer of an endpoint with an assumption obeys it. -/
+def Trust.Obeyed (trust : Trust) (args results : List Nat) : Prop :=
+  match trust with
+  | .assumed _ law => lawful law args results = true
+  | _ => True
+
+theorem obeyed_law {x : String} {law : Expr} {args results : List Nat}
+    (h : (Trust.assumed x law).Obeyed args results) : law.eval .empty nobody (args ++ results) = some 1 := by
+  simpa [Trust.Obeyed,lawful] using h
+
+private theorem obeyed {a v : Nat} {sig : Signature} {args rs : List Nat} {trust : Trust}
+    (h : (Request.call a v sig args trust).keeps (.returned rs) = true) : trust.Obeyed args rs := by
+  cases trust <;> first | exact h | trivial
+
+theorem safe_call {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
+    {next : Frame → Flow}
+    (h : ∀ a vs rs, f.eval c target = some a → f.evalAll c es = some vs → accepts sig.inputs vs = true →
+      accepts sig.outputs rs = true → trust.Obeyed vs rs → Safe p cs K f.state (next (f.bind rs))) :
+    Safe p cs K f.state ((Step.call target sig es value trust []).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · next a b _ =>
+    split
+    · trivial
+    · next fits =>
+      rw [ite_eq_left rfl]
+      intro t r keeps
+      cases r with
+      | failed => trivial
+      | returned rs =>
+        dsimp only
+        split
+        · next out => exact h _ _ _ a b (Classical.not_not.mp fits).1 out (obeyed keeps)
+        · trivial
+  · trivial
+
+/-- With a window the call commits first, and the state after it is only known to be valid. -/
+theorem safe_window {target value : Expr} {sig : Signature} {es : List Expr} {trust : Trust}
+    {during : List String} {next : Frame → Flow} (some_ : during ≠ []) (still : Still K)
+    (good : Good p cs first f.state) (now : Commits p cs K first f.state f.updates)
+    (h : ∀ vs rs t, accepts sig.outputs rs = true → trust.Obeyed vs rs → Valid p t → Claimed cs t →
+      Safe p cs K t (next {f with state := t, updates := [], env := f.env ++ rs})) :
+    Safe p cs K f.state ((Step.call target sig es value trust during).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · split
+    · trivial
+    · split
+      · next e =>
+        have := now.ok still good e
+        refine ⟨this.1,this.2,fun t r valid keeps => ?_⟩
+        cases r with
+        | failed => trivial
+        | returned rs =>
+          dsimp only
+          split
+          · next out => exact h _ _ t out (obeyed keeps) valid.1 valid.2
+          · trivial
+      · trivial
+      · trivial
+  · trivial
+
+theorem safe_send {target value : Expr} {next : Frame → Flow} (h : Safe p cs K f.state (next f)) :
+    Safe p cs K f.state ((Step.send target value).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · split
+    · trivial
+    · intro t r _
+      cases r with
+      | failed => trivial
+      | returned _ => exact h
+  · trivial
+
+theorem safe_create {name : String} {inputs : List Slot} {es : List Expr} {value : Expr} {next : Frame → Flow}
+    (h : ∀ a, a < 2^160 → Safe p cs K f.state (next (f.bind [a]))) :
+    Safe p cs K f.state ((Step.create name inputs es value).run p first c f next) := by
+  unfold Step.run; dsimp only
+  split
+  · split
+    · trivial
+    · intro t r _
+      dsimp only
+      split
+      · split
+        · next small => exact h _ small
+        · trivial
+      · trivial
+  · trivial
+
+theorem safe_stop {back : List Nat → Frame → Flow} {next : Frame → Flow} (h : Safe p cs K f.state (next f)) :
+    Safe p cs K f.state (Body.stop.run p first c f back next) := h
+
+theorem safe_ret {es : List Expr} {back : List Nat → Frame → Flow} {next : Frame → Flow}
+    (h : ∀ vs, f.evalAll c es = some vs → Safe p cs K f.state (back vs f)) :
+    Safe p cs K f.state ((Body.ret es).run p first c f back next) := by
+  rw [Body.run]
+  split
+  · next e => exact h _ e
+  · trivial
+
+theorem safe_step {line : Nat} {names : List String} {st : Step} {rest : Body}
+    {back : List Nat → Frame → Flow} {next : Frame → Flow}
+    (h : Safe p cs K f.state (st.run p first c f fun g => rest.run p first c g back next)) :
+    Safe p cs K f.state ((Body.step line names st rest).run p first c f back next) := h
+
+theorem safe_branch {line : Nat} {test : Expr} {yes no rest : Body}
+    {back : List Nat → Frame → Flow} {next : Frame → Flow}
+    (left : Yes (f.eval c test) → Safe p cs K f.state
+      (yes.run p first c f back fun g => rest.run p first c {g with env := f.env} back next))
+    (right : f.eval c test = some 0 → Safe p cs K f.state
+      (no.run p first c f back fun g => rest.run p first c {g with env := f.env} back next)) :
+    Safe p cs K f.state ((Body.branch line test yes no rest).run p first c f back next) := by
+  rw [Body.run]
+  split
+  · trivial
+  · next e => exact right e
+  · next v no e => exact left (by rw [e]; exact yes_some.mpr no)
+
+theorem safe_inline {line : Nat} {name : String} {names : List String} {args : List Expr} {body rest : Body}
+    {back : List Nat → Frame → Flow} {next : Frame → Flow}
+    (h : ∀ vs, f.evalAll c args = some vs → Safe p cs K f.state
+      (body.run p first c {f with env := vs}
+        (fun vs g => rest.run p first c {g with env := f.env ++ vs} back next)
+        ((fun vs g => rest.run p first c {g with env := f.env ++ vs} back next) []))) :
+    Safe p cs K f.state ((Body.inline line name names args body rest).run p first c f back next) := by
+  rw [Body.run]
+  split
+  · trivial
+  · next e => exact h _ e
+
+theorem change_at {us : List Update} {s t : State} (h : Changes us s t) (T : String) (ks : List Nat) :
+    if solved (deltas us T ks) then credits (deltas us T ks) ≤ t T ks
+    else t T ks = result (deltas us T ks) (s T ks) := h T ks
+theorem cover_at {us : List Update} {s : State} (h : Covered us s) (T : String) (ks : List Nat) :
+    debits (deltas us T ks) ≤ s T ks := h T ks
+theorem every_at {tys : List Ty} {e : Expr} {s : State} (h : (Rule.every tys e).Holds s) (ks : List Nat)
+    (fit : keysFit tys ks) : e.True s nobody ks := h ks fit
+
+theorem Changes.still {us : List Update} {s t : State} {T : String} {xs : List (List Nat)} (h : Changes us s t)
+    (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) : ∀ k, k ∉ xs → t T k = s T k := by
+  intro k no
+  have none : deltas us T k = [] := by
+    simp only [deltas,List.map_eq_nil_iff,List.filter_eq_nil_iff,Bool.and_eq_true,beq_iff_eq]
+    exact fun u m e => no (e.2 ▸ cover u m e.1)
+  have := h T k
+  rw [none] at this
+  exact this
+
+/-! ### Claims one by one -/
+
+theorem claimed_nil {s : State} : Claimed [] s := by simp [Claimed]
+theorem claimed_cons {x : Claim} {s : State} (h : x.rule.Holds s) (rest : Claimed cs s) : Claimed (x :: cs) s := by
+  simpa [Claimed] using ⟨h,rest⟩
+
+theorem kept_nil {entry : String} {s t : State} : Kept [] entry s t := by simp [Kept]
+theorem kept_cons {entry : String} {x : Claim} {s t : State} (h : x.rule.Keeps s t) (rest : Kept cs entry s t) :
+    Kept (x :: cs) entry s t := by
+  intro ne y m
+  rcases List.mem_cons.mp m with rfl | m
+  · exact fun _ => h
+  · exact rest ne y m
+/-- The claim leaves out this method. -/
+theorem kept_free {entry : String} {x : Claim} {s t : State} (free : entry ∈ x.except) (rest : Kept cs entry s t) :
+    Kept (x :: cs) entry s t := by
+  intro ne y m
+  rcases List.mem_cons.mp m with rfl | m
+  · exact fun no => absurd free no
+  · exact rest ne y m
+
+/-- What a list of rules says at its place `i`. -/
+theorem invariant_at {s : State} (valid : Valid p s) (i : Nat) (x : Invariant) (e : p.invariants[i]? = some x) :
+    x.rule.Holds s := valid.2 x (List.mem_of_getElem? e)
+theorem claim_at {s : State} (h : Claimed cs s) (i : Nat) (x : Claim) (e : cs[i]? = some x) :
+    x.rule.Holds s := h x (List.mem_of_getElem? e)
+theorem keeps_at {s t : State} (h : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) (no : first = false)
+    (i : Nat) (x : Invariant) (e : p.invariants[i]? = some x) : x.rule.Keeps s t :=
+  h.resolve_left (by simp [no]) x (List.mem_of_getElem? e)
+theorem type_at {s : State} (valid : Valid p s) (i : Nat) (x : Table) (e : p.tables[i]? = some x)
+    (ks : List Nat) : x.value.has (s x.name ks) = true := valid.1 x (List.mem_of_getElem? e) ks
+
+
+/-- What a sum says about the entries that changed. `xs` contains all of them. -/
+theorem sum_moves {T : String} {e : Expr} {us : List Update} {s t : State} (old : (Rule.sum T e).Holds s)
+    (new : (Rule.sum T e).Holds t) (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup)
+    (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
+    ∃ n m, e.eval s nobody [] = some n ∧ e.eval t nobody [] = some m ∧
+      n + (xs.map (t T)).sum = m + (xs.map (s T)).sum ∧ (xs.map (s T)).sum ≤ n ∧ (xs.map (t T)).sum ≤ m := by
+  obtain ⟨n,hn,a⟩ := old
+  obtain ⟨m,hm,b⟩ := new
+  exact ⟨n,m,hn,hm,a.diff b xs nd (change.still cover),a.le xs nd,b.le xs nd⟩
+
+/-- The same after a constructor, where all tables were empty. -/
+theorem sum_starts {T : String} {e : Expr} {us : List Update} {t : State}
+    (new : (Rule.sum T e).Holds t) (change : Changes us .empty t) (xs : List (List Nat)) (nd : xs.Nodup)
+    (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs) :
+    ∃ m, e.eval t nobody [] = some m ∧ (xs.map (t T)).sum = m := by
+  obtain ⟨m,hm,b⟩ := new
+  have eq := (Total.empty T).diff b xs nd (change.still cover)
+  have none := (Total.empty T).le xs nd
+  exact ⟨m,hm,by omega⟩
+
+/-- A sum stays right if both sides change by the same amount. -/
+theorem sum_kept {T : String} {e : Expr} {us : List Update} {s t : State} {n : Nat} (old : Total s T n)
+    (change : Changes us s t) (xs : List (List Nat)) (nd : xs.Nodup) (cover : ∀ u ∈ us, u.table = T → u.keys ∈ xs)
+    (h : (xs.map (s T)).sum ≤ n → ∃ m, e.eval t nobody [] = some m ∧ n + (xs.map (t T)).sum = m + (xs.map (s T)).sum) :
+    (Rule.sum T e).Holds t := by
+  obtain ⟨m,hm,eq⟩ := h (old.le xs nd)
+  exact ⟨m,hm,old.move xs nd (change.still cover) eq⟩
+
+theorem sum_old {T : String} {e : Expr} {s : State} {q : Prop} (old : (Rule.sum T e).Holds s)
+    (h : ∀ n, e.eval s nobody [] = some n → Total s T n → q) : q := by
+  obtain ⟨n,hn,a⟩ := old
+  exact h n hn a
+
+/-- Values in the order of their slots. -/
+def Slotted : List Slot → List Nat → Prop
+  | [], [] => True
+  | s :: ss, n :: ns => s.accepts n = true ∧ Slotted ss ns
+  | _, _ => False
+
+theorem fits_all {slots : List Slot} {q : List Nat → Prop} (h : ∀ xs, Slotted (flat slots) xs → q xs) :
+    ∀ xs, accepts slots xs = true → q xs := by
+  intro xs fit
+  refine h xs ?_
+  unfold accepts at fit
+  generalize flat slots = ss at fit
+  induction ss generalizing xs with
+  | nil => cases xs <;> simp [Slotted] at fit ⊢
+  | cons s ss ih => cases xs with
+    | nil => simp at fit
+    | cons x xs =>
+      simp only [List.length_cons,List.zip_cons_cons,List.all_cons,Bool.and_eq_true,beq_iff_eq,Nat.add_right_cancel_iff] at fit
+      exact ⟨fit.2.1,ih xs (by simp [fit.1,fit.2.2])⟩
+theorem fits_nil {q : List Nat → Prop} (h : q []) : ∀ xs, Slotted [] xs → q xs := by
+  intro xs fit; cases xs <;> first | exact h | exact fit.elim
+theorem fits_cons {s : Slot} {ss : List Slot} {q : List Nat → Prop}
+    (h : ∀ x, s.accepts x = true → ∀ xs, Slotted ss xs → q (x :: xs)) : ∀ xs, Slotted (s :: ss) xs → q xs := by
+  intro xs fit; cases xs with
+  | nil => exact fit.elim
+  | cons x xs => exact h x fit.1 xs fit.2
+
+/-- The smallest and the greatest solution have a neighbour that is none. -/
+theorem picks_next {k : Choice} {q : Nat → Prop} {n : Nat} (h : k.Picks q n) :
+    q n ∧ match k with | .only => True | .least => q (n-1) → n = 0 | .greatest => ¬ q (n+1) := by
+  cases k with
+  | only => exact ⟨h.1,trivial⟩
+  | least => exact ⟨h.1,fun x => by have := h.2 _ x; omega⟩
+  | greatest => exact ⟨h.1,fun x => by have := h.2 _ x; omega⟩
+
+/-! ### All entries -/
+
+/-- The claim about one method. The engine proves it for each of them. -/
+def Method.Safe (p : Core.Spec) (cs : List Claim) (entry : String) (m : Method) : Prop :=
+  ∀ s c args, c.Real → Valid p s → Claimed cs s → accepts m.inputs args = true →
+    (c.value = 0 ∨ m.payable = true) →
+    Spec.Safe p cs (Kept cs entry) s (m.body.run p false c {state := s, env := args}
+      (finish p false m.outputs) (finish p false m.outputs []))
+
+def Method.Starts (p : Core.Spec) (cs : List Claim) (m : Method) : Prop :=
+  ∀ c args, c.Real → accepts m.inputs args = true → (c.value = 0 ∨ m.payable = true) →
+    Spec.Safe p cs (fun _ _ => True) State.empty (m.body.run p true c {state := State.empty, env := args}
+      (finish p true m.outputs) (finish p true m.outputs []))
+
+private theorem flow_safe {m : Method} {s : State} {args : List Nat}
+    (h : accepts m.inputs args = true → (c.value = 0 ∨ m.payable = true) →
+      Safe p cs K s (m.body.run p first c {state := s, env := args}
+        (finish p first m.outputs) (finish p first m.outputs []))) :
+    Safe p cs K s (m.flow p first s c args) := by
+  unfold Method.flow
+  split
+  · trivial
+  · next fits =>
+    split
+    · trivial
+    · next pays =>
+      refine h (Classical.not_not.mp fits) ?_
+      by_cases z : c.value = 0
+      · exact .inl z
+      · exact .inr (by simpa [z] using pays)
+
+/-- The claims hold in every history if the constructor and each method keep them. -/
+theorem fulfils (start : p.creation.Starts p cs) (each : ∀ m ∈ p.methods, m.Safe p cs m.canonical)
+    (pay : ∀ m ∈ p.receive, m.Safe p cs "receive()") : p.Fulfils cs where
+  starts c args real := flow_safe fun fits pays => start c args real fits pays
+  lasts s c i real valid claimed := by
+    cases i with
+    | invalid => trivial
+    | plain =>
+      show Safe p cs _ s (p.enter s c .plain)
+      unfold Spec.enter; dsimp only
+      split
+      · next m e => exact flow_safe fun fits pays => pay m e s c [] real valid claimed fits pays
+      · trivial
+    | method sig args =>
+      show Safe p cs _ s (p.enter s c (.method sig args))
+      unfold Spec.enter; dsimp only
+      split
+      · next m e =>
+        have name : m.canonical = sig := by simpa using List.find?_some e
+        exact flow_safe fun fits pays => name ▸
+          each m (List.mem_of_find?_eq_some e) s c args real valid claimed fits pays
+      · trivial
+
+end Spec
+end Hence.Core

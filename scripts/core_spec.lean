@@ -1,11 +1,13 @@
 import Hence.Core.Spec.Export
 import Hence.Core.Spec.Import
 
-/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --source] [--json] FILE.hence ...
+/- Usage: lake env lean --run scripts/core_spec.lean [--check | --reverts | --source | --properties] [--json] FILE.hence ...
    Prints the parsed specification as JSON. With --check only reports whether the
    files are valid, with --reverts lists every revert condition of every method.
    --json changes the output of these two to one JSON value for each source.
    --source prints the file together with everything it imports as one source.
+   --properties reads files of properties and prints for each one JSON value with
+   that source and the number of lines that every file has in it.
    The exit code is 1 if a source is invalid. -/
 
 open Hence.Core.Spec Hence.Core.Spec.Import
@@ -18,6 +20,14 @@ def main (args : List String) : IO UInt32 := do
   let has := args.contains
   let mut failed := false
   for file in args.filter (!·.startsWith "--") do
+    if has "--properties" then
+      match readProperties (← readFiles file) with
+      | .error (name,line,message) =>
+        failed := true
+        IO.eprintln s!"{shown file name}: line {line}: {message}"
+      | .ok (_,j) => IO.println (Lean.Json.mkObj [("source",j.text),
+          ("files",.arr (j.parts.map fun (n,k) => .arr #[shown file n,k]).toArray)]).compress
+      continue
     match parseFiles (← readFiles file) with
     | .error (name,line,message) =>
       failed := true

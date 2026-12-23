@@ -7,6 +7,14 @@ set_option linter.unusedVariables false
 set_option maxRecDepth 10000
 namespace Hence.Core.Tactic.Tests
 
+/-! Products with a bounded sum. -/
+
+example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2500 := by core_arith
+example (l r : Nat) (h : l+r ≤ 100) : l*r ≤ 2500 := by core_arith
+example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
+example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
+  w ≤ 2500 := by core_arith
+
 /-! Checks, fees, shares and packed fields. -/
 
 -- token
@@ -107,6 +115,17 @@ example (a b d lo mm t f hi r q_1 q_2 q_3 q_4 q_5 q_6 q_7 q_8 q_9 q_10 q_11 q_12
 example (a b d lo mm t f hi q : Nat) (h0 : a < modulus) (h1 : b < d) (h2 : d < modulus) (h3 : hi = 0) (h4 : lo = (a*b) % modulus) (h5 : mm = if 115792089237316195423570985008687907853269984665640564039457584007913129639935 = 0 then 0 else a*b % 115792089237316195423570985008687907853269984665640564039457584007913129639935) (h6 : t = (mm + modulus - lo) % modulus) (h7 : f = flag (mm < lo)) (h8 : hi = (t + modulus - f) % modulus) (h9 : q = lo / d) :
   q = a*b/d := by core_arith
 
+/-! A difference of products, and its quotient, compared through the sign of a slope. -/
+
+-- product of two facts
+example (x m p K : Nat) (hx : x ≤ 2^208) (h : m ≤ p) : x*p + 2^208*m ≤ x*m + 2^208*p := by core_arith
+example (x m c p a : Nat) (hc : 1 ≤ c) (hm : m ≤ 2^328) (hp : p ≤ 2^328) (ha : a ≤ 2^215) (hx : x ≤ 2^208)
+  (h : x*m + c < 1 + (p*x + a*(x*x))) :
+  1 + (p*x + a*(x*x)) - (x*m + c) < modulus*(p + 2*(a*x) - m) := by core_arith
+example (x m c p a : Nat) (hc : 1 ≤ c) (hm : m ≤ 2^328) (hp : p ≤ 2^328) (ha : a ≤ 2^215) (hx : x ≤ 2^208)
+  (h : x*m + c < 1 + (p*x + a*(x*x))) :
+  (1 + (p*x + a*(x*x)) - (x*m + c))/modulus%modulus < p + 2*(a*x) - m := by core_arith
+
 /-! False conditions. -/
 
 -- missing check
@@ -131,5 +150,9 @@ example (x y s b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < s) (h : IsMax (fun b
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (g f : Nat) (hf : f ≤ 10^11) (hg : g ≤ 10^30) : (g + modulus - g*f%modulus/10^10)%modulus = g - g*f/10^10 := by core_arith
+-- a product with a bounded sum, one below its largest value
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2499 := by core_arith
 
 end Hence.Core.Tactic.Tests
