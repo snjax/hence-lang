@@ -499,6 +499,37 @@ theorem hashes (H : Hash) :
   rw [who] at played ⊢
   omega
 
+/-- A deterministic statement about hashes without a collision fails rarely
+    against an adversary. `bits` is the width of a storage record. -/
+theorem sound (bits : Nat) (Good : Hash → Order → List Transaction → Prop)
+    (conforms : ∀ (H : Hash) (asked : List Bytes) (o : Order) (txs : List Transaction),
+      (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
+      (∀ j, birth (H := H) o (P.initcode init o) = some (.created j) →
+        ∀ b ∈ hashedRuns (H := H) Transaction.turn txs j, b ∈ asked) →
+      ¬ Collides H bits asked → Good H o txs)
+    (offline gas : Nat) (less : ∀ H, A.offline P init H ≤ offline) (cheap : ∀ H, A.gas P init H ≤ gas)
+    {domain : List Bytes} (nodup : domain.Nodup)
+    (cover : ∀ H, ∀ p ∈ (A.game P init).asked H, p ∈ domain) (H : Hash) :
+    Pr domain H (fun K => ¬ Good K (A.order.eval K) ((A.game P init).eval K).1) ≤
+      (((offline + gas/30) * (offline + gas/30 - 1) * 2^bits : Nat) : Rat) / (2^256 : Nat) := by
+  have := launch_sound {P.layout with fieldBits := bits} Transaction.turn (A.launch P init) after
+    (fun K b txs _ => Good K b.1 txs)
+    (by
+      intro K txs safe
+      rw [launch_eval] at safe ⊢
+      rw [launch_asked] at safe
+      refine conforms K _ _ txs
+        (fun b m => List.mem_append_left _ (List.mem_append_right _ m)) ?_ safe
+      intro j done b m
+      refine List.mem_append_right _ ?_
+      rw [after]
+      simp only [done]
+      exact m)
+    (fun b => A.player b.1 b.2) A.rounds (offline + gas/30)
+    (fun K => Nat.le_trans (A.hashes P init K)
+      (Nat.add_le_add (less K) (Nat.div_le_div_right (cheap K)))) nodup cover H
+  simpa only [game,Game.eval_bind,launch_eval] using this
+
 end Adversary
 
 /-- The meaning of a certificate. Nothing here depends on how it was found. -/
@@ -530,23 +561,9 @@ theorem Package.Certificate.guarantee {init : Bytes} {need : Nat} (cert : P.Cert
   affordable := cert.affordable
   wire := cert.wire
   exact _ o txs made called safe := cert.conforms o txs made called safe
-  likely A offline gas less cheap domain nodup cover H := by
-    have := launch_sound P.layout Transaction.turn (A.launch P init) Adversary.after
-      (fun K b txs _ => P.Conforms (H := K) init need b.1 txs)
-      (by
-        intro K txs safe
-        rw [Adversary.launch_eval] at safe ⊢
-        rw [Adversary.launch_asked] at safe
-        refine cert.conforms (H := K) _ txs
-          (fun b m => List.mem_append_left _ (List.mem_append_right _ m)) ?_ safe
-        intro j done b m
-        refine List.mem_append_right _ ?_
-        rw [Adversary.after]
-        simp only [done]
-        exact m)
-      (fun b => A.player b.1 b.2) A.rounds (offline + gas/30)
-      (fun K => Nat.le_trans (A.hashes P init K)
-        (Nat.add_le_add (less K) (Nat.div_le_div_right (cheap K)))) nodup cover H
-    simpa only [Adversary.game,Game.eval_bind,Adversary.launch_eval] using this
+  likely A offline gas less cheap _ nodup cover H :=
+    A.sound P init P.layout.fieldBits (fun K o txs => P.Conforms (H := K) init need o txs)
+      (fun K _ o txs made called safe => cert.conforms (H := K) o txs made called safe)
+      offline gas less cheap nodup cover H
 
 end Hence.Core
