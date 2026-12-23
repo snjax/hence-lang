@@ -319,8 +319,10 @@ def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
       (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
-/-- Terms that a linear solver treats as unknowns. -/
-partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
+/-- Terms that a linear solver treats as unknowns. With `whole` these include quotients and
+remainders by a number. -/
+partial def linearAtoms (e : Expr) (acc : ExprSet := {}) (whole := false) : ExprSet :=
+  let linearAtoms := fun (e : Expr) (acc : ExprSet) => linearAtoms e acc whole
   if (lit? e).isSome then acc else
   let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
   let scaled := match bin? e ``HMul.hMul with
@@ -332,7 +334,7 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
     let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
       if (lit? b).isSome then some a else none
     match part with
-    | some a => linearAtoms a acc
+    | some a => if whole then acc.insert e else linearAtoms a acc
     | none =>
       match e with
       | .app (.app (.const ``EVM.flag _) p) _ => linearAtoms p acc
@@ -352,7 +354,7 @@ quotients by computing with them, which does not end for literals of this size. 
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
-  for t in linearAtoms goal do
+  for t in linearAtoms goal (whole := true) do
     unless t.isFVar || t.hasLooseBVars do
       if (← whnfR (← inferType t)).isConstOf ``Nat then
         vars := vars.insert t (mkFVar (← mkFreshFVarId))
@@ -366,7 +368,28 @@ def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isProp d.type then ctx := ctx.erase d.fvarId
-  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  -- A quotient by a number is an unknown with two inequalities. The kernel would compute with it.
+  let mut facts := facts
+  let mut types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let mut todo := target :: types
+  let mut seen : ExprSet := {}
+  while !todo.isEmpty do
+    let p := todo.head!
+    todo := todo.tail!
+    for t in (linearAtoms p (whole := true)).toArray do
+      if t.hasLooseBVars || seen.contains t then continue
+      seen := seen.insert t
+      let some (a,b) := bin? t ``HDiv.hDiv <|> bin? t ``HMod.hMod | continue
+      let some k := lit? b | continue
+      if k = 0 then continue
+      let pos := C ``lit_lt #[L 0,b,yes]
+      let more := if (bin? t ``HDiv.hDiv).isSome then [C ``div_floor #[a,b],C ``div_above #[a,b,pos]]
+        else [C ``mod_parts #[a,b],C ``mod_below #[a,b,pos]]
+      for f in more do
+        let q ← inferType f
+        facts := facts ++ [f]
+        types := types ++ [q]
+        todo := q :: todo
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal

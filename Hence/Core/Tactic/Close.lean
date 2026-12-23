@@ -140,7 +140,7 @@ private def negation (p : Expr) : Expr × Expr :=
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
   let some ext ← getSimpExtension? `word_simp | throwError "word_simp is not registered"
-  let ctx ← Simp.mkContext {} #[← ext.getTheorems] (← getSimpCongrTheorems)
+  let ctx ← Simp.mkContext {implicitDefEqProofs := false} #[← ext.getTheorems] (← getSimpCongrTheorems)
   let base := Simp.mkDefaultMethodsCore #[← Simp.getSimprocs]
   let methods := {base with
     pre := fun e => do
