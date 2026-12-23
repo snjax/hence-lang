@@ -76,7 +76,7 @@ A Newton start is either a certain upper bound, a guess that the bytecode tests,
 
 | Option of `scripts/core.py build` | Effect |
 |---|---|
-| `--runs N` | Calls expected per deployment. Few give short code, many give cheap calls |
+| `--runs N` | Calls expected per deployment. The compiler compares several forms of each method by the sum of the claims plus the cost of the code over `N` calls. A larger `N` never raises a claim. Without the option there is one pass with the price for 200 calls. A runtime above 24,576 bytes is replaced by a shorter form or refused |
 | `--callee SOURCE PACKAGE` | A contract that is created. Its creation code is taken from the package |
 | `--library ADDRESS` | Moves the functions that only compute and are used several times to a library without state |
 
@@ -176,7 +176,7 @@ A string is a variable, an integer is a literal and an array is an application.
 | `octave` | Bisection over exponents for the least power of two that violates the constraint |
 | `newton degree=4 order=3 precision=… ratio=32 bits=113 rounds=25` | Newton steps from above for `p x <= m x + c`, as in `Newton.Ready`. `order` is `K` in `Newton.covers`, `precision` the least scaled slope, `ratio` bounds the start against the first violating number and `bits` bounds the unknown |
 | `bisect` | Bisection for the last number that satisfies a monotone test |
-| `division` | Quotient by a divisor of two words |
+| `division` | Quotient by a divisor `B >= 2^256` of two words. `constraint.below` is `[B]`, `constraint.above` the dividend `[A]`. The invariant is `A = Q*B + R`, the measure is `R`, and a dividend of `n` words takes at most `n+1` rounds |
 
 The search loops also say what they solve. The prover builds the invariant from these fields, so `invariant` may be absent:
 
