@@ -1976,13 +1976,26 @@ where
     let #[s,blank] := xs | throwError "blank"
     cases_ k g wf σ blank s
 
+/-- Adds the conclusions whose conditions are among the facts. -/
+private def conclude (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  for d in (← g.getDecl).lctx do
+    if d.isImplementationDetail || !d.type.isArrow then continue
+    let proof? ← g.withContext do
+      unless ← isProp d.type do return none
+      return (← findLocalDeclWithType? d.type.bindingDomain!).map fun h => .app d.toExpr (.fvar h)
+    if let some proof := proof? then g := (← note g proof `h).2
+  return g
+
 /-- A path that no call takes. -/
 def void (leaf : Name) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 4 [`H,`σ,`wf,`path]
   let #[_,σ,wf,path] := xs | throwError "void"
   let some (path,g) ← simpFact g path false ([``Exec.Sym.holds,leaf,``Exec.Fact.holds] ++ facts_) | return
   let some g ← scatter g path | return
-  arith (← nameAtoms [] 0 g wf σ)
+  let g ← conclude (← nameAtoms [] 0 g wf σ)
+  -- mostly the selector does not fit the length or another selector
+  unless ← dead? g do arith g
 
 /-! ### Reasons that cannot occur -/
 

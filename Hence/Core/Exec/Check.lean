@@ -22,20 +22,24 @@ theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L 
   · next e => rw [e,of_decide_eq_true h]
   · cases h
 
-/-- The computed part for one way. A path without lowered accesses is void or
-only taken while the contract is locked. -/
+/-- The path is only taken while the contract is locked, for the claimed gas, and it
+leaves the lock alone. -/
+def Leaf.barred (P : Package) (w : Way) (l : Leaf) : Bool :=
+  l.held P (w.doors P) && decide (l.state.need ≤ w.claim P) && l.owed.isNone && l.locked P (w.doors P)
+
+/-- The computed part for one way. A path without lowered accesses is void or barred. -/
 def Way.holds (P : Package) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
   (match exec c fuel (w.route P.spec).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,L?) => (w.route P.spec).all (· ∈ l.state.path) &&
     match L? with
-    | none => !l.held P (w.doors P) || decide (l.state.need ≤ w.claim P)
+    | none => true
     | some L => decide (l.state.need ≤ w.claim P) && l.lowers P L
 
 /-- What the prover owes for one path. -/
 def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
-  | none => l.held P (w.doors P) = true ∨ l.Void
+  | none => l.barred P w = true ∨ l.Void
   | some L => match l.owed with
   | some .window => match w with
     | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
@@ -78,7 +82,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
     ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
-        | none => x.1.held P (w.doors P) = true ∨ x.1.Void
+        | none => x.1.barred P w = true ∨ x.1.Void
         | some _ => x.1.Proved P (w.doors P) := by
   simp only [covers,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
   obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
@@ -103,10 +107,9 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
       have cond := asks _ my
       match L?, rest, cond with
       | none, rest, cond =>
-        simp only [Bool.or_eq_true,Bool.not_eq_true',decide_eq_true_eq] at rest
-        rcases rest with no | need
-        · exact .inl (cond.resolve_left (by rw [no]; nofun))
-        · exact .inr need
+        refine cond.symm.imp_right fun barred => ?_
+        simp only [Leaf.barred,Bool.and_eq_true,decide_eq_true_eq] at barred
+        exact barred.1.1.2
       | some L, rest, cond =>
         rw [Bool.and_eq_true,decide_eq_true_eq] at rest
         exact .inr rest.1
@@ -186,7 +189,7 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
     have fine := fine _ mx
     split at fine
     · rcases fine with held | void
-      · unfold Leaf.held at held; rw [free] at held; contradiction
+      · unfold Leaf.barred Leaf.held at held; rw [free] at held; contradiction
       · intro H σ s h; exact (void σ h.wf h.path).elim
     · have this := fine
       unfold Leaf.Proved at this

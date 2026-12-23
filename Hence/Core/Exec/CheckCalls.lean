@@ -6,7 +6,7 @@ namespace Hence.Core
 open Exec
 
 /-- What a path must not do with the lock. A path without a table is taken by nobody,
-or only while the contract is closed. -/
+or barred. -/
 def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) (table : Bool) : Bool :=
   if table then match l.owed with
     | none => l.locked P doors
@@ -17,7 +17,7 @@ def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) (table : Bool)
 lock well. Whatever it creates can be built under CREATE. -/
 def Package.checkCalls (P : Package) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
   P.covers (P.code.cutting cuts) fuel parts &&
-  (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,L?) => l.guarded P (w.doors P) L?.isSome) &&
+  (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,L?) => L?.isNone || l.guarded P (w.doors P) true) &&
   P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}
 
 theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {parts : List Part}
@@ -37,13 +37,13 @@ theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {p
   cases L? with
   | none =>
     rcases fine with held | void
-    · rw [Option.isSome_none,ite_eq_right (by decide),held] at lock
-      simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,Option.isNone_iff_eq_none] at lock
-      rw [lock.1]
-      exact .inr ⟨lock.2,.inl held⟩
+    · simp only [Leaf.barred,Bool.and_eq_true,Option.isNone_iff_eq_none] at held
+      obtain ⟨⟨⟨held,_⟩,owed⟩,lock⟩ := held
+      rw [owed]
+      exact .inr ⟨lock,.inl held⟩
     · exact .inl void
   | some L =>
-    rw [Option.isSome_some,ite_eq_left rfl] at lock
+    rw [Option.isNone_some,Bool.false_or,ite_eq_left rfl] at lock
     unfold Leaf.Proved at fine
     refine .inr ?_
     split
