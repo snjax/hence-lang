@@ -165,7 +165,12 @@ def verify(work, package):
     hence(work, "verify", THREE, package, *FLAGS, invalid, reject="Invalid request envelope index 0 (zero-based)")
     path = work / "constructors.json"
     constructors(path)
-    only = hence(work, "verify", THREE, package, *FLAGS, path)["scenario"]["journals"]["inputs"]
+    start = hence(work, "verify", THREE, package, *FLAGS, path)["scenario"]
+    launch = start["activation"]["launch"]
+    assert launch["theorem"] == "ThreePool.Launch.Supports"
+    assert launch["historyWitness"] == "empty"
+    assert launch["policies"] == ["handoff", "decoded"]
+    only = start["journals"]["inputs"]
     assert only["execution"]["receipts"] == []
     assert only["execution"]["calls"] == [] and only["count"] == 0
     assert only["afterSetup"]["appliesToInputs"] is False

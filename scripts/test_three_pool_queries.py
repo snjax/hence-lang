@@ -361,8 +361,12 @@ def inputs(work, package, rows):
     assert "JournalReplay.Participants.ReadAfter boot body" in proof.read_text()
     assert "JournalReplay.Participants.readAfter active seedsOK prior" in proof.read_text()
     assert "JournalReplay.Participants.LocalAfter boot body" in proof.read_text()
-    assert "ThreePool.LocalFrames.afterPrefix active prior" in proof.read_text()
     source = proof.read_text()
+    assert "ThreePool.LocalFrames.afterPrefix (bs := ThreePool.LocalFrames.listed)" in source
+    assert "ThreePool.Launch.Supports boot body init1 init2" in source
+    assert "ThreePool.Launch.check launchInputs = true" in source
+    assert "theorem deriveLaunch" in source
+    assert "ThreePool.Launch.supports" in source
     for side in ("Move", "Read"):
         assert f"import Hence.ThreePool.{side}Budgets" in source
         assert f"ThreePool.{side}Forecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs" in source
@@ -485,6 +489,10 @@ def test(work, package):
     assert selected["lp"]["dialogues"]["count"] == 5
     assert selected["lp"]["dialogues"]["rejectedBeforeQuery"] == len(invalid())
     inputs(work, package, rows)
+    launch = replay["activation"]["launch"]
+    assert launch["theorem"] == "ThreePool.Launch.Supports"
+    assert launch["historyWitness"] == "empty"
+    assert launch["policies"] == ["handoff", "decoded"]
     mixed = replay["activation"]["interleaved"]
     assert lp["methods"] == 14 and lp["queries"]["visits"] == 5 + len(invalid()) and lp["excluded"] == []
     assert mixed["lp"] == "ABI selectors except set_name"

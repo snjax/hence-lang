@@ -62,8 +62,9 @@ class Inventories(unittest.TestCase):
                 self.assertFalse(any(m.startswith(("Hence.EVM.", "Hence.World.", "Hence.IR."))
                                      for m in modules), profile)
         groups, _ = closure.policies()
-        self.assertEqual(groups["three-create"] - groups["three-history-requests"],
-                         {"Hence.IR.Auto.Batch.ProjectInputs"})
+        self.assertEqual(groups["three-create"], groups["three-history-requests"])
+        self.assertTrue({"Hence.IR.Auto.Batch.ProjectInputs", "Hence.ThreePool.Launch"}
+                        <= groups["three-history"])
         self.assertEqual(groups["book-local"], groups["book-local-stored"])
         self.assertNotEqual(closure.policy("book-local"), closure.policy("book-local-stored"))
 
@@ -475,9 +476,12 @@ end Hence.Request
                 else:
                     self.assertIn("DSL.ThreePool.PublicRealized publicSource", code)
                     self.assertEqual("Participants.InputAudit" in code, p.endswith("-cover"))
+                    history = p not in ("three", "three-linked")
+                    self.assertEqual("ThreePool.Launch.Supports boot body init1 init2" in code, history)
+                    self.assertEqual("ThreePool.Launch.check launchInputs = true" in code, history)
+                    self.assertEqual(code.count("JournalReplay.Participants.Closed "), 2 if history else 0)
                     for side in ("Read", "Move"):
                         self.assertEqual(side + "Forecast.Supported" in code, p != "three")
-                        history = p not in ("three", "three-linked")
                         self.assertEqual(side + "Forecast.After" in code, history)
                         self.assertEqual(side + "Forecast.FundedAfter" in code, history)
 

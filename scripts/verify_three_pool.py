@@ -183,7 +183,7 @@ def build_replay():
                      "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
                      "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames",
                      "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadBudgets",
-                     "Hence.ThreePool.ReadSuccess", "Hence.ThreePool.Settlement")
+                     "Hence.ThreePool.ReadSuccess", "Hence.ThreePool.Settlement", "Hence.ThreePool.Launch")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -281,6 +281,10 @@ def replay_report(history, trust, requests=None):
                                     selectors="exactly LeafReplay.tags"),
                       sampledAfter=skip, sampledVisits=visits)
     activation = dict(theorem="ProjectReplay.FromActivation", transaction=start["index"],
+                      launch=dict(theorem="ThreePool.Launch.Supports", check="ThreePool.Launch.check",
+                                  scope="any accepted five constructor inputs, before selecting trades",
+                                  prices="optional per CREATE", historyWitness="empty",
+                                  policies=["handoff", "decoded"]),
                       address=start["to"].lower(), calls="arbitrary direct invocations",
                       accounting="represented peer states and separated token keys",
                       interleaved=dict(theorem="ProjectReplay.MixedFromActivation",
@@ -526,14 +530,16 @@ READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePoo
       (fun _ => CurveLP.External.rejection) ThreePool.ReadGas.Shares.peer Leaf.Ledger.Domain.live
       ThreePool.ReadGas.Shares.selected ThreePool.ReadGas.Shares.hints prices"""
 
-READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
+def forecast_chain(*, launch):
+    separated = "" if launch else """    have disjoint : ThreePool.MoveFrames.separated [(init1,image1),(init2,image2)]
+        trace0 lpAddress books = true := by native_decide
+"""
+    return f"""    have prior := IR.Auto.Batch.JournalReplay.Participants.certify journals origins family stable completed accepted
     have priced : (ThreePool.ReadGas.Coins.table ThreePool.code Token.code).isSome = true := by native_decide
     obtain ⟨prices,measured⟩ := Option.isSome_iff_exists.mp priced
     have shares : (ThreePool.ReadGas.Shares.prices ThreePool.code CurveLP.code).isSome = true := by native_decide
     obtain ⟨fees,quoted⟩ := Option.isSome_iff_exists.mp shares
-    have disjoint : ThreePool.MoveFrames.separated [(init1,image1),(init2,image2)]
-        trace0 lpAddress books = true := by native_decide
-    have locals := ThreePool.LocalFrames.afterPrefix (bs := ThreePool.LocalFrames.listed)
+{separated}    have locals := ThreePool.LocalFrames.afterPrefix (bs := ThreePool.LocalFrames.listed)
       active prior (by native_decide)
     have transfers := ThreePool.MoveFrames.afterPrefix (bs := ThreePool.MoveFrames.listed)
       active prior seedsOK (by native_decide) disjoint
@@ -642,6 +648,115 @@ def frame_guarantee(rows, theorem, rule, *, namespace="JournalReplay.Participant
         gas=dict(externalCalls=True, denialExtra=0 if transfers else READ_DENIAL_EXTRA),
         result="journal receipt with exact return or revert bytes, every pool storage slot matches "
                "the DSL on success, client denial restores the credited state before settlement")
+
+
+# Both the concrete replay and the theorem before any trade use these
+# same rules for service linking, issuer authorization and participant domains.
+def participant_chain(*, launch):
+    if launch:
+        covered = local = joint = register = ""
+        token, books, roots = "s.token", "s.books", "s.roots"
+        tags, catalog = "ThreePool.Launch.tags", "CurveLP.External.catalog"
+        others, image = "others", "image"
+    else:
+        token, books, roots = "lpAddress", "books", "roots"
+        tags, catalog = "lpTags", "lpCatalog"
+        register = "    rw [← lpBytes]\n"
+        others = "(by native_decide)"
+        image = """(by native_decide : IR.Auto.Batch.ProjectReplay.queryImage
+      [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)"""
+        covered = """  have covered := IR.Auto.Batch.ProjectReplay.mixedFromActivation (roots := roots)
+      ThreePool.certified ThreePool.fixedPeers routes peers.1 services active access
+"""
+        local = """  have localProof := IR.Auto.Batch.JournalReplay.certifyHistory
+    (catalog := CurveLP.External.withKeys) (c := lpCatalog) (excluded := CurveLP.Accepts .set_name)
+    covered present journals origins installed startLP registered (by native_decide)
+    CurveLP.External.rejection (fun _ => rfl) (by native_decide) (fun _ => rfl) (fun _ => rfl)
+"""
+        joint = """  have joint := IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2
+"""
+    return f"""  have fit : IR.Auto.Batch.JournalReplay.fits CurveLP.code
+      (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys) ThreePool.roles
+      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
+  have peers := IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2
+  have services := ThreePool.certified.boundRoles routes (IR.Auto.Batch.JournalReplay.fits.services fit peers.2)
+{covered}  have registered : (⟨{token},CurveLP.code,some {tags}⟩ : IR.Auto.Batch.ProjectReplay.Root) ∈ {roots} := by
+{register}    exact .head _
+{local}  have query := IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals checked
+    {image}
+    ThreePool.authorizedByPool
+  have probe := IR.Auto.Batch.JournalReplay.probed (providers := [{token}]) journals origins query checked
+  have ordinary := (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
+      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
+        (fun h => {tags}.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
+  have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := {catalog})
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
+    ThreePool.fixedPeers services active journals present {others}
+    (ThreePool.certified.network routes network) access ordinary
+  have safeFit : IR.Auto.Batch.JournalReplay.fits CurveLP.code ThreePool.lpMethods ThreePool.roles
+      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
+  have restricted := ThreePool.certified.boundRoles routes
+    (IR.Auto.Batch.JournalReplay.fits.services safeFit peers.2)
+  have inner := IR.Auto.Batch.JournalReplay.foreignEntries (c := {catalog})
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
+    ThreePool.fixedPeers restricted active journals present {others}
+    (ThreePool.certified.network routes network) access ordinary
+  have participants := IR.Auto.Batch.JournalReplay.foreignParticipants (c := {catalog})
+    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
+    ThreePool.fixedPeers routes ThreePool.localArguments peers.2 active journals present {others}
+    (ThreePool.certified.network routes network) access ordinary
+  have cert := CurveLP.installedText
+  unfold CurveLP.InstalledText at cert
+  have family := IR.Auto.Batch.JournalReplay.authoredOn (fun _ => CurveLP.External.rejection)
+    foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
+    IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
+  have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory probe.2 family
+{joint}  have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
+    inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
+    (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
+  have abi : IR.Auto.Batch.JournalReplay.Participants.abiOK ThreePool.roles CurveLP.textSource.owner = true :=
+    by decide +kernel
+  have closed := IR.Auto.Batch.JournalReplay.Participants.closed journals origins family stable query
+    participants access ordinary abi
+  have reader := CurveLP.installedArguments
+  unfold CurveLP.InstalledArguments at reader
+  have withoutSetup := IR.Auto.Batch.JournalReplay.Participants.closedDecoded journals origins family stable query
+    participants access ordinary abi foreign.2 present reader
+"""
+
+
+def launch_proof():
+    return """theorem deriveLaunch (s : ThreePool.Launch.Start) (ok : s.check = true) : s.Law := by
+  unfold ThreePool.Launch.Start.check at ok
+  simp only [Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨valid,access⟩,checked⟩,seedsOK⟩,present⟩,allowed,clean⟩,image⟩,others⟩,disjoint⟩,completed⟩,trial⟩ := ok
+  have clean0 := Bool.and_eq_true_iff.mpr ⟨allowed,clean⟩
+  have network : IR.Auto.FrameProof.Remote.networkChecks ThreePool.code ThreePool.roles
+      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
+  have linked := ThreePool.link network
+  obtain ⟨_,_,routes,_,_,_,_,bound,assets,_,_,_,total,_⟩ := linked
+  have active := IR.Auto.Batch.ProjectReplay.fromActivation total assets valid
+  have journals := IR.Auto.Batch.ProjectReplay.networkFromActivation
+    (IR.Auto.Batch.Timed.FixedNetwork.deployments ThreePool.certified) active checked access
+  have origins : IR.Auto.Batch.ProjectReplay.BooksFromActivation ThreePool.init ThreePool.code
+      ThreePool.Launch.peers s.txs s.books :=
+    IR.Auto.Batch.ProjectReplay.booksFromActivation seedsOK
+  have mixed := IR.Auto.Batch.ProjectReplay.mixedFromActivation
+      (roots := s.roots) ThreePool.certified ThreePool.fixedPeers routes
+      (IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2).1
+      bound active access
+  have startLP : ∀ d, IR.Auto.Batch.ProjectReplay.installed ThreePool.init ThreePool.code
+      ThreePool.Launch.peers s.txs s.token (CurveLP.External.withKeys d) = true ∧
+      IR.Auto.Batch.ProjectReplay.Initialized ThreePool.init ThreePool.code
+        ThreePool.Launch.peers s.txs s.roots s.token (CurveLP.External.withKeys d) [] () s.initial := by
+    intro d
+    have writable := IR.Auto.Batch.ProjectReplay.profileAccounting mixed
+      (token := s.token) (c := CurveLP.External.withKeys d) present
+    exact ⟨present, IR.Auto.Batch.ProjectReplay.initialized writable
+      (CurveLP.Bootstrap.repr s.issuer ThreePool.Launch.lpName ThreePool.Launch.lpSymbol 18 d.live) clean0⟩
+""" + participant_chain(launch=True) + """  refine ⟨active,mixed,journals,query,origins,closed,withoutSetup,?_⟩
+  · have accepted := IR.Auto.Batch.JournalReplay.admits.sound trial
+""" + forecast_chain(launch=True)
 
 
 def trace_binding(history, requests=None, *, image=literal):
@@ -876,63 +991,8 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
   rw [bootBytes,bodyBytes] at installed
   have direct := IR.Auto.Batch.JournalReplay.automatic (providers := [lpAddress]) (books := books)
     mixed installed
-  have fit : IR.Auto.Batch.JournalReplay.fits CurveLP.code
-      (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys) ThreePool.roles
-      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
-  have peers := IR.Auto.FrameProof.Remote.networkPeers.sound ((Bool.and_eq_true _ _).mp network).2
-  have services := ThreePool.certified.boundRoles routes (IR.Auto.Batch.JournalReplay.fits.services fit peers.2)
-  have covered := IR.Auto.Batch.ProjectReplay.mixedFromActivation (roots := roots)
-      ThreePool.certified ThreePool.fixedPeers routes peers.1 services active access
-  have registered : (⟨lpAddress,CurveLP.code,some lpTags⟩ : IR.Auto.Batch.ProjectReplay.Root) ∈ roots := by
-    rw [← lpBytes]
-    exact .head _
-  have localProof := IR.Auto.Batch.JournalReplay.certifyHistory
-    (catalog := CurveLP.External.withKeys) (c := lpCatalog) (excluded := CurveLP.Accepts .set_name)
-    covered present journals origins installed startLP registered (by native_decide)
-    CurveLP.External.rejection (fun _ => rfl) (by native_decide) (fun _ => rfl) (fun _ => rfl)
-  have query := IR.Auto.Batch.ProjectReplay.queriesFromActivation ThreePool.certified journals checked
-    (by native_decide : IR.Auto.Batch.ProjectReplay.queryImage
-      [(ThreePool.init,ThreePool.code),(init1,image1),(init2,image2)] trace0 lpAddress CurveLP.code = true)
-    ThreePool.authorizedByPool
-  have probe := IR.Auto.Batch.JournalReplay.probed (providers := [lpAddress]) journals origins query checked
-  have ordinary := (IR.Auto.Batch.JournalReplay.requestsExcept.permitted registered
-      (by native_decide : (IR.Auto.Batch.Leaf.Ledger.headers CurveLP.External.withKeys).all
-        (fun h => lpTags.contains (EVM.methodID h.canonical)) = true) CurveLP.External.rejection)
-  have foreign := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
-    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
-    ThreePool.fixedPeers services active journals present (by native_decide)
-    (ThreePool.certified.network routes network) access ordinary
-  have safeFit : IR.Auto.Batch.JournalReplay.fits CurveLP.code ThreePool.lpMethods ThreePool.roles
-      [CurveLP.code,Token.code,Token.code,Token.code] = true := by native_decide
-  have restricted := ThreePool.certified.boundRoles routes
-    (IR.Auto.Batch.JournalReplay.fits.services safeFit peers.2)
-  have inner := IR.Auto.Batch.JournalReplay.foreignEntries (c := lpCatalog)
-    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
-    ThreePool.fixedPeers restricted active journals present (by native_decide)
-    (ThreePool.certified.network routes network) access ordinary
-  have participants := IR.Auto.Batch.JournalReplay.foreignParticipants (c := lpCatalog)
-    (accepts := CurveLP.Accepts .set_name) ThreePool.certified
-    ThreePool.fixedPeers routes ThreePool.localArguments peers.2 active journals present (by native_decide)
-    (ThreePool.certified.network routes network) access ordinary
-  have cert := CurveLP.installedText
-  unfold CurveLP.InstalledText at cert
-  have family := IR.Auto.Batch.JournalReplay.authoredOn (fun _ => CurveLP.External.rejection)
-    foreign.1 startLP (by native_decide) (fun _ => rfl) (fun _ => rfl)
-    IR.Auto.Batch.Leaf.Ledger.Domain.live (fun _ => rfl) (fun _ _ _ => Iff.rfl) (fun _ => cert)
-  have certifiedPrefix := IR.Auto.Batch.JournalReplay.prefixHistory probe.2 family
-  have joint := IR.Auto.Batch.JournalReplay.jointHistory probe.1 probe.2 certifiedPrefix foreign.2
-  have stable := IR.Auto.Batch.JournalReplay.stableRole (field := "issuer") probe.2 certifiedPrefix foreign.2
-    inner.1 CurveLP.textBinding (fun _ => rfl) IR.Auto.Batch.Leaf.Ledger.Domain.live
-    (fun _ _ _ => Iff.rfl) (fun _ => rfl) (by native_decide)
-  have abi : IR.Auto.Batch.JournalReplay.Participants.abiOK ThreePool.roles CurveLP.textSource.owner = true :=
-    by decide +kernel
-  have closed := IR.Auto.Batch.JournalReplay.Participants.closed journals origins family stable query
-    participants access ordinary abi
-  have reader := CurveLP.installedArguments
-  unfold CurveLP.InstalledArguments at reader
-  have withoutSetup := IR.Auto.Batch.JournalReplay.Participants.closedDecoded journals origins family stable query
-    participants access ordinary abi foreign.2 present reader
-  refine ⟨ThreePool.link network, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
+""" + participant_chain(launch=False) + """  refine ⟨ThreePool.link network, ThreePool.Launch.supports
+    ⟨rfl,rfl,by native_decide,by native_decide⟩ deriveLaunch, by native_decide, ?_, ?_, ?_, active, mixed, journals, query, ?_, direct.explain journals origins,
     localProof, probe.1, ?_, ?_, joint, closed, withoutSetup, participants, ?_,
     IR.Auto.Batch.JournalReplay.afterSetup joint stable,
     """ + ("?_, " * witnesses) + """selectedJournal.probed, selectedJournal.balanced, admissible, ?_, ?_, catalog,
@@ -961,7 +1021,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
     have accepted := selectedJournal.eligible
     unfold deployment init0 image0 at completed accepted
     rw [bootBytes,bodyBytes] at completed accepted
-""" + READ_PROOF + """  · unfold deployment init0 image0 at combined ⊢
+""" + forecast_chain(launch=False) + """  · unfold deployment init0 image0 at combined ⊢
     rw [bootBytes,bodyBytes] at combined ⊢
     exact IR.Auto.Batch.JournalReplay.queryWriterHistory (field := DSL.ThreePool.Pool.owner) query combined
   · exact IR.Auto.Batch.ProjectReplay.tokenAccounting mixed (by native_decide)
@@ -982,7 +1042,16 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
 """
     proof += initialized("writable", "d.live", "    ")
     from fixed_project_replay import CreationReplay
-    materialize = "import Hence.IR.Auto.Batch.ProjectInputs\n" if isinstance(history, CreationReplay) else ""
+    if isinstance(history, CreationReplay):
+        prices = ", ".join("none" if p is None else f"some {p}" for p in history.prices)
+        opening = ", ".join(f"({a}, {v})" for a, v in history.balances.items())
+    else:
+        prices, opening = ", ".join(["none"] * len(addresses)), ""
+    defs += f"def launchInputs := ThreePool.Launch.witness trace0 [{opening}] [{prices}]\n"
+    statement = """  ThreePool.Launch.Supports boot body init1 init2 ∧
+  ThreePool.Launch.check launchInputs = true ∧
+""" + statement
+    materialize = "import Hence.ThreePool.Launch\n"
     report = "import Hence.IR.Auto.Batch.JournalReport\n"
     return (materialize + report + "import Hence.CurveLP.Replay\nimport Hence.CurveLP.Text\n"
             "import Hence.IR.Auto.Batch.ServiceLeaves\n"
@@ -1119,7 +1188,7 @@ end Hence.Request
 namespace Hence.Request
 set_option maxRecDepth 64000
 set_option maxHeartbeats 80000000
-{journal_budget.DIAGNOSIS if cover else ""}{reader_guard}{coverage.REPORT if cover else ""}theorem delivered : Required := by
+{journal_budget.DIAGNOSIS if cover else ""}{reader_guard}{launch_proof() if history is not None else ""}{coverage.REPORT if cover else ""}theorem delivered : Required := by
   have bootBytes : boot = ThreePool.init := by {compare}
   have bodyBytes : body = ThreePool.code := by {compare}
   unfold Required

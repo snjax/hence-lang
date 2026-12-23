@@ -80,6 +80,17 @@
     (CurveLP.price .set_name + 214) journalInputs
 
 -- [history]
+  ThreePool.Launch.Supports boot body init1 init2 ∧
+  ThreePool.Launch.check launchInputs = true ∧
+  JournalReplay.Participants.Closed boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection) ∧
+  JournalReplay.Participants.Closed boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds
+    plan DSL.ThreePool.methods groups Ready [(init1,image1),(init2,image2)] trace0 roots
+    lpAddress books CurveLP.External.withKeys journalInitial CurveLP.textSource
+    (CurveLP.Accepts .set_name) (fun _ => CurveLP.External.rejection)
+    (.decoded (Dynamic.fields DSL.CurveLP.rename.params) (CurveLP.price .set_name + 214)) ∧
   JournalReplay.Balanced deployment journalInputs ∧
   JournalReplay.Eligible deployment journalKeys journalInputs ∧
   JournalReplay.SelectedNetwork boot body creationPlan DSL.ThreePool.init ThreePool.storage Bounds

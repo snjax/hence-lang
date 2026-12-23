@@ -119,6 +119,8 @@ At `8c975a52` the [rebuild test](scripts/test_three_pool_rebuild.py) changed the
 python3 -B scripts/test_three_pool_rebuild.py --rename --reverse --extend --native-images --recheck
 ```
 
+[Launch.Supports](Hence/ThreePool/Launch.lean) binds both admission rules and the next-call guarantees for the entire method list to any accepted five-constructor installation. The verifier also checks that the supplied installation passes, independently of all trades. The [constructor tests](tests/ThreePoolLaunch.lean) vary the addresses, creation order, funding and linking. Deployment addresses remain inputs. Funding, participant separation and the scope of the LP query rule still matter after launch.
+
 [Participants.closedDecoded](Hence/IR/Auto/Batch/JournalClosed.lean) covers direct requests starting at activation with no LP handoff. Its input check admitted 58 paid requests from three senders. Reducing any sender's reserve by one wei blocked admission. Malformed dynamic arguments and calls below the certified decoder cost yield receipts before any child call. A well-formed writer that can reach an arbitrary issuer still requires a stronger premise. See [both admission checks](scripts/hence.md#threepool-histories).
 
 For the linked ThreePool model, [four gas tables](scripts/hence.md#threepool-histories) cover all 38 methods. [MoveFrames](Hence/ThreePool/MoveFrames.lean) checks the ABI partition. [NextLocal](Hence/IR/Auto/Batch/JournalLocal.lean) certifies all 27 local methods at every frame gas limit, including address-width failures and out-of-gas exceptions.

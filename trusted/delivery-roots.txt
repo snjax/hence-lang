@@ -1658,6 +1658,7 @@ Hence.World.WireCall
 
 [three-history Required abi-three]
 +three-linked
+Hence.CurveLP.Bootstrap
 Hence.CurveLP.Catalog
 Hence.CurveLP.Ledger
 Hence.CurveLP.Replay
@@ -1696,6 +1697,7 @@ Hence.IR.Auto.Batch.JournalPolicy
 Hence.IR.Auto.Batch.JournalPrefix
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.Batch.JournalReplay
+Hence.IR.Auto.Batch.JournalRoutes
 Hence.IR.Auto.Batch.JournalSettlement
 Hence.IR.Auto.Batch.JournalWhole
 Hence.IR.Auto.Batch.JournalWriter
@@ -1715,6 +1717,7 @@ Hence.IR.Auto.Batch.ModelReplay
 Hence.IR.Auto.Batch.PairScope
 Hence.IR.Auto.Batch.ProfileHistory
 Hence.IR.Auto.Batch.ProfileStart
+Hence.IR.Auto.Batch.ProjectInputs
 Hence.IR.Auto.Batch.ProjectReplay
 Hence.IR.Auto.Batch.QueryBudget
 Hence.IR.Auto.Batch.QueryNetwork
@@ -1723,6 +1726,7 @@ Hence.IR.Auto.Batch.ReadQuote
 Hence.IR.Auto.Batch.ReadSuccess
 Hence.IR.Auto.Batch.ServiceLeaves
 Hence.IR.Auto.Batch.ServiceState
+Hence.IR.Auto.Batch.SlotShield
 Hence.IR.Auto.Batch.StaticQueries
 Hence.IR.Auto.Batch.TokenBudget
 Hence.IR.Auto.Batch.TokenPlan
@@ -1731,6 +1735,8 @@ Hence.IR.Auto.Emit
 Hence.IR.Auto.Journal
 Hence.IR.Auto.JournalBudget
 Hence.IR.Auto.Kernel
+Hence.IR.Auto.Remote.Local.Check
+Hence.IR.Auto.Remote.Local.Selectors
 Hence.IR.Auto.Remote.LocalBound
 Hence.IR.Auto.Remote.Reserve
 Hence.IR.Auto.Remote.Segment
@@ -1755,6 +1761,7 @@ Hence.LP.History
 Hence.ThreePool.Code
 Hence.ThreePool.EstimateHints
 Hence.ThreePool.KernelHints
+Hence.ThreePool.Launch
 Hence.ThreePool.LiquidityGas
 Hence.ThreePool.LocalFrames
 Hence.ThreePool.MoveBudgets
@@ -1783,7 +1790,6 @@ Hence.World.LeafHistory
 
 [three-create Required abi-three]
 +three-history-requests
-Hence.IR.Auto.Batch.ProjectInputs
 
 [market-input-audit]
 Hence.IR.Auto.ServiceSchedule

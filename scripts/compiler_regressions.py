@@ -243,6 +243,7 @@ def main():
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolActions.lean", check=True)
     lake_build.build("Hence.ThreePool.MoveQuote", "Hence.ThreePool.ReadBudgets",
                      "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadSuccess", "Hence.ThreePool.Settlement",
+                     "Hence.ThreePool.Launch",
                      "Hence.IR.Auto.Batch.ProjectInputs", "Hence.Token.Image",
                      "Hence.CurveLP.Code", "Hence.CurveLP.Replay")
     for source in ("tests/StrictReads.lean", "tests/CoinTotal.lean", "tests/ReadSupply.lean",
@@ -258,7 +259,7 @@ def main():
                        "tests/ThreePoolForecast.lean", check=True)
         env = lake_build.lean_environment(ROOT)
         env["LEAN_PATH"] = tmp + os.pathsep + env["LEAN_PATH"]
-        for test in ("ThreePoolReadOOG", "ThreePoolMoveOOG"):
+        for test in ("ThreePoolReadOOG", "ThreePoolMoveOOG", "ThreePoolLaunch"):
             lake_build.read(["lean", "--trust=0", f"tests/{test}.lean"], cwd=ROOT,
                             env=env, check=True)
     lake_build.run(ROOT, "env", "lean", "--trust=0", "tests/ThreePoolVectors.lean", check=True)
