@@ -130,14 +130,14 @@ if args.action == "build":
     (package / "runtime.hex").write_text("0x" + runtime.hex())
     (package / "abi.json").write_text("[]")
     image = lambda code: dict(size=len(code), sha256=digest(code))
-    calls = [dict(pc=START + SIZE * i + 14) for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
+    calls = [dict(pc=START + SIZE * i + 14, kind="call") for i, m in enumerate(NAMES) if "external-call" in KINDS[m] and FAULT != "no-calls"]
     (package / "hints.json").write_text(json.dumps(dict(runtime=image(runtime), creation=image(creation), fail=0, calls=calls, methods=[
         dict(signature=m, entry=START + SIZE * i, gas=dict(max=GAS, calls=0, paths=1)) for i, m in enumerate(NAMES)],
         **(dict(runs=runs) if runs is not None else {{}}),
         **(dict(placement=dict(address=f"{{place:#042x}}")) if place is not None else {{}}))))
     if place is not None:
         hints = json.loads((package / "hints.json").read_text())
-        hints["calls"].append(dict(pc=len(runtime) - 4))
+        hints["calls"].append(dict(pc=len(runtime) - 4, kind="call"))
         (package / "hints.json").write_text(json.dumps(hints))
 else:
     expected = creation, runtime
@@ -497,8 +497,9 @@ class Gate(unittest.TestCase):
         self.run_suite(ready_only=True)
 
     def test_small_sources_are_marked(self):
-        verified, still, unmarked = core_small.sources()
-        self.assertTrue(verified and still and not unmarked)
+        marks = core_small.sources().values()
+        self.assertEqual({mark for mark, _ in marks}, {"VERIFIED", "OPEN", "REFUSED"})
+        self.assertTrue(all((mark == "REFUSED") == (reason is not None) for mark, reason in marks))
         with TemporaryDirectory() as tmp, patch.object(core_small, "ROOT", Path(tmp)):
             small = Path(tmp, "tests/core/small")
             small.mkdir(parents=True)
@@ -507,7 +508,7 @@ class Gate(unittest.TestCase):
             (small / "C.hence").write_text("// VERIFIED\ncontract C {}\n")
             Path(tmp, ".work").mkdir()
             # The run names B and goes on with C, but it does not pass.
-            with (patch.object(core_small, "attempt", return_value=(True, None)), patch.object(sys, "argv", ["core_small"]),
+            with (patch.object(core_small, "attempt", return_value=(True, None, "verified")), patch.object(sys, "argv", ["core_small"]),
                   contextlib.redirect_stdout(io.StringIO()) as said, self.assertRaisesRegex(SystemExit, "^unmarked: B$")):
                 core_small.main()
             self.assertEqual([x.split()[0] for x in said.getvalue().splitlines()], ["B", "A", "C"])
@@ -516,6 +517,24 @@ class Gate(unittest.TestCase):
         said = json.dumps({"status": "rejected", "reason": "condition", "open": [], "warning": "Z3 does not answer"})
         with self.assertRaisesRegex(core_suite.Failure, "without all of its tools: Z3"):
             core_suite.outcome("verify", 3, said)
+
+    def test_small_sources_do_what_their_marks_say(self):
+        # The verdict of the engine, and whether a source with this mark may have it.
+        verified, wrong, other = (True, None, ""), (False, "condition", ""), (False, "layout", "")
+        cases = ("VERIFIED", verified, True), ("VERIFIED", wrong, False), ("REFUSED condition", wrong, True), \
+                ("REFUSED condition", verified, False), ("REFUSED condition", other, False), \
+                ("REFUSED condition", (False, None, "no answer"), False)
+        for mark, verdict, good in cases:
+            with self.subTest(mark=mark, verdict=verdict), TemporaryDirectory() as tmp, \
+                    patch.object(core_small, "ROOT", Path(tmp)), patch.object(sys, "argv", ["core_small.py"]), \
+                    patch.object(core_small, "attempt", lambda source, seconds: verdict), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                small = Path(tmp, "tests/core/small")
+                small.mkdir(parents=True)
+                (small / "A.hence").write_text(f"// {mark}\ncontract A {{}}\n")
+                with self.assertRaises(SystemExit) as end:
+                    core_small.main()
+                self.assertEqual(end.exception.code == 0, good)
 
     def test_manifest(self):
         path = self.root / "milestones.json"
@@ -578,6 +597,9 @@ class Gate(unittest.TestCase):
             "the lock at 9 leaves other methods open, 2 to 3": "5f5c80600757" "60035f5d" "805f5d" "5f5f5d00",
             "the lock of the outer call is released at 12": "5f5c80600757" "60025f5d" "5f5f5d" "5f5f5d00",
             "the lock is not released at 15": "5f5c80600757" "60025f5d" "805f5d" "5b5b5b00"})
+        # A constructor that this contract runs calls nobody, so an open lock is no fault then.
+        early = images.keys() - core_suite.unlocked(code, lock, calls=False).keys()
+        self.assertEqual(early, {"the lock is released early at 9"})
         for site in ({"pc": 2, "op": "tload"}, {"pc": 9, "op": "tload"}, {"pc": 9, "op": "tstore", "value": 1}):
             with self.assertRaises(core_suite.Failure):
                 core_suite.unlocked(code, lock | {"sites": [site]})

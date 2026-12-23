@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Succeed
 import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Limits
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
 a package. The commands here compute the bounds that no compiler has to state,
@@ -10,12 +11,13 @@ namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
 `P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
-occur. -/
+occur in a valid state within `P.limits`. Every state that a history reaches is one. -/
 structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
     (skip : List (List Nat)) : Prop where
   source : Spec.parse source = .ok P.spec
   guarantee : P.Guarantee init need
   reasons : P.Reasons skip
+  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
 
 /-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
 every history in which foreign code runs before, between and during the calls of the contract.
@@ -26,6 +28,7 @@ structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need 
   source : Spec.parse source = .ok P.spec
   guarantee : Open.Guarantee (P.alone init need ++ others.map Prod.snd)
   reasons : P.Reasons skip
+  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
   members : ∀ x ∈ others, Spec.parse x.1 = .ok x.2.package.spec
 
 /-- The reasons to revert that a verified package leaves, for the constructor
@@ -86,6 +89,17 @@ elab "core_idle " name:ident " for " spec:ident runtime:ident hints:(loopsFrom)?
     let code ← bytes runtime
     let cuts := priced p (Exec.Code.ofBytes code) (← loopsOf hints)
     discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat []) (mkNatLit (Exec.idleGas p code cuts fuel))
+
+/-- `core_laws spec` is the list of the assumptions about others that this specification states and
+uses. A package that takes it over has them as premises. -/
+elab "core_laws " spec:ident : term => do
+  let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const (← realizeGlobalConstNoOverloadWithInfo spec) [])
+  return toExpr (p.assumes.map (·.name)).eraseDups
+
+/-- The premises of a certificate, in the form of `Spec.assumesJson`. -/
+private def premises (P : Package) : List Json :=
+  (P.spec.assumes.filter fun a => P.laws.contains a.name).map fun a =>
+    Json.mkObj [("assumption",a.name),("method",a.method.canonical),("condition",a.print P.spec)]
 
 private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
   logInfoAt at_ m!"hence-open {d.json.compress}"
@@ -154,10 +168,10 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   if main.type.isAppOf ``Open.Guarantee then
     let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
     elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),$each⟩))
+        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   else
     elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
-      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ _ _ m => nomatch m⟩))
   liftTermElabM (audit full)
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
@@ -296,6 +310,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
+    ("premises",.arr ((P :: others.map (·.2.package)).flatMap premises).toArray),
     ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{bits} / 2^256")]),
     ("members",.arr (others.map fun (text,C) => Json.mkObj [("name",C.name),("source",text),("creation",hexOf C.init),
       ("runtime",hexOf C.package.runtime)]).toArray),

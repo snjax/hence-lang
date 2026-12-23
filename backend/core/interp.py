@@ -206,6 +206,8 @@ class Frame:
 
     def block(self, nodes, env, arrays):
         for n in nodes:
+            if n.op == "note":
+                continue
             self.steps += 1
             if self.steps > LIMIT:
                 raise Broken("step limit")

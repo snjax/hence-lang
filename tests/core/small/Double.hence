@@ -1,0 +1,12 @@
+// VERIFIED
+// Every new name counts twice, so the count is at most two times the number of addresses.
+contract Double {
+  relation owner(address): address
+  state count: UInt
+  external claim(name: address) {
+    require owner(name) == zero && caller != zero
+    owner(name) = caller
+    count += 2
+  }
+  abi { view ownerOf = owner, claimed = count }
+}

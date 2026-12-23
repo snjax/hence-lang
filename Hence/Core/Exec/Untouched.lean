@@ -8,7 +8,7 @@ variable {p : Core.Spec} {c : Ctx} {T : String} {s₀ : State}
 /-- Nothing in the body writes the table. -/
 def Body.spares (T : String) (b : Body) : Bool := b.writes.all fun w => w.1 != T
 
-private structure Still (T : String) (s₀ : State) (f : Frame) : Prop where
+private structure Spared (T : String) (s₀ : State) (f : Frame) : Prop where
   state : f.state T = s₀ T
   updates : ∀ u ∈ f.updates, u.table ≠ T
 
@@ -46,7 +46,7 @@ private theorem commit_still {first : Bool} {s t : State} {us : List Update} (h 
 
 private theorem step_still {first : Bool} {f : Frame} {next : Frame → Flow} (st : Step)
     (spares : ∀ w ∈ st.writes, w.1 ≠ T)
-    (ok : ∀ g, Still T s₀ g → (next g).Ends (fun t => t T = s₀ T)) (v : Still T s₀ f) :
+    (ok : ∀ g, Spared T s₀ g → (next g).Ends (fun t => t T = s₀ T)) (v : Spared T s₀ f) :
     (st.run p first c f next).Ends (fun t => t T = s₀ T) := by
   cases st with
   | write t keys change =>
@@ -100,8 +100,8 @@ private theorem step_still {first : Bool} {f : Frame} {next : Frame → Flow} (s
       | split
 
 private theorem body_still {first : Bool} (body : Body) : ∀ {f : Frame} {back : List Nat → Frame → Flow}
-    {next : Frame → Flow}, (∀ w ∈ body.writes, w.1 ≠ T) → (∀ vs g, Still T s₀ g → (back vs g).Ends (fun t => t T = s₀ T)) →
-    (∀ g, Still T s₀ g → (next g).Ends (fun t => t T = s₀ T)) → Still T s₀ f →
+    {next : Frame → Flow}, (∀ w ∈ body.writes, w.1 ≠ T) → (∀ vs g, Spared T s₀ g → (back vs g).Ends (fun t => t T = s₀ T)) →
+    (∀ g, Spared T s₀ g → (next g).Ends (fun t => t T = s₀ T)) → Spared T s₀ f →
     (body.run p first c f back next).Ends (fun t => t T = s₀ T) := by
   induction body with
   | stop => intro f back next _ _ hn v; exact hn _ v
@@ -118,7 +118,7 @@ private theorem body_still {first : Bool} (body : Body) : ∀ {f : Frame} {back 
       (fun g w => ih (fun w m => ws w (List.mem_append_right _ m)) hb hn w) v
   | branch _ test yes no rest iy ino ir =>
     intro f back next ws hb hn v
-    have after (g : Frame) (w : Still T s₀ g) := ir (fun w m => ws w (List.mem_append_right _ m)) hb hn
+    have after (g : Frame) (w : Spared T s₀ g) := ir (fun w m => ws w (List.mem_append_right _ m)) hb hn
       (f := {g with env := f.env}) ⟨w.state,w.updates⟩
     rw [Body.run]
     split
@@ -131,14 +131,14 @@ private theorem body_still {first : Bool} (body : Body) : ∀ {f : Frame} {back 
     split
     · trivial
     · next vs _ =>
-      have after (vs : List Nat) (g : Frame) (w : Still T s₀ g) := ir (fun w m => ws w (List.mem_append_right _ m)) hb hn
+      have after (vs : List Nat) (g : Frame) (w : Spared T s₀ g) := ir (fun w m => ws w (List.mem_append_right _ m)) hb hn
         (f := {g with env := f.env ++ vs}) ⟨w.state,w.updates⟩
       exact ib (fun w m => ws w (List.mem_append_left _ m)) after (after []) (f := {f with env := vs}) ⟨v.state,v.updates⟩
 
 private theorem flow_still {m : Method} {s : State} {args : List Nat} (spares : m.body.spares T = true) :
     (m.flow p false s c args).Ends (fun t => t T = s T) := by
   have ws : ∀ w ∈ m.body.writes, w.1 ≠ T := fun w h => bne_iff_ne.mp (List.all_eq_true.mp spares w h)
-  have ends_ (vs : List Nat) (f : Frame) (v : Still T s f) : (finish p false m.outputs vs f).Ends (fun t => t T = s T) := by
+  have ends_ (vs : List Nat) (f : Frame) (v : Spared T s f) : (finish p false m.outputs vs f).Ends (fun t => t T = s T) := by
     unfold finish
     split
     · trivial

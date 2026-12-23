@@ -1,0 +1,12 @@
+// REFUSED condition
+// A name can be claimed again, so the count does not count names and can leave its word.
+contract Recount {
+  relation owner(address): address
+  state count: UInt
+  external claim(name: address) {
+    require caller != zero
+    owner(name) = caller
+    count += 1
+  }
+  abi { view ownerOf = owner, claimed = count }
+}

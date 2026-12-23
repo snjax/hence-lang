@@ -33,6 +33,7 @@ class Block:
     loop: dict = None
     line: int = 0
     depth: int = 0
+    notes: list = field(default_factory=list)   # what holds at a join, see meet.py
     keeps: tuple = ()       # words that stay in reach during the loop, because its annotation speaks about them
 
 
@@ -249,6 +250,9 @@ class Builder:
             self.block.term = "exit",
         elif op == "revert":
             self.revert(n)
+        elif op == "note":
+            if self.block.id.startswith("join") and not self.block.insts:
+                self.block.notes.append(Inst("note", None, n.args, attrs=n.attrs, line=line))
         elif op == "if":
             self.conditional(n)
         elif op == "loop":
@@ -408,6 +412,7 @@ class Graph:
         self.blocks, self.leaves, self.scratch = b.blocks, b.leaves, b.scratch
         self.method, self.names, self.function = b.m, b.names, b.function
         self.entry = next(iter(b.blocks))
+        self.meets = frozenset()    # joins whose paths go on as one
         self.arrays, at = {}, b.scratch
         for a, size in b.arrays.items():
             self.arrays[a] = at, at+32*size
@@ -482,8 +487,9 @@ class Graph:
     def shared(self):
         """Places where paths meet and can go on as one: block -> (where they part, the blocks between, the last ones).
 
-        Only loop heads for now. The invariant says all that is known there. A path that calls, writes or logs
-        on its way leaves another state behind, so such paths stay apart.
+        The invariant of a loop says all that is known at its head. Other places are used only if `meets` names them,
+        because their notes have to say it. A path that calls, writes or logs on its way leaves another state behind,
+        so such paths stay apart.
         """
         order = self.order()
         at = {b: k for k, b in enumerate(order)}
@@ -507,10 +513,10 @@ class Graph:
             above[b] = d
         out = {}
         for head in order:
-            if self.blocks[head].loop is None:
+            if self.blocks[head].loop is None and head not in self.meets:
                 continue
             meet = head         # or a block before it that computes nothing
-            while len(came[meet]) == 1:
+            while self.blocks[head].loop is not None and len(came[meet]) == 1:
                 b = self.blocks[came[meet][0]]
                 if b.term[0] != "jump" or any(i.op != "mstore" for i in b.insts):
                     break
@@ -530,6 +536,36 @@ class Graph:
             taken = any(split == x for x, _, _ in out.values())
             if not (element or taken or any(i.op in ACTS for i in insts)):
                 out[head] = split, between, came[meet]
+        return out
+
+    def paths(self, meets, inner=lambda name: 1):
+        """How many ends the exploration has if the paths to the heads of loops and to `meets` go on as one."""
+        order, total = self.order(), 0
+        at = {b: k for k, b in enumerate(order)}
+        came = dict.fromkeys(order, 0)
+        came[self.entry] = 1
+        for b in order:
+            block, n = self.blocks[b], came[b]
+            if block.loop is not None or b in meets and n > 1:
+                total, n = total+n, 1
+            total += n*sum(1 if i.op == "guard" else inner(i.attrs["function"]) if i.op in ("invoke", "perform") else 0
+                           for i in block.insts)
+            after = self.targets(block)
+            if not after:
+                total += n
+            for t in after:
+                if at[t] > at[b]:
+                    came[t] += n
+                else:
+                    total += n
+        return total
+
+    def told(self):
+        """Joins whose notes say where every word comes from."""
+        out = []
+        for b, block in self.blocks.items():
+            if block.loop is None and block.notes and all(any(p in n.args for n in block.notes) for p in block.params):
+                out.append(b)
         return out
 
     def tidy(self):
@@ -564,7 +600,7 @@ class Graph:
         atom = self.sub
         for b in self.blocks.values():
             b.insts = [i for i in b.insts if i.op != "copy"]
-            for i in b.insts:
+            for i in [*b.insts, *b.notes]:
                 i.args = tuple(atom(a) for a in i.args)
             t = b.term
             if t[0] == "jump":

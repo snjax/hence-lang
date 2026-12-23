@@ -546,7 +546,7 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
     l.Fine P doors := by
   intro H σ s h free past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
@@ -601,7 +601,7 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
   intro H σ s h free past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
@@ -645,7 +645,7 @@ theorem Leaf.shows_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ 
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Offers P m (least m) L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m (least m) L.writes σ s) :
     l.Owes P doors .window := by
   intro H σ s h free
   dsimp only
@@ -665,7 +665,7 @@ theorem Leaf.shows_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spe
     (inputs : m.inputs = []) {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = some .window)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Offers P m 0 L.writes σ s) :
+      L.Holds σ s → P.Free doors σ s → L.Later P σ s → l.Offers P m 0 L.writes σ s) :
     l.Owes P doors .window := by
   intro H σ s h free
   dsimp only
@@ -728,7 +728,7 @@ omit H in
 theorem Leaf.owes_of (sane : P.sane = true) {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} {g : Owed}
     (owed : l.owed = some g) (loops : l.loops = true)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → g.holds σ) : l.Owes P doors g := by
+      L.Holds σ s → P.Free doors σ s → g.holds σ) : l.Owes P doors g := by
   intro H σ s h free
   have none_ : l.epochs = [] := by unfold Leaf.epochs; rw [ite_eq_left loops]
   have ⟨eqs,_⟩ := lower_holds sane h.toPlaced (fun e m => by rw [none_] at m; contradiction) ok

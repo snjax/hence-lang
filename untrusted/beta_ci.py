@@ -56,6 +56,8 @@ SUITES = {
         (*PY, "scripts/test_core_native.py"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_text.py"),
+        (*PY, "scripts/test_core_callees.py"),
+        (*PY, "tests/core/machine/test_model.py"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),

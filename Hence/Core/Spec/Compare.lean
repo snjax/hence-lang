@@ -778,7 +778,7 @@ structure Duty where
 def static (b : Bool) : Option Rule := some (.holds (.lit (bit b)))
 
 /-- Every number of the first type has the second one. -/
-def Ty.under (x y : Ty) : Bool := match y.bound with
+def Ty.narrows (x y : Ty) : Bool := match y.bound with
   | none => true
   | some b => x.bound.any (· ≤ b)
 
@@ -791,7 +791,7 @@ def Upgrade.closes (u : Upgrade) : List Duty := [⟨"the lines of the upgrade de
 
 def Upgrade.types (u : Upgrade) (new : Spec) : List Duty := new.tables.map fun t =>
   ⟨s!"{t.name} fits its type after the upgrade",u.line,match u.fields.lookup t.name with
-    | some (.table t') => static ((u.old.tables.find? (·.name == t')).any fun o => o.value.under t.value)
+    | some (.table t') => static ((u.old.tables.find? (·.name == t')).any fun o => o.value.narrows t.value)
     | some (.value e) => match t.value.bound with
       | none => static true
       | some b => if 0 < b then some (.holds (.op .lt e (.lit b))) else none
@@ -825,8 +825,8 @@ private theorem static_true {p : Spec} {d : Duty} {b : Bool} {s : State} (valid 
 private theorem any_some {α : Type} {q : α → Bool} : ∀ {o : Option α}, o.any q = true → ∃ x, o = some x ∧ q x = true
   | some x, h => ⟨x,rfl,h⟩
 
-private theorem under_has {x y : Ty} {n : Nat} (h : x.under y = true) (hx : x.has n = true) : y.has n = true := by
-  unfold Ty.under at h
+private theorem narrows_has {x y : Ty} {n : Nat} (h : x.narrows y = true) (hx : x.has n = true) : y.has n = true := by
+  unfold Ty.narrows at h
   unfold Ty.has at hx ⊢
   split at h
   · next e => rw [e]; rfl
@@ -871,7 +871,7 @@ theorem Upgrade.duties_sound {u : Upgrade} {new : Spec} (done : ∀ d ∈ u.duti
         have name : o.name = t' := beq_iff_eq.mp (List.find?_some (p := fun x : Table => x.name == t') mo)
         have := valid.1 o (List.mem_of_find?_eq_some mo) ks
         rw [name] at this
-        exact under_has le this
+        exact narrows_has le this
       | value e =>
         dsimp only
         obtain ⟨r,hr,all⟩ := here

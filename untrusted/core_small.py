@@ -1,11 +1,12 @@
 """Prove the smallest contracts that show one step of the Core engine.
 
-    python3 -B untrusted/core_small.py           sources marked VERIFIED must verify
+    python3 -B untrusted/core_small.py           sources marked VERIFIED must verify, REFUSED ones must not
     python3 -B untrusted/core_small.py --open    try the others and name those that verify now
 
-The first line of each source in tests/core/small says which of the two it is. A source that
-does not say it is named and makes the run fail, after the others have been tried.
+The first line of each source in tests/core/small says what it is. A source that does not say it
+is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
+A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
 A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
@@ -17,7 +18,7 @@ import time
 
 from core_suite import BOUND, DRIVER, ROOT, Failure, outcome
 
-MARKS = "// VERIFIED", "// OPEN"
+MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))"
 
 
 def children(source):
@@ -43,23 +44,26 @@ def build(source, folder, seconds):
 
 
 def sources():
-    """The small sources that must verify, those that are open and those that do not say."""
-    paths = sorted((ROOT / "tests/core/small").glob("*.hence"))
-    marks = [path.read_text().split("\n", 1)[0] for path in paths]
-    return [[p for p, m in zip(paths, marks) if m == mark] for mark in MARKS] + [[p for p, m in zip(paths, marks) if m not in MARKS]]
+    """The mark of every small source, and the reason for which it has to be rejected. A source that
+    does not say what it is has no mark."""
+    found = {}
+    for path in sorted((ROOT / "tests/core/small").glob("*.hence")):
+        mark = re.fullmatch(MARKS, path.read_text().split("\n", 1)[0])
+        found[path] = (mark[1].split()[0], mark[2]) if mark else (None, None)
+    return found
 
 
 def attempt(source, seconds):
-    """What the driver says about one source, and why it rejects it."""
+    """What the driver says about one source: whether it verifies, the reason if not, and a text about it."""
     with TemporaryDirectory(dir=ROOT / ".work", prefix="small-") as tmp:
         try:
             _, data = build(source, Path(tmp), seconds)
         except subprocess.TimeoutExpired:
-            return False, f"no answer in {seconds} seconds"
+            return False, None, f"no answer in {seconds} seconds"
         except Failure as exc:
-            return False, str(exc)
+            return False, None, str(exc)
     row = next(iter(data.get("open", ())), {})
-    return data["status"] == "verified", f"{data.get('reason')} in {row.get('method')}: {row.get('goal')}"
+    return data["status"] == "verified", data.get("reason"), f"{data.get('reason')} in {row.get('method')}: {row.get('goal')}"
 
 
 def main():
@@ -69,18 +73,22 @@ def main():
     args = parser.parse_args()
     (ROOT / ".work").mkdir(exist_ok=True)
     failed = []
-    closed, still, unmarked = sources()
-    for source in unmarked:
-        print(f"{source.stem}  not tried, the first line is none of {', '.join(MARKS)}", flush=True)
-    for source in still if args.open else closed:
+    unmarked = [source.stem for source, (mark, _) in sources().items() if not mark]
+    for name in unmarked:
+        print(f"{name}  not tried, the first line has to be // VERIFIED, // OPEN or // REFUSED reason", flush=True)
+    for source, (mark, expected) in sources().items():
+        if not mark or (mark == "OPEN") != args.open:
+            continue
         start = time.monotonic()
-        verified, why = attempt(source, args.seconds)
+        verified, reason, why = attempt(source, args.seconds)
         note = ("verified, now mark it so" if args.open else "verified") if verified else why
         print(f"{source.stem}  {time.monotonic() - start:.0f} s  {note}", flush=True)
-        if not verified and not args.open:
-            failed.append(source.stem)
-    said = [f"{word}: {', '.join(names)}" for word, names in (("no longer verified", failed), ("unmarked", [p.stem for p in unmarked])) if names]
-    raise SystemExit("\n".join(said) or 0)
+        good = not verified and reason == expected if mark == "REFUSED" else verified
+        if not good and not args.open:
+            failed.append(f"{source.stem} is {'verified' if verified else 'not verified'}, but marked {mark}")
+    if unmarked:
+        failed.append(f"unmarked: {', '.join(unmarked)}")
+    raise SystemExit("\n".join(failed) or 0)
 
 
 if __name__ == "__main__":

@@ -279,6 +279,10 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
   exposed name spec P.spec
+  let limits := toExpr P.limits
+  theorem_ (name ++ `limits) (← mkEq (← mkAppM ``Package.limits #[E]) limits) (← mkEqRefl limits)
+  let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+  addSimpTheorem ext (name ++ `limits) true false .local 1000
   let cuts := priced P.spec P.code loops
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
 
@@ -481,16 +485,31 @@ def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
-/-- A contract that calls others or has loops is explored with its lock. -/
+/-- A contract that calls others or has loops is explored with its lock. Limits are facts about
+whole histories, and only these certificates speak about them inside of an entry. -/
 def Session.calls (s : Session) : Bool :=
-  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || (Exec.ways s.P.spec).any fun w =>
+  s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
     | .error _ => false
 
+/-- Why the limits of the package hold. `core_limits` has proved it for the list that the package names. -/
+private def Session.limited (s : Session) : MetaM Term := do
+  if s.P.limits.isEmpty then return ← `(.inl rfl)
+  let some value := (← getConstInfo s.package.constName!).value? | throwErrorAt s.ref "the package has no definition"
+  let names := getStructureFields (← getEnv) ``Package
+  let some i := names.idxOf? `limits | throwErrorAt s.ref "limits"
+  let some list := (value.getArg! i).constName? | throwErrorAt s.ref "the limits of a package are the result of core_limits"
+  unless (← getEnv).contains (list ++ `proved) do throwErrorAt s.ref "{list} is not the result of core_limits"
+  return ⟨global (list ++ `proved)⟩
+
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. -/
 def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
+  for l in s.P.limits do
+    unless s.P.houses l do
+      s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
+        m!"the layout has no place for some keys of {l.table}"
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
@@ -531,7 +550,9 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit 
           continue
         pure (title,some title,mkApp (.const head []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
-    | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+    | .error e =>
+      let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
+      s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
@@ -542,13 +563,14 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit 
               guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words
+              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
-              guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch}
+              guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
+              limits := if w.doors s.P = [0] then s.P.limits else []}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
         (match w with
@@ -567,10 +589,13 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit 
     else mkAppM ``Package.check #[s.package,mkNatLit fuel,table]
   prove (name ++ `checked) (← mkEq checked (.const ``Bool.true [])) (← `(by native_decide))
   let paths ← each proofs
-  let (goal,sound) := if calls then (``Package.Checked,``Package.checkCalls_sound)
-    else (``Package.Runtime,``Package.check_sound)
-  prove name (mkApp (.const goal []) s.package)
-    (← `($(global sound) $(global (name ++ `checked)) $paths))
+  if calls then
+    let limited ← s.limited
+    prove name (mkApp (.const ``Package.Checked []) s.package)
+      (← `($(global ``Package.checkCalls_sound) $(global (name ++ `checked)) $limited $paths))
+  else
+    prove name (mkApp (.const ``Package.Runtime []) s.package)
+      (← `($(global ``Package.check_sound) $(global (name ++ `checked)) $paths))
 
 /-- Proves `P.Built init need`. -/
 def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
@@ -634,7 +659,8 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
         budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
           package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
           method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-          first := first, homes := homes} row
+          first := first, homes := homes
+          limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
         skip := skip ++ [j]
         mine := mine.push R
         here := here.push ⟨global never_⟩
