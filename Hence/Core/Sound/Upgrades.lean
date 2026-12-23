@@ -4,7 +4,7 @@ import Hence.Core.Sound.Ages
 /-! The certificates of contracts with upgrades.
 
 The first one is about a version that can be replaced, for every successor. The
-second second one is about two versions. Both begin with the creation of the first
+second one is about two versions. Both begin with the creation of the first
 version and speak about every history after it, with foreign code at any point,
 see `Ages.lean`. -/
 namespace Hence.Core
@@ -40,7 +40,7 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
 
 /-- What it means. Nothing has to be assumed about other code but what holds for every contract. -/
 def Guarantee (init : Bytes) (need : Nat) : Prop :=
-  B.whole.Pledge init need B.course .first (fun _ _ => True) B.old.Ticks
+  B.whole.Pledge init need B.course .first (fun _ _ _ => True) B.old.Ticks
 
 end Replaceable
 
@@ -61,9 +61,10 @@ def course (_ : Hash) (asked : List Bytes) (me : Address) : Course Stage where
   Does := C.Does asked
   Waits := C.Waits
 
-/-- The contracts with the code of the second version keep it, whatever others do. That code calls nobody and cannot
-    remove itself, so this holds on every chain with the rules of Cancun. -/
-def Keeps (j k : State) : Prop := ∀ x, j.ledger.code x = C.new.runtime → k.ledger.code x = C.new.runtime
+/-- What has to be true about the account that the seat word names, and so only after an upgrade: it keeps the code of
+    the second version. By `Guarantee.stays` this code cannot remove or replace itself. An account can still disappear
+    at the end of the transaction that created it, if its creation code has executed SELFDESTRUCT (EIP-6780). -/
+def Keeps (me : Address) (j k : State) : Prop := Lasts C.new.runtime (seated j me) j k
 
 /-- A transaction can pay for the upgrade and for every method of the second version. -/
 structure Affordable : Prop where
@@ -84,6 +85,7 @@ structure Certificate (init : Bytes) (need : Nat) : Prop where
   wire : Abi.static C.old.spec = true
   wire' : Abi.static C.new.spec = true
   prices : C.Affordable
+  stays : Coverage.localOnly C.new.runtime = true
 
 /-- What it means. -/
 structure Guarantee (init : Bytes) (need : Nat) : Prop where
@@ -94,6 +96,8 @@ structure Guarantee (init : Bytes) (need : Nat) : Prop where
   was : C.upgrade.old = C.old.spec
   wire : Abi.static C.new.spec = true
   prices : C.Affordable
+  /-- The code of the second version has no SELFDESTRUCT, creates nothing and runs no other code. -/
+  stays : Coverage.localOnly C.new.runtime = true
 
 end Succession
 
@@ -152,7 +156,7 @@ theorem Replaceable.Certificate.guarantee {B : Replaceable} {init : Bytes} {need
 theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need : Nat} (cert : C.Certificate init need) :
     C.Guarantee init need := by
   have h := cert.checked
-  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,h.sound,h.was,cert.wire',cert.prices⟩
+  refine ⟨Package.pledge cert.creation cert.affordable cert.wire ?_ ?_ ?_,h.sound,h.was,cert.wire',cert.prices,cert.stays⟩
   · intro H asked me safe native
     refine ⟨fun own sane known ran at_ => h.frames safe own sane known ran at_,fun {j f s} own sane known at_ none_ => ?_⟩
     cases s with
@@ -169,7 +173,13 @@ theorem Succession.Certificate.guarantee {C : Succession} {init : Bytes} {need :
     | first s => exact ⟨link.code.trans at_.1,link.time,at_next at_.2.2 link⟩
     | second x s =>
       obtain ⟨code,_,there,native,seat,at_⟩ := at_
-      exact ⟨link.code.trans code,link.time,link.link x there,native,seat,at_next at_ link⟩
+      have word : seatOf j me = Spec.seated (C.upgrade.number+1) x.val := by
+        rw [← seat,← seats_word h.seatAfter at_.phase.2.1]; rfl
+      have here : seated j me = x := by unfold seated; rw [word]; exact seated_address x
+      have keeps := link.link
+      unfold Succession.Keeps at keeps
+      rw [here] at keeps
+      exact ⟨link.code.trans code,link.time,keeps there,native,seat,at_next at_ link⟩
     | astray => exact link.code.trans at_
 
 end Hence.Core

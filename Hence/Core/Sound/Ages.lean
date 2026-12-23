@@ -62,6 +62,9 @@ structure Between (me : Address) (Link : State → State → Prop) (Time : Nat �
   link : Link j k
   time : Time (blockTime k)
 
+/-- The account `x` keeps this code, if it has it. -/
+def Lasts (code : Bytes) (x : Address) (j k : State) : Prop := j.ledger.code x = code → k.ledger.code x = code
+
 /-- A history from one world on, with all entries in their order. The last world is missing if the code left the
     machine. -/
 inductive Among [Hash] (me : Address) (Link : State → State → Prop) (Time : Nat → Prop) :
@@ -246,8 +249,9 @@ end Adversary
 /-! ### From the creation on -/
 
 omit H in
-theorem birth_time [H : Hash] {o : Order} {c : Bytes} (native : World.Calls.precompile o.me = false)
-    (h : birth o c = some (.created j)) : blockTime j = blockTime o.world := by
+/-- A creation moves ether and takes no time. -/
+theorem birth_after [H : Hash] {o : Order} {c : Bytes} (lawful : o.Lawful) (h : birth o c = some (.created j)) :
+    blockTime j = blockTime o.world ∧ supply j.ledger.balance = supply o.world.ledger.balance := by
   unfold birth at h
   split at h
   · cases h
@@ -257,38 +261,39 @@ theorem birth_time [H : Hash] {o : Order} {c : Bytes} (native : World.Calls.prec
     rw [done] at h
     have ran : run (o.entry c) (o.frame c) = some out := by
       unfold run
-      rw [ite_eq_right (by rw [show (o.frame c).codeAt = o.me from rfl,native]; decide)]
+      rw [ite_eq_right (by rw [show (o.frame c).codeAt = o.me from rfl,lawful.native]; decide)]
       exact done
     have same : blockTime (o.entry c) = blockTime o.world := by
       unfold blockTime Order.entry World.Calls.Ledger.transfer
       dsimp only
       split <;> rfl
+    have ether := (supply_run ran).trans (supply_transfer _ lawful.funds)
     obtain ⟨k,e,left,seen⟩ := out
     cases e with
     | returned code =>
       unfold Birth.settle at h
       dsimp only at h
       split at h
-      · cases h; exact (ran_time ran).trans same
+      · cases h; exact ⟨(ran_time ran).trans same,ether⟩
       · cases h
     | reverted | exception | refused => cases h
 
 /-- `Package.Conforms` for a contract in stages. A creation in any world, by a transaction or by other code, begins
     with the stage `first s`, and every history after it is explained. -/
 def Package.Unfolds (P : Package) (init : Bytes) {Stage : Type} (K : Hash → List Bytes → Address → Course Stage)
-    (first : Spec.State → Stage) (Link : State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
+    (first : Spec.State → Stage) (Link : Address → State → State → Prop) (Time : Nat → Prop) [H : Hash] (need : Nat) (o : Order)
     (l : List Entrance) : Prop :=
   o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true → P.Ticks (blockTime o.world) → Time (blockTime o.world) →
     ∃ asked b, birth o (P.initcode init o) = some b ∧ ¬ Collides H P.layout.fieldBits asked ∧
       P.Begins init asked need o b ∧
       (o.intrinsic (P.initcode init o) + need ≤ o.gas → P.Settles init asked o b) ∧
-      ∀ j e, b = .created j → Among o.me Link Time j l e →
+      ∀ j e, b = .created j → Among o.me (Link o.me) Time j l e →
         (∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked) ∧
         ∀ s, P.At asked (account o.me j) (.idle s) → (K H asked o.me).Explains (first s) Time l e
 
 /-- `Open.Guarantee` for a contract in stages. -/
 structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type}
-    (K : Hash → List Bytes → Address → Course Stage) (first : Spec.State → Stage) (Link : State → State → Prop)
+    (K : Hash → List Bytes → Address → Course Stage) (first : Spec.State → Stage) (Link : Address → State → State → Prop)
     (Time : Nat → Prop) : Prop where
   /-- Every bound of the statement fits a block. -/
   affordable : P.Affordable init need
@@ -311,14 +316,14 @@ structure Package.Pledge (P : Package) (init : Bytes) (need : Nat) {Stage : Type
 omit H in
 /-- What the stages, the creation and the prices have to say together. -/
 theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → List Bytes → Address → Course Stage}
-    {first : Spec.State → Stage} {Link : State → State → Prop} {Time : Nat → Prop}
+    {first : Spec.State → Stage} {Link : Address → State → State → Prop} {Time : Nat → Prop}
     (creation : P.Constructor init need) (affordable : P.Affordable init need) (wire : Abi.static P.spec = true)
     (holds : ∀ (H : Hash) (asked : List Bytes) (me : Address), ¬ Collides H P.layout.fieldBits asked →
       World.Calls.precompile me = false → (K H asked me).Holds me asked)
     (start_ : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j : State} {s : Spec.State}, Time (blockTime j) →
       P.At asked (account me j) (.idle s) → (K H asked me).At j (first s))
     (next : ∀ (H : Hash) {asked : List Bytes} {me : Address} {j k : State} {s : Stage}, (K H asked me).At j s →
-      Between me Link Time j k → (K H asked me).At k s) :
+      Between me (Link me) Time j k → (K H asked me).At k s) :
     P.Pledge init need K first Link Time := by
   have lives : ∀ (H : Hash) (asked : List Bytes) (o : Order) (l : List Entrance),
       (∀ b ∈ (birthGame o (P.initcode init o)).asked H, b ∈ asked) →
@@ -332,7 +337,7 @@ theorem Package.pledge {P : Package} {init : Bytes} {need : Nat} {K : Hash → L
     have all : ∀ i ∈ l, ∀ p ∈ (runGame i.world i.frame).asked H, p ∈ asked := fun i m p mp =>
       called j done p (among.hashes.2 j i m p mp)
     refine ⟨all,fun s ready => ?_⟩
-    have same : blockTime j = blockTime o.world := birth_time ok.native done
+    have same : blockTime j = blockTime o.world := (birth_after ok done).1
     refine among.explained (holds H asked o.me safe ok.native) (next H) (fun i m x mx => ?_) .first
       (start_ H (by rw [same]; exact time) ready)
     have own := among.owned i m

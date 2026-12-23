@@ -315,7 +315,9 @@ The certificate of the second version covers every history that starts with the 
 - only the manager can upgrade, and only once;
 - the gas bound in the report is enough for the whole upgrade.
 
-As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition of this kind: the deployed second version keeps its code. It calls nobody and has no way to remove itself, so this holds under the rules of Cancun.
+As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`: the account with the second version keeps its code. The certificate shows that this code cannot remove or replace itself. Still, an account can disappear at the end of the transaction that created it, if its creation code has used `SELFDESTRUCT`. So create it with the creation code of the package, or in an earlier transaction than the upgrade.
+
+The report also shows an example under `upgrade`: arguments with which the first version can be created, and the account that can then upgrade it. This upgrade was run on the model of the EVM.
 
 The manager can also name an address with other code. The method checks only that this code records itself as the next version. So whoever may upgrade can install any code and is trusted with the whole contract. The report of the first version says this too, and its certificate claims nothing about the contract after such a step. A property that is proved for `Savings` holds as long as `Savings` runs.
 
