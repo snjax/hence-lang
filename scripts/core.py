@@ -181,12 +181,14 @@ def opcodes(code):
 
 
 def annotations(hints):
-    """The loops of the code and the values it names. The prover checks every word of them."""
+    """The loops of the code, the values it names and its functions. The prover checks every word of them."""
     loops = hints.get("loops", [])
     heads = [c for c in hints.get("cuts", []) if c["kind"] == "loop" or c.get("law")]
     if not heads:
         return "", ""
-    return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
+    own = {c["method"] for c in heads}
+    functions = [{k: f[k] for k in ("name", "entry", "stack")} for f in hints.get("functions", []) if f["name"] in own]
+    return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops, functions=functions)))}\n", " loops hints"
 
 
 @dataclass
@@ -440,12 +442,10 @@ def check(main, others, limit, first, clock=None, alone=False):
             failures.append(data)
     if found:
         raise opened([r | {"contract": None} for r in found] if alone else found, main.hints)
-    refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
-    if refusal:
-        raise Rejected("source", refusal)
-    unread = next((x for x in failures if x.startswith("the loop annotations cannot be read: ")), None)
-    if unread:
-        raise Rejected("hints", unread)
+    for start, reason in (("the specification does not parse: ", "source"), ("the loop annotations cannot be read: ", "hints")):
+        refusal = next((x for x in failures if x.startswith(start)), None)
+        if refusal:
+            raise Rejected(reason, refusal)
     if code or failures or report is None and not alone:
         raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
     return report
