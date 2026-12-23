@@ -247,7 +247,9 @@ class Routine:
         else:
             name = op
         code = bytes([OPS[name][0]])
-        return [("at", op, inst, stack), code] if op in ("call", "staticcall", "create") else [code]
+        if op in ("call", "staticcall", "create") or inst.attrs.get("transient"):
+            return [("at", op, inst, stack), code]
+        return [code]
 
 
 def spill(graph, spilled):

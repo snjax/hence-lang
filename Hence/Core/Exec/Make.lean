@@ -101,7 +101,7 @@ namespace Crafted
 variable {o : Outside} {v i n : W} {r : List W} (h : Crafted c o s i n)
 
 def sent (v : W) : Sent :=
-  ⟨s.vars,false,.lit 0,v,(s.mem.slice h.off h.size).drop h.init.length,s.logs,some h.name⟩
+  ⟨s.vars,false,.lit 0,v,(s.mem.slice h.off h.size).drop h.init.length,s.logs,[],some h.name⟩
 
 def price : Nat := 32000 + grow s h.off h.size + 2 * EVM.words h.size
 
