@@ -1725,12 +1725,13 @@ def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g
   visit (← instantiateMVars (← g.getType))
   hits.get
 
-/-- What is known about `x` alone excludes every value. -/
-private def nowhere (g : MVarId) (x : Expr) : MetaM Bool := do
+/-- What is known about these numbers alone excludes every value. -/
+private def nowhere (g : MVarId) (these : Array Expr) : MetaM Bool := do
   let saved ← saveState
   let g ← g.exfalso
   let own ← g.withContext <| (← facts g).filterM fun h => do
-    return (← numbers (← instantiateMVars (← inferType h))) == #[x]
+    let used ← numbers (← instantiateMVars (← inferType h))
+    return !used.isEmpty && used.all these.contains
   try Omega.omega own g; return true
   catch _ => saved.restore; return false
 
@@ -1794,7 +1795,7 @@ private partial def numbered (g : MVarId) (valid s : FVarId) (next : MVarId → 
       | none => none
   let some (x,n) := pick | separately <| closed g fun g => next g valid s
   let (yes,no) ← g.byCases (← g.withContext <| mkEq x n)
-  unless ← stage "nowhere" <| nowhere no.mvarId x do numbered no.mvarId valid s next
+  unless ← stage "nowhere" <| nowhere no.mvarId #[x] do numbered no.mvarId valid s next
   let y := yes.mvarId
   if ← stage "dead" <| dead? y then return
   let some (σ,y) ← observing? (substCore y yes.fvarId (symm := false) (clearH := true)) | throwError "a key is not a variable"
@@ -2086,7 +2087,12 @@ def void (leaf : Name) (g : MVarId) : TacticM Unit := do
   let #[_,σ,wf,path] := xs | throwError "void"
   let some (path,g) ← simpFact g path false ([``Exec.Sym.holds,leaf,``Exec.Fact.holds] ++ facts_) | return
   let some g ← scatter g path | return
-  arith (← nameAtoms [] 0 g wf σ)
+  let g ← nameAtoms [] 0 g wf σ
+  -- mostly the size of the calldata and the selector exclude each other, whatever happens later
+  let input ← g.withContext do
+    return (← getLCtx).foldl (init := #[]) fun a d =>
+      if [`size,`selector].contains d.userName.eraseMacroScopes then a.push d.toExpr else a
+  unless ← nowhere g input do arith g
 
 /-! ### Reasons that cannot occur -/
 
