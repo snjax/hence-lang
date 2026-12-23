@@ -358,7 +358,6 @@ class Graph:
             self.arrays[a] = at, at+32*size
             at += 32*size
         self.top = at
-        self.spilled = {}
 
     def resolve(self):
         """Replace array regions by fixed addresses."""
