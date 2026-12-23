@@ -87,7 +87,7 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
-| `invariant nondecreasing(assets / shares)` | The exact fraction never falls |
+| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
