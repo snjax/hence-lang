@@ -12,9 +12,12 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
+# One job for each Core milestone, so a new one cannot be left out. Each fails until its milestone is ready and passes.
+CORE = {f"core-{row['id']}": row["ready"]
+        for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
-# Every push runs these. A release candidate runs all suites.
-PUSH = ("core-library", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+# Every push runs these and the ready Core milestones. A release candidate runs all suites.
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
 def stable(name, *cases):
@@ -24,8 +27,7 @@ def stable(name, *cases):
 
 # Each suite is one CI job and must pass from an empty Lake cache.
 SUITES = {
-    # Fails until every Core milestone is ready and passes.
-    "core": [(*PY, "untrusted/core_suite.py")],
+    **{name: [(*PY, "untrusted/core_suite.py", "--milestone", name.removeprefix("core-"))] for name in CORE},
     # Finished parts of the Core engine that do not need its driver.
     "core-library": [
         (*PY, "scripts/test_core_library.py"),

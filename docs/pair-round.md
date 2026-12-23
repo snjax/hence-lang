@@ -6,7 +6,7 @@ The [beta plan](../BETA.md#unseen-projects) asks a separate author for a share v
 
 ## Before the round
 
-- [ ] Every [milestone](../BETA.md#milestones) has passed, and the `core` suite is closed for changes.
+- [ ] Every [milestone](../BETA.md#milestones) has passed, and the [Core suite](../untrusted/core_suite.py) is closed for changes.
 - [ ] All release suites passed on the candidate commit.
 - [ ] The [Core language](core-language.md) page describes everything the frozen parser accepts. Its examples and the text of the brief were checked with the frozen archive.
 - [ ] No page listed in the brief still says "pending" about a feature the author may use.
