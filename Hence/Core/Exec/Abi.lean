@@ -5,8 +5,10 @@ import Hence.EVM.Storage
 /-! How values of a specification travel in calldata, return data, errors and
 logs. This file is part of the statement of every certificate.
 
-Only static types are described. `Spec.static` rejects the rest, so a package
-with a dynamic argument or result cannot be certified by this version. -/
+Everything that a contract sends out is described, strings included. What it
+reads, arguments and answers of other contracts, has only static types.
+`Abi.static` rejects the rest, so such a package cannot be certified by this
+version. -/
 namespace Hence.Core.Abi
 open EVM Spec
 
@@ -46,16 +48,90 @@ def input (p : Core.Spec) (data : Bytes) : Spec.Input :=
     if data.length < 4+32*words m.inputs then .invalid
     else .method m.canonical (values (flat m.inputs) (head data (words m.inputs)))
 
-def encode (slots : List Slot) (vs : List Nat) : Bytes :=
-  ((flat slots).zip vs).flatMap fun (s,v) => write (32*Wire.words s.wire) v
+/-- The string with this number, see `Spec.pack`. -/
+def unpack (n : Nat) : Bytes :=
+  if n = 0 then [] else unpack ((n-1)/256) ++ [UInt8.ofNat ((n-1)%256)]
+
+theorem unpack_pack (bs : List Nat) (small : ∀ b ∈ bs, b < 256) : unpack (pack bs) = bs.map UInt8.ofNat := by
+  obtain ⟨cs,rfl⟩ : ∃ cs, bs = List.reverse cs := ⟨bs.reverse,bs.reverse_reverse.symm⟩
+  induction cs with
+  | nil => rw [unpack]; rfl
+  | cons c cs ih =>
+    have ih := ih fun b m => small b (by simp only [List.mem_reverse,List.mem_cons] at m ⊢; exact .inr m)
+    have low : c < 256 := small c (by simp)
+    have step : pack (c :: cs).reverse = 256 * pack cs.reverse + c + 1 := by
+      unfold pack; rw [List.reverse_cons,List.foldl_append]; rfl
+    rw [unpack,step,if_neg (by omega),Nat.add_sub_cancel,show (256 * pack cs.reverse + c) / 256 = pack cs.reverse by omega,
+      show (256 * pack cs.reverse + c) % 256 = c by omega,ih,List.reverse_cons,List.map_append]
+    rfl
+
+/-- Zeros fill the last word. -/
+def padded (bs : Bytes) : Bytes := bs ++ List.replicate ((32-bs.length%32)%32) 0
+
+/-- A string behind the head: its length in bytes, then the bytes. -/
+def text (bs : Bytes) : Bytes := write 32 bs.length ++ padded bs
+
+def tail (s : Slot) (v : Nat) : Bytes :=
+  match s.wire with
+  | .string => text (unpack v)
+  | _ => []
+
+/-- The head has the words of static values. For a string it has the position
+where its tail begins, `next` for the first of them. -/
+def heads (next : Nat) : List (Slot × Nat) → Bytes
+  | [] => []
+  | (s,v) :: rest =>
+    (match s.wire with
+    | .string => write 32 next
+    | w => write (32*Wire.words w) v) ++ heads (next + (tail s v).length) rest
+
+/-- Values in the order of a signature. Positions count from the first byte. -/
+def layout (args : List (Slot × Nat)) : Bytes :=
+  heads (32 * (args.map fun (s,_) => Wire.words s.wire).sum) args ++ args.flatMap fun (s,v) => tail s v
+
+def encode (slots : List Slot) (vs : List Nat) : Bytes := layout ((flat slots).zip vs)
+
+theorem heads_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.static a.1.wire = true) (next : Nat) :
+    heads next args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+  induction args generalizing next with
+  | nil => rfl
+  | cons a args ih =>
+    obtain ⟨s,v⟩ := a
+    have here := all _ List.mem_cons_self
+    rw [heads,List.flatMap_cons,ih fun a m => all a (List.mem_cons_of_mem _ m)]
+    congr 1
+    split
+    · next e => dsimp only at here; rw [e] at here; cases here
+    · rfl
+
+theorem tails_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.static a.1.wire = true) :
+    (args.flatMap fun (s,v) => tail s v) = [] := by
+  rw [List.flatMap_eq_nil_iff]
+  intro (s,v) m
+  have here := all _ m
+  dsimp only at here ⊢
+  unfold tail
+  split
+  · next e => rw [e] at here; cases here
+  · rfl
+
+/-- Without strings the words simply follow each other. -/
+theorem layout_static {args : List (Slot × Nat)} (all : ∀ a ∈ args, Wire.static a.1.wire = true) :
+    layout args = args.flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+  rw [layout,heads_static all,tails_static all,List.append_nil]
+
+theorem encode_static {slots : List Slot} (all : slots.all (fun s => Wire.static s.wire) = true) (vs : List Nat) :
+    encode slots vs = ((flat slots).zip vs).flatMap fun (s,v) => write (32*Wire.words s.wire) v := by
+  refine layout_static fun a m => ?_
+  have m := (List.of_mem_zip m).1
+  obtain ⟨s,ms,m⟩ := List.mem_flatMap.mp m
+  have here := List.all_eq_true.mp all _ ms
+  rw [(List.mem_replicate.mp m).2]; exact here
 
 def utf8 (s : String) : Bytes := s.toUTF8.toList
 
 /-- `Error(string)`, the form every client understands. -/
-def message (s : String) : Bytes :=
-  let bs := utf8 s
-  write 4 0x08c379a0 ++ write 32 32 ++ write 32 bs.length ++ bs ++
-    List.replicate ((32-bs.length%32)%32) 0
+def message (s : String) : Bytes := write 4 0x08c379a0 ++ write 32 32 ++ text (utf8 s)
 
 def failure (p : Core.Spec) : Failure → Bytes
   | .empty => []
@@ -74,7 +150,7 @@ def log (p : Core.Spec) (self : Nat) (l : Log) : EVM.Storage.Log :=
   | some e =>
     let es := entries e l.args
     ⟨self,keccak (utf8 e.canonical) :: (es.filter (·.1.2)).map (·.2),
-      (es.filter (!·.1.2)).flatMap fun ((s,_),v) => write (32*Wire.words s.wire) v⟩
+      layout ((es.filter (!·.1.2)).map fun ((s,_),v) => (s,v))⟩
   | none => ⟨self,[],[]⟩
 
 /-- The outputs of a method, known from its signature. -/
@@ -84,14 +160,27 @@ def outputs (p : Core.Spec) : Spec.Input → List Slot
 
 def Slot.static (s : Slot) : Bool := Wire.static s.wire
 
+/-- What `layout` describes. An array of strings has positions of its own. -/
+def Slot.sent (s : Slot) : Bool := Slot.static s || s.count.isNone
+
 /-- An indexed argument must fit one topic. -/
 def Event.static (e : Event) : Bool :=
-  e.inputs.all fun (s,indexed) => Slot.static s && (!indexed || (s.count.isNone && s.wire != .pair))
+  e.inputs.all fun (s,indexed) =>
+    if indexed then Slot.static s && s.count.isNone && s.wire != .pair else Slot.sent s
+
+/-- The answers of other contracts have static types. -/
+def Body.static : Body → Bool
+  | .stop | .ret _ => true
+  | .step _ _ (.call _ m _ _ _ _) rest => m.inputs.all Slot.sent && m.outputs.all Slot.static && Body.static rest
+  | .step _ _ (.create _ inputs _ _) rest => inputs.all Slot.sent && Body.static rest
+  | .step _ _ _ rest => Body.static rest
+  | .branch _ _ yes no rest => Body.static yes && Body.static no && Body.static rest
+  | .inline _ _ _ _ body rest => Body.static body && Body.static rest
 
 /-- Everything this version can state, and selectors that tell methods apart. -/
 def static (p : Core.Spec) : Bool :=
-  p.methods.all (fun m => m.inputs.all Slot.static && m.outputs.all Slot.static) &&
-  p.creation.inputs.all Slot.static && p.errors.all (·.inputs.all Slot.static) &&
+  p.methods.all (fun m => m.inputs.all Slot.static && m.outputs.all Slot.sent && Body.static m.body) &&
+  p.creation.inputs.all Slot.static && Body.static p.creation.body && p.errors.all (·.inputs.all Slot.sent) &&
   p.events.all Event.static &&
   decide (p.methods.map fun m => methodID m.canonical).Nodup &&
   decide (p.methods.map (·.canonical)).Nodup

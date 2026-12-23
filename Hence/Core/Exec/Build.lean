@@ -178,7 +178,8 @@ theorem Leaf.Presumes.code (h : l.Presumes P init σ o) : σ.buf .code = P.initc
   rw [h.base,h.frame]
   exact ite_eq_left rfl
 
-theorem Leaf.Presumes.supplied (fits : (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) = true)
+theorem Leaf.Presumes.supplied (wire : P.spec.creation.inputs.all Abi.Slot.static = true)
+    (fits : (Spec.flat P.spec.creation.inputs).all (Abi.fits ·.wire) = true)
     (h : l.Presumes P init σ o) : Exec.supplied P init.length σ = o.args := by
   have ok := h.args
   unfold Spec.accepts at ok
@@ -190,8 +191,7 @@ theorem Leaf.Presumes.supplied (fits : (Spec.flat P.spec.creation.inputs).all (A
   refine Eq.trans ?_ back
   refine congrArg _ (List.map_congr_left fun i _ => ?_)
   unfold Package.initcode
-  rw [← List.drop_drop,List.drop_left]
-  rfl
+  rw [← List.drop_drop,List.drop_left,Abi.encode_static wire]
 
 theorem Leaf.Presumes.blank (h : l.Presumes P init σ o) :
     σ.base.ledger.state.current σ.frame.owner = fun _ => 0 := by
@@ -243,7 +243,10 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     (all : ∀ y ∈ part, Founding P n y.1 y.2) : P.Built init need := by
   simp only [checkInit,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,run⟩,each⟩ := ok
-  refine ⟨size,deposit,?_⟩
+  have wire : P.spec.creation.inputs.all Abi.Slot.static = true := by
+    simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
+    exact sane.2.1.1.1.1.1.2
+  refine ⟨size,deposit,wire,?_⟩
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
@@ -260,9 +263,9 @@ theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat}
     | some L, low, cond =>
     have lk := Leaf.lowers_is low
     have ⟨eqs,stand⟩ := lower_holds sane h.placed lk
-    have args := h.supplied fits
+    have args := h.supplied wire fits
     have ask := cond σ h.wf h.path eqs (by rw [h.frame]; rfl)
-      (by rw [h.code]; exact Package.initcode_length h.args) (by rw [args]; exact h.args)
+      (by rw [h.code]; exact Package.initcode_length wire h.args) (by rw [args]; exact h.args)
     rw [args] at ask
     unfold Leaf.Founds at ask
     unfold Leaf.Begins
