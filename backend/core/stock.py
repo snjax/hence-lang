@@ -339,6 +339,8 @@ class Stock:
 
     def exponential(self, p, base, exponent, k):
         """Repeated multiplication. The exponent is small whenever the result fits."""
+        if k == 1 and value(base) == 2:
+            return [p.op("shl", p.one(exponent), 1)]
         names = [self.fresh() for _ in range(k)]
         left = self.fresh()
         q = Path(self, p)
@@ -351,6 +353,23 @@ class Stock:
         start = p.one(exponent)
         p.out.append(Node("loop", tuple(outs), (1, *[0]*(k-1), start), {"vars": (*names, left), "bound": p.hi(exponent)+1,
                           "measure": left}, (body,), p.line))
+        return outs
+
+    def saturated(self, p, base, exponent, cap, k):
+        """min(base^exponent, cap+1) by repeated squaring, for results of any size."""
+        top, names, squares, left = lit(cap+1), *([self.fresh() for _ in range(k)] for _ in "rb"), self.fresh()
+        most = (1 << 256*k)-1
+        q = Path(self, p)
+        x, y = word(names, min(cap+1, most)), word(squares, min(cap+1, most))
+        clamp = lambda t: ite(compare("le", t, lit(cap)), t, top)
+        odd = word((q.op("and", left, 1),), 1)
+        nxt = q.words(ite(compare("eq", odd, ONE), clamp(mul(x, y)), x), k)
+        q.emit("continue", *nxt, *q.words(clamp(mul(y, y)), k), q.op("shr", 1, left))
+        outs = [self.fresh() for _ in range(k)]
+        body = [Node("if", (), (left,), blocks=([Node("yield")], [Node("break", (), tuple(names))]), line=p.line), *q.out]
+        start = p.words(base if p.hi(base) <= cap else clamp(base), k)
+        p.out.append(Node("loop", tuple(outs), (1, *[0]*(k-1), *start, p.one(exponent)), {
+            "vars": (*names, *squares, left), "bound": p.hi(exponent).bit_length()+1, "measure": left}, (body,), p.line))
         return outs
 
     def long_division(self, p, op, a, b, k):
