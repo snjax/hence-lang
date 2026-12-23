@@ -69,6 +69,14 @@ CLAIMS = [
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
 ]
+# Contracts for which packages are built. They differ in one number.
+METER = """contract Meter {
+  state total, used: uint256
+  external add(n: UInt) { total += n }
+  external use(n: UInt) { require used + n <= total used += STEP * n }
+}
+"""
+PACKAGES = {"Meter": METER.replace("STEP", "1"), "Other": METER.replace("STEP", "0")}
 # How the report prints a claim.
 NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(assets / issued)", "nondecreasing(assets / issued)")]
 # Property, and a part of the message.
@@ -86,8 +94,8 @@ REJECTED = [
 ]
 
 
-def prove(path):
-    run = subprocess.run([sys.executable, ROOT / "scripts/core_property.py", "--json", path], cwd=ROOT,
+def prove(path, *options):
+    run = subprocess.run([sys.executable, ROOT / "scripts/core_property.py", "--json", *options, path], cwd=ROOT,
                          capture_output=True, text=True)
     return run, json.loads(run.stdout) if run.stdout else []
 
@@ -127,6 +135,20 @@ def main():
             _, reports = prove(path)
             if [c["text"] for r in reports for c in r["claims"]] != [expected]:
                 failures.append(f"{text}\n    got: {reports}")
+        # The same claims about bytecode, and a package of another contract.
+        for name, contract in PACKAGES.items():
+            (Path(tmp) / f"{name}.hence").write_text(contract)
+            run = subprocess.run([sys.executable, ROOT / "scripts/core.py", "build", Path(tmp) / f"{name}.hence", Path(tmp) / name],
+                                 cwd=ROOT, capture_output=True, text=True)
+            if run.returncode:
+                failures.append(f"package {name}: {run.stdout}{run.stderr}")
+        path.write_text('import "Meter.hence"\nproperty P of Meter { nondecreasing(total) used <= total }\n')
+        run, reports = prove(path, "--package", Path(tmp) / "Meter")
+        if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0]:
+            failures.append(f"a property of a package\n    got: {run.stderr or reports}")
+        run, reports = prove(path, "--package", Path(tmp) / "Other")
+        if run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
+            failures.append(f"a package of another contract\n    got: {run.stderr or reports}")
         # The certificate of a contract would not mention a property in its source.
         path.write_text((ROOT / LEDGER).read_text() + "\nproperty P of ShareLedger { issued > 0 }\n")
         run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", path], cwd=ROOT,
