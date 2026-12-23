@@ -76,7 +76,7 @@ A Newton start is either a certain upper bound, a guess that the bytecode tests,
 
 | Option of `scripts/core.py build` | Effect |
 |---|---|
-| `--runs N` | Calls expected per deployment. Few give short code, many give cheap calls |
+| `--runs N` | Calls expected per deployment. The compiler compares several forms of each method by the sum of the claims plus the cost of the code over `N` calls. A larger `N` never raises a claim. Without the option there is one pass with the price for 200 calls. A runtime above 24,576 bytes is replaced by a shorter form or refused |
 | `--callee SOURCE PACKAGE` | A contract that is created. Its creation code is taken from the package |
 | `--library ADDRESS` | Moves the functions that only compute and are used several times to a library without state |
 
