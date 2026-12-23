@@ -36,7 +36,7 @@ import chain
 import toolchain
 
 START = 2_000_000_000  # block time of every deployment
-LIMIT = 30_000_000
+LIMIT = core_suite.load()["blockGasLimit"]
 WORD = 1 << 256
 NAME = r"[A-Za-z_][A-Za-z_0-9]*"
 RESERVED = {"this", "zero"}

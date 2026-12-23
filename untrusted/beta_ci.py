@@ -17,7 +17,7 @@ CORE = {f"core-{row['id']}": row["ready"]
         for row in json.loads((ROOT / "tests/core/milestones.json").read_text())["milestones"]}
 INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 # Every push runs these and the ready Core milestones. A release candidate runs all suites.
-PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
+PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
 def stable(name, *cases):
@@ -42,6 +42,16 @@ SUITES = {
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
+    ],
+    # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
+    "core-backend": [
+        ANVIL,
+        ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Reverts"),
+        (*PY, "tests/core/spec/test_spec.py"),
+        (*PY, "tests/core/spec/test_pools.py"),
+        (*PY, "scripts/test_core_stock.py"),
+        (*PY, "scripts/test_core_random.py"),
+        (*PY, "scripts/test_core_pool.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),

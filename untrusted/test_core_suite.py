@@ -128,7 +128,7 @@ else:
     for row in hints.get("methods", ()):
         if row["gas"]["max"] < GAS:
             reject("gas", row["signature"])
-if limit < GAS and FAULT != "expensive":
+if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
 rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
              reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])

@@ -31,7 +31,8 @@ where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 "condition": TEXT, "line": N or null}, ...]}. "reverts" omits a condition that
 the proof shows to be impossible. "gas" covers the contract's own frame, for the
 constructor with the deposit of the code. The gas used inside its "calls"
-external calls comes on top.
+external calls comes on top. So does the price of the transaction and its input.
+Bound and price together must fit N.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "premises" lists the stated
@@ -300,7 +301,9 @@ def check_package(report, package, source, limit, premises=(), others=()):
     found = {row["signature"]: row for row in rows}
     need(len(found) == len(rows), "report lists a method twice")
     for name, row in found.items():
-        need(type(row["gas"]) is int and 0 < row["gas"] <= limit, f"{name} has no gas bound within the block limit")
+        # At least this much is paid before the code runs. The checker adds the price of the input.
+        fee = 53_000 if name == "constructor" else 21_000
+        need(type(row["gas"]) is int and 0 < row["gas"] <= limit - fee, f"{name} has no gas bound within the block limit")
         kinds = {r["kind"] for r in row["reverts"]}
         need(type(row["calls"]) is int and row["calls"] >= ("external-call" in kinds), f"{name} does not count its calls")
         need(kinds <= KINDS, f"{name} has an unknown kind of revert")
@@ -420,10 +423,11 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             lower_gas(folder, name, case["gasFloor"][name] - 1)
             rejects(f"{name} claims too little gas", "verify", source, folder, reasons={"gas"}, methods=[name])
         rows = {"constructor": report["constructor"]["gas"], **{r["signature"]: r["gas"] for r in report["methods"]}}
+        # A transaction pays 21,000 before the code runs, so a limit equal to the bound is still too low.
         most = max(rows.values())
         rejects("block gas limit below a stated bound", "verify", source, package, reasons={"gas"},
                 methods=[k for k, v in rows.items() if v == most],
-                options=("--block-gas-limit", most - 1, *flags(others)))
+                options=("--block-gas-limit", most, *flags(others)))
 
         folder = altered("runtime-only")
         write_image(folder, runtime=runtime + STOP)

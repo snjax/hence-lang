@@ -69,6 +69,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | --- | --- |
 | `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures the token and Allocation](bench/core_packages.py) with exactly their certified gas |
 | `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
@@ -78,7 +79,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary

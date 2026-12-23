@@ -31,7 +31,7 @@ from core_suite import need
 import run
 import token_book
 
-LIMIT = 30_000_000
+LIMIT = core_suite.load()["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence")
 bench, mixed = token_book.bench, token_book.mixed
 

@@ -33,7 +33,7 @@ import sys
 
 STORE, FAULT = Path({store!r}), {fault!r}
 action, source, package = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-assert sys.argv[4:] == ["--block-gas-limit", "30000000"], sys.argv
+assert sys.argv[4:] == ["--block-gas-limit", str(2**24)], sys.argv
 if FAULT == "crash":
     raise SystemExit(1)
 if FAULT == "reject":
@@ -55,7 +55,7 @@ for item in abi:
 print("Checking", source.name)
 print(json.dumps(dict(schema="hence.core.report.v1", status="verified", theorem="Package.verified",
     sourceSha256=digest("source.hence"), creationSha256=image("creation"), runtimeSha256=image("runtime"),
-    blockGasLimit=30_000_000 + (FAULT == "moved" and action == "verify"), constructor=rows[0], methods=rows[1:],
+    blockGasLimit=2**24 + (FAULT == "moved" and action == "verify"), constructor=rows[0], methods=rows[1:],
     storage=dict(queries="q", bound="q^2 / 2^161"), callees=[], premises=[], axioms=[], native=[], solvers=[])))
 '''
 
