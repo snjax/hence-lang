@@ -50,10 +50,6 @@ theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x
   have := Nat.zero_le (d*e)
   omega
 
-theorem quotient_factor {a b c r : Nat} (e : a = c*r) (h : r ≤ b) : a/b ≤ c := by
-  rcases Nat.eq_zero_or_pos b with z | pos
-  · rw [z,Nat.div_zero]; exact Nat.zero_le c
-  · exact Nat.div_le_of_le_mul (by rw [e,Nat.mul_comm b c]; exact Nat.mul_le_mul_left c h)
 theorem scaled_eq (c : Nat) {a b : Nat} (h : a = b) : a*c = b*c := congrArg (· * c) h
 theorem scaled (c : Nat) {a b : Nat} (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem difference (c : Nat) {a b : Nat} (h : b ≤ a) : (a-b+b)*c = a*c := by
@@ -179,18 +175,12 @@ def consequences (level : Nat) : M (Array Expr) := do
     if let some (x,y) := bin? a ``HMul.hMul then
       if let some h ← derivedLe x b then out := out.push (C ``mul_div_le_right #[x,y,b,h])
       if let some h ← derivedLe y b then out := out.push (C ``mul_div_le_left #[x,y,b,h])
-    else if (lit? b).isNone then
-      -- The same for a product that was multiplied out: a factor of every monomial.
-      let (r,as) ← (Mono.reify a).run atoms
-      atoms := as
-      let p := r.norm
-      if let (_,l) :: _ := p then
-        for i in l.eraseDups do
-          unless p.all fun (_,m) => m.contains i do continue
-          let rest := Mono.build atoms (p.map fun (c,m) => (c,m.erase i))
-          if let some h ← linear (mkNatLE rest b) then
-            if let some e ← Mono.equal? a (mkNatMul atoms[i]! rest) then
-              out := out.push (C ``quotient_factor #[a,b,atoms[i]!,rest,e,h])
+    if (lit? b).isNone then
+      -- The same for any other factor of the whole dividend, however the product was written.
+      let known ← out.mapM fun h => inferType h
+      for (c,h) in ← quotientFactors a b do
+        unless known.contains (mkNatLE q c) do out := out.push h
+  out := out ++ (← quotientOrder quots.toArray)
   let mods := types.foldl (fun acc t => heads (fun e => (bin? e ``HMod.hMod).isSome) t acc) {}
   for r in mods.toArray do
     let some (a,b) := bin? r ``HMod.hMod | continue
