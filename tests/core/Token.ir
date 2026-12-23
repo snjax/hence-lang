@@ -1,0 +1,44 @@
+# examples/fixed/Token.hence, written by hand until the stock lowering reads its AST.
+contract Token
+storage balance(address)
+storage limit(address, address)
+storage supply
+event Transfer(indexed address, indexed address, uint256)
+event Approval(indexed address, indexed address, uint256)
+
+constructor(uint256 initial) {
+  sstore balance[caller] initial
+  sstore supply initial
+}
+method totalSupply() view returns (uint256) { return (sload supply) }
+method balanceOf(address owner) view returns (uint256) { return (sload balance[owner]) }
+method allowance(address owner, address spender) view returns (uint256) {
+  return (sload limit[owner, spender])
+}
+function move(src, dst, amount) -> 0 {
+  s = sload balance[src]
+  require (ge s amount)
+  sstore balance[src] (sub s amount)
+  d = sload balance[dst]
+  sstore balance[dst] (add d amount)
+}
+method transfer(address to, uint256 amount) returns (bool) {
+  invoke move(caller, to, amount)
+  log Transfer(caller, to, amount)
+  return 1
+}
+method approve(address spender, uint256 amount) returns (bool) {
+  sstore limit[caller, spender] amount
+  log Approval(caller, spender, amount)
+  return 1
+}
+method transferFrom(address owner, address to, uint256 amount) returns (bool) {
+  invoke move(owner, to, amount)
+  a = sload limit[owner, caller]
+  if (ne a MAX) {
+    require (ge a amount)
+    sstore limit[owner, caller] (sub a amount)
+  }
+  log Transfer(owner, to, amount)
+  return 1
+}

@@ -62,12 +62,12 @@ private def Reason.json : Reason → Json
   | .text m => tag "text" [m]
   | .error name args => tag "error" [name,list Expr.json args]
 
-private def Trust.json : Trust → Json
+def Trust.json : Trust → Json
   | .abi => tag "abi" []
   | .assumed x => tag "assumed" [x]
   | .certified x => tag "certified" [x]
 
-private def Signature.json (s : Signature) : Json := .mkObj
+def Signature.json (s : Signature) : Json := .mkObj
   [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
    ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
 

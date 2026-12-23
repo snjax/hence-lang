@@ -1,0 +1,34 @@
+// Borrows and gives back as much as it was told to, through a door of its choice.
+contract Client {
+  interface Lender {
+    borrow(client: address, amount: UInt)
+    payable repay()
+    payable deposit(): UInt
+    view owed(): UInt
+  }
+  endpoint Bank using Lender
+  state bank: Bank
+  state extra: UInt
+  state honest, sly: bool
+
+  constructor(lender: Bank) { bank = lender }
+
+  external plan(fee: UInt, pays: bool, tricks: bool) {
+    extra = fee
+    honest = pays
+    sly = tricks
+  }
+
+  external start(amount: UInt) { call bank.borrow(self, amount) during (onLoan) }
+
+  external payable onLoan(amount: UInt) {
+    require msg.sender == bank
+    let due = call bank.owed()
+    require due == amount
+    if sly { let got = call bank.deposit() value amount }
+    if honest { call bank.repay() value amount + extra }
+    return true
+  }
+
+  receive() { }
+}

@@ -1,0 +1,84 @@
+// Lends its ether for the time of one call. Written for the tests: it uses the
+// parts of the language that the pools do not need.
+contract Vault {
+  interface Receiver { payable onLoan(amount: UInt): bool }
+  endpoint Client using Receiver
+
+  const limit = 10^30
+
+  entity Account(owner: address) { units: UInt }
+  relation pledge(Account, Account): UInt
+  state supply, assets, lent: UInt
+
+  invariant sum(Account.units) = supply
+  invariant each a: Account, a.units <= limit
+  invariant lent <= assets
+  invariant nondecreasing((assets + 1) / (supply + 1))
+
+  event Moved(indexed address, UInt, UInt)
+  error TooMuch(UInt, UInt)
+
+  external payable deposit() {
+    let me = Account(msg.sender)
+    let minted = max ? { minted * (assets + 1) <= msg.value * (supply + 1) }
+    require me.units + minted <= limit else "too rich"
+    me.units += minted
+    supply = ?
+    assets += msg.value
+    emit Moved(msg.sender, msg.value, minted)
+    return minted
+  }
+
+  // The payer chooses what to pay in units. The entry of the receiver follows from the total.
+  external give(to: Account, amount: UInt) {
+    let me = Account(msg.sender)
+    require me != to
+    require amount <= me.units else TooMuch(amount, me.units)
+    require to.units + amount <= limit
+    me.units -= amount
+    to.units = ?
+  }
+
+  external withdraw(units: UInt) {
+    let me = Account(msg.sender)
+    require units <= me.units else TooMuch(units, me.units)
+    let paid = max ? { paid * (supply + 1) <= units * (assets + 1) }
+    require paid + lent <= assets else "lent out"
+    me.units -= units
+    supply = ?
+    assets -= paid
+    send(msg.sender, paid)
+    emit Moved(msg.sender, units, paid)
+    return paid
+  }
+
+  // Others see the loan while the client uses it, and only `repay` and `owed` answer.
+  external borrow(client: Client, amount: UInt) {
+    require lent == 0 && 0 < amount && amount <= assets
+    lent = amount
+    require call client.onLoan(amount) value amount during (repay, owed)
+    require lent == 0 else "not repaid"
+  }
+
+  external payable repay() {
+    require 0 < lent && lent <= msg.value else TooMuch(lent, msg.value)
+    assets += msg.value - lent
+    lent = 0
+  }
+
+  external view owed() = lent
+  external view unitsOf(a: Account) = a.units
+
+  external view root(n: UInt) {
+    let r = max ? { r^2 <= n }
+    return r
+  }
+  external view quotient(a: UInt, b: UInt) {
+    let q = ? { q * b == a }
+    return q
+  }
+  external view afford(budget: UInt, price: UInt) {
+    let n = max ? { n * price <= budget }
+    return n
+  }
+}

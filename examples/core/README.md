@@ -9,14 +9,19 @@
 These files parse and pass the tests below. None of them is compiled or proved yet.
 
 ```
-lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts
+lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts Hence.Core.Spec.Replay
 lake env lean --run scripts/core_spec.lean --reverts examples/core/Exchange.hence
 python3 tests/core/spec/compare_stable.py   # exact curve against the old integer arithmetic
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
+python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
 ```
 
 The tests use a Python interpreter of the exported specification and a hand port of the old
-arithmetic. Neither is derived from the Lean semantics or from deployed bytecode.
+arithmetic. The port is not derived from deployed bytecode. The interpreter is not derived from the
+Lean semantics, but `test_replay.py` checks its runs against them: a checker with a proof
+(`replays_sound` in `Hence/Core/Spec/Replay.lean`) receives the state, the calls, the chosen numbers
+and the result of every run. It tests that a chosen number is the least, greatest or only one among
+all natural numbers.
 
 ## Where the pool differs from the 2020 contract
 

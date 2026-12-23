@@ -13,8 +13,7 @@ for a creation.
 It is assumed that the source was accepted by the parser, that addresses are
 below 2^160 and the other facts about the call below 2^256, and that stored
 values have their declared types. Three reasons lie outside of a flow: a static
-call (`Method.reverts` lists it for every method that is not a view), an entry
-during a call (`Spec.reentry_listed`) and running out of gas, which is not listed.
+call (`Spec.static_listed`, `Spec.view_quiet`), an entry during a call (`Spec.reentry_listed`) and running out of gas, which is not listed.
 -/
 namespace Hence.Core.Spec
 
@@ -1523,6 +1522,7 @@ theorem method_explained (real : c.Real) (m : Method) {s : State} (typed : Typed
     (formed : m.formed p = true) (args : List Nat) :
     Explained p first c m args (m.reverts p) (m.trace p first s c args) := by
   simp only [Method.formed,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.not_eq_true'] at formed
+  replace formed := formed.1
   have head : ∀ cause : Cause, (⟨0,[],[],cause,.empty⟩ : Revert) ∈ m.reverts p →
       cause.Holds p first c m args ((Here.mk 0 []).point {state := s, env := args}) →
       Explained p first c m args (m.reverts p) (.fail .empty [(Here.mk 0 []).point {state := s, env := args}]) := by
@@ -1774,5 +1774,107 @@ theorem Spec.reentry_listed {m : Method} (mem : m ∈ p.methods ++ p.receive.toL
       · exact m.body.waits quiet done (done []) waits
   have guarded : (p.methods ++ p.receive.toList).any (·.body.calls) = true := List.any_eq_true.mpr ⟨m,mem,calls⟩
   exact ⟨⟨0,[],[],.reentry,.empty⟩,by simp only [Method.reverts,guarded]; simp,rfl⟩
+
+/- ## Static calls -/
+
+/-- A static call to a method that is not a view fails, and every such method
+    lists it. The call ends in an exception and not in a revert, so the certificate
+    describes it next to the flow. -/
+theorem Spec.static_listed {m : Method} (view : m.view = false) : ∃ r ∈ m.reverts p, r.cause = .static :=
+  ⟨⟨0,[],[],.static,.empty⟩,by simp [Method.reverts,view],rfl⟩
+
+/-- The flow leaves everything as it is and asks others only for views. -/
+def Spec.Flow.Quiet (s : State) : Flow → Prop
+  | .done r => r.state = s ∧ r.logs = []
+  | .fail _ | .stuck => True
+  | .call q w k => (∃ a sig vs trust, q = .call a 0 sig vs trust ∧ sig.view = true) ∧ w = none ∧
+      ∀ t r, (k t r).Quiet s
+
+structure Spec.Frame.Still (s : State) (f : Frame) : Prop where
+  state : f.state = s
+  updates : f.updates = []
+  logs : f.logs = []
+
+theorem Spec.Body.quiet_run {first : Bool} {s : State} (b : Body) : ∀ {f : Frame} {back : List Nat → Frame → Flow}
+    {next : Frame → Flow}, b.quiet = true → f.Still s → (∀ vs g, g.Still s → (back vs g).Quiet s) →
+    (∀ g, g.Still s → (next g).Quiet s) → (b.run p first c f back next).Quiet s := by
+  induction b with
+  | stop => intro f back next _ hf _ hn; exact hn f hf
+  | ret es =>
+    intro f back next _ hf hb _
+    unfold Body.run
+    cases f.evalAll c es <;> first | exact hb _ _ hf | trivial
+  | step _ _ st rest ih =>
+    intro f back next h hf hb hn
+    simp only [Body.quiet,Bool.and_eq_true] at h
+    have go : ∀ g : Frame, g.Still s → (rest.run p first c g back next).Quiet s := fun g hg => ih h.2 hg hb hn
+    have more : ∀ vs, (f.bind vs).Still s := fun vs => ⟨hf.state,hf.updates,hf.logs⟩
+    unfold Body.run
+    cases st with
+    | bind e => unfold Step.run; dsimp only; split <;> first | exact go _ (more _) | trivial
+    | choose k test =>
+      unfold Step.run; dsimp only
+      split
+      · exact go _ (more _)
+      · split <;> trivial
+    | require test why => unfold Step.run; dsimp only; split <;> first | exact go _ hf | trivial
+    | call target sig es value trust during =>
+      simp only [Step.quiet,Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at h
+      obtain ⟨⟨⟨view,rfl⟩,rfl⟩,_⟩ := h
+      unfold Step.run; dsimp only
+      split
+      · next v _ _ ev =>
+        cases ev
+        split
+        · trivial
+        · rw [ite_eq_left rfl]
+          refine ⟨⟨_,_,_,_,rfl,view⟩,rfl,fun t r => ?_⟩
+          cases r
+          · trivial
+          · dsimp only
+            split
+            · exact go _ (more _)
+            · trivial
+      · trivial
+    | write | emit | send | create => simp [Step.quiet] at h
+  | branch _ test yes no rest iy ino ir =>
+    intro f back next h hf hb hn
+    simp only [Body.quiet,Bool.and_eq_true] at h
+    have after : ∀ g : Frame, g.Still s → (rest.run p first c {g with env := f.env} back next).Quiet s :=
+      fun g hg => ir h.2 ⟨hg.state,hg.updates,hg.logs⟩ hb hn
+    unfold Body.run
+    dsimp only
+    split
+    · trivial
+    · exact ino h.1.2 hf hb after
+    · exact iy h.1.1 hf hb after
+  | inline _ _ _ args body rest ib ir =>
+    intro f back next h hf hb hn
+    simp only [Body.quiet,Bool.and_eq_true] at h
+    have after : ∀ vs (g : Frame), g.Still s → (rest.run p first c {g with env := f.env ++ vs} back next).Quiet s :=
+      fun vs g hg => ir h.2 ⟨hg.state,hg.updates,hg.logs⟩ hb hn
+    unfold Body.run
+    dsimp only
+    split
+    · trivial
+    · exact ib h.1 ⟨hf.state,hf.updates,hf.logs⟩ after (after [])
+
+/-- A static call to a view can do everything that the view describes. -/
+theorem Spec.view_quiet {m : Method} (formed : m.formed p = true) (view : m.view = true) (s : State)
+    (args : List Nat) : (m.flow p false s c args).Quiet s := by
+  have done : ∀ vs (g : Frame), g.Still s → (finish p false m.outputs vs g).Quiet s := by
+    intro vs g hg
+    unfold finish
+    split
+    · trivial
+    · rw [hg.updates,commit,ite_eq_left (by simp)]
+      exact ⟨hg.state,hg.logs⟩
+  simp only [Method.formed,view,Bool.and_eq_true,Bool.not_true,Bool.false_or] at formed
+  unfold Method.flow
+  split
+  · trivial
+  · split
+    · trivial
+    · exact m.body.quiet_run formed.2 ⟨rfl,rfl,rfl⟩ done (done [])
 
 end Hence.Core

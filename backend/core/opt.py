@@ -21,17 +21,22 @@ class Names:
 
 # Inlining
 
-def inline(program, nodes, names, depth=0):
-    """Expand every `invoke` and give inner definitions fresh names."""
+def inline(program, nodes, names, depth=0, shared=frozenset()):
+    """Expand every `invoke` except those of shared functions and give inner definitions fresh names."""
     if depth > 16:
         raise IRError("recursive functions are not supported")
     out = []
     for n in nodes:
-        if n.op != "invoke":
-            out.append(replace(n, blocks=tuple(inline(program, b, names, depth) for b in n.blocks)))
+        if n.op != "invoke" or n.attrs["function"] in shared:
+            if n.op == "invoke":
+                f = program.functions[n.attrs["function"]]
+                n = replace(n, attrs=n.attrs | {"pure": pure(program, f.body),
+                                                "writes": conflicts(inline(program, f.body, names, depth+1))},
+                            out=tuple(n.out) or tuple(names("_") for _ in range(f.results)))
+            out.append(replace(n, blocks=tuple(inline(program, b, names, depth, shared) for b in n.blocks)))
             continue
         f = program.functions[n.attrs["function"]]
-        body = tail(inline(program, f.body, names, depth+1), f.name)
+        body = tail(inline(program, f.body, names, depth+1, shared), f.name)
         env = dict(zip(f.params, n.args))
         body = rename(body, env, names)
         results = tuple(n.out) or tuple(names("_") for _ in range(f.results))
@@ -43,6 +48,13 @@ def inline(program, nodes, names, depth=0):
             body[-1] = replace(body[-1], out=results)
             out += body
     return out
+
+
+def pure(program, nodes):
+    """Whether the nodes neither touch the chain nor fail."""
+    return all((n.op in PURE or n.op in ENV or n.op in ("if", "loop", "yield", "break", "continue", "return")
+                or n.op == "invoke" and pure(program, program.functions[n.attrs["function"]].body))
+               and all(pure(program, b) for b in n.blocks) for n in nodes)
 
 
 def tail(nodes, where):
@@ -175,8 +187,10 @@ def conflicts(node):
     for n in node if isinstance(node, list) else [node]:
         if n.op in STORES:
             out.add((n.op[0] == "t" or n.attrs.get("transient"), n.attrs["family"]))
-        elif n.op in ("call", "create", "invoke"):
+        elif n.op in ("call", "create") or n.op == "invoke" and n.attrs.get("writes") is None:
             return None
+        elif n.op == "invoke":
+            out |= n.attrs["writes"]
         for b in n.blocks:
             inner = conflicts(b)
             if inner is None:
