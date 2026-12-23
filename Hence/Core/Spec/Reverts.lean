@@ -383,8 +383,9 @@ def Revert.condition (p : Spec) (r : Revert) : String :=
     | .error x es => s!" [{x}({String.intercalate ", " (es.map e)})]"
   text ++ (if path.isEmpty then "" else s!" when {String.intercalate " and " path}") ++ data
 
-def Revert.print (p : Spec) (r : Revert) : String :=
-  (if r.line == 0 then "" else s!"line {r.line}: ") ++ r.condition p
+/-- `place` names a line of the source. -/
+def Revert.print (p : Spec) (place : Nat → String) (r : Revert) : String :=
+  (if r.line == 0 then "" else place r.line ++ ": ") ++ r.condition p
 
 /-- What is known when a method begins. -/
 def Method.site (m : Method) : Site :=
@@ -412,7 +413,7 @@ def Spec.reverts (p : Spec) : List (String × List Spec.Revert) :=
     -- Empty calldata always matches.
     (p.receive.toList.map fun m => ("receive()",(m.reverts p).filter (·.cause != .arguments)))
 
-def Spec.explain (p : Spec) : List String :=
-  p.reverts.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p)).eraseDups
+def Spec.explain (p : Spec) (place : Nat → String := fun n => s!"line {n}") : List String :=
+  p.reverts.flatMap fun (title,rs) => s!"{title} reverts if" :: (rs.map ("  " ++ ·.print p place)).eraseDups
 
 end Hence.Core

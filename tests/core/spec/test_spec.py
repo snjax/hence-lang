@@ -14,8 +14,28 @@ UNSUPPORTED = {
     "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
 }
-# These need the contracts of another file.
-JOINED = {"examples/core/uniswap/Factory.hence": ["examples/core/uniswap/Exchange.hence"]}
+# Files of one protocol, the main one first, and the expected report of --check without the folder.
+PROTOCOLS = [
+    ({"M.hence": '// main\nimport "lib/A.hence"\nimport "lib/B.hence" // both need C\ncontract M extends A { external h(n: UInt) = g(n) }',
+      "lib/A.hence": 'import "C.hence"\ncontract A extends C { external f(a: UInt, b: UInt) = a - b }',
+      "lib/B.hence": 'import "../lib/./C.hence"\ncontract B { }', "lib/C.hence": "contract C { function g(n) = 2 * n }"}, "ok  M.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": "\n\ncontract A { state x: Nope }"},
+     "no  A.hence: line 3: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\n\ncontract M { state x: Nope }', "A.hence": "contract A { }"},
+     "no  M.hence: line 3: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\ncontract M { external f() { let a = create A() } }',
+      "A.hence": "contract A { state x: Nope }"}, "no  A.hence: line 1: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends A { state x: UInt }', "A.hence": "contract A { external view f() = x }"},
+     "ok  M.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends B { }', "A.hence": "contract A { }"},
+     "no  M.hence: line 2: unknown contract B"),
+    ({"M.hence": '\nimport "A.hence"\ncontract M { }'}, "no  M.hence: line 2: no file A.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": '\nimport "M.hence"\ncontract A { }'},
+     "no  A.hence: line 2: M.hence and this file import each other"),
+    ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
+     "no  B.hence: line 1: contract X is declared twice"),
+    ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
+]
 # A body or a set of declarations, and a part of the expected message.
 REJECTED = [
     ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
@@ -79,10 +99,16 @@ def main():
     failures = []
     files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
                             "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
-    files = [f for f in files if f not in JOINED]
-    for file, others in JOINED.items():
-        if run("--check", "--join", *others, file).returncode:
-            failures.append(f"{file} joined with {others}")
+    for texts, expected in PROTOCOLS:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in texts.items():
+                (Path(tmp) / name).parent.mkdir(exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            got = run("--check", Path(tmp) / "M.hence").stdout.strip().replace(tmp + "/", "")
+            if got != expected:
+                failures.append(f"imports\n    expected: {expected}\n    got: {got}")
+            if len(texts) == 4 and "lib/A.hence, line 2: a < b" not in run("--reverts", Path(tmp) / "M.hence").stdout:
+                failures.append("a condition of an imported contract is shown at the wrong place")
     rows = run("--check", *files).stdout.splitlines()
     if len(rows) != len(files):
         failures.append(f"checked {len(rows)} of {len(files)} files")
@@ -133,7 +159,7 @@ def main():
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
     for f in failures:
         print("FAIL", f)
-    print(f"{len(files) + len(JOINED)} sources, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(EXPLAINED)} lists of conditions, {len(blocks)} documentation blocks, {len(failures)} failures")
     return bool(failures)
 
 

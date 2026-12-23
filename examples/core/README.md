@@ -4,7 +4,7 @@
 |---|---|
 | `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
 | `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
-| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory is read together with the exchange |
+| `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
 
 These files parse and pass the tests below. None of them is compiled or proved yet.
 
