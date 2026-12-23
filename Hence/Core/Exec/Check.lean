@@ -7,23 +7,37 @@ open EVM
 
 namespace Exec
 
-/-- The leaves of one way into the code, with their lowered storage accesses. -/
-abbrev Part := List (Leaf × Lowered)
+/-- The leaves of one way into the code, with their lowered storage accesses.
+A leaf without them is claimed to be void. -/
+abbrev Part := List (Leaf × Option Lowered)
+
+/-- The lowered accesses are those of the leaf. -/
+def Leaf.lowers (P : Package) (l : Leaf) (L : Lowered) : Bool :=
+  match l.lower P with | .ok K => decide (K = L) | .error _ => false
+
+theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L = true) :
+    l.lower P = .ok L := by
+  unfold lowers at h
+  split at h
+  · next e => rw [e,of_decide_eq_true h]
+  · cases h
 
 def Way.holds (P : Package) (fuel : Nat) (w : Way) (part : Part) : Bool :=
   (match exec (Code.ofBytes P.runtime) fuel (w.route P.spec).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
-  part.all fun (l,L) => l.plain && decide (l.state.need ≤ w.claim P) &&
-    (match l.lower P with | .ok K => decide (K = L) | .error _ => false) &&
-    (w.route P.spec).all (· ∈ l.state.path)
+  part.all fun (l,L?) => l.plain && (w.route P.spec).all (· ∈ l.state.path) &&
+    match L? with
+    | none => true
+    | some L => decide (l.state.need ≤ w.claim P) && l.lowers P L
 
 /-- What the prover owes for one path. -/
-def Condition (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
-  match w with
+def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
+  | none => l.Void
+  | some L => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
       l.state.holds σ → L.Holds σ s → l.Asks P m L.writes σ s
-  | _ => (l.kind = .reverted ∧ l.data = []) ∨ ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → False
+  | _ => l.kind = .reverted ∧ l.data = []
 
 end Exec
 
@@ -55,30 +69,32 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
     subst run
     refine ⟨fuel,_,eq,fun l m => ?_,fun l m => ?_,fun l m => ?_⟩
     all_goals
-      obtain ⟨⟨l,L⟩,my,rfl⟩ := List.mem_map.mp m
-      obtain ⟨⟨⟨pl,need⟩,low⟩,route⟩ := leaves _ my
+      obtain ⟨⟨l,L?⟩,my,rfl⟩ := List.mem_map.mp m
+      obtain ⟨⟨pl,route⟩,rest⟩ := leaves _ my
+      have cond := asks _ my
     · exact pl
-    · exact need
-    · split at low
-      · next K lk =>
-        have := of_decide_eq_true low
-        subst this
-        have cond := asks _ my
-        cases w : (ways P.spec)[i] with
-        | brief =>
-          rw [w] at cond route
-          intro H; exact l.good_other quiet (w := .brief) (.inr rfl) route cond
-        | unknown =>
-          rw [w] at cond route
-          intro H; exact l.good_other quiet (w := .unknown) (.inl rfl) route cond
-        | method m =>
-          rw [w] at cond route mem
-          have mm : m ∈ P.spec.methods := by
-            simp only [ways,List.mem_cons,List.mem_map,reduceCtorEq,false_or] at mem
-            obtain ⟨x,hx,e⟩ := mem
-            cases e; exact hx
-          intro H; exact l.good_method sane mm lk route cond
-      · cases low
+    all_goals
+      match L?, rest, cond with
+      | none, _, void => first | exact .inl void | (intro H; exact l.good_void void)
+      | some L, rest, cond =>
+        rw [Bool.and_eq_true,decide_eq_true_eq] at rest
+        obtain ⟨need,low⟩ := rest
+        first
+        | exact .inr need
+        | cases w : (ways P.spec)[i] with
+          | brief =>
+            rw [w] at cond route
+            intro H; exact l.good_other quiet (w := .brief) (.inr rfl) route cond
+          | unknown =>
+            rw [w] at cond route
+            intro H; exact l.good_other quiet (w := .unknown) (.inl rfl) route cond
+          | method m =>
+            rw [w] at cond route mem
+            have mm : m ∈ P.spec.methods := by
+              simp only [ways,List.mem_cons,List.mem_map,reduceCtorEq,false_or] at mem
+              obtain ⟨x,hx,e⟩ := mem
+              cases e; exact hx
+            intro H; exact l.good_method sane mm (Leaf.lowers_is low) route cond
   · cases run
 
 end Hence.Core
