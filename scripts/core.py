@@ -10,6 +10,9 @@ data, followed by the commands of Hence/Core/Certify.lean. The last command
 prints the statement of the theorem, and a package counts as verified only if
 the source and the bytes in this statement are those of the package.
 
+A source with `upgrade from X` needs X and its package as --callee. Then one
+theorem covers both versions and the step from the first to the second.
+
 A source can import other files. The package then holds all of them in one
 source.hence. The theorem is about this text, and line numbers refer to it.
 
@@ -520,6 +523,8 @@ def verify(source, package, limit, callees=(), first=False):
     others = list(family.values())[1:]
     if main.replaces and (len(others) != 1 or not others[0].version):
         raise Rejected("callee", f"{main.name} belongs to a family of two, itself and the version {main.replaces} that it replaces")
+    if main.replaces and (main.hints.get("calls") or main.hints.get("loops")):
+        raise Rejected("unsupported", "a version that replaces another one cannot call other contracts or have loops yet")
     found = check(main, others, limit, first)
     # The theorem has to be about these files, whatever the generated text looked like.
     said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
