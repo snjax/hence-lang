@@ -5,3 +5,5 @@ import Hence.Core.Sound.Calls
 import Hence.Core.Sound.Birth
 import Hence.Core.Sound.Package
 import Hence.Core.Sound.Creation
+import Hence.Core.Sound.Local
+import Hence.Core.Sound.Offspring

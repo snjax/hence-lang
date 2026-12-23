@@ -1,0 +1,374 @@
+import Hence.Core.Sound.Local
+
+/-! Contracts created by other contracts.
+
+The certificate of a package speaks about a creation transaction. Here the same
+certificate covers CREATE in any outer frame, whoever executes it, and the
+whole history of the new contract afterwards. -/
+namespace Hence.Core
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Calls World.Execution Storage Sound
+
+/- The address is a concrete Keccak hash. Nothing here depends on its value. -/
+attribute [local irreducible] EVM.Create.address
+
+namespace Talk
+
+/-- The address of the contract that a CREATE makes. -/
+def fresh (v : Talk) : Address :=
+  EVM.Create.address v.parent.env.owner (v.parent.journal.ledger.nonce v.parent.env.owner)
+
+/-- What the constructor can learn. -/
+def birth (v : Talk) (value : Nat) : Spec.Ctx where
+  sender := v.parent.env.owner.val
+  self := v.fresh.val
+  value := value
+  balance := v.parent.journal.ledger.balance v.fresh + value
+  time := v.parent.journal.ledger.state.timestamp.val
+
+/-- The machine creates nothing: the depth limit, not enough ether, the last
+    nonce, or somebody is at the address already. -/
+def Barred (v : Talk) (value : Nat) : Prop :=
+  let l := v.parent.journal.ledger
+  v.parent.journal.depth + 1 > 1024 ∨ l.balance v.parent.env.owner < value ∨
+    l.nonce v.parent.env.owner ≥ 2^64 - 1 ∨ l.nonce v.fresh ≠ 0 ∨ l.code v.fresh ≠ []
+
+/-- The new address is zero or belongs to a precompiled contract. Nobody knows
+    a creator with such an address. -/
+def Odd (v : Talk) : Prop := v.fresh.val = 0 ∨ precompile v.fresh = true
+
+end Talk
+
+/-- The only ways a CREATE with the initcode of a package can go, and what the
+    creator is told. -/
+inductive Package.Raised (C : Package) [Hash] (asked : List Bytes) (need : Nat) (args : List Nat)
+    (value : Nat) (v : Talk) : Spec.Reply → Prop
+  | barred (h : v.Barred value) : Raised C asked need args value v .failed
+  | short (low : v.given < need) : Raised C asked need args value v .failed
+  | failed (why : Spec.Failure)
+      (flow : (C.spec.create (v.birth value) args).Permits [] (.failure why)) :
+      Raised C asked need args value v .failed
+  | done (r : Spec.Outcome) (flow : (C.spec.create (v.birth value) args).Permits [] (.success r))
+      (ready : C.At asked (account v.fresh v.after) (.idle r.state))
+      (logs : v.after.ledger.state.logs =
+        v.parent.journal.ledger.state.logs ++ r.logs.map (Abi.log C.spec v.fresh.val)) :
+      Raised C asked need args value v (.returned [v.fresh.val])
+
+section
+variable {C : Package} {init : Bytes} {need : Nat} {me : Address} {p q : Process}
+
+/-- The creation transaction that does the same as a CREATE at the address. -/
+private def order (p : Process) (me : Address) (value gas : Nat) (c : Bytes) (args : List Nat) : Order :=
+  let j := LocalCreate.attempt p.journal p.env.owner me
+  let a := j.ledger.state
+  { world := {j with ledger := {j.ledger with state := {a with
+      current := fun b => if b = me then fun _ => 0 else a.current b
+      original := fun b => if b = me then fun _ => 0 else a.original b}}}
+    sender := p.env.owner, me, value, gas := gas + EVM.Deployment.base c, args }
+
+variable {value gas : Nat} {c : Bytes} {args : List Nat}
+
+/-- The storage a constructor starts with. -/
+private abbrev virgin (p : Process) (me : Address) : EVM.Storage.State where
+  warm := p.journal.warmSlot me
+  logs := p.journal.ledger.state.logs
+  refund := p.journal.ledger.state.refund
+
+private theorem order_parts :
+    let o := order p me value gas c args
+    Execution.image (start (o.entry c) (o.frame c)) = c ∧ (o.frame c).gas = gas ∧
+    context (o.entry c) (o.frame c) = {caller := p.env.owner.val, self := me.val} ∧
+    project (o.entry c) me = (virgin p me) := by
+  intro o
+  have state := o.entry_state c
+  refine ⟨ite_eq_left rfl,?_,?_,?_⟩
+  · change gas + EVM.Deployment.base c - (EVM.Deployment.base c + 0) = gas
+    omega
+  · unfold context
+    rw [state]
+    change EVM.Storage.Env.mk (if me = me then _ else _) _ _ _ = _
+    rw [ite_eq_left rfl]
+    rfl
+  · unfold project
+    rw [state]
+    change EVM.Storage.State.mk (if me = me then _ else _) _ _ _ = _
+    rw [ite_eq_left rfl]
+    rfl
+
+private theorem order_run [H : Hash] :
+    let o := order p me value gas c args
+    localRun (o.entry c) (o.frame c) =
+      EVM.Storage.run c ⟨[],value⟩ {caller := p.env.owner.val, self := me.val} gas
+        (virgin p me) := by
+  intro o
+  obtain ⟨code,spent,env,state⟩ := order_parts (p := p) (me := me) (value := value) (gas := gas)
+    (c := c) (args := args)
+  unfold localRun
+  change EVM.Storage.run (Execution.image (start (o.entry c) (o.frame c))) _ _ _
+    (project (o.entry c) me) = _
+  rw [code,spent,env,state]
+  rfl
+
+private theorem order_asks [H : Hash] {asked : List Bytes}
+    (runs : (localRun ((order p me value gas c args).entry c)
+      ((order p me value gas c args).frame c)).1 ≠ .unsupported)
+    (known : ∀ b ∈ (construct c ⟨[],value⟩ {caller := p.env.owner.val, self := me.val}
+      (virgin p me) (gas+1) gas {}
+      (virgin p me)).asked H, b ∈ asked) :
+    ∀ b ∈ (birthGame (order p me value gas c args) c).asked H, b ∈ asked := by
+  let o := order p me value gas c args
+  obtain ⟨code,spent,env,state⟩ := order_parts (p := p) (me := me) (value := value) (gas := gas)
+    (c := c) (args := args)
+  intro b hb
+  unfold birthGame at hb
+  split at hb
+  · cases hb
+  rw [Game.asked_bind,Game.asked,List.append_nil] at hb
+  have := construct_covers (p := start (o.entry c) (o.frame c)) (project (o.entry c) me) (o.entry c)
+    (Nat.lt_succ_self _) runs b hb
+  rw [code] at this
+  change b ∈ (construct c _ (context (o.entry c) (o.frame c)) _ ((o.frame c).gas+1) (o.frame c).gas _
+    (project (o.entry c) me)).asked H at this
+  rw [spent,env,state] at this
+  exact known b this
+
+private theorem order_ctx (apart : p.env.owner ≠ me) :
+    let o := order p me value gas c args
+    ctx (o.entry c) (o.frame c) = ⟨p.env.owner.val,me.val,value,p.journal.ledger.balance me + value,
+      p.journal.ledger.state.timestamp.val⟩ := by
+  intro o
+  unfold ctx
+  rw [o.entry_state c]
+  have : (o.entry c).ledger.balance (o.frame c).owner = p.journal.ledger.balance me + value := by
+    change (Ledger.transfer _ p.env.owner me value).balance me = _
+    unfold Ledger.transfer
+    split
+    next h => rw [h.resolve_right apart]; rfl
+    · dsimp only
+      rw [ite_eq_right (Ne.symm apart),ite_eq_left rfl]
+      rfl
+  rw [this]
+  rfl
+
+private theorem order_lawful (apart : p.env.owner ≠ me) (code : p.journal.ledger.code me = [])
+    (nonce : p.journal.ledger.nonce me = 0) (clean : p.journal.ledger.state.transient me = fun _ => 0)
+    (native : precompile me = false) (funds : value ≤ p.journal.ledger.balance p.env.owner)
+    (ether : supply p.journal.ledger.balance < modulus) (fit : gas + EVM.Deployment.base c < modulus) :
+    (order p me value gas c args).Lawful where
+  code := code
+  nonce := by
+    change (if me = p.env.owner then _ else _) = 0
+    rw [ite_eq_right (Ne.symm apart)]; exact nonce
+  storage := ite_eq_left rfl
+  transient := clean
+  native := native
+  funds := funds
+  ether := ether
+  gas := fit
+
+private theorem spare_gas {fee size : Nat} {g : Nat} (small : size ≤ 49152)
+    (len : c.length = size) (le : g + fee ≤ modulus) (dear : 32000 ≤ fee) :
+    g - g/64 + EVM.Deployment.base c < modulus := by
+  have price := base_le c
+  have words : EVM.words c.length ≤ 1536 := by unfold EVM.words; omega
+  rw [len] at price words
+  have big : modulus = 2^256 := rfl
+  omega
+
+private theorem at_same [H : Hash] {asked : List Bytes} {x y : Account} {φ : Phase}
+    (h : C.At asked x φ) (code : y.code = x.code) (storage : y.storage = x.storage)
+    (transient : y.transient = x.transient) : C.At asked y φ := by
+  obtain ⟨xc,xs,xt,_,_⟩ := x
+  obtain ⟨yc,ys,yt,_,_⟩ := y
+  cases code
+  cases storage
+  cases transient
+  exact ⟨h.code,h.words,h.brief,h.phase⟩
+
+private theorem transfer_state {S : Type} (l : Ledger S) (a b : Address) (v : Nat) :
+    (l.transfer a b v).state = l.state := by
+  unfold Ledger.transfer; split <;> rfl
+
+/-- `LocalCreate.finish` and `Birth.settle` draw the same conclusions. -/
+private theorem finish_raised [H : Hash] {asked : List Bytes} {paused : Process} {out : EVM.Storage.Outcome}
+    {v : Talk} (apart : p.env.owner ≠ me) (at_ : v.fresh = me) (after : v.after = q.journal)
+    (from_ : v.parent = p) (owner : paused.env.owner = p.env.owner)
+    (given : v.given = gas) (known : out.1 ≠ .unsupported)
+    (ran : localRun ((order p me value gas c args).entry c) ((order p me value gas c args).frame c) = out)
+    (native : precompile me = false)
+    (begins : ∃ b, birth (order p me value gas c args) c = some b ∧
+      C.Begins init asked need (order p me value gas c args) b)
+    (same : C.initcode init (order p me value gas c args) = c) (paid : c.length ≤ 49152)
+    (h : LocalCreate.finish paused (LocalCreate.attempt p.journal p.env.owner me) me value out = .next q) :
+    C.Raised asked need args value v (match q.cpu.stack with | [] | 0 :: _ => .failed | a :: _ => .returned [a])
+      ∨ me.val = 0 := by
+  let o := order p me value gas c args
+  have run_ : eval (o.entry c) (start (o.entry c) (o.frame c)) = observe (o.entry c) me out := by
+    have := Execution.run_storage (j := o.entry c) (f := o.frame c) native (by rw [ran]; exact known)
+    rw [Execution.run,ran] at this
+    refine Eq.trans (Eq.symm ?_) this
+    exact ite_eq_right (show ¬ precompile me = true by rw [native]; nofun)
+  obtain ⟨b,made,begins⟩ := begins
+  have enough : ¬ (49152 < c.length ∨ o.gas < o.intrinsic c) := by
+    change ¬ (_ ∨ gas + EVM.Deployment.base c < EVM.Deployment.base c + 0)
+    omega
+  unfold birth at made
+  rw [ite_eq_right enough,run_] at made
+  have low (h : o.gas < o.intrinsic (C.initcode init o) + need) : v.given < need := by
+    rw [same] at h
+    change gas + EVM.Deployment.base c < EVM.Deployment.base c + 0 + need at h
+    omega
+  have about : ctx (o.entry c) (o.frame c) = v.birth value := by
+    rw [order_ctx apart]
+    subst from_ at_
+    rfl
+  have spent (e : b = .exhausted) : v.given < need := by
+    subst e
+    cases begins with
+    | short h => exact low h
+  obtain ⟨res,post⟩ := out
+  cases res with
+  | unsupported => exact absurd rfl known
+  | exception =>
+    cases h
+    exact .inl (.short (spent (Option.some.inj made).symm))
+  | done rev data left =>
+    cases rev with
+    | true =>
+      cases h
+      have made : b = .failed data := (Option.some.inj made).symm
+      subst made
+      cases begins with
+      | failed why flow =>
+        rw [same,about] at flow
+        exact .inl (.failed why flow)
+    | false =>
+      change (if _ then _ else _) = some b at made
+      unfold LocalCreate.finish at h
+      dsimp only at h
+      by_cases ok : EVM.Deployment.validCode data ∧ EVM.Deployment.deposit data ≤ left
+      · rw [ite_eq_left ok] at made h
+        have made := (Option.some.inj made).symm
+        subst made
+        cases h
+        cases zero : me.val with
+        | zero => exact .inr rfl
+        | succ n =>
+        left
+        cases begins with
+        | done j r flow logs ready =>
+          rw [same,about] at flow
+          change C.Raised asked need args value v (.returned [_])
+          rw [← zero,← at_]
+          refine .done r flow ?_ ?_
+          · rw [after,at_]
+            refine at_same ready ?_ ?_ ?_
+            · exact (ite_eq_left rfl).trans (ite_eq_left rfl).symm
+            · exact (ite_eq_left rfl).trans (ite_eq_left rfl).symm
+            · change (Ledger.transfer (LocalCreate.attempt p.journal p.env.owner me).ledger
+                paused.env.owner me value).state.transient me = (o.entry c).ledger.state.transient me
+              rw [transfer_state,o.entry_state]
+              rfl
+          · rw [after,at_,from_]
+            exact logs
+      · rw [ite_eq_right ok] at made h
+        cases h
+        exact .inl (.short (spent (Option.some.inj made).symm))
+
+/-- A creator runs code, so it is not at an address without code. -/
+private theorem creator_apart (creates : Creates p) (routed : p.env.codeAt = p.env.owner)
+    (empty : p.journal.ledger.code me = []) : p.env.owner ≠ me := by
+  intro e
+  unfold Creates Execution.image at creates
+  rw [routed,e,empty] at creates
+  rw [List.getElem?_nil] at creates
+  exact absurd creates (by decide)
+
+/-- One CREATE with the initcode of a certified package. -/
+theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Constructor init need)
+    (iso : C.Isolated init) (safe : ¬ Collides H C.layout.fieldBits asked) (fit : Fit p)
+    (routed : p.env.codeAt = p.env.owner) {v : Talk} (here : v = ⟨p,.created q⟩)
+    (clean : (account v.fresh p.journal).code = [] → (account v.fresh p.journal).nonce = 0 →
+      (account v.fresh p.journal).transient = fun _ => 0)
+    (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
+    (sent : v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args))
+    (accepts : Spec.accepts C.spec.creation.inputs args = true)
+    (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) {name : String} :
+    C.Raised asked need args value v (v.reply (.create name C.spec.creation.inputs args value)) := by
+  subst here
+  have native : precompile (Talk.mk p (.created q)).fresh = false :=
+    Bool.eq_false_iff.mpr fun h => odd (.inr h)
+  unfold LocalCreate.step at go
+  unfold moveCreate at known
+  have op : (Execution.image p)[p.cpu.pc]?.getD 0 = 0xf0 := creates
+  rw [ite_eq_left op] at go known
+  unfold Talk.makes at sent
+  dsimp only at sent
+  generalize stk : p.cpu.stack = stack at go known sent
+  match stack with
+  | [] | [_] | [_,_] => contradiction
+  | value' :: off :: size :: rest =>
+  dsimp only at go known sent
+  have ⟨e,code⟩ := Prod.mk.inj (Option.some.inj sent)
+  subst e
+  unfold LocalCreate.create at go
+  unfold createStep at known
+  dsimp only at go known
+  split at go
+  · contradiction
+  next stop =>
+  rw [ite_eq_right stop] at known
+  split at go
+  next busy =>
+    cases go
+    refine .barred ?_
+    rcases busy with h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+  next busy =>
+  rw [ite_eq_right busy] at known
+  split at go
+  next taken =>
+    cases go
+    exact .barred (.inr (.inr (.inr taken)))
+  next free =>
+  rw [ite_eq_right free,Game.asked_bind] at known
+  have free' : p.journal.ledger.nonce (Talk.mk p (.created q)).fresh = 0 ∧
+      p.journal.ledger.code (Talk.mk p (.created q)).fresh = [] :=
+    ⟨Decidable.not_not.mp fun h => free (.inl h),Decidable.not_not.mp fun h => free (.inr h)⟩
+  have clean := clean free'.2 free'.1
+  generalize at_ : (Talk.mk p (.created q)).fresh = me at free' clean native
+  have at' : EVM.Create.address p.env.owner (p.journal.ledger.nonce p.env.owner) = me := at_
+  rw [at'] at go known
+  have apart := creator_apart creates routed free'.2
+  have size_ : (EVM.slice p.cpu.memory off size).length = size := slice_length ..
+  have fee : 32000 ≤ LocalCreate.cost p.cpu.memory off size := by unfold LocalCreate.cost; omega
+  have given : (Talk.mk p (.created q)).given = p.env.gas - LocalCreate.cost p.cpu.memory off size -
+      (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64 := by
+    unfold Talk.given Talk.budget
+    dsimp only
+    rw [stk]
+  have room : p.env.gas - LocalCreate.cost p.cpu.memory off size + LocalCreate.cost p.cpu.memory off size
+      ≤ modulus := by have := fit.gas; omega
+  have low := spare_gas (c := EVM.slice p.cpu.memory off size) (by omega) size_ room fee
+  have lawful : (order p me value' _ _ args).Lawful :=
+    order_lawful apart free'.2 free'.1 clean native (by omega) fit.ether low
+  have same : C.initcode init (order p me value' (p.env.gas - LocalCreate.cost p.cpu.memory off size -
+      (p.env.gas - LocalCreate.cost p.cpu.memory off size) / 64) (EVM.slice p.cpu.memory off size) args) =
+      EVM.slice p.cpu.memory off size := code.symm
+  have runs := iso lawful accepts (by rw [same,size_]; omega)
+  rw [same] at runs
+  have begins := cert.creates lawful accepts (by
+    rw [same]
+    exact order_asks runs fun b m => known b (List.mem_append_left _ m)) safe
+  rw [same] at begins
+  have := finish_raised (v := ⟨p,.created q⟩) apart at_ rfl rfl (by exact rfl) given
+    (by rw [← order_run]; exact runs) order_run native begins same (by rw [size_]; omega) (h := go)
+  rcases this with done | zero
+  · exact done
+  · exact absurd (.inl (by rw [at_]; exact zero)) odd
+
+end
+end Hence.Core

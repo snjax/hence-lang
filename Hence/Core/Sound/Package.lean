@@ -411,7 +411,7 @@ theorem Package.initcode_length {init : Bytes} {o : Order}
   rw [Package.initcode,List.length_append,Abi.encode,encoded _ _ args.1]
   rfl
 
-private theorem base_le (c : Bytes) :
+theorem base_le (c : Bytes) :
     EVM.Deployment.base c ≤ 21000 + 32000 + 2 * EVM.words c.length + 16 * c.length := by
   have each : ∀ (n : Nat), c.foldl (fun acc b => acc + if b = 0 then 4 else 16) n ≤
       n + 16 * c.length := by

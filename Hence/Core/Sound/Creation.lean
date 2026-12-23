@@ -9,6 +9,28 @@ open EVM (Bytes Hash modulus)
 open World hiding Bytes
 open World.Execution Storage Sound
 
+theorem Order.entry_state (o : Order) (c : Bytes) :
+    (o.entry c).ledger.state = o.world.ledger.state := by
+  change (o.world.ledger.transfer _ _ _).state = _
+  unfold World.Calls.Ledger.transfer
+  split <;> rfl
+
+theorem Order.Lawful.wf [Hash] {o : Order} {c : Bytes} {asked : List Bytes} (ok : o.Lawful)
+    (small : c.length < modulus) : (Exec.entryVal asked (o.entry c) (o.frame c)).WF := by
+  refine ⟨Nat.lt_of_le_of_lt (Nat.sub_le ..) ok.gas,
+    Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether,fun b => ?_,
+    fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => ?_⟩
+  · cases b with
+    | data => exact Nat.two_pow_pos 256
+    | code =>
+      change (if o.me = o.me then c else _).length < _
+      rw [ite_eq_left rfl]; exact small
+    | reply => exact Nat.two_pow_pos 256
+  · change (o.entry c).ledger.state.current o.me k < _
+    rw [o.entry_state,ok.storage]; exact Nat.two_pow_pos 256
+  · change (o.entry c).ledger.state.transient o.me k < _
+    rw [o.entry_state,ok.transient]; exact Nat.two_pow_pos 256
+
 namespace Exec
 
 /-- What remains to be shown about one leaf of the initcode. `σ` ranges over
@@ -72,25 +94,10 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
       change o.intrinsic (P.initcode init o) ≤ _; omega
     have spare : f.gas = o.gas - o.intrinsic c := rfl
     have image_ : Execution.image (start j f) = c := ite_eq_left rfl
-    have accounts : j.ledger.state = o.world.ledger.state := by
-      change (o.world.ledger.transfer _ _ _).state = _
-      unfold World.Calls.Ledger.transfer; split <;> rfl
+    have accounts : j.ledger.state = o.world.ledger.state := o.entry_state c
     have blank : j.ledger.state.current o.me = fun _ => 0 := by rw [accounts]; exact ok.storage
     have clear : j.ledger.state.transient o.me = fun _ => 0 := by rw [accounts]; exact ok.transient
-    have wf : (Exec.entryVal asked j f).WF := by
-      refine ⟨Nat.lt_of_le_of_lt (Nat.sub_le ..) ok.gas,
-        Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether,fun b => ?_,
-        fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => ?_⟩
-      · cases b with
-        | data => exact Nat.two_pow_pos 256
-        | code =>
-          change (Execution.image (start j f)).length < _
-          rw [image_]; exact Nat.lt_of_le_of_lt small (by decide)
-        | reply => exact Nat.two_pow_pos 256
-      · change j.ledger.state.current o.me k < _
-        rw [blank]; exact Nat.two_pow_pos 256
-      · change j.ledger.state.transient o.me k < _
-        rw [clear]; exact Nat.two_pow_pos 256
+    have wf : (Exec.entryVal asked j f).WF := ok.wf (Nat.lt_of_le_of_lt small (by decide))
     obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound run_ wf (fun _ m => absurd m List.not_mem_nil)
       (Nat.succ_pos 0) (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep []) j known
     have frame : σ.frame = f := ag.frame
