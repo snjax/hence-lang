@@ -254,10 +254,39 @@ theorem play_asked (H : Hash) (A : Player) (n : Nat) (past : List Outcome) (j : 
         simp only [Game.asked_bind,List.mem_append]
         exact .inr (hb.imp id fun h => .inl (ih _ _ b h))
 
-/-- The composition used by a package. `conforms` is its deterministic
-    theorem about every hash and every series of calls from `j`. Then an
-    adaptive adversary with at most `q` hashes in total, on chain and off,
-    breaks the specification with probability at most `q(q-1)·2^f / 2^256`. -/
+/-- The composition used by a package. `launch` is anything that happens
+    first, such as offline hashing and the creation, and `enter` is the world it
+    leaves. `conforms` is the deterministic theorem of the package about every
+    hash and every series of calls. Then an adaptive adversary with at most `q`
+    hashes in total, on chain and off, breaks the specification with
+    probability at most `q(q-1)·2^f / 2^256`. -/
+theorem launch_sound {β : Type u} (L : Layout) (launch : Game β) (enter : β → State)
+    (Good : Hash → β → List Invocation → Option (List Outcome × State) → Prop)
+    (conforms : ∀ (H : Hash) calls,
+      ¬ Collides H L.fieldBits (launch.asked H ++ hashedSeries (H := H) calls (enter (launch.eval H))) →
+      Good H (launch.eval H) calls (series (H := H) calls (enter (launch.eval H))))
+    (A : β → Player) (n q : Nat)
+    (budget : ∀ H, ((launch.bind fun b => play (A b) n [] (enter b)).asked H).length ≤ q)
+    {domain : List Bytes} (nodup : domain.Nodup)
+    (cover : ∀ H, ∀ p ∈ (launch.bind fun b => play (A b) n [] (enter b)).asked H, p ∈ domain)
+    (H : Hash) :
+    Pr domain H (fun K =>
+      let b := launch.eval K
+      let r := (play (A b) n [] (enter b)).eval K
+      ¬ Good K b r.1 r.2) ≤
+      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) := by
+  refine storage_sound L (launch.bind fun b => play (A b) n [] (enter b)) q budget
+    (fun K => Good K (launch.eval K) ((play (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).1
+      ((play (A (launch.eval K)) n [] (enter (launch.eval K))).eval K).2) ?_ nodup cover H
+  intro K safe
+  rw [Game.asked_bind] at safe
+  rw [play_eval]
+  exact conforms K _ fun bad => safe (bad.mono fun p hp => by
+    rcases List.mem_append.mp hp with h | h
+    · exact List.mem_append_left _ h
+    · exact List.mem_append_right _ (play_asked K _ n [] _ p h))
+
+/-- The same from a fixed world. -/
 theorem history_sound (L : Layout) (j : State)
     (Good : Hash → List Invocation → Option (List Outcome × State) → Prop)
     (conforms : ∀ (H : Hash) calls, ¬ Collides H L.fieldBits (hashedSeries (H := H) calls j) →
@@ -266,11 +295,7 @@ theorem history_sound (L : Layout) (j : State)
     {domain : List Bytes} (nodup : domain.Nodup)
     (cover : ∀ H, ∀ p ∈ (play A n [] j).asked H, p ∈ domain) (H : Hash) :
     Pr domain H (fun K => ¬ Good K ((play A n [] j).eval K).1 ((play A n [] j).eval K).2) ≤
-      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) := by
-  refine storage_sound L (play A n [] j) q budget
-    (fun K => Good K ((play A n [] j).eval K).1 ((play A n [] j).eval K).2) ?_ nodup cover H
-  intro K safe
-  rw [play_eval]
-  exact conforms K _ fun bad => safe (bad.mono (play_asked K A n [] j))
+      ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) :=
+  launch_sound L (.done j) id (fun K _ => Good K) conforms (fun _ => A) n q budget nodup cover H
 
 end Hence.Core.Storage
