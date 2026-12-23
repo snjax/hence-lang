@@ -64,7 +64,7 @@ structure Package.System (P : Package) (init : Bytes) (need : Nat) (kids : List 
   main : P.Certificate init need
   /-- The creator deploys exactly the certified initcodes. -/
   names : P.children = kids.map fun k => (k.name,k.init)
-  each : ∀ k ∈ kids, k.package.Certificate k.init k.need ∧ k.package.Isolated k.init
+  each : ∀ k ∈ kids, k.package.Certificate k.init k.need
   endowed : P.Endowed init need kids
 
 /-- The contract follows its specification, and so does every contract created
@@ -123,9 +123,9 @@ theorem Package.System.assurance {P : Package} {init : Bytes} {need : Nat} {kids
       (safe : ¬ Collides H (P.width kids) asked) : P.Together init need kids o txs :=
     have wide := P.le_width kids
     ⟨system.main.conforms o txs made called fun h => safe (wider wide.1 h),asked,safe,fun j done =>
-      ⟨called j done,fun k m => (system.each k m).1.grows (system.each k m).2
+      ⟨called j done,fun k m => (system.each k m).grows
         (fun h => safe (wider (wide.2 k m) h)) txs j (called j done)⟩⟩
-  exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).1.guarantee,
+  exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).guarantee,
     fun asked o txs => exact_ _ asked o txs,
     fun A offline gas less cheap domain nodup cover H =>
       A.sound P init (P.width kids) (fun K o txs => P.Together (H := K) init need kids o txs)

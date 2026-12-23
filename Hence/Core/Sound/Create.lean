@@ -210,7 +210,7 @@ theorem top_foreign (foreign : p.env.owner ≠ me) (solid : p.journal.ledger.cod
 
 omit H in
 /-- The account of the frame itself does not matter, so look at another one. -/
-private theorem other_than (a : Address) : ∃ b : Address, a ≠ b := by
+theorem other_than (a : Address) : ∃ b : Address, a ≠ b := by
   by_cases h : a = 0
   · exact ⟨1,by rw [h]; decide⟩
   · exact ⟨0,h⟩

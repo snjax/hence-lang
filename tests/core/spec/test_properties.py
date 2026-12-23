@@ -133,14 +133,23 @@ CLAIMS = [
     (PAIR, "Pair", "best < 2^256", set()),
     (PAIR, "Pair", "best < 2^256 - 1", {"bid((uint256,uint256))"}),
 ]
-# Contracts for which packages are built. They differ in one number.
+# Contracts for which packages are built. Meter and Other differ in one number. Caller has the
+# storage of Meter and runs foreign code in the middle of a method.
 METER = """contract Meter {
   state total, used: uint256
   external add(n: UInt) { total += n }
   external use(n: UInt) { require used + n <= total used += STEP * n }
 }
 """
-PACKAGES = {"Meter": METER.replace("STEP", "1"), "Other": METER.replace("STEP", "0")}
+CALLER = """contract Caller {
+  interface Bell { ring() }
+  endpoint Door using Bell
+  state total, used: uint256
+  external add(n: UInt) { total += n }
+  external use(bell: Door, n: UInt) { require used + n <= total used += n call bell.ring() }
+}
+"""
+PACKAGES = {"Meter": METER.replace("STEP", "1"), "Other": METER.replace("STEP", "0"), "Caller": CALLER}
 # How the report prints a claim.
 NAMES = [("nondecreasing(issued)", "nondecreasing(issued)"), ("nondecreasing(assets / issued)", "nondecreasing(assets / issued)")]
 # Property, and a part of the message.
@@ -212,20 +221,35 @@ def named(tmp, text, expected):
 
 def packaged(tmp, name):
     """The same claims about bytecode, and a package of another contract."""
-    for contract in {"Meter", name}:
+    about = "Meter" if name == "Other" else name
+    for contract in {about, name}:
         (tmp / f"{contract}.hence").write_text(PACKAGES[contract])
     run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / f"{name}.hence", tmp / name)
     if run.returncode:
         yield f"package {name}: {run.stdout}{run.stderr}"
         return
     path = tmp / "Property.hence"
-    path.write_text('import "Meter.hence"\nproperty P of Meter { nondecreasing(total) used <= total }\n')
+    path.write_text(f'import "{about}.hence"\nproperty P of {about} {{ nondecreasing(total) used <= total }}\n')
     run, reports = prove(path, "--package", tmp / name)
-    if name == "Meter":
+    if name == about:
         if run.returncode or [r["status"] for r in reports] != ["proved"] or "package" not in reports[0]:
             yield f"a property of a package\n    got: {run.stderr or reports}"
     elif run.returncode != 3 or reports or "is not a package of the contract" not in run.stderr:
         yield f"a package of another contract\n    got: {run.stderr or reports}"
+
+
+def empty(tmp):
+    """Every claim holds for a contract that cannot be created. The answer has to say so."""
+    (tmp / "Never.hence").write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
+    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / "Never.hence", tmp / "Never")
+    if run.returncode or json.loads(run.stdout.splitlines()[-1])["example"] is not None or "the theorem says nothing" not in run.stderr:
+        yield f"a contract that cannot be created\n    got: {run.stderr or run.stdout}"
+        return
+    path = tmp / "Property.hence"
+    path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
+    run, _ = prove(path, "--package", tmp / "Never")
+    if "the theorem says nothing" not in run.stderr:
+        yield f"a property of a contract that cannot be created\n    got: {run.stderr or run.stdout}"
 
 
 def beside(tmp):
@@ -251,6 +275,28 @@ def shares(tmp):
         yield f"five shares: {seen}"
 
 
+def listed(tmp):
+    """test_claims.py must not pass without comparing anything, and must say so before any proof."""
+    script, known = ROOT / "tests/core/spec/test_claims.py", ("examples/auto/Booking.hence", "examples/auto/Grant.hence")
+    full = json.loads((ROOT / "tests/core/spec/claims.json").read_text())
+    without = {s: x for s, x in full.items() if s != known[1]}
+    for name, store, args, code, expected in (
+            ("a missing list", None, (), 1, "is missing or empty"),
+            ("an empty list", {}, (), 1, "is missing or empty"),
+            ("a source without an entry", without, (), 1, f"{known[1]}: has rules and no stored results"),
+            ("a chosen source without an entry", without, known, 1, f"{known[1]}: has rules and no stored results"),
+            ("an entry without a source", {**full, "examples/Nothing.hence": ["3 proved"]}, (), 1, "examples/Nothing.hence: has stored results and no rules"),
+            ("a new rule in a known source", {**full, known[1]: []}, ("--stored", *known), 1, f"{known[1]}: has 1 rules and 0 stored results"),
+            ("nothing to check", full, ("examples/Weighted.hence",), 1, "none of these sources has a rule"),
+            ("a complete list", full, ("--stored", *known), 0, "2 sources, 2 rules, 0 sources have changed")):
+        path = tmp / f"{name.replace(' ', '_')}.json"
+        if store is not None:
+            path.write_text(json.dumps(store))
+        run = command(sys.executable, "-B", script, "--store", path, *args)
+        if run.returncode != code or expected not in run.stdout + run.stderr or " proved (" in run.stdout:
+            yield f"{name}\n    expected: {expected}\n    got: {run.returncode} {run.stderr or run.stdout}"
+
+
 def check(case):
     test, *about = case
     try:
@@ -262,7 +308,7 @@ def check(case):
 
 def main():
     cases = [(whole_file, x) for x in FILES] + [(claim, *x) for x in CLAIMS] + [(rejected, *x) for x in REJECTED] + [
-        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (shares,)]
+        (named, *x) for x in NAMES] + [(packaged, x) for x in PACKAGES] + [(beside,), (empty,), (shares,), (listed,)]
     with ThreadPoolExecutor(WORKERS) as pool:
         failures = [x for found in pool.map(check, cases) for x in found]
     for x in failures:

@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Succeed
+import Hence.Core.Exec.Example
 import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
 import Hence.Core.Spec.Limits
@@ -11,16 +12,9 @@ namespace Hence.Core
 
 /-- What a verified package proves. The source is the approved text, `init` and
 `P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
-occur in a valid state within `P.limits`. Every state that a history reaches is one. -/
-structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
-    (skip : List (List Nat)) : Prop where
-  source : Spec.parse source = .ok P.spec
-  guarantee : P.Guarantee init need
-  reasons : P.Reasons skip
-  limits : ∀ me s, Open.Reached P me s → ∀ l ∈ P.limits, l.Holds s
-
-/-- The same for a contract that calls or creates others or has loops. Its guarantee speaks about
-every history in which foreign code runs before, between and during the calls of the contract.
+occur in a valid state within `P.limits`. Every state that a history reaches is one. The guarantee
+speaks about every history in which foreign code runs before, between and during the calls of the
+contract.
 `others` are the sources and the packages of the contracts that the guarantee covers as well, for
 example those that this one creates. -/
 structure VerifiedOpen (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
@@ -138,6 +132,14 @@ elab "core_member " name:ident " : " source:ident spec:ident pkg:ident init:iden
   elabCommand (← `(theorem $name : Member $source $(mkIdent (part.getId ++ `child)) :=
     ⟨$(mkIdent (spec.getId ++ `parsed)),$(mkIdent (part.getId ++ `holds))⟩))
 
+/-- One creation that succeeds, as the theorem `name`. A guarantee about all histories is empty if there is none. -/
+private def exemplify (name : Name) (pkg init : Ident) (P : Package) (code : EVM.Bytes) (need : Nat) : CommandElabM Unit := do
+  let some x ← P.sample code need | return
+  elabCommand (← `(theorem $(mkIdent name) : Package.Founded $pkg $init $(quote need)
+      ⟨$(quote x.args),$(quote x.value),$(quote x.time)⟩ := Package.Founded.of_check (by native_decide)))
+  let full := (← getCurrNamespace) ++ name
+  liftTermElabM (audit full)
+
 /-- `core_verified c : source spec package init` proves the statement about a
 package, `spec` being the result of `core_spec` for `source`. `with a b` names the other contracts
 of its family, each proved by `core_member`. -/
@@ -164,15 +166,11 @@ elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:id
   let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
   let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
   let parsed := mkIdent (spec.getId ++ `parsed)
-  let some main := (← getEnv).find? (full ++ `guarantee) | throwErrorAt name "the guarantee is missing"
-  if main.type.isAppOf ``Open.Guarantee then
-    let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
-    elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
-        $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
-  else
-    elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
-      ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ _ _ m => nomatch m⟩))
+  let each ← members.foldrM (init := ← `(fun _ h => nomatch h)) fun m rest => `(List.forall_mem_cons.mpr ⟨($m).source,$rest⟩)
+  elabCommand (← `(theorem $name : VerifiedOpen $source $pkg $init $(quote need) $(quote skip)
+      $(mkIdent (part.getId ++ `others)) := ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons)),fun _ _ h => h.limits $(mkIdent (part.getId ++ `runtime ++ `limited)),$each⟩))
   liftTermElabM (audit full)
+  exemplify (name.getId ++ `example) pkg init P code need
 
 /-- `core_replaceable c : source version package code init` proves the statement about a version with
 `upgradeable by`. `version` is the result of `core_version` for `source`, `code` are the real bytes, and
@@ -200,6 +198,7 @@ elab "core_replaceable " name:ident " : " source:ident version:ident pkg:ident r
   elabCommand (← `(theorem $name : VerifiedReplaceable $source $version $record $init $(quote need) $(quote skip) :=
     ⟨$(mkIdent (version.getId ++ `parsed)),by native_decide,by native_decide,by native_decide,$part,$(mkIdent (`_root_ ++ reasons))⟩))
   liftTermElabM (audit full)
+  exemplify (name.getId ++ `example) pkg init P code need
 
 /-- `core_succession c : source version package creation move mover from source' version' package' code' creation'`
 proves the statement about a version with `upgrade from`. The first names are those of `core_verified`, `move` is the
@@ -226,7 +225,7 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
   unless undone.isEmpty do return
   -- the second version by itself
   let own := mkIdent (name.getId ++ `own)
-  elabCommand (← `(core_certificate $own for $pkg from $init within $(quote need)))
+  elabCommand (← `(core_successor $own for $pkg from $init within $(quote need)))
   unless (← getEnv).contains (full ++ `own) do return
   -- both of them
   let record := mkIdent (name.getId ++ `contract)
@@ -235,7 +234,7 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
   liftTermElabM do discard <| define (full ++ `contract) (.const ``Succession []) (← mkAppM ``Succession.mk E)
   let part := mkIdent (name.getId ++ `guarantee)
   elabCommand (← `(core_succession $part for $record from $init' within $(quote need') after
-    $(mkIdent (name.getId ++ `own ++ `runtime)) $(mkIdent (name.getId ++ `sound))))
+    $(mkIdent (name.getId ++ `own ++ `runtime ++ `closed)) $(mkIdent (name.getId ++ `sound))))
   unless (← getEnv).contains (full ++ `guarantee) do return
   let reasons := full ++ `own ++ `reasons
   let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
@@ -247,10 +246,23 @@ elab "core_succession " name:ident " : " source:ident version:ident pkg:ident in
     ⟨$(mkIdent (version.getId ++ `parsed)),$computed,$computed,$own,$(mkIdent (`_root_ ++ reasons)),
       $(mkIdent (version'.getId ++ `parsed)),$computed,$computed,$computed,$part⟩))
   liftTermElabM (audit full)
+  exemplify (name.getId ++ `example) pkg init P (← liftTermElabM (bytes (← resolve init))) need
+  -- the histories of both versions begin with the creation of the first one
+  exemplify (name.getId ++ `first) pkg' init' P' (← liftTermElabM (bytes (← resolve init'))) need'
 
 private def hexOf (bs : EVM.Bytes) : String :=
   let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
   .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
+
+/-- The example of a creation that belongs to a certificate, read off its type. -/
+private def founded (root pkg init : Name) (need : Nat) : TermElabM Json := do
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | return .null
+  let (``Package.Founded,#[p,i,n,x]) := info.type.getAppFnArgs | throwError "{root} is not an example"
+  unless p.constName? == some pkg && i.constName? == some init && (← evalAs Nat (.const ``Nat []) n) == need do
+    throwError "{root} is about another package"
+  audit root
+  let x ← evalAs Sample (.const ``Sample []) x
+  return .mkObj [("arguments",.arr (x.args.map toJson).toArray),("value",x.value),("time",x.time)]
 
 /-- `core_report c` prints the statement of a certificate as JSON. Everything is
 read off the type of `c`, so the driver can compare it with the files. -/
@@ -258,15 +270,18 @@ elab "core_report " name:ident : command => liftTermElabM do
   let root ← realizeGlobalConstNoOverloadWithInfo name
   let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   let (says,args) := info.type.getAppFnArgs
+  -- the record of a version is defined with the names of its packages
+  let field (record : Expr) (i : Nat) : TermElabM Expr := do
+    let some value := (← getConstInfo record.constName!).value? | throwError "{record} has no definition"
+    return value.getArg! i
   let (sourceE,pkgE,initE,needE,skipE,othersE) ← match says,args with
-    | ``Verified,#[a,b,c,d,e] => pure (a,b,c,d,e,none)
     | ``VerifiedOpen,#[a,b,c,d,e,f] => pure (a,b,c,d,e,some f)
-    | ``VerifiedReplaceable,#[a,_,b,c,d,e] => pure (a,← mkAppM ``Replaceable.old #[b],c,d,e,none)
+    | ``VerifiedReplaceable,#[a,_,b,c,d,e] => pure (a,← field b 0,c,d,e,none)
     | ``VerifiedSuccession,#[a,_,b,c,d,e,a',_,c',d'] =>
       let old ← mkAppM ``Replaceable.whole #[← mkAppM ``Succession.base #[b]]
       let first ← mkAppM ``Child.mk #[← mkAppM ``Core.Spec.name #[← mkAppM ``Package.spec #[old]],old,c',d']
       let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
-      pure (a,← mkAppM ``Succession.new #[b],c,d,e,some (← mkListLit pair [← mkAppM ``Prod.mk #[a',first]]))
+      pure (a,← field b 2,c,d,e,some (← mkListLit pair [← mkAppM ``Prod.mk #[a',first]]))
     | _,_ => throwError "{root} does not state that a package is verified"
   let base ← match says,args with
     | ``VerifiedReplaceable,#[_,_,b,_,_,_] => some <$> evalAs Replaceable (.const ``Replaceable []) b
@@ -279,8 +294,8 @@ elab "core_report " name:ident : command => liftTermElabM do
     | some e =>
       let pair ← mkAppM ``Prod #[.const ``String [],.const ``Child []]
       evalAs (List (String × Child)) (← mkAppM ``List #[pair]) e
-  let some init := initE.constName? | throwError "{info.type}"
-  let P ← evalAs Package (.const ``Package []) pkgE
+  let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
+  let P ← package pkg
   let need ← evalAs Nat (.const ``Nat []) needE
   let source ← evalAs String (.const ``String []) sourceE
   let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
@@ -298,15 +313,21 @@ elab "core_report " name:ident : command => liftTermElabM do
           (if gives title then P.spec.methods.flatMap (·.refused) else [])).eraseDups).map fun (kind,condition,line) =>
         Json.mkObj [("kind",kind),("condition",condition),
           ("line",if line = 0 then .null else toJson line)]).toArray)]
-  let first :: rows := P.remaining skip | throwError "no entries"
+  let build :: rows := P.remaining skip | throwError "no entries"
   let q := "(hashes + gas/30)"
   let bits := others.foldl (fun n x => max n x.2.package.layout.fieldBits) P.layout.fieldBits
   let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  let first ← match says,args with
+    | ``VerifiedSuccession,#[_,_,b,_,_,_,_,_,c,d] =>
+      let (some old,some init) := ((← field b 0).constName?,c.constName?) | throwError "{info.type}"
+      founded (root ++ `first) old init (← evalAs Nat (.const ``Nat []) d)
+    | _,_ => pure .null
   logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),
-    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else if base.isSome then "transactions until an upgrade"
-      else if let some C := pair then s!"transactions, also from the creation of {C.old.spec.name} on" else "transactions"),("source",source),
+    ("histories",if says == ``VerifiedOpen then "foreign code at any point" else
+      let end_ := "transactions in which all code is known to the model of the EVM, "
+      if let some C := pair then s!"{end_}from the creation of {C.old.spec.name} on, with the upgrade" else s!"{end_}until an upgrade"),("source",source),
     ("creation",hexOf (← bytes init)),("runtime",hexOf ((base.map (·.code)).getD P.runtime)),("blockGasLimit",P.block),
-    ("constructor",entry "constructor" need P.spec.creation.body first),("idle",P.idle),
+    ("constructor",entry "constructor" need P.spec.creation.body build),("example",← founded (root ++ `example) pkg init need),("idle",P.idle),
     ("methods",.arr (((P.spec.methods.map (·,false) ++ P.spec.receive.toList.map (·,true)).zip rows).map fun ((m,bare),rs) =>
       if bare then entry "receive()" P.bare m.body rs
       else entry m.canonical ((P.gas.lookup m.canonical).getD 0) m.body rs).toArray),
@@ -318,7 +339,7 @@ elab "core_report " name:ident : command => liftTermElabM do
     ("upgradeable",(base.map fun B => Json.mkObj [("method",B.sig),("by",B.gate.who.print P.spec [] 0),("version",B.number),
       ("trust",s!"{B.gate.who.print P.spec [] 0} is trusted with the whole contract: it can install any code, and nothing is claimed about the contract after that")]).getD .null),
     ("upgrade",(pair.map fun C => Json.mkObj [("from",C.old.spec.name),("method",C.sig),("by",C.upgrade.gate.who.print C.old.spec [] 0),
-      ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),
+      ("version",toJson (C.upgrade.number+1)),("gas",toJson C.need),("example",first),
       ("except",toJson C.upgrade.except),
       ("removed",toJson ((C.old.spec.methods.filter fun m => !P.spec.methods.any (·.canonical == m.canonical)).map (·.canonical))),("dropped",toJson (C.upgrade.dropped.filter (· != Spec.seat)))]).getD .null),
     ("axioms",names logic),("native",names native),("solvers",names solved)]).compress}"

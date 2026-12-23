@@ -77,7 +77,7 @@ structure VerifiedSuccession (source : String) (v : Spec.Version) (C : Successio
   host : v.host = C.new.spec
   upgrade : v.upgrade.map (·.host v.blank) = some C.upgrade
   /-- The second version, if it is created and not reached by an upgrade. -/
-  own : C.new.Guarantee init need
+  own : Open.Guarantee (C.new.alone init need)
   reasons : C.new.Reasons skip
   first : Spec.version source' = .ok v'
   /-- The first version, with the tables that the second one adds. They are empty as long as the first one runs. -/
@@ -152,6 +152,21 @@ def Session.renews (s : Session) (B init : Name) (code : Bytes) (need : Nat) : T
     (← `(by native_decide))
   prove (root ++ `checked) (← mkAppM ``Replaceable.Checked #[.const B []])
     (← `(Replaceable.passes_sound $(global (root ++ `passes)) $(global (root ++ `runtime))))
+
+/-- `core_successor c for p from init within need` is `core_certificate` for a version that replaces another one.
+The proof about both versions needs `p.Runtime` too, which is `c.runtime.closed`. -/
+elab "core_successor " name:ident " for " pkg:ident " from " init:ident " within " need:num : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+    let root := (← getCurrNamespace) ++ name.getId
+    let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg) []
+    let init ← realizeGlobalConstNoOverloadWithInfo init
+    let code ← evalAs Bytes (.const ``EVM.Bytes []) (.const init [])
+    if s.calls then
+      s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a version that replaces another one calls no others and has no loops"}
+        m!"a contract with calls or loops cannot replace another version yet"
+      s.settle
+    s.certify init code need.getNat #[] (closed := true)
+    audit root
 
 /-- `core_replaceable c for B from init within need` proves the guarantee of a version that can be replaced. -/
 elab "core_replaceable " name:ident " for " rec_:ident " from " init:ident " within " need:num : command =>
