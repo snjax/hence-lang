@@ -182,6 +182,8 @@ structure Genuine (me : Address) (now : Nat) (c : Spec.Ctx) : Prop where
   balance : c.balance < modulus
   time : c.time = now
   limit : now < modulus
+  /-- The caller pays before the call starts. -/
+  funds : c.value ≤ c.balance
 
 /-! The specification alone, without any machine. Proofs about a protocol start
     here. During a call the state changes only through the open methods. A
@@ -340,6 +342,8 @@ def Package.rules (P : Package) [Hash] (asked : List Bytes) (me : Address) : Rul
 structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Address) (j : State)
     (f : Frame) (φ : Phase) : Prop where
   own : Own me f
+  /-- The account has what the frame was paid. -/
+  funds : f.value ≤ j.ledger.balance me
   native : precompile me = false
   sane : Sane j f
   tick : P.Ticks (blockTime j)
@@ -365,7 +369,7 @@ structure Package.Frames (P : Package) : Prop where
   calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → LocalCreate.run j f = some a →
     Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
     ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
-      Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
+      Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
   /-- The frame always finishes, unless a contract it has to call does not. -/
   total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → LocalCreate.run j f = none →
     P.Waits asked me j f φ
@@ -432,7 +436,7 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
 
 /-- What one frame does to the contract is a step of the specification. -/
 theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (own : f.owner = me)
-    (sane : Sane j f) : P.Later me (blockTime j) φ ψ ∧ (φ = .busy none → a.pending = j) ∧
+    (funds : f.value ≤ j.ledger.balance me) (sane : Sane j f) : P.Later me (blockTime j) φ ψ ∧ (φ = .busy none → a.pending = j) ∧
       a.pending.ledger.state.transient me = j.ledger.state.transient me := by
   subst own
   cases h with
@@ -441,7 +445,7 @@ theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (o
   | failed _ _ _ _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | done r walk _ _ transient =>
     have real : Genuine f.owner (blockTime j) (ctx j f) := ⟨rfl,f.sender.isLt,sane.value,
-      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt⟩
+      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt,funds⟩
     have runs := walk.runs (.done r)
     match φ with
     | .idle s => exact ⟨.idle (.step _ _ real runs (.refl _ _)),nofun,transient⟩
@@ -614,7 +618,7 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
     (first : R.Inv (account me entry)) (inv : R.Inv (account me p.journal))
     (rel : R.Rel (account me entry) (account me p.journal))
     (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked) :
-    (∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Routed me t.child ∧ R.Inv (account me t.entry) ∧
+    (∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Routed me t.entry t.child ∧ R.Inv (account me t.entry) ∧
       R.Rel (account me entry) (account me t.entry)) ∧
     ∀ a, LocalCreate.drive entry n p = some a →
       R.Inv (account me a.pending) ∧ R.Rel (account me entry) (account me a.pending) := by
@@ -681,20 +685,20 @@ theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = f
     exact (y rfl).trans (x rfl)⟩
   credit := fun v ⟨tick,φ,h⟩ => ⟨⟨tick,φ,at_credit h v⟩,rfl,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
   frame := by
-    intro j f a own sane ⟨tick,φ₀,h₀⟩ known ran rely
+    intro j f a own funds sane ⟨tick,φ₀,h₀⟩ known ran rely
     have ⟨top,same⟩ := run_agrees ran
     have time := run_time top
     have entry (φ : Phase) (h : P.At asked (account me j) φ) : P.Entry asked me j f φ :=
-      ⟨own,native,sane,tick,h,by rw [same]; exact known,safe,rely⟩
+      ⟨own,funds,native,sane,tick,h,by rw [same]; exact known,safe,rely⟩
     have each (φ : Phase) (h : P.At asked (account me j) φ) := cert.acts (entry φ h) top
     obtain ⟨ψ₀,acts₀,after₀⟩ := each φ₀ h₀
     refine ⟨⟨⟨φ₀,h₀⟩,each⟩,fun t m => ?_,⟨by rw [show (account me a.pending).time = _ from time]; exact tick,
-      ψ₀,after₀⟩,(acts₀.later own.1 sane).2.2,time,fun φ h => ?_⟩
+      ψ₀,after₀⟩,(acts₀.later own.1 funds sane).2.2,time,fun φ h => ?_⟩
     · obtain ⟨v,mem,b,e⟩ := children_talks (Nat.lt_succ_self _) (run_eval ran) t m
       have ⟨routed,phase⟩ := (cert.calls (entry φ₀ h₀) top).2 v mem t b e
       exact ⟨routed,by rw [show (account me t.entry).time = _ from (talks_time v mem).2 t b e]; exact tick,phase⟩
     · obtain ⟨ψ,acts,after⟩ := each φ h
-      have ⟨later,same,_⟩ := acts.later own.1 sane
+      have ⟨later,same,_⟩ := acts.later own.1 funds sane
       exact ⟨ψ,after,later,fun e => by rw [same e]⟩
 
 theorem stalled_none {n : Nat} (h : (stalled n p).isSome) : LocalCreate.drive entry n p = none := by
@@ -720,7 +724,7 @@ theorem Package.Frames.of_run
     (calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
       Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
       ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
-        Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ)
+        Routed me t.entry t.child ∧ ∃ χ, P.At asked (account me t.entry) χ)
     (total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → run j f = none →
       P.Waits asked me j f φ) : P.Frames := by
   have back {H : Hash} {asked me j f φ a} (e : P.Entry asked me j f φ)

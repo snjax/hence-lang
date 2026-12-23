@@ -1,0 +1,103 @@
+import Hence.Core.Tactic.Canonical
+
+/-! Division of a number in limbs by one unknown word, digit by digit. -/
+namespace Hence.Core.Tactic
+open Lean Meta
+
+/-- The next digit of `X/D`: the step before has left `X/m % D`. -/
+theorem next_digit {m D X p x : Nat} (hx : x = m*(p%D) + X%m) (hX : X/m = p) : x/D = X/D%m := by
+  rw [hx,← hX,Nat.add_comm,← Nat.mod_mul]
+  exact Nat.mod_mul_left_div_self ..
+
+/-- The same if the rest is written as a difference. -/
+theorem next_digit' {m K K' D X T x s : Nat} (hx : x = m*(T/K - s) + X%m) (hs : s = T/K'*D) (hK : K' = K*D)
+    (hX : X/m = T/K) : x/D = X/D%m := by
+  refine next_digit (hx.trans ?_) hX
+  rw [hs,hK,← Nat.div_div_eq_div_mul,Nat.mul_comm _ D,← Nat.mod_def]
+
+theorem order_digit {a b u : Nat} (h : a = u) : b+a = u+b ∧ a+b = u+b := by subst h; exact ⟨Nat.add_comm .., rfl⟩
+
+/-- Two neighbouring parts of a quotient meet again. -/
+theorem digits_meet {T D D' m w e r : Nat} (hD : D' = D*m) (hw : w = T/D'*m) (he : e = T/D%m + w + r) : e = T/D + r := by
+  rw [he,hw,hD,← Nat.div_div_eq_div_mul,Nat.mul_comm _ m,Nat.mod_add_div]
+
+/-- `K = a*b` for polynomials. -/
+private def product (K a b : Expr) : M (Option Expr) := do
+  let t := mkNatMul a b
+  if let (some n,some i,some j) := (lit? K,lit? a,lit? b) then
+    if n = i*j then return some (← mkExpectedTypeHint (← mkEqRefl K) (mkNatEq K t)) else return none
+  Mono.equal? K t
+
+/-- `x/d` as a digit of a longer quotient. -/
+def digit? (x d : Expr) : M (Option Simp.Result) := do
+  if (lit? d).isSome then return none
+  let some (a,b) := bin? x ``HAdd.hAdd | return none
+  for (y,z,turned) in [(a,b,false),(b,a,true)] do
+    let some (X,m) := bin? z ``HMod.hMod | continue
+    let some (u,v) := bin? y ``HMul.hMul | continue
+    let some (w,back) := if u == m then some (v,false) else if v == m then some (u,true) else none | continue
+    unless (lit? m).any (0 < ·) do continue
+    let mut hx ← if back then pure (mkAppN (mkConst ``Nat.mul_comm) #[u,v]) else mkEqRefl y
+    hx := mkAppN (mkConst ``order_digit) #[y,z,mkNatMul m w,hx]
+    hx ← if turned then mkAppM ``And.left #[hx] else mkAppM ``And.right #[hx]
+    -- `X/m` in the form that the normalizer gives it
+    let high (p : Expr) : M (Option Expr) := do
+      let q := mkNatDiv X m
+      if q == p then return some (← mkEqRefl q)
+      let (some (T,k),some (T',K)) := (bin? X ``HDiv.hDiv,bin? p ``HDiv.hDiv) | return none
+      unless T == T' do return none
+      let some h ← product K k m | return none
+      return some (← mkEqTrans (mkAppN (mkConst ``Nat.div_div_eq_div_mul) #[T,k,m]) (← mkEqSymm (← mkCongrArg (.lam `n (mkConst ``Nat) (mkNatDiv T (.bvar 0)) .default) h)))
+    let r := mkNatMod (mkNatDiv X d) m
+    if let some (p,D) := bin? w ``HMod.hMod then
+      unless D == d do continue
+      let some hX ← high p | continue
+      return some {expr := r, proof? := ← mkAppM ``next_digit #[hx,hX]}
+    let some (p,s) := bin? w ``HSub.hSub | continue
+    let some (T,K) := bin? p ``HDiv.hDiv | continue
+    let some hX ← high p | continue
+    for q in (heads (fun e => (bin? e ``HDiv.hDiv).any (·.1 == T)) s).toArray do
+      let some (_,K') := bin? q ``HDiv.hDiv | continue
+      let some hK ← product K' K d | continue
+      let some hs ← Mono.equal? s (mkNatMul q d) | continue
+      return some {expr := r, proof? := ← mkAppM ``next_digit' #[hx,hs,hK,hX]}
+  return none
+
+private partial def summands (e : Expr) : Array Expr :=
+  match bin? e ``HAdd.hAdd with
+  | some (a,b) => summands a ++ summands b
+  | none => #[e]
+
+/-- `T/D%m + T/(D*m)*m` is `T/D` for an unknown `D`. -/
+def digits? (e : Expr) : M (Option Simp.Result) := do
+  let S := summands e
+  for i in [0:S.size] do
+    let some (V,m) := bin? S[i]! ``HMod.hMod | continue
+    let some (T,D) := bin? V ``HDiv.hDiv | continue
+    unless (lit? D).isNone && (lit? m).any (0 < ·) do continue
+    for j in [0:S.size] do
+      let some (a,b) := bin? S[j]! ``HMul.hMul | continue
+      let some q := if a == m then some b else if b == m then some a else none | continue
+      let some (T',D') := bin? q ``HDiv.hDiv | continue
+      unless T == T' do continue
+      let some hD ← product D' D m | continue
+      let some hw ← Mono.equal? S[j]! (mkNatMul q m) | continue
+      let rest := (S.zipIdx.filter fun (_,k) => k != i && k != j).map (·.1)
+      let r := rest.foldl mkNatAdd (mkNatLit 0)
+      let some he ← Mono.equal? e (mkNatAdd (mkNatAdd S[i]! S[j]!) r) | continue
+      return some {expr := if rest.isEmpty then V else mkNatAdd V r, proof? := ← mkAppM ``digits_meet #[hD,hw,he]}
+  return none
+
+theorem digit_whole {T D K m : Nat} (h : T+1 ≤ K) (hK : K = D*m) : T/D%m = T/D :=
+  Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_eq h hK))
+
+/-- `T/D%m` is the whole quotient if `T < D*m` is known. -/
+def lastDigit? (x m : Expr) : M (Option Simp.Result) := do
+  let some (T,D) := bin? x ``HDiv.hDiv | return none
+  unless (lit? D).isNone do return none
+  for (K,h) in (← get).above.getD (mkNatAdd T (mkNatLit 1)) #[] do
+    let some hK ← product K D m | continue
+    return some {expr := x, proof? := ← mkAppM ``digit_whole #[h,hK]}
+  return none
+
+end Hence.Core.Tactic

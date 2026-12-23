@@ -38,8 +38,10 @@ def Account.credit (s : Account) (value : Nat) : Account := {s with balance := s
 /-- The contract runs its own code. A delegate call into it runs elsewhere. -/
 def Own (me : Address) (f : Frame) : Prop := f.owner = me ∧ f.codeAt = me
 
-/-- A frame that can touch the account is one of its own. -/
-def Routed (me : Address) (f : Frame) : Prop := f.owner = me → f.codeAt = me
+/-- A frame that can touch the account is one of its own, and the account has what the frame was
+    paid. `j` is the world after the payment. -/
+def Routed (me : Address) (j : State) (f : Frame) : Prop :=
+  f.owner = me → f.codeAt = me ∧ f.value ≤ j.ledger.balance me
 
 variable {me : Address} {j entry : State} {p q : Process} {t : Call} {a b : Outcome} {f : Frame}
 
@@ -111,19 +113,23 @@ theorem foreign_next (foreign : p.env.owner ≠ me) (h : step p = .next q) :
 /-- A foreign frame can only pay the account while entering it, and whatever
     it enters is either foreign or an own frame of the contract. -/
 theorem foreign_enter (foreign : p.env.owner ≠ me) (h : step p = .enter t) :
-    Routed me t.child ∧ t.suspended.env.owner = p.env.owner ∧
+    Routed me t.entry t.child ∧ t.suspended.env.owner = p.env.owner ∧
     account me t.suspended.journal = account me p.journal ∧
     ∃ value, account me t.entry = (account me p.journal).credit value := by
   have e := entered (entered_step h)
   have same : account me t.suspended.journal = account me p.journal := by rw [e.touch]; rfl
   refine ⟨?_,e.owner,same,?_⟩
-  · have route := e.dispatch
-    intro own
+  · intro own
+    have route := e.dispatch
     unfold Frame.child at route
     split at route
-    · split at route <;> try contradiction
+    next n eq =>
+      refine ⟨?_,own ▸ enter_held h (by rw [eq]; nofun)⟩
+      split at route <;> try contradiction
       rw [←Option.some.inj route] at own ⊢; exact own
-    · rw [←Option.some.inj route] at own ⊢; exact own
+    next eq =>
+      refine ⟨?_,own ▸ enter_held h (by rw [eq]; nofun)⟩
+      rw [←Option.some.inj route] at own ⊢; exact own
     · rw [←Option.some.inj route] at own; exact absurd own foreign
   · have src : t.suspended.env.owner ≠ me := e.owner ▸ foreign
     rw [←same]
@@ -167,7 +173,7 @@ def children (entry : State) : Nat → Process → List Call
 
 /-- Every frame that a call may lead to keeps the account within the rules. -/
 def Rely (me : Address) (asked : List Bytes) (R : Rules) (gas : Nat) : Prop :=
-  ∀ {e : State} {c : Frame} {b : Outcome}, c.gas < gas → Routed me c → Sane e c → R.Inv (account me e) →
+  ∀ {e : State} {c : Frame} {b : Outcome}, c.gas < gas → Routed me e c → Sane e c → R.Inv (account me e) →
     (∀ x ∈ hashed e (start e c), x ∈ asked) → run e c = some b →
     R.Inv (account me b.pending) ∧ R.Rel (account me e) (account me b.pending)
 
@@ -177,10 +183,10 @@ structure Disciplined (me : Address) (asked : List Bytes) (R : Rules) : Prop whe
   refl : ∀ s, R.Rel s s
   trans : ∀ {s u v}, R.Rel s u → R.Rel u v → R.Rel s v
   credit : ∀ {s} v, R.Inv s → R.Inv (s.credit v) ∧ R.Rel s (s.credit v)
-  frame : ∀ {j : State} {f : Frame} {a : Outcome}, Own me f → Sane j f → R.Inv (account me j) →
+  frame : ∀ {j : State} {f : Frame} {a : Outcome}, Own me f → f.value ≤ j.ledger.balance me → Sane j f → R.Inv (account me j) →
     (∀ x ∈ hashed j (start j f), x ∈ asked) → run j f = some a → Rely me asked R f.gas →
     R.Meets j f a ∧
-    (∀ t ∈ children j (f.gas+1) (start j f), Routed me t.child ∧ R.Inv (account me t.entry)) ∧
+    (∀ t ∈ children j (f.gas+1) (start j f), Routed me t.entry t.child ∧ R.Inv (account me t.entry)) ∧
     R.Inv (account me a.pending) ∧ R.Rel (account me j) (account me a.pending)
 
 /-- The specification for the frames it speaks about. -/
@@ -197,7 +203,7 @@ variable {asked : List Bytes} {R : Rules}
 
 /-- `Kept` for all calls with less than the given gas. -/
 private def Below (me : Address) (asked : List Bytes) (R : Rules) (gas : Nat) : Prop :=
-  ∀ {e : State} {c : Frame} {b : Outcome}, c.gas < gas → Routed me c → Sane e c → R.Inv (account me e) →
+  ∀ {e : State} {c : Frame} {b : Outcome}, c.gas < gas → Routed me e c → Sane e c → R.Inv (account me e) →
     (∀ x ∈ hashed e (start e c), x ∈ asked) → run e c = some b → Kept R me e c b
 
 theorem run_native (h : run j f = some a) : precompile f.codeAt = false := by
@@ -218,7 +224,7 @@ private theorem executed (h : run j f = some a) : Executed j f a :=
 /-- The facts about one entered call that both kinds of callers need. -/
 private theorem below_enter {gas : Nat} (ih : Below me asked R gas) (act : step p = .enter t)
     (fit : Fit p)
-    (cap : p.env.gas ≤ gas) (routed : Routed me t.child) (inv : R.Inv (account me t.entry))
+    (cap : p.env.gas ≤ gas) (routed : Routed me t.entry t.child) (inv : R.Inv (account me t.entry))
     (known : ∀ x ∈ hashed entry p, x ∈ asked) (done : eval entry p = some a) :
     ∃ b, run t.entry t.child = some b ∧ Kept R me t.entry t.child b ∧
       eval entry (resume t b) = some a ∧ (resume t b).env.gas < p.env.gas ∧ Fit (resume t b) ∧
@@ -238,7 +244,7 @@ private theorem below_enter {gas : Nat} (ih : Below me asked R gas) (act : step 
 
 private theorem own_walk {gas : Nat} (ih : Below me asked R gas) (fuel : Nat) (p : Process)
     (a : Outcome) (low : p.env.gas < fuel) (cap : p.env.gas ≤ gas) (fit : Fit p)
-    (ok : ∀ t ∈ children entry fuel p, Routed me t.child ∧ R.Inv (account me t.entry))
+    (ok : ∀ t ∈ children entry fuel p, Routed me t.entry t.child ∧ R.Inv (account me t.entry))
     (known : ∀ x ∈ hashed entry p, x ∈ asked) (done : eval entry p = some a) :
     Watched (R.protect me) entry p a := by
   induction fuel generalizing p with
@@ -319,7 +325,7 @@ private theorem below (D : Disciplined me asked R) (gas : Nat) : Below me asked 
     · have rely : Rely me asked R c.gas := fun h r s i k d =>
         have kept := ih (Nat.lt_of_lt_of_le h cap) r s i k d
         ⟨kept.inv,kept.rel⟩
-      obtain ⟨meets,ok,inv',rel⟩ := D.frame ⟨own,routed own⟩ sane inv known ran rely
+      obtain ⟨meets,ok,inv',rel⟩ := D.frame ⟨own,(routed own).1⟩ (routed own).2 sane inv known ran rely
       exact ⟨fun _ => meets,own_walk ih _ _ _ (Nat.lt_succ_self _) cap sane.start ok known (run_eval ran),
         inv',rel⟩
     · have ⟨tree,inv',rel⟩ := foreign_walk D ih _ _ _ (Nat.lt_succ_self _) cap sane.start own inv inv
@@ -328,7 +334,7 @@ private theorem below (D : Disciplined me asked R) (gas : Nat) : Below me asked 
 
 /-- Any call in any world keeps the rules of the contract, and every own frame
     in its call tree meets the specification. -/
-theorem Disciplined.call (D : Disciplined me asked R) (routed : Routed me f) (sane : Sane j f)
+theorem Disciplined.call (D : Disciplined me asked R) (routed : Routed me j f) (sane : Sane j f)
     (inv : R.Inv (account me j)) (known : ∀ x ∈ hashed j (start j f), x ∈ asked)
     (ran : run j f = some a) : Kept R me j f a :=
   below D (f.gas+1) (Nat.lt_succ_self _) routed sane inv known ran

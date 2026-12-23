@@ -7,9 +7,9 @@ The first line of each source in tests/core/small says what it is. A source that
 is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
 A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
-It may add "in blocks of N gas", and then it and its imports are built for that limit.
 The report of a VERIFIED source has to show a successful call of every method, except for those that
-the line names after "without a successful".
+the line names: "// VERIFIED without a successful reset()".
+Any of the three may add options of the driver: "// VERIFIED with --clock 64". The imports get them too.
 A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
@@ -21,7 +21,7 @@ import time
 
 from core_suite import BOUND, DRIVER, ROOT, Failure, outcome, uncalled
 
-MARKS = r"// (VERIFIED(?: without a successful (.+))?|OPEN|REFUSED ([a-z-]+)(?: in blocks of (\d+) gas)?)"
+MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+))(?: with (--[a-z-]+ \w+))?(?: without a successful (.+))?"
 
 
 def children(source):
@@ -31,17 +31,17 @@ def children(source):
     return [path for path in found if re.search(rf"\b(create|upgrade from) {path.stem}\b", text)]
 
 
-def build(source, folder, seconds, limit=()):
+def build(source, folder, seconds, options=()):
     """Build one package, after those that it needs. The packages, or a rejection."""
     linked = {}
     for path in children(source):
-        rows, data = build(path, folder, seconds, limit)
+        rows, data = build(path, folder, seconds, options)
         if data["status"] != "verified":
             return linked, data
         linked |= rows
     flags = [x for path, package in linked.items() for x in ("--callee", path, package)]
     package = folder / source.stem
-    run = subprocess.run([*BOUND, *DRIVER, "build", source, package, *flags, *limit], cwd=ROOT,
+    run = subprocess.run([*BOUND, *DRIVER, "build", source, package, *flags, *options], cwd=ROOT,
                          capture_output=True, text=True, timeout=seconds)
     return linked | {source: package}, outcome("build", run.returncode, run.stdout)
 
@@ -52,24 +52,24 @@ def sources():
     found = {}
     for path in sorted((ROOT / "tests/core/small").glob("*.hence")):
         mark = re.fullmatch(MARKS, path.read_text().split("\n", 1)[0])
-        found[path] = (mark[1].split()[0], mark[3]) if mark else (None, None)
+        found[path] = (mark[1].split()[0], mark[2]) if mark else (None, None)
     return found
 
 
 def attempt(source, seconds):
     """What the driver says about one source: whether it verifies as its first line says, the reason if not, and a text about it."""
     mark = re.match(MARKS, source.read_text())
-    limit = ("--block-gas-limit", mark[4]) if mark and mark[4] else ()
+    options = mark[3].split() if mark and mark[3] else ()
     with TemporaryDirectory(dir=ROOT / ".work", prefix="small-") as tmp:
         try:
-            _, data = build(source, Path(tmp), seconds, limit)
+            _, data = build(source, Path(tmp), seconds, options)
         except subprocess.TimeoutExpired:
             return False, None, f"no answer in {seconds} seconds"
         except Failure as exc:
             return False, None, str(exc)
     if data["status"] == "verified":
         shown = uncalled(data)
-        expected = mark[2].split(", ") if mark and mark[2] else []
+        expected = mark[4].split(", ") if mark and mark[4] else []
         return shown == expected, None, f"no successful call of {', '.join(shown) or 'any other method'}, expected of {', '.join(expected) or 'none'}"
     row = next(iter(data.get("open", ())), {})
     return False, data.get("reason"), f"{data.get('reason')} in {row.get('method')}: {row.get('goal')}"
