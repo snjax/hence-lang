@@ -55,7 +55,7 @@ variable {j : State} {p : Process} {asset : Address} {ret : Nat} {tail : List Na
 theorem transferKeeping {req : Transfer.Request} (ok : leaf p.journal.ledger.code asset = true)
     (done : ∀ q, q.env.owner = p.env.owner → q.journal.ledger.code = p.journal.ledger.code →
       q.journal.ledger.balance = p.journal.ledger.balance →
-      (∀ x, x ≠ asset → (project q.journal x).current = (project p.journal x).current) →
+      (∀ x, x ≠ asset → Gate.Intact x p.journal.ledger q.journal.ledger) →
       Closed j (k q)) : Closed j (token j p asset req ret tail k) := by
   let q := Token.ready p asset req ret tail
   have same : (Transfer.entry q asset).ledger = p.journal.ledger := by
@@ -91,11 +91,12 @@ theorem transferKeeping {req : Transfer.Request} (ok : leaf p.journal.ledger.cod
       · exact funds
       · exact congrArg Ledger.balance same
     · intro x away
-      change (a.finish (q.journal.touch asset)).ledger.state.current x = p.journal.ledger.state.current x
+      change Gate.Intact x p.journal.ledger (a.finish (q.journal.touch asset)).ledger
       unfold Attempt.finish
       split
-      · exact (keep x away).persistent
-      · exact congrArg (fun l => l.state.current x) same
+      · exact keep x away
+      · rw [show (q.journal.touch asset).ledger = p.journal.ledger from same]
+        exact Gate.Intact.refl _ _
   · exact rejected
 
 theorem queryKeeping {x : Nat} (ok : leaf p.journal.ledger.code asset = true)

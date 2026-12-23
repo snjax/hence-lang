@@ -42,7 +42,7 @@ def Agreement (j : State) (f : Frame) (s : DSL.State) (token : Address)
   else if f.gas < g then run j f = some ⟨j,.exception,0,[]⟩
   else Resolution j (entry j f d e) token d e n (Model j f s token d e) (run j f)
 
-private theorem entryContext (j : State) (f : Frame) (d : Direction) (e : Exact) :
+theorem entryContext (j : State) (f : Frame) (d : Direction) (e : Exact) :
     (entry j f d e).journal = j ∧ (entry j f d e).env.owner = f.owner := by
   have staged (g : Nat) (b : EVM.Frame) :
       (next (start j f) g b j).journal = j ∧ (next (start j f) g b j).env.owner = f.owner :=

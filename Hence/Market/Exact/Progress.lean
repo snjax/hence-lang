@@ -21,6 +21,39 @@ def leaf (code : Address → Bytes) (addr : Address) : Bool :=
 def receiver (code : Address → Bytes) (addr : Address) : Bool :=
   !Calls.precompile addr && Coverage.emptyInput (code addr)
 
+/-- On a callback the gate determines the exit before the fallback can
+    run. Check the jump as well as the target bytes, including PUSH data. -/
+def rejectsCallback (c : Bytes) :=
+  let pc := EVM.read 1 (c.drop 3)
+  IR.Region.sees c 0 [.op 0x5f,.op 0x5c,.lit 1 pc,.op 0x57] && IR.Region.reject c pc
+
+theorem rejectsCallback.installed {c : Bytes} (pass : rejectsCallback c = true) :
+    Gate.Installed c (EVM.read 1 (c.drop 3)) := by
+  simp only [rejectsCallback,IR.Region.sees,IR.Region.reject,Bool.and_eq_true,
+    decide_eq_true_eq] at pass
+  obtain ⟨⟨a,b,⟨u,_⟩,v,_⟩,⟨x,y,z,r,_⟩,dest⟩ := pass
+  exact ⟨⟨a,b,u,rfl,v,dest⟩,⟨x,y,z,r⟩⟩
+
+/-- A definite exit can be a refusal. A nonzero transient word only suffices
+    for code with the exact gate at entry and a verified rejection arm. -/
+def paymentTarget (j : State) (x : Address) :=
+  receiver j.ledger.code x ||
+    (!Calls.precompile x && j.ledger.state.transient x 0 != 0 && rejectsCallback (j.ledger.code x))
+
+theorem paymentTarget.keep {j q : State} {x : Address} (ok : paymentTarget j x = true)
+    (img : q.ledger.code x = j.ledger.code x)
+    (slot : q.ledger.state.transient x 0 = j.ledger.state.transient x 0) :
+    paymentTarget q x = true := by
+  simpa only [paymentTarget,receiver,img,slot] using ok
+
+theorem paymentTarget.acquire {j : State} {x : Address} (ok : paymentTarget j x = true)
+    (owner : Address) : paymentTarget (writeTransient j owner 0 1) x = true := by
+  by_cases same : x = owner
+  · simp only [paymentTarget,receiver,writeTransient,same,eq_self,and_self,↓reduceIte,
+      Bool.or_eq_true,Bool.and_eq_true] at ok ⊢
+    exact ok.imp_right fun h => ⟨⟨h.1.1,rfl⟩,h.2⟩
+  exact paymentTarget.keep ok rfl (by simp [writeTransient,same])
+
 /-- The lookup argument is fixed before the STATICCALL. The branch taken
     by a successful read may differ between tokens. A single storage read
     can be covered even when another branch deploys a contract. -/
@@ -86,8 +119,8 @@ theorem transfer {req : Transfer.Request} (ok : leaf p.journal.ledger.code asset
   · exact low (done _)
   · exact rejected
 
-theorem query {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
-    (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → q.env.sender = p.env.sender →
+theorem queryLedger {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
+    (done : ∀ q, q.journal.ledger = p.journal.ledger → q.env.sender = p.env.sender →
       Closed j (k q)) : Closed j (Exact.query j p asset x ret tail k) := by
   obtain ⟨a,ran⟩ := runLeaf (j:=Query.entry p asset) (f:=Query.child p asset)
     ok rfl
@@ -101,8 +134,13 @@ theorem query {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
   split
   next result =>
     obtain ⟨n,val⟩ := Option.isSome_iff_exists.mp result
-    exact low (done _ (congrArg Ledger.code (Query.preserved ran val x ret tail).ledger) rfl)
+    exact low (done _ (Query.preserved ran val x ret tail).ledger rfl)
   · exact rejected
+
+theorem query {x : Nat} (ok : leaf p.journal.ledger.code asset = true)
+    (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → q.env.sender = p.env.sender →
+      Closed j (k q)) : Closed j (Exact.query j p asset x ret tail k) :=
+  queryLedger ok fun q ledger sender => done q (congrArg Ledger.code ledger) sender
 
 theorem registry {target : Address} {cont : Process → Nat → Option Outcome}
     (ok : factoryRead p.journal.ledger.code target asset = true)
@@ -126,15 +164,26 @@ theorem registry {target : Address} {cont : Process → Nat → Option Outcome}
     exact low (done _ _ eq)
   all_goals exact rejected
 
-theorem send {n : Nat} (ok : receiver p.journal.ledger.code asset = true)
+theorem sendTo {n : Nat} (ok : paymentTarget p.journal asset = true)
     (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → Closed j (k q)) :
     Closed j (Exact.send j p asset n tail k) := by
   have installed : (Send.entry p asset n).ledger.code = p.journal.ledger.code := by
     simp only [Send.entry,Ledger.transfer]
     split <;> rfl
-  obtain ⟨native,covered⟩ := Bool.and_eq_true_iff.mp ok
-  obtain ⟨a,ran⟩ := Coverage.emptyInput_total (j:=Send.entry p asset n) (f:=Send.child p asset n)
-    covered rfl (congrFun installed asset) (by simpa [Send.child] using native)
+  have defined : ∃ a, run (Send.entry p asset n) (Send.child p asset n) = some a := by
+    rcases Bool.or_eq_true_iff.mp ok with old | held
+    · obtain ⟨native,covered⟩ := Bool.and_eq_true_iff.mp old
+      exact Coverage.emptyInput_total covered rfl (congrFun installed asset)
+        (by simpa [Send.child] using native)
+    simp only [Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at held
+    obtain ⟨⟨native,busy⟩,gate⟩ := held
+    have g := rejectsCallback.installed gate
+    rw [← installed] at g
+    exact ⟨_,g.run_locked native (by
+      change (Send.entry p asset n).ledger.state.transient asset 0 ≠ 0
+      simp only [Send.entry,Ledger.transfer]
+      split <;> exact busy)⟩
+  obtain ⟨a,ran⟩ := defined
   unfold Exact.send
   split
   · exact exception
@@ -147,6 +196,11 @@ theorem send {n : Nat} (ok : receiver p.journal.ledger.code asset = true)
     rw [ite_eq_left success,installed] at same
     exact low (done _ same)
   · exact rejected
+
+theorem send {n : Nat} (ok : receiver p.journal.ledger.code asset = true)
+    (done : ∀ q, q.journal.ledger.code = p.journal.ledger.code → Closed j (k q)) :
+    Closed j (Exact.send j p asset n tail k) :=
+  sendTo (Bool.or_eq_true_iff.mpr (.inl ok)) done
 
 end Closed
 end Hence.Market.Exact

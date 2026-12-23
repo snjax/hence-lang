@@ -1,16 +1,17 @@
 import Hence.Market.Route.InputProgress
 import Hence.Market.NetworkDelivery
 
-/-! Derive definite routed input forecasts from an audited prefix. -/
+/-! Derive definite forecasts for routed orders from an audited prefix. -/
 namespace Hence.Market.Replay.Next
 open IR.Auto IR.Auto.ServiceReplay Proof World World.Execution
 set_option maxRecDepth 32000
 attribute [local irreducible] run project Route.Costed.execute
 
-/-- Check all potential external calls for an exact-input order against
+/-- Check all potential external calls for a routed order against
     the pools audited at this prefix. For a potentially live purchase,
     the peer must be separate from the source pool and input token, both
     token runtimes must be local, and the pooled ETH must fit a word.
+    Exact-output orders must also cover the price query and any refund.
     Early exits need fewer premises. A pass can end in an exception. -/
 def checkRouteInput (registry : Registry.Config) (roots : List Bundle.Item)
     (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=
@@ -67,7 +68,7 @@ theorem AfterPrefixesAt.routeInputs {initial : Bundle.Item → DSL.State} {roots
   obtain ⟨_,s,_,_,valid,rep,_⟩ := facts who ready covers peer present
   exact ⟨_,s,rep,valid⟩
 
-/-- Try the input-only route check before the existing next-receipt
+/-- Try static route admission before the existing next-receipt
     check, which may execute a whole frame. -/
 def checkNextWith (registry : Registry.Config) (roots : List Bundle.Item)
     (who : List Nat) (owner : Address) (k : State) (i : Request) : Bool :=

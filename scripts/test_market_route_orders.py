@@ -15,6 +15,42 @@ namespace Hence.Request
 open IR.Auto IR.Auto.Batch IR.Auto.ServiceReplay Market.Replay World World.Execution
 open Market.Route.Trade
 
+namespace Callback
+
+-- A jump over a rejecting arm must land on an actual JUMPDEST.
+-- Changing byte 6 to PUSH4 places the same apparent target inside data.
+def probe (c : Bytes) (n : Nat) (x : Address) : Bool :=
+  let k : State := {ledger := {state := {}, code := fun _ => c}}
+  Market.Exact.paymentTarget (writeTransient k x 0 n) x
+
+def valid : Bytes := [0x5f,0x5c,0x60,7,0x57,0xf1,0x00,0x5b,0x5f,0x5f,0xfd]
+def data : Bytes := valid.set 6 0x63
+
+#guard Market.Exact.rejectsCallback valid
+#guard !Market.Exact.rejectsCallback data
+#guard !probe valid 0 100
+#guard probe valid 1 100
+#guard probe valid 2 100
+#guard !probe valid 1 1
+#guard !probe data 1 100
+#guard !probe (valid.set 4 0x56) 1 100
+#guard !probe (valid.set 10 0x00) 1 100
+#guard probe [] 0 100
+
+def refund (gas : Nat) : Option (Exit × Nat × Nat) :=
+  let src : Address := 100
+  let peer : Address := 200
+  let j : State := {ledger := {state := {}, code := fun _ => valid, balance := fun _ => 100000}}
+  let p := Execution.start (writeTransient j src 0 1) ⟨peer,peer,src,100,[],100000,false⟩
+  (run (Send.entry p src 5) {(Send.child p src 5) with gas}).map fun o =>
+    (o.exit, o.gasLeft, o.observed.length)
+
+#guard refund 119 == some (.exception,0,0)
+#guard refund 120 == some (.reverted [],0,0)
+#guard refund 2300 == some (.reverted [],2180,0)
+
+end Callback
+
 -- Use the same premise available at every covered Market prefix.
 example {owner : Address} {k : State} (h : Next.Routes accountBook owner k) :
     Next.RouteOrders accountBook tokenSites owner k := Next.routeOrders h
@@ -45,6 +81,9 @@ private def admission (k : State) (i : Request) (kind : Market.Route.Kind) (p : 
   let full := {k with ledger.balance := fun t =>
     if t == p.peer then EVM.modulus - k.ledger.balance owner else k.ledger.balance t}
   verify (!admitted full i) "possible balance overflow"
+  if kind.exact == .output then
+    let corrupt := change owner (Market.code.set 4 0x56)
+    verify (!admitted corrupt i) "unchecked refund target"
   let low := {i with frame.gas := 0}
   let some ([q],_) := driveJournal k [low] | throw "unsupported empty budget"
   verify (admitted k low && q.receipt.exit == .exception && q.receipt.observed.isEmpty)
@@ -134,7 +173,7 @@ private def starve (k : State) (i : Request) (kind : Market.Route.Kind)
     let some ([q],_) := driveJournal k [low] | throw "unsupported gas control"
     let y := q.receipt
     verify (!check k low) s!"budget accepted at child {n}"
-    verify (admitted k low == (kind.exact == .input)) s!"progress at exhausted child {n}"
+    verify (admitted k low) s!"progress at exhausted child {n}"
     if kind.exact == .output && n == 6 then
       -- The quote already warmed the token. This 273-gas balance query
       -- fits the ETH stipend. At this budget the CALL itself cannot start.
@@ -154,18 +193,17 @@ private def routes : Except String Unit := do
   let mut refused := 0
   let mut late := 0
   let mut gasCases := 0
-  let mut inputs := 0
+  let mut admissions := 0
   for (i,n) in xs.zipIdx, t in txs do
     let some ([q],b) := driveJournal k [i] | throw s!"unsupported mixed step {n}"
     if let some (.routed kind) := Next.routeRow i.frame then
       let p := path registry (i.credit k) i.frame kind
-      verify (admitted k i == (kind.exact == .input)) s!"input progress {n}"
+      verify (admitted k i) s!"route progress {n}"
       let next := Next.checkNextWith registry serviceRoots accountBook i.frame.owner k
       verify (next i && !next {i with frame.codeAt := site4.target}) s!"combined progress {n}"
-      if kind.exact == .input then
-        inputs := inputs + 1
-        verify (!Coverage.Suffix.checks 1 (i.credit k) i.frame) "one instruction unexpectedly enough"
-        if q.receipt.exit.success then admission k i kind p
+      admissions := admissions + 1
+      verify (!Coverage.Suffix.checks 1 (i.credit k) i.frame) "one instruction unexpectedly enough"
+      if q.receipt.exit.success then admission k i kind p
       let o := q.receipt
       let want := Next.routePrediction registry k i kind
       verify (check k i && decide (Next.OrderForecast.Trace want o)) s!"unconfirmed route {n}"
@@ -178,6 +216,26 @@ private def routes : Except String Unit := do
         verify (decide (Delivered k i p a o) &&
           (if kind.exact == .input then a.sold else a.bought) == 10^15 &&
           (if kind.exact == .input then a.bought else a.sold) == a.result) s!"fill {n}"
+        -- Replay the peer call with one wei more or less. Overpayment
+        -- triggers a refund against the source pool's held gate.
+        if kind.exact == .output then
+          let some paid := o.observed.find? (fun c => c.frame.value != 0) | throw "no child payment"
+          verify (paid.frame.value == a.ether && paid.frame.owner == p.peer &&
+            paid.frame.sender == i.frame.owner) "wrong charged frame"
+          let parent := i.frame.owner
+          let src := writeTransient (i.credit k) parent 0 1
+          let proc := Execution.start src i.frame
+          let pay := fun n => run (PeerCall.entry proc p.peer n) {paid.frame with value := n}
+          let some equal := pay a.ether | throw "undefined payment"
+          let some extra := pay (a.ether + 1) | throw "undefined extra"
+          let some short := pay (a.ether - 1) | throw "undefined short"
+          verify (equal.exit.success && equal.observed.length == 2 &&
+            short.exit == .reverted [] && short.observed.length == 1 &&
+            extra.exit == .reverted [] && extra.observed.length == 2) "off-by-one settlement"
+          let some refund := extra.observed.getLast? | throw "missing refund"
+          verify (refund.frame.owner == parent && refund.frame.gas == 2300 &&
+            refund.frame.value == 1 && refund.exit == .reverted [] && refund.gasLeft == 2180)
+            "expected a locked refund"
         selectors := kind :: selectors
         if n == 130 || n == 138 then collection k i kind p a
         if n == 130 || n == 154 then mutations k i kind p a o
@@ -192,12 +250,12 @@ private def routes : Except String Unit := do
         if o.observed.any (fun c => c.frame.value != 0) then late := late + 1
     k := b
   verify (selectors.length == 8 && selectors.eraseDups.length == 8 &&
-    refused == 25 && late == 4 && gasCases == 23 && inputs == 17) "route coverage"
+    refused == 25 && late == 4 && gasCases == 23 && admissions == 33) "route coverage"
 
 #eval show IO Unit from do
   match routes with
   | .error message => throw (IO.userError message)
-  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls, 17 static admissions"
+  | .ok _ => IO.println "8 routed fills, 25 reverts including 4 late, 23 gas controls, 33 static admissions"
 
 end Hence.Request
 """

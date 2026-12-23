@@ -13,14 +13,27 @@ set_option maxHeartbeats 450000
 attribute [local irreducible] run project
 
 namespace Meter
-def paymentCovered (k : Arm) (code : Address → Bytes) (sender recipient : Address) : Bool :=
+def paymentCovered (k : Arm) (j : State) (sender recipient : Address) : Bool :=
   match k with
-  | .ether .output _ => receiver code sender
-  | .token .. => receiver code recipient
+  | .ether .output _ => paymentTarget j sender
+  | .token .. => paymentTarget j recipient
   | _ => true
 
 variable {j : State} {d : Snapshot} {p : Process} {asset dst : Address} {sold bought n : Nat}
     {k : Arm}
+
+private theorem coveredAfterRead {q : Process} {target : Address}
+    (ok : paymentCovered k p.journal p.env.sender target = true)
+    (ledger : q.journal.ledger = (requesting d k p).journal.ledger)
+    (sender : q.env.sender = (requesting d k p).env.sender) :
+    paymentCovered k q.journal q.env.sender target = true := by
+  have holds {x : Address} (a : paymentTarget p.journal x = true) :
+      paymentTarget q.journal x = true :=
+    paymentTarget.keep (paymentTarget.acquire a p.env.owner)
+      (by rw [ledger]; rfl) (by rw [ledger]; rfl)
+  rw [sender]
+  change paymentCovered k q.journal p.env.sender target = true
+  cases k <;> (try cases ‹DSL.Exchange.Exact›) <;> first | rfl | exact holds ok
 
 private theorem deliverClosed (ok : leaf p.journal.ledger.code asset = true) :
     Closed j (deliver j asset sold bought n dst p) :=
@@ -31,22 +44,22 @@ private theorem collectClosed (ok : leaf p.journal.ledger.code asset = true) :
   .low (.transfer ok (fun _ => .returned))
 
 private theorem settleClosed (ok : leaf p.journal.ledger.code asset = true)
-    (paid : paymentCovered k p.journal.ledger.code p.env.sender dst = true) :
+    (paid : paymentCovered k p.journal p.env.sender dst = true) :
     Closed j (settle j asset d k n dst p) := by
   cases k <;> (try cases ‹DSL.Exchange.Exact›) <;>
     simp only [settle,limit] <;> split <;> try exact .rejected
   all_goals first
     | exact .low (deliverClosed ok)
-    | exact .low (.low (.send paid fun q eq => collectClosed (eq.symm ▸ ok)))
+    | exact .low (.low (.sendTo paid fun q eq => collectClosed (eq.symm ▸ ok)))
     | skip
   unfold refund
   dsimp only
   split
-  · exact .low (.low (.send paid fun q eq => .low (deliverClosed (eq.symm ▸ ok))))
+  · exact .low (.low (.sendTo paid fun q eq => .low (deliverClosed (eq.symm ▸ ok))))
   · exact .low (.low (.low (deliverClosed ok)))
 
 private theorem pricedClosed (ok : leaf p.journal.ledger.code asset = true)
-    (paid : paymentCovered k p.journal.ledger.code p.env.sender (recipient d k) = true) :
+    (paid : paymentCovered k p.journal p.env.sender (recipient d k) = true) :
     Closed j (priced j asset d k p) := by
   unfold priced
   dsimp only
@@ -57,7 +70,7 @@ private theorem pricedClosed (ok : leaf p.journal.ledger.code asset = true)
 def children (d : Snapshot) (k : Arm) (p : Process) (asset : Address) : Bool :=
   !k.accepted d || p.env.readOnly ||
     (leaf p.journal.ledger.code asset &&
-      paymentCovered k p.journal.ledger.code p.env.sender (recipient d k))
+      paymentCovered k p.journal p.env.sender (recipient d k))
 
 theorem tradeClosed (pass : children d k p asset = true) :
     Closed j (trade j asset d k p) := by
@@ -71,12 +84,12 @@ theorem tradeClosed (pass : children d k p asset = true) :
       split
       · exact .exception
       simp only [children,accept,Bool.not_true,mutable,Bool.false_or,Bool.and_eq_true] at pass
-      refine .query ?_ ?_
+      refine .queryLedger ?_ ?_
       · exact pass.1
       intro q eq sender
       apply pricedClosed
       · rw [eq]; exact pass.1
-      · rw [eq,sender]; exact pass.2
+      · exact coveredAfterRead pass.2 eq sender
   · exact .rejected
 
 end Meter
