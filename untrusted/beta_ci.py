@@ -79,6 +79,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_properties.py"),
         (*PY, "tests/core/spec/test_claims.py", "--stored"),
     ],
+    # Every invariant of the examples as a property. This takes long, so a push does not run it.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
