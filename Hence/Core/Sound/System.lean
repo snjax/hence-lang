@@ -48,12 +48,15 @@ structure Package.Endowed (P : Package) (init : Bytes) (need : Nat) (kids : List
   creation : P.creationPrice init + need + births kids P.spec.creation.body ≤ P.block
   methods : ∀ m ∈ P.spec.methods,
     Package.callPrice m + (P.gas.lookup m.canonical).getD 0 + births kids m.body ≤ P.block
+  receive : ∀ m ∈ P.spec.receive.toList, 21000 + P.bare + births kids m.body ≤ P.block
 
 instance (P : Package) (init : Bytes) (need : Nat) (kids : List Child) :
     Decidable (P.Endowed init need kids) :=
   decidable_of_iff (P.creationPrice init + need + Package.births kids P.spec.creation.body ≤ P.block ∧
-    ∀ m ∈ P.spec.methods, Package.callPrice m + (P.gas.lookup m.canonical).getD 0 +
-      Package.births kids m.body ≤ P.block) ⟨fun ⟨a,b⟩ => ⟨a,b⟩,fun ⟨a,b⟩ => ⟨a,b⟩⟩
+    (∀ m ∈ P.spec.methods, Package.callPrice m + (P.gas.lookup m.canonical).getD 0 +
+      Package.births kids m.body ≤ P.block) ∧
+    ∀ m ∈ P.spec.receive.toList, 21000 + P.bare + Package.births kids m.body ≤ P.block)
+    ⟨fun ⟨a,b,c⟩ => ⟨a,b,c⟩,fun ⟨a,b,c⟩ => ⟨a,b,c⟩⟩
 
 /-- The widest storage records decide how many hashes may collide. -/
 def Package.width (P : Package) : List Child → Nat
@@ -64,7 +67,7 @@ structure Package.System (P : Package) (init : Bytes) (need : Nat) (kids : List 
   main : P.Certificate init need
   /-- The creator deploys exactly the certified initcodes. -/
   names : P.children = kids.map fun k => (k.name,k.init)
-  each : ∀ k ∈ kids, k.package.Certificate k.init k.need ∧ k.package.Isolated k.init
+  each : ∀ k ∈ kids, k.package.Certificate k.init k.need
   endowed : P.Endowed init need kids
 
 /-- The contract follows its specification, and so does every contract created
@@ -123,9 +126,9 @@ theorem Package.System.assurance {P : Package} {init : Bytes} {need : Nat} {kids
       (safe : ¬ Collides H (P.width kids) asked) : P.Together init need kids o txs :=
     have wide := P.le_width kids
     ⟨system.main.conforms o txs made called fun h => safe (wider wide.1 h),asked,safe,fun j done =>
-      ⟨called j done,fun k m => (system.each k m).1.grows (system.each k m).2
+      ⟨called j done,fun k m => (system.each k m).grows
         (fun h => safe (wider (wide.2 k m) h)) txs j (called j done)⟩⟩
-  exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).1.guarantee,
+  exact ⟨system.main.guarantee,system.endowed,system.names,fun k m => (system.each k m).guarantee,
     fun asked o txs => exact_ _ asked o txs,
     fun A offline gas less cheap domain nodup cover H =>
       A.sound P init (P.width kids) (fun K o txs => P.Together (H := K) init need kids o txs)

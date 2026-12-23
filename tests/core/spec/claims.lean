@@ -9,17 +9,11 @@ private def number : Option Nat → Json
   | some n => .str (toString n)
   | none => .null
 
-private def readSource (file : TSyntax `str) (use : Hence.Core.Spec → TermElabM Unit) : CommandElabM Unit :=
-  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
-    match Spec.Import.parseFiles (← Spec.Import.readFiles file.getString) with
-    | .error (name,line,why) => logInfo m!"refused {name}: line {line}: {why}"
-    | .ok (p,_) => use p
-
-elab "read " file:str : command => readSource file fun p => logInfo m!"spec {p.json.compress}"
-
 /-- Tries one invariant, counted from 0, as a claim about the specification without it. -/
-elab "claim " file:str k:num : command => readSource file fun p => do
-  let some i := p.invariants[k.getNat]? | logInfo "refused: no such rule"
+elab "claim " file:str k:num : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
+  let .ok (p,_) := Spec.Import.parseFiles (← Spec.Import.readFiles file.getString) | throwError "the source is refused"
+  let some i := p.invariants[k.getNat]? | throwError "no such rule"
   let start ← IO.monoMsNow
   let row (status : String) (more : List (String × Json)) := do
     logInfo m!"claim {(Json.mkObj ([("status",.str status),("ms",toJson ((← IO.monoMsNow)-start))] ++ more)).compress}"

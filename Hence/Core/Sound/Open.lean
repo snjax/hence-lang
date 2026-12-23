@@ -1,4 +1,5 @@
 import Hence.Core.Sound.System
+import Hence.Core.Sound.Alone
 import Hence.Core.Sound.Says
 
 /-! Our contracts in an open world.
@@ -517,7 +518,7 @@ structure Certificate (cs : List Child) : Prop where
   names : (cs.map (·.name)).Nodup
   runtime : ∀ C ∈ cs, Frames C.package
   creation : ∀ C ∈ cs, C.package.Constructor C.init C.need
-  isolated : ∀ C ∈ cs, C.package.Isolated C.init
+  alone : ∀ C ∈ cs, C.package.Alone C.init
   affordable : ∀ C ∈ cs, C.package.Affordable C.init C.need
   endowed : ∀ C ∈ cs, C.package.Endowed C.init C.need cs
   wire : ∀ C ∈ cs, Abi.static C.package.spec = true

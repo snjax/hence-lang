@@ -11,37 +11,75 @@ open EVM (Bytes Hash)
 open World hiding Bytes
 open World.Execution Storage Sound
 
-/-- What a history of the bytecode `P` shows about the claims. The state is the one that the storage
-    represents. It satisfies the claims right after the creation, before and after every
-    transaction and at every call that a transaction to another contract makes. `Chain` says the
-    same about each single change since the creation, with the changes during a call. -/
-def Package.Shows (P : Package) (init : Bytes) (cs : List Spec.Claim) [H : Hash] (o : Order)
-    (txs : List Transaction) : Prop :=
-  o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true → P.Ticks (blockTime o.world) → P.Timed txs →
-    ∀ j, birth o (P.initcode init o) = some (.created j) → Lawful o.me txs j →
-      ∃ asked r, ¬ Collides H P.layout.fieldBits asked ∧ P.At asked (account o.me j) (.idle r) ∧
-        P.Endures (P.spec.Stands cs r) asked o.me txs r
+/-- What a property says about a contract in the state `s`. `Chain` holds every single change since
+    its creation, with those of calls that arrive during another one. -/
+def Package.Shows (P : Package) (cs : List Spec.Claim) (me : Address) (s : Spec.State) : Prop :=
+  (Spec.Valid P.spec s ∧ Spec.Claimed cs s) ∧ ∃ (now : Nat) (c : Spec.Ctx) (args : List Nat) (r : Spec.Outcome),
+    Genuine me now c ∧ (P.spec.create c args).Permits [] (.success r) ∧ Spec.Chain P.spec cs r.state s
 
-/-- The properties `xs` hold for the package. `Verified.guarantee` tells when a history conforms:
-    always, unless two hashed inputs collide, and it bounds how likely that is. -/
+/-- The specification alone allows no other states. -/
+theorem Spec.Fulfils.reached {P : Package} {cs : List Spec.Claim} {me : Address} {s : Spec.State}
+    (h : P.spec.Fulfils cs) (free : P.spec.assumes = []) (past : Open.Reached P me s) : P.Shows cs me s := by
+  induction past with
+  | @born now c args r real _ flow =>
+    have keeps := h.starts c args real.real
+    have ⟨g,e,same⟩ := flow
+    have nothing : ∀ f : Spec.Flow, f.after [] = some f := fun f => by cases f <;> rfl
+    rw [nothing] at e
+    rw [Option.some.inj e,same] at keeps
+    exact ⟨keeps.1,now,c,args,r,real,flow,.refl _⟩
+  | later _ moves ih =>
+    obtain ⟨good,now,c,args,r,real,flow,chain⟩ := ih
+    have more := h.moves free moves good
+    exact ⟨more.good good,now,c,args,r,real,flow,chain.trans more⟩
+
+/-- The properties `xs` hold for the package: in every history without a collision of two hashed
+    inputs, and `Open.Guarantee.likely` bounds how likely a collision is. The states are those that the
+    storage represents, at the end of the history and at every entry that finds the contract at rest.
+    The beginning of a history is a history, so the claims hold between any two transactions. An entry
+    during a call of the contract finds a state in the middle of a method, of which nothing is said.
+    A contract with certified callees has to belong to a closed group, as in `Open.Explained`. -/
 structure Carried (source text : String) (P : Package) (init : Bytes) (need : Nat) (skip : List (List Nat))
-    (xs : List Spec.Property) : Prop where
-  verified : Verified source P init need skip
+    (others : List (String × Child)) (xs : List Spec.Property) : Prop where
+  verified : VerifiedOpen source P init need skip others
   proved : Prove.Proved text xs
   same : ∀ x ∈ xs, x.spec = P.spec
-  holds : ∀ x ∈ xs, ∀ [H : Hash] (o : Order) (txs : List Transaction), P.Conforms init need o txs →
-    P.Shows init x.claims o txs
+  now : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
+    let family := P.alone init need ++ others.map Prod.snd
+    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
+    ∀ G, Open.Closed asked log G → ∀ a C, (a,C) ∈ w.ours → G a C → C.package = P →
+      ∃ s, P.At asked (account a w.state) (.idle s) ∧ P.Shows x.claims a s
+  entered : ∀ x ∈ xs, ∀ [H : Hash] (asked : List Bytes) (j : State) (log : List Open.Deed) (w : Open.Chain),
+    let family := P.alone init need ++ others.map Prod.snd
+    Open.History family asked ⟨j,[]⟩ log w → ¬ Collides H (Open.width family) asked →
+    ∀ G, Open.Closed asked log G → ∀ v, .visit v ∈ log → G v.frame.owner v.contract → v.contract.package = P →
+      ∃ φ, P.At asked (account v.frame.owner v.world) φ ∧ ∀ s, φ = .idle s → P.Shows x.claims v.frame.owner s
+
+/-- All contracts from a package without certified callees and without assumptions are a closed group. -/
+theorem Open.Closed.free [Hash] {asked : List Bytes} {log : List Open.Deed} {P : Package} (free : P.peers = [])
+    (lawless : P.laws = []) : Open.Closed asked log fun _ C => C.package = P := by
+  intro v _ same φ _
+  refine .always fun q r => ?_
+  unfold Package.bound
+  split
+  · intro p look; rw [same,free] at look; cases look
+  · intro m; rw [same,lawless] at m; cases m
+  · trivial
 
 theorem carry {source text : String} {P : Package} {init : Bytes} {need : Nat} {skip : List (List Nat)}
-    {xs : List Spec.Property} (verified : Verified source P init need skip) (proved : Prove.Proved text xs)
-    (test : (P.spec.assumes.isEmpty && xs.all fun x => x.spec == P.spec) = true) :
-    Carried source text P init need skip xs := by
+    {others : List (String × Child)} {xs : List Spec.Property} (verified : VerifiedOpen source P init need skip others)
+    (proved : Prove.Proved text xs) (test : (P.spec.assumes.isEmpty && xs.all fun x => x.spec == P.spec) = true) :
+    Carried source text P init need skip others xs := by
   simp only [Bool.and_eq_true,List.isEmpty_iff,List.all_eq_true,beq_iff_eq] at test
-  refine ⟨verified,proved,test.2,fun x m _ o txs conforms ok args ticks timed j made lawful => ?_⟩
-  have fulfils := proved.holds x m
-  rw [test.2 x m] at fulfils
-  obtain ⟨asked,r,safe,_,at_,endures⟩ := fulfils.deployed test.1 conforms ok args ⟨ticks,timed⟩ made lawful
-  exact ⟨asked,r.state,safe,at_,endures⟩
+  have fulfils (x) (m : x ∈ xs) : P.spec.Fulfils x.claims := test.2 x m ▸ proved.holds x m
+  refine ⟨verified,proved,test.2,fun x m _ asked j log w past safe G closed a C mem inside same => ?_,
+    fun x m _ asked j log w past safe G closed v mem inside same => ?_⟩
+  · obtain ⟨s,reached,at_⟩ := (verified.guarantee.exact asked j log w past safe).now G closed a C mem inside
+    subst same
+    exact ⟨s,at_,(fulfils x m).reached test.1 reached⟩
+  · obtain ⟨φ,at_,reached⟩ := ((verified.guarantee.exact asked j log w past safe).visits G closed v mem inside).phase
+    subst same
+    exact ⟨φ,at_,fun s e => (fulfils x m).reached test.1 (reached s e)⟩
 
 open Lean Meta Elab Command Term in
 /-- `core_carried name : verified proved` states the properties for the bytecode. -/
