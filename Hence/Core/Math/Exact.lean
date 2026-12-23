@@ -83,6 +83,15 @@ theorem first {v m i : Nat} (odd : v%2 = 1) (hm : m = v*3%modulus) (hi : i = m ^
   revert w
   decide
 
+/-- The high word of a product from its remainders by `2^256` and `2^256-1`. -/
+theorem high {a b l m t f h : Nat} (hl : l = a*b%modulus)
+    (hm : m = if modulus-1 = 0 then 0 else a*b%(modulus-1)) (ht : t = (m+modulus-l)%modulus)
+    (hf : f = flag (m < l)) (hh : h = (t+modulus-f)%modulus) (ha : a < modulus) (hb : b < modulus) :
+    h = a*b/modulus := by
+  rw [if_neg (by decide)] at hm
+  subst hl hm ht hf hh
+  exact Wide.high_eq ha hb
+
 section
 variable {h l r d q : Nat}
 
