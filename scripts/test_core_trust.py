@@ -12,6 +12,8 @@ in the statement, so such hints are refused, whatever the code does.
 The engine has to be compiled before (see scripts/core.py)."""
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -76,6 +78,15 @@ class Trust(unittest.TestCase):
                 reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
                 self.assertEqual(reports, [], err)
                 self.assertIn("layout: the storage layout keeps all entries apart and has a place for every table", errors)
+
+    def test_clock_in_the_past(self):
+        """A theorem for block times below 2^30 would be true and say nothing, since all blocks are later."""
+        for bits, message in ("30", "from 32 on"), ("64", "no such file"):
+            with self.subTest(bits):
+                run = subprocess.run([sys.executable, "-B", core.ROOT / "scripts/core.py", "build", "absent.hence", "absent", "--clock", bits],
+                                     capture_output=True, text=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(message, run.stderr)
 
     def test_instruction_outside_of_the_model(self):
         """The theorem would be empty for a run that leaves the model, so no reachable instruction may do that."""

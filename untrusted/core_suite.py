@@ -216,7 +216,7 @@ def load(path=MANIFEST):
             for row in case.get("impossible", ()):
                 need(row.keys() - {"methods"} == {"kind", "because"} and row["kind"] in KINDS - COMMON and row["because"],
                      f"{case['source']}: state why a kind of revert is impossible")
-            need(type(case.get("clock", 1)) is int and case.get("clock", 1) > 0, f"{case['source']}: invalid clock")
+            need(type(case.get("clock", 64)) is int and case.get("clock", 64) >= 32, f"{case['source']}: invalid clock")
             limits = case.get("gasBelow", {})
             need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
             others = callees(data, case)

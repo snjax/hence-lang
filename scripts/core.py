@@ -732,8 +732,9 @@ def main():
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
-    if args.clock is not None and args.clock < 1:
-        parser.error("--clock is a positive number of bits")
+    if args.clock is not None and args.clock < 32:
+        # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
+        parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
         raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
