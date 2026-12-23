@@ -69,6 +69,7 @@ private def byCases (g : MVarId) (p : Expr) (k : MVarId → M (Option Open)) : M
     set s
     let (h,g) ← side.mvarId!.intro1P
     let o ← g.withContext do
+      restrict (← instantiateMVars (← h.getType))
       let some g ← learn g (← h.getType) (.fvar h) | return none
       let some g ← refresh g | return none
       g.withContext (k g)
@@ -227,6 +228,8 @@ def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type,d.toExpr)
     let run : M (Option Open) := do
+      let p ← Refute.setup (hyps.map (·.1)) (mkConst ``False)
+      unless p.loose do modify ({· with problem := some p, models := p.models 6 200})
       let some g ← learnAll g hyps | return none
       let some g' ← settle g | return none
       if let some r ← loop? g' splits then return r
