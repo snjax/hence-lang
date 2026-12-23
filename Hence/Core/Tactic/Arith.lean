@@ -319,22 +319,64 @@ def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
       (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
+/-- Terms that a linear solver treats as unknowns. -/
+partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
+  if (lit? e).isSome then acc else
+  let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
+  let scaled := match bin? e ``HMul.hMul with
+    | some (a,b) => if (lit? a).isSome || (lit? b).isSome then some (a,b) else none
+    | none => none
+  match through <|> scaled with
+  | some (a,b) => linearAtoms b (linearAtoms a acc)
+  | none =>
+    let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
+      if (lit? b).isSome then some a else none
+    match part with
+    | some a => linearAtoms a acc
+    | none =>
+      match e with
+      | .app (.app (.const ``EVM.flag _) p) _ => linearAtoms p acc
+      | .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => linearAtoms b (linearAtoms a (linearAtoms c acc))
+      | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b | .app (.app (.const ``Iff _) a) b =>
+        linearAtoms b (linearAtoms a acc)
+      | .app (.const ``Not _) a => linearAtoms a acc
+      | .forallE _ a b _ => linearAtoms b (linearAtoms a acc)
+      | _ =>
+        match rel? e ``LE.le <|> rel? e ``LT.lt <|> eq? e with
+        | some (a,b) => linearAtoms b (linearAtoms a acc)
+        | none => acc.insert e
+
+/-- Replaces the unknowns of a linear problem by variables. The result is a statement about all
+values of them, with the terms to apply it to. Without this the kernel may compare two products or
+quotients by computing with them, which does not end for literals of this size. -/
+def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
+  let mut terms := #[]
+  let mut vars : ExprMap Expr := {}
+  for t in linearAtoms goal do
+    unless t.isFVar || t.hasLooseBVars do
+      if (← whnfR (← inferType t)).isConstOf ``Nat then
+        vars := vars.insert t (mkFVar (← mkFreshFVarId))
+        terms := terms.push t
+  let fvars := terms.map fun t => vars.getD t t
+  let body := (goal.replace fun t => vars.get? t).abstract fvars
+  return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
+
 /-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
 def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isProp d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
-  let goal := types.foldr (fun p t => .forallE `h p t .default) target
+  let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
     let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
     let params ← Grind.mkParams config (← Grind.getLiaExtensions)
-    let (_,m) ← g.mvarId!.introNP facts.length
+    let (_,m) ← g.mvarId!.introNP (terms.size + facts.length)
     let r ← m.withContext <| Grind.main m params
     if r.hasFailed then throwError "open"
     instantiateMVars g
-  return r.map fun p => mkAppN p facts.toArray
+  return r.map fun p => mkAppN p (terms ++ facts.toArray)
 
 /-- Runs `omega` on `goal` with the given proofs. The local context is not used: it still
 has the facts in their original form, and those cost the solver far more than they tell it. -/
@@ -415,32 +457,76 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
 
 
 
-/-- Terms that a linear solver treats as unknowns. -/
-partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
-  if (lit? e).isSome then acc else
-  let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
-  let scaled := match bin? e ``HMul.hMul with
-    | some (a,b) => if (lit? a).isSome || (lit? b).isSome then some (a,b) else none
-    | none => none
-  match through <|> scaled with
-  | some (a,b) => linearAtoms b (linearAtoms a acc)
-  | none =>
-    let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
-      if (lit? b).isSome then some a else none
-    match part with
-    | some a => linearAtoms a acc
-    | none =>
-      match e with
-      | .app (.app (.const ``EVM.flag _) p) _ => linearAtoms p acc
-      | .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => linearAtoms b (linearAtoms a (linearAtoms c acc))
-      | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b | .app (.app (.const ``Iff _) a) b =>
-        linearAtoms b (linearAtoms a acc)
-      | .app (.const ``Not _) a => linearAtoms a acc
-      | .forallE _ a b _ => linearAtoms b (linearAtoms a acc)
-      | _ =>
-        match rel? e ``LE.le <|> rel? e ``LT.lt <|> eq? e with
-        | some (a,b) => linearAtoms b (linearAtoms a acc)
-        | none => acc.insert e
+
+/-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
+a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
+structure Row where
+  coeffs : ExprMap Int := {}
+  mixed : ExprSet := {}
+  bound : Int := 0
+  equation : Bool := false
+
+private partial def Row.term (r : Row) (e : Expr) (c : Int) : Row :=
+  if let some n := lit? e then {r with bound := r.bound - c*n} else
+  match bin? e ``HAdd.hAdd, bin? e ``HMul.hMul with
+  | some (a,b), _ => (r.term a c).term b c
+  | _, some (a,b) =>
+    match lit? a, lit? b with
+    | some n, _ => r.term b (c*n)
+    | _, some n => r.term a (c*n)
+    | _, _ => {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
+  | _, _ =>
+    let us := linearAtoms e
+    if us.size = 1 && us.contains e then {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
+    else {r with mixed := us.fold (·.insert ·) r.mixed}
+
+private def Row.of (p : Expr) : Row :=
+  if let some (a,b) := rel? p ``LE.le then (Row.term {} a 1).term b (-1)
+  else if let some (a,b) := rel? p ``LT.lt then (Row.term {bound := -1} a 1).term b (-1)
+  else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
+  else {mixed := linearAtoms p}
+
+/-- Drops facts that cannot take part in a contradiction. There every unknown has to cancel: one on
+the greater side of a fact needs another fact with it on the smaller side, while one on the smaller
+side also cancels with `0 ≤ t`, which leaves the fact without it. -/
+def prune (facts : Array Expr) : MetaM (Array Expr) := do
+  let mut rows ← facts.mapM fun f => do return (f,Row.of (← instantiateMVars (← inferType f)))
+  let mut seen : ExprSet := {}
+  let mut kept := #[]
+  for (f,r) in rows do
+    let p ← instantiateMVars (← inferType f)
+    unless seen.contains p do
+      seen := seen.insert p
+      kept := kept.push (f,r)
+  rows := kept
+  for _ in [0:20] do
+    -- How many facts have an unknown on the smaller side, and how many on the greater one.
+    let mut low : ExprMap Nat := {}
+    let mut high : ExprMap Nat := {}
+    for (_,r) in rows do
+      for t in r.mixed do
+        low := low.insert t (low.getD t 0 + 2); high := high.insert t (high.getD t 0 + 2)
+      for (t,c) in r.coeffs do
+        unless r.mixed.contains t do
+          if r.equation || c > 0 then low := low.insert t (low.getD t 0 + 1)
+          if r.equation || c < 0 then high := high.insert t (high.getD t 0 + 1)
+    let mut next := #[]
+    for (f,r) in rows do
+      if !r.mixed.isEmpty then next := next.push (f,r); continue
+      let others (m : ExprMap Nat) (t : Expr) (own : Bool) := m.getD t 0 > if own then 1 else 0
+      let mut useful := !r.equation || r.coeffs.any fun _ c => c != 0
+      let mut rest := 0
+      for (t,c) in r.coeffs do
+        if c = 0 then continue
+        if r.equation then
+          if others low t true || others high t true then rest := rest+1 else useful := false
+        else if c < 0 then
+          if others low t false then rest := rest+1 else useful := false
+        else if others high t false then rest := rest+1
+      if useful && (rest > 0 || r.bound < 0 || r.equation) then next := next.push (f,r)
+    if next.size = rows.size then break
+    rows := next
+  return rows.map (·.1)
 
 /-- The facts that share linearAtoms with the goal, directly or through other facts. -/
 def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do

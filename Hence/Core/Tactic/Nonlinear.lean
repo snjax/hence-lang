@@ -127,7 +127,7 @@ def consequences (level : Nat) : M (Array Expr) := do
         let (r,as) ← (Mono.expand? e).run atoms
         atoms := as
         let p ← match r with
-          | some (p,_,pf) => out := out.push pf; pure p
+          | some (p,_,_) => pure p
           | none =>
             let (r,as) ← (Mono.reify e).run atoms
             atoms := as
@@ -203,5 +203,18 @@ def consequences (level : Nat) : M (Array Expr) := do
     if 0 < l then out := out.push p
     if let some (_,p) ← hi m then out := out.push p
   return out
+
+/-- A contradiction between facts, after expansion of all products in them. If differences are
+left as unknowns and that is not enough, products by them are taken apart. -/
+def refute (facts : Array Expr) : M (Option Expr) := do
+  let expand (apart : Bool) : M (Array Expr) := facts.mapM fun f => do
+    (← canonical (← instantiateMVars (← inferType f)) apart).mkCast f
+  let flat ← expand false
+  if let some p ← omega? (← prune flat).toList (mkConst ``False) then return some p
+  let byDifference (e : Expr) : Bool := match bin? e ``HMul.hMul with
+    | some (a,b) => (bin? a ``HSub.hSub).isSome || (bin? b ``HSub.hSub).isSome
+    | none => false
+  unless (← flat.mapM fun f => inferType f).any fun t => (t.find? byDifference).isSome do return none
+  omega? (← prune (← expand true)).toList (mkConst ``False)
 
 end Hence.Core.Tactic
