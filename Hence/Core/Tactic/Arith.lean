@@ -319,8 +319,10 @@ def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
       (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
-/-- Terms that a linear solver treats as unknowns. -/
-partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
+/-- Terms that a linear solver treats as unknowns. With `whole` these include quotients and
+remainders by a number. -/
+partial def linearAtoms (e : Expr) (acc : ExprSet := {}) (whole := false) : ExprSet :=
+  let linearAtoms := fun (e : Expr) (acc : ExprSet) => linearAtoms e acc whole
   if (lit? e).isSome then acc else
   let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
   let scaled := match bin? e ``HMul.hMul with
@@ -332,7 +334,7 @@ partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
     let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
       if (lit? b).isSome then some a else none
     match part with
-    | some a => linearAtoms a acc
+    | some a => if whole then acc.insert e else linearAtoms a acc
     | none =>
       match e with
       | .app (.app (.const ``EVM.flag _) p) _ => linearAtoms p acc
@@ -353,7 +355,7 @@ replaced too: a caller may later put a term in the place of one. -/
 def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let mut terms := #[]
   let mut vars : ExprMap Expr := {}
-  for t in linearAtoms goal do
+  for t in linearAtoms goal (whole := true) do
     unless t.hasLooseBVars do
       if (← whnfR (← inferType t)).isConstOf ``Nat then
         vars := vars.insert t (mkFVar (← mkFreshFVarId))
@@ -362,20 +364,48 @@ def generalized (goal : Expr) : MetaM (Expr × Array Expr) := do
   let body := (goal.replace fun t => vars.get? t).abstract fvars
   return (terms.foldr (fun _ t => .forallE `v (mkConst ``Nat) t .default) body,terms)
 
-/-- Proves `target` from `facts` by a statement about all values of the unknowns. The solver gets
+/-- What defines the quotients and remainders by a number in the given propositions, and those in
+these facts in turn. -/
+def quotientFacts (props : List Expr) : MetaM (Array (Expr × Expr)) := do
+  let mut facts := #[]
+  let mut todo := props
+  let mut seen : ExprSet := {}
+  while !todo.isEmpty do
+    let p := todo.head!
+    todo := todo.tail!
+    for t in (linearAtoms p (whole := true)).toArray do
+      if t.hasLooseBVars || seen.contains t then continue
+      seen := seen.insert t
+      let some (a,b) := bin? t ``HDiv.hDiv <|> bin? t ``HMod.hMod | continue
+      let some k := lit? b | continue
+      if k = 0 then continue
+      let pos := C ``lit_lt #[L 0,b,yes]
+      let more := if (bin? t ``HDiv.hDiv).isSome then [C ``div_floor #[a,b],C ``div_above #[a,b,pos]]
+        else [C ``mod_parts #[a,b],C ``mod_below #[a,b,pos]]
+      for f in more do
+        let q ← inferType f
+        facts := facts.push (f,q)
+        todo := q :: todo
+  return facts
+
+/-- Proves `target` from `facts` by a statement about all values of the unknowns. A quotient by a
+number is an unknown with two inequalities, since the kernel would compute with it. The solver gets
 the goal with the variables and the facts introduced and no other hypotheses. -/
 private def abstractly (facts : List Expr) (target : Expr) (solve : MVarId → MetaM Unit) : MetaM (Option Expr) := do
   let mut ctx ← getLCtx
   for d in ctx do
     if ← isProp d.type then ctx := ctx.erase d.fvarId
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let more ← quotientFacts (target :: types)
+  let facts := facts.toArray ++ more.map (·.1)
+  let types := types.toArray ++ more.map (·.2)
   let (goal,terms) ← generalized (types.foldr (fun p t => .forallE `h p t .default) target)
   let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
     let g ← mkFreshExprSyntheticOpaqueMVar goal
-    let (_,m) ← g.mvarId!.introNP (terms.size + facts.length)
+    let (_,m) ← g.mvarId!.introNP (terms.size + facts.size)
     m.withContext (solve m)
     instantiateMVars g
-  return r.map fun p => mkAppN p (terms ++ facts.toArray)
+  return r.map fun p => mkAppN p (terms ++ facts)
 
 /-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
 def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) :=

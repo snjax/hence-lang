@@ -723,10 +723,11 @@ private def property : P Property := do
   return {line, name, contract := ← ident, claims := ← braces do
     let line ← here
     let l ← law
-    let free ← if l matches .grows .. then
-        if ← accept "except" then do expect "("; items ")" ident else pure []
-      else pure []
-    return (line,l,free)}
+    if ← accept "except" then
+      unless l matches .grows .. do error "only nondecreasing has exceptions"
+      expect "("
+      return (line,l,← items ")" ident)
+    return (line,l,[])}
 
 structure File where
   shared : List (Nat × Decl) := []
