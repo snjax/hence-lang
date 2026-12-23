@@ -202,6 +202,7 @@ class Walk:
                         size = max(size, self.extent(a[1], a[2]))
                         gas += 2*((a[2]+31)//32)
                     else:
+                        warm |= {(False, a[1])}
                         i, n, o, m = a[-4:]
                         size = max(size, self.extent(i, n), self.extent(o, m))
                         gas += 34000 if name == "call" and a[2] != 0 else 0
