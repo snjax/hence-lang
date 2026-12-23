@@ -468,18 +468,82 @@ private def Row.of (p : Expr) : Row :=
   else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
   else {mixed := linearAtoms p}
 
-/-- Whether `K*x = c*y` takes `omega` too many rounds. A round divides the larger coefficient by about
-the smaller one, and its new unknown contains the terms of the round before twice. So the time
-doubles with every round, and no limit on heartbeats stops it. -/
-private def manyRounds (K c : Nat) : Bool :=
-  let g := K.gcd c
-  g < c && (K/g).log2 > 10*(c/g+1).log2
+/-- A linear combination of unknowns and a constant. -/
+private structure Form where
+  coeffs : ExprMap Int := {}
+  const : Int := 0
+deriving Inhabited
 
-/-- The same for the coefficients of one fact: the other unknowns may turn out to be constants. -/
-private def Row.manyRounds (r : Row) (K : Nat := 0) : Bool :=
-  let cs := r.coeffs.fold (fun cs _ c => c.natAbs :: cs) []
-  let K := cs.foldl max K
-  cs.any fun c => 0 < c && Tactic.manyRounds K c
+private def Form.add (f : Form) (c : Int) (g : Form) : Form :=
+  let coeffs := g.coeffs.fold (init := f.coeffs) fun m t k =>
+    let n := m.getD t 0 + c*k
+    if n = 0 then m.erase t else m.insert t n
+  {coeffs, const := f.const + c*g.const}
+
+/-- Collects the equations `f = 0` and the inequalities `0 ≤ f` that `omega` sees in a proposition. -/
+private structure System where
+  equations : Array Form := #[]
+  bounds : Array Form := #[]
+  seen : ExprSet := {}
+
+private partial def Form.of (e : Expr) : StateM System Form := do
+  if let some n := lit? e then return {const := n}
+  if let some (a,b) := bin? e ``HAdd.hAdd then return (← Form.of a).add 1 (← Form.of b)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return ({} : Form).add n (← Form.of b)
+    if let some n := lit? b then return ({} : Form).add n (← Form.of a)
+  -- `omega` knows `V%k = V - k*(V/k)` and the two bounds of the quotient
+  let quotient (V k : Expr) (K : Nat) : StateM System (Form × Form) := do
+    let v ← Form.of V
+    let q := mkNatDiv V k
+    let rest := v.add (-K) {coeffs := ({} : ExprMap Int).insert q 1}
+    unless (← get).seen.contains q do
+      modify fun s => {s with
+        seen := s.seen.insert q
+        bounds := s.bounds ++ #[rest,({const := K-1} : Form).add (-1) rest]}
+    return ({coeffs := ({} : ExprMap Int).insert q 1},rest)
+  if let some (V,k) := bin? e ``HDiv.hDiv then
+    if let some K := lit? k then if K > 0 then return (← quotient V k K).1
+  if let some (V,k) := bin? e ``HMod.hMod then
+    if let some K := lit? k then if K > 0 then return (← quotient V k K).2
+  return {coeffs := ({} : ExprMap Int).insert e 1}
+
+private def System.fact (p : Expr) : StateM System Unit := do
+  let less (a b : Expr) (gap : Int) : StateM System Unit := do
+    let f := ((← Form.of b).add (-1) (← Form.of a)).add 1 {const := -gap}
+    modify fun s => {s with bounds := s.bounds.push f}
+  if let some (a,b) := rel? p ``LE.le then less a b 0
+  else if let some (a,b) := rel? p ``LT.lt then less a b 1
+  else if let some (a,b) := eq? p then
+    let f := (← Form.of a).add (-1) (← Form.of b)
+    modify fun s => {s with equations := s.equations.push f}
+
+/-- Whether an equation between unknowns with long coefficients is left once those with a unit
+coefficient are used up. For such an equation `omega` puts all unknowns into a new one, again and
+again, and Lean compares the nested terms without counting the work. -/
+private def System.hard (s : System) : Bool := Id.run do
+  let shrink (f : Form) (round : Int → Nat → Int) : Form :=
+    let g := f.coeffs.fold (fun g _ k => Nat.gcd g k.natAbs) 0
+    if g ≤ 1 then f else {coeffs := f.coeffs.map fun _ k => k / g, const := round f.const g}
+  let mut eqs := s.equations
+  let mut bounds := s.bounds
+  for _ in [0:s.equations.size + s.bounds.size] do
+    -- two bounds that meet are an equation
+    let tight := bounds.map fun f => shrink f fun c g => c.fdiv g
+    for i in [0:tight.size] do
+      for j in [i+1:tight.size] do
+        let f := tight[i]!
+        if f.coeffs.size > 0 && f.const == -tight[j]!.const && (f.add 1 tight[j]!).coeffs.isEmpty then eqs := eqs.push f
+    eqs := (eqs.map fun f => shrink f fun c g => c / g).filter (!·.coeffs.isEmpty)
+    if eqs.isEmpty then return false
+    let unit := eqs.findSome? fun f =>
+      f.coeffs.fold (fun r t k => if k.natAbs = 1 then some (f,t,k) else r) none
+    let some (f,t,k) := unit
+      | return eqs.any fun f => f.coeffs.fold (fun least _ k => min least k.natAbs) (2^256) > 64
+    let use (g : Form) : Form := g.add (-(k * g.coeffs.getD t 0)) f
+    eqs := eqs.map use
+    bounds := bounds.map use
+  return false
 
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
@@ -489,7 +553,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
-  if (goal :: types).any fun p => (Row.of p).manyRounds then return false
+  if ((goal :: types).forM System.fact |>.run {}).2.hard then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
@@ -504,8 +568,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
       | .app f a =>
         if (bin? e ``HSub.hSub).isSome || (eq? e).isNone && e.isAppOfArity ``Or 2 || e.isAppOfArity ``Iff 2 ||
             (e.not?.bind eq?).isSome then n := n+1
-        if let some (a,k) := (bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv).bind fun (a,b) => (lit? b).map (a,·) then
-          if (Row.term {} a 1).manyRounds k then return false
+        if let some k := (bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv).bind (lit? ·.2) then
           if k ≥ 2^64 && !moduli.contains k then
             -- Powers of two divide each other.
             if k != 2^k.log2 && !moduli.isEmpty || moduli.any (fun m => m != 2^m.log2) then n := n+9
