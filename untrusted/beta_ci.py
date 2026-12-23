@@ -76,10 +76,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_claims.py", "--stored"),
     ],
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
-    "spec-upgrades": [
-        ("lake", "build", "Hence.Core.Spec.Import", "Hence.Core.Spec.Export"),
-        (*PY, "tests/core/spec/test_upgrades.py"),
-    ],
+    "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [
         ANVIL,

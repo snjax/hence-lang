@@ -39,7 +39,7 @@ private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
     withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
   catch e => setEnv env; throw e
 
-private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
+def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
@@ -80,7 +80,7 @@ elab "core_spec " name:ident " := " source:ident : command => do
   elabCommand (← `(theorem $parsed : Spec.parse $source = .ok $name :=
     Verify.parses_ok (by native_decide)))
 
-private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
+def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
   let value ← withSynthesize <| elabTermEnsuringType tac type
   theorem_ name type value
 
@@ -137,8 +137,10 @@ structure Debt where
   assumptions : List String := []
   /-- Another member of the family, if the problem is not in the contract itself. -/
   contract : Option String := none
+  /-- A line of the source, if the place in the code does not tell it. -/
+  line : Option Nat := none
 
-def Debt.json (d : Debt) : Json := Json.mkObj [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
+def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("line",toJson n)) ++ [("contract",(d.contract.map Json.str).getD .null),("reason",d.reason),
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
@@ -154,7 +156,7 @@ private def idle (leaf : Name) (g : MVarId) : Tactic.TacticM Unit := do
 private def held (g : MVarId) : Tactic.TacticM Unit := do g.assign (.const ``True.intro [])
 
 /-- One certificate in the making. -/
-private structure Session where
+structure Session where
   root : Name
   /-- Where problems are shown. -/
   ref : Syntax
@@ -232,7 +234,7 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
     stop.set
     next.set jobs.size
 
-private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
+def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM Unit := do
   s.debts.modify (·.push d)
   logErrorAt s.ref report
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
@@ -272,7 +274,7 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
   exposed name e p
   return e
 
-private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
+def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
@@ -299,7 +301,7 @@ private def cased (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElab
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
 the arguments found by a valuation. -/
-private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
+def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
     (call : Expr → Expr) : TermElabM Unit := do
   withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
   withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
@@ -362,18 +364,19 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
 names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
 what a path does that it must not. -/
-private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
+def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
-    (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
-    TermElabM (Expr × Array Name) := do
+    (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) : TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
+  let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
   -- every path with its table, if it has one
   let mut jobs : Array (TermElabM Outcome) := #[]
-  let mut found : Array (Expr × Option Expr) := #[]
+  let mut found : Array (Expr × Option Expr × Option Expr) := #[]
   for (l,j) in leaves.zipIdx do
     let at_ := s!"{label}, {kindName l} at pc {l.state.pc}"
     let tag := fun (t : String) => s.root ++ Name.mkSimple s!"{t}_{index}_{j}"
@@ -392,13 +395,18 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
     let locked := l.held s.P doors
     let mut table : Option Expr := none
+    let mut seen : Option Expr := none
     unless locked && debts.isEmpty do
       match l.lower s.P with
-      | .error e => debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
+      | .error e =>
+        if debts.isEmpty && known.isSome then
+          seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
+        debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
       | .ok low => if debts.isEmpty then table := some (← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low))
-    found := found.push (leaf,table)
+    found := found.push (leaf,table,seen)
     let owed := debts
     let tables := table
+    let glimpse := seen
     jobs := jobs.push do
       let name := s!"{index}.{j}/{leaves.length} {at_}"
       say name
@@ -429,6 +437,12 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
             budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
             out := {decls := ← proof, void := true}
           catch _ => setEnv base
+        -- a path that the invariants exclude can read places that the layout does not know
+        if let (false,some tables,some known) := (out.debts.isEmpty,glimpse,known) then
+          try
+            budget (part := 6) <| solve (tag "path") (← condition leaf (excluded tables)) (barred (known (tag "leaf") (tag "glimpse") l))
+            out := {decls := ← proof}
+          catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
       say s!"{name}\n  {if out.debts.isEmpty then "proved" else "open"} after {ms} ms"
@@ -449,10 +463,11 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
           if let some (.axiomInfo w) := (← getEnv).find? v.name then
             if v.type == w.type then continue
         admit d
-      let some (leaf,table) := found[i]? | throwError "a path was dropped"
-      let table := if out.void then .const ``Exec.Basis.void [] else match table with
-        | some t => basis t
-        | none => .const ``Exec.Basis.closed []
+      let some (leaf,table,glimpse) := found[i]? | throwError "a path was dropped"
+      let table := if out.void then .const ``Exec.Basis.void [] else match table,glimpse with
+        | some t, _ => basis t
+        | none, some t => excluded t
+        | none, none => .const ``Exec.Basis.closed []
       let e ← mkAppM ``Prod.mk #[leaf,table]
       lists.modify (·.push e)
   entries ← lists.get
@@ -460,13 +475,13 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   return (list,names)
 
 /-- `∀ x ∈ list, …` from one proof per element. -/
-private def each (ns : Array Term) : TermElabM Term := do
+def each (ns : Array Term) : TermElabM Term := do
   let done ← `(fun _ h => nomatch h)
   ns.foldrM (init := done) fun n rest => `(List.forall_mem_cons.mpr ⟨$n,$rest⟩)
 
-private def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
+def global (n : Name) : Ident := mkIdent (`_root_ ++ n)
 
-private def Session.settle (s : Session) : MetaM Unit := do
+def Session.settle (s : Session) : MetaM Unit := do
   let n := (← s.debts.get).size
   if n > 0 then throwErrorAt s.ref "{n} open conditions"
 
@@ -479,7 +494,7 @@ private def Session.computed (s : Session) (name : Name) (claim : Expr) (goal : 
 
 /-- A contract that calls others or has loops is explored with its lock. Limits are facts about
 whole histories, and only these certificates speak about them inside of an entry. -/
-private def Session.calls (s : Session) : Bool :=
+def Session.calls (s : Session) : Bool :=
   s.P.guard.isSome || !s.cuts.isEmpty || !s.P.children.isEmpty || !s.P.limits.isEmpty || (Exec.ways s.P.spec).any fun w =>
     match Exec.exec s.P.code fuel (w.route s.P.spec).start with
     | .ok ls => ls.any (!·.state.sent.isEmpty)
@@ -496,7 +511,7 @@ private def Session.limited (s : Session) : MetaM Term := do
   return ⟨global (list ++ `proved)⟩
 
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. -/
-private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
+def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermElabM Unit := do
   let ways := (Exec.ways s.P.spec).zipIdx
   for l in s.P.limits do
     unless s.P.houses l do
@@ -565,6 +580,11 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
               limits := if w.doors s.P = [0] then s.P.limits else []}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
+        (match w with
+          | .method m | .receive m => some fun leaf low l => {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
+          | _ => none)
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle
@@ -591,7 +611,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
       (← `($(global ``Package.check_sound) $(global (name ++ `checked)) $paths))
 
 /-- Proves `P.Built init need`. -/
-private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
+def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need : Nat) :
     TermElabM Unit := do
   let method := s.root ++ `constructor
   let flow := s.root ++ `constructor_flow
@@ -628,7 +648,7 @@ private def implicit : Spec.Cause → Bool
 
 /-- Proves which of the listed reasons cannot occur. A reason that resists stays
 in the list, so nothing is owed here. -/
-private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
+def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
   let homes := s.P.places.filterMap fun (t,p) => (s.P.layout.entries[p.entry]?).map fun e => (t,p.entry,p.field,e)
   let revert := Expr.const ``Spec.Revert []
   let mut skips : List (List Nat) := []

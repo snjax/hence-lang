@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Source
 import Hence.Core.Spec.Reverts
 import Hence.Core.Spec.Counters
+import Hence.Core.Spec.Move
 import Lean.Data.Json
 
 /-!
@@ -170,12 +171,32 @@ def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
      | .table t => [("text",.str t),("table",.str t)])) u.fields),
    ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
 
+/-- What the compiler needs to change the storage, see `Spec.Upgrade.move`. `places` names for every table of the
+    hosted new version the table of the changed storage at the same place. -/
+def Spec.Upgrade.moving (u : Spec.Upgrade) : Lean.Json :=
+  let u := u.host
+  let keep := u.keeps
+  .mkObj [("spec",(u.move keep).json),("keep",Spec.list Lean.Json.str keep),("new",Spec.list Lean.Json.str (u.fresh keep)),
+    ("places",.mkObj ((u.carry keep).map fun (t,x) => (t,Lean.Json.str x)))]
+
 def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
-  [("format","hence-core-version/1"),("spec",v.spec.json),
+  [("format","hence-core-version/1"),("spec",v.spec.json),("host",v.host.json),("number",Spec.nat v.number),
    ("upgradeable",match v.upgradeable with
      | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
      | none => .null),
-   ("upgrade",match v.upgrade with | some u => u.json | none => .null)]
+   ("upgrade",match v.upgrade with | some u => u.json | none => .null),
+   ("move",match v.upgrade with | some u => u.moving | none => .null)]
+
+/-- The method hands the contract over to the next version. -/
+def Spec.Body.hands : Spec.Body → Bool
+  | .stop | .ret _ => false
+  | .step _ _ s rest => (match s with | .write t _ _ => t == Spec.seat | _ => false) || rest.hands
+  | .branch _ _ yes no rest => yes.hands || no.hands || rest.hands
+  | .inline _ _ _ _ body rest => body.hands || rest.hands
+
+/-- The failure that this adds: the next code can refuse. -/
+def Spec.Method.refused (m : Spec.Method) : List (String × String × Nat) :=
+  if m.body.hands then [("external-call","the code at next does not take over",m.line)] else []
 
 /-- For `hence explain`. The list is complete for valid states whose entries fit
     into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/
@@ -186,6 +207,6 @@ def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n =
       (file.map fun f => ("file",Lean.Json.str f)).toList)
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
     ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
-      [("gas","less gas than the proved bound",0)]))]) p.remaining
+      ((p.methods.filter (·.canonical == name)).flatMap (·.refused)) ++ [("gas","less gas than the proved bound",0)]))]) p.remaining
 
 end Hence.Core

@@ -36,6 +36,9 @@ The last line of stdout is a JSON object. A verified package reports
    "histories": "foreign code at any point",
    "sourceSha256": H, "creationSha256": H, "runtimeSha256": H,
    "blockGasLimit": N, "clock": N or null,
+   "upgradeable": {"method": S, "by": TEXT, "version": N, "trust": TEXT} or null,
+   "upgrade": {"from": NAME, "method": S, "by": TEXT, "version": N, "gas": N,
+               "except": [S, ...], "removed": [S, ...], "dropped": [FIELD, ...]} or null,
    "constructor": ENTRY, "example": {"arguments": [N, ...], "value": N, "time": N} or null,
    "methods": [ENTRY, ...],
    "storage": {"queries": Q, "bound": B},
@@ -62,6 +65,12 @@ that this code is not limited to instructions which the model of the EVM knows.
 "example" is one creation that succeeds, run on the model of the EVM as a part of the
 verification. Without it the theorem can be empty: if no creation succeeds, no history
 contains the contract. null says that none was found. Every case needs an example.
+"upgradeable" says which method replaces the code and who can call it. "upgrade" is
+about the version that the contract replaces. Its package is passed with --callee
+too, and the theorem then covers both, from the creation of the first one on.
+"gas" bounds the whole upgrade. "except" lists the views whose answer changes,
+"removed" the methods that the new version does not have, and "dropped" the old
+fields that none of its lines reads. "trust" says what the authority can do.
 
 "callees" lists every contract passed with --callee. The theorem is about chains
 where a certified address holds exactly these bytes. "libraries" says the same
@@ -94,6 +103,10 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 
 "variants" lists further options of build, each for another package of the same
 source. It must meet the same expectations with other bytes.
+
+"upgradeable" and "upgrade" repeat what the report has to say there, without the
+gas and the text. An edit with the expectation "upgrade" leaves both versions correct and only
+spoils what one becomes in the other.
 
 "properties" names a file of properties about the source. scripts/core_property.py
 has to prove them from the source alone, and with --package state them for each
@@ -210,7 +223,8 @@ def load(path=MANIFEST):
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
             for item in case["edits"]:
-                need(item["expect"] in ("stale", "undeclared", "refused"), f"{item['name']}: unknown expectation")
+                need(item["expect"] in ("stale", "undeclared", "refused", "upgrade"), f"{item['name']}: unknown expectation")
+                need(item["expect"] != "upgrade" or others, f"{item['name']}: name the version that it replaces as a callee")
                 need(item["expect"] != "undeclared" or item["method"] in case["methods"],
                      f"{item['name']}: name the method that gets another revert")
                 edited(source, item)
@@ -459,6 +473,47 @@ def unlocked(code, lock, calls=True):
     return {"there is no lock": bytes(skipped), **images}
 
 
+def upgrading(code, hints):
+    """Name images that treat the next version, or the storage of the last one, wrongly.
+
+    Bytes 0 to 117 of a contract that can be replaced hand every call over to a later version. A version
+    that replaces another one starts with a method that converts the storage. backend/core/upgrade.py writes both."""
+    seat, images = rb"\x5f\x19\x60\x5f\x1c", {}  # the slot that holds the number of the version and the next code
+
+    def put(name, before, old, after, new, since=None):
+        """Write NEW in the place of OLD. The three parts occur together exactly once, or first after SINCE."""
+        found = list(re.finditer(rb"(?:%s)(%s)(?=%s)" % (before, old, after), code[since:] if since else code, re.S))
+        need(len(found) == 1 or found and since, f"'{name}' fits {len(found)} places")
+        need(len(new) == len(found[0][1]), f"'{name}' changes the length")
+        at = found[0].start(1) + (since or 0)
+        images[name] = code[:at] + new + code[at + len(new):]
+
+    if number := hints.get("version"):
+        compare, hand = rb"\x60\xa0\x1c\x60", rb"\x60\x3a\x56"
+        put("the old code goes on after an upgrade", compare, rb".", rb"\x10\x15", bytes([number + 1]))
+        put("a next version that does not take over is accepted", compare + rb".\x10", rb"\x16", b"", b"\x17")
+        put("the next version gets fewer bytes than it needs", rb"\x5f\x5f\x60", rb"\x24", rb"\x5f\x60\x24\x5f\x5f\x37", b"\x23")
+        put("an upgrade lasts for one transaction", seat, rb"\x55", hand, b"\x5d")
+        put("an upgrade is written to another slot", rb"\x5f\x19\x60", rb"\x5f", rb"\x1c\x55" + hand, b"\x60")
+        # RETURN in the place of REVERT, so what the call has written stays.
+        put("a failed upgrade keeps its writes", rb"\x3d\x5f\x5f\x3e\x3d\x5f", rb"\xfd", rb"\x5b\x00\x5b\x50", b"\xf3")
+        # XOR with the caller becomes a comparison that others can pass.
+        put("others than the authority can upgrade", rb"\x54\x33", rb"\x18", rb"(?:\x60.|\x61..)\x57" + seat + rb"\x55" + hand, b"\x10")
+    if hints.get("move"):
+        begin = re.search(rb"\x60\xa0\x1c\x60(.)\x18", code, re.S)
+        need(begin, "no migration in the runtime")
+        old, begin, store = begin[1][0], begin.start(), rb"\x74\x01.{19}"
+        slot = re.search(store + rb"(.)\x55", code[begin:], re.S)
+        need(slot, "the migration writes no field")
+        put("the migration can run twice", rb"\x60\xa0\x1c\x60", rb".\x18", b"", bytes([old + 1, 0x10]))
+        put("the migration does not say that it ran", seat, rb"\x55", rb"\x00", b"\x00")
+        put("the migration stops after its first write", store + rb".\x55", rb".", b"", b"\x00", since=begin)
+        put("the migration writes a slot that no field has", store, rb".", rb"\x55", bytes([slot[1][0] ^ 0x80]), since=begin)
+        put("the migration keeps the old number", rb"\x5f\x19\x60\x60\x1c\x16\x60\x01\x60", rb"\xa1", rb"\x1b\x01", b"\xa0")
+        put("the migration cuts the address of the code", rb"\x5f\x19\x60", rb"\x60", rb"\x1c\x16", b"\x61")
+    return images
+
+
 def write_image(package, **images):
     """Store altered code and keep the hints consistent with it."""
     hints = json.loads((package / "hints.json").read_text())
@@ -542,6 +597,10 @@ def check_report(report, package, case, limit, others=()):
     found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
     need(found.keys() == case["methods"].keys(), "report lists different methods")
     need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
+    for key in "upgradeable", "upgrade":
+        said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust")}
+        need(not report.get(key) or report[key].get("trust" if key == "upgradeable" else "gas"), f"the report about '{key}' is incomplete")
+        need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)
@@ -691,6 +750,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
         for name, code in unlocked(runtime, hints["lock"], calls).items() if "lock" in hints else ():
             # The checker follows no external call while the lock is open, and says so.
             image(name, code, reasons={"condition", "unsupported"}, step="a call while other methods are open")
+        for name, code in upgrading(runtime, hints).items():
+            image(name, code)
         image("runtime only stops", whole(runtime, STOP), reasons={"condition"})
         for word, body in ("reverts", REVERT), ("is invalid", INVALID):
             image(f"runtime only {word}", whole(runtime, body))
@@ -708,7 +769,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS, part=None, start=0):
             # Several calls can share one jump.
             images = [unchecked(runtime, row["pc"], hints["fail"]) for row in hints["calls"]]
             images = list(dict.fromkeys(code for code in images if code))
-            need(images, "found no check of an external call in the runtime")
+            # The hand-over to the next version has its own controls.
+            need(images or hints.get("version"), "found no check of an external call in the runtime")
             for i, code in enumerate(images, 1):
                 image(f"failed call {i} is ignored", code, methods=calling)
         for name in (x for x in case["gasFloor"] if x != "comment"):

@@ -105,6 +105,8 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `cuts` | Loop heads, and joins where paths go on as one |
 | `loops` | Annotations of the loop heads |
 | `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates` |
+| `version` | Number of a version that can be replaced. Its runtime begins with a fixed prologue of 118 bytes, see `backend/core/upgrade.py` |
+| `move` | `{method, layout, places}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 

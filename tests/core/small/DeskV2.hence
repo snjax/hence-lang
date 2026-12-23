@@ -1,0 +1,38 @@
+// VERIFIED
+// It takes over two tables, counts in tens, keeps a condition as a flag and forgets the keeper.
+import "Desk.hence"
+
+contract DeskV2 {
+  upgrade from Desk except (count) {
+    limit = old.allowance
+    tens = old.seen / 10
+    ready = old.phase == Phase.Open
+    held = old.held
+    phase = old.phase
+  }
+
+  enum Phase { Closed, Open, Paused }
+  enum Coin { Gold, Silver }
+
+  state tens: UInt
+  state ready: bool
+  state held: UInt[Coin]
+  state phase: Phase
+  relation limit(address, address): UInt
+  invariant tens <= 10^8
+  invariant phase == Phase.Open || !ready
+
+  external allow(to: address, n: UInt) { limit(caller, to) = n }
+
+  external pause() {
+    require ready
+    ready = false
+    phase = Phase.Paused
+  }
+
+  external view isOpen() = ready
+
+  abi {
+    view allowed = limit, heldOf = held, count = tens
+  }
+}
