@@ -17,6 +17,15 @@ from core_suite import BOUND, DRIVER, ROOT, Failure, outcome
 MARKS = "// VERIFIED", "// OPEN"
 
 
+def sources():
+    """Every small source and whether it is still open."""
+    marks = {path: path.read_text().split("\n", 1)[0] for path in sorted((ROOT / "tests/core/small").glob("*.hence"))}
+    for path, mark in marks.items():
+        if mark not in MARKS:
+            raise SystemExit(f"{path}: the first line has to be one of {', '.join(MARKS)}")
+    return {path: mark == MARKS[1] for path, mark in marks.items()}
+
+
 def attempt(source, seconds):
     """What the driver says about one source, and why it rejects it."""
     with TemporaryDirectory(dir=ROOT / ".work", prefix="small-") as tmp:
@@ -38,12 +47,9 @@ def main():
     parser.add_argument("--seconds", type=int, default=300, help="limit for each source")
     args = parser.parse_args()
     (ROOT / ".work").mkdir(exist_ok=True)
-    failed, sources = [], sorted((ROOT / "tests/core/small").glob("*.hence"))
-    for source in sources:
-        mark = source.read_text().split("\n", 1)[0]
-        if mark not in MARKS:
-            raise SystemExit(f"{source}: the first line has to be one of {', '.join(MARKS)}")
-        if (mark == MARKS[1]) != args.open:
+    failed = []
+    for source, still in sources().items():
+        if still != args.open:
             continue
         start = time.monotonic()
         verified, why = attempt(source, args.seconds)
