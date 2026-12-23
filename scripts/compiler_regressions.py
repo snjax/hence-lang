@@ -316,6 +316,7 @@ def main():
     for name in ("test_pool_workspace", "test_pool_cli", "test_stable", "test_stable_cache", "test_beta_pools",
                  "test_pool_closure", "test_delivery_closure", "test_native_replay",
                  "test_auto_unique", "test_auto_ambiguity", "test_auto_cover", "test_auto_conformance",
+                 "test_auto_relation_gas",
                  "test_pool_scenario", "test_auto_explain", "test_fixed_move_layout", "test_fixed_skip_unlimited",
                  "test_fixed_sender", "test_fixed_weights", "test_fixed_views", "test_fixed_remote_price",
                  "test_auto_binary", "test_auto_uniform", "test_fixed_project", "test_fixed_pair_variants",

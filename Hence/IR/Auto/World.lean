@@ -230,7 +230,7 @@ def Explains (d : DSL.Contract) (l : Layout) (j : State) (f : World.Frame) (o : 
 
 variable {o : Outcome}
 
-private theorem actual {cap : Nat} {rev : Bool} {data : Bytes}
+theorem tariffResult {cap : Nat} {rev : Bool} {data : Bytes}
     (b : Gate.Tariff j f cap rev data t) (exec : run j f = some o) :
     Short j f o ∨ (project o.pending f.owner = t ∧
       o.exit = if rev then .reverted data else .returned data) := by
@@ -246,7 +246,7 @@ private theorem actual {cap : Nat} {rev : Bool} {data : Bytes}
     subst o
     exact .inr ⟨project_patch ..,rfl⟩
 
-private theorem replied (path : WorldSettles j f m r t d.errors entries)
+theorem WorldSettles.replied (path : WorldSettles j f m r t d.errors entries)
     (exec : run j f = some o) :
     Short j f o ∨ (project o.pending f.owner = t ∧ WorldReply d j f o m r entries) := by
   cases r with
@@ -260,14 +260,14 @@ private theorem replied (path : WorldSettles j f m r t d.errors entries)
     | empty =>
       obtain ⟨eq,_,b⟩ := path
       subst t
-      exact actual b exec
+      exact tariffResult b exec
     | typed name args =>
       obtain ⟨eq,ty,_,mem,arity,b⟩ := path
       subst t
-      exact (actual b exec).imp_right fun hit => ⟨hit.1,ty,mem,arity,hit.2⟩
+      exact (tariffResult b exec).imp_right fun hit => ⟨hit.1,ty,mem,arity,hit.2⟩
   | success n =>
     obtain ⟨logs,_,_,b⟩ := path
-    exact (actual b exec).imp_right fun hit =>
+    exact (tariffResult b exec).imp_right fun hit =>
       ⟨hit.1,hit.2,(congrArg Storage.State.logs hit.1).trans logs⟩
 
 /-- Inversion for an actual World receipt, with no guessed method or result. -/
@@ -275,8 +275,8 @@ theorem Runtime.explains (cert : Runtime d l c) (h : WorldReady d l c j f)
     (exec : run j f = some o) : Explains d l j f o := by
   rcases cert.world h with
     ⟨miss,b⟩ | ⟨a,mem,hit,_,result,post,trace,logs,adm,_,path,_,visible⟩
-  · exact (actual b exec).imp_right fun done => .inl ⟨miss,done.2⟩
-  · rcases replied path exec with short | ⟨eq,reply⟩
+  · exact (tariffResult b exec).imp_right fun done => .inl ⟨miss,done.2⟩
+  · rcases path.replied exec with short | ⟨eq,reply⟩
     · exact .inl short
     · exact .inr (.inr ⟨a,mem,hit,result,trace,logs,eq.symm ▸ adm,visible,reply⟩)
 

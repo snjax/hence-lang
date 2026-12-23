@@ -1288,7 +1288,10 @@ def finish(j, m, image, proofs, facts, hints, kind, st, value, indent, guarded=F
         # arguments, which can include free state and calldata variables.
         check = "simp [fields] <;> decide +kernel" if entries or kind == "typed" else "decide +kernel"
         price = ".inl ⟨hs,failed⟩" if kind == "static" else f".done {path} (by {check})"
-        yield indent + f"refine namedPaid dispatch.valid (dispatch.names .k{j}) env good ?_ ({price})"
+        if prefix:
+            yield indent + f"refine ⟨fun _ => ?_, {price}⟩"
+        else:
+            yield indent + f"refine namedPaid dispatch.valid (dispatch.names .k{j}) env good ?_ ({price})"
     lemma = f"obligation{j}_{len(proofs)}"
     args, actuals, formals = binders(lemma, m, proofs, facts)
     static = kind == "static"

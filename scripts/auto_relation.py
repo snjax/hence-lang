@@ -113,7 +113,7 @@ def describe(parsed):
 
 
 def options(args):
-    for flag in ("qualify", "gas", "auto_pack", "pack", "workload", "layout", "layout_from",
+    for flag in ("auto_pack", "pack", "workload", "layout", "layout_from",
                  "peer", "peer_package", "at", "router", "smt", "optimize", "direct_entry"):
         if getattr(args, flag, None) not in (None, False):
             raise ValueError(f"indexed Auto does not support --{flag.replace('_', '-')}")
@@ -127,7 +127,7 @@ def explanation():
             "Exhaustion reverts and preserves earlier rights.")
 
 
-def request(raw, init, runtime, *, batch=False):
+def request(raw, init, runtime, *, batch=False, abi=None, fees=None, creation_limit=None):
     """Bind capacity to the independently defined Lean constant, never plan.json."""
     if batch:
         parser = "DSL.Source.Factory.parse"
@@ -148,8 +148,19 @@ def request(raw, init, runtime, *, batch=False):
         history = "Plain"
         proof = "Generated.verified.runtime"
         scope = "WorldSpec"
+    from verify_auto import gas_request
+    imports, creation, bound, table = gas_request(init, abi, fees, creation_limit, factory=batch, indexed=True)
     extra = ".Factory" if batch else ""
-    expected = f"""import Hence.IR.Auto.Relation.Lifecycle{extra}
+    evidence = f"IR.Auto.Relation.world {proof} Generated.transparent h ok"
+    claim = ""
+    if fees is not None:
+        claim = (f"IR.Auto.GasSpec d j f {table} ∧\n      "
+                 f"(∀ o, World.Execution.run j f = some o → "
+                 f"IR.Auto.Relation.Fulfilled d l name IR.Auto.Relation.capacity j f o {table}) ∧\n      ")
+        evidence = (f"let gas := IR.Auto.Relation.tariff Generated.metered h ok; "
+                    f"let world := {evidence}; "
+                    "⟨gas, fun _ exec => IR.Auto.Relation.fulfill Generated.UniqueState.determined gas world.1 exec, world⟩")
+    expected = f"""{imports}import Hence.IR.Auto.Relation.Lifecycle{extra}
 import Hence.DSL.Source.Json
 import Hence.DSL.Determinism
 import Hence.IR.Auto.Footprint
@@ -162,9 +173,9 @@ def Delivery : Prop :=
     IR.Auto.Relation.{install} l name IR.Auto.Relation.capacity xs {list(init)} code ∧
     IR.Auto.StorageMap d l ∧ DSL.Contract.Determined d {entry} ∧
     IR.Auto.Relation.Lifecycle.{history} d {ctor}l name IR.Auto.Relation.capacity {list(init)} code ∧
-    ∀ j f, IR.Auto.WorldReady d l code j f →
+    {creation}∀ j f, IR.Auto.WorldReady d l code j f →
       IR.Auto.Relation.Sound d l name IR.Auto.Relation.capacity (World.Execution.project j f.owner) →
-      IR.Auto.Relation.{scope} d l name IR.Auto.Relation.capacity j f ∧
+      {claim}IR.Auto.Relation.{scope} d l name IR.Auto.Relation.capacity j f ∧
       IR.Auto.Extension.SameReceipt d j f
 def exportABI : IO Unit := match {parser} raw with
   | .error _ => throw (IO.userError "invalid DSL")
@@ -181,7 +192,7 @@ theorem delivered : Delivery :=
   ⟨Generated.spec, {args}Generated.layout, Generated.relationName, Generated.{allocation},
     Generated.verified, Generated.storageMap, Generated.UniqueState.determined,
     IR.Auto.Relation.Lifecycle.{history.lower()} Generated.verified Generated.storageMap Generated.transparent,
-    fun _ _ h ok => IR.Auto.Relation.world {proof} Generated.transparent h ok⟩
+    {bound}fun _ _ h ok => {evidence}⟩
 #print axioms delivered
 end Hence.Request
 """

@@ -145,8 +145,8 @@ theorem fieldsBound (sender : Nat) (args : List Nat) (fixed : List Binding)
 
 end Batch
 
-theorem Constructed.creationGas {raw d entry l bs init rt k}
-    (v : Constructed raw d entry l bs init rt)
+theorem Constructed.creationGas {raw d entry l bs init rt k claim}
+    (v : Constructed raw d entry l bs init rt claim)
     (eq : Batch.cap init rt entry.inputs bs = k) :
     ConstructorGas init rt entry.inputs.length k := by
   subst k

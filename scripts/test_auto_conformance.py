@@ -58,9 +58,16 @@ class Receipts(unittest.TestCase):
             self.assertEqual(rules["reachableEntries"]["status"], "proved")
             for key in ("fundedOutcome", "creationBudget"):
                 self.assertEqual(rules[key]["status"], "open")
-                self.assertNotIn("--gas", str(rules[key]))
-            with self.assertRaisesRegex(ValueError, "indexed Auto"):
-                self.result(profile=profile, gas=True)
+                self.assertIn("--gas", str(rules[key]))
+            for stored in (True, False):
+                priced = self.result(profile=profile, stored=stored, gas=True, paths=True)
+                receipts = priced["inventories"]
+                self.assertEqual(receipts["delivery" if stored else "supplementaryGas"]["profile"],
+                                 "auto-" + profile + "-gas")
+                funded = priced["obligations"]["fundedOutcome"]
+                self.assertEqual(funded["theorem"], "IR.Auto.Relation.Fulfilled")
+                self.assertIn("capacity", funded["exception"])
+                self.assertEqual(priced["obligations"]["creationBudget"]["status"], "conditional")
 
     def test_mismatched_input(self):
         with self.assertRaisesRegex(ValueError, "missing Auto package gas"):

@@ -46,17 +46,25 @@ def GasSpec (d : DSL.Contract) (j : State) (f : World.Frame) (fees : Fees) : Pro
     ((f.readOnly = true ∧ ∀ gas, run j {f with gas} = some ⟨j,.exception,0,[]⟩) ∨
       ∃ rev data t, Gate.Tariff j f ((fees.lookup m.name).getD 0) rev data t))
 
-theorem Routed.gas {j : State} {f : World.Frame}
-    (p : Routed d l c (Costed d l c fees)) (h : WorldReady d l c j f) :
+theorem Routed.gasOf {j : State} {f : World.Frame} {P : Postcondition}
+    (p : Routed d l c P) (h : WorldReady d l c j f)
+    (funds : ∀ m, P m (World.Pure.input f) (World.Execution.context j f) (project j f.owner) →
+      Affordable c (World.Pure.input f) (World.Execution.context j f) (project j f.owner)
+        ((fees.lookup m.name).getD 0)) :
     GasSpec d j f fees := by
   rcases p (World.Pure.input f) (World.Execution.context j f) (project j f.owner)
       ⟨f.sender.isLt,f.owner.isLt,h.original⟩ h.good with
-    ⟨miss,failed⟩ | ⟨a,mem,dec,uniq,_,bound⟩
+    ⟨miss,failed⟩ | ⟨a,mem,dec,uniq,body⟩
   · exact .inl ⟨miss,h.tariff failed⟩
   · refine .inr ⟨a,mem,dec,uniq,?_⟩
-    rcases bound with ⟨ro,failed⟩ | ⟨rev,data,t,path⟩
+    rcases funds a body with ⟨ro,failed⟩ | ⟨rev,data,t,path⟩
     · exact .inl ⟨ro,fun gas =>
         localException (f := {f with gas}) h.ordinary h.installed (failed gas)⟩
     · exact .inr ⟨rev,data,t,h.tariff path⟩
+
+theorem Routed.gas {j : State} {f : World.Frame}
+    (p : Routed d l c (Costed d l c fees)) (h : WorldReady d l c j f) :
+    GasSpec d j f fees :=
+  p.gasOf h (fun _ body => body.2)
 
 end Hence.IR.Auto

@@ -106,15 +106,16 @@ class Prefix:
             yield indent + "simpa only [IR.Auto.Relation.input,inputs] using check"
 
 
-def receipt(j, label, call, *, indent="  "):
+def receipt(image, j, label, call, *, indent="  "):
     result = ".staticViolation" if label == "readonly" else ".empty"
     paid = "ro,rfl,halt" if label == "readonly" else "rfl,_,halt"
-    yield indent + (f"· refine Or.inl ⟨.failure {result},origin,[],IR.Auto.Relation.admitted (m := m{j}) (i := i) "
+    charge = ir.budget(image, "static" if label == "readonly" else "halt", indent + "  ")
+    yield indent + (f"· {charge}refine Or.inl ⟨.failure {result},origin,[],IR.Auto.Relation.admitted (m := m{j}) (i := i) "
                     f"dispatch.valid (dispatch.names .k{j}) env initial ?_,initial,⟨{paid}⟩,origin,Or.inl rfl,Preserves.refl⟩")
     yield indent + f"  rw [IR.Auto.Relation.input,inputs]; exact {label}{call}"
 
 
-def join(j, m, p, d, pc, deny, closed):
+def join(image, j, m, p, d, pc, deny, closed):
     """Establish the preconditions of one continuation on all incoming edges."""
     a = p.access
     args = [ap.argument(n) for n in range(len(m["inputs"]))]
@@ -124,12 +125,12 @@ def join(j, m, p, d, pc, deny, closed):
   have y : IR.Auto.Relation.Addr {term(a.right)} := {ir.terms(a.right)[1]}
   have word : {term(a.value)} < modulus := {ir.terms(a.value)[1]}"""
     if a.skip_maximum:
-        yield f"""  have join := IR.Auto.Relation.joined (deny := {deny}) x y word initial confinedLayout
+        yield f"""  have join := IR.Auto.Relation.joined{'Costed' if image.fees else ''} (deny := {deny}) x y word initial confinedLayout
     (fun n => assignedInv _ _ _ n initial.invariant) p (by {closed}) (by {closed}) (by {closed})
   rcases join with finished | ⟨paidFor,s,residual0,residual1,residual2,matchState,ready,frame,low,logs,p⟩
-  · rcases finished with ⟨active,⟨ro,halt⟩ | ⟨yes,short,_,halt⟩⟩"""
-        yield from receipt(j, "readonly", call + " active ro", indent="    ")
-        yield from receipt(j, "short", call + " active yes short", indent="    ")
+  · rcases finished with ⟨active,⟨ro,halt⟩ | ⟨yes,short,{'' if image.fees else '_,'}halt⟩⟩"""
+        yield from receipt(image, j, "readonly", call + " active ro", indent="    ")
+        yield from receipt(image, j, "short", call + " active yes short", indent="    ")
         yield "  have start := p.fixed (Storage.one (Region.op5b (by rfl)) (by simp))"
         return
     if p.debit:
@@ -140,10 +141,10 @@ def join(j, m, p, d, pc, deny, closed):
         yield f"""  have proceed := IR.Auto.Relation.Reservation.run (cap := capacity)
     (hit := {pc+55}) (deny := {deny}) p (by {closed}) (by simp) x y initial.registry"""
     yield "  rcases proceed with ⟨ro,halt⟩ | ⟨yes,proceed⟩"
-    yield from receipt(j, "readonly", call + " ro")
+    yield from receipt(image, j, "readonly", call + " ro")
     if p.debit:
         yield "  rcases proceed with ⟨short,halt⟩ | ⟨paidFor,s,done,logs,start⟩"
-        yield from receipt(j, "short", call + " yes short")
+        yield from receipt(image, j, "short", call + " yes short")
         yield f"  have word := Nat.lt_of_le_of_lt (Nat.sub_le _ {term(a.value)}) (initial.registry.width _ _ x y)"
     else:
         yield f"""  rcases proceed with ⟨blocked,rollback⟩ | ⟨s,done,logs,start⟩
@@ -152,7 +153,7 @@ def join(j, m, p, d, pc, deny, closed):
           relationName {p.keys} {term(a.value)}) {emitted(m,d,ap.argument)} := by
       apply IR.Auto.Relation.admitted (m := m{j}) dispatch.valid (dispatch.names .k{j}) env initial
       rw [IR.Auto.Relation.input,inputs]; exact changes{call} initial.invariant yes
-    exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full initial x y word blocked,yes,rollback⟩"""
+    {ir.budget(image,'rollback','    ')}exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full initial x y word blocked,yes,rollback⟩"""
     yield """  have low : state layout s = state layout origin := by
     apply IR.Auto.Relation.ordinary confinedLayout
     exact fun _ small => IR.Auto.Relation.below initial x y word done small
@@ -160,7 +161,7 @@ def join(j, m, p, d, pc, deny, closed):
     (assignedInv _ _ _ _ initial.invariant)"""
 
 
-def tail(j, m, prefix, pc, gas):
+def tail(j, m, prefix, pc, gas, pred):
     """Abstract the prefix execution to avoid repeatedly reducing it in branch proofs."""
     residual = prefix.residuals()
     params = [ap.argument(n) for n in range(len(m["inputs"]))]
@@ -188,7 +189,7 @@ def tail(j, m, prefix, pc, gas):
     for name, prop in fields.items():
         yield f"    ({name} : {prop})"
     yield f"""    (start : Reached code i e origin {gas} ⟨{pc},{seq(residual)},[]⟩ s) :
-    post m{j} i e origin := by
+    {pred} m{j} i e origin := by
   intro _
   have good := ready.ordinary"""
     return f"  exact tail{j} {' '.join(fields)} (start.relax (by decide +kernel)) initial"
@@ -216,9 +217,9 @@ def arm(j, m, access, d, image, tactics):
     body = [part.emit(proofs) if isinstance(part, ap.Arithmetic) else part for part in parts]
     yield from proofs
     if access:
-        apply = yield from tail(j, m, prefix, dst, 30000 if access.debit else 72000)
+        apply = yield from tail(j, m, prefix, dst, 30000 if access.debit else 72000, ir.predicate(image))
         yield from body
-    yield f"""theorem arm{j} : Handles spec code layout post m{j} {start} (fun _ => []) := by
+    yield f"""theorem arm{j} : Handles spec code layout {ir.predicate(image)} m{j} {start} (fun _ => []) := by
   intro i e origin env _ accepted p initial
   change Reached code i e origin 235 ⟨{start},[],[]⟩ origin at p"""
     tests = ap.checks(m)
@@ -236,7 +237,7 @@ def arm(j, m, access, d, image, tactics):
         reads = " p" if ap.load(n) in stack else ""
         yield f"  generalize arg{n} : {ap.load(n)} = param{n} at a{n} inputs{reads}"
     if access:
-        yield from join(j, m, prefix, d, pc, image.reject + 4, closed)
+        yield from join(image, j, m, prefix, d, pc, image.reject + 4, closed)
         yield apply
     else:
         yield """  let s := origin

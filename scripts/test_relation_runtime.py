@@ -71,12 +71,27 @@ def tampered(source, package):
     run(package.parent, "verify", source, bad, success=False, contains="Relation.Reservation code")
 
 
+def underfunded(source, package):
+    """Keep both byte strings intact and lower the grant budget by one."""
+    from auto_relation_proof import generate
+    raw = source.read_bytes()
+    data = auto.checker.parse(raw, direct=True)
+    image = auto.checker.checked_image(package, data, direct=True)
+    init = auto.checker.literal(package, "creation.hex", 49152)
+    prices = auto.checker._prices(data, image, init)
+    prices["fees"][1] -= 1
+    text = "\n".join(generate(raw, data, image, init, **prices))
+    result = subprocess.run(["lake", "env", "lean", "--trust=0", "--stdin"], cwd=ROOT,
+                            input=text, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert result.returncode and "Tactic `decide` proved" in result.stdout and "is false" in result.stdout, result.stdout
+
+
 def strict(folder):
     source = folder / "Registry.hence"
     source.write_bytes(REGISTRY)
     package = folder / "table"
     run(folder, "explain", source, contains="permanent counterparty IDs")
-    for opt in ("--qualify", "--gas", "--pack", "--auto-pack"):
+    for opt in ("--pack", "--auto-pack"):
         run(folder, "build", source, package, "--engine", "auto", opt, success=False, contains="indexed Auto")
         assert not package.exists()
     log = run(folder, "build", source, package, "--engine", "auto", "--cover", contains="Verified Registry")
@@ -84,7 +99,12 @@ def strict(folder):
     assert record["profile"] == "auto-relation"
     assert record["obligations"]["reachableEntries"]["steps"] == {"price": 1, "offer": 1}
     replay = ("verify", source, package)
-    run(folder, *replay, contains="Verified Registry")
+    log = run(folder, *replay, "--qualify", contains="Verified Registry")
+    report = json.loads(next(s for s in log.splitlines() if s.startswith("Conformance  ")).split(None, 1)[1])
+    assert report["inventories"]["supplementaryGas"]["profile"] == "auto-relation-gas"
+    assert report["obligations"]["fundedOutcome"]["methods"] == {"price": 4542, "offer": 70916}
+    assert report["obligations"]["creationBudget"]["theorem"] == "IR.Auto.CreationGas"
+    underfunded(source, package)
     blocks(package)
     tampered(source, package)
     plan = package / "plan.json"

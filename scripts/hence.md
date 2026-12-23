@@ -1404,11 +1404,13 @@ For [Token](../examples/fixed/Token.hence), the default engine uses the account 
 
 ```sh
 token=examples/fixed/Token.hence
-hence build "$token" .work/AutoToken --engine auto --cover
-hence verify "$token" .work/AutoToken --engine auto --cover
+hence build "$token" .work/AutoToken --engine auto --qualify
+hence verify "$token" .work/AutoToken --engine auto --qualify
 ```
 
-The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command, tuning, `--gas` and `--qualify`.
+The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command and tuning.
+
+Use `--qualify` to check gas and reachability together. Use `--gas` alone for a creation budget and a bound per method. On this token, the frame budgets are 73,803 for `approve` and 80,341 for `transferFrom`. These are conservative limits for an entered frame before refunds. A new spender can still exhaust the ID space. The [funded outcome theorem](../Hence/IR/Auto/Relation/Funding.lean) identifies that case and requires an empty revert with the original journal. Adding `--gas` when verifying a package built without it leaves the package intact and produces a separate proof.
 
 Both profiles check [every finite series of direct calls](../docs/conformance.md#indexed-storage) from successful installation, including rollbacks. The optional `--cover` check also finds a successful path for every ABI entry. For this token, the path for `transferFrom` starts with an approval by the owner. Save the `witness` field of the `Entry coverage` record as JSON and use `--paths FILE` to replay it against the same source and bytecode. Removing the approval leaves a positive transfer without permission and verification fails.
 

@@ -2293,11 +2293,23 @@ Hence.World.Pure
 +auto-relation-common
 +deployment
 
+[auto-relation-gas Delivery abi-auto]
++auto-relation
+Hence.IR.Auto.CreationGas
+Hence.IR.Auto.FrameGas
+Hence.IR.Auto.Relation.Funding
+
 [auto-relation-batch Delivery abi-factory]
 +auto-relation-common
 +batch
 Hence.IR.Auto.Relation.Lifecycle.Factory
 Hence.IR.Auto.Relation.Mixed
+
+[auto-relation-batch-gas Delivery abi-factory]
++auto-relation-batch
+Hence.IR.Auto.ConstructorGas
+Hence.IR.Auto.FrameGas
+Hence.IR.Auto.Relation.Funding
 
 [indexed-series]
 Hence.IR.Auto.MigrationHistory

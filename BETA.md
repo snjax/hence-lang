@@ -166,7 +166,7 @@ Ship one documented path from an empty project to an independently verified pack
 
 ### Risks to test early
 
-* **Storage layout.** The [indexed layout](docs/conformance.md#indexed-storage) checks collision-free lookup, insertion and explicit capacity exhaustion over arbitrary finite direct histories. The six-method token uses permanent IDs for up to 2^95 − 2 spenders. Establish numeric gas bounds for the indexed implementation and classify storage assumptions for linked peers. An assumption that distinct keys always land in distinct slots leaves a conditional result.
+* **Storage layout.** The [indexed layout](docs/conformance.md#indexed-storage) checks collision-free lookup, insertion and explicit capacity exhaustion over arbitrary finite direct histories. The six-method token uses permanent IDs for up to 2^95 − 2 spenders. Both indexed profiles check deployment and per-method gas budgets with `--qualify`. Classify storage assumptions for linked peers. An assumption that distinct keys always land in distinct slots leaves a conditional result.
 * **Curve arithmetic.** Before migrating the full pool, benchmark a single generated swap with wide products and extreme reserve ratios. Check the search bound, maximal payout and worst-case gas. If the search is too expensive, try a faster estimate with a proven correction step. Keep the same payout specification.
 * **Cross-contract execution.** Before adding every protocol entry, verify one two-pool swap through the factory and two tokens, including rollback after the second transfer fails. Use it to measure how many proof obligations are shared when a second route is added.
 
@@ -188,7 +188,7 @@ ThreePool requires [input admission](Hence/IR/Auto/Batch/JournalInputAudit.lean)
 The native Market, Market slices and linked ThreePool deliveries require [suffix independence](docs/conformance.md#trailing-calldata) on every complete static request. This covers 34 named Market methods and all 38 pool methods at equal frame gas. For [modified Market sources](Hence/IR/Auto/ServiceTail.lean) the verifier derives widths from each parsed endpoint and checks the bound target in the actual dispatcher. Market's remaining entry, `receive()`, has empty calldata. The [graph tests](tests/TailGraph.lean) exercise loops, shared return paths, omitted successors and a one-byte overread. This proof alone does not establish the expected behavior on short input.
 
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 100 delivery and property profiles plus source-only issuance. Three
+checks 102 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.

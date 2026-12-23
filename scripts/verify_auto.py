@@ -187,6 +187,7 @@ def checked_fees(abi, fees):
 def replay_targets(expected, certificate):
     """Read the two locally generated import prefixes, never the supplied package."""
     allowed = {*SUPPORT, "Hence.IR.Auto.Relation.Mixed", "Hence.IR.Auto.Relation.Join",
+               "Hence.IR.Auto.Relation.Funding",
                "Hence.IR.Auto.Relation.Lifecycle", "Hence.IR.Auto.Relation.Lifecycle.Factory",
                "Hence.IR.Auto.Relation.Runtime", "Hence.IR.Auto.Relation.Blocks",
                "Hence.IR.Auto.Relation.World", "Hence.IR.Auto.Deploy", "Hence.IR.Auto.Payload", "Hence.IR.Auto.Compact",
@@ -207,23 +208,18 @@ def replay_targets(expected, certificate):
     return sorted(targets)
 
 
-def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation_limit=None):
-    # The request is elaborated first. The proof producer never supplies
-    # any part of this statement or the ABI emitted by the Lean parser.
-    dependency, parser, claim, fields = deployment(abi, batch)
-    unique, determined = uniqueness(dependency != "Deploy")
-    lifecycle = "Plain d" if dependency == "Deploy" else "Factory d entry"
-    rule = {"Deploy": "plain", "Parameter": "single", "Batch": "batch"}[dependency]
-    price_import = price_claim = price_evidence = ""
-    result_claim = result_evidence = ""
+def gas_request(init, abi, fees, creation_limit, *, factory, indexed=False):
+    """Pin the deployment bytes, ABI arity and budgets before reading any proof."""
+    price_import = table = ""
     deploy_claim = deploy_evidence = ""
     if (fees is None) != (creation_limit is None):
         raise ValueError("expected both creation and frame limits")
     if fees is not None:
         if type(creation_limit) is not int or not 0 <= creation_limit < 2**64:
             raise ValueError("invalid Auto creation limit")
-        price_import = "import Hence.IR.Auto.Fulfillment\n"
-        if dependency == "Deploy":
+        outcome = "Relation.Funding" if indexed else "Fulfillment"
+        price_import = f"import Hence.IR.Auto.{outcome}\n"
+        if not factory:
             price_import += "import Hence.IR.Auto.CreationGas\n"
             deploy_claim = f"IR.Auto.CreationGas {list(init)} code {creation_limit} ∧\n    "
         else:
@@ -233,6 +229,21 @@ def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=Non
             deploy_claim = f"IR.Auto.ConstructorGas {list(init)} code {arity} {creation_limit} ∧\n    "
         deploy_evidence = "Generated.creationBound, "
         table = checked_fees(abi, fees)
+    return price_import, deploy_claim, deploy_evidence, table
+
+
+def certify(raw, init, runtime, abi, proof, *, batch=False, trust=None, fees=None, creation_limit=None):
+    # The request is elaborated first. The proof producer never supplies
+    # any part of this statement or the ABI emitted by the Lean parser.
+    dependency, parser, claim, fields = deployment(abi, batch)
+    unique, determined = uniqueness(dependency != "Deploy")
+    lifecycle = "Plain d" if dependency == "Deploy" else "Factory d entry"
+    rule = {"Deploy": "plain", "Parameter": "single", "Batch": "batch"}[dependency]
+    price_claim = price_evidence = ""
+    result_claim = result_evidence = ""
+    price_import, deploy_claim, deploy_evidence, table = gas_request(
+        init, abi, fees, creation_limit, factory=dependency != "Deploy")
+    if fees is not None:
         price_claim = f"IR.Auto.GasSpec d j f {table} ∧\n      "
         price_evidence = "Generated.metered.gas h, "
         result_claim = f"IR.Auto.Fulfilled d l j f o {table} ∧\n        "
@@ -309,8 +320,6 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, dire
     supplied = None if create else main.read_bytes()
     stored = gas if create else supplied.startswith(b"import Hence.IR.Auto.FrameGas\n")
     indexed = bool(parsed["ast"]["contract"].get("relations"))
-    if indexed and stored:
-        raise ValueError("indexed Auto has no gas profile")
     prices = _prices(parsed, image, init, price_targets) if stored else None
     try:
         if indexed:
@@ -322,7 +331,8 @@ def _evidence(package, raw, parsed, *, create=False, trust=None, gas=False, dire
             if supplied is not None and "constructor" not in parsed:
                 compact = any(access.debit and f"\n\ntheorem changes{j} ".encode() not in supplied
                               for j, access in enumerate(auto_relation_proof.describe(parsed)))
-            parts = auto_relation_proof.generate(raw, parsed, image, init, trust=trust, compact_debits=compact)
+            parts = auto_relation_proof.generate(raw, parsed, image, init, trust=trust,
+                                                 compact_debits=compact, **(prices or {}))
         else:
             leaves = create or (LEAF_IMPORT + "\n").encode() in supplied
             instructions = create or (auto_instruction.IMPORT + "\n").encode() in supplied
@@ -360,7 +370,13 @@ def _prices(parsed, image, init, targets=None):
         targets.update(imports)
     creation = limit(parsed, image, init)
     methods = parsed["ast"]["contract"]["methods"]
-    fees = limits(image, methods)
+    if parsed["ast"]["contract"].get("relations"):
+        import auto_relation
+        mixed = "constructor" in parsed
+        accesses = auto_relation.project(parsed)[0] if mixed else auto_relation.describe(parsed)
+        fees = limits(image, methods, indexed=accesses, mixed=mixed)
+    else:
+        fees = limits(image, methods)
     abi = obj(parsed["abi"])
     if [r["name"] for r in json.loads(abi) if r["type"] == "function"] != [m["name"] for m in methods]:
         raise ValueError("ABI order differs from method declarations")
@@ -371,18 +387,21 @@ def _prices(parsed, image, init, targets=None):
 def _report(raw, parsed, init, runtime, used, *, fees, creation_limit):
     methods = parsed["ast"]["contract"]["methods"]
     arity = len(parsed["constructor"]["inputs"]) if "constructor" in parsed else 0
+    scope = "entered Auto frame, WorldReady, before refunds, excluding static violations"
+    if parsed["ast"]["contract"].get("relations"):
+        scope += ", sound indexed layout, registry exhaustion may revert"
     return dict(methods={m["name"]: k for m, k in zip(methods, fees)}, unmatched=500,
                 creation=dict(gas=creation_limit, inputs=arity, initSha256=hashlib.sha256(init).hexdigest(),
                               scope="Cancun creation, zero value, 160-bit sender, exact ABI width, add accessFee"),
                 runtimeSha256=hashlib.sha256(runtime).hexdigest(),
                 sourceSha256=hashlib.sha256(raw).hexdigest(),
-                scope="entered Auto frame, WorldReady, before refunds, excluding static violations",
+                scope=scope,
                 trust=used if used is not None else "kernel")
 
 
 def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=None):
     indexed = bool(parsed["ast"]["contract"].get("relations"))
-    if indexed and (gas or trust not in (None, "native")):
+    if indexed and trust not in (None, "native"):
         raise ValueError("indexed Auto supports standalone strict or native verification only")
     if trust in ("z3", "cvc5"):
         dependencies("Hence.Automation.Solver")
@@ -396,8 +415,10 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
         if indexed:
             from auto_relation import request
             batch = auto_parameter.batch(parsed)
-            expected, binding = request(raw, init, runtime, batch=batch)
+            expected, binding = request(raw, init, runtime, batch=batch, abi=obj(parsed["abi"]), **(prices or {}))
             profile = "auto-relation-batch" if batch else "auto-relation"
+            if prices:
+                profile += "-gas"
             return replay(certificate, expected, binding, trust, obj(parsed["abi"]), profile)
         return certify(raw, init, runtime, obj(parsed["abi"]), certificate,
                        batch=auto_parameter.batch(parsed), trust=trust, **(prices or {}))
@@ -417,9 +438,13 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
     used, paths, stored = report, None, prices is not None
     if gas and not stored:
         # Qualifying a plain package keeps the original replay and trust receipt.
-        image = checked_image(package, parsed)
+        image = checked_image(package, parsed, direct=True)
         prices = _prices(parsed, image, init)
-        parts = generate(raw, parsed, image, init, trust=trust, **prices)
+        if indexed:
+            from auto_relation_proof import generate as produce
+        else:
+            produce = generate
+        parts = produce(raw, parsed, image, init, trust=trust, **prices)
         used = deliver(("\n".join(parts) + "\n").encode(), prices)
     limits = _report(raw, parsed, init, runtime, used, **prices) if prices else None
     if gas:

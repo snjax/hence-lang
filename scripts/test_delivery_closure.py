@@ -233,6 +233,33 @@ class Inventories(unittest.TestCase):
             elif name.startswith("upgrade-") or name in ("view-Linked", "view-Version"):
                 self.assertIn("Hence.IR.Auto.Extension", modules, name)
 
+    def test_indexed_budgets(self):
+        from auto_relation import request
+        from verify_auto import replay_targets
+        for batch in (False, True):
+            profile = "auto-relation" + ("-batch" if batch else "") + "-gas"
+            module = "ConstructorGas" if batch else "CreationGas"
+            abi = [{"type": "function", "name": "grant"}]
+            if batch:
+                abi.append({"type": "constructor", "inputs": [{"type": "uint256"}]})
+            def statement(fees, limit):
+                return request(b"", b"\x01", b"\x02", abi=json.dumps(abi), batch=batch,
+                               fees=fees, creation_limit=limit)
+            with self.subTest(profile=profile):
+                expected, binding = statement([70916], 96435)
+                self.assertIn('IR.Auto.GasSpec d j f [("grant", 70916)]', expected)
+                self.assertIn("IR.Auto.Relation.Fulfilled", expected)
+                self.assertIn("IR.Auto.Relation.fulfill", binding)
+                self.assertIn(f"IR.Auto.{module} [1] code " + ("1 " if batch else "") + "96435", expected)
+                targets = replay_targets(expected, "import Hence.IR.Auto.Relation.World")
+                for name in ("Relation.Funding", module):
+                    root = "Hence.IR.Auto." + name
+                    self.assertIn(root, targets)
+                    self.assertIn(root, closure.policy(profile)["Hence.Request.Delivery"])
+                for fees, limit in ((None, 9), ([1], None), ([1, 2], 9), ([True], 9), ([0], 2**64)):
+                    with self.assertRaises(ValueError):
+                        statement(fees, limit)
+
     def test_indexed_histories(self):
         from auto_relation import request
         from verify_auto import replay_targets

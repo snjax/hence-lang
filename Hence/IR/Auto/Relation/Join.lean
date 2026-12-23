@@ -7,7 +7,7 @@ namespace Hence.IR.Auto.Relation
 open EVM
 set_option maxRecDepth 12000
 
-theorem joined {i : Input} {e : Storage.Env} {origin : Storage.State}
+theorem joinedCosted {i : Input} {e : Storage.Env} {origin : Storage.State}
     {x y n gap pc deny : Nat} {spec : DSL.Contract} {layout : Layout} {relationName : String}
     {capacity : Nat} {c : Bytes}
     (u : Addr x) (v : Addr y) (amount : n < modulus)
@@ -21,7 +21,7 @@ theorem joined {i : Input} {e : Storage.Env} {origin : Storage.State}
     let a := decode layout relationName origin
     let old := table relationName a x y
     (old ≠ modulus - 1 ∧ ((e.static = true ∧ ∀ gas, Storage.run c i e gas origin = (.exception,origin)) ∨
-        (e.static = false ∧ old < n ∧ ∃ gas, Finished c i e origin gas true [] origin))) ∨
+        (e.static = false ∧ old < n ∧ Finished c i e origin (gap+26395) true [] origin))) ∨
       (n ≤ old ∧ ∃ (s : Storage.State) (r1 r2 r3 : Nat),
        decode layout relationName s = assigned a relationName x y (if old = modulus - 1 then old else old - n) ∧
        Sound spec layout relationName capacity s ∧ Writes capacity relationName origin s (decode layout relationName s) ∧
@@ -44,7 +44,7 @@ theorem joined {i : Input} {e : Storage.Env} {origin : Storage.State}
   rcases proceed with ⟨ro,halt⟩ | ⟨yes,proceed⟩
   · left; exact ⟨active,.inl ⟨ro,halt⟩⟩
   rcases proceed with ⟨short,halt⟩ | ⟨funded,s,done,logs,p⟩
-  · left; exact ⟨active,.inr ⟨yes,short,_,halt⟩⟩
+  · left; exact ⟨active,.inr ⟨yes,short,halt⟩⟩
   have low : state layout s = state layout origin := by
     apply ordinary bound
     exact fun _ small => below initial u v (Nat.lt_of_le_of_lt (Nat.sub_le _ _) width) done small
@@ -53,5 +53,31 @@ theorem joined {i : Input} {e : Storage.Env} {origin : Storage.State}
   refine Or.inr ⟨funded,s,_,_,_,?_,ready,frame,low,logs,p.relax (by simp)⟩
   rw [ite_eq_right active]
   exact matchState
+
+theorem joined {i : Input} {e : Storage.Env} {origin : Storage.State}
+    {x y n gap pc deny : Nat} {spec : DSL.Contract} {layout : Layout} {relationName : String}
+    {capacity : Nat} {c : Bytes}
+    (u : Addr x) (v : Addr y) (amount : n < modulus)
+    (initial : Sound spec layout relationName capacity origin)
+    (bound : confined layout = true)
+    (inv : ∀ n, spec.invariant (assigned (decode layout relationName origin) relationName x y n))
+    (p : Reached c i e origin gap ⟨pc,[y,x,n],[]⟩ origin)
+    (readOps : readForUpdate c pc = true)
+    (branchOps : skipMaximum c (pc+20) (pc+39) = true)
+    (debitOps : charge c (pc+27) deny true = true) :
+    let a := decode layout relationName origin
+    let old := table relationName a x y
+    (old ≠ modulus - 1 ∧ ((e.static = true ∧ ∀ gas, Storage.run c i e gas origin = (.exception,origin)) ∨
+        (e.static = false ∧ old < n ∧ ∃ gas, Finished c i e origin gas true [] origin))) ∨
+      (n ≤ old ∧ ∃ (s : Storage.State) (r1 r2 r3 : Nat),
+       decode layout relationName s = assigned a relationName x y (if old = modulus - 1 then old else old - n) ∧
+       Sound spec layout relationName capacity s ∧ Writes capacity relationName origin s (decode layout relationName s) ∧
+       state layout s = state layout origin ∧ s.logs = origin.logs ∧
+       Reached c i e origin (gap+26395) ⟨pc+39,[r1,r2,r3],[]⟩ s) := by
+  have h := joinedCosted u v amount initial bound inv p readOps branchOps debitOps
+  rcases h with ⟨active,ro | ⟨yes,short,halt⟩⟩ | ok
+  · exact .inl ⟨active,.inl ro⟩
+  · exact .inl ⟨active,.inr ⟨yes,short,_,halt⟩⟩
+  · exact .inr ok
 
 end Hence.IR.Auto.Relation

@@ -78,15 +78,22 @@ def CreationGas (init rt : Bytes) (cap : Nat) : Prop :=
     ∃ s paid, paid ≤ cap + Deployment.accessFee access ∧
       Deployment.run init sender addr 0 gas access = .created rt s paid
 
-theorem Verified.creationGas {raw d l xs init rt cap} (v : Verified raw d l xs init rt)
-    (h : Genesis.cap xs (slot l) init rt = cap) : CreationGas init rt cap := by
+theorem Genesis.creationGas {init rt xs cap} {loc : String → Nat}
+    (install : ∀ sender addr value gas access,
+      Deployment.run init sender addr value gas access =
+        Genesis.receipt xs loc init rt sender addr value gas access)
+    (h : Genesis.cap xs loc init rt = cap) : CreationGas init rt cap := by
   intro sender addr gas access enough
-  have bound := Genesis.upper xs (slot l) init rt sender (Deployment.initial addr access)
+  have bound := Genesis.upper xs loc init rt sender (Deployment.initial addr access)
   rw [h] at bound
-  rw [v.creation, Genesis.receipt]
+  rw [install, Genesis.receipt]
   rw [ite_eq_left rfl, Deployment.install]
   rw [ite_eq_right (by omega), ite_eq_right (by omega)]
   refine ⟨_,_,?_,rfl⟩
   omega
+
+theorem Verified.creationGas {raw d l xs init rt cap} (v : Verified raw d l xs init rt)
+    (h : Genesis.cap xs (slot l) init rt = cap) : CreationGas init rt cap :=
+  Genesis.creationGas v.creation h
 
 end Hence.IR.Auto

@@ -129,11 +129,23 @@ theorem changes{bind} (w : e.static = false) :
   apply IR.Auto.Relation.assigned.equations"""
 
 
+def predicate(image):
+    return "pricedPost" if image.fees else "post"
+
+
+def budget(image, proof, indent="  "):
+    """Pair the original source receipt with the exact execution cost witness."""
+    if not image.fees:
+        return ""
+    price = ".inl ⟨ro,halt⟩" if proof == "static" else f".done {proof} (by decide +kernel)"
+    return f"refine ⟨fun _ => ?_, {price}⟩\n{indent}"
+
+
 def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
     pc = image.starts[j]
     yield from obligations(j, m, a, mixed=mixed, compact_debits=compact_debits)
     yield from ap.screen(j, m, image, closed)
-    yield f"""theorem arm{j} : Handles spec code layout post m{j} {pc} (fun _ => []) := by
+    yield f"""theorem arm{j} : Handles spec code layout {predicate(image)} m{j} {pc} (fun _ => []) := by
   intro i e s env good accepted p ready
   change Reached code i e s 235 ⟨{pc},[],[]⟩ s at p"""
     tests = ap.checks(m)
@@ -171,7 +183,7 @@ def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
     (IR.Auto.Relation.slot (s.current (IR.Auto.Relation.index {y})) {x})
   have unchanged : t.current = s.current := rfl
   obtain ⟨same,next⟩ := ready.same unchanged (storageMap.stable.same unchanged)
-  refine Or.inl ⟨.success {val},t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,{frame}⟩
+  {budget(image,'paid')}refine Or.inl ⟨.success {val},t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,{frame}⟩
   simp only [same]
   exact view{call} width"""
         return
@@ -192,16 +204,16 @@ def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
       (IR.Auto.Relation.slot (s.current (IR.Auto.Relation.index {y})) {x})
     have unchanged : t.current = s.current := rfl
     obtain ⟨same,next⟩ := ready.same unchanged (storageMap.stable.same unchanged)
-    refine Or.inl ⟨.success 1,t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,Or.inl rfl⟩
+    {budget(image,'paid','    ')}refine Or.inl ⟨.success 1,t,[],{admit} ?_,next,⟨rfl,fun _ => rfl,_,paid⟩,Or.inl rfl⟩
     simp only [same]
     exact skipped{call} maximum"""
             call += " active"
         yield f"""  have proceed := IR.Auto.Relation.charge.run (deny := {image.reject + 4}) p (by {closed}) (by simp) x y ready.registry
   rcases proceed with ⟨ro,halt⟩ | ⟨writable,proceed⟩
-  · refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
+  · {budget(image,'static','    ')}refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
     exact readonly{call} ro
   rcases proceed with ⟨short,halt⟩ | ⟨funded,t,done,logs,p⟩
-  · refine Or.inl ⟨.failure .empty,s,[],{admit} ?_,ready,⟨rfl,_,halt⟩,Or.inl rfl⟩
+  · {budget(image,'halt','    ')}refine Or.inl ⟨.failure .empty,s,[],{admit} ?_,ready,⟨rfl,_,halt⟩,Or.inl rfl⟩
     exact short{call} writable short
   have word : {val} - {n} < modulus := Nat.lt_of_le_of_lt (Nat.sub_le _ _) width
   have plan : IR.Auto.Relation.Admitted spec layout relationName m{j} i e s (.success 1)
@@ -217,14 +229,14 @@ def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
   have proceed := IR.Auto.Relation.Reservation.run (cap := capacity) (hit := {pc+55}) (deny := {image.reject + 4})
     p (by {closed}) (by simp) x y ready.registry
   rcases proceed with ⟨ro,halt⟩ | ⟨writable,proceed⟩
-  · refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
+  · {budget(image,'static','    ')}refine Or.inl ⟨.failure .staticViolation,s,[],{admit} ?_,ready,⟨ro,rfl,halt⟩,Or.inl rfl⟩
     exact readonly{call} ro
   have plan : IR.Auto.Relation.Admitted spec layout relationName m{j} i e s (.success 1)
       (IR.Auto.Relation.assigned (IR.Auto.Relation.decode layout relationName s) relationName {x} {y} {n}) [] := by
     apply {admit}
     exact changes{call} writable
   rcases proceed with ⟨blocked,rollback⟩ | ⟨t,done,logs,p⟩
-  · exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full ready x y word blocked,writable,rollback⟩"""
+  · {budget(image,'rollback','    ')}exact Or.inr ⟨_,_,_,_,plan,IR.Auto.Relation.full ready x y word blocked,writable,rollback⟩"""
         pc += 69
     yield f"""  have low : state layout t = state layout s := by
     apply IR.Auto.Relation.low (by {closed})
@@ -233,16 +245,23 @@ def arm(j, m, a, image, closed, *, mixed=False, compact_debits=False):
   simp only [←matchState] at plan
   have p := {auto_instruction.step(image,pc,"p",3,pc+2,[1])}
   have paid := answerSized p (by {closed}) (by simp)
-  exact Or.inl ⟨_,_,_,plan,next,⟨logs,by simp [writable],_,paid⟩,frame⟩"""
+  {budget(image,'paid')}exact Or.inl ⟨_,_,_,plan,next,⟨logs,by simp [writable],_,paid⟩,frame⟩"""
 
 
-def generate(raw, data, image, init, *, trust=None, compact_debits=False):
+def generate(raw, data, image, init, *, trust=None, compact_debits=False, fees=None, creation_limit=None):
     mixed = "constructor" in data
     accesses, tails = project(data) if mixed else (describe(data), None)
     d = data["ast"]["contract"]
     tactics = Tactics(trust)
     closed = tactics.closed
     image = copy(image)
+    if fees is not None:
+        if not fees or len(fees) != len(d["methods"]) or creation_limit is None:
+            raise ValueError("indexed Auto needs creation gas and one fee per method")
+        image.fees = tuple(fees)
+        yield "import Hence.IR.Auto.FrameGas"
+        yield "import Hence.IR.Auto.Relation.Funding"
+        yield "import Hence.IR.Auto." + ("ConstructorGas" if mixed else "CreationGas")
     image.replay = auto_instruction.Replay(d)
     if mixed:
         import auto_mixed
@@ -263,6 +282,10 @@ import Hence.DSL.Property.Unique"""
 def capacity : Nat := {MAX_CAPACITY}
 def post := IR.Auto.Relation.{post} spec layout relationName capacity code
 """
+    if image.fees:
+        entries = seq(f"({quote(m['name'])}, {k})" for m, k in zip(d["methods"], image.fees, strict=True))
+        yield f"def fees : Fees := {entries}"
+        yield "def pricedPost := IR.Auto.Relation.Costed spec layout relationName capacity code fees post"
     if mixed:
         yield auto_mixed.HELPERS
         if image.totals:
@@ -272,7 +295,8 @@ def post := IR.Auto.Relation.{post} spec layout relationName capacity code
             yield from auto_mixed.arm(j, tails[j], row, d, image, tactics)
         else:
             yield from arm(j, m, row, image, closed, mixed=mixed, compact_debits=compact_debits)
-    yield """theorem runtime : Routed spec layout code post := by
+    name = "metered" if image.fees else "runtime"
+    yield f"""theorem {name} : Routed spec layout code {predicate(image)} := by
   apply dispatch.routePost
   · intro k
     cases k"""
@@ -284,9 +308,14 @@ def post := IR.Auto.Relation.{post} spec layout relationName capacity code
             yield f"    · exact screen{j}.dirty (keep := false)"
         else:
             yield f"    · exact uintClean (pc := {image.starts[j]}) (keep := false) m{j} (by {closed})"
+    if image.fees:
+        yield "theorem runtime : Routed spec layout code post := IR.Auto.Relation.unpriced metered"
     if mixed:
         import auto_batch
         yield from auto_batch.certificate(data, image, init, closed=closed, indexed=True)
+        if image.fees:
+            yield (f"theorem creationBound : ConstructorGas creation code ctor.inputs.length {creation_limit} "
+                   ":= constructed.creationGas (by decide +kernel)")
         yield "end Hence.Generated"
         return
     yield f"""def creation : Bytes := {seq(init)}
@@ -306,5 +335,8 @@ theorem verified : IR.Auto.Relation.Verified source spec layout relationName cap
       (IR.Auto.Relation.table relationName (IR.Auto.Relation.decode layout relationName (Deployment.initial addr access)))
     rw [zero]
     exact IR.Auto.Relation.initial (by decide)
-#print axioms verified
-end Hence.Generated"""
+#print axioms verified"""
+    if image.fees:
+        yield (f"theorem creationBound : CreationGas creation code {creation_limit} "
+               ":= Genesis.creationGas verified.creation (by decide +kernel)")
+    yield "end Hence.Generated"

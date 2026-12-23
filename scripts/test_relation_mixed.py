@@ -90,8 +90,7 @@ def controls(folder, package):
         wrong.write_text(SOURCE.read_text().replace("limit(owner, spender) != 2^256 - 1", guard))
         run(folder, "build", wrong, folder / "bad", "--engine", "auto", success=False,
             contains="skip only the maximum")
-    for option in ("--qualify", "--gas", "--auto-pack"):
-        run(folder, *replay, option, success=False, contains="indexed Auto")
+    run(folder, *replay, "--auto-pack", success=False, contains="indexed Auto")
     charges(package, join=True)
 
 
@@ -99,15 +98,17 @@ def exercise(folder, anvil):
     package = folder / "Token"
     run(folder, "explain", SOURCE, contains="The verifier checks constructor, getter and writer bodies")
     args = (SOURCE, package, "--engine", "auto", "--trust", "native")
-    log = run(folder, "build", *args, "--cover", contains="Verified Token")
+    log = run(folder, "build", *args, "--qualify", contains="Verified Token")
     paths = folder / "entries.json"
     witness = json.loads(next(s for s in log.splitlines() if s.startswith("Entry coverage  ")).split("  ", 1)[1])["witness"]
     assert len(witness["paths"]) == 6
     assert [s[0] for s in witness["paths"]["transferFrom"]] == ["approve", "transferFrom"]
     paths.write_text(json.dumps(witness))
-    log = run(folder, "verify", *args, "--paths", paths, contains="Verified Token")
+    log = run(folder, "verify", *args, "--paths", paths, "--gas", contains="Verified Token")
     record = json.loads(next(s for s in log.splitlines() if s.startswith("Conformance  ")).split(None, 1)[1])
-    assert record["profile"] == "auto-relation-batch"
+    assert record["profile"] == "auto-relation-batch-gas"
+    assert record["obligations"]["fundedOutcome"]["methods"]["transferFrom"] == 80341
+    assert record["obligations"]["creationBudget"]["inputs"] == 1
     assert record["obligations"]["reachableEntries"]["steps"]["transferFrom"] == 2
     del witness["paths"]["transferFrom"][0]
     paths.write_text(json.dumps(witness))

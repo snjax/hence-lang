@@ -49,8 +49,6 @@ def summarize(raw, init, runtime, manifest, profile, policy, delivery, limits, p
 
     indexed = profile in ("relation", "relation-batch")
     factory = profile not in ("Deploy", "relation")
-    if indexed and (limits is not None or stored):
-        raise ValueError("indexed Auto has no certified numeric gas profile")
     base = "auto-" + profile
     reports = {"delivery": inventory(base + ("-gas" if stored else ""))}
     if stored and limits is None:
@@ -93,14 +91,16 @@ def summarize(raw, init, runtime, manifest, profile, policy, delivery, limits, p
             status="conditional", theorem="IR.Auto.Fulfilled",
             premises=["decoded method", "frame gas >= methods[method]"],
             methods=limits["methods"], unmatched=limits["unmatched"])
+        if indexed:
+            funded = obligations["fundedOutcome"]
+            funded["theorem"] = "IR.Auto.Relation.Fulfilled"
+            funded["premises"].append("sound indexed layout")
+            funded["exception"] = "allocation can revert at full capacity"
         obligations["creationBudget"] = dict(
-            status="conditional", theorem="IR.Auto.CreationGas" if profile == "Deploy" else "IR.Auto.ConstructorGas",
+            status="conditional", theorem="IR.Auto.CreationGas" if not factory else "IR.Auto.ConstructorGas",
             premises=["zero value", "160-bit sender", "exact ABI argument width",
                       "gas >= base + Deployment.accessFee access"],
             base=limits["creation"]["gas"], inputs=limits["creation"]["inputs"])
-    elif indexed:
-        for key in ("fundedOutcome", "creationBudget"):
-            obligations[key] = dict(status="open", requires="indexed numeric gas proof")
     else:
         obligations["creationBudget"] = dict(status="open", requires="--gas")
     if paths is not None:
