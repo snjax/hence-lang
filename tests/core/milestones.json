@@ -89,11 +89,11 @@
         "If the second transfer fails, the first one and all storage changes are undone"
       ],
       "missing": {
-        "core-storage": [
-          "Prove the loop that solves for the level (tests/core/small/LevelOfThree, no answer in 200 seconds)"
+        "core-checker": [
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Exchange verifies in 1,445 seconds. Left in exchange(int128,int128,uint256,uint256) are \"no-solution\" for D and y, \"undefined\" for gross - charge, \"debit\" of the reserve and \"result-width\" of paid in three places"
         ],
         "core-paths": [
-          "Prove the ten open conditions of exchange(int128,int128,uint256,uint256). Nine run out of 1,000,000 heartbeats: the start and four rounds of the payout solver and four reverts. On the success path the code does not find the payout. The other methods have no open condition. A build takes 687 seconds"
+          "Make the proof faster. The controls after this check verify the package dozens of times"
         ]
       },
       "cases": [
@@ -145,7 +145,7 @@
           "Accept --clock and print it in the report. The certificate can already state it. ThreePool stores now + 60 days"
         ],
         "core-paths": [
-          "Everything that slice needs, then a first verdict about ThreePool. It needs the package of CurveLP"
+          "Reach a first verdict about ThreePool. It needs the package of CurveLP"
         ]
       },
       "cases": [
@@ -486,6 +486,9 @@
         "Control: a missing library, a library that always reverts and one with a wrong result are rejected"
       ],
       "missing": {
+        "core-checker": [
+          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Pot verifies without a library in 247 seconds. Left are \"no-solution\" in add, remove and sizeOf, \"result-width\" of their results and \"undefined\" for after - before in add"
+        ],
         "core-callee": [
           "Certify a package with its library. Six conditions of Pot are open: the engine does not know what the library answers",
           "Bind the address and the bytes of a library in the theorem, count its gas in the bounds and print \"libraries\" in the report"
@@ -537,8 +540,11 @@
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
       "missing": {
+        "core-upgrade": [
+          "Reject a package whose first version is another contract with reason \"callee\". It is not accepted, but the control \"callee Savings differs from its source\" ends with exit 1. Savings passes with its 37 controls, and SavingsV2 passed the 55 that ran before this one"
+        ],
         "core-release": [
-          "Run the whole milestone once with all its controls"
+          "Run the whole milestone again with all its controls"
         ]
       },
       "cases": [
@@ -746,7 +752,7 @@
         "core-gas": [
           "Keep a field that only the constructor writes in the code. The market reads token and factory from storage, 2,100 gas for each cold read",
           "Derive the width of a field from the invariants, so that fields share a slot. Packing changes no byte of 3pool or the market today",
-          "Find why the code of the market is three times as long as Solar's shortest"
+          "Find what still makes the code of the market long. It has 6,426 bytes, and its deployment costs 733,308 gas more than Solar's shortest"
         ],
         "core-paths": [
           "Verify the market and 3pool. Their packages are measured without a proof so far"

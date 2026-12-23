@@ -18,7 +18,7 @@ The beta is not released. In development five of the eleven milestones of its [e
 | Specifications | Proved | Not proved |
 | --- | --- | --- |
 | The token and [examples/auto](../examples/auto) | 38 of 39 | The compiler refuses one, because a number in its state can outgrow a storage word |
-| Older examples [converted](../examples/core/migrated) to the new language | 20 of 25 | Two are refused for the same reason, and three have one or two open conditions |
+| Older examples [converted](../examples/core/migrated) to the new language | 23 of 25 | Two are refused for the same reason |
 
 The time limit was 60 seconds for each proof. These proofs leave out the constructor and the list of reverts. A milestone needs the full certificate.
 

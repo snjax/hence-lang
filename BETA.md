@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. So do both versions of [Savings](examples/core/upgrade/Savings.hence), so far without the migration between them. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** Five of eleven Core milestones pass in development, `limits`, `token`, `external`, `reentrancy` and `property`, together with all their negative controls. [Allocation](examples/auto/Allocation.hence), a contract of another milestone, also passes with its controls. So does the first version of [Savings](examples/core/upgrade/Savings.hence). Its second version verifies with the migration, and one control is open. The exchange of [three coins](examples/core/Exchange.hence) and [Pot](examples/core/Pot.hence) verify too, but their reports still list reasons to revert that cannot occur. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
