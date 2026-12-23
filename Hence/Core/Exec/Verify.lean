@@ -146,15 +146,12 @@ def Debt.json (d : Debt) : Json := Json.mkObj [("contract",(d.contract.map Json.
 private def silent (g : MVarId) : Tactic.TacticM Unit := do
   for g in ← g.applyConst ``And.intro do g.refl
 
-/-- Nobody takes this path, or only while the contract is locked. -/
+/-- Nobody takes this path. -/
 private def idle (leaf : Name) (g : MVarId) : Tactic.TacticM Unit := do
-  if (← g.getType').isAppOfArity ``Or 2 then
-    for g in ← g.applyConst ``Or.inr do void leaf g
-  else void leaf g
+  void leaf (← g.replaceTargetDefEq (← g.getType'))
 
-private def held (g : MVarId) : Tactic.TacticM Unit := do
-  discard <| g.getType'
-  for g in ← g.applyConst ``Or.inl do g.assign (← mkDecideProof (← g.getType))
+/-- That the path needs the lock is computed with the rest of the certificate. -/
+private def held (g : MVarId) : Tactic.TacticM Unit := do g.assign (.const ``True.intro [])
 
 /-- One certificate in the making. -/
 private structure Session where
@@ -172,8 +169,8 @@ private structure Session where
 /-- What one path has come to: the declarations of its proof, or what is still owed. -/
 private structure Outcome where
   decls : Array Declaration := #[]
-  /-- Nobody takes this path, or the contract is locked, so its results were not compared. -/
-  plain : Bool := false
+  /-- Nobody takes this path, so its results were not compared. -/
+  void : Bool := false
   debts : List (Debt × MessageData) := []
   messages : MessageLog := {}
   traces : PersistentArray TraceElem := {}
@@ -359,7 +356,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
     TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
-  let none_ := mkApp (.const ``Option.none [0]) (.const ``Exec.Lowered [])
+  let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let mut entries : Array Expr := #[]
   let mut names : Array Name := #[]
   -- every path with its table, if it has one
@@ -401,14 +398,14 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         | .error e => throwError "the proof cannot be kept: {e}"
       let mut out : Outcome := {debts := owed}
       if locked && owed.isEmpty then
-        budget <| solve (tag "path") (← condition leaf none_) held
-        out := {decls := ← proof, plain := true}
+        budget <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.closed [])) held
+        out := {decls := ← proof}
       else
         if let some tables := tables then
           try
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "the code does not refuse a call that selects no method"
-            budget <| solve (tag "path") (← condition leaf (← mkAppM ``Option.some #[tables])) run
+            budget <| solve (tag "path") (← condition leaf (basis tables)) run
             out := {decls := ← proof}
           catch e =>
             setEnv base
@@ -417,8 +414,8 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
         -- nothing is owed for a path that no call takes, whatever it does with the lock
         if !out.debts.isEmpty then
           try
-            budget (part := 6) <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
-            out := {decls := ← proof, plain := true}
+            budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
+            out := {decls := ← proof, void := true}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
@@ -441,13 +438,13 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
             if v.type == w.type then continue
         admit d
       let some (leaf,table) := found[i]? | throwError "a path was dropped"
-      let table ← if out.plain then pure none_ else match table with
-        | some t => mkAppM ``Option.some #[t]
-        | none => throwError "a path was dropped"
+      let table := if out.void then .const ``Exec.Basis.void [] else match table with
+        | some t => basis t
+        | none => .const ``Exec.Basis.closed []
       let e ← mkAppM ``Prod.mk #[leaf,table]
       lists.modify (·.push e)
   entries ← lists.get
-  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],← mkAppM ``Option #[.const ``Exec.Lowered []]]) entries.toList
+  let list ← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Basis []]) entries.toList
   return (list,names)
 
 /-- `∀ x ∈ list, …` from one proof per element. -/
@@ -474,7 +471,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
   let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
-      if l.guarded s.P doors (!l.held s.P doors) then none
+      if l.minds s.P doors then none
       else match l.owed with
         | some .window => some "the lock is not tested before a call that leaves methods open"
         | some _ => some "the lock is not tested before a loop"
