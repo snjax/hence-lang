@@ -42,6 +42,14 @@ where
 
 theorem quotient_low (a b : Nat) : a/b*b ≤ a := Nat.div_mul_le_self a b
 theorem quotient_high (a b : Nat) (pos : 0 < b) : a+1 ≤ a/b*b+b := div_above a b pos
+/-- Two ordered pairs: `(K-x)*(b-a)` is not negative. -/
+theorem rearranged {x K a b : Nat} (h : x ≤ K) (k : a ≤ b) : x*b + K*a ≤ x*a + K*b := by
+  obtain ⟨d,rfl⟩ := Nat.le.dest h
+  obtain ⟨e,rfl⟩ := Nat.le.dest k
+  simp only [Nat.add_mul,Nat.mul_add]
+  have := Nat.zero_le (d*e)
+  omega
+
 theorem scaled (c : Nat) {a b : Nat} (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem difference (c : Nat) {a b : Nat} (h : b ≤ a) : (a-b+b)*c = a*c := by
   rw [Nat.sub_add_cancel h]
@@ -227,6 +235,30 @@ def consequences (level : Nat) : M (Array Expr) := do
     for f in out[start:] do queue := queue ++ (products (← inferType f)).toArray
     if queue.isEmpty then break
     round := round+1
+  -- `x ≤ K` and `a ≤ b` together, where the products of `x` with all of `a` and `b` occur.
+  let mut ordered : Array (Expr × Expr × Expr) := #[]
+  for t in types do
+    for d in (heads (fun e => (bin? e ``HSub.hSub).isSome) t).toArray do
+      if let some (b,a) := bin? d ``HSub.hSub then
+        unless ordered.any fun (u,v,_) => u == a && v == b do
+          if let some h ← knownLe a b then ordered := ordered.push (a,b,h)
+  for f in ← useful do
+    if let some (a,b) := rel? (← inferType f) ``LE.le then
+      if (lit? a).isNone && (lit? b).isNone then ordered := ordered.push (a,b,f)
+  let mut count := 0
+  for (a,b,h) in ordered do
+    let ((p,q),as) ← (do return ((← Mono.reify a).norm,(← Mono.reify b).norm) : Mono.R _).run atoms
+    atoms := as
+    let own := (p ++ q).filterMap fun (_,l) => if l.isEmpty then none else some l
+    let some l := own.head? | continue
+    for m in lists do
+      let some [r] := without m l | continue
+      if count ≥ 12 then break
+      unless own.all fun l => lists.contains (Mono.merge l [r]) do continue
+      let x := atoms[r]!
+      if let some (K,k) ← hi x then
+        count := count+1
+        out := out.push (C ``rearranged #[x,L K,a,b,k,h])
   modify ({· with atoms := atoms})
   for m in monos.toArray do
     unless (bin? m ``HMul.hMul).isSome do continue

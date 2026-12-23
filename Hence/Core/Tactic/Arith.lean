@@ -395,10 +395,42 @@ def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
     instantiateMVars g
   return r
 
+/-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
+a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
+structure Row where
+  coeffs : ExprMap Int := {}
+  mixed : ExprSet := {}
+  bound : Int := 0
+  equation : Bool := false
+
+private partial def Row.term (r : Row) (e : Expr) (c : Int) : Row :=
+  if let some n := lit? e then {r with bound := r.bound - c*n} else
+  match bin? e ``HAdd.hAdd, bin? e ``HMul.hMul with
+  | some (a,b), _ => (r.term a c).term b c
+  | _, some (a,b) =>
+    match lit? a, lit? b with
+    | some n, _ => r.term b (c*n)
+    | _, some n => r.term a (c*n)
+    | _, _ => {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
+  | _, _ =>
+    let us := linearAtoms e
+    if us.size = 1 && us.contains e then {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
+    else {r with mixed := us.fold (·.insert ·) r.mixed}
+
+private def Row.of (p : Expr) : Row :=
+  if let some (a,b) := rel? p ``LE.le then (Row.term {} a 1).term b (-1)
+  else if let some (a,b) := rel? p ``LT.lt then (Row.term {bound := -1} a 1).term b (-1)
+  else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
+  else {mixed := linearAtoms p}
+
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
 def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   if facts.length > 40 then return false
+  -- Elimination combines the facts that relate unknowns, and with long coefficients it does not end.
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
+  if links.length > 6 then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
@@ -457,34 +489,6 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
 
 
 
-
-/-- A fact as a linear inequality `Σ cᵢ tᵢ ≤ k` over natural unknowns. Unknowns inside a quotient,
-a remainder, a difference or a logical term are `mixed`: nothing is concluded about them. -/
-structure Row where
-  coeffs : ExprMap Int := {}
-  mixed : ExprSet := {}
-  bound : Int := 0
-  equation : Bool := false
-
-private partial def Row.term (r : Row) (e : Expr) (c : Int) : Row :=
-  if let some n := lit? e then {r with bound := r.bound - c*n} else
-  match bin? e ``HAdd.hAdd, bin? e ``HMul.hMul with
-  | some (a,b), _ => (r.term a c).term b c
-  | _, some (a,b) =>
-    match lit? a, lit? b with
-    | some n, _ => r.term b (c*n)
-    | _, some n => r.term a (c*n)
-    | _, _ => {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
-  | _, _ =>
-    let us := linearAtoms e
-    if us.size = 1 && us.contains e then {r with coeffs := r.coeffs.insert e (r.coeffs.getD e 0 + c)}
-    else {r with mixed := us.fold (·.insert ·) r.mixed}
-
-private def Row.of (p : Expr) : Row :=
-  if let some (a,b) := rel? p ``LE.le then (Row.term {} a 1).term b (-1)
-  else if let some (a,b) := rel? p ``LT.lt then (Row.term {bound := -1} a 1).term b (-1)
-  else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
-  else {mixed := linearAtoms p}
 
 /-- Drops facts that cannot take part in a contradiction. There every unknown has to cancel: one on
 the greater side of a fact needs another fact with it on the smaller side, while one on the smaller
