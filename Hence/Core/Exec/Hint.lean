@@ -164,6 +164,10 @@ def head (cut loop : Json) : Except String Cut := do
         let k := (xs.length-1)/2
         return (both (.capped b n (.lit cap) (join (xs.take k)) (join ((xs.drop k).take k)) left),
           .clog (.op .add left (.lit 1)),n')
+    | "division" => do
+      let some n := bound | throw "a loop needs a bound"
+      let (.rel .eq a (.op .add (.op .mul q b) r)) := own | throw "a division keeps dividend = quotient * divisor + rest"
+      return (.quotient a b q r,.division b r,n)
     | "newton" => do
       let (p,m,c) ← curve
       let xs ← named.mapM fun (n,_) => num (.str n)

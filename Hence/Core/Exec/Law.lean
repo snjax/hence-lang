@@ -1,6 +1,7 @@
 import Hence.Core.Exec.Term
 import Hence.Core.Math.Cut
 import Hence.Core.Math.Power
+import Hence.Core.Math.Division
 
 /-! What a loop keeps. A cut point names the words that change in a loop, an
 invariant and a measure. All of it is data that anybody may supply: a wrong
@@ -42,6 +43,8 @@ inductive Law where
   | power (base exponent x left : Num)
   /-- Repeated squaring for `base^exponent`, where every number stops at `cap+1`. -/
   | capped (base exponent cap x y left : Num)
+  /-- `q` is a part of the quotient and `rest` what is left of the dividend. -/
+  | quotient (dividend divisor q rest : Num)
   deriving DecidableEq, Repr, Hashable
 
 /-- The rounds that remain, or more. -/
@@ -49,6 +52,7 @@ inductive Rank where
   | num (a : Num)
   | clog (a : Num)
   | newton (degree order precision : Nat) (below : List Num) (slope const x : Num)
+  | division (divisor rest : Num)
   deriving DecidableEq, Repr, Hashable
 
 def Rel.holds : Rel → Nat → Nat → Prop
@@ -91,11 +95,13 @@ def Law.holds (v : List Nat) (n : Nat) : Law → Prop
   | .halving t h lo hi => Halving.Inv (fun z => t.holds v z) (h.den v 0) (lo.den v 0) (hi.den v 0)
   | .power b n x l => Power.Inv (b.den v 0) (n.den v 0) (x.den v 0) (l.den v 0)
   | .capped b n c x y l => Power.Capped (b.den v 0) (n.den v 0) (c.den v 0) (x.den v 0) (y.den v 0) (l.den v 0)
+  | .quotient a b q r => Division.Inv (a.den v 0) (b.den v 0) (q.den v 0) (r.den v 0)
 
 def Rank.den (v : List Nat) : Rank → Nat
   | .num a => a.den v 0
   | .clog a => Math.clog (a.den v 0)
   | .newton k K W p m c x => Newton.left (curve v p m c) k K W (x.den v 0)
+  | .division b r => Division.left (b.den v 0) (r.den v 0)
 
 /-- Where a word stands at a cut point, or how it is computed there. -/
 inductive Site where
