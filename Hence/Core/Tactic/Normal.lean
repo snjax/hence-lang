@@ -697,6 +697,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
           let F := .lam `n (mkConst ``Nat) (mkNatMod (mkNatSub (.bvar 0) b) m) .default
           let p ← mkExpectedTypeHint (← mkCongrArg F (C ``Nat.add_comm #[a,w])) (mkNatEq e e')
           return ← done r.expr (← mkEqTrans p (← r.getProof))
+    if let some (x',pf) ← excess? x m N then return ← done (mkNatMod x' m) pf
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
     if let some (x',pf) ← borrowless m x then return ← done (mkNatMod x' m) pf
@@ -720,6 +721,8 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if (lit? d).isNone then
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,p])
     if let some r ← digit? x d then return some r
+    if (lit? d).isNone then
+      if let some lt ← belowDivisor x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
     let p ← ordered x (lit? d).isSome
     let q ← orderedDivisor d
     if p.isNone && q.isNone then return none

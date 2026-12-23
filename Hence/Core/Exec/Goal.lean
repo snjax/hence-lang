@@ -6,9 +6,21 @@ reads and the flow of one method. Slots, hashes and memory are gone. -/
 namespace Hence.Core
 open EVM World World.Execution
 
+/-- The family has this field, and an entry for all keys of these types. A key without a bound is a word. -/
+def _root_.Hence.Core.Storage.Entry.hosts (keys : List Spec.Ty) (field : Nat) : Storage.Entry → Bool
+  | .scalar slots => keys.isEmpty && field < slots.length
+  | .direct banks bits => (match keys with | [k] => k.bound.getD modulus ≤ 2^bits | _ => false) && field < banks.length
+  | .hashed _ widths fields => keys.length == widths.length && field < fields &&
+      (keys.zip widths).all fun (k,w) => k.bound.getD modulus ≤ 256^w
+
+/-- Every table has a place of its own. Without one, `Stands` would say nothing about it. -/
+def Package.housed (P : Package) : Bool :=
+  decide (P.places.map (·.1)).Nodup && decide (P.places.map (·.2)).Nodup && P.spec.tables.all fun t =>
+    (P.places.lookup t.name).any fun p => (P.layout.entries[p.entry]?).any (·.hosts t.keys p.field)
+
 /-- Decidable sanity of the untrusted layout data. -/
 def Package.sane (P : Package) : Bool :=
-  P.layout.check && decide (P.places.map (·.1)).Nodup && Abi.static P.spec
+  P.layout.check && P.housed && Abi.static P.spec
 
 namespace Exec
 
@@ -246,7 +258,8 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {r
     (here : Stored P σ s n) (ok : ws.mapM (l.row P) = .ok rows) :
     Storage.Represents P.layout σ.asked (ws.over σ (σ.store n)) (P.cells (post σ rows (σ.tables s n))) := by
   have sane' := sane
-  simp only [Package.sane,Bool.and_eq_true,decide_eq_true_eq] at sane
+  simp only [Package.sane,Package.housed,Bool.and_eq_true,decide_eq_true_eq] at sane
+  have names := sane.1.2.1.1
   induction ws generalizing rows with
   | nil => cases ok; exact here
   | cons w ws ih =>
@@ -264,7 +277,7 @@ theorem rows_stand (sane : P.sane = true) (h : l.Placed P σ s) {ws : Writes} {r
     have ⟨i,at_⟩ := l.spot_is h e
     have base := ih ht
     have := base.write sane.1.1 h.safe i.valid i.asked (v.den σ)
-    rw [i.slot,cells_update sane.1.2 at_] at this
+    rw [i.slot,cells_update names at_] at this
     exact this
 
 /-- The facts a condition may use besides the path. -/

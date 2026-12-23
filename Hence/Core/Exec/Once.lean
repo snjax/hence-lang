@@ -1,0 +1,247 @@
+import Hence.Core.Exec.Check
+
+/-! Conditions of a function that several methods call.
+
+Every caller follows the function on a path of its own, so gas, reverts and the
+place where it goes on are seen as in any other code. But what is owed at a loop
+or a join inside the function is the same for all of them: the callers only put
+other words in the place of the arguments. So the function is followed once with
+variables as arguments, and its conditions are proved there. A caller then only
+shows that its condition is an instance. Which words it puts in is a proposal
+that `Leaf.follows` checks. -/
+namespace Hence.Core
+open EVM
+
+namespace Exec
+
+/-- The word for a variable. The list of a hash is none. -/
+def pick (ws : List W) (i : Nat) : W :=
+  match ws[i]? with
+  | none | some (.cons ..) => .lit 0
+  | some w => w
+
+/-- `ws` lists the words that stand for the variables. -/
+def W.put (ws : List W) : W → W
+  | .var i => pick ws i
+  | .un o a => .un o (a.put ws)
+  | .bin o a b => .bin o (a.put ws) (b.put ws)
+  | .mulmod a b m => .mulmod (a.put ws) (b.put ws) (m.put ws)
+  | .ite c a b => .ite (c.put ws) (a.put ws) (b.put ws)
+  | .sel e k => .sel e (k.put ws)
+  | .tsel e k => .tsel e (k.put ws)
+  | .hash a => .hash (a.put ws)
+  | .cons a b => .cons (a.put ws) (b.put ws)
+  | w => w
+
+/-- The path fulfils a fact about the variables, once the words are in their place. -/
+def Fact.follows (path : List Fact) (ws : List W) : Fact → Bool
+  | .test w b => .test (w.put ws) b ∈ path || (w.put ws).decided path = some b
+  | .name i w =>
+    let x := pick ws i
+    x = w.put ws || match x with
+      | .var j => .name j (w.put ws) ∈ path
+      | _ => false
+  | .readOnly b => .readOnly b ∈ path
+  | .law l args => .law l (args.map (W.put ws)) ∈ path
+
+/-- Two arrivals owe the same. The places at the head may differ, since only the values count. -/
+def Owed.follows (ws : List W) : Owed → Owed → Bool
+  | .start c now, .start d now' => c.law = d.law && c.rank = d.rank && c.bound = d.bound && now' = now.map (W.put ws)
+  | .round c now old _, .round d now' old' _ =>
+    c.law = d.law && c.rank = d.rank && now' = now.map (W.put ws) && old' = old.map (W.put ws)
+  | _, _ => false
+
+/-- `l` is an instance of `g`. -/
+def Leaf.follows (l g : Leaf) (ws : List W) : Bool :=
+  g.state.path.all (Fact.follows l.state.path ws) &&
+  match g.owed, l.owed with
+  | some a, some b => a.follows ws b
+  | _, _ => false
+
+/-- What is owed at the end of a path holds whoever takes the path. -/
+def Leaf.Always (l : Leaf) : Prop :=
+  ∀ [Hash] (σ : Val), σ.WF → l.state.holds σ → match l.owed with
+    | some g => g.holds σ
+    | none => True
+
+section
+variable [H : Hash] {σ : Val} {ws : List W}
+
+/-- The variables take the values of the words. -/
+def Val.put (ws : List W) (σ : Val) : Val := {σ with var := fun i => (pick ws i).den σ}
+
+theorem W.put_both (t : W) : (t.put ws).den σ = t.den (σ.put ws) ∧ (t.put ws).bytes σ = t.bytes (σ.put ws) := by
+  induction t with
+  | var i =>
+    refine ⟨rfl,?_⟩
+    change (pick ws i).bytes σ = []
+    unfold pick
+    split
+    · rfl
+    · rfl
+    · next w no _ => cases w <;> first | rfl | exact absurd rfl (no _ _)
+  | lit | nil | caller | self | value | time | bal | size | word => exact ⟨rfl,rfl⟩
+  | un _ _ ih => exact ⟨congrArg _ ih.1,rfl⟩
+  | bin _ _ _ ha hb => exact ⟨by simp only [W.put,W.den,ha.1,hb.1],rfl⟩
+  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => exact ⟨by simp only [W.put,W.den,ha.1,hb.1,hm.1],rfl⟩
+  | sel _ _ ih | tsel _ _ ih => exact ⟨by simp only [W.put,W.den,ih.1]; rfl,rfl⟩
+  | hash _ ih => exact ⟨by simp only [W.put,W.den,ih.2],rfl⟩
+  | cons _ _ ha hb => exact ⟨rfl,by simp only [W.put,W.bytes,ha.1,hb.2]⟩
+
+theorem W.put_den (t : W) : (t.put ws).den σ = t.den (σ.put ws) := t.put_both.1
+
+theorem W.put_all (ts : List W) : (ts.map (W.put ws)).map (W.den σ) = ts.map (W.den (σ.put ws)) := by
+  rw [List.map_map]; exact List.map_congr_left fun t _ => t.put_den
+
+theorem Val.WF.put (wf : σ.WF) : (σ.put ws).WF :=
+  ⟨wf.gas,wf.value,wf.funds,fun b => by have := wf.size b; cases b <;> exact this,fun _ => W.den_lt wf _,wf.store,wf.tstore,wf.rich⟩
+
+theorem Fact.follows_holds (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds σ) {f : Fact}
+    (h : f.follows path ws = true) : f.holds (σ.put ws) := by
+  cases f with
+  | test w b =>
+    have here : (Fact.test (w.put ws) b).holds σ := by
+      rcases Bool.or_eq_true _ _ ▸ h with h | h
+      · exact holds _ (of_decide_eq_true h)
+      · exact W.decided_den wf holds (of_decide_eq_true h)
+    cases b <;> (simp only [Fact.holds,W.put_den] at here ⊢; exact here)
+  | name i w =>
+    change (pick ws i).den σ = w.den (σ.put ws)
+    rw [← W.put_den]
+    simp only [follows,Bool.or_eq_true,decide_eq_true_eq] at h
+    rcases h with h | h
+    · rw [h]
+    · split at h
+      · next j e => rw [e]; exact holds _ (of_decide_eq_true h)
+      · contradiction
+  | readOnly b => exact holds (.readOnly b) (of_decide_eq_true h)
+  | law l args =>
+    have here := holds _ (of_decide_eq_true h)
+    simp only [Fact.holds,W.put_all] at here ⊢
+    exact here
+
+theorem Owed.follows_holds {g o : Owed} (h : g.follows ws o = true) (holds : g.holds (σ.put ws)) : o.holds σ := by
+  cases g <;> cases o <;> simp only [follows,Bool.and_eq_true,decide_eq_true_eq,Bool.false_eq_true] at h
+  · obtain ⟨⟨⟨l,r⟩,b⟩,rfl⟩ := h
+    simp only [Owed.holds,W.put_all,← l,← r,← b] at holds ⊢
+    exact holds
+  · obtain ⟨⟨⟨l,r⟩,rfl⟩,rfl⟩ := h
+    simp only [Owed.holds,W.put_all,← l,← r] at holds ⊢
+    exact holds
+
+omit H in
+/-- The words stand for the arguments of the function, so its condition says the same about them. -/
+theorem Leaf.Always.instance {l g : Leaf} (always : g.Always) (h : l.follows g ws = true) : l.Always := by
+  intro H σ wf path
+  unfold follows at h
+  simp only [Bool.and_eq_true,List.all_eq_true] at h
+  have here := always (σ.put ws) wf.put fun f m => Fact.follows_holds wf path (h.1 f m)
+  revert here
+  have same := h.2
+  split at same
+  · next a b ea eb => rw [ea,eb]; exact Owed.follows_holds same
+  · contradiction
+
+end
+
+/-! ### Finding the words
+
+Nothing here has to be right, since `Leaf.follows` checks the result. -/
+
+abbrev Guess := StateT (Array (Option W)) Option Unit
+
+/-- The words that turn the first term into the second. -/
+def W.guess : W → W → Guess
+  | .var i, w => do
+    match (← get)[i]?.join with
+    | some v => guard (v = w)
+    | none => modify (·.setIfInBounds i (some w))
+  | .un o a, .un p b => do guard (o = p); a.guess b
+  | .bin o a b, .bin p c d => do guard (o = p); a.guess c; b.guess d
+  | .mulmod a b m, .mulmod c d n | .ite a b m, .ite c d n => do a.guess c; b.guess d; m.guess n
+  | .sel e k, .sel f l | .tsel e k, .tsel f l => do guard (e = f); k.guess l
+  | .hash a, .hash b => a.guess b
+  | .cons a b, .cons c d => do a.guess c; b.guess d
+  | a, b => guard (a = b)
+
+def guessAll (xs ys : List W) : Guess := do
+  guard (xs.length = ys.length)
+  for (x,y) in xs.zip ys do x.guess y
+
+def Fact.guess : Fact → Fact → Guess
+  | .test v a, .test w b => do guard (a = b); v.guess w
+  | .name i v, .name j w => do (W.var i).guess (.var j); v.guess w
+  | .law l xs, .law m ys => do guard (l = m); guessAll xs ys
+  | _, _ => failure
+
+/-- The words that make `l` an instance of `g`. Both paths come from the same code, so their facts
+stand in the same order, and the first one that fits is taken. -/
+def Leaf.guess (l g : Leaf) : Option (List W) := do
+  let start := Array.replicate g.state.vars none
+  let (_,found) ← (match g.owed, l.owed with
+    | some (.start _ a), some (.start _ b) => guessAll a b
+    | some (.round _ a c _), some (.round _ b d _) => do guessAll a b; guessAll c d
+    | _, _ => failure).run start
+  let step := fun (known : Array (Option W)) (f : Fact) =>
+    (l.state.path.findSome? fun x => ((f.guess x).run known).map (·.2)).getD known
+  let found := g.state.path.foldl step found
+  let ws := found.toList.map (·.getD (.lit 0))
+  if l.follows g ws then some ws else none
+
+/-- A function of the code: where it begins, the number of its arguments and the heads and joins
+that are its own. -/
+structure Routine where
+  name : String
+  entry : Nat
+  arity : Nat
+  cuts : List Nat
+  deriving Repr, Inhabited
+
+/-- What the function owes whatever its arguments are. The return address is the place `back`. -/
+def Routine.owes (r : Routine) (c : Code) (back fuel : Nat) : List Leaf :=
+  match exec c fuel {pc := r.entry, stack := .lit back :: (List.range r.arity).map (.var <| · + 1), vars := r.arity+1} with
+  | .ok ls => ls.filter fun l => l.loops && r.cuts.contains l.state.pc
+  | .error _ => []
+
+/-- A place that ends the path, so that a function can return to it. -/
+def Code.dead (c : Code) : Option Nat :=
+  (List.range c.bytes.size).find? fun i => c.jumps i && c.bytes[i+1]? = some 0x5f && c.bytes[i+2]? = some 0x5f &&
+    c.bytes[i+3]? = some 0xfd
+
+/-- What a path owes by its words alone, it owes in every method. -/
+theorem Condition.once {P : Package} {w : Way} {l : Leaf} {L : Lowered} (always : l.Always)
+    (loops : l.loops = true) : Condition P w l (.table L) := by
+  unfold Leaf.loops at loops
+  unfold Condition
+  dsimp only
+  split
+  · next e => rw [e] at loops; contradiction
+  · next g no e =>
+    intro H σ s wf _ path _ _
+    have := always σ wf path
+    rw [e] at this
+    exact this
+  · next e => rw [e] at loops; contradiction
+
+/-! ### What is no instance -/
+
+section
+/-- A path that knows `w < 9` and owes `v < n`. -/
+private def small (w v : W) (n : Nat) : Leaf :=
+  ⟨{path := [.test (.bin .lt w (.lit 9)) true]},.fault,[],
+    some (.start
+      {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.lit n), rank := .num (.lit 0), bound := 0, price := 0} [v])⟩
+
+private def words : List W := [.lit 0,.word .data 4]
+
+example : (small (.word .data 4) (.word .data 4) 9).follows (small (.var 1) (.var 1) 9) words = true := by native_decide
+-- it owes more
+example : (small (.word .data 4) (.word .data 4) 8).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
+-- it speaks about another word
+example : (small (.word .data 4) (.word .data 36) 9).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
+-- it knows less
+example : (small (.word .data 36) (.word .data 4) 9).follows (small (.var 1) (.var 1) 9) words = false := by native_decide
+end
+
+end Exec
+end Hence.Core

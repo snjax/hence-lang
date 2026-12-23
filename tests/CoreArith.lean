@@ -224,7 +224,68 @@ example (n r : Nat) (hr : r = n/modulus%3 + n%modulus%3) (one : r < 3) (h : n/3 
 -- no remainder at all
 example (x : Nat) (h : 7000*x < modulus) : 77812283967476483324639701925838274077397429695310459034515496453317623118037 * (7000*x%modulus/8) % modulus = 7*x := by core_arith
 
+/-! A share of a number does not exceed it, whatever form the dividend has. Subtracting it from a word needs that. -/
+
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - 997*s*y/(997*s + 1000*x)) % modulus = y - 997*s*y/(997*s + 1000*x) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < y) (_ : 0 < x) :
+    0 < (y + modulus - 997*s*y/(997*s + 1000*x)) % modulus := by core_arith
+example (a b y z : Nat) (_ : z < modulus) (_ : 5*y ≤ z) (_ : 0 < b) :
+    (z + modulus - 15*a*y/(3*a + b)) % modulus = z - 15*a*y/(3*a + b) := by core_arith
+example (n d y z : Nat) (_ : 3*n ≤ d) (_ : y*z < modulus) (_ : 0 < d) :
+    (y*z + modulus - 3*n*y*z/d) % modulus = y*z - 3*n*y*z/d := by core_arith
+-- Rounded up, in the three ways of the code.
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y + (997*s + 1000*x - 1))/(997*s + 1000*x)) % modulus =
+      y - (997*s*y + (997*s + 1000*x - 1))/(997*s + 1000*x) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y/(997*s + 1000*x) + (if 997*s*y%(997*s + 1000*x) = 0 then 0 else 1))) % modulus =
+      y - (997*s*y/(997*s + 1000*x) + (if 997*s*y%(997*s + 1000*x) = 0 then 0 else 1)) := by core_arith
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) (_ : 0 < 997*s*y) :
+    (y + modulus - ((997*s*y - 1)/(997*s + 1000*x) + 1)) % modulus =
+      y - ((997*s*y - 1)/(997*s + 1000*x) + 1) := by core_arith
+-- The quotient of two words. Its high word is 0, because the dividend is a share of a word times the divisor.
+example (s a b : Nat) (_ : b < modulus) (_ : ¬s = 0) :
+    (modulus*(997*(s*b)/modulus - (1000*a + s*997)*(997*(s*b)/(modulus*997*s + modulus*1000*a))) +
+      997*(s*b)%modulus)/(997*s + 1000*a) = 997*(s*b)/(997*s + 1000*a) := by core_arith
+-- The same as a fact, with a borrow that was 0.
+example (s a b l w v : Nat) (_ : b < modulus) (_ : w < modulus) (_ : 997*s + 1000*a < modulus) (_ : ¬s = 0)
+    (_ : w = (modulus*((modulus + 997*(s*b)/modulus)%modulus) + 997*(s*b)%modulus)/(997*s + 1000*a))
+    (_ : ¬(¬w < l ∧ w ≤ b)) (_ : v = 997*(s*b)/(997*s + 1000*a)) (_ : ¬v < l) : False := by core_arith
+-- Quotients by one divisor compare like the dividends.
+example (n d : Nat) (_ : 0 < n) (_ : n%modulus = 0) :
+    ((modulus - 1 + n)%modulus + modulus*(n/modulus - 1))/d + 1 = 1 + (n - 1)/d := by core_arith
+example (a b d : Nat) (_ : a ≤ b) : a/d ≤ b/d + 1 := by core_arith
+
 /-! False conditions. -/
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - 1000*s*y/(997*s + x)) % modulus = y - 1000*s*y/(997*s + x) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b y z : Nat) (_ : z < modulus) (_ : 4*y ≤ z) (_ : 0 < b) :
+    (z + modulus - 15*a*y/(3*a + b)) % modulus = z - 15*a*y/(3*a + b) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s x y : Nat) (_ : y < modulus) (_ : 0 < x) :
+    (y + modulus - (997*s*y/(997*s + 1000*x) + 1)) % modulus = y - (997*s*y/(997*s + 1000*x) + 1) := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n y d : Nat) (_ : n ≤ d + 1) (_ : 0 < d) : n*y/d + (if n*y%d = 0 then 0 else 1) ≤ y := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n d : Nat) (_ : 0 < n) (_ : n%modulus = 0) :
+    ((modulus - 1 + n)%modulus + modulus*(n/modulus))/d = (n - 1)/d := by core_arith
+
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b d : Nat) (_ : a ≤ b + 1) : a/d ≤ b/d := by core_arith
 
 -- the assets can exceed the shares by one
 /-- error: core_arith: the condition is false for -/
@@ -436,6 +497,41 @@ example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y �
     (hg : g = if (if ¬j = 0 then if y+1 < r1*10^12 then 1 else 0 else if y+1 < r0 then 1 else 0) = 0 then 0
       else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
     (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
+
+open Lean Elab Tactic in
+/-- Whether the search has values that satisfy the facts, and can drop comparisons that are false for them. -/
+elab "has_models" : tactic => withMainContext do
+  let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+    if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+  if ((← Refute.setup facts (mkConst ``False)).models 1 20).isEmpty then throwError "no model"
+
+-- A fact that mentions no number changes none.
+example (readOnly : Bool) (free : readOnly = false) (x y : Nat) (h : x < y) : True := by has_models; trivial
+-- One that does, and that cannot be evaluated, may exclude the values.
+/-- error: no model -/
+#guard_msgs in
+example (f : Nat → Bool) (x y : Nat) (free : f x = false) (h : x < y) : True := by has_models; trivial
+
+open Lean Elab Tactic in
+/-- How many values of an earlier goal satisfy the facts of this one. The first goal finds its own. -/
+elab "recalled" n:num : tactic => withMainContext do
+  let setup : TacticM Refute.Problem := do
+    let facts ← (← getLCtx).foldlM (init := #[]) fun out d => do
+      if !d.isImplementationDetail && (← Meta.isProp d.type) then return out.push d.type else return out
+    Refute.setup facts (mkConst ``False)
+  let p ← setup
+  let found := (p.recall (← Undecided.known).samples).size
+  unless found = n.getNat || n.getNat = 1 && 0 < found do throwError "{found} values"
+  discard <| Refute.samples p
+
+-- Values of one goal serve the next one, with a new number, but only if they satisfy its own facts.
+example (x y : Nat) (h : x < y) (g : y < 2^20) : True ∧ (y < x → True) := by
+  recalled 0
+  constructor
+  · have ⟨z,hz⟩ : ∃ z, z = x+y := ⟨_,rfl⟩
+    recalled 1; trivial
+  · intro other
+    recalled 0; trivial
 
 -- A difference with nothing subtracted leaves a full word more, also under an operation on bits.
 example (x y z w : Nat) (hz : z < 8) (h : w = z*(x*(modulus+y)%modulus ||| y/8)%modulus) :

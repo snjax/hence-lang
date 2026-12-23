@@ -1,0 +1,10 @@
+// REFUSED example
+// No arguments satisfy the constructor. A theorem about all histories of this contract would be empty.
+contract Never {
+  state a: UInt
+  constructor(n: UInt) {
+    require n > 5 && n < 3
+    a = n
+  }
+  external put(n: UInt) { a = n }
+}

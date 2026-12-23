@@ -6,8 +6,9 @@ Usage: test_model.py [--cases N] [--seed N]
 Every certificate is about runs of `Hence.World.Execution.LocalCreate.run`. This test draws small
 worlds of contracts that call and create each other, sends one transaction to each and compares
 status, output, gas, logs, storage, nonces and balances. Half of the cases run again with a gas
-limit at the edge of what the first run used. The model may refuse an instruction, but it must
-never answer differently. Needs Anvil and `lake build Hence.World.LocalCreate`.
+limit at the edge of what the first run used. Further cases run each of the 256 opcodes alone on
+several stacks. The model may refuse an instruction, but it must never answer differently.
+The last line names the opcodes that it refused in all of these. Needs Anvil and `lake build Hence.World.LocalCreate`.
 """
 import argparse
 from collections import Counter
@@ -28,6 +29,9 @@ NUMBERS = [0, 1, 2, 3, 31, 32, 33, 255, 256, 257, 2**64, 2**128 - 1, 2**128, 2**
 OFFSETS, SIZES = [0, 1, 31, 32, 33, 64, 100, 700], [0, 0, 1, 31, 32, 33, 64, 200]
 PURE = {1: [0x15, 0x19, 0x35], 2: [1, 2, 3, 4, 6, 0x10, 0x11, 0x12, 0x13, 0x14, 0x16, 0x17, 0x18, 0x1a, 0x1b, 0x1c], 3: [9]}
 READS = [0x30, 0x33, 0x34, 0x36, 0x38, 0x3d, 0x42, 0x47, 0x58, 0x59, 0x5a, 0x5b, 0x5f]
+
+# The model builds the whole memory before it looks at the gas, so an arbitrary offset takes it forever.
+MEMORY = {0x20, 0x37, 0x39, 0x3c, 0x3e, 0x51, 0x52, 0x53, 0x5e, *range(0xa0, 0xa5), *range(0xf0, 0x100)}
 
 
 def push(n, width=None):
@@ -164,10 +168,8 @@ class Program:
             self.emit(0x80, 0x3b, 0x81, 0x31, change=2)
 
     def odd(self):
-        # The model builds the whole memory before it looks at the gas, so an arbitrary offset takes forever.
-        # A PUSH would shift the code behind it and have the same effect.
-        memory = {0x20, 0x37, 0x39, 0x3c, 0x3e, 0x51, 0x52, 0x53, 0x5e, *range(0x60, 0x80), *range(0xa0, 0xa5), *range(0xf0, 0x100)}
-        self.emit(self.r.choice([op for op in range(256) if op not in memory]))
+        # A PUSH would shift the code behind it and have the same effect as an offset.
+        self.emit(self.r.choice([op for op in range(256) if op not in MEMORY and not 0x60 <= op < 0x80]))
 
     def finish(self):
         r = self.r
@@ -194,8 +196,27 @@ def world(rng, base):
         accounts.append(dict(address=a, balance=rng.choice([0, 1, 10**6, 10**18]), nonce=rng.choice([1, 1, 2, 127, 128, 255, 256, 65536]),
                              code=p.code.hex(), storage=[[k, rng.choice([1, 2, 7, WORD - 1])] for k in KEYS if rng.random() < 0.5]))
     data = bytes(rng.randrange(256) * (rng.random() < 0.7) for _ in range(rng.choice([0, 4, 36, 100])))
-    gas = rng.choice([500, 30_000, 100_000, 400_000, 400_000, 2_000_000, 2_000_000, 2_000_000]) + rng.randrange(500)
+    gas = rng.choice([500, 30_000, 100_000, 400_000, 400_000, *[2_000_000] * 12]) + rng.randrange(500)
     return dict(accounts=accounts, to=base, value=rng.choice([0, 0, 1, 12345]), data=data.hex(), gas=gas, keys=KEYS)
+
+
+STACKS = ([1, 2, 3, 4, 5, 6, 7, 8], [0] * 8, [32, 0, 64, 0, 32, 0, 0, 0], [WORD - 1, 3, 7, 1, 1, 0, 0, 0], [2**255, WORD - 1, 5, 9, 0, 0, 0, 0],
+          [3, WORD - 5, WORD - 2, 0, 0, 0, 0, 0], [100, PERSON, 1, 0, 0, 0, 0, 0])
+
+
+def single(rng, base, op, stack):
+    """One opcode on this stack, its first word on top. The words behind it are the result."""
+    p = Program(rng, [], 0, False)
+    # Some of the largest instructions take 17 words.
+    for n in [*range(20, 40), *reversed(stack)]:
+        p.emit(push(n), change=1)
+    # The padding is the operand of a PUSH.
+    p.emit(op, bytes([0x5b]) * 32)
+    for i in range(12):
+        p.emit(push(0x400 + 32 * i), 0x52)
+    p.emit(push(0x400 + 32 * 12), 0x5f, 0xf3)
+    accounts = [dict(address=base, balance=10**6, nonce=1, code=p.code.hex(), storage=[[1, 7]])]
+    return dict(accounts=accounts, to=base, value=1, data="01020304" + "00" * 32, gas=2_000_000, keys=KEYS)
 
 
 def intrinsic(case):
@@ -265,10 +286,15 @@ def main():
     args = parser.parse_args()
     rng, tally, wrong = random.Random(args.seed), Counter(), 0
     others = [dict(address=a, balance=b, nonce=0, code="", storage=[]) for a, b in ((SENDER, 10**24), (PERSON, 5))]
-    cases = [dict(world(rng, 0x10000000 + 16 * i), time=chain.START + 1000 + i) for i in range(args.cases)]
+    cases = [world(rng, 0x10000000 + 16 * i) for i in range(args.cases)]
+    alone = [(op, stack) for op in range(256) for stack in STACKS]
+    # An arbitrary offset in memory takes the model forever, see `odd`.
+    alone = [(op, stack) for op, stack in alone if max(stack[:7]) < 1000 or op not in MEMORY]
+    cases += [single(rng, 0x20000000 + 16 * i, op, stack) for i, (op, stack) in enumerate(alone)]
+    cases = [dict(c, time=chain.START + 1000 + i) for i, c in enumerate(cases)]
     first = model(cases, others)
     for i, (case, answer) in enumerate(zip(cases, first)):
-        if i % 2 and answer["exit"] not in ("unsupported", "exception"):
+        if i < args.cases and i % 2 and answer["exit"] not in ("unsupported", "exception"):
             case["gas"] = max(floor(case) - intrinsic(case), case["gas"] - int(answer["left"]) + rng.choice([-1, 0, 1, rng.randrange(3000)]))
     answers = model(cases, others)
     with chain.anvil() as node:
@@ -286,7 +312,9 @@ def main():
                 for k in got:
                     if got[k] != want[k]:
                         print(f"  {k}: Anvil {got[k]}\n  {' ' * len(k)}  model {want[k]}")
-    print(f"{args.cases} cases, {wrong} different:", ", ".join(f"{n} {k}" for k, n in tally.most_common()))
+    refused = {op for op, _ in alone} - {op for (op, _), answer in zip(alone, answers[args.cases:]) if answer["exit"] != "unsupported"}
+    print(f"{len(cases)} cases, {wrong} different:", ", ".join(f"{n} {k}" for k, n in tally.most_common()))
+    print("Refused opcodes:", " ".join(f"{op:02x}" for op in sorted(refused)))
     return bool(wrong)
 
 

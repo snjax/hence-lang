@@ -1,6 +1,7 @@
 import Hence.Core.Spec.Tally
 import Hence.Core.Spec.Export
 import Hence.Core.Exec.Tactic
+import Hence.Core.Tactic.Trust
 
 /-!
 The engine for properties. It follows a method step by step and leaves one
@@ -1115,11 +1116,7 @@ elab "core_properties " name:ident " := " source:ident : command => do
     unless rest.isEmpty do throwError "the source is not read as expected"
     a.assign (← instantiateMVars read)
     discard <| add full (← mkAppM ``Proved #[.const src [],list]) goal
-    let assumed := (← collectAxioms full).toList
-    let solved ← assumed.filterM (Tactic.Solver.justified ·)
-    let logic := assumed.filter fun a =>
-      !(a.components.contains `_native && a.components.contains `native_decide) && !solved.contains a
-    unless logic.all [``propext,``Classical.choice,``Quot.sound].contains do throwError "{full} assumes {logic}"
+    let (_,_,solved) ← Tactic.Trust.grounds full (again := true)
     logInfoAt name m!"hence-proved {full}"
     unless solved.isEmpty do logInfoAt name m!"hence-solvers {(toJson (solved.map (·.toString))).compress}"
 

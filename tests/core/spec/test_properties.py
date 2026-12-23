@@ -4,6 +4,7 @@ Usage: test_properties.py"""
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+from unittest import mock
 import shutil
 import subprocess
 import sys
@@ -239,16 +240,18 @@ def packaged(tmp, name):
 
 
 def empty(tmp):
-    """Every claim holds for a contract that cannot be created. The answer has to say so."""
-    (tmp / "Never.hence").write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
-    run = command(sys.executable, ROOT / "scripts/core.py", "build", tmp / "Never.hence", tmp / "Never")
-    if run.returncode or json.loads(run.stdout.splitlines()[-1])["example"] is not None or "the theorem says nothing" not in run.stderr:
-        yield f"a contract that cannot be created\n    got: {run.stderr or run.stdout}"
-        return
-    path = tmp / "Property.hence"
+    """Every claim holds for a contract that cannot be created, so no property may be stated for such a package."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import core
+    source, package, path = tmp / "Never.hence", tmp / "Never", tmp / "Property.hence"
+    source.write_text("contract Never {\n  state a: UInt\n  constructor() { require 1 == 2 }\n  external put(n: UInt) { a = n }\n}\n")
     path.write_text('import "Never.hence"\nproperty P of Never { a < 5 && a > 5 }\n')
-    run, _ = prove(path, "--package", tmp / "Never")
-    if "the theorem says nothing" not in run.stderr:
+    # A build refuses this contract. These are its files without any check, and the hints claim an example.
+    claimed = {"example": {"arguments": [], "value": 0, "time": 1, "sender": 1}}
+    with mock.patch.object(core, "verify", return_value=claimed):
+        core.build(source, package, core.BLOCK)
+    run, _ = prove(path, "--package", package)
+    if run.returncode != 3 or "no creation of Never that succeeds was found" not in run.stdout + run.stderr:
         yield f"a property of a contract that cannot be created\n    got: {run.stderr or run.stdout}"
 
 

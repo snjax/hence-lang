@@ -1,7 +1,12 @@
-// VERIFIED
+// OPEN
 // The price formula of a market in three places. Its division over two words belongs in one function.
 contract SharedPrice {
   state a, b: UInt
+
+  constructor(x: UInt, y: UInt) {
+    a = x
+    b = y
+  }
 
   transition receives(x: UInt, y: UInt, sold: UInt) {
     require x > 0 && y > 0 && sold > 0
