@@ -60,6 +60,13 @@ theorem word_high (x y : Nat) (hx : x < modulus) (hy : y < modulus) :
       flag (x*y%(modulus-1) < x*y%modulus))%modulus = x*y/modulus :=
   Wide.high_eq hx hy
 
+theorem word_high' (x y lo : Nat) (hx : x < modulus) (hy : y < modulus) (low : x*y%modulus = lo) :
+    ((x*y%(modulus-1) + modulus - lo)%modulus + modulus -
+      flag (x*y%(modulus-1) < lo))%modulus = x*y/modulus := by
+  subst low; exact word_high x y hx hy
+
+theorem mod_eq_of_eq (m a b : Nat) (h : a = b) : a%m = b%m := by rw [h]
+
 theorem low_add : (a%m + b%m)%m = (a+b)%m := (Nat.add_mod a b m).symm
 theorem low_add_left : (a%m + b)%m = (a+b)%m := Nat.mod_add_mod a m b
 theorem low_add_right : (a + b%m)%m = (a+b)%m := Nat.add_mod_mod ..
@@ -215,6 +222,18 @@ theorem lo_weaken (h : A ≤ a) (e : Nat.ble C A = true) : C ≤ a :=
 
 theorem lt_of_hi (h : a ≤ A) (e : Nat.blt A m = true) : a < m :=
   Nat.lt_of_le_of_lt h (Nat.blt_eq.mp e)
+theorem hi_share (n M : Nat) (h : a+1 ≤ M*b) (e : Nat.beq M (n+1) = true) : a/b ≤ n := by
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; exact h))
+theorem hi_share' (n M : Nat) (h : a+1 ≤ b*M) (e : Nat.beq M (n+1) = true) : a/b ≤ n :=
+  hi_share a b n M (by rw [Nat.mul_comm]; exact h) e
+/-- The high word below the divisor. -/
+theorem hi_double (n M : Nat) (h : a/M+1 ≤ b) (e : Nat.beq M (n+1) = true) : a/b ≤ n := by
+  refine hi_share' a b n M ?_ e
+  have e := Nat.eq_of_beq_eq_true e
+  subst e
+  exact (Nat.div_lt_iff_lt_mul (Nat.succ_pos n)).mp h
 theorem lit_lt (e : Nat.blt a b = true) : a < b := Nat.blt_eq.mp e
 theorem le_of_ends (h : a ≤ A) (g : B ≤ b) (e : Nat.ble A B = true) : a ≤ b :=
   Nat.le_trans h (Nat.le_trans (Nat.le_of_ble_eq_true e) g)

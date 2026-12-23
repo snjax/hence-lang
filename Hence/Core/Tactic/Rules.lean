@@ -234,6 +234,13 @@ theorem mod_drop {m a b : Nat} (h : a%m = b%m) : (a%m)%m = b%m := by rw [Nat.mod
   · rw [Nat.zero_mul,Nat.xor_zero]
 @[word_simp] theorem xor_zero_left (p : Nat) : 0 ^^^ p = p := Nat.zero_xor p
 @[word_simp] theorem xor_zero_right (p : Nat) : p ^^^ 0 = p := Nat.xor_zero p
+/-- The test of the code whether two words are equal. -/
+@[word_simp] theorem xor_eq_zero (u v : Nat) : (u ^^^ v = 0) = (u = v) := by
+  refine propext ⟨fun h => ?_,fun h => by rw [h,Nat.xor_self]⟩
+  have e : u ^^^ v ^^^ v = 0 ^^^ v := by rw [h]
+  rwa [Nat.xor_assoc,Nat.xor_self,Nat.xor_zero,Nat.zero_xor] at e
+@[word_simp] theorem zero_eq_xor (u v : Nat) : (0 = u ^^^ v) = (u = v) := by
+  rw [show (0 = u ^^^ v) = (u ^^^ v = 0) from propext eq_comm,xor_eq_zero]
 /-- The same choice after the test is decided. -/
 @[word_simp] theorem xor_back (u v : Nat) : v ^^^ (v ^^^ u) = u := by
   rw [← Nat.xor_assoc,Nat.xor_self,Nat.zero_xor]
@@ -370,6 +377,11 @@ theorem ne_one {a : Nat} (h : ¬a = 0) : 1 ≤ a := Nat.pos_of_ne_zero h
 theorem ne_one' {a : Nat} (h : ¬0 = a) : 1 ≤ a := Nat.pos_of_ne_zero (fun e => h e.symm)
 theorem part_left {a b c : Nat} (h : a+b ≤ c) : a ≤ c := Nat.le_trans (Nat.le_add_right a b) h
 theorem part_right {a b c : Nat} (h : a+b ≤ c) : b ≤ c := Nat.le_trans (Nat.le_add_left b a) h
+theorem power_hi {x k b n r : Nat} (h : x^k ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)^k) = true) : x ≤ r :=
+  Nat.le_of_not_lt fun g => Nat.lt_irrefl n <|
+    Nat.lt_of_lt_of_le (Nat.blt_eq.mp e) (Nat.le_trans (Nat.pow_le_pow_left g k) (Nat.le_trans h hi))
+theorem square_hi {x b n r : Nat} (h : x*x ≤ b) (hi : b ≤ n) (e : Nat.blt n ((r+1)*(r+1)) = true) : x ≤ r :=
+  power_hi (k := 2) (by rw [Nat.pow_two]; exact h) hi (by rw [Nat.pow_two]; exact e)
 theorem factor_left {a b c k n m : Nat} (h : a*b ≤ c) (lo : k ≤ b) (hi : c ≤ n)
     (pos : Nat.blt 0 k = true) (e : Nat.ble (n/k) m = true) : a ≤ m :=
   Nat.le_trans ((Nat.le_div_iff_mul_le (Nat.blt_eq.mp pos)).mpr
@@ -534,6 +546,32 @@ theorem sub_part_small_top {m k a b : Nat} (word : 0 < m) (hb : b < k) (le : b �
     (a/k + m - flag (a%k < b))%m = (a-b)/k%m := by
   have := sub_part_small word hb le
   rwa [Nat.mod_eq_of_lt h] at this
+
+/-! Long division of a double word: the high word is reduced first. -/
+@[word_simp] theorem rest (x d : Nat) : x - x/d*d = x%d := by rw [Nat.mod_def,Nat.mul_comm]
+@[word_simp] theorem rest' (x d : Nat) : x - d*(x/d) = x%d := (Nat.mod_def x d).symm
+@[word_simp] theorem rest_high (x m d : Nat) : x/m - x/(m*d)*d = x/m%d := by rw [← Nat.div_div_eq_div_mul]; exact rest _ _
+@[word_simp] theorem rest_high' (x m d : Nat) : x/m - d*(x/(m*d)) = x/m%d := by rw [Nat.mul_comm d]; exact rest_high x m d
+
+private theorem long (x m d : Nat) : x = d*(m*(x/m/d)) + (m*(x/m%d) + x%m) := by
+  calc x = m*(x/m) + x%m := (Nat.div_add_mod x m).symm
+    _ = m*(d*(x/m/d) + x/m%d) + x%m := by rw [Nat.div_add_mod (x/m) d]
+    _ = _ := by rw [Nat.mul_add,Nat.mul_left_comm,Nat.add_assoc]
+
+@[word_simp] theorem long_div {x m d : Nat} (pos : 0 < m) : (m*(x/m%d) + x%m)/d = x/d%m := by
+  by_cases h : d = 0
+  · subst h; simp
+  have hd := Nat.pos_of_ne_zero h
+  conv => rhs; rw [long x m d]
+  rw [Nat.mul_add_div hd,Nat.mul_add_mod]
+  refine (Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul ?_)).symm
+  have a := Nat.mul_le_mul_left m (Nat.succ_le_of_lt (Nat.mod_lt (x/m) hd))
+  have b := Nat.mod_lt x pos
+  rw [Nat.mul_succ,Nat.mul_comm m d] at a
+  omega
+@[word_simp] theorem long_mod {x m d : Nat} : (m*(x/m%d) + x%m)%d = x%d := by
+  conv => rhs; rw [long x m d]
+  rw [Nat.mul_add_mod]
 
 theorem lt_flag {x : Nat} {p : Prop} [Decidable p] : (x < flag p) = (x = 0 ∧ p) := by
   unfold flag

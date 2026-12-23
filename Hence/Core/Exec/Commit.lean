@@ -249,6 +249,33 @@ theorem commit_fails (xs : List (String × List Nat)) (inside : ∀ x ∈ xs, x 
       rw [wide] at this
       cases this
 
+/-- An unknown without a solution: every state that the updates and the invariants
+allow contradicts something. If a debit has no cover, the commit fails as well. -/
+theorem commit_unsolved (xs : List (String × List Nat)) (cover : ∀ x ∈ touched us, x ∈ xs)
+    (calm : ∀ u ∈ us, clash (deltas us u.table u.keys) = false)
+    (asks : us.any (fun u => solved (deltas us u.table u.keys)) = true)
+    (alone : (∀ x ∈ xs, debits (deltas us x.1 x.2) ≤ s x.1 x.2) →
+      ∀ t, Solution p first us s t → (∀ T k, (T,k) ∉ xs → t T k = s T k) → False) :
+    commit p first s us = .fail := by
+  have some_ : us ≠ [] := by rintro rfl; cases asks
+  have calm' : ¬ us.any (fun u => clash (deltas us u.table u.keys)) = true := by
+    intro h; obtain ⟨u,m,b⟩ := List.any_eq_true.mp h; rw [calm u m] at b; cases b
+  unfold commit
+  rw [ite_eq_right (fun h => some_ h.1),ite_eq_right calm']
+  split
+  · rfl
+  · next all =>
+    have all := List.all_eq_true.mp (Classical.not_not.mp all)
+    have covered : ∀ x ∈ xs, debits (deltas us x.1 x.2) ≤ s x.1 x.2 := by
+      intro x _
+      by_cases tm : x ∈ touched us
+      · obtain ⟨u,um,e⟩ := List.mem_map.mp tm
+        subst e
+        exact of_decide_eq_true (all u um)
+      · rw [deltas_none (t := x.1) (ks := x.2) tm]; exact Nat.zero_le _
+    have none_ : ¬ ∃ t, Solution p first us s t := fun ⟨t,h⟩ => alone covered t h (h.1.outside xs cover)
+    rw [dite_eq_right fun ⟨t,h⟩ => none_ ⟨t,h.1⟩,ite_eq_right none_]
+
 /-- Values of the declared types stay so if every written value fits. -/
 theorem typed_puts {tables : List Table} {ps : List (String × List Nat × Nat)} (old : Typed tables s)
     (new : ∀ q ∈ ps, ∀ t ∈ tables, t.name = q.1 → t.value.has q.2.2 = true) :

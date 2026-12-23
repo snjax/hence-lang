@@ -130,11 +130,11 @@ def opcodes(code):
 
 
 def annotations(hints):
-    """The loops of the code. The prover checks every word of them."""
+    """The loops of the code and the values it names. The prover checks every word of them."""
     loops = hints.get("loops", [])
-    if not loops:
+    heads = [c for c in hints.get("cuts", []) if c["kind"] == "loop" or c.get("law")]
+    if not heads:
         return "", ""
-    heads = [c for c in hints["cuts"] if c["kind"] == "loop"]
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
 
 

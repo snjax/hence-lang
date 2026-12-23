@@ -355,6 +355,9 @@ class Path:
             self.cap(a[0], (v+1)*value(a[1])-1)
         elif t.op == "sub":
             self.cap(a[0], v+self.hi(a[1]))
+        # A bound passes along a chain such as a <= b && b <= limit, in either order.
+        for x in self.below.get(t, ()):
+            self.cap(x, v)
 
     def floor(self, t, v):
         """Learn v <= t."""

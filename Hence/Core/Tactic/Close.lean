@@ -10,6 +10,11 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 
 /-! ### The table -/
 
+/-- The greatest number whose power `k` is at most `n`. -/
+def rootBound (k n : Nat) : Nat :=
+  if k = 0 then 0 else (List.range (n.log2/k+1)).reverse.foldl (fun r i => if (r+2^i)^k ≤ n then r+2^i else r) 0
+
+mutual
 /-- Records `a ≤ b` and what follows for the parts of both sides. -/
 partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   if depth = 0 then return
@@ -22,11 +27,24 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
     hi := if s.keep then s.hi else {}
     lo := if s.keep then s.lo else {}}
+  orderParts a b pf depth
+
+/-- What `a ≤ b` says about the parts of both sides, with the bounds known so far. -/
+partial def orderParts (a b pf : Expr) (depth : Nat) : M Unit := do
   if let some (x,y) := bin? a ``HAdd.hAdd then
     if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
     if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
+  if let some (x,k) := bin? a ``HPow.hPow then
+    if let (some (n+1),none) := (lit? k,lit? x) then
+      if let some (B,q) ← hi b then
+        let R := rootBound (n+1) B
+        order x (L R) (C ``power_hi #[x,k,b,L B,L R,pf,q,yes]) (depth-1)
   if let some (x,y) := bin? a ``HMul.hMul then
     let bound ← hi b
+    if x == y then
+      if let some (B,q) := bound then
+        let R := rootBound 2 B
+        order x (L R) (C ``square_hi #[x,b,L B,L R,pf,q,yes]) (depth-1)
     for (left,u,v) in [(true,x,y),(false,y,x)] do
       if (lit? u).isSome then continue
       let (k,p) ← lo v
@@ -59,6 +77,7 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
     if 0 < k then
       order y x (C ``divisor #[x,y,a,pf,one]) (depth-1)
       order (L 1) y (C ``divisor_pos #[x,y,a,pf,one]) (depth-1)
+end
 
 /-- Opaque terms: everything that arithmetic does not look into. -/
 def opaque? (e : Expr) : Bool :=
@@ -136,6 +155,9 @@ private def negation (p : Expr) : Expr × Expr :=
   | none => match rel? p ``LT.lt with
     | some (a,b) => (mkNatLE b a,C ``Nat.le_of_not_lt #[a,b])
     | none => (mkNot p,.lam `h (mkNot p) (.bvar 0) .default)
+
+/-- The reason when values of the unknowns contradict a goal. -/
+def falsifiedReason : String := "false for some values"
 
 mutual
 private partial def normalizeWith (ref : ST.Ref IO.RealWorld State) (e : Expr) : MetaM Simp.Result := do
@@ -230,9 +252,14 @@ def rebuild : M Unit := do
   modify fun s => {s with
     above := {}, below := {}, truths := {}, keep := true
     defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
-  for _ in [0:2] do
-    modify ({· with hi := {}, lo := {}})
-    for f in (← get).facts do record (← inferType f) f
+  for f in (← get).facts do record (← inferType f) f
+  modify ({· with hi := {}, lo := {}})
+  -- a bound can come after the fact that needs it
+  let bounded := fun (e : Expr) => [``HMul.hMul,``HDiv.hDiv,``HPow.hPow,``HSub.hSub].any fun f => e.isAppOfArity f 6
+  for (a,bs) in (← get).above.toList do
+    for (b,pf) in bs do
+      if bounded a || bounded b then orderParts a b pf 6
+  for f in (← get).facts do record (← inferType f) f
   modify ({· with hi := {}, lo := {}, keep := false})
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
@@ -299,10 +326,69 @@ def withoutFact {α : Type} (f : Expr) (k : M α) : M α := do
   set s
   return a
 
+/-- An integer combination: atoms with their factors, and the constant. -/
+partial def combination (e : Expr) (k : Int) (acc : Array (Expr × Int) × Int) : Array (Expr × Int) × Int := Id.run do
+  if let some n := lit? e then return (acc.1,acc.2 + k*n)
+  if let some (a,b) := bin? e ``HAdd.hAdd then return combination b k (combination a k acc)
+  if let some (a,b) := bin? e ``HSub.hSub then return combination b (-k) (combination a k acc)
+  if let some (a,b) := bin? e ``HMul.hMul then
+    if let some n := lit? a then return combination b (k*n) acc
+    if let some n := lit? b then return combination a (k*n) acc
+  match acc.1.findIdx? (·.1 == e) with
+  | some i => return (acc.1.modify i fun (a,n) => (a,n+k),acc.2)
+  | none => return (acc.1.push (e,k),acc.2)
+
+/-- Reads a linear equation as the value of its newest unknown, if that unknown also occurs in
+a product or a quotient. Linear uses need no such help. -/
+def express (g : MVarId) : M (Option MVarId) := g.withContext do
+  let lctx ← getLCtx
+  let facts := (← get).facts
+  let props ← facts.mapM fun f => inferType f
+  let mut deep : ExprSet := {}
+  for p in props.push (← instantiateMVars (← g.getType)) do
+    deep := (linearAtoms p).fold (·.insert ·) deep
+  let age (e : Expr) := (collectFVars {} e).fvarIds.foldl (fun m v => max m ((lctx.find? v).elim 0 (·.index+1))) 0
+  let mut g := g
+  for p in props do
+    let some (a,b) := eq? p | continue
+    if (bin? a ``HAdd.hAdd).isNone && (bin? a ``HSub.hSub).isNone && (bin? b ``HAdd.hAdd).isNone &&
+      (bin? b ``HSub.hSub).isNone then continue
+    let (terms,c) := combination b (-1) (combination a 1 (#[],0))
+    let terms := terms.filter (·.2 != 0)
+    let free := terms.filter fun (v,k) => k.natAbs = 1 && opaque? v &&
+      deep.any (fun e => e != v && (e.find? (· == v)).isSome) && !terms.any fun (e,_) => e != v && (e.find? (· == v)).isSome
+    let free := free.filter fun (v,_) => age v > 0
+    let some first := free[0]? | continue
+    let (v,k) := free.foldl (fun m x => if age m.1 < age x.1 then x else m) first
+    if (← get).defs.contains v then continue
+    -- `k*v + rest = 0`
+    let side (positive : Bool) : Option Expr := Id.run do
+      let mut out := none
+      let add (out : Option Expr) (e : Expr) := some (out.elim e (mkNatAdd · e))
+      for (e,n) in terms do
+        let n := -k*n
+        if e != v && decide (0 < n) == positive then
+          out := add out (if n.natAbs = 1 then e else mkNatMul (L n.natAbs) e)
+      let c := -k*c
+      if c != 0 && decide (0 < c) == positive then out := add out (L c.natAbs)
+      return out
+    let value := match side true, side false with
+      | some p, some n => mkNatSub p n
+      | some p, none => p
+      | none, _ => L 0
+    let atoms := linearAtoms p
+    let near := (facts.zip props).filter fun (_,q) => (linearAtoms q).any atoms.contains
+    if let some h ← omega? (near.toList.map (·.1)) (mkNatEq v value) then
+      let some g' ← learn g (mkNatEq v value) h | return none
+      g := g'
+  return some g
+
 /-- Normalizes facts again while the table still removes wraps. -/
 partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withContext do
   rebuild
   if fuel = 0 then return some g
+  let some g ← express g | return none
+  g.withContext do
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
@@ -381,6 +467,33 @@ def applyTo (g : MVarId) (rule : Name) (h : Expr) : MetaM (Option (List MVarId))
   unless ← isDefEq (.mvar i) h do return none
   return some (← rest.filterM fun m => return !(← m.isAssigned))
 
+/-- The condition of a case split among the facts that is closest to the goal. A variable of the goal
+has distance 0, and one more with each fact between them. Of equals the latest counts: a path tells
+what it computed for this goal last. -/
+private def nearest (t : Expr) : M (Option Expr) := do
+  let vars (e : Expr) : Array FVarId := (collectFVars {} e).fvarIds
+  let mut far : Std.HashMap FVarId Nat := {}
+  let mut rows := #[]
+  let mut found := #[]
+  for f in (← get).facts do
+    let p ← instantiateMVars (← inferType f)
+    rows := rows.push (vars p)
+    if let some c := condition? p then found := found.push (c,vars c)
+  if found.size ≤ 1 then return found[0]?.map (·.1)
+  for v in vars t do far := far.insert v 0
+  for d in [1:4] do
+    let mut next := far
+    for r in rows do
+      if r.any far.contains then
+        for v in r do next := next.insertIfNew v d
+    far := next
+  let score (vs : Array FVarId) : Nat := vs.foldl (fun m v => max m (far.getD v 9)) 0
+  let mut best := none
+  for (c,vs) in found do
+    let k := score vs
+    if best.all fun (_,l) => k ≤ l then best := some (c,k)
+  return best.map (·.1)
+
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
 partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
@@ -397,7 +510,7 @@ partial def solve (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext
     set s
     solve b splits
   | .app (.app (.const ``Iff _) _) _ =>
-    if ← falsified t then return some ⟨g,"false for some values"⟩
+    if ← falsified t then return some ⟨g,falsifiedReason⟩
     if ← quickly (contradictionOf g 0) then return none
     let [a,b] ← g.apply (mkConst ``Iff.intro) | return some ⟨g,"iff"⟩
     let s ← get
@@ -490,14 +603,10 @@ partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (O
 partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.withContext do
   if let some (a,b) := rel? t ``LE.le then
     if let some p ← quickLe a b then g.assign p; return none
-  if ← falsified t then return some ⟨g,"false for some values"⟩
+  if ← falsified t then return some ⟨g,falsifiedReason⟩
   if ← quickly (contradictionOf g 0) then return none
   if splits > 0 then
-    let mut found := condition? t
-    if found.isNone then
-      for f in (← get).facts do
-        if found.isNone then found := condition? (← inferType f)
-    if let some p := found then
+    if let some p ← (match condition? t with | some p => pure (some p) | none => nearest t) then
       let d := mkApp (mkConst ``Classical.propDecidable) p
       let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
       let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)

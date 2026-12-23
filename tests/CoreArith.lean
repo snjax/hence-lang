@@ -15,6 +15,19 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! The code tests a product and its high word against the amount paid. -/
+
+example (c p v w7 w8 : Nat) (hc : c < modulus) (hp : p < modulus) (hv : v < modulus)
+  (h7 : w7 = c*p % (modulus-1)) (h8 : w8 = c*p % modulus) (e : v = c*p)
+  (h : ¬(((w7 + modulus - w8) % modulus + modulus - if w7 < w8 then 1 else 0) % modulus = 0 ∧ v ^^^ w8 = 0)) :
+  False := by core_arith
+
+/-! A price that must not fall, where the new number of shares is known only through a sum. -/
+
+example (H I J u a b : Nat) (g : a*(I+1) < (b+1)*(H+1)) (h : b*(H+1) ≤ a*(I+1)) (e : I + (u+b) = J + u)
+  (h1 : H < modulus) (h2 : I < modulus) (h3 : H + a < modulus) (h4 : J < modulus) (e1 : u + b ≤ J) (e2 : u ≤ I) :
+  (H+1)*(J+1) ≤ (H+a+1)*(I+1) := by core_arith
+
 /-! Checks, fees, shares and packed fields. -/
 
 -- token
@@ -126,6 +139,15 @@ example (x m c p a : Nat) (hc : 1 ≤ c) (hm : m ≤ 2^328) (hp : p ≤ 2^328) (
   (h : x*m + c < 1 + (p*x + a*(x*x))) :
   (1 + (p*x + a*(x*x)) - (x*m + c))/modulus%modulus < p + 2*(a*x) - m := by core_arith
 
+-- the second of two searches on one path
+example (a b c v w lo hi l h : Nat) (hv : v = a*b % modulus) (hw : w = (a+c)%modulus * b % modulus)
+    (hh : hi < modulus) (hl : lo < modulus) (h1 : 1 = (hi + modulus - lo) % modulus)
+    (i : Math.Octave.Inv (⟨[0,0,1],0,v⟩ : Convex).Below 105 lo hi)
+    (h2 : h < modulus) (l2 : l < modulus) (h3 : 1 = (h + modulus - l) % modulus)
+    (j : Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 l h) :
+    Math.Top (⟨[0,0,1],0,w⟩ : Convex).Below (1 <<< (h-1)) ∧
+      Math.Newton.left (⟨[0,0,1],0,w⟩ : Convex) 2 1 (2^64) (1 <<< (h-1)) ≤ 9 := by core_arith
+
 /-! False conditions. -/
 
 -- missing check
@@ -154,5 +176,15 @@ example (g f : Nat) (hf : f ≤ 10^11) (hg : g ≤ 10^30) : (g + modulus - g*f%m
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2499 := by core_arith
+
+-- a search that starts before its argument is bounded, on a path with a selector and an earlier search
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (sel x y dx dy v w lo hi : Nat) (hs : sel < modulus) (h0 : 1997931255 = sel >>> 224)
+    (hx : x ≤ 10^30) (hy : y ≤ 10^30) (h1 : dx < modulus) (h2 : dy < modulus) (h3 : x ≤ (dx + x) % modulus)
+    (h4 : ¬ 10^30 < (dx + x) % modulus) (hv : v = y*x % modulus) (hh : hi < modulus) (hl : lo < modulus)
+    (h5 : 1 = (hi + modulus - lo) % modulus) (i : Math.Octave.Inv (⟨[0,0,1],0,v⟩ : Convex).Below 105 lo hi)
+    (hw : w = (dy + y) % modulus * ((dx + x) % modulus) % modulus) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
 
 end Hence.Core.Tactic.Tests

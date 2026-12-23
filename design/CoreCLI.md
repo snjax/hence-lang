@@ -9,6 +9,9 @@ Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/h
 | `hence explain SOURCE --engine core` | Parses only. Prints the interface, the storage layout and every revert condition |
 | `hence build SOURCE PACKAGE --engine core` | Creates and verifies a package. Prints the gas bounds and the storage bound |
 | `hence verify SOURCE PACKAGE --engine core` | Rebuilds the claim from the source and the bytes. Hints and reports in the package are not trusted |
+| `hence prove PROPERTIES --engine core` | Proves the [properties](../docs/core-language.md#properties) in a file from the specification alone, through `scripts/core_property.py` |
+
+`build` accepts two options that change the code but not the claim: `--runs N`, the number of calls expected per deployment, and `--library ADDRESS`, which moves shared mathematics to a second contract. The package then contains that contract as well, and it has to be deployed at this address. `verify` needs neither option.
 
 `build` and `verify` also accept `--callee SOURCE PACKAGE` for every contract that the source calls as `certified` or creates. Each of these packages is verified against its source.
 
@@ -54,5 +57,5 @@ The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solu
 ## Open questions
 
 * **Trust options.** Core may use native evaluation and both solvers by default. Decide whether `--trust` narrows that set or disappears. The report lists what a proof used in either case.
-* **`prove`.** Properties of the model alone need a front end for Core specifications. The `property` milestone needs it.
+* **Properties of a package.** `core_property.py --package PACKAGE` states the properties for the bytecode. Decide whether this belongs to `prove`, which speaks about the specification, or to `verify`.
 * **`upgrade`.** The `upgrade` milestone needs a command that verifies a migration between two packages.

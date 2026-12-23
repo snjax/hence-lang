@@ -29,6 +29,16 @@ def load(file):
     return {**json.loads(run.stdout), "file": file}
 
 
+def load_version(file):
+    """A specification with who may upgrade it and what its own upgrade does to the old state."""
+    run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", "--version", file],
+                         cwd=ROOT, capture_output=True, text=True)
+    if run.returncode:
+        raise SystemExit(run.stderr)
+    v = json.loads(run.stdout)
+    return {**v["spec"], "upgradeable": v["upgradeable"], "upgrade": v["upgrade"]}
+
+
 def bound(ty):
     if isinstance(ty, str):
         return {"uint": None, "address": 2**160, "bool": 2, "bytes32": 2**256}[ty]
@@ -108,6 +118,25 @@ class World:
             if not (window and method and method["name"] in window[1] and name != "receive"):
                 method = None
         return self.enter(sender, address, method, args, value, door=door)
+
+    def upgrade(self, sender, address, spec):
+        """Replaces the code by a version that says what the old state becomes, as in Upgrade.lean."""
+        old, new = self.at[address], Contract(spec)
+        run, allowed = Run(self, old, sender, address, 0), old.spec.get("upgradeable")
+        if old.running is not False or not allowed or run.eval(allowed["who"], []) != sender:
+            raise Revert("may not upgrade")
+        try:
+            for row in spec["upgrade"]["fields"]:
+                if "table" in row:
+                    new.state |= {(row["field"], keys): v for (t, keys), v in old.state.items() if t == row["table"]}
+                else:
+                    new.state[row["field"], ()] = run.eval(row["value"], [])
+            check = Run(self, new, sender, address, 0)
+            check.name = "upgrade"
+            check.commit(True)
+        except Revert as e:
+            raise Stuck(f"the upgrade fails: {e}")
+        self.at[address] = new
 
     def pay(self, sender, to, value):
         if self.ether.get(sender, 0) < value:
@@ -221,7 +250,7 @@ class Run:
     def method(self, m, args, first):
         if m is None:
             raise Revert("no such method or reentry")
-        self.name = m["name"]
+        self.name, self.view = m["name"], m["view"]
         if not accepts(m["inputs"], args) or (self.ctx["value"] and not m["payable"]):
             raise Revert("bad call")
         done, values, _ = self.body(m["body"], args)
@@ -291,7 +320,10 @@ class Run:
                             "call": ["call", target, value, s.get("method"), s.get("trust"), args]}[op],
                 "window": window and [rows(window[0]), window[1]], "reply": None}
         self.calls.append(call)
-        before, self.c.running = self.c.running, window
+        before = self.c.running
+        # A view changes nothing, so it closes nothing. The contract still answers other views, its own calls too.
+        if not self.view:
+            self.c.running = window
         try:
             if op == "send":
                 if target in self.w.at:
