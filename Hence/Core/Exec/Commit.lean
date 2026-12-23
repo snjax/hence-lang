@@ -21,6 +21,16 @@ theorem State.puts_else {s : State} {ps : List (String × List Nat × Nat)} {t :
     rw [ite_eq_right (h p List.mem_cons_self)]
     exact ih fun x m => h x (List.mem_cons_of_mem _ m)
 
+theorem State.puts_outside {s : State} {ps : List (String × List Nat × Nat)}
+    {xs : List (String × List Nat)} (cover : ∀ q ∈ ps, (q.1,q.2.1) ∈ xs) (t : String) (ks : List Nat)
+    (h : (t,ks) ∉ xs) : s.puts ps t ks = s t ks :=
+  puts_else fun q m e => h (by rw [e.1,e.2]; exact cover q m)
+
+theorem State.puts_beside {s : State} {ps : List (String × List Nat × Nat)} {t : String}
+    {xs : List (List Nat)} (cover : ∀ q ∈ ps, q.1 = t → q.2.1 ∈ xs) (ks : List Nat) (h : ks ∉ xs) :
+    s.puts ps t ks = s t ks :=
+  puts_else fun q m e => h (by rw [e.2]; exact cover q m e.1.symm)
+
 /-! ### Sums -/
 
 theorem sum_split (f : List Nat → Nat) (xs ks : List (List Nat)) (nd : xs.Nodup) (sub : xs ⊆ ks)

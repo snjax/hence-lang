@@ -274,6 +274,25 @@ def compute (g : MVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
     MetaM (List MVarId) := do
   return (← simpGoal g true (lists ++ more) ((← keyFacts g) ++ proofs)).toList
 
+/-- Applies a theorem whose explicit argument `name` is known. -/
+private def applyWith (g : MVarId) (rule : Name) (args : List (Name × Expr)) : MetaM (List MVarId) :=
+  g.withContext do
+    let e ← mkConstWithFreshMVarLevels rule
+    let (ms,bis,type) ← forallMetaTelescope (← inferType e)
+    for m in ms do
+      let d ← m.mvarId!.getDecl
+      if let some (_,v) := args.find? (·.1 == d.userName) then
+        unless ← isDefEq m v do throwError "{rule}: {d.userName} does not fit"
+    unless ← isDefEq type (← g.getType) do throwError "{rule} does not apply to{indentExpr (← g.getType)}"
+    g.assign (← instantiateMVars (mkAppN e ms))
+    let mut out := []
+    for (m,bi) in ms.zip bis do
+      let id := m.mvarId!
+      if ← id.isAssigned then continue
+      if bi.isInstImplicit then id.assign (← synthInstance (← id.getType))
+      else out := out ++ [id]
+    return out
+
 /-- Splits conjunctions of a goal. -/
 partial def pieces (g : MVarId) : MetaM (List MVarId) := do
   if (← g.getType').isAppOfArity ``And 2 then
@@ -447,12 +466,11 @@ private def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr �
     let (v,eval) ← evalIn g (rule.getArg! 1) after
     let list := (← keysIn T xs).getD (← mkListLit (← mkAppM ``List #[.const ``Nat []]) [])
     let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.Total #[after,T,v])
-    let gs ← goal.mvarId!.apply (← mkAppOptM ``Spec.Total.move
-      #[none,none,none,none,none,total,list])
+    let gs ← applyWith goal.mvarId! ``Spec.Total.move [(`a,total),(`xs,list)]
     for g in gs do
-      let (hs,g) ← g.intros
-      if hs.isEmpty then discharge g
-      else for g in ← g.applyConst ``Spec.State.puts_else do discharge g
+      if (← g.getType).isForall then
+        for g in ← g.applyConst ``Spec.State.puts_beside do discharge g
+      else discharge g
     g.assign (← mkAppM ``Spec.holds_sum #[eval,← instantiateMVars goal])
   else
     for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do arith g
@@ -499,17 +517,13 @@ private def commits (k : Known) (g : MVarId) (valid s us : Expr) (first : Bool)
     return
   let some (g,totals) ← invariants k g valid s xs | return
   g.withContext do
-  let gs ← g.apply (← mkAppOptM ``Spec.commit_reaches
-    #[none,none,none,none,none,← placeList xs])
+  let gs ← applyWith g ``Spec.commit_reaches [(`xs,← placeList xs)]
   for g in gs do
     match (← g.getTag).componentsRev.headD .anonymous with
-    | `same =>
-      let (_,g) ← g.intros
-      for g in ← g.applyConst ``Spec.State.puts_else do discharge g
+    | `same => for g in ← g.applyConst ``Spec.State.puts_outside do discharge g
     | `valid =>
       let [typed,rules] ← g.applyConst ``And.intro | throwError "valid"
-      let gs ← typed.apply (← mkAppOptM ``Spec.typed_puts
-        #[none,none,none,← mkAppM ``And.left #[valid]])
+      let gs ← applyWith typed ``Spec.typed_puts [(`old,← mkAppM ``And.left #[valid])]
       for g in gs do discharge g
       let some rules ← simpGoal rules false facts_ | continue
       for (g,t) in (← pieces rules).zip (totals ++ [none]) do keepInvariant g t xs
@@ -547,14 +561,13 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
         throwError "cannot identify the keys {a} and {b}"
     else if ended then
       let [state,values,events] ← g.applyConst ``Exec.Ended.settle | throwError "settle"
-      for g in ← compute values wire do same g
+      for g in ← compute values (k.method :: wire) do same g
       for g in ← compute events ([``Abi.log,``Abi.entries] ++ wire) do same g
       commits k state (.fvar valid) (.fvar s) us false xs
     else
       let [state,empty] ← g.applyConst ``Exec.Failed.settle | throwError "settle"
       discharge empty
-      let gs ← state.withContext do
-        state.apply (← mkAppOptM ``Spec.commit_fails #[none,none,none,none,← placeList xs])
+      let gs ← applyWith state ``Spec.commit_fails [(`xs,← state.withContext <| placeList xs)]
       for g in gs do discharge g
   else if f.isAppOf ``Spec.Flow.fail && !ended then
     let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
@@ -565,7 +578,8 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
       let verb := if ended then "rejects" else "accepts"
       throwError "the specification {verb} a request on this path{indentD e.toMessageData}"
 
-/-- Gives the arguments and the environment names of their own, with bounds. -/
+def lab {α} (l : String) (x : TacticM α) : TacticM α := do try x catch e => throwError "{l}: {e.toMessageData}"
+
 def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
@@ -611,7 +625,10 @@ def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MV
     if let some proof := proof? then
       let (h,g') ← note g proof `bound
       if let some (_,g') ← simpFact g' h false [] then g := g'
-  for (e,name) in names do
+  -- a word from storage comes after the keys of its entry
+  let (words,others) := names.partition fun (e,_) => e.isAppOfArity ``Exec.Val.var 2
+  let words := words.qsort fun a b => (a.1.appArg!.nat?.getD 0) < (b.1.appArg!.nat?.getD 0)
+  for (e,name) in others ++ words do
     let hyps ← g.withContext do
       let mut out := #[]
       for d in ← getLCtx do
@@ -619,7 +636,21 @@ def nameAtoms (inputs : List Spec.Slot) (g : MVarId) (wf σ : FVarId) : MetaM MV
           if ← isProp d.type then
             if e.occurs (← instantiateMVars d.type) then out := out.push d.fvarId
       return out
-    let (_,_,g') ← g.generalizeHyp #[{expr := e, xName? := name}] hyps
+    let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
+    g := g'
+  -- a value from storage is the entry of its table
+  repeat
+    let some (h,symm) ← g.withContext do
+        for d in ← getLCtx do
+          if d.isImplementationDetail then continue
+          let some (_,a,b) := d.type.eq? | continue
+          for (x,e,symm) in [(a,b,true),(b,a,false)] do
+            if let .fvar x := x then
+              if (← x.getUserName).eraseMacroScopes.toString.startsWith "word_" && !e.containsFVar x then
+                return some (d.fvarId,symm)
+        return none
+      | break
+    let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
     g := g'
   return g
 
@@ -628,12 +659,18 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 7 [`H,`σ,`s,`wf,`valid,`path,`eqs]
   let #[_,σ,s,wf,valid,path,eqs] := xs | throwError "the condition has no path"
   -- the entries that the code read
-  let some (eqs,g) ← simpFact g eqs false ([``Exec.Lowered.Holds,k.low] ++ facts_) | return
-  let some g ← scatter g eqs | return
+  let base := ([k.low] : List Name) ++ facts_
+  let mut goal := g
+  for part in [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same] do
+    let (h,g') ← note goal (← goal.withContext <| mkAppM part #[.fvar eqs]) `read
+    let some (h,g') ← simpFact g' h false base | return
+    let some g' ← scatter g' h | return
+    goal := g'
+  let g := goal
   let reads ← g.withContext do
     let mut out := #[]
     for d in ← getLCtx do
-      if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.Val.var 2 then
+      if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.W.den 3 then
         out := out.push d.toExpr
     return out
   -- the branches that it took
@@ -651,12 +688,12 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     g.assign proof
   let flow := fun (g : MVarId) => do
     let some g ← g.withContext do
-        let (ctx,procs) ← rules false [k.flow,k.method]
+        let (ctx,procs) ← rules false [k.flow]
         return (← simpTarget g ctx procs).1
       | return
-    let g ← nameAtoms k.inputs g wf σ
-    let some g ← entries k g (.fvar valid) | return
-    follow k g valid s
+    let g ← lab "atoms" <| nameAtoms k.inputs g wf σ
+    let some g ← lab "entries" <| entries k g (.fvar valid) | return
+    lab "follow" <| follow k g valid s
   let long := fun (g : MVarId) => do
     if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs g wf σ)
   match k.kind with
@@ -678,11 +715,11 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     flow fails
   | .returned =>
     let (kind :: is :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
-    kind.refl; den is; den ls; den rs
+    kind.refl; lab "den1" <| den is; lab "den2" <| den ls; lab "den3" <| den rs
     let rest ← rest.filterM fun g => return !(← g.isAssigned)
     let [size,agree] := rest | throwError "returned"
-    long size
-    flow agree
+    lab "long" <| long size
+    lab "flow" <| flow agree
 
 /-- One path that no method selector reaches. It is refused without data, or it
 does not exist. -/
