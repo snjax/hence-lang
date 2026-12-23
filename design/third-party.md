@@ -1,14 +1,10 @@
 # Third-party files
 
-This page lists the files in the repository and in the npm archive that come from other projects, with the terms found next to them. It records facts for a decision by the project owner and is not legal advice. It covers revision `f513b416`.
+Hence's own code is under the [MIT licence](../LICENSE), Copyright (c) 2026 Hence contributors. **The MIT licence does not cover the files listed on this page.** They come from other projects, keep their own terms and notices, and are used here for research and comparison. This page records facts and is not legal advice.
 
-The list was checked in three ways. The Uniswap and Curve sources were compared byte for byte with the pinned upstream commits. Every tracked file, including compressed ones, was searched for 48-byte fragments of the four reference bytecodes. The npm archive was built from this revision and unpacked.
+The list was checked in three ways. The Uniswap and Curve sources were compared byte for byte with the pinned upstream commits. Every tracked file, including compressed ones, was searched for 48-byte fragments of the four reference bytecodes. The npm archive was built and unpacked.
 
-## Hence itself
-
-* `package.json` says `UNLICENSED` and `private`. The repository has no licence file, and GitHub shows no licence. The repository is public.
-* 48 Solidity files, a Yul file, two source templates and four scripts that generate Solidity carry the tag `SPDX-License-Identifier: MIT`. Three files in `experiment/uniswap` carry `GPL-3.0-only`.
-* All commits have one author.
+Files of this project that carry an SPDX tag keep it: MIT in most Solidity files, and GPL-3.0-only in three files under `experiment/uniswap` that were adapted from Uniswap V1 or written for its tests.
 
 ## Repository
 
@@ -51,24 +47,24 @@ Source: [Uniswap/v1-contracts at c10c08d8](https://github.com/Uniswap/v1-contrac
 
 ## Npm archive
 
-The archive holds `package.json`, `README.md`, `npm/README.md`, `npm/hence.cjs`, a checksum and `npm/engine.tar.gz`. The engine contains 4,582 files. Those from other projects are:
+`package.json` names the licence of Hence's own code, MIT, and the archive contains its text. The archive holds `package.json`, `LICENSE`, `README.md`, `npm/README.md`, `npm/hence.cjs`, a checksum and `npm/engine.tar.gz`. Files from other projects in the engine:
 
-| Files in the engine | Origin | Licence | Text included |
+| Files in the engine | Origin | Licence | Text in the engine |
 | --- | --- | --- | --- |
-| `experiment/uniswap/upstream/exchange.txt`, `uniswap_exchange.json`, `experiment/uniswap/original.hex` | Uniswap V1 | GPL-3.0 | **No.** `npm/pack.sh` excludes every `.md` file. The Vyper source is missing too |
-| `experiment/curve/abi.json` | Curve 3pool | None granted | **No** |
-| `python/` except `site-packages` | CPython 3.12.16 from python-build-standalone 20261215 | PSF-2.0 | Yes, `LICENSE.txt` |
-| `python/lib/python3.12/lib-dynload/_dbm*.so` | Berkeley DB 6.0.19, linked in | Sleepycat | **No** |
-| Other libraries linked into Python | OpenSSL 3.5.10 (Apache-2.0), libedit (BSD-3-Clause), libffi and expat (MIT), mpdecimal (BSD-2-Clause), uuid (BSD-3-Clause), bzip2, xz (0BSD), zlib, SQLite (public domain) | As listed | **No** |
-| `site-packages/cvc5*` | cvc5 1.5.0 with MiniSat and Pythonic code | BSD-3-Clause, MIT | Yes |
-| `site-packages/cvc5.libs/` | GMP and MPFR, libpoly | LGPL-3.0 | Yes |
-| `site-packages/z3*` | Z3 5.5.0 | MIT | Yes, `Z3-LICENSE.txt` |
+| `experiment/uniswap/upstream/exchange.txt`, `uniswap_exchange.json`, `experiment/uniswap/original.hex` | Uniswap V1 | GPL-3.0 | `LICENSE.md` in `upstream`. [SOURCE.txt](../experiment/uniswap/upstream/SOURCE.txt) points to the source code |
+| `experiment/curve/abi.json` | Curve 3pool | None granted | `experiment/curve/LICENSE.3pool` |
+| `python/` except `site-packages` | CPython 3.12.16 from python-build-standalone 20261215 | PSF-2.0 | `python/lib/python3.12/LICENSE.txt` |
+| Libraries linked into Python | OpenSSL 3.5.10 (Apache-2.0), libedit (BSD-3-Clause), ncurses (X11), libffi and Expat (MIT), mpdecimal (BSD-2-Clause), libuuid (BSD-3-Clause), bzip2, XZ Utils (0BSD), zlib, SQLite (public domain) | As listed | [npm/licenses](../npm/licenses/INDEX.txt) |
+| `site-packages/cvc5*` | cvc5 1.5.0 with MiniSat and Pythonic code | BSD-3-Clause, MIT | `cvc5-1.5.0.dist-info/licenses` |
+| Libraries linked into cvc5 | CaDiCaL (MIT), SymFPU (BSD-3-Clause) | As listed | `npm/licenses` |
+| `site-packages/cvc5.libs/` | GMP, MPFR and libpoly as separate shared libraries | LGPL-3.0 | `cvc5-1.5.0.dist-info/licenses` |
+| `site-packages/z3*` | Z3 5.5.0 | MIT | `Z3-LICENSE.txt` |
 
-* Python and its libraries: the versions and licence names come from the [build metadata of the distribution](https://github.com/astral-sh/python-build-standalone/blob/20261215/pythonbuild/downloads.json). The full upstream archive carries the licence texts, and the smaller one used here does not.
-* Berkeley DB: the same metadata calls 6.0.19 the last version under the Sleepycat licence. That licence asks for the source of software that uses the library. No Hence file imports `dbm`, `shelve` or `_dbm`.
-* cvc5: this build reports that GLPK, CoCoA and Normaliz, its GPL options, are absent.
+* The versions and licence names of the Python libraries come from the [build metadata of the distribution](https://github.com/astral-sh/python-build-standalone/blob/20261215/pythonbuild/downloads.json).
+* That distribution also contains a module linked with Berkeley DB 6.0.19 under the Sleepycat licence. Hence does not use it. `npm/pack.sh` leaves it out and stops if Berkeley DB appears in another file.
+* This cvc5 build reports that GLPK, CoCoA and Normaliz, its GPL options, are absent.
 * The market and 3pool profiles copy the Uniswap and Curve files into their build directory. The market comparison also replays the original exchange. Auto and Fixed do not read these files.
 
-The [alpha.3 prerelease](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) already distributes these files. Its npm archive has the same gaps. Its source archive contains all repository files above, including the Curve sources.
+The npm archive of the [alpha.3 prerelease](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3) was built before these changes. It contains the Berkeley DB module and lacks the licence texts of Uniswap, Curve and the linked libraries.
 
 Lean, solc, Vyper, Anvil and EVMLean are downloaded by the user or by the test scripts and are not included.

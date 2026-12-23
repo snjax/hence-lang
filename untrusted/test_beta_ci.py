@@ -270,6 +270,12 @@ class Evidence(unittest.TestCase):
                     beta_ci.reconcile(paths, current)
                 path.write_text(saved)
 
+    def test_core_library_runs_on_every_push(self):
+        self.assertIn("core-library", beta_ci.jobs(False)["checks"])
+        # The first stage builds the modules that the second one imports.
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"]],
+                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "scripts/test_core_math.py"])
+
     def test_stable_jobs_cover_every_variant_once(self):
         source = (beta_ci.ROOT / "scripts/beta_pools.py").read_text()
         edits = re.findall(r'^    "(\w+)": \[', source.split("EDITS = {", 1)[1].split("\n}", 1)[0], re.M)

@@ -229,3 +229,7 @@ The verifier checks the file list and sources against that commit, rebuilds it, 
 The `auto` profile supports [bytecode selection for a workload](scripts/hence.md#selecting-bytecode-under-load). In one [measurement](bench/auto.md#choice-of-transaction-history), deployment and 24 calls cost 677 234 gas with the selected `auto` build, 685 443 with Solar, 686 089 with Lithe and 716 069 with solc. Successful calls together saved 99 gas over Solar and 90 over Lithe. Failures cost 176 and 305 gas more respectively. Selection used the same workload as measurement.
 
 See the [Anvil commands and limitations](bench/results/README.md) and [results table](bench/results/summary.tsv) for successful and rejected calls. The measurements apply to the specified programs and inputs. Universal gas optimality remains unproved.
+
+## Licence
+
+Hence's own code is available under the [MIT licence](LICENSE). The repository also contains files from Curve, Uniswap and other projects, used for research and comparison. They keep their own terms, and the MIT licence does not cover them. See the [list of third-party files](design/third-party.md).

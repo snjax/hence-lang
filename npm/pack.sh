@@ -36,8 +36,15 @@ fetch Z3-LICENSE.txt https://raw.githubusercontent.com/Z3Prover/z3/z3-5.5.0/LICE
     e617cad2ab9347e3129c2b171e87909332174e17961c5c3412d0799469111337
 
 # Keep the runtime relocatable. Ship neither pip nor a second copy of libz3.
+# Hence never uses the Berkeley DB module. Its licence has terms that the rest does not have.
+# npm/licenses covers the libraries linked into this Python and cvc5. Update it with the pins above.
 tar -xzf "$cache/runtime.tar.gz" -C "$root" --exclude='*/site-packages/*' --exclude='*/ensurepip/*' \
+    --exclude='*/lib-dynload/_dbm.*' \
     python/bin/python3.12 python/lib/python3.12
+if grep -rqa 'Berkeley DB' "$root/python/bin" "$root/python/lib/python3.12/lib-dynload"; then
+    echo "The bundled Python still contains Berkeley DB" >&2
+    exit 1
+fi
 site="$root/python/lib/python3.12/site-packages"
 mkdir -p "$site"
 unzip -qo "$cache/$cvc5" -d "$site"
@@ -63,15 +70,17 @@ for line in Path("requirements-solvers.txt").read_text().splitlines():
 PY
 
 # Package tracked engine inputs only. Exclude the builder's caches and proofs.
-git ls-files -z -- Hence Hence.lean scripts backend examples lean-toolchain lakefile.toml \
+git ls-files -z -- LICENSE npm/licenses Hence Hence.lean scripts backend examples lean-toolchain lakefile.toml \
     trusted/DeliveryClosure.lean.in trusted/delivery-roots.txt \
     trusted/ProtocolClaims.lean.in trusted/ProtocolCheck.lean.in \
     trusted/FactoryClaim.lean.in trusted/factory-roots.txt \
     trusted/PoolClosure.lean.in trusted/{Stable,V1,Liquidity}Closure.lean.in trusted/{stable,v1,liquidity}-roots.txt \
     lake-manifest.json requirements-solvers.txt bench/run.py bench/toolchain.py experiment/erc20/chain.py \
-    experiment/dispatch/erc20.selectors.json experiment/curve/abi.json experiment/uniswap/original.hex \
-    experiment/uniswap/upstream/exchange.txt experiment/uniswap/upstream/uniswap_exchange.json \
-    ':!*.md' | tar -cf - --null -T - | tar -xf - -C "$root"
+    experiment/dispatch/erc20.selectors.json experiment/curve/abi.json experiment/curve/LICENSE.3pool \
+    experiment/uniswap/original.hex experiment/uniswap/upstream/{exchange,SOURCE}.txt \
+    experiment/uniswap/upstream/uniswap_exchange.json ':!*.md' | tar -cf - --null -T - | tar -xf - -C "$root"
+# The pathspec above drops Markdown, so copy the GPL text of the Uniswap files separately.
+cp experiment/uniswap/upstream/LICENSE.md "$root/experiment/uniswap/upstream/"
 # Include exactly the bounded receipt inputs accepted by the public verifier.
 "$python" -IB - "$root" <<'PY'
 from pathlib import Path

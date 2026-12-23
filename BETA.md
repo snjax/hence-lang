@@ -66,6 +66,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 | Suites | What they check |
 | --- | --- |
 | `core` | Every Core milestone and its negative controls. Fails while any milestone is pending |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
@@ -75,7 +76,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the finished Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the finished Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary
@@ -91,8 +92,7 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 2. `summary` accepts all reports, and its output is published with the archive.
 3. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 4. Gas losses against other compilers are published next to the gains.
-5. The owner has decided on the licence and on the [third-party files](design/third-party.md) in the repository and the archive.
-6. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
+5. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
 
 ## Outside the beta
 
