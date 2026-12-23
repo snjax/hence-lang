@@ -902,7 +902,6 @@ def entries (k : Known) (g : MVarId) (valid : Expr) (only : Option FVarId := non
     hits.get
   let mut g := g
   for e in found do
-    if only.any (e.getAppFn != .fvar ·) then continue
     let .lit (.strVal t) := e.getArg! 0 | continue
     let some i := k.spec.tables.findIdx? (·.name == t) | continue
     let some ty := k.spec.tables[i]?.map (·.value) | continue
@@ -1787,6 +1786,8 @@ private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) (later : Op
     g.replaceTargetEq r.eNew r.eqProof
   let g ← stage "answers" <| answers g
   let (g,valid,s) ← match later with | some h => later_ k g σ h valid s | none => pure (g,valid,s)
+  -- what the statement says about locks and later tables is used up, the arithmetic does not need it
+  let g ← match later with | some h => g.tryClear h | none => pure g
   let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ
   after g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
@@ -1816,7 +1817,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     for g in [is,open_,old,hs,tables,rs] do normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "offered"
     long size
-    return ← cases_ k agree wf σ valid s later
+    return ← cases_ k (← agree.tryClear free) wf σ valid s later
   match k.kind with
   | .fault =>
     let [kind,size,ro,view] ← g.applyConst ``Exec.asks_fault | throwError "fault"
@@ -1837,16 +1838,16 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
         arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
     let (h,fails) ← fails.intro `long
     let some (_,fails) ← simpFact fails h true short | return
-    let (_,fails) ← fails.intro `other
-    cases_ k fails wf σ valid s later
+    let (other,fails) ← fails.intro `other
+    cases_ k (← fails.tryClearMany #[other,free]) wf σ valid s later
   | .returned =>
     let (kind :: is :: old :: hs :: tables :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
     kind.refl
     for g in [is,old,hs,tables,ls,rs] do stage "normal" <| normal k reads g
     let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
     stage "long" <| long size
-    let (_,agree) ← agree.intro `other
-    cases_ k agree wf σ valid s later
+    let (other,agree) ← agree.intro `other
+    cases_ k (← agree.tryClearMany #[other,free]) wf σ valid s later
 
 /-- The words that the constraint of a solver is made of. No round changes them. -/
 private def coefficients (e : Expr) : Array Expr := Id.run do
@@ -2211,7 +2212,7 @@ private partial def exclude (k : Known) (row : Name) (g : MVarId) (seen : List S
       match ← g.falseOrByContra with | some g => pure g | none => return
     for x in seen do
       let some (g',_) ← invariants k g (.fvar x.valid) (.fvar x.state) (← mentioned g x.state) | return
-      let some g' ← entries k g' (.fvar x.valid) (some x.state) | return
+      let some g' ← entries k g' (.fvar x.valid) | return
       let g? ← match x.stored with | some h => words k g' (.fvar h) (some x.state) | none => pure (some g')
       let some g' := g? | return
       g := g'
