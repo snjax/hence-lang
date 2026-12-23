@@ -1,0 +1,200 @@
+"""Strings of bounded length as ordinary words.
+
+A string of at most M bytes becomes its length and ceil(M/32) data words. The
+bytes after its end are zero, so equal strings have equal words. This pass
+rewrites a specification before the lowering starts: a table of strings turns
+into fields of one record, a variable into several, and an equation of strings
+into one for each word. Only arguments and results of methods keep their type.
+"""
+from .ir import IRError
+
+
+def size(type):
+    """Data words of a string type."""
+    return (type[1]+31)//32
+
+
+def unpack(n):
+    """The bytes of a string from its number, the inverse of `pack` in Lean."""
+    out = []
+    while n:
+        n, b = divmod(n-1, 256)
+        out.append(b)
+    return bytes(out[::-1])
+
+
+def literal(n):
+    text = unpack(n)
+    return [len(text), *(int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big") for i in range(0, len(text), 32))]
+
+
+def level(a, b):
+    """Two strings with the same number of words."""
+    n = max(len(a), len(b))
+    return a+[0]*(n-len(a)), b+[0]*(n-len(b))
+
+
+def is_text(type):
+    return isinstance(type, list) and type[0] == "text"
+
+
+def fields(name, type):
+    """The tables that hold a table of strings."""
+    return [(f"{name}.length", ["below", type[1]+1])]+[(f"{name}.{i}", "bytes32") for i in range(size(type))]
+
+
+def rewrite(spec):
+    tables = {t["name"]: t["value"] for t in spec["tables"]}
+    methods = [m for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m]
+    if not any(map(is_text, tables.values())) and not any(
+            is_text(s["type"]) for m in methods for s in [*m["inputs"], *m["outputs"]]):
+        return spec
+    out = dict(spec)
+    out["tables"] = [x for t in spec["tables"] for x in (
+        [t | {"name": n, "value": v} for n, v in fields(t["name"], t["value"])] if is_text(t["value"]) else [t])]
+    for m in ("constructor", "receive"):
+        out[m] = spec[m] and Scope(tables).method(spec[m])
+    out["methods"] = [Scope(tables).method(m) for m in spec["methods"]]
+    out["invariants"] = [i | {"rule": Scope(tables).rule(i["rule"])} for i in spec["invariants"]]
+    return out
+
+
+class Scope:
+    """New numbers of the variables: one, or several for a string."""
+    def __init__(self, tables, names=(), count=0):
+        self.tables, self.names, self.count = tables, list(names), count
+        self.shape = None       # which results of a transition are strings, once known
+
+    def bind(self, words=None):
+        """A new variable, or that many words of a string."""
+        new = list(range(self.count, self.count+(words or 1)))
+        self.count += len(new)
+        self.names.append(new if words else new[0])
+
+    def method(self, m):
+        for s in m["inputs"]:
+            for _ in range(s.get("count", 1)):
+                self.bind(1+size(s["type"]) if is_text(s["type"]) else None)
+        return m | {"body": self.body(m["body"], m["outputs"])}
+
+    def rule(self, r):
+        if r[0] == "sum":
+            return ["sum", r[1], self.expr(r[2])]
+        if r[0] == "every":
+            inner = Scope(self.tables, range(len(r[1])), len(r[1]))
+            return ["every", r[1], inner.expr(r[2])]
+        return [r[0], *map(self.expr, r[1:])]
+
+    def text(self, e):
+        """The words of an expression that is certainly a string, or None."""
+        if not isinstance(e, list):
+            return None
+        if e[0] == "var" and isinstance(self.names[e[1]], list):
+            return [["var", i] for i in self.names[e[1]]]
+        if e[0] == "read" and is_text(self.tables[e[1]]):
+            keys = list(map(self.expr, e[2]))
+            return [["read", n, keys] for n, _ in fields(e[1], self.tables[e[1]])]
+        if e[0] == "ite":
+            a, b = self.text(e[2]), self.text(e[3])
+            if a or b:
+                a, b = level(a or literal(e[2]), b or literal(e[3]))
+                c = self.expr(e[1])
+                return [["ite", c, x, y] for x, y in zip(a, b)]
+        return None
+
+    def words(self, e):
+        return self.text(e) or literal(e)
+
+    def expr(self, e):
+        if not isinstance(e, list):
+            return e
+        op, *xs = e
+        if op == "var":
+            if isinstance(self.names[xs[0]], list):
+                raise IRError("a string is used as a number")
+            return ["var", self.names[xs[0]]]
+        if op == "ctx":
+            return e
+        if op == "read":
+            if is_text(self.tables[xs[0]]):
+                raise IRError("a string is used as a number")
+            return ["read", xs[0], list(map(self.expr, xs[1]))]
+        if op == "eq" and (self.text(xs[0]) or self.text(xs[1])):
+            out = 1
+            for a, b in list(zip(*level(self.words(xs[0]), self.words(xs[1]))))[::-1]:
+                out = ["eq", a, b] if out == 1 else ["ite", ["eq", a, b], out, 0]
+            return out
+        return [op, *map(self.expr, xs)]
+
+    def body(self, steps, outputs=None):
+        """`outputs` are the slots of a method. A transition has none, and its results keep their own shape."""
+        out = []
+        for s in steps:
+            s, op = dict(s), s["op"]
+            where = f"line {s['line']}: " if "line" in s else ""
+            each = lambda es: list(map(self.expr, es))
+            if op == "bind":
+                words = self.text(s["value"])
+                out += [s | {"value": w} for w in words or [self.expr(s["value"])]]
+                self.bind(words and len(words))
+            elif op == "choose":
+                self.bind()
+                out.append(s | {"test": self.expr(s["test"])})
+            elif op == "require":
+                why = s["why"]
+                if why and why[0] == "error":
+                    why = ["error", why[1], each(why[2])]
+                out.append(s | {"test": self.expr(s["test"]), "why": why})
+            elif op == "write" and is_text(self.tables[s["table"]]):
+                kind, value = s["change"]
+                if kind != "set":
+                    raise IRError(f"{where}a string can only be replaced as a whole")
+                places = fields(s["table"], self.tables[s["table"]])
+                words = self.words(value)
+                words += [0]*(len(places)-len(words))       # a string that fits has zeros in the words left out
+                out += [s | {"table": n, "keys": each(s["keys"]), "change": ["set", w]} for (n, _), w in zip(places, words)]
+            elif op == "write":
+                kind, value = s["change"]
+                out.append(s | {"keys": each(s["keys"]), "change": [kind, value if kind == "solve" else self.expr(value)]})
+            elif op == "return":
+                values = []
+                if outputs is None:
+                    shape = [t and len(t) for t in map(self.text, s["values"])]
+                    if self.shape not in (None, shape):
+                        raise IRError(f"{where}a transition returns strings on some paths only")
+                    self.shape = shape
+                    for v in s["values"]:
+                        values += self.text(v) or [self.expr(v)]
+                else:
+                    slots = [x["type"] for x in outputs for _ in range(x.get("count", 1))]
+                    for t, v in zip(slots, s["values"]):
+                        words = self.words(v) if is_text(t) else [self.expr(v)]
+                        values += words+[0]*(1+size(t)-len(words)) if is_text(t) else words
+                out.append(s | {"values": values})
+            elif op == "branch":
+                arms = {}
+                for side in ("yes", "no"):
+                    arm = Scope(self.tables, self.names, self.count)
+                    arm.shape = self.shape
+                    arms[side] = arm.body(s[side], outputs)
+                    self.shape = arm.shape
+                out.append(s | {"test": self.expr(s["test"])} | arms)
+            elif op == "inline":
+                args, inner = [], Scope(self.tables)
+                for a in s["args"]:
+                    words = self.text(a)
+                    args += words or [self.expr(a)]
+                    inner.bind(words and len(words))
+                body = inner.body(s["body"])
+                for n in inner.shape or []:
+                    self.bind(n)
+                out.append(s | {"args": args, "body": body})
+            else:       # call, send and create take and give numbers
+                s |= {k: self.expr(s[k]) for k in ("target", "value") if k in s}
+                if "args" in s:
+                    s["args"] = each(s["args"])
+                for x in s["method"]["outputs"] if op == "call" else [None] if op == "create" else []:
+                    for _ in range(x.get("count", 1) if x else 1):
+                        self.bind()
+                out.append(s)
+        return out

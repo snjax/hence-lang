@@ -9,7 +9,7 @@ choice without a solution, or a rejected call.
 from dataclasses import dataclass, field, replace
 import json
 
-from . import ir
+from . import ir, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
@@ -21,21 +21,26 @@ def bound_of(type):
     if isinstance(type, list):
         head, n = type
         if head == "text":
-            raise IRError("only constant strings are supported, as results of methods")
+            raise IRError("strings are supported in state, arguments and results of methods only")
         return (1 << n)-1 if head == "word" else n-1
     return {"uint": None, "address": (1 << 160)-1, "bool": 1, "bytes32": MAX}[type]
 
 
+PAIR = "(uint256,uint256)"      # one number of two words, the high one first
+
+
 def wire_of(abi):
-    """The largest natural number an ABI word carries."""
-    if abi == "string" or abi.startswith("("):
+    """The largest natural number an ABI value carries."""
+    if abi == PAIR:
+        return (1 << 512)-1
+    if abi == "string":
         raise IRError(f"ABI type {abi} is not supported by the stock lowering")
     bits = ir.scalar_bits(abi)
     return (1 << (bits-1 if abi.startswith("int") else bits))-1
 
 
 def flat(slots):
-    """One (abi, bound) per word."""
+    """One (abi, bound) per value."""
     out = []
     for s in slots:
         b = bound_of(s["type"])
@@ -45,35 +50,12 @@ def flat(slots):
     return out
 
 
-def unpack(n):
-    """The bytes of a string from its number, the inverse of `pack` in Lean."""
+def wires(p, values, slots):
+    """The words of ABI values."""
     out = []
-    while n:
-        n, b = divmod(n-1, 256)
-        out.append(b)
-    return bytes(out[::-1])
-
-
-def spell(slots, values):
-    """Replace constant strings by the words of their encoding. The other values are words already."""
-    if not any(s["abi"] == "string" for s in slots):
-        return slots, values
-    plain = {"type": "uint", "abi": "uint256"}
-    heads, tail, values = [], [], list(values)
-    size = sum(s.get("count", 1) for s in slots)
-    for s in slots:
-        n = s.get("count", 1)
-        mine, values = values[:n], values[n:]
-        if s["abi"] != "string":
-            heads += [(s | {"count": 1}, v) for v in mine]
-            continue
-        text = value(mine[0])
-        if text is None:
-            raise IRError("only constant strings are supported, as results of methods")
-        text = unpack(text)
-        heads.append((plain, lit(32*(size+len(tail)))))
-        tail += [lit(len(text)), *(lit(int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")) for i in range(0, len(text), 32))]
-    return [s for s, _ in heads]+[plain]*len(tail), [v for _, v in heads]+tail
+    for v, (abi, _, _) in zip(values, flat(slots)):
+        out += p.words(v, 2)[::-1] if abi == PAIR else [p.one(v)]
+    return out
 
 
 def abi_type(s):
@@ -480,8 +462,8 @@ class Stock:
             for a, (_, top, _) in zip(why[2], flat(self.errors[why[1]]["inputs"])):
                 x = self.eval(q, st, a)
                 self.fit(q, x, top)
-                args.append(q.one(x))
-            reason = {"error": why[1]}, tuple(args), q.out
+                args.append(x)
+            reason = {"error": why[1]}, tuple(wires(q, args, self.errors[why[1]]["inputs"])), q.out
         if value(c) == 0:
             p.dead = True
         p.guard(p.truth(c), reason)
@@ -913,7 +895,7 @@ class Stock:
         """Events are written after the checks, since a call that fails should not pay for them."""
         line = p.line
         for name, args, p.line in st.logs:
-            p.emit("log", *(p.one(a) for a in args), event=name)
+            p.emit("log", *wires(p, args, self.events[name]["inputs"]), event=name)
         p.line = line
         st.logs = []
 
@@ -954,10 +936,11 @@ class Stock:
         for a, (_, top, _) in zip(args, flat(m["inputs"])):
             self.fit(p, a, top)
         self.fit(p, amount, MAX)
-        xs = [p.one(x) for x in (target, amount, *args)]
+        xs = [p.one(target), p.one(amount), *wires(p, args, m["inputs"])]
         opened = self.entrance(p, st, s, later)
         outs = flat(m["outputs"])
-        ok, size, *ws = names = [self.fresh() for _ in range(2+len(outs))]
+        replies = [[self.fresh() for _ in range(2 if abi == PAIR else 1)] for abi, _, _ in outs]
+        ok, size, *ws = names = [self.fresh(), self.fresh(), *(w for r in replies for w in r)]
         p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
         p.guard(ok)
         # A call to an address without code succeeds in the EVM and fails in the
@@ -981,9 +964,9 @@ class Stock:
             st.env.append(word((v,), 1))
             return
         if outs:
-            p.guard(p.op("ge", size, 32*len(outs)))
-        for w, (_, top, _) in zip(ws, outs):
-            t = word((w,), MAX)
+            p.guard(p.op("ge", size, 32*len(ws)))
+        for r, (_, top, _) in zip(replies, outs):
+            t = word(r[::-1], (1 << 256*len(r))-1)
             self.fit(p, t, top)
             st.env.append(t)
 
@@ -1003,7 +986,7 @@ class Stock:
         for a, (_, top, _) in zip(args, flat(s["inputs"])):
             self.fit(p, a, top)
         self.fit(p, amount, MAX)
-        xs = [p.one(x) for x in (amount, *args)]
+        xs = [p.one(amount), *wires(p, args, s["inputs"])]
         self.entrance(p, st, s, later)
         v = self.fresh()
         p.emit("create", *xs, out=(v,), name=s["contract"])
@@ -1012,16 +995,70 @@ class Stock:
 
     # The end of a method
     def finish(self, p, st, values):
-        slots, values = spell(self.outputs, values)
-        self.words = [abi_type(s) for s in slots]
-        for v, (_, top, _) in zip(values, flat(slots)):
-            self.fit(p, v, top)
-        for v in values:
-            p.one(v)
+        # Strings are lists of words here, all other results are words already.
+        parts, values = [], list(values)
+        for s in self.outputs:
+            for _ in range(s.get("count", 1)):
+                if texts.is_text(s["type"]):
+                    n = 1+texts.size(s["type"])
+                    parts.append(values[:n])
+                    if st.updates:
+                        for v in values[:n]:
+                            p.one(v)
+                    values = values[n:]
+                    continue
+                one = [s | {"count": 1}]
+                self.fit(p, values[0], flat(one)[0][1])
+                parts += wires(p, [values.pop(0)], one)
         self.commit(p, st)
         if st.lock:
             p.emit("tstore", 0, family="lock", field="")
-        p.emit("return", *(p.one(v) for v in values))
+        self.reply(p, parts, [])
+
+    def reply(self, p, parts, sizes):
+        """Return the results. Each number of data words has its own exit, so that every size is a literal."""
+        strings = [x for x in parts if isinstance(x, list)]
+        if len(sizes) < len(strings):
+            length, *data = strings[len(sizes)]
+            for n in range(len(data)+1):
+                short = p.simplify(compare("le", length, lit(32*n)))
+                if n == len(data) or value(short) == 1:
+                    return self.reply(p, parts, sizes+[n])
+                if value(short) == 0:
+                    continue
+                yes, no = Path(self, p), Path(self, p)
+                yes.assume(short)
+                no.assume(short, False)
+                self.reply(yes, parts, sizes+[n])
+                p.out.append(Node("if", (), (p.truth(short),), line=p.line, blocks=(yes.out, no.out)))
+                p = no
+        heads, tail, sizes = [], [], iter(sizes)
+        for x in parts:
+            if isinstance(x, list):
+                heads.append(32*(len(parts)+len(tail)))
+                tail += [p.one(v) for v in x[:1+next(sizes)]]
+            else:
+                heads.append(x)
+        p.emit("return", *heads, *tail)
+
+    def decode(self, p, head, type):
+        """A string argument: any offset, no more bytes than allowed, and whatever follows its end is ignored."""
+        length, size = self.fresh(), self.fresh()
+        p.guard(p.op("iszero", p.op("shr", 64, head)))
+        p.emit("argword", head, out=(length,))
+        p.guard(p.op("le", length, type[1]))
+        p.emit("argsize", out=(size,))
+        p.guard(p.op("ge", size, p.op("add", p.op("add", head, 32), length)))
+        out, n = [word((length,), type[1])], texts.size(type)
+        for i in range(n):
+            raw, end = self.fresh(), 32*(i+1)
+            p.emit("argword", p.op("add", head, end), out=(raw,))
+            free = p.op("sub", end, length)         # bytes of this word after the end of the string
+            if i < n-1:
+                free = p.op("mul", free, p.op("lt", length, end))
+            bits = p.op("shl", 3, free)
+            out.append(word((p.op("shl", bits, p.op("shr", bits, raw)),), MAX))
+        return out
 
     def commit(self, p, st):
         if any(u.kind == "solve" for u in st.updates):
@@ -1075,9 +1112,8 @@ class Stock:
             bound_of(self.tables[table]["value"]) is not None or any(u.kind == "sub" for u in us))}
         risky -= {plan[0] for plan in plans if id(plan) in checked and bound_of(self.tables[plan[0]]["value"]) is None}
         plans.sort(key=lambda plan: plan[0] not in risky)
-        for _, args, _ in st.logs:
-            for t in args:
-                p.one(t)
+        for name, args, _ in st.logs:
+            wires(p, args, self.events[name]["inputs"])
         for plan in plans:
             table, keys, cond, us, now = plan
             q = p if cond is None else Path(self, p)
@@ -1127,8 +1163,13 @@ class Stock:
             name = f"{name}'{i}"
             params.append((abi_type(s), name))
             names = [n for _, n in ir.flatten(abi_type(s), name)]
-            for n, (abi, top, _) in zip(names, flat([s])):
-                t = word((n,), MAX if abi.startswith("int") else wire_of(abi))
+            if texts.is_text(s["type"]):
+                for n in names:
+                    env += self.decode(p, n, s["type"])
+                continue
+            for abi, top, _ in flat([s]):
+                n, names = names[:2 if abi == PAIR else 1], names[2 if abi == PAIR else 1:]
+                t = word(n[::-1], MAX if abi.startswith("int") else wire_of(abi))
                 env.append(t)
                 self.fit(p, t, top)
         if self.locked and not self.first:
@@ -1141,9 +1182,8 @@ class Stock:
             p.guard(free)
         st = State(env)
         self.facts(p, st)
-        self.words = [abi_type(s) for s in m["outputs"]]
         self.run(p, st, m["body"], Later(), True)
-        return ir.Method(m["name"], tuple(params), tuple(self.words),
+        return ir.Method(m["name"], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
                          "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
 
     def program(self):
@@ -1181,6 +1221,7 @@ class Stock:
 
 def lower(spec):
     """The program and the facts its certificate must prove."""
+    spec = texts.rewrite(spec)
     s = Stock(spec)
     program = s.program()
     if s.uses or any(site.count > 1 for site in s.sites.values()):

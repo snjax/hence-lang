@@ -15,6 +15,7 @@ UNSUPPORTED = {
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
     "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
+    "examples/core/tokens/ERC20.hence",  # An interface without a contract.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
 PROTOCOLS = [
@@ -46,6 +47,10 @@ REJECTED = [
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
+    ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
+    ("external f(n: UInt) { require caller == 0x70997970c51812dc3a010c7d01b50e0d17dc79 }", "cannot be compared"),
+    ("const rate = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 external f(n: UInt) = n * rate", "needs numbers"),
+    ("interface I { ping(): bool? }", "expected"),
     ("event E() abi { view E }", "unknown name E"),
     ("state n: UInt external n() = 1 abi { view n }", "method n() is declared twice"),
     ("state x: UInt external view f() { x = 1 return x }", "a view cannot change anything"),
@@ -90,6 +95,9 @@ SAME = [
     (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
     ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
      "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # Forty hexadecimal digits are an address, other lengths are a number.
+    ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
+     "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
     # The three words stay free for other names, which come first.
     ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
      "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),
@@ -100,6 +108,10 @@ SAME = [
      "require call t.transfer(msg.sender, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
     ("contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }",
      "contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }"),
+    # `to` and `from` stay names of parameters.
+    ("contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { pay x of t to.x += x receive x of t from.x -= x pay x of t to from } }",
+     "contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { require call t.transfer(caller, x) to.x += x "
+     "require call t.transferFrom(caller, self, x) from.x -= x require call t.transfer(from, x) } }"),
     # Public values. The keys of a table become parameters.
     ("contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
      "function two() = 2 * n abi { view n, size = n, z, x = U.x, y = U.y, r, twice = two(), one = 1, first = z[a] } }",
@@ -127,6 +139,8 @@ EXPLAINED = [
      "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
     ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
+    ("const owner = 0x00997970c51812dc3a010c7d01b50e0d17dc79c8 external f() { require caller == owner }",
+     ["msg.sender != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
     ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
     ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
     ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),
@@ -186,6 +200,7 @@ ABI = [
     ("event Sold(uint256)", "there is no event Sold with 1 values"),
     ("name(): uint8", "string cannot travel as uint8"),
     ("name(): bool?", "string cannot travel as bool?"),
+    ("Pool.pay(address, bool?): bool", "uint256 cannot travel as bool?"),
     ("places(): address", "uint256 cannot travel as address"),
     ("places(): uint7", "uint256 cannot travel as uint7"),
     ("trade(int128, uint256[3], address)", "uint256[2] cannot travel as uint256[3]"),
@@ -243,7 +258,7 @@ def main():
             failures.append(f"{golden.name} differs")
     # Every `hence` block of the language page that is a complete file has to parse.
     page = ROOT / "docs/core-language.md"
-    blocks = re.findall(r"```hence\n(contract .*?)```", page.read_text(), re.S) if page.exists() else []
+    blocks = re.findall(r"```hence\n((?:contract|interface) .*?)```", page.read_text(), re.S) if page.exists() else []
     with tempfile.TemporaryDirectory() as tmp:
         for k, forms in enumerate(SAME):
             got = []

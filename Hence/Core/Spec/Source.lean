@@ -106,7 +106,6 @@ def declare (b : Built) : Decl → M Built
   | .const x set t => do
     if (b.g.consts.lookup x).isSome then throw s!"{x} is declared twice"
     let v ← b.g.expr {} t
-    -- Forty hexadecimal digits are an address.
     let v ← match set with
       | some s => b.g.cast ⟨v.kind,some s⟩ v
       | none => pure v
@@ -210,12 +209,12 @@ private def forwarded (defs : List Transition) (ps : List Param) (body : List St
 
 /-- A type that names this kind. -/
 private def Kind.type : Kind → Type'
-  | .nat => ⟨"UInt",none,false⟩
-  | .bool => ⟨"bool",none,false⟩
-  | .address => ⟨"address",none,false⟩
-  | .bytes32 => ⟨"bytes32",none,false⟩
-  | .text n => ⟨"String",some (toString n),false⟩
-  | .index x | .named x => ⟨x,none,false⟩
+  | .nat => ⟨"UInt",none⟩
+  | .bool => ⟨"bool",none⟩
+  | .address => ⟨"address",none⟩
+  | .bytes32 => ⟨"bytes32",none⟩
+  | .text n => ⟨"String",some (toString n)⟩
+  | .index x | .named x => ⟨x,none⟩
 
 /-- `view x = t` in the `abi` section. If `t` is a whole table, its keys become parameters. -/
 private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : Head × List Stmt :=

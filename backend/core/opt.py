@@ -360,7 +360,7 @@ def clean(nodes):
             nonlocal changed
             out = []
             for n in ns:
-                if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in ("hash", "muldiv")) and n.out[0] not in used:
+                if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in ("hash", "muldiv", "argword", "argsize")) and n.out[0] not in used:
                     changed = True
                     continue
                 n = replace(n, blocks=tuple(sweep(b) for b in n.blocks))

@@ -125,7 +125,7 @@ def Globals.travels (g : Globals) (peer : Bool) (name : String) (inputs outputs 
     M (List Slot × List Slot) := do
   let some x := g.outside false name inputs.length | return (inputs,outputs)
   locate x.line do
-    return (← Resolve.travels peer (x.inputs.map (·.2)) inputs,
+    return (← Resolve.travels false (x.inputs.map (·.2)) inputs,
       ← match x.outputs with | some ws => Resolve.travels peer ws outputs | none => pure outputs)
 
 def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
@@ -143,8 +143,7 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
       | _, _, some n => pure {n.key with kind := .named name}
       | _, _, _ => throw s!"unknown type {name}"
   if let some set := t.size then let _ ← g.size set
-  if t.ack && base.wire != .bool then throw s!"{t.name}? is not supported"
-  return {base with set := t.size, wire := if t.ack then .ack else base.wire}
+  return {base with set := t.size}
 
 def Globals.slot (g : Globals) (name : String) (r : Resolved) : M Slot := do
   return ⟨name,r.ty,r.wire,← r.set.mapM g.size⟩
@@ -260,6 +259,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
     if let some p ← g.place sc n t then return ← g.load p
     match t with
     | .num k => return value .nat (.lit k)
+    | .address k => return value .address (.lit k)
     | .text s => return value (.text s.length) (.lit (pack (s.toList.map Char.toNat)))
     | .name "true" => return value .bool (.lit 1)
     | .name "false" => return value .bool (.lit 0)
@@ -463,7 +463,7 @@ private def mentions (x : String) : Nat → Term → Bool
     | .invoke t _ as => mentions x n t || as.any (mentions x n)
     | .not a | .over _ _ _ a => mentions x n a
     | .ite a b c => mentions x n a || mentions x n b || mentions x n c
-    | .num _ | .text _ => false
+    | .num _ | .address _ | .text _ => false
 
 /-- Enter a block. Its conditions on final values have to select an unknown of the same block. -/
 def Mode.enter (m : Mode) (body : List Stmt) : M Mode := do

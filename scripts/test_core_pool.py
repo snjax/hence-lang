@@ -31,14 +31,13 @@ class Worlds:
         for p in people:
             self.ref.ether[p] = 10**24
         self.specs, self.gas, self.count = {}, {}, {True: 0, False: 0}
-        self.payers = set()     # contracts that a test lets pay for gas
 
     def deploy(self, sender, spec, out, *args, value=0):
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
         self.ref.next = interp.create_address(sender, nonce)-1
         self.ref.time = self.node.now+1
         b = self.ref.deploy(spec, sender, *args, value=value)
-        a, r = self.pair.deploy(sender, out, args, value)
+        a, r = self.pair.deploy(sender, out, interp.words(single.encoded(spec["constructor"]["inputs"], args)), value)
         assert a == b, "deployment differs"
         self.specs[a] = spec
         self.compare()
@@ -47,10 +46,10 @@ class Worlds:
     def compare(self):
         for a in self.specs:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
-            want = {k: v for k, v in self.ref.at[a].state.items() if v}
+            want = single.stored(self.specs[a], self.ref.at[a].state)
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
-            assert a in self.payers or ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
+            assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"
 
     def call(self, sender, a, name, *args, value=0):
         spec = self.specs[a]
@@ -60,13 +59,13 @@ class Worlds:
         self.ref.logs.clear()
         try:
             r = self.ref.call(sender, a, m["signature"], *args, value=value)
-            want = interp.encode(*(r if isinstance(r, tuple) else (r,)))
+            want = single.answered(m, r)
             ok = True
         except Revert as e:
             # A caller answers with empty data when its callee fails, whatever the reason was.
             ok, (want, whole) = False, single.failure(spec, str(e)) if e.why is not None else (b"", True)
         try:
-            got, reply, gas = self.pair.call(sender, a, chain.calldata(m["signature"], *args), value)
+            got, reply, gas = self.pair.call(sender, a, single.request(m, args), value)
         except AssertionError as e:
             raise AssertionError(f"{shown}: bytecode against IR: {e}") from None
         assert got == ok, f"{shown}: {'succeeds' if got else 'fails'}, the specification says otherwise"
@@ -144,7 +143,6 @@ def drain(w, a, coins, amount, method):
     """The pool pays with coins it does not have: the first transfer must be undone."""
     cell = ("Account", (a,), "Account.balance")
     held = w.pair.world.at(coins[1]).storage[cell]
-    w.payers.add(a)
     w.node.many([("anvil_impersonateAccount", chain.address(a)), ("anvil_setBalance", chain.address(a), hex(10**18))])
     w.pair.world.at(a).balance = w.ref.ether[a] = 10**18
     w.pair.world.at(a).nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(a), "latest"), 16)
@@ -168,10 +166,11 @@ def pool3(node, token, pool, shares, calls):
         rng = random.Random(seed)
         w = Worlds(node, people)
         coins = [w.deploy(people[0], *token, 10**40) for _ in range(3)]
-        nonce = int(node.rpc("eth_getTransactionCount", chain.address(people[0]), "latest"), 16)
-        s = w.deploy(people[0], *shares, interp.create_address(people[0], nonce+1))
+        s = w.deploy(people[0], *shares, single.counted(b"Curve.fi DAI/USDC/USDT"), single.counted(b"3Crv"), 18, 0)
         a = w.deploy(people[0], *pool, people[0], *coins, s, rng.choice([2, 85, 2000, 10**6-1]),
                      rng.choice([0, 4*10**6, 5*10**9]), rng.choice([0, 5*10**9, 10**10]))
+        assert w.call(people[0], s, "set_minter", a)
+        text = lambda top: single.counted(rng.randbytes(rng.choice([0, 1, 31, 32, top, rng.randrange(top+1)])))
         for c in coins:
             for p in people[1:]:
                 w.call(people[0], c, "transfer", p, 10**33)
@@ -189,6 +188,14 @@ def pool3(node, token, pool, shares, calls):
             burn = rng.choice([0, 1, own, own//2, own//7, rng.randrange(own+2)])
             i, j = rng.sample(range(3), 2)
             low = rng.choice([0, 0, 0, scale])
+            if rng.random() < .2:       # the shares have a life of their own
+                peer, part = rng.choice(people), rng.choice([0, 1, own//3, own//50, own+1])
+                n = rng.choice([m["name"] for m in shares[0]["methods"]])
+                w.call(people[0] if n == "set_name" and rng.random() < .7 else who, s, n, *{
+                    "set_name": (text(64), text(32)), "balanceOf": (who,), "allowance": (who, peer), "set_minter": (who,),
+                    "transfer": (peer, part), "approve": (peer, rng.choice([part, MAX])), "transferFrom": (peer, who, 1),
+                    "mint": (who, 1), "burnFrom": (who, 1)}.get(n, ()))
+                continue
             kind = rng.random()
             if kind < .3:
                 w.call(who, a, "exchange", i, j if rng.random() < .95 else i, size(i), rng.choice([0, 0, 0, MAX]))
@@ -227,7 +234,7 @@ def pool3(node, token, pool, shares, calls):
         if w.ref.at[a].state.get(("killed", ()), 0):
             w.call(people[0], a, "unkill_me")
         w.report(f"ThreePool at 10^{len(str(scale))-1}", ["ThreePool."+n for n in (
-            "exchange", "add_liquidity", "remove_liquidity", "remove_liquidity_imbalance", "remove_liquidity_one_coin")])
+            "exchange", "add_liquidity", "remove_liquidity", "remove_liquidity_imbalance", "remove_liquidity_one_coin")]+["CurveLP.set_name"])
         amount = scale//100
         while amount and not quote(w, a, amount):
             amount = amount*10 if amount < scale*100 else 0
@@ -270,11 +277,21 @@ def market(node, token, pool, factory, calls):
         methods = {m["name"]: m for m in pool[0]["methods"]}
         trades = [n for n in methods if "To" in n and not methods[n]["view"]]
         views = [n for n in methods if methods[n]["view"]]
-        for _ in range(calls):
+        for turn in range(calls):
             who, a, other = rng.choice(people), *rng.sample(pools, 2)
             size = lambda: rng.choice([0, 1, 1000, *[rng.randrange(1, scale//5) for _ in range(6)]])
             kind = rng.random()
-            if kind < .1:
+            if turn < 2*len(methods):       # every method gets calls that should succeed
+                name, owner = list(methods)[turn % len(methods)], people[0]
+                w.call(owner, a, "approve", who, scale)
+                args = []
+                for x in methods[name]["inputs"]:
+                    n = x["name"]
+                    args.append(soon()+100 if n == "deadline" else other if n == "peer" else coins[pools.index(other)] if n == "asset"
+                                else rng.choice(people) if n in ("recipient", "to", "spender") else owner if x["type"] == "address"
+                                else MAX if n.startswith("max") else 1 if n.startswith("min") else rng.randrange(1, scale//50))
+                w.call(who, a, name, *args, value=scale//10 if methods[name]["payable"] else 0)
+            elif kind < .1:
                 w.call(who, a, "addLiquidity", rng.choice([0, 1, 1]), rng.choice([MAX, MAX, size()]), soon(), value=size())
             elif kind < .18:
                 own = w.ref.at[a].state.get(("Provider.units", (who,)), 0)
@@ -303,7 +320,7 @@ def market(node, token, pool, factory, calls):
             "addLiquidity", "removeLiquidity", "receive", "ethToTokenSwapInput", "tokenToEthSwapInput",
             "tokenToTokenSwapInput", "tokenToTokenSwapOutput")])
         done |= {n for n in methods if f"Exchange.{n}" in w.gas}
-    print("  never succeeded:", ", ".join(n for n in methods if n not in done) or "none")
+    assert done == set(methods), f"never succeeded: {', '.join(sorted(set(methods)-done))}"
 
 
 def lend(node, vault, client, thief, pool, calls):
@@ -325,6 +342,7 @@ def lend(node, vault, client, thief, pool, calls):
         assert w.call(people[1], a, "fund", 10**20, 10**8, 10**8) == funds, f"funding with mode {mode}"
         assert w.call(people[1], a, "exchange", 0, 1, 10**18, 0) == trades, f"a trade with mode {mode}"
         assert w.call(people[1], a, "balances", 0)
+    done = {n for n in w.gas}
     w.gas.clear()
     for _ in range(calls):
         who, size = rng.choice(people), rng.choice([0, 1, 10**9, rng.randrange(1, 10**17), 10**31])
@@ -353,7 +371,9 @@ def lend(node, vault, client, thief, pool, calls):
             except simulate.Stuck:
                 pass        # no largest or no single answer
     w.report("Vault", ["Vault."+n for n in ("deposit", "withdraw", "give", "root", "afford")]+["Client.start"])
-    print("  never succeeded:", ", ".join(m["name"] for m in vault[0]["methods"] if f"Vault.{m['name']}" not in w.gas) or "none")
+    done |= {n for n in w.gas}
+    # No loan outlives its call, so nobody can repay from outside. Every loan above that succeeded was repaid within it.
+    assert {m["name"] for m in vault[0]["methods"] if f"Vault.{m['name']}" not in done} == {"repay"}
 
 
 def answers(node, caller):
@@ -454,7 +474,7 @@ def main():
         if "exchange" in a.tests:
             exchange(node, token, build("examples/core/Exchange.hence"))
         if "pool" in a.tests:
-            pool3(node, token, build("examples/core/ThreePool.hence"), build("tests/core/ShareToken.hence"), a.calls)
+            pool3(node, token, build("examples/core/ThreePool.hence"), build("examples/core/CurveLP.hence"), a.calls)
         if "market" in a.tests:
             pool = build("examples/core/uniswap/Exchange.hence")
             factory = build("examples/core/uniswap/Factory.hence", library={"Exchange": pool[1]})

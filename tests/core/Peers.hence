@@ -4,7 +4,7 @@ contract Peers {
     ping()
     ok(): bool
     n(): UInt
-    maybe(): bool?
+    maybe(): bool
   }
   endpoint T using P
   state hits: UInt
@@ -12,4 +12,6 @@ contract Peers {
   external b(t: T) { require call t.ok() hits += 1 }
   external d(t: T) { require call t.maybe() hits += 1 }
   external c(t: T) { let x = call t.n() hits += x }
+  // An empty answer counts as true.
+  abi { P.maybe(): bool? }
 }
