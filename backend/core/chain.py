@@ -97,7 +97,8 @@ class Pair:
             self.world.at(s).nonce = int(node.rpc("eth_getTransactionCount", address(s), "latest"), 16)
 
     def send(self, sender, to, data, value=0, gas=10_000_000):
-        tx = {"from": address(sender), "data": "0x"+data.hex(), "value": hex(value), "gas": hex(gas)}
+        tx = {"from": address(sender), "data": "0x"+data.hex(), "value": hex(value), "gas": hex(gas),
+              "gasPrice": "0x0"}     # otherwise Anvil adds a tip
         if to is not None:
             tx["to"] = address(to)
         out = None
@@ -147,7 +148,7 @@ class Pair:
         """Run on both sides and compare status, output, logs and storage."""
         self.world.timestamp = self.clock()
         tx = {"from": address(sender), "to": address(to), "data": "0x"+data.hex(),
-              "value": hex(value), "gas": hex(self.limit(to, data))}
+              "value": hex(value), "gas": hex(self.limit(to, data)), "gasPrice": "0x0"}
         out, h = self.node.many([("eth_call", tx, "pending"), ("eth_sendTransaction", tx)])
         r = self.node.receipt(h)
         self.world.logs.clear()

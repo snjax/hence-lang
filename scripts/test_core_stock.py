@@ -96,7 +96,7 @@ class Run(simulate.Run):
         if self.updates or first:
             if any(l > r for l, r in self.rules(state, old, keys)):
                 raise Stuck("an invariant breaks")
-            if any(v > MAX for v in state.values()):
+            if any(v > MAX for v in stored(self.c.spec, state).values()):
                 raise Stuck("a value has no representation")
         self.c.state = state
 
@@ -146,10 +146,24 @@ class Run(simulate.Run):
 simulate.Run = Run
 
 
+# The corpus sources that this test cannot run, with what the parser says. Any other set is a failure.
+BEYOND = {
+    # Written in the older language. examples/core/migrated has the same contracts in the present one.
+    "examples/auto/WideBid.hence": "line 4: expected ,",
+    "examples/auto/curves/ExactOut.hence": "line 5: expected ,",
+    "examples/auto/formulas/Pair.hence": "line 5: unknown declaration formula",
+    "examples/auto/formulas/Seats.hence": "line 4: unknown declaration formula",
+    # Fields with listed keys, and storage places as arguments of transitions: not in the present language.
+    "examples/auto/CreditLines.hence": "line 4: expected :",
+    "examples/auto/curves/FeeBand.hence": "line 13: expected ,",
+    "examples/auto/curves/TwoWay.hence": "line 10: expected ,",
+}
+
+
 def export(path):
     r = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", str(path)], cwd=ROOT,
                        capture_output=True, text=True)
-    return json.loads(r.stdout) if r.returncode == 0 and r.stdout else None
+    return json.loads(r.stdout) if r.returncode == 0 and r.stdout else r.stderr.strip().removeprefix(f"{path}: ")
 
 
 def number(rng, state):
@@ -173,21 +187,112 @@ def arguments(rng, slots, state, places):
                 out.append(rng.choice([0, 1, 0, 1, 0, 1, 2]))
             elif isinstance(t, list) and t[0] == "index":
                 out.append(rng.randrange(t[1]) if rng.random() < .95 else rng.choice([t[1], MAX]))
+            elif isinstance(t, list) and t[0] == "text":
+                n = rng.choice([0, 1, 31, 32, 33, t[1]-1, t[1], rng.randrange(t[1]+1)])
+                out.append(counted(bytes(rng.choice([0, 32, 65, 255]) for _ in range(min(n, t[1])))))
+            elif s["abi"].startswith("("):
+                out.append(rng.choice([min(number(rng, state), MAX), min(number(rng, state), MAX), rng.randrange(1 << 512)]))
             else:
                 out.append(min(number(rng, state), MAX))
     return out
 
 
-def answered(m, result):
-    """The return data of a method. The reference counts strings: "", "\\0", "\\1" and so on."""
-    values = list(result) if isinstance(result, tuple) else [result]
-    if [s["abi"] for s in m["outputs"]] != ["string"]:
-        assert all(s["abi"] != "string" for s in m["outputs"]), "a string among other results"
-        return interp.encode(*values)
-    n, size = values[0], 0
+def spelled(n):
+    """The bytes of a string. The reference counts them: "", "\\0", "\\1" and so on."""
+    size = 0
     while n >= 256**size:
         n, size = n-256**size, size+1
-    return interp.encode(32, size)+n.to_bytes(size, "big")+bytes(-size % 32)
+    return n.to_bytes(size, "big")
+
+
+def counted(text):
+    return int.from_bytes(text, "big")+sum(256**k for k in range(len(text)))
+
+
+def encoded(slots, values):
+    """The standard encoding of the reference's values, written apart from the compiler."""
+    flat = [s["abi"].split("[")[0] for s in slots for _ in range(s.get("count", 1))]
+    size = sum(64 if t == "(uint256,uint256)" else 32 for t in flat)
+    head, tail = b"", b""
+    for t, x in zip(flat, values, strict=True):
+        if t == "string":
+            text = spelled(x)
+            head += interp.encode(size+len(tail))
+            tail += interp.encode(len(text))+text+bytes(-len(text) % 32)
+        else:
+            head += x.to_bytes(64 if t == "(uint256,uint256)" else 32, "big")
+    return head+tail
+
+
+def request(m, args):
+    return selector(m["signature"]).to_bytes(4, "big")+encoded(m["inputs"], args)
+
+
+def decoded(slots, data):
+    """The values of any encoding that Solidity accepts, or None. Ranges of numbers are judged elsewhere."""
+    flat = [s for s in slots for _ in range(s.get("count", 1))]
+    at, out = 0, []
+    word = lambda k: int.from_bytes(data[k:k+32], "big")
+    if len(data) < sum(64 if s["abi"].startswith("(") else 32 for s in flat):
+        return None
+    for s in flat:
+        if s["abi"] == "string":
+            start = word(at)
+            if start >= 1 << 64 or start+32 > len(data):
+                return None
+            size = word(start)
+            if size > s["type"][1] or start+32+size > len(data):
+                return None
+            out.append(counted(data[start+32:start+32+size]))
+        elif s["abi"].startswith("("):
+            out.append(word(at) << 256 | word(at+32))
+            at += 32
+        else:
+            out.append(word(at))
+        at += 32
+    return out
+
+
+def damaged(rng, slots, data):
+    """Another encoding, often a wrong one: moved, cut, extended, or with odd bytes."""
+    flat = [s for s in slots for _ in range(s.get("count", 1))]
+    head = rng.choice([32*i for i, s in enumerate(flat) if s["abi"] == "string"])
+    start = int.from_bytes(data[head:head+32], "big")
+    put = lambda at, x: data[:at]+x.to_bytes(32, "big")+data[at+32:]
+    match rng.randrange(6):
+        case 0:
+            return put(head, rng.choice([0, 1, start+1, start-1, start+32, start-32, len(data), len(data)-31, len(data)-32,
+                                         (1 << 64)-1, 1 << 64, MAX, MAX-31, MAX-35, (1 << 256)-start]) & MAX)
+        case 1:
+            size = int.from_bytes(data[start:start+32], "big")
+            return put(start, rng.choice([size+1, max(size-1, 0), len(data)-start-32, len(data)-start-31, 1 << 64, MAX, MAX-31, 0]))
+        case 2:
+            return data[:rng.randrange(len(data)+1)]
+        case 3:
+            return data[:len(data)-rng.randrange(1, 34)]
+        case 4:
+            return data+rng.randbytes(rng.choice([1, 31, 32, 65]))
+        case _:
+            at = rng.randrange(start, len(data))
+            return data[:at]+rng.randbytes(len(data)-at)
+
+
+def answered(m, result):
+    return encoded(m["outputs"], result if isinstance(result, tuple) else (result,) if m["outputs"] else ())
+
+
+def stored(spec, state):
+    """The reference's state as words: a string is its length and its data."""
+    kinds, out = {t["name"]: t["value"] for t in spec["tables"]}, {}
+    for (table, keys), v in state.items():
+        if kinds[table][0] == "text":
+            text = spelled(v)
+            out[table+".length", keys] = len(text)
+            for i in range(0, len(text), 32):
+                out[f"{table}.{i//32}", keys] = int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")
+        else:
+            out[table, keys] = v
+    return {k: v for k, v in out.items() if v}
 
 
 def failure(spec, message):
@@ -221,7 +326,7 @@ def check(node, name, spec, out, calls, seed):
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
-        want = {k: v for k, v in ref.at[b].state.items() if v}
+        want = stored(spec, ref.at[b].state)
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
         args = arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)
@@ -236,7 +341,7 @@ def check(node, name, spec, out, calls, seed):
             continue
     else:
         return None
-    a, _ = pair.deploy(PEOPLE[0], out, args)
+    a, _ = pair.deploy(PEOPLE[0], out, interp.words(encoded(spec["constructor"]["inputs"], args)))
     assert a == b, f"deployment with {args} reverted"
     same_state(a, b)
     ref.logs.clear()
@@ -246,11 +351,18 @@ def check(node, name, spec, out, calls, seed):
         args = arguments(rng, m["inputs"], ref.at[b].state, PEOPLE+[0, a])
         sender = rng.choice(PEOPLE[:3])
         value = rng.choice([0]*20+[1]) if not m["payable"] else rng.choice([0, 1, 10**9])
-        shown = f"{m['name']}{tuple(args)} from {sender:#x}"
+        data = encoded(m["inputs"], args)
+        if any(s["abi"] == "string" for s in m["inputs"]) and rng.random() < .5:
+            data = damaged(rng, m["inputs"], data)
+            args = decoded(m["inputs"], data)
+            stats["damaged" if args is None else "unusual"] = stats.get("damaged" if args is None else "unusual", 0)+1
+        shown = f"{m['name']}{data.hex() if args is None else tuple(args)} from {sender:#x}"
         ref.time = node.now+1
         ref.logs.clear()
         saved = dict(ref.at[b].state)
         try:
+            if args is None:
+                raise Revert("bad encoding")
             result = ref.call(sender, b, m["signature"], *args, value=value)
             want = True, answered(m, result), True
         except Revert as e:
@@ -264,7 +376,7 @@ def check(node, name, spec, out, calls, seed):
             ref.at[b].state = saved
             continue
         try:
-            ok, reply, gas = pair.call(sender, a, chain.calldata(m["signature"], *args), value)
+            ok, reply, gas = pair.call(sender, a, selector(m["signature"]).to_bytes(4, "big")+data, value)
         except AssertionError as e:
             raise AssertionError(f"{shown}: bytecode against IR: {e}") from None
         assert ok == want[0], f"{shown}: {'succeeds' if ok else 'fails'}, the specification says otherwise"
@@ -294,14 +406,14 @@ if __name__ == "__main__":
     with chain.anvil() as node:
         for f, spec in zip(files, specs):
             name = f.stem
-            if spec is None:
-                refused.append(f"{name}: not in the Core language")
+            if isinstance(spec, str):
+                refused.append((f, spec))
                 continue
             try:
                 program, _ = stock.lower(spec)
                 out = codegen.compile(program, codegen.Options(packing=False))
             except ir.IRError as e:
-                refused.append(f"{name}: {e}")
+                refused.append((f, str(e)))
                 continue
             try:
                 s = check(node, name, spec, out, a.calls, a.seed)
@@ -312,14 +424,19 @@ if __name__ == "__main__":
                     sys.exit(1)
                 continue
             if s is None:
-                refused.append(f"{name}: no constructor arguments found")
+                refused.append((f, "no constructor arguments found"))
                 continue
             done += 1
             if a.files:
                 print(name, len(out.runtime), "B", s)
             for k, v in s.items():
                 total[k] = total.get(k, 0)+v
-    for r in refused:
-        print("not covered:", r)
+    refused = {str(f.resolve().relative_to(ROOT)): why for f, why in refused}
+    for f, why in refused.items():
+        print(f"not covered: {f}: {why}")
+    if not a.files and refused != BEYOND:
+        changed = sorted(f for f in {*refused, *BEYOND} if refused.get(f) != BEYOND.get(f))
+        failed.append("coverage")
+        print("FAIL the uncovered sources differ from the expected list:", ", ".join(changed))
     print(f"{done} specifications agree, {len(failed)} fail, {len(refused)} not covered; {total}; {time.time()-start:.0f} s")
     sys.exit(bool(failed))
