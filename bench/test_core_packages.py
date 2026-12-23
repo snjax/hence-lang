@@ -4,9 +4,10 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 import core_packages
-from core_packages import auto_compare, core_suite, run
+from core_packages import auto_compare, core_pools, core_suite, run
 
 DRIVER = '''
 from hashlib import sha256
@@ -78,6 +79,69 @@ class Measurement(unittest.TestCase):
             self.measure(reject=True)
         with self.assertRaisesRegex(core_suite.Failure, "no external calls"):
             self.measure(calls=1)
+
+
+class Pools(unittest.TestCase):
+    """The market and the pool, with a reference in place of the engine's output."""
+    LABELS = "solc/viaIR/200", "solar/gas/200", "lithe/prague"
+
+    @classmethod
+    def setUpClass(cls):
+        run.toolchain.activate()
+        cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
+        cls.images = {}
+        for workload, (_, name) in core_pools.HISTORIES.items():
+            images, _ = core_pools.references(name)
+            cls.images[workload] = [(init, labels) for init, labels in images if set(labels) & set(cls.LABELS)]
+
+    def measure(self, workload, image=None, gas=10**7, runtime=None):
+        images = self.images[workload]
+        method = {"exchange": "ethToTokenSwapInput(uint256,uint256)", "pool": "exchange(int128,int128,uint256,uint256)"}[workload]
+        given = image or images[0][0], runtime, None, {method: gas}
+        with (mock.patch.object(core_pools, "references", lambda _: (images, None)),
+              mock.patch.object(core_packages, "package", lambda *_: given)):
+            return core_packages.measure({workload: self.root}, False)["workloads"][workload]["calls"], method
+
+    def test_other_code(self):
+        with self.assertRaisesRegex(core_suite.Failure, "other code than the package states"):
+            self.measure("exchange", runtime=b"\0")
+
+    def test_all_references_agree(self):
+        for workload in self.images:
+            result, method = self.measure(workload)
+            self.assertEqual(result["competitors"].keys(), {"solc", "solar", "lithe"})
+            # The package is the solc image itself.
+            self.assertEqual({row["core_minus_best"] for row in result["competitors"]["solc"].values()}, {0})
+            self.assertLess(5_000, result["bounds"][method]["largest_measured"])
+            self.assertGreater(len(result["each"]), 25)
+
+    def test_a_bound_that_is_too_low(self):
+        for workload in self.images:
+            with self.assertRaisesRegex(core_suite.Failure, "its bound is 5000"):
+                self.measure(workload, gas=5_000)
+
+    def test_another_price(self):
+        """An image with a different fee or rounding does not pass for the same contract."""
+        for workload, name, before, after in (("exchange", "Exchange", "uint256 net = 997 * sold;", "uint256 net = 998 * sold;"),
+                                              ("pool", "ThreePool", "if (!up) --d;", "")):
+            source = (core_pools.FOLDER / f"{name}.sol").read_text()
+            self.assertEqual(source.count(before), 1)
+            (self.root / f"{name}.sol").write_text(source.replace(before, after))
+            settings = {"evmVersion": "cancun", "viaIR": True, "optimizer": {"enabled": True, "runs": 200},
+                        "outputSelection": {"*": {"*": ["evm.bytecode.object", "evm.deployedBytecode.object", "evm.methodIdentifiers"]}}}
+            changed = bytes.fromhex(run.toolchain.compile_json("solc", name, settings, self.root)[0])
+            with self.assertRaisesRegex(core_suite.Failure, "instead of|gives another"):
+                self.measure(workload, image=changed)
+
+    def test_own_gas(self):
+        """A frame does not pay for the frames below it, and a call to an account without code has no steps."""
+        def step(depth, gas, op="ADD", cost=3):
+            return dict(depth=depth, gas=gas, op=op, gasCost=cost)
+
+        steps = [step(1, 1000), step(1, 997, "CALL", 600), step(2, 500), step(2, 497, "STOP", 0), step(1, 894, "CALL", 100),
+                 step(1, 794, "STOP", 0)]
+        tree = dict(to="0xA", input="0x01", calls=[dict(to="0xB", input="0x02"), dict(to="0xC", input="0x")])
+        self.assertEqual(core_pools.own_gas(steps, tree), (206, [("0xa", "0x01", 203), ("0xb", "0x02", 3)]))
 
 
 if __name__ == "__main__":
