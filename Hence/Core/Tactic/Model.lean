@@ -436,13 +436,27 @@ partial def value? (e : Expr) : Option Nat :=
 def literals (e : Expr) : Array Nat :=
   (heads (fun e => (value? e).isSome) e).toArray.filterMap value?
 
+/-- Whether a number occurs in a fact. One such as `frame.readOnly = false` leaves all values as they are. -/
+def speaksOfNumbers (e : Expr) : MetaM Bool := do
+  if (e.find? fun e => e.isLambda || e.isForall || e.isLet).isSome then return true
+  let seen ← IO.mkRef ({} : Std.HashSet Expr)
+  let found ← IO.mkRef false
+  e.forEach' fun t => do
+    if (← found.get) || (← seen.get).contains t then return false
+    seen.modify (·.insert t)
+    if (← inferType t).isConstOf ``Nat then found.set true
+    return true
+  found.get
+
 def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
   let run : B Problem := do
     let goal' ← prop goal [] 60
     let mut codes := #[]
     for h in (← hyps.toList.mapM fun h => (conjuncts h : MetaM _)).flatten do
       -- A fact that cannot be evaluated is dropped, which the report mentions.
-      try codes := codes.push (h,← prop h [] 60) catch _ => modify ({· with sampled := true, loose := true})
+      try codes := codes.push (h,← prop h [] 60) catch _ =>
+        let numeric ← speaksOfNumbers h
+        modify fun s => {s with sampled := true, loose := s.loose || numeric}
     -- Entries of a table at the same place have the same value.
     let entries := (← get).atoms.filter (·.isApp)
     let mut shared := #[]
