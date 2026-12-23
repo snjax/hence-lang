@@ -54,6 +54,9 @@ def lower(version, was=None):
     from .ir import IRError
     program, _ = stock.lower(version["host"])
     gate = version["upgradeable"]
+    if gate or version["upgrade"]:
+        for b in bodies(program):
+            alone(b)
     if version["upgrade"]:
         if gate:
             raise IRError("a second version that can be upgraded again is not supported yet")
@@ -81,6 +84,15 @@ def rename(nodes, names):
 
 def bodies(program):
     return [m.body for m in [program.constructor, *program.methods, program.receive, *program.functions.values()] if m]
+
+
+def alone(nodes):
+    from .ir import IRError
+    for n in nodes:
+        if n.op in ("call", "staticcall", "create", "loop"):
+            raise IRError(f"line {n.line}: upgrades are not supported yet for a contract that calls others or needs a loop")
+        for b in n.blocks:
+            alone(b)
 
 
 def places_of(families, hints):

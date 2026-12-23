@@ -1,0 +1,34 @@
+// OPEN
+// The new version adds a table with a key. Its places were never written, but nothing proves that yet.
+import "Desk.hence"
+
+contract DeskVisits {
+  upgrade from Desk {
+    limit = old.allowance
+    seen = old.seen
+    held = old.held
+    phase = old.phase
+    Visitor.visits = 0
+  }
+
+  enum Phase { Closed, Open }
+  enum Coin { Gold, Silver }
+
+  relation limit(address, address): UInt
+  entity Visitor(who: address) { visits: UInt }
+  state seen: UInt
+  state held: UInt[Coin]
+  state phase: Phase
+  invariant each v: Visitor, v.visits <= 10^9
+
+  external visit() {
+    require Visitor(caller).visits < 10^9
+    Visitor(caller).visits += 1
+  }
+
+  external view isOpen() = phase == Phase.Open
+
+  abi {
+    view allowed = limit, heldOf = held, count = seen, visitsOf = Visitor.visits
+  }
+}

@@ -1,0 +1,13 @@
+// OPEN
+// It calls others and can be upgraded. The certificate of an upgrade does not cover calls yet.
+contract Ringing {
+  interface Bell { ring() }
+  endpoint Ringer using Bell
+
+  upgradeable by owner
+  state owner: address
+
+  constructor() { owner = caller }
+
+  external hello(to: Ringer) { call to.ring() }
+}
