@@ -88,6 +88,7 @@ class Pair:
     """The same world on Anvil and in the interpreter."""
     def __init__(self, node, senders):
         self.node, self.world, self.places = node, interp.World(), {}
+        self.claims, self.claimed = {}, 0
         self.senders = senders
         node.many([x for s in senders for x in (("anvil_setBalance", address(s), hex(10**24)),
                                                 ("anvil_impersonateAccount", address(s)))])
@@ -119,6 +120,7 @@ class Pair:
             code = bytes.fromhex(self.node.rpc("eth_getCode", address(a), "latest")[2:])
             assert code == output.runtime, "installed code differs"
             self.places[a] = output.places
+            self.claims[a] = {int(m["selector"], 16): m["gas"] for m in output.hints["methods"]}, output.hints["idle"]
             self.storage(a)
         self.world.logs.clear()
         return a, r
@@ -129,11 +131,21 @@ class Pair:
         self.node.rpc("evm_setNextBlockTimestamp", hex(self.node.now))
         return self.node.now
 
+    def limit(self, to, data):
+        """The intrinsic price plus exactly the claimed gas, so a low claim runs out."""
+        methods, idle = self.claims.get(to, ({}, None))
+        m = methods.get(int.from_bytes(data[:4], "big")) if len(data) >= 4 else None
+        claim = idle if m is None else None if m.get("calls") else m["max"]
+        if claim is None:
+            return 10_000_000
+        self.claimed += 1
+        return 21000 + sum(16 if x else 4 for x in data) + claim
+
     def call(self, sender, to, data, value=0, check=True):
         """Run on both sides and compare status, output, logs and storage."""
         self.world.timestamp = self.clock()
         tx = {"from": address(sender), "to": address(to), "data": "0x"+data.hex(),
-              "value": hex(value), "gas": hex(10_000_000)}
+              "value": hex(value), "gas": hex(self.limit(to, data))}
         out, h = self.node.many([("eth_call", tx, "pending"), ("eth_sendTransaction", tx)])
         r = self.node.receipt(h)
         self.world.logs.clear()

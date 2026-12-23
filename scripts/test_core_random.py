@@ -256,7 +256,7 @@ def trial(node, seed, calls, options=None):
             ok, _, _ = pair.call(rng.choice(people), a, chain.calldata(m.signature, *args),
                                  rng.choice([0, 0, 0, 7]))
             good += ok
-        return len(out.runtime), good, out.spills
+        return len(out.runtime), good, out.spills, pair.claimed
     except Exception:
         path = Path(tempfile.gettempdir()) / f"core_random_{seed}.ir"
         path.write_text(text)
@@ -271,13 +271,13 @@ if __name__ == "__main__":
     ap.add_argument("--seconds", type=float, default=45)
     ap.add_argument("--calls", type=int, default=16)
     a = ap.parse_args()
-    began, done, size, good, spills = time.time(), 0, 0, 0, 0
+    began, done, size, good, spills, claimed = time.time(), 0, 0, 0, 0, 0
     with chain.anvil() as node:
         seeds = [a.seed] if a.seed is not None else range(a.start, a.start+100000)
         for seed in seeds:
-            n, g, s = trial(node, seed, a.calls)
-            done, size, good, spills = done+1, size+n, good+g, spills+s
+            n, g, s, c = trial(node, seed, a.calls)
+            done, size, good, spills, claimed = done+1, size+n, good+g, spills+s, claimed+c
             if time.time()-began > a.seconds:
                 break
     print(f"{done} random programs, {done*a.calls} calls ({good} successful), {size:,} bytes of runtime, "
-          f"{spills} spilled values, all agree")
+          f"{spills} spilled values, {claimed} calls at exactly the claimed gas, all agree")
