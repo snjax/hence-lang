@@ -705,8 +705,8 @@ theorem Seen.adopt (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collid
     Seen K asked j r p (.child D args value ⟨p,.created q⟩ :: l) (note p q ++ vs) x a s := by
   intro C f φ ws known entry here honors
   obtain ⟨there,less,ev,quiet⟩ := here.step cert loose act asks
-  obtain ⟨raises,apart⟩ := (cert.creation D ours.known).raises (cert.isolated D ours.known)
-    (fun h => safe (wider (le_width ours.known) h)) here.fit (here.code.trans here.owner.symm) rfl ours.clean ours.odd
+  obtain ⟨raises,apart,_⟩ := (cert.creation D ours.known).raises (cert.isolated D ours.known)
+    (fun h => safe (wider (le_width ours.known) h)) here.fit (creator_alive ours.creates (here.code.trans here.owner.symm)) rfl ours.clean ours.odd
     ours.creates act ours.makes ours.args (here.good.ticks D ours.known) asks (name := "")
   have met : (Deed.child D args value ⟨p,.created q⟩).Fits K asked := ⟨raises,trivial⟩
   have grown : Stands K asked C j f φ (ws ++ note p q)

@@ -19,13 +19,9 @@ that are not well formed. The second is any other initcode, also if it installs
 the same runtime. In both cases the new contract is part of the other code.
 
 Limits of what is proved. `Runs.lean` shows that the exact machine produces such
-histories, except for this:
-* A contract that other code creates from the initcode of a package is not
-  covered. `Starts` can describe its creation, but `Runs.lean` treats the new
-  contract as other code.
-* CREATE2, SELFDESTRUCT and precompiled contracts in the code of others. The
-  exact machine does not have them, so no proof in Lean compares the definitions
-  with what they do on a chain. -/
+histories, also if other code creates a contract from the initcode of a package.
+The exact machine has no CREATE2, SELFDESTRUCT and precompiled contracts. So no
+proof in Lean compares the definitions with what these do on a chain. -/
 namespace Hence.Core.Open
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
