@@ -58,7 +58,7 @@ theorem run : package.Runtime where
     intro _ σ s _
     unfold Leaf.Fulfills
     rw [kind,data]
-    exact ⟨.empty,closed s _ _,rfl⟩
+    exact ⟨.empty,closed s _ _ ▸ .now,rfl⟩
 
 theorem kept : Spec.commit spec true .empty [] = .ok .empty := by
   have typed : Spec.Typed spec.tables .empty := fun _ h => absurd h List.not_mem_nil
