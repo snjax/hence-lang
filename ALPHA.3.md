@@ -56,6 +56,15 @@ The execution inventory contains **139 declarations and 690 lines**, or **141 an
 
 The reference packages use kernel mode. The [trust guide](docs/trust.md#trust-modes) lists the extra assumptions of native, Z3 and cvc5 modes. Read the report for the exact request. Reusing a model proof does not transfer a native trust report to a new package.
 
+## Results at the alpha freeze
+
+The last code change for this release was [`931ad411`](https://github.com/snjax/hence-lang/commit/931ad4118ca4eed9f17a5020e3d7858ef9960d0d). Later documentation edits leave the engine and tests unchanged.
+
+- All 29 delivery inventory tests passed. A linked build with two indexed swaps exposed a missing dependency on `Hence.IR.Auto.Inference`. The checker rejected the certificate. The fix records that dependency for the eight ThreePool statement profiles and leaves the ABI inventories unchanged. The [39-method case](scripts/test_three_pool_exchanges.py) passed linked certification with six native facts. The inventory regression covers the other profiles without rebuilding every certificate.
+- The split archive passed replay of both packages, the changed-opcode rejection, imported arithmetic checks and both closure checks. The alpha.2 compatibility run confirmed that Claim needs a new proof. The two report test suites passed 11 and 7 cases respectively.
+- An indexed token with six methods passed the supply check with native evaluation. The renamed token with unconditional debit passed strict proof reuse. The edited grants example passed monotonicity and failed constancy as expected.
+- The Market threshold experiment used two pools, 173 receipts and 188 nested calls. The separate import check counted 38 fee-independent modules. This is a targeted experiment on the change integrated in [`3b72ccbf`](https://github.com/snjax/hence-lang/commit/3b72ccbf), independent of the full beta run.
+
 ## Evidence still needed for beta
 
 The [eight-suite baseline](bench/results/beta_c3d15769.json) belongs to an earlier revision. Gas tables also preserve their original inputs and comparator versions. Do not combine those results with alpha.3 checks to claim a beta pass.

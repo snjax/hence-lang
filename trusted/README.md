@@ -30,7 +30,7 @@ during both `build` and `verify`.
 Inspect their construction in [link_proof.py](../scripts/link_proof.py),
 [stable_proof.py](../scripts/stable_proof.py),
 [stable_views.py](../scripts/stable_views.py),
-[fixed_supply.py](../backend/fixed_supply.py) and
+[fixed_supply.py](../scripts/fixed_supply.py) and
 [pool_project.py](../scripts/pool_project.py). The module list is a review
 boundary. Changes inside an existing module still need semantic review.
 
