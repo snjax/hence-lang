@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Machine
+import Hence.Core.Tactic.Pairs
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -320,7 +320,9 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 
 /-- Proves the goal from the local context, or returns what stays open. -/
 def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
-  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
+  withOptions (exponentiation.threshold.set · 4096) do
+  let g ← joinWords g
+  g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
