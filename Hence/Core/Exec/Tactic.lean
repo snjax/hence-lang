@@ -1216,15 +1216,20 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
       ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
   g.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
 
-/-- The places of the state `s` that the facts mention. -/
+/-- The places of the state `s` that the facts and the goal mention, and those
+that the method is about to change. -/
 private def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
   let hits ← IO.mkRef (#[] : Array (Expr × List Expr))
+  let place := fun (table keys : Expr) => do
+    if let some ks ← listLit? keys then
+      unless (← hits.get).contains (table,ks) do hits.modify (·.push (table,ks))
+  let visit := fun (e : Expr) => e.forEach fun e => do
+    if e.hasLooseBVars then return
+    if e.getAppNumArgs == 2 && e.getAppFn == .fvar s then place (e.getArg! 0) (e.getArg! 1)
+    else if e.isAppOfArity ``Spec.Update.mk 3 then place (e.getArg! 0) (e.getArg! 1)
   for d in ← getLCtx do
-    if d.isImplementationDetail then continue
-    (← instantiateMVars d.type).forEach fun e => do
-      if !e.hasLooseBVars && e.getAppNumArgs == 2 && e.getAppFn == .fvar s then
-        if let some ks ← listLit? (e.getArg! 1) then
-          unless (← hits.get).contains (e.getArg! 0,ks) do hits.modify (·.push (e.getArg! 0,ks))
+    unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+  visit (← instantiateMVars (← g.getType))
   hits.get
 
 /-- Replaces the method by its cases, names the unknowns and follows them. -/
