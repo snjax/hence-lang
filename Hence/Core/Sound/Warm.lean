@@ -380,30 +380,51 @@ theorem top_ends (fit : Fit p) {e : Exit} {left : Nat} (h : LocalCreate.step p =
     have := step_ends fit
     rwa [h] at this
 
-/-- No instruction gains gas. -/
-theorem top_gas (h : LocalCreate.step p = .next q) : q.env.gas ≤ p.env.gas := by
+/-- A constructor hands back at most what it got. -/
+private theorem local_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {entry s : EVM.Storage.State}
+    {fuel gas : Nat} {f : EVM.Frame} : remaining (EVM.Storage.drive c i e entry fuel gas f s) ≤ gas := by
+  induction fuel generalizing gas f s with
+  | zero => exact Nat.zero_le _
+  | succ n ih =>
+    rw [EVM.Storage.drive]
+    split
+    · split
+      · exact Nat.zero_le _
+      · exact Nat.le_trans ih (Nat.sub_le _ _)
+    · split
+      · exact Nat.zero_le _
+      · exact Nat.sub_le _ _
+    · exact Nat.zero_le _
+    · exact Nat.zero_le _
+
+private theorem run_metered {c : Bytes} {i : EVM.Input} {e : EVM.Storage.Env} {gas : Nat} {s : EVM.Storage.State} :
+    remaining (EVM.Storage.run c i e gas s) ≤ gas := local_metered
+
+/-- Every instruction costs gas. -/
+theorem top_less (h : LocalCreate.step p = .next q) : q.env.gas < p.env.gas := by
   by_cases c : Creates p
   · obtain ⟨value,off,size,rest,_,h⟩ := create_step c h
-    have spare := (create_spares (me := p.env.owner) h).gas
-    have memory : q.cpu.memory = EVM.Storage.extend p.cpu.memory off size := by
-      unfold LocalCreate.create at h
-      dsimp only at h
-      split at h
-      · contradiction
-      split at h
-      · cases h; rfl
-      split at h
-      · cases h; rfl
-      exact (finish_next h).2.1
-    have longer : p.cpu.memory.length ≤ q.cpu.memory.length := by
-      rw [memory,EVM.Storage.extend]
-      split
-      · exact Nat.le_refl _
-      · rw [List.length_append]; exact Nat.le_add_right _ _
-    have := cost_mono longer
+    unfold LocalCreate.create at h
+    dsimp only at h
+    have dear : 32000 ≤ LocalCreate.cost p.cpu.memory off size := by unfold LocalCreate.cost; omega
+    split at h
+    · contradiction
+    split at h
+    · cases h
+      change p.env.gas - _ - _ + _ < _
+      omega
+    split at h
+    · cases h
+      change p.env.gas - _ - _ + _ < _
+      omega
+    have less := (finish_next h).1
+    refine Nat.lt_of_le_of_lt (Nat.le_trans less (Nat.add_le_add_left run_metered _)) ?_
+    change p.env.gas - _ - _ + _ < _
     omega
   · rw [step_plain c] at h
-    exact Nat.le_of_lt (next_lt h)
+    exact next_lt h
+
+theorem top_gas (h : LocalCreate.step p = .next q) : q.env.gas ≤ p.env.gas := Nat.le_of_lt (top_less h)
 
 /-- Our own frames never run foreign code for another account. -/
 theorem enter_code (h : step p = .enter t) : t.child.owner = p.env.owner ∨ t.child.codeAt = t.child.owner := by
