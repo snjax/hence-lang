@@ -1,6 +1,6 @@
 # Core IR and checker hints
 
-Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 4**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
+Interface between the untrusted backend (`backend/core/`) and the checker (`Hence/Core/`). Status: **draft 5**, matching the generated files. Nothing here is trusted. A wrong hint can only make a check fail.
 
 ## Implementation IR
 
@@ -177,6 +177,18 @@ A string is a variable, an integer is a literal and an array is an application.
 | `newton degree=4 order=3 precision=… ratio=32 bits=113 rounds=25` | Newton steps from above for `p x <= m x + c`, as in `Newton.Ready`. `order` is `K` in `Newton.covers`, `precision` the least scaled slope, `ratio` bounds the start against the first violating number and `bits` bounds the unknown |
 | `bisect` | Bisection for the last number that satisfies a monotone test |
 | `division` | Quotient by a divisor of two words |
+
+The search loops also say what they solve. The prover builds the invariant from these fields, so `invariant` may be absent:
+
+| Field | Loops | Meaning |
+|---|---|---|
+| `constraint` | `octave`, `newton` | `below` and `above` list the coefficients of `z^0, z^1, …`. The loop searches the last `z` with `sum below[i]*z^i <= sum above[i]*z^i`. `above` has at most two entries |
+| `test` | `bisect` | The condition that holds up to the solution. `"?n"` is the unknown |
+| `top` | `octave`, `bisect` | The upper bound at the start, where the condition fails |
+
+A coefficient is an expression over places at the head: `["stack", i]`, `["memory", offset]`, `["arg", i]`. A number of two words is `["+", low, ["*", high, 2^256]]`. If the code does not keep a coefficient itself, the hint computes it from its parts that the code does keep. A name of the program in such an expression means that no place holds the word any more, and the prover rejects the annotation.
+
+Every memory word in `clobbers` exists before the first arrival at the head. Where the first round would have grown the memory, the compiler writes a zero to the last such word before the loop. So all rounds start from the same kind of state and cost the same.
 
 In the text form an invariant is a string in ordinary notation, with several conditions separated by semicolons: `loop (y = x) invariant "y <= x; x < (y+1)*(y+1)" measure "y" bound 255 { … }`.
 
