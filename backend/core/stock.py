@@ -1,0 +1,924 @@
+"""Stock lowering: a parsed specification (hence-core-spec/1) becomes IR.
+
+Expressions read the state at entry, so every update waits in a list until the
+end of the method, or until a branch where writing early cannot be observed.
+Every guard comes from a rule of the specification: a failed requirement, an
+operation without a value, an uncovered debit, a value outside its type, a
+choice without a solution, or a rejected call.
+"""
+from dataclasses import dataclass, field, replace
+import json
+
+from . import ir
+from .evm import MAX, WORD
+from .ir import IRError, Node
+from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, power, rebuild, sub,
+                  subterms, term, value, word)
+
+
+def bound_of(type):
+    """The largest value of a type, or None."""
+    if isinstance(type, list):
+        head, n = type
+        if head == "text":
+            raise IRError("strings are not supported by the stock lowering")
+        return (1 << n)-1 if head == "word" else n-1
+    return {"uint": None, "address": (1 << 160)-1, "bool": 1, "bytes32": MAX}[type]
+
+
+def wire_of(abi):
+    """The largest natural number an ABI word carries."""
+    if abi == "string" or abi.startswith("("):
+        raise IRError(f"ABI type {abi} is not supported by the stock lowering")
+    bits = ir.scalar_bits(abi)
+    return (1 << (bits-1 if abi.startswith("int") else bits))-1
+
+
+def flat(slots):
+    """One (abi, bound) per word."""
+    out = []
+    for s in slots:
+        b = bound_of(s["type"])
+        abi = s["abi"].split("[")[0]
+        w = wire_of(abi)
+        out += [(abi, w if b is None else min(b, w), s.get("optional", False))]*s.get("count", 1)
+    return out
+
+
+def abi_type(s):
+    return s["abi"] + (f"[{s['count']}]" if "count" in s and "[" not in s["abi"] else "")
+
+
+@dataclass
+class Update:
+    table: str
+    keys: tuple
+    kind: str               # set, add, sub, solve
+    amount: object = None   # a term, or the choice of an unknown
+    cond: object = None
+
+
+@dataclass
+class State:
+    env: list
+    updates: list = field(default_factory=list)
+    base: int = 0           # version of the state that expressions read
+    lock: int = 0
+    credited: frozenset = frozenset()   # tables whose credits were already written
+
+    def copy(self, **changes):
+        return replace(self, env=list(self.env), updates=list(self.updates), **changes)
+
+
+@dataclass
+class Later:
+    """What the rest of a method may still do."""
+    reads: frozenset = frozenset()
+    writes: frozenset = frozenset()     # (table, kind)
+    typed: bool = False                 # a failure with a reason
+    window: bool = False                # a call that lets others in
+    calls: bool = False
+    returns: bool = False
+    ambient: frozenset = frozenset()
+
+    def __or__(self, o):
+        return Later(*(getattr(self, f) | getattr(o, f) for f in self.__dataclass_fields__))
+
+
+def reads(e, out, ambient):
+    if isinstance(e, list) and e:
+        if e[0] == "read":
+            out.add(e[1])
+        if e[0] == "ctx":
+            ambient.add(e[1])
+        for x in e[1:]:
+            if isinstance(x, list):
+                reads(x if x and isinstance(x[0], str) else ["", *x], out, ambient)
+
+
+def scan(steps):
+    seen, ambient, out = set(), set(), Later()
+    for s in steps:
+        op = s["op"]
+        if op == "restore":
+            continue
+        for key in ("value", "test", "target"):
+            reads(s.get(key), seen, ambient)
+        for key in ("keys", "args", "values"):
+            reads(["", *s.get(key, [])], seen, ambient)
+        if op == "require" and s["why"]:
+            out.typed = True
+            reads(["", *(s["why"][2] if s["why"][0] == "error" else [])], seen, ambient)
+        if op == "write":
+            out.writes |= {(s["table"], s["change"][0])}
+            reads(["", *s["change"][1:]], seen, ambient)
+        if op in ("call", "send", "create"):
+            out.calls = True
+            out.window |= bool(s.get("during"))
+        if op == "return":
+            out.returns = True
+        inner = Later()
+        for key in ("yes", "no", "body"):
+            if key in s:
+                inner = inner | scan(s[key])
+        if op == "inline":
+            inner.returns = False
+        out = out | inner
+    out.reads |= frozenset(seen)
+    out.ambient |= frozenset(ambient)
+    return out
+
+
+def variables(e):
+    if not isinstance(e, list):
+        return set()
+    if e and e[0] == "var":
+        return {e[1]}
+    return {v for x in e for v in variables(x)}
+
+
+def ceiling(steps, v):
+    """An expression U such that the method fails with empty data unless variable v <= U.
+
+    It comes from a difference U - v that is certainly evaluated before any
+    failure with a reason and before any call.
+    """
+    def find(e):
+        if not isinstance(e, list) or not e:
+            return None
+        if e[0] == "sub" and e[2] == ["var", v] and all(u < v for u in variables(e[1])):
+            return e[1]
+        for x in e[1:2] if e[0] == "ite" else [k for k in e[2]] if e[0] == "read" else e[1:]:
+            u = find(x)
+            if u is not None:
+                return u
+        return None
+    for s in steps:
+        for e in (s.get("value"), s.get("test") if s["op"] != "choose" else None, s.get("target"), *s.get("keys", []),
+                  *s.get("args", []), *s.get("values", []), *s.get("change", [])[1:]):
+            u = find(e)
+            if u is not None:
+                return u
+        if s["op"] not in ("bind", "choose", "require", "write", "emit") or s["op"] == "require" and s["why"]:
+            return None
+    return None
+
+
+class Result:
+    """How a region ended: with values, or by falling off its end."""
+    def __init__(self, values=None):
+        self.values = values
+
+
+class Stock:
+    def __init__(self, spec):
+        if spec.get("format") != "hence-core-spec/1":
+            raise IRError("expected hence-core-spec/1")
+        self.spec = spec
+        self.tables = {t["name"]: t for t in spec["tables"]}
+        self.errors = {e["name"]: e for e in spec["errors"]}
+        self.events = {e["name"]: e for e in spec["events"]}
+        self.count, self.versions = 0, 0
+        self.notes = []             # what a certificate still has to prove
+        self.first = False
+        methods = [m for m in [*spec["methods"], spec["receive"]] if m]
+        whole = Later()
+        for m in methods:
+            whole = whole | scan(m["body"])
+        self.locked = whole.calls
+        windows = []
+
+        def walk(steps):
+            for s in steps:
+                if s.get("during"):
+                    w = tuple(sorted(s["during"]))
+                    if w not in windows:
+                        windows.append(w)
+                for key in ("yes", "no", "body"):
+                    walk(s.get(key, []))
+        for m in methods:
+            walk(m["body"])
+        self.windows = {w: i+2 for i, w in enumerate(windows)}
+
+    def fresh(self, base="v"):
+        self.count += 1
+        return f"{base}{self.count}"
+
+    def version(self):
+        self.versions += 1
+        return self.versions
+
+    def note(self, p, text):
+        entry = f"{self.where}, line {p.line}: {text}"
+        if entry not in self.notes:
+            self.notes.append(entry)
+
+    # Tables
+    def table_bound(self, name):
+        b = bound_of(self.tables[name]["value"])
+        return MAX if b is None else b
+
+    def place(self, table):
+        return {"family": self.tables[table]["group"], "field": table}
+
+    def load(self, p, t):
+        table, keys, version = t.args
+        ks = tuple(p.one(k) for k in keys)
+        v = self.fresh()
+        p.out.append(Node("sload", (v,), ks, self.place(table), line=p.line))
+        return v
+
+    def store(self, p, table, keys, amount):
+        p.out.append(Node("sstore", (), (*(p.one(k) for k in keys), p.one(amount)), self.place(table), line=p.line))
+
+    def ambient(self, p, name):
+        op = {"sender": "caller", "self": "self", "value": "callvalue", "balance": "selfbalance", "time": "timestamp"}[name]
+        v = self.fresh()
+        p.out.append(Node(op, (v,), line=p.line))
+        return v
+
+    def exponential(self, p, base, exponent, k):
+        """Repeated multiplication. The exponent is small whenever the result fits."""
+        names = [self.fresh() for _ in range(k)]
+        left = self.fresh()
+        q = Path(self, p)
+        x = word(names, (1 << 256*k)-1)
+        nxt = q.words(mul(x, base), k)
+        q.emit("continue", *nxt, q.op("sub", left, 1))
+        outs = [self.fresh() for _ in range(k)]
+        body = [Node("if", (), (left,), blocks=([Node("yield")], [Node("break", (), tuple(names))]), line=p.line), *q.out]
+        p.one(base)
+        start = p.one(exponent)
+        p.out.append(Node("loop", tuple(outs), (1, *[0]*(k-1), start), {"vars": (*names, left), "bound": p.hi(exponent)+1,
+                          "measure": left}, (body,), p.line))
+        return outs
+
+    def long_division(self, p, op, a, b, k):
+        from .solve import long_division
+        return long_division(self, p, op, a, b, k)
+
+    # Expressions
+    def expr(self, p, st, e):
+        """The term of an expression and the conditions under which it has a value."""
+        if isinstance(e, int):
+            return lit(e), []
+        op = e[0]
+        if op == "var":
+            return st.env[e[1]], []
+        if op == "ctx":
+            if e[1] == "value" and not self.payable:
+                return ZERO, []
+            return term("ctx", e[1], {"sender": (1 << 160)-1, "self": (1 << 160)-1}.get(e[1], MAX)), []
+        if op == "read":
+            keys, obls = [], []
+            for k in e[2]:
+                t, o = self.expr(p, st, k)
+                keys.append(p.simplify(t))
+                obls += o
+            if self.first:
+                return ZERO, obls
+            return self.read(p, e[1], tuple(keys), st.base), obls
+        if op == "ite":
+            c, oc = self.expr(p, st, e[1])
+            c = p.simplify(c)
+            if value(c) is not None:
+                x, o = self.expr(p, st, e[2] if value(c) else e[3])
+                return x, oc + o
+            x, ox = self.expr(p, st, e[2])
+            y, oy = self.expr(p, st, e[3])
+            return ite(c, x, y), oc + ([("if", c, ox, oy)] if ox or oy else [])
+        a, oa = self.expr(p, st, e[1])
+        b, ob = self.expr(p, st, e[2])
+        o = oa + ob
+        if op == "sub":
+            return sub(a, b), o + [("need", compare("le", b, a))]
+        if op in ("div", "mod"):
+            return (div if op == "div" else mod)(a, b), o + [("need", compare("lt", ZERO, b))]
+        if op == "pow":
+            if value(b) is None:
+                return term("pow", a, b), o
+            return power(a, value(b)), o
+        if op in ("eq", "lt", "le"):
+            return compare(op, a, b), o
+        return {"add": add, "mul": mul}[op](a, b), o
+
+    def read(self, p, table, keys, version):
+        t = term("read", table, keys, version)
+        if (t, "seen") not in p.safe:
+            p.safe.add((t, "seen"))
+            self.instances(p, t)
+        return t
+
+    def oblige(self, p, obls):
+        """Fail with empty data unless all conditions hold."""
+        for o in obls:
+            if o[0] == "need":
+                c = p.simplify(o[1])
+                if value(c) == 1 or c.op == "le" and p.leq(*c.args):
+                    continue
+                p.demand(c)
+            else:
+                _, c, x, y = o
+                c = p.simplify(c)
+                if value(c) is not None:
+                    self.oblige(p, x if value(c) else y)
+                    continue
+                arms = []
+                for side, os in ((True, x), (False, y)):
+                    q = Path(self, p)
+                    q.assume(c, side)
+                    if not q.dead:
+                        self.oblige(q, os)
+                    arms.append(q)
+                if any(q.out for q in arms):
+                    flag = p.truth(c)
+                    p.out.append(Node("if", (), (flag,), line=p.line,
+                                      blocks=tuple(q.out + [Node("yield")] for q in arms)))
+
+    def eval(self, p, st, e):
+        t, o = self.expr(p, st, e)
+        self.oblige(p, o)
+        return p.simplify(t)
+
+    def need(self, p, st, e, why=None):
+        """A requirement. Conjuncts are separate so that later ones know the earlier."""
+        if isinstance(e, list) and e[0] == "ite" and e[3] == 0:
+            self.need(p, st, e[1], why)
+            return self.need(p, st, e[2], why)
+        t = self.eval(p, st, e)
+        c = p.simplify(t)
+        if value(c) or c.op == "le" and p.leq(*c.args):
+            return
+        reason = None
+        if why and why[0] == "text":
+            reason = {"reason": why[1]}, (), []
+        elif why:
+            q = Path(self, p)
+            q.assume(c, False)
+            args = []
+            for a, (_, top, _) in zip(why[2], flat(self.errors[why[1]]["inputs"])):
+                x = self.eval(q, st, a)
+                self.fit(q, x, top)
+                args.append(q.one(x))
+            reason = {"error": why[1]}, tuple(args), q.out
+        if value(c) == 0:
+            p.dead = True
+        p.guard(p.truth(c), reason)
+        p.assume(c)
+
+    def fit(self, p, t, top):
+        if p.hi(t) > top:
+            p.demand(compare("le", t, lit(top)))
+
+    # Invariants as facts about the state before the method
+    def facts(self, p, st):
+        if self.first:
+            return
+        for i in self.spec["invariants"]:
+            rule = i["rule"]
+            if rule[0] == "holds":
+                for c in self.conjuncts(rule[1]):
+                    t, _ = self.expr(p, State([], base=st.base), c)
+                    p.assume(t)
+
+    @staticmethod
+    def conjuncts(e):
+        if isinstance(e, list) and e[0] == "ite" and e[3] == 0:
+            return [*Stock.conjuncts(e[1]), *Stock.conjuncts(e[2])]
+        return [e]
+
+    def instances(self, p, t):
+        """Instances of quantified rules that mention this place."""
+        table, keys, version = t.args
+        for i in self.spec["invariants"]:
+            rule = i["rule"]
+            if rule[0] == "sum" and rule[1] == table:
+                total, _ = self.expr(p, State([], base=version), rule[2])
+                p.assume(compare("le", t, total))
+            if rule[0] == "every":
+                for pattern in self.patterns(rule[2], table):
+                    env = [None]*len(rule[1])
+                    for k, x in zip(pattern, keys):
+                        if isinstance(k, list) and k[0] == "var":
+                            env[k[1]] = x
+                    if None not in env:
+                        for c in self.conjuncts(rule[2]):
+                            u, _ = self.expr(p, State(env, base=version), c)
+                            p.assume(u)
+
+    def patterns(self, e, table):
+        if not isinstance(e, list):
+            return []
+        out = [e[2]] if e[0] == "read" and e[1] == table else []
+        for x in e[1:]:
+            if isinstance(x, list):
+                for y in (x if x and isinstance(x[0], list) else [x]):
+                    out += self.patterns(y, table) if isinstance(y, list) and y and isinstance(y[0], str) else []
+        return out
+
+    # Bodies
+    def run(self, p, st, steps, later, tail):
+        """Lower a block. None means that every path has ended."""
+        for i, s in enumerate(steps):
+            if p.dead:
+                return self.dead(p)
+            op = s["op"]
+            p.line = s.get("line", p.line)
+            rest = steps[i+1:]
+            if op == "restore":
+                st.env = st.env[:s["length"]]
+            elif op == "bind":
+                st.env.append(self.eval(p, st, s["value"]))
+            elif op == "choose":
+                from .solve import choose
+                top = ceiling(rest, len(st.env)) if s["choice"] == "least" else None
+                st.env.append(choose(self, p, st, s["choice"], s["test"], top and (lambda: self.eval(p, st, top))))
+            elif op == "require":
+                self.need(p, st, s["test"], s["why"])
+            elif op == "write":
+                keys = tuple(self.eval(p, st, k) for k in s["keys"])
+                kind, arg = s["change"]
+                amount = arg if kind == "solve" else self.eval(p, st, arg)
+                st.updates.append(Update(s["table"], keys, kind, amount))
+            elif op == "emit":
+                self.emit(p, st, s)
+            elif op == "call":
+                self.call(p, st, s, scan(rest) | later)
+            elif op == "send":
+                self.send(p, st, s, scan(rest) | later)
+            elif op == "create":
+                self.create(p, st, s, scan(rest) | later)
+            elif op == "inline":
+                args = [self.eval(p, st, a) for a in s["args"]]
+                inner = st.copy()
+                inner.env = args
+                r = self.run(p, inner, s["body"], scan(rest) | later, False)
+                if r is None:
+                    return None
+                st.updates, st.base, st.lock, st.credited = inner.updates, inner.base, inner.lock, inner.credited
+                st.env += r.values or []
+            elif op == "return":
+                values = [self.eval(p, st, v) for v in s["values"]]
+                if tail:
+                    self.finish(p, st, values)
+                    return None
+                return Result(values)
+            elif op == "branch":
+                r = self.branch(p, st, s, rest, later, tail)
+                if r != "next":
+                    return r
+            else:
+                raise IRError(f"unknown step {op}")
+        if tail:
+            if p.dead:
+                return self.dead(p)
+            self.finish(p, st, [])
+            return None
+        return Result()
+
+    def dead(self, p):
+        """A point that no admitted state reaches."""
+        p.emit("revert")
+        return None
+
+    def branch(self, p, st, s, rest, later, tail):
+        c = self.eval(p, st, s["test"])
+        c = p.simplify(c)
+        if value(c) is not None:
+            steps = s["yes"] if value(c) else s["no"]
+            r = self.run(p, st, [*steps, {"op": "restore", "length": len(st.env)}, *rest], later, tail)
+            return r
+        arms = s["yes"], s["no"]
+        inner = scan(s["yes"]) | scan(s["no"])
+        after = scan(rest) | later
+        split = inner.returns
+        if split:
+            mark = {"op": "restore", "length": len(st.env)}
+            arms = [*s["yes"], mark, *rest], [*s["no"], mark, *rest]
+            after = later
+        # Entry values that an arm may overwrite are loaded here if they are still needed.
+        written = {t for t, _ in inner.writes}
+        known = [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount))]
+        if written:
+            for t in known:
+                if isinstance(t, Term):
+                    for x in subterms(t).values():
+                        if x.op == "read" and x.args[0] in written:
+                            p.one(x)
+        if inner.calls and "balance" in (inner | after).ambient:
+            p.one(term("ctx", "balance", MAX))
+        flag = p.truth(c)
+        paths, states, results = [], [], []
+        for steps, side in zip(arms, (True, False)):
+            q, t = Path(self, p), st.copy()
+            q.assume(c, side)
+            r = self.run(q, t, steps, after, tail and split)
+            if r is not None and not split:
+                self.settle(q, t, len(st.updates), after)
+            paths.append(q)
+            states.append(t)
+            results.append(r)
+        if results[0] is None or results[1] is None:
+            if results[0] is results[1]:
+                p.out.append(Node("if", (), (flag,), blocks=tuple(q.out for q in paths), line=p.line))
+                return None
+            # The open arm continues after the conditional, so it moves out of it.
+            i = 0 if results[1] is None else 1
+            closed = paths[1-i].out
+            if closed[-1].op == "revert":
+                blocks = ([Node("yield")], closed) if i == 0 else (closed, [Node("yield")])
+                p.out.append(Node("if", (), (flag,), blocks=blocks, line=p.line))
+                q = paths[i]
+                p.out += q.out
+                for name in ("done", "low", "high", "truths", "safe", "below", "versions"):
+                    setattr(p, name, getattr(q, name))
+                n = len(st.env)
+                self.adopt(st, states[i])
+                st.env = st.env[:n]
+                return results[i] if split else "next"
+            raise IRError(f"line {p.line}: one arm of a branch ends inside an inlined transition")
+        n = len(st.env)
+        values = self.join(p, flag, c, st, paths, states, results)
+        st.env = st.env[:n]
+        return Result(values) if split else "next"
+
+    @staticmethod
+    def adopt(st, other):
+        for name in State.__dataclass_fields__:
+            setattr(st, name, getattr(other, name))
+
+    def settle(self, p, st, common, later):
+        """Write the updates of one arm now if nobody can tell the difference."""
+        keep = st.updates[:common]
+        mine = st.updates[common:]
+        pending = {}
+        for u in st.updates:
+            pending.setdefault(u.table, []).append(u)
+        for u in mine:
+            t = u.table
+            kinds = {k for name, k in later.writes if name == t}
+            alone = all(v is u or u.kind == v.kind or self.apart(p, u.keys, v.keys) for v in pending[t])
+            early = (u.kind != "solve" and "solve" not in {k for _, k in later.writes} and t not in later.reads
+                     and not later.window and not self.windows and "set" not in kinds and alone
+                     and not any(v.kind == "solve" for v in st.updates))
+            if u.kind == "set":
+                early = early and not kinds
+            if u.kind == "sub":
+                early = early and t not in st.credited
+            if u.kind == "add":
+                early = early and "sub" not in kinds
+            new = None
+            if early:
+                cur = self.current(p, st, t, u.keys)
+                new = self.changed(p, cur, u)
+                fails = u.kind == "sub" and not p.leq(u.amount, cur) or p.hi(new) > self.table_bound(t)
+                early = not (later.typed and fails)
+            if not early:
+                keep.append(u)
+                continue
+            self.apply(p, st, u.table, u.keys, new, [u])
+        st.updates = keep
+
+    @staticmethod
+    def apart(p, a, b):
+        return any(value(p.simplify(compare("eq", x, y))) == 0 for x, y in zip(a, b))
+
+    def current(self, p, st, table, keys, version=None):
+        """The value a place holds now, which is not the entry value once the table was written."""
+        v = p.versions.get(table, st.base) if version is None else version
+        if self.first and v == 0:
+            return ZERO
+        return self.read(p, table, keys, v) if v == st.base else term("read", table, keys, v)
+
+    def changed(self, p, cur, u):
+        return {"set": lambda: u.amount, "add": lambda: add(cur, u.amount), "sub": lambda: sub(cur, u.amount)}[u.kind]()
+
+    def apply(self, p, st, table, keys, new, us):
+        """Check and write one place."""
+        cur = self.current(p, st, table, keys)
+        for u in us:
+            if u.kind == "sub":
+                self.oblige(p, [("need", compare("le", u.amount, cur))])
+        self.range(p, table, new)
+        self.store(p, table, keys, new)
+        p.versions[table] = self.version()
+        if any(u.kind == "add" for u in us):
+            st.credited |= {table}
+
+    def range(self, p, table, new):
+        top = bound_of(self.tables[table]["value"])
+        if top is not None:
+            self.fit(p, new, top)
+        elif p.hi(new) > MAX:
+            self.note(p, f"the new value of {table} must be proved to fit a word")
+
+    def join(self, p, flag, c, st, paths, states, results):
+        """Merge two finished arms: result values, waiting updates and the lock."""
+        common = len(st.updates)
+        while common and not all(len(t.updates) >= common and t.updates[common-1] is st.updates[common-1] for t in states):
+            common -= 1
+        rows = []           # pairs of terms, one per arm
+        rebuilds = []
+        a, b = (t.updates[common:] for t in states)
+        a, b = list(a), list(b)
+
+        def row(x, y):
+            rows.append((x, y))
+            return len(rows)-1
+        for u in a:
+            twin = next((v for v in b if (v.table, v.kind) == (u.table, u.kind) and v.cond is u.cond is None
+                         and u.kind != "solve"), None)
+            if twin is not None:
+                b.remove(twin)
+                rebuilds.append((u, [row(x, y) for x, y in zip(u.keys, twin.keys)], row(u.amount, twin.amount), None))
+            else:
+                self.single(u, 0, c, row, rebuilds)
+        for v in b:
+            self.single(v, 1, c, row, rebuilds)
+        values = [x.values or [] for x in results]
+        shown = [row(x, y) for x, y in zip(*values)]
+        locks = row(lit(states[0].lock), lit(states[1].lock)) if states[0].lock != states[1].lock else None
+        if locks is not None:
+            top = max(t.lock for t in states)
+            for q, t in zip(paths, states):
+                if t.lock != top:
+                    q.emit("tstore", top, family="lock", field="")
+                    t.lock = top
+        words = [[], []]
+        widths = []
+        for x, y in rows:
+            k = 1 if x is y else max(paths[0].width(x), paths[1].width(y))
+            widths.append(k)
+            for q, t, w in zip(paths, (x, y), words):
+                if x is not y:
+                    w += q.words(t, k)
+        # Facts that hold in both arms survive.
+        names = p.join(flag, paths, words)
+        terms, at = [], 0
+        for (x, y), k in zip(rows, widths):
+            if x is y:
+                terms.append(x)
+                continue
+            t = word(names[at:at+k], max(paths[0].hi(x), paths[1].hi(y)))
+            p.floor(t, min(paths[0].lo(x), paths[1].lo(y)))
+            at += k
+            terms.append(t)
+        for t, v in paths[0].truths.items():
+            if paths[1].truths.get(t) == v:
+                p.truths.setdefault(t, v)
+        for t in paths[0].high.keys() & paths[1].high.keys():
+            p.high[t] = min(p.high.get(t, INF), max(paths[0].high[t], paths[1].high[t]))
+        for t in paths[0].low.keys() & paths[1].low.keys():
+            p.low[t] = max(p.low.get(t, 0), min(paths[0].low[t], paths[1].low[t]))
+        for q in paths:
+            for table, v in q.versions.items():
+                if v != p.versions.get(table):
+                    p.versions[table] = self.version()
+        st.updates = st.updates[:common] + [
+            Update(u.table, tuple(terms[k] for k in keys), u.kind, terms[amount] if amount is not None else u.amount,
+                   terms[cond] if cond is not None else None) for u, keys, amount, cond in rebuilds]
+        st.lock = states[0].lock
+        st.base = states[0].base
+        st.credited = states[0].credited | states[1].credited
+        return [terms[i] for i in shown]
+
+    @staticmethod
+    def single(u, side, c, row, rebuilds):
+        pick = lambda t: row(t, ZERO) if side == 0 else row(ZERO, t)
+        keys = [pick(k) for k in u.keys]
+        amount = pick(u.amount) if isinstance(u.amount, Term) else None
+        rebuilds.append((u, keys, amount, pick(u.cond or ONE)))
+
+    # Effects
+    def emit(self, p, st, s):
+        e = self.events[s["event"]]
+        args = [self.eval(p, st, a) for a in s["args"]]
+        for a, (_, top, _) in zip(args, flat(e["inputs"])):
+            self.fit(p, a, top)
+        p.emit("log", *(p.one(a) for a in args), event=s["event"])
+
+    def entrance(self, p, st, s, later):
+        """What must be settled before other code runs."""
+        if "balance" in later.ambient or any(x.op == "ctx" and x.args[0] == "balance"
+                                             for t in self.live(st) for x in subterms(t).values()):
+            p.one(term("ctx", "balance", MAX))
+        during = s.get("during")
+        if during:
+            for t in self.live(st):
+                p.words(t)
+            self.commit(p, st)
+        lock = self.windows[tuple(sorted(during))] if during else 1
+        if self.locked and not self.view and not self.first and st.lock != lock:
+            p.emit("tstore", lock, family="lock", field="")
+            st.lock = lock
+        return bool(during)
+
+    def live(self, st):
+        return [t for t in [*st.env, *(x for u in st.updates for x in (*u.keys, u.amount, u.cond))]
+                if isinstance(t, Term)]
+
+    def reopen(self, p, st):
+        """The state may have changed during the call. The invariants hold again."""
+        st.base = self.version()
+        p.versions = {t: st.base for t in self.tables}
+        st.credited = frozenset()
+        self.facts(p, st)
+
+    def call(self, p, st, s, later):
+        m = s["method"]
+        target = self.eval(p, st, s["target"])
+        args = [self.eval(p, st, a) for a in s["args"]]
+        amount = self.eval(p, st, s["value"])
+        for a, (_, top, _) in zip(args, flat(m["inputs"])):
+            self.fit(p, a, top)
+        self.fit(p, amount, MAX)
+        xs = [p.one(x) for x in (target, amount, *args)]
+        opened = self.entrance(p, st, s, later)
+        outs = flat(m["outputs"])
+        ok, size, *ws = names = [self.fresh() for _ in range(2+len(outs))]
+        p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
+        p.guard(ok)
+        if opened:
+            self.reopen(p, st)
+        if len(outs) == 1 and outs[0][2]:
+            q = Path(self, p)
+            q.guard(q.op("ge", size, 32))
+            q.guard(q.op("lt", ws[0], 2))
+            v = self.fresh()
+            p.out.append(Node("if", (v,), (size,), line=p.line,
+                              blocks=(q.out + [Node("yield", (), (ws[0],))], [Node("yield", (), (1,))])))
+            st.env.append(word((v,), 1))
+            return
+        if outs:
+            p.guard(p.op("ge", size, 32*len(outs)))
+        for w, (_, top, _) in zip(ws, outs):
+            t = word((w,), MAX)
+            self.fit(p, t, top)
+            st.env.append(t)
+
+    def send(self, p, st, s, later):
+        target = self.eval(p, st, s["target"])
+        amount = self.eval(p, st, s["value"])
+        self.fit(p, amount, MAX)
+        xs = p.one(target), p.one(amount)
+        self.entrance(p, st, s, later)
+        ok, size = self.fresh(), self.fresh()
+        p.emit("call", *xs, out=(ok, size), signature="")
+        p.guard(ok)
+
+    def create(self, p, st, s, later):
+        args = [self.eval(p, st, a) for a in s["args"]]
+        amount = self.eval(p, st, s["value"])
+        for a, (_, top, _) in zip(args, flat(s["inputs"])):
+            self.fit(p, a, top)
+        self.fit(p, amount, MAX)
+        xs = [p.one(x) for x in (amount, *args)]
+        self.entrance(p, st, s, later)
+        v = self.fresh()
+        p.emit("create", *xs, out=(v,), name=s["contract"])
+        p.guard(p.op("ne", v, 0))
+        st.env.append(word((v,), (1 << 160)-1))
+
+    # The end of a method
+    def finish(self, p, st, values):
+        for v, (_, top, _) in zip(values, flat(self.outputs)):
+            self.fit(p, v, top)
+        for v in values:
+            p.one(v)
+        self.commit(p, st)
+        if st.lock:
+            p.emit("tstore", 0, family="lock", field="")
+        p.emit("return", *(p.one(v) for v in values))
+
+    def commit(self, p, st):
+        if any(u.kind == "solve" for u in st.updates):
+            from .solve import complete
+            complete(self, p, st)
+        places = {}
+        for u in st.updates:
+            keys = tuple(p.simplify(k) for k in u.keys)
+            places.setdefault(u.table, {}).setdefault((keys, u.cond), []).append(u)
+        # Bounded tables come first, since their range checks may bound the others.
+        order = sorted(places, key=lambda t: bound_of(self.tables[t]["value"]) is None)
+        plans = []
+        for table in order:
+            group = places[table]
+            single = all(self.apart(p, a, b) or a == b and ca is not cb and self.exclusive(p, ca, cb)
+                         for i, (a, ca) in enumerate(group) for b, cb in list(group)[:i])
+            if single:
+                # Distinct places keep their value while the others are written.
+                now = p.versions.get(table, st.base)
+                plans += [(table, k, cond, us, now) for (k, cond), us in group.items()]
+            else:
+                for kinds in (("sub",), ("set",), ("add",)):
+                    plans += [(table, k, cond, part, None) for (k, cond), us in group.items()
+                              if (part := [u for u in us if u.kind in kinds])]
+        for table, keys, cond, us, _ in plans:
+            for u in us:
+                for t in (*keys, u.amount):
+                    p.one(t) if p.hi(t) <= MAX else p.words(t)
+        for table, keys, cond, us, now in plans:
+            q = p if cond is None else Path(self, p)
+            if cond is not None:
+                q.assume(cond)
+            cur = self.current(q, st, table, keys, now)
+            debits = [u for u in us if u.kind == "sub"]
+            total = cur
+            if debits:
+                owed = ZERO
+                for u in debits:
+                    owed = add(owed, u.amount)
+                self.oblige(q, [("need", compare("le", owed, cur))])
+                total = sub(cur, owed)
+            for u in us:
+                if u.kind == "set":
+                    total = u.amount
+                elif u.kind == "add":
+                    total = add(total, u.amount)
+            self.range(q, table, total)
+            self.store(q, table, keys, total)
+            if cond is not None:
+                p.out.append(Node("if", (), (p.truth(cond),), line=p.line, blocks=(q.out + [Node("yield")], [Node("yield")])))
+            p.versions[table] = self.version()
+        st.updates = []
+
+    @staticmethod
+    def exclusive(p, a, b):
+        return False
+
+    # Methods and the program
+    def method(self, m, kind):
+        self.where = m["name"] or kind
+        self.payable, self.outputs, self.view = m["payable"], m["outputs"], m["view"]
+        self.first = kind == "constructor"
+        params, env = [], []
+        p = Path(self)
+        p.line = m["line"]
+        for i, s in enumerate(m["inputs"]):
+            name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in s.get("name", "")) or "arg"
+            name = f"{name}'{i}"
+            params.append((abi_type(s), name))
+            names = [n for _, n in ir.flatten(abi_type(s), name)]
+            for n, (abi, top, _) in zip(names, flat([s])):
+                t = word((n,), MAX if abi.startswith("int") else wire_of(abi))
+                env.append(t)
+                self.fit(p, t, top)
+        if self.locked and not self.first:
+            held = self.fresh()
+            p.emit("tload", out=(held,), family="lock", field="")
+            free = p.op("iszero", held)
+            for w, i in self.windows.items():
+                if m["name"] in w:
+                    free = p.op("or", free, p.op("eq", held, i))
+            p.guard(free)
+        st = State(env)
+        self.facts(p, st)
+        self.run(p, st, m["body"], Later(), True)
+        return ir.Method(m["name"], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
+                         "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
+
+    def program(self):
+        spec = self.spec
+        out = ir.Program(spec["name"])
+        groups = {}
+        for t in spec["tables"]:
+            groups.setdefault(t["group"], []).append(t)
+        for name, ts in groups.items():
+            fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
+            out.families[name] = ir.Family(name, tuple(self.key_type(k) for k in ts[0]["keys"]), fields)
+        if self.locked:
+            out.families["lock"] = ir.Family("lock", (), (("", 256),), True)
+        for e in spec["events"]:
+            out.events[e["name"]] = ir.Event(e["name"], tuple(abi_type(s) for s in e["inputs"]),
+                                             tuple(s["indexed"] for s in e["inputs"]))
+        for e in spec["errors"]:
+            out.errors[e["name"]] = tuple(abi_type(s) for s in e["inputs"])
+        out.constructor = self.method(spec["constructor"], "constructor")
+        out.methods = [self.method(m, "method") for m in spec["methods"]]
+        if spec["receive"]:
+            out.receive = self.method(spec["receive"], "receive")
+        ir.validate(out)
+        return out
+
+    @staticmethod
+    def key_type(k):
+        if k in ("address", "bool", "bytes32"):
+            return k
+        top = bound_of(k)
+        return "uint256" if top is None else f"uint{max(8, (top.bit_length()+7)//8*8)}"
+
+
+def lower(spec):
+    """The program and the facts its certificate must prove."""
+    s = Stock(spec)
+    return s.program(), s.notes
+
+
+def load(path):
+    text = open(path).read()
+    if text.lstrip().startswith("{"):
+        d = json.loads(text)
+        if d.get("format") == "hence-core-spec/1":
+            return lower(d)
+        return ir.from_json(d), []
+    return ir.parse(text), []

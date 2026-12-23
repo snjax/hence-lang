@@ -1,0 +1,577 @@
+"""Structured IR to a control flow graph of machine operations.
+
+Operands are SSA names or integers, listed in EVM order with the stack top
+first. A guard is an instruction that leaves for a terminal block, so a
+straight run of checks stays inside one block for the scheduler.
+"""
+from dataclasses import dataclass, field
+
+from . import evm, ir
+from .evm import MAX
+from .interp import reason
+from .ir import IRError
+from .opt import FLAGS, STORES, fold
+
+
+@dataclass
+class Inst:
+    op: str
+    out: str = None
+    args: tuple = ()
+    read: tuple = None      # byte range of memory
+    write: tuple = None
+    attrs: dict = field(default_factory=dict)
+    line: int = 0
+
+
+@dataclass
+class Block:
+    id: str
+    params: tuple = ()
+    insts: list = field(default_factory=list)
+    term: tuple = None      # ("jump", id, args) ("branch", flag, yes, no) ("exit",)
+    loop: dict = None
+    line: int = 0
+    depth: int = 0
+
+
+FAIL = "fail"
+IMPURE = {"load", "store", "log", "call", "staticcall", "create", "balance", "selfbalance",
+          "extcodesize", "returndatasize"}
+SWAPPED = {"lt": "gt", "gt": "lt", "slt": "sgt", "sgt": "slt"}
+
+
+class Builder:
+    """One method body. `entry` guards come from the ABI."""
+    def __init__(self, program, names, method, constructor=False):
+        self.p, self.names, self.m = program, names, method
+        self.blocks, self.leaves, self.defs = {}, {}, {}
+        self.arrays, self.shared, self.loops = {}, {}, []
+        self.constructor = constructor
+        self.scratch = 0
+        self.block = self.new("entry", line=method.line)
+
+    # Construction helpers
+    def new(self, base, params=(), line=0, **kw):
+        b = Block(self.names(base), tuple(params), line=line, depth=len(self.loops), **kw)
+        self.blocks[b.id] = b
+        return b
+
+    def add(self, op, *args, out=False, line=0, **kw):
+        name = (out if isinstance(out, str) else self.names("v")) if out else None
+        self.block.insts.append(Inst(op, name, tuple(args), line=line, **kw))
+        if name:
+            self.defs[name] = op, tuple(args)
+        return name
+
+    def pure(self, op, *args, line=0, out=True):
+        """Machine form of a pure IR operation."""
+        r = fold(op, args, self.defs) if op != "copy" else args[0]
+        while isinstance(r, tuple) and r[0] != "shr-or":
+            op, args = r
+            r = fold(op, args, self.defs)
+        if isinstance(r, tuple):
+            k, x, y = r[1]
+            return self.pure("shr", k, self.pure("or", x, y, line=line), line=line, out=out)
+        if r is not None:
+            return r
+        if op in ("ge", "le", "ne"):
+            inner = {"ge": "lt", "le": "gt", "ne": "eq"}[op]
+            return self.add("iszero", self.add(inner, *args, out=True, line=line), out=out, line=line)
+        return self.add(op, *args, out=out, line=line)
+
+    def mstore(self, off, x, line=0):
+        self.scratch = max(self.scratch, off+32)
+        self.add("mstore", off, x, write=(off, off+32), line=line)
+
+    # Conditions: a word that is nonzero exactly when `flag` has the wanted truth value.
+    def truth(self, flag, want, line):
+        if isinstance(flag, int):
+            return int(bool(flag) == want)
+        op, a = self.defs.get(flag, (None, ()))
+        t = lambda x, w: self.truth(x, w, line)
+        if op == "iszero":
+            return t(a[0], not want)
+        if op == "or" and want and all(self.flag(x) for x in a):
+            return self.pure("or", t(a[0], True), t(a[1], True), line=line)
+        if op == "and" and not want and all(self.flag(x) for x in a):
+            return self.pure("or", t(a[0], False), t(a[1], False), line=line)
+        if op == "eq" and not want:
+            return self.pure("xor", *a, line=line)
+        if want or op is None and flag not in self.defs:
+            return flag if want else self.add("iszero", flag, out=True, line=line)
+        return self.add("iszero", flag, out=True, line=line)
+
+    def flag(self, x):
+        return isinstance(x, int) and x < 2 or self.defs.get(x, (None,))[0] in FLAGS
+
+    def guard(self, bad, target, line):
+        if bad == 0:
+            return
+        self.add("guard", bad, attrs={"to": target}, line=line)
+
+    # ABI
+    def entry(self, guard_value):
+        words = self.m.words()
+        for i, (t, n) in enumerate(words):
+            self.leaves[n] = ("arg", i)
+        bad = []
+        if guard_value:
+            self.leaves["callvalue"] = ("callvalue",)
+            bad.append("callvalue")
+        need = 4 + 32*len(words)
+        if words or not self.m.selector & 255:
+            self.leaves["calldatasize"] = ("calldatasize",)
+            bad.append(self.pure("lt", "calldatasize", need))
+        for t, n in words:
+            self.check_type(t, n, bad)
+        for b in bad:
+            self.guard(b, FAIL, self.m.line)
+
+    def check_type(self, t, n, bad):
+        bits = ir.scalar_bits(t)
+        if t.startswith("bytes"):
+            if bits < 256:
+                bad.append(self.pure("shl", bits, n))
+        elif t.startswith("int"):
+            if bits < 256:
+                half = 1 << (bits-1)
+                bad.append(self.pure("shr", bits, self.pure("add", n, half)))
+        elif bits < 256:
+            bad.append(self.pure("shr", bits, n))
+
+    # Statements
+    def body(self, nodes):
+        for n in nodes:
+            self.node(n)
+
+    def node(self, n):
+        op, line = n.op, n.line
+        if op in ir.PURE and op not in ("mulhi", "divwide", "muldiv"):
+            r = self.pure(op, *n.args, line=line, out=n.out[0])
+            if r != n.out[0]:
+                self.block.insts.append(Inst("copy", n.out[0], (r,), line=line))
+                self.defs[n.out[0]] = self.defs.get(r, ("copy", (r,)))
+        elif op in ir.ENV:
+            self.leaves[n.out[0]] = (op,)
+        elif op in ir.READ:
+            self.add(op, *n.args, out=n.out[0], line=line)
+        elif op == "hash":
+            for i, x in enumerate(n.args):
+                self.mstore(32*i, x, line)
+            size = 32*len(n.args)
+            self.add("keccak", 0, size, out=n.out[0], read=(0, size), line=line)
+        elif op in ("load", "store"):
+            self.add(op, *n.args, out=n.out[0] if n.out else False, attrs=n.attrs, line=line)
+        elif op == "array":
+            if self.loops:
+                raise IRError(f"line {line}: arrays must be declared outside loops")
+            self.arrays[n.attrs["array"]] = n.attrs["size"]
+        elif op in ("aload", "astore"):
+            a = n.attrs["array"]
+            region = ("array", a)
+            index = n.args[0]
+            at = ("at", a, index) if isinstance(index, int) else None
+            if at is None:
+                shifted = self.pure("shl", 5, index, line=line)
+                at = self.add("add", shifted, ("at", a, 0), out=True, line=line)
+            if op == "aload":
+                self.add("mload", at, out=n.out[0], read=region, line=line)
+            else:
+                self.add("mstore", at, n.args[1], write=region, line=line)
+        elif op == "log":
+            e = self.p.events[n.attrs["event"]]
+            topics = [e.topic] + [x for x, i in zip(n.args, e.flags) if i]
+            data = [x for x, i in zip(n.args, e.flags) if not i]
+            for i, x in enumerate(data):
+                self.mstore(32*i, x, line)
+            size = 32*len(data)
+            self.add("log", 0, size, *topics, read=(0, size), line=line, attrs={"event": e.name})
+        elif op in ("call", "staticcall"):
+            self.call(n)
+        elif op == "create":
+            raise IRError(f"line {line}: create needs linked initcode")
+        elif op == "return":
+            if self.constructor:
+                self.block.insts.append(Inst("deploy", line=line))
+                self.block.term = "exit",
+                return
+            for i, x in enumerate(n.args):
+                self.mstore(32*i, x, line)
+            size = 32*len(n.args)
+            if size:
+                self.add("return", 0, size, read=(0, size), line=line)
+            else:
+                self.add("stop", line=line)
+            self.block.term = "exit",
+        elif op == "returndata":
+            self.words(bytes.fromhex(n.attrs["data"]), 0, line)
+            size = len(n.attrs["data"])//2
+            self.add("return", 0, size, read=(0, size), line=line)
+            self.block.term = "exit",
+        elif op == "revert":
+            self.revert(n)
+        elif op == "if":
+            self.conditional(n)
+        elif op == "loop":
+            self.loop(n)
+        elif op == "yield":
+            self.block.term = "yield", n.args
+        elif op in ("break", "continue"):
+            head, exit = self.loops[-1]
+            self.block.term = "jump", (exit if op == "break" else head).id, n.args
+        else:
+            raise IRError(f"line {line}: cannot compile {op}")
+
+    def words(self, data, at, line):
+        for i in range(0, len(data), 32):
+            self.mstore(at+i, int.from_bytes(data[i:i+32].ljust(32, b"\0"), "big"), line)
+
+    def request(self, tag, args, line):
+        """A selector right aligned in word 0 keeps every argument aligned."""
+        self.mstore(0, tag, line)
+        for i, x in enumerate(args):
+            self.mstore(32*(i+1), x, line)
+        return 28, 4+32*len(args)
+
+    def call(self, n):
+        target, value, *args = n.args
+        line, sig = n.line, n.attrs["signature"]
+        off, size = self.request(evm.selector(sig), args, line) if sig else (0, 0)
+        ok, *rest = n.out or (None,)
+        replies = len(rest)-1 if rest else 0
+        self.scratch = max(self.scratch, 32*replies)
+        gas = self.names("gas")
+        self.leaves[gas] = "gas",
+        head = (gas, target) + ((value,) if n.op == "call" else ())
+        args = head + (off, size, 0, 32*replies)
+        self.add(n.op, *args, out=ok or True, read=(off, off+size) if size else None,
+                 write=(0, 32*replies) if replies else None, line=line,
+                 attrs={"signature": sig, "logical": n})
+        if rest:
+            self.add("returndatasize", out=rest[0], line=line)
+            for i, r in enumerate(rest[1:]):
+                self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
+
+    def revert(self, n):
+        a = n.attrs
+        if a.get("error"):
+            tag = evm.selector(f"{a['error']}({','.join(self.p.errors[a['error']])})")
+            off, size = self.request(tag, n.args, n.line)
+        elif "reason" in a:
+            data = reason(a["reason"])
+            self.mstore(0, int.from_bytes(data[:4], "big"), n.line)
+            self.words(data[4:], 32, n.line)
+            off, size = 28, len(data)
+        else:
+            off = size = 0
+        self.add("revert", off, size, read=(off, off+size) if size else None, line=n.line)
+        self.block.term = "exit",
+
+    def failure(self, nodes):
+        """Label of a terminal block for a branch that only computes and reverts."""
+        if not nodes or nodes[-1].op != "revert" or any(
+                x.op not in ir.PURE and x.op not in ir.ENV for x in nodes[:-1]):
+            return None
+        last = nodes[-1]
+        if len(nodes) == 1 and not last.attrs.get("error") and "reason" not in last.attrs:
+            return FAIL
+        key = None
+        if all(isinstance(a, int) for a in last.args):
+            key = last.attrs.get("error"), last.attrs.get("reason"), last.args
+            if key in self.shared:
+                return self.shared[key]
+        saved, self.block = self.block, self.new("revert", line=last.line)
+        self.body(nodes)
+        target, self.block = self.block.id, saved
+        if key:
+            self.shared[key] = target
+        return target
+
+    def conditional(self, n):
+        flag, line = n.args[0], n.line
+        for side in (0, 1):
+            target = self.failure(n.blocks[side])
+            if target:
+                self.guard(self.truth(flag, side == 0, line), target, line)
+                rest = n.blocks[1-side]
+                self.body(rest[:-1])
+                last = rest[-1]
+                if last.op == "yield":
+                    for o, a in zip(n.out, last.args):
+                        self.block.insts.append(Inst("copy", o, (a,), line=line))
+                        self.defs[o] = self.defs.get(a, ("copy", (a,)))
+                else:
+                    self.node(last)
+                return
+        # Pick the polarity that needs no final ISZERO.
+        direct = self.defs.get(flag, (None,))[0] not in ("iszero", "eq")
+        test = self.truth(flag, direct, line)
+        source = self.block
+        ends, starts = [], []
+        for nodes in n.blocks:
+            self.block = self.new("arm", line=nodes[0].line or line)
+            starts.append(self.block.id)
+            self.body(nodes)
+            ends.append(self.block)
+        yes, no = starts if direct else starts[::-1]
+        source.term = "branch", test, yes, no
+        falls = [b for b in ends if b.term and b.term[0] == "yield"]
+        if falls:
+            self.block = self.new("join", n.out, line=line)
+            for b in falls:
+                b.term = "jump", self.block.id, b.term[1]
+
+    def loop(self, n):
+        line = n.line
+        head = self.new("loop", n.attrs["vars"], line=line,
+                        loop={k: n.attrs[k] for k in ("invariant", "measure", "bound", "solver", "scope")
+                              if k in n.attrs})
+        head.depth += 1
+        self.block.term = "jump", head.id, n.args
+        exit = self.new("exit", n.out, line=line)
+        self.loops.append((head, exit))
+        self.block = head
+        self.body(n.blocks[0])
+        self.loops.pop()
+        self.block = exit
+
+
+def build(program, method, nodes, names, guard_value=False, constructor=False):
+    b = Builder(program, names, method, constructor)
+    if not constructor and method.name != "receive":
+        b.entry(guard_value)
+    b.body(nodes)
+    f = Graph(b)
+    f.resolve()
+    f.tidy()
+    return f
+
+
+class Graph:
+    def __init__(self, b):
+        self.blocks, self.leaves, self.scratch = b.blocks, b.leaves, b.scratch
+        self.method, self.names = b.m, b.names
+        self.entry = next(iter(b.blocks))
+        self.arrays, at = {}, b.scratch
+        for a, size in b.arrays.items():
+            self.arrays[a] = at, at+32*size
+            at += 32*size
+        self.top = at
+
+    def resolve(self):
+        """Replace array regions by fixed addresses."""
+        def region(r):
+            return self.arrays[r[1]] if r and r[0] == "array" else r
+
+        for b in self.blocks.values():
+            for i in b.insts:
+                args = []
+                for a in i.args:
+                    if isinstance(a, tuple):
+                        at = self.arrays[a[1]][0] + 32*a[2]
+                        a = at
+                        if i.op in ("mload", "mstore"):
+                            i.read, i.write = i.read and (at, at+32), i.write and (at, at+32)
+                    args.append(a)
+                i.args = tuple(args)
+                i.read, i.write = region(i.read), region(i.write)
+
+    def targets(self, b):
+        t = b.term
+        return [t[1]] if t[0] == "jump" else list(t[2:]) if t[0] == "branch" else []
+
+    def exits(self, b):
+        """Terminal blocks entered from guards."""
+        return [i.attrs["to"] for i in b.insts if i.op == "guard" and i.attrs["to"] != FAIL]
+
+    def order(self):
+        """Reverse postorder, with the successor of a loop after its body."""
+        seen, out = set(), []
+        stack = [(self.entry, None)]
+        while stack:
+            b, it = stack.pop()
+            if it is None:
+                if b in seen:
+                    continue
+                seen.add(b)
+                block = self.blocks[b]
+                it = iter(sorted(self.targets(block) + self.exits(block),
+                                 key=lambda t: self.blocks[t].depth))
+            for t in it:
+                if t not in seen:
+                    stack += [(b, it), (t, None)]
+                    break
+            else:
+                out.append(b)
+        return out[::-1]
+
+    def preds(self):
+        out = {b: [] for b in self.blocks}
+        for b in self.order():
+            for t in self.targets(self.blocks[b]) + self.exits(self.blocks[b]):
+                out[t].append(b)
+        return out
+
+    def tidy(self):
+        """Merge blocks with one predecessor, forward copies, drop dead code and stores."""
+        changed = True
+        while changed:
+            changed = False
+            live = self.order()
+            self.blocks = {b: self.blocks[b] for b in live}
+            preds = self.preds()
+            for b in live:
+                block = self.blocks.get(b)
+                while block and block.term[0] == "jump" and len(preds[block.term[1]]) == 1 and block.term[1] != b:
+                    t = self.blocks.pop(block.term[1])
+                    block.insts += [Inst("copy", p, (a,)) for p, a in zip(t.params, block.term[2])]
+                    block.insts += t.insts
+                    block.term = t.term
+                    changed = True
+        self.copies()
+        self.merge_guards()
+        self.memory()
+        self.dead()
+
+    def copies(self):
+        sub = {i.out: i.args[0] for b in self.blocks.values() for i in b.insts if i.op == "copy"}
+
+        def atom(a):
+            while a in sub:
+                a = sub[a]
+            return a
+        for b in self.blocks.values():
+            b.insts = [i for i in b.insts if i.op != "copy"]
+            for i in b.insts:
+                i.args = tuple(atom(a) for a in i.args)
+            t = b.term
+            if t[0] == "jump":
+                b.term = "jump", t[1], tuple(atom(a) for a in t[2])
+            elif t[0] == "branch":
+                b.term = "branch", atom(t[1]), *t[2:]
+        self.sub = atom
+
+    def merge_guards(self):
+        """Two failures with one outcome need one JUMPI if nothing happens between them."""
+        for b in self.blocks.values():
+            defs = {i.out: i for i in b.insts if i.out}
+            last, out = None, []
+            for i in b.insts:
+                if i.op == "guard" and last and last.attrs["to"] == i.attrs["to"]:
+                    x, y = last.args[0], i.args[0]
+                    if x == y:
+                        continue
+                    out.remove(last)
+                    a, c = defs.get(x), defs.get(y)
+                    if a and c and a.op == c.op == "shr" and a.args[0] == c.args[0]:
+                        joined = Inst("or", self.names("g"), (a.args[1], c.args[1]), line=i.line)
+                        both = Inst("shr", self.names("g"), (a.args[0], joined.out), line=i.line)
+                        out += [joined, both]
+                    else:
+                        both = Inst("or", self.names("g"), (x, y), line=i.line)
+                        out.append(both)
+                    defs[both.out] = both
+                    i = Inst("guard", None, (both.out,), attrs=i.attrs, line=i.line)
+                    last = i
+                elif i.op == "guard":
+                    last = i
+                elif i.op in IMPURE:
+                    last = None
+                out.append(i)
+            b.insts = out
+
+    def memory(self):
+        """Drop stores of a value the word already holds. Fresh memory is zero."""
+        order = self.order()
+        state = {self.entry: {}}
+        work = [self.entry]
+
+        def step(b, s, edit=False):
+            s, out = dict(s), []
+            for i in b.insts:
+                if i.write:
+                    lo, hi = i.write
+                    if i.op == "mstore" and i.args[0] == lo and lo % 32 == 0:
+                        if s.get(lo, 0) == i.args[1]:
+                            continue
+                        s[lo] = i.args[1]
+                    else:
+                        for w in range(lo//32*32, hi, 32):
+                            s[w] = None
+                out.append(i)
+            if edit:
+                b.insts = out
+            return s
+        while work:
+            b = work.pop(0)
+            s = step(self.blocks[b], state[b])
+            for t in self.targets(self.blocks[b]) + self.exits(self.blocks[b]):
+                old = state.get(t)
+                if old is None:
+                    new = s
+                else:
+                    new = {k: old.get(k, 0) if old.get(k, 0) == s.get(k, 0) else None for k in {*old, *s}}
+                if self.blocks[b].loop is None and old == new:
+                    continue
+                if old != new:
+                    state[t] = new
+                    if t not in work:
+                        work.append(t)
+        # A guard may leave early, before later stores. Terminal blocks see any prefix.
+        for b in order:
+            for t in self.exits(self.blocks[b]):
+                state[t] = {w: None for w in range(0, self.top, 32)}
+        self.known = {}
+        for b in order:
+            self.known[b] = state[b]
+            step(self.blocks[b], state[b], True)
+
+    def dead(self):
+        while True:
+            used = {a for b in self.blocks.values() for i in b.insts for a in i.args}
+            for b in self.blocks.values():
+                if b.term[0] == "jump":
+                    used.update(b.term[2])
+                elif b.term[0] == "branch":
+                    used.add(b.term[1])
+            changed = False
+            for b in self.blocks.values():
+                keep = [i for i in b.insts if i.out in used or i.op in ("store", "mstore", "log", "call",
+                        "staticcall", "create", "guard", "return", "revert", "stop", "deploy")]
+                changed |= len(keep) != len(b.insts)
+                b.insts = keep
+            for b in self.blocks.values():
+                gone = [k for k, p in enumerate(b.params) if p not in used]
+                if gone:
+                    changed = True
+                    b.params = tuple(p for k, p in enumerate(b.params) if k not in gone)
+                    for c in self.blocks.values():
+                        if c.term[0] == "jump" and c.term[1] == b.id:
+                            c.term = "jump", b.id, tuple(a for k, a in enumerate(c.term[2]) if k not in gone)
+            if not changed:
+                return
+
+    def liveness(self):
+        """Names needed at each block entry, leaves included."""
+        live = {b: set() for b in self.blocks}
+        changed = True
+        order = self.order()[::-1]
+        while changed:
+            changed = False
+            for b in order:
+                block = self.blocks[b]
+                need = set()
+                t = block.term
+                for x in self.targets(block):
+                    need |= live[x] - set(self.blocks[x].params)
+                need.update(t[2] if t[0] == "jump" else [t[1]] if t[0] == "branch" else [])
+                for i in reversed(block.insts):
+                    need.discard(i.out)
+                    need.update(i.args)
+                    if i.op == "guard" and i.attrs["to"] != FAIL:
+                        need |= live[i.attrs["to"]]
+                need = {a for a in need if isinstance(a, str)}
+                if need != live[b]:
+                    live[b], changed = need, True
+        return live

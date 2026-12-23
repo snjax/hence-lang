@@ -10,7 +10,7 @@ Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/h
 | `hence build SOURCE PACKAGE --engine core` | Creates and verifies a package. Prints the gas bounds and the storage bound |
 | `hence verify SOURCE PACKAGE --engine core` | Rebuilds the claim from the source and the bytes. Hints and reports in the package are not trusted |
 
-`--block-gas-limit N` changes the limit from 30,000,000. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
+`--block-gas-limit N` changes the limit from 16,777,216. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
 
 `hence` keeps exit code 1 for errors and passes on code 3 when the checker rejects a package, so a script can tell a failed proof from a broken installation.
 
