@@ -209,7 +209,7 @@ def Session.single (s : Session) (name : Name) : TermElabM Unit := do
   s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
   let title := s!"{m.canonical}, change of the storage"
   match Exec.exec (.ofBytes s.P.runtime) fuel (w.route s.P.spec).start with
-  | .error e => s.owe {reason := "unsupported", method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
+  | .error e => s.owe {reason := refusal e, method := some m.canonical, path := "", pc := 0, goal := e} m!"{title}: the code cannot be followed, {e}"
   | .ok leaves =>
     let (part,names) ← s.paths 0 title (some m.canonical) leaves (w.doors s.P) (w.claim s.P) 0
       (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")

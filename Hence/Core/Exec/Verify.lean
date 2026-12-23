@@ -146,6 +146,10 @@ def Debt.json (d : Debt) : Json := Json.mkObj <| (d.line.toList.map fun n => ("l
   ("method",match d.method with | some m => m | none => Json.null),("path",d.path),("pc",d.pc),
   ("goal",d.goal),("assumptions",Json.arr (d.assumptions.map Json.str).toArray)]
 
+/-- The reason that belongs to a message of the executor. -/
+def refusal (e : String) : String :=
+  if e.endsWith Exec.strangeChild then "condition" else if e.endsWith Exec.tooDear then "gas" else "unsupported"
+
 /-- The code refuses without a reason. -/
 private def silent (g : MVarId) : Tactic.TacticM Unit := do
   for g in ← g.applyConst ``And.intro do g.refl
@@ -665,8 +669,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         pure (title,some title,mkApp (.const head []) E)
     match walked[i]?.getD (.error "the way is unknown") with
     | .error e =>
-      let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
-      s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
+      s.owe {reason := refusal e, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
       let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
@@ -734,7 +737,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
   s.cases flow method (.app (.const ``Spec.creation []) s.spec) true fun σ => mkApp3 (.const ``Exec.supplied []) s.package (mkNatLit code.length) σ
   match Exec.exec (Exec.Code.ofBytes code) fuel {} with
   | .error e =>
-    s.owe {reason := "unsupported", method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
+    s.owe {reason := refusal e, method := "constructor", path := "", pc := 0, goal := e} m!"constructor: the code cannot be followed, {e}"
     s.settle
   | .ok leaves =>
     let deposit := EVM.Deployment.deposit s.P.runtime
