@@ -17,6 +17,7 @@ import unittest
 
 import core
 from backend.core import codegen, stock
+from backend.core.evm import disassemble
 
 SOURCE = core.ROOT / "tests/core/small/RaiseTotal.hence"
 FORGED = "axiom {name} : type_of% @verified\ntheorem forged : type_of% @verified := {name}\ncore_report forged\nend Certificate\n"
@@ -75,6 +76,20 @@ class Trust(unittest.TestCase):
                 reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
                 self.assertEqual(reports, [], err)
                 self.assertIn("layout: the storage layout keeps all entries apart and has a place for every table", errors)
+
+    def test_instruction_outside_of_the_model(self):
+        """The theorem would be empty for a run that leaves the model, so no reachable instruction may do that."""
+        source = core.ROOT / "tests/core/small/OpenCounter.hence"
+        out = codegen.compile(stock.lower(json.loads(core.specification(source)))[0], codegen.Options(packing=False))
+        # The gas of the call becomes the number of the chain, which is enough for no call.
+        at = next(pc for pc, name, _ in disassemble(out.runtime) if name == "gas")
+        changed = out.runtime[:at] + b"\x46" + out.runtime[at+1:]
+        for name, runtime in ("same", out.runtime), ("changed", changed):
+            with self.subTest(name):
+                part = core.Part("", core.joined(source), out.creation.replace(out.runtime, runtime), runtime, out.hints)
+                reports, errors, err = self.lean(core.certificate(part, [], core.BLOCK, False))
+                self.assertEqual(len(reports), name == "same", errors or err)
+                self.assertEqual([e for e in errors if "unsupported" in e and f"pc {at}" in e] != [], name == "changed", errors)
 
 
 if __name__ == "__main__":
