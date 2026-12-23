@@ -53,6 +53,7 @@ def first(hints):
 
 
 def main():
+    (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="joins-") as tmp:
         good = Path(tmp) / "good"
         accept(DRIVER, "build", SOURCE, good)
