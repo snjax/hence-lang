@@ -260,7 +260,7 @@ def leave(steps, rng):
 def uniswap(steps, rng):
     base = "examples/core/uniswap/"
     market = load(base + "Exchange.hence")
-    factory, coin = load(base + "Exchange.hence", base + "Factory.hence"), load("examples/fixed/Token.hence")
+    factory, coin = load(base + "Factory.hence"), load("examples/fixed/Token.hence")
     ends, gaps = Counter(), {}
     for _ in range(max(1, steps // 40)):
         w = World()

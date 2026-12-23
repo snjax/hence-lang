@@ -1,12 +1,13 @@
 import Hence.Core.Spec.Replay
 import Hence.Core.Spec.Export
+import Hence.Core.Spec.Import
 
 /- Usage: lake env lean --run scripts/core_replay.lean RECORDS
    Checks recorded runs against the semantics. Every line of RECORDS is a JSON value:
-   {"spec": NAME, "files": [FILE, ...]} reads a specification, any other line is
+   {"spec": NAME, "file": FILE} reads a specification, any other line is
    one run as tests/core/spec/simulate.py writes it. `replays_sound` says what an
    accepted run means. The exit code is 1 if a run is refused. -/
-open Hence.Core Hence.Core.Spec
+open Hence.Core Hence.Core.Spec Hence.Core.Spec.Import
 open Lean (Json)
 
 abbrev Read := Except String
@@ -107,10 +108,10 @@ def main (args : List String) : IO UInt32 := do
     if line.isEmpty then continue
     let j ← IO.ofExcept (Json.parse line)
     let name ← IO.ofExcept ((j.getObjVal? "spec").bind (·.getStr?))
-    if let .ok files := j.getObjVal? "files" then
-      let files ← IO.ofExcept ((items files).bind (·.mapM (·.getStr?)))
-      let text ← files.mapM fun f => IO.FS.readFile (System.FilePath.mk f)
-      sources := (name,Source.of (← IO.ofExcept (parse (String.intercalate "\n" text)))) :: sources
+    if let .ok (.str file) := j.getObjVal? "file" then
+      match parseFiles (← readFiles file) with
+      | .ok (p,_) => sources := (name,Source.of p) :: sources
+      | .error (file,line,e) => throw (.userError s!"{file}: line {line}: {e}")
       continue
     let some p := sources.lookup name | throw (.userError s!"line {number}: unknown specification {name}")
     let verdict := match record p j with

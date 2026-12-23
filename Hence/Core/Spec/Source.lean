@@ -277,8 +277,8 @@ end Resolve
 def parse (source : String) : Except String Spec := do
   let all ← Surface.parse source
   let some c := all.getLast? | throw "line 1: expected a contract"
-  Resolve.unique "contract" (all.map fun c => (((c.decls.head?).map (·.1)).getD 1,c.name))
-  let p ← Resolve.contract all c
+  Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  let p ← Resolve.locate c.line (Resolve.contract all c)
   -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
   if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
 

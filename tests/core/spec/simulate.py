@@ -21,12 +21,12 @@ class Stuck(Exception):
     """The specification itself is wrong."""
 
 
-def load(*files):
-    run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", "--join", *files],
+def load(file):
+    run = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", file],
                          cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(run.stderr)
-    return {**json.loads(run.stdout), "files": files}
+    return {**json.loads(run.stdout), "file": file}
 
 
 def bound(ty):
@@ -119,8 +119,8 @@ class World:
         contract = self.at[address]
         self.pay(sender, address, value)
         run = Run(self, contract, sender, address, value)
-        files = contract.spec.get("files", [])  # absent when a compiler test exported the specification
-        record = {"spec": " + ".join(files), "files": files,
+        # A compiler test can export a specification without a file.
+        record = {"spec": contract.spec.get("file"),
                   "door": door or ["create", list(args)], "ctx": run.ctx, "state": [] if first else rows(contract.state),
                   "choices": run.choices, "calls": run.calls}
         try:
