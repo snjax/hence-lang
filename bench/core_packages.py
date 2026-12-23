@@ -21,7 +21,8 @@ The histories of the token and of Allocation are then repeated with exactly the 
 for each call. The market and the pool call other contracts, whose gas a bound leaves out. There
 the trace shows what each frame uses itself.
 
-The report lists losses next to gains. --unverified skips the verifier and takes the gas claims
+The report lists losses next to gains. "references" says where a reference is not an exact
+equivalent of the specification. --unverified skips the verifier and takes the gas claims
 from hints.json. Such numbers are for development only.
 """
 import argparse
@@ -44,6 +45,14 @@ MILESTONES = core_suite.load()
 LIMIT = MILESTONES["blockGasLimit"]
 SOURCES = dict(token="examples/fixed/Token.hence", allocation="examples/auto/Allocation.hence",
                exchange="examples/core/uniswap/Exchange.hence", pool="examples/core/ThreePool.hence")
+# Where a reference does less than the specification. Every report repeats this next to its numbers.
+CHEAPER = dict(
+    exchange="The reference reverts for reserves, shares and traded amounts from 2^122 on, where the specification has an answer. "
+             "It therefore needs no products of more than one word. An equivalent contract would cost more, so Core loses less against one. "
+             "How much less was not measured.",
+    pool="ramp_A of the reference refuses times from 2^56 on, and the specification accepts all. The reference therefore keeps both "
+         "times of the ramp in one slot with other parameters. An equivalent contract would cost more, so Core loses less against one. "
+         "How much less was not measured.")
 CASES = {case["source"]: case for milestone in MILESTONES["milestones"] for case in milestone["cases"]}
 bench, mixed = token_book.bench, token_book.mixed
 
@@ -235,6 +244,7 @@ def measure(folders, verified, driver=core_suite.DRIVER, callees=None):
     workloads = {name: globals()[name](folder.resolve(), verified, driver, (callees or {}).get(name, ()))
                  for name, folder in folders.items()}
     return dict(schema="hence.core.gas.v1", verified=verified, hardfork="Cancun",
+                references={name: CHEAPER[name] for name in workloads if name in CHEAPER},
                 comparison=comparison(workloads), workloads=workloads)
 
 
