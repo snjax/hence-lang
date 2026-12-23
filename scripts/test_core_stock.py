@@ -15,6 +15,7 @@ import random
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -403,6 +404,18 @@ def check(node, name, spec, out, calls, seed):
     return stats
 
 
+def same_before(options):
+    """A condition inside a choice must cost no more than the same condition in a `let` before it."""
+    source = (ROOT/"tests/core/small/RampedRoot.hence").read_text()
+    factor = re.search(r"\((if .*? else high)\)", source)[1]
+    before = source.replace(f"({factor})", "factor").replace("    let side", f"    let factor = {factor}\n    let side")
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"RampedRoot.hence"
+        path.write_text(before)
+        codes = [codegen.compile(stock.lower(export(f))[0], options).runtime for f in (ROOT/"tests/core/small/RampedRoot.hence", path)]
+    assert codes[0] == codes[1], f"RampedRoot: {len(codes[0])} bytes with the condition inside the choice, {len(codes[1])} before it"
+
+
 def unplaced(hints):
     """Words in the annotations of loops that the checker cannot find: it would refuse the whole package."""
     cuts, out = {c["id"]: c for c in hints["cuts"]}, []
@@ -438,6 +451,9 @@ if __name__ == "__main__":
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))
+    done = 0
+    if not a.files:
+        same_before(options)
     done = 0
     with chain.anvil() as node:
         for f, spec in zip(files, specs):
