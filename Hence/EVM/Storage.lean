@@ -16,6 +16,22 @@ transaction settlement, never credited to gas left in a frame.
 * https://github.com/ethereum/execution-specs/tree/master/src/ethereum/forks/cancun/vm
   See gas.py and instructions/{storage,log,environment,keccak}.py.
 -/
+namespace Hence.EVM
+
+/-- The function computed by the `KECCAK256` opcode. The semantics below take
+    it as an instance argument, so a theorem that binds `[H : Hash]` holds for
+    every hash. Everything else resolves to the deployed chain, `keccak`.
+    Selectors, event topics and creation addresses never consult it. -/
+class Hash where
+  word : Bytes → Nat
+  lt : ∀ bs, word bs < modulus
+
+instance Hash.keccak : Hash := ⟨EVM.keccak, keccak_lt⟩
+
+theorem Hash.keccak_word (bs : Bytes) : Hash.keccak.word bs = EVM.keccak bs := rfl
+
+end Hence.EVM
+
 namespace Hence.EVM.Storage
 
 structure Env where
@@ -95,7 +111,7 @@ inductive Action where
 def extend (m : Bytes) (off n : Nat) : Bytes :=
   if n = 0 ∨ off+n ≤ m.length then m else m ++ List.replicate (off+n-m.length) 0
 
-def extra (op : Nat) (e : Env) (f : Frame) (s : State) : Action :=
+def extra [H : Hash] (op : Nat) (e : Env) (f : Frame) (s : State) : Action :=
   let go := fun g guard stack memory state =>
     Action.next g guard ⟨f.pc+1, stack, memory⟩ state
   match op, f.stack with
@@ -108,7 +124,7 @@ def extra (op : Nat) (e : Env) (f : Frame) (s : State) : Action :=
         2301 stack f.memory (s.store e key value)
   | 0x20, off::n::stack =>
     go (30 + 6*words n + expand f.memory off n) 0
-      (keccak (slice f.memory off n)::stack) (extend f.memory off n) s
+      (H.word (slice f.memory off n)::stack) (extend f.memory off n) s
   | 0x54, _ | 0x55, _ | 0x20, _ => .exception
   | _, stack =>
     if 0xa0 ≤ op ∧ op ≤ 0xa4 then
@@ -122,7 +138,7 @@ def extra (op : Nat) (e : Env) (f : Frame) (s : State) : Action :=
       | _ => .exception
     else .unsupported
 
-def step (code : Bytes) (i : Input) (e : Env) (f : Frame) (s : State) : Action :=
+def step [H : Hash] (code : Bytes) (i : Input) (e : Env) (f : Frame) (s : State) : Action :=
   match EVM.step code i f with
   | .next g b => .next g 0 b s
   | .halt g r d => .halt g r d
@@ -133,7 +149,7 @@ abbrev Outcome := EVM.Result × State
 
 /-- `entry` is the entire frame checkpoint. Segment boundaries never replace
     this checkpoint. Only RETURN/STOP can commit the accumulating state. -/
-def drive (code : Bytes) (i : Input) (e : Env) (entry : State) :
+def drive [H : Hash] (code : Bytes) (i : Input) (e : Env) (entry : State) :
     Nat → Nat → Frame → State → Outcome
   | 0, _, _, _ => (.unsupported, entry)
   | fuel+1, gas, f, s =>
@@ -147,11 +163,11 @@ def drive (code : Bytes) (i : Input) (e : Env) (entry : State) :
     | .exception => (.exception, entry)
     | .unsupported => (.unsupported, entry)
 
-def run (code : Bytes) (i : Input) (e : Env) (gas : Nat) (s : State) : Outcome :=
+def run [H : Hash] (code : Bytes) (i : Input) (e : Env) (gas : Nat) (s : State) : Outcome :=
   drive code i e s (gas+1) gas {} s
 
 variable {code : Bytes} {i : Input} {e : Env} {a b : Frame} {s t entry : State}
-         {g guard fuel gas : Nat} {r : Bool} {d : Bytes}
+         {g guard fuel gas : Nat} {r : Bool} {d : Bytes} [H : Hash]
 
 theorem step_next (h : EVM.step code i a = .next g b) :
     step code i e a s = .next g 0 b s := by rw [step, h]

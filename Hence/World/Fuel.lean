@@ -8,10 +8,13 @@ open Calls
 set_option maxHeartbeats 1100000
 set_option maxRecDepth 10000
 
+variable [H : EVM.Hash]
+
 private def Positive : EVM.Action → Prop
   | .next n _ => 0 < n
   | _ => True
 
+omit H in
 private theorem positive (code : Bytes) (i : EVM.Input) (b : EVM.Frame) :
     Positive (EVM.step code i b) := by
   unfold EVM.step
@@ -44,6 +47,7 @@ private def Strict (p : Process) : Action → Prop
   | .enter t => beginCall p = .entered t
   | _ => True
 
+omit H in
 private theorem strict_advance (p : Process) (cost guard : Nat) (b : EVM.Frame) (j : State)
     (pos : 0 < cost) : Strict p (advance p cost guard b j) := by
   unfold advance
@@ -52,6 +56,7 @@ private theorem strict_advance (p : Process) (cost guard : Nat) (b : EVM.Frame) 
   · change p.env.gas - cost < p.env.gas
     omega
 
+omit H in
 private theorem strict_copy (p : Process) (bs dst off size rest) {mem : Bool} :
     Strict p (copy p bs dst off size rest mem) := by
   unfold copy
@@ -60,6 +65,7 @@ private theorem strict_copy (p : Process) (bs dst off size rest) {mem : Bool} :
   · trivial
   · exact strict_advance _ _ _ _ _ (by omega)
 
+omit H in
 private theorem strict_refusal {p q : Process} (h : beginCall p = .refused q) :
     Strict p (.next q) := by
   unfold beginCall at h
@@ -80,6 +86,7 @@ private theorem strict_refusal {p q : Process} (h : beginCall p = .refused q) :
     unfold forwarded
     omega
 
+omit H in
 private theorem strict_extra (p : Process) : Strict p (extra p) := by
   unfold extra
   dsimp only

@@ -3,6 +3,8 @@ import Hence.World.LocalCreateStorage
 namespace Hence.World.Execution.LocalCreate
 open Calls
 
+variable [H : EVM.Hash]
+
 /-- Execute a verified prefix up to an arbitrary continuation, including CREATE.
     The checkpoint and existing observations survive an out-of-gas rollback.
     The continuation is required only if the prefix is affordable. -/

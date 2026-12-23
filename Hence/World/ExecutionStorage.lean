@@ -4,6 +4,7 @@ namespace Hence.World.Execution
 open Calls
 
 variable {j : State} {f : Frame} {p : Process} {a : Outcome} {t : Call}
+  [H : EVM.Hash]
 
 /-- Storage.run already returns its entry state on revert or exception.
     Patch exactly that state, including global logs and the refund counter. -/

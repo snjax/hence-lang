@@ -6,6 +6,8 @@ open Calls
 set_option maxRecDepth 12000
 set_option maxHeartbeats 600000
 
+variable [H : EVM.Hash]
+
 section
 variable {p q : Process} {f : Frame} {j : State} {a b : Outcome}
 
@@ -20,6 +22,7 @@ private def PreservesCall (p : Process) : Begin Accounts Observation → Prop
   | .entered t => t.suspended.env.codeAt = p.env.codeAt
   | _ => True
 
+omit H in
 private theorem preserved_call (p : Process) : PreservesCall p (beginCall p) := by
   unfold beginCall
   dsimp only
@@ -31,11 +34,13 @@ private theorem preserved_call (p : Process) : PreservesCall p (beginCall p) := 
   · exact ⟨rfl, rfl, List.append_nil _⟩
   · rfl
 
+omit H in
 private theorem preserved_refusal (h : beginCall p = .refused q) : Preserves p (.next q) := by
   have same := preserved_call p
   rw [h] at same
   exact same
 
+omit H in
 private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Frame)
     (s : State) (same : s.ledger.code = p.journal.ledger.code) :
     Preserves p (advance p cost guard cpu s) := by
@@ -44,6 +49,7 @@ private theorem preserved_advance (p : Process) (cost guard : Nat) (cpu : EVM.Fr
   · trivial
   exact ⟨same,rfl,rfl⟩
 
+omit H in
 private theorem preserved_copy (p : Process) (data : Bytes) (to offset size : Nat) (stack : List Nat) {mem : Bool} :
     Preserves p (copy p data to offset size stack mem) := by
   unfold copy
@@ -52,6 +58,7 @@ private theorem preserved_copy (p : Process) (data : Bytes) (to offset size : Na
   · trivial
   exact preserved_advance _ _ _ _ _ rfl
 
+omit H in
 private theorem preserved_extra (p : Process) : Preserves p (extra p) := by
   unfold extra
   dsimp only

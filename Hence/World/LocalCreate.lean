@@ -57,7 +57,7 @@ def finish (p : Process) (j : State) (addr : Address) (value : Nat) :
 def cost (memory : Bytes) (off size : Nat) :=
   32000 + EVM.expand memory off size + 2 * EVM.words size
 
-def create (p : Process) (value off size : Nat) (rest : List Nat) : Action :=
+def create [H : EVM.Hash] (p : Process) (value off size : Nat) (rest : List Nat) : Action :=
   let fee := cost p.cpu.memory off size
   if p.env.readOnly ∨ size > 49152 ∨ p.env.gas < fee then .halt .exception 0 else
   let budget := p.env.gas - fee
@@ -80,14 +80,14 @@ def create (p : Process) (value off size : Nat) (rest : List Nat) : Action :=
     finish paused active addr value (EVM.Storage.run init ⟨[],value⟩
       {caller := owner.val, self := addr.val} child state)
 
-def step (p : Process) : Action :=
+def step [H : EVM.Hash] (p : Process) : Action :=
   if (image p)[p.cpu.pc]?.getD 0 = 0xf0 then
     match p.cpu.stack with
     | value :: off :: size :: rest => create p value off size rest
     | _ => .halt .exception 0
   else Execution.step p
 
-def drive (entry : State) : Nat → Process → Option Outcome
+def drive [H : EVM.Hash] (entry : State) : Nat → Process → Option Outcome
   | 0, _ => none
   | fuel+1, p =>
     match step p with
@@ -98,7 +98,7 @@ def drive (entry : State) : Nat → Process → Option Outcome
     | .halt e left => some (close entry p e left)
     | .unsupported => none
 
-def run (j : State) (f : Frame) : Option Outcome :=
+def run [H : EVM.Hash] (j : State) (f : Frame) : Option Outcome :=
   if precompile f.codeAt then none else drive j (f.gas+1) (start j f)
 
 end Hence.World.Execution.LocalCreate
