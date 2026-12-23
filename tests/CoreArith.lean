@@ -210,4 +210,35 @@ example (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y)
 example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
     (x-x*u/t)*(y-y*u/t) ≤ (t-u)^2 := by core_arith
 
+/-! A proof may get other terms in place of its numbers later, for example words of the calldata.
+The kernel must not start to compute with them. -/
+
+open Lean Meta Elab Command in
+/-- The kernel checks a proof again with terms in place of its numbers that it could unroll. -/
+elab "recheck" n:ident : command => liftTermElabM do
+  let c ← getConstInfo (← realizeGlobalConstNoOverload n)
+  let some v := c.value? (allowOpaque := true) | throwError "no proof"
+  withLocalDeclD `data (mkApp (mkConst ``List [0]) (mkConst ``Nat)) fun data => do
+    let mut (v,t,i) := (v,c.type,0)
+    while t.isForall && t.bindingDomain!.isConstOf ``Nat do
+      let x ← mkAppM ``HAdd.hAdd #[← mkAppM ``List.getD #[data,mkNatLit i,mkNatLit 0],mkNatLit (2^256-1)]
+      let x ← mkAppM ``HDiv.hDiv #[← mkAppM ``HMod.hMod #[x,mkNatLit (2^256)],mkNatLit 4]
+      (v,t,i) := (v.beta #[x],t.bindingBody!.instantiate1 x,i+1)
+    let d := .thmDecl {name := `heavy, levelParams := [], type := ← mkForallFVars #[data] t, value := ← mkLambdaFVars #[data] v}
+    if let .error e := (← getEnv).addDeclCore 0 0 d none then throwError "{e.toMessageData (← getOptions)}"
+
+theorem heavy_xor (x y : Nat) (h : y < 2^250) :
+    (((x+(2^256-1))%2^256/4 ^^^ y) + (y ||| (x+(2^256-1))%2^256/4))/2 < 2^256 := by core_arith
+theorem heavy_octave (x y v : Nat)
+    (i : Math.Octave.Inv (⟨[0,0,1],0,(x+(2^256-1))%2^256/4⟩ : Convex).Below 105 v ((y+(2^256-1))%2^256/4)) :
+    v < (y+(2^256-1))%2^256/4 := by core_arith
+theorem heavy_share (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
+    (t-u)^2 ≤ (x-x*u/t)*(y-y*u/t) := by core_arith
+theorem heavy_root (x y dx dy t p q : Nat) (inv : t^2 ≤ x*y) (h1 : p^2 ≤ x*y) (h2 : ¬ (p+1)^2 ≤ x*y)
+    (h3 : q^2 ≤ (x+dx)*(y+dy)) (le : p ≤ q) : (t+(q-p))^2 ≤ (x+dx)*(y+dy) := by core_arith
+recheck heavy_xor
+recheck heavy_octave
+recheck heavy_share
+recheck heavy_root
+
 end Hence.Core.Tactic.Tests
