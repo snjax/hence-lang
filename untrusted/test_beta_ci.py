@@ -273,8 +273,18 @@ class Evidence(unittest.TestCase):
     def test_core_library_runs_on_every_push(self):
         self.assertLessEqual({"core-library", "core-backend"}, set(beta_ci.jobs(False)["checks"]))
         # One stage builds the modules that the next one imports.
-        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:4]],
-                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "scripts/test_core_math.py"])
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:5]],
+                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean", "scripts/test_core_math.py"])
+
+    def test_the_engine_is_compiled_before_its_driver_starts(self):
+        starts = "untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py"
+        found = 0
+        for name, commands in beta_ci.SUITES.items():
+            for i, command in enumerate(commands):
+                if any(x in command for x in starts):
+                    self.assertIn(beta_ci.ENGINE, commands[:i], name)
+                    found += 1
+        self.assertGreater(found, len(beta_ci.CORE))
 
     def test_stable_jobs_cover_every_variant_once(self):
         source = (beta_ci.ROOT / "scripts/beta_pools.py").read_text()
