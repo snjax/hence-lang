@@ -221,12 +221,28 @@ end Certificate
 """
 
 
+def expensive(main, limit):
+    """What cannot fit into a transaction. The engine finds this too, but it proves the callees first,
+    and a limit that is too low for a callee as well would only be reported for the callee."""
+    hints = main.hints
+    rows = [("constructor", 53_000, 200 * len(main.runtime)), *((m["signature"], 21_000, m["gas"]["max"]) for m in hints["methods"])]
+    if "receive" in hints:
+        rows.append(("receive()", 21_000, hints["receive"]["gas"]["max"]))
+    return [dict(method=name, line=None, pc=0, path="transaction", reason="gas", goal=f"{fee} + {gas} ≤ {limit}", assumptions=[])
+            for name, fee, gas in rows if gas is not None and fee + gas > limit]
+
+
 def check(main, others, limit, first):
     """Run the certificate. Returns what its theorem says or raises Rejected."""
     try:
         text = certificate(main, others, limit, first)
+        high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if high:
+        rejected = Rejected("gas", "")
+        rejected.open = high
+        raise rejected
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
