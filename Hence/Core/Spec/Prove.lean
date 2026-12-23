@@ -8,7 +8,8 @@ condition over numbers for each claim and each commit. The result is a proof of
 `Spec.Fulfils` that the kernel checks, so nothing here has to be trusted.
 
 Facts are hypotheses. New ones are called `raw` until `learn` has turned them
-into plain arithmetic.
+into plain arithmetic. A fact that is too large for the simplifier is `lost`:
+it stays unused, and numbers that break a claim are not reported without it.
 -/
 namespace Hence.Core.Prove
 open Lean Meta Elab Tactic
@@ -109,20 +110,26 @@ private def law (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := g.withCo
   let proof ← mkExpectedTypeHint (← mkAppM ``obeyed_law #[h.toExpr]) holds
   return some (← (← put g proof).clear h.fvarId)
 
+/-- One fact as arithmetic. `none` if it is false. -/
+private def digest (g : MVarId) (h : LocalDecl) : MetaM (Option MVarId) := do
+  if let some g ← value g h.fvarId then return some g
+  if let some g ← law g h then return some g
+  -- that values fit their slots matters to the caller, not to the state
+  if h.type.eq?.any (·.2.1.isAppOf ``accepts) then return some (← g.clear h.fvarId)
+  let some (h,g) ← simpFact g h.fvarId true more (← keyFacts g) | return none
+  let g ← g.rename h `h
+  let some g ← scatter g h | return none
+  return some (← merge g)
+
 /-- Turns every `raw` fact into arithmetic. `none` if one of them is false. -/
 private partial def learn (g : MVarId) : MetaM (Option MVarId) := do
   -- the oldest first, because later ones speak about its variables
   let some h := (← g.getDecl).lctx.foldl (init := none) fun h d =>
       if h.isNone && d.userName == `raw && !d.isImplementationDetail then some d else h
     | return some g
-  if let some g ← value g h.fvarId then return ← learn g
-  if let some g ← law g h then return ← learn g
-  -- that values fit their slots matters to the caller, not to the state
-  if h.type.eq?.any (·.2.1.isAppOf ``accepts) then return ← learn (← g.clear h.fvarId)
-  let some (h,g) ← simpFact g h.fvarId true more (← keyFacts g) | return none
-  let g ← g.rename h `h
-  let some g ← scatter g h | return none
-  learn (← merge g)
+  let old ← saveState
+  let some g ← (try digest g h catch _ => do old.restore; return some (← g.rename h.fvarId `lost)) | return none
+  learn g
 
 private def simpAll (g : MVarId) : MetaM (Option MVarId) := do simpGoal g true more (← keyFacts g)
 
@@ -282,6 +289,9 @@ private def covers (us T xs : Expr) : MetaM Expr := do
 
 private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Example) (text : MessageData) : M Unit :=
   g.withContext do
+  let lost := (← getLCtx).any (·.userName == `lost)
+  let example? := if lost then none else example?
+  let text := if lost then m!"a condition of the method was too large for the search\n{text}" else text
   let entry? (e : Expr) : Option (String × List Expr) := do
     guard (e.getAppNumArgs == 2 && e.getAppFn.isFVar)
     let (.lit (.strVal T),some (_,ks)) := (e.getArg! 0,(e.getArg! 1).listLit?) | none
