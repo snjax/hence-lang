@@ -19,6 +19,17 @@ SUITES = {
         (*PY, "scripts/check_alpha_closure.py"),
         (*PY, "scripts/beta_pools.py"),
     ],
+    # Keep the linked checks separate from the quick compiler pass. Each
+    # command requires its own exit status and log, including each journal.
+    "linked": [
+        (*PY, "scripts/test_storage_suffix.py"),
+        (*PY, "scripts/test_storage_paths.py", "--recheck"),
+        (*PY, "scripts/test_bounded_upgrade.py"),
+        (*PY, "scripts/test_market_route_orders.py"),
+        (*PY, "scripts/test_service_network.py"),
+        (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "market"),
+        (*PY, "scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"),
+    ],
     "engine": [(*PY, "scripts/engine_suite.py")],
     "cancun": [
         ANVIL,

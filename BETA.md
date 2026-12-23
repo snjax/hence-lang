@@ -6,7 +6,7 @@ This plan applies the [release requirements](TASK.md) and the [release theorem](
 
 **Build status.** The local npm archive `0.1.0-beta.0-dev.1` is a development snapshot. The [alpha release](docs/alpha.md) remains a separate distribution. The release checks below are open until there is matching evidence for the same candidate.
 
-The eight suites configured at clean revision `c3d15769` passed together. The [reconciled summary](bench/results/beta_c3d15769.json) records the npm archive SHA-256 and all eight report digests. This baseline used the first two pairs of independent specifications and previously recorded gas measurements. The current checks also require the third pair and fresh gas execution. Later source and verifier changes require another complete run.
+The eight suites configured at clean revision `c3d15769` passed together. The [reconciled summary](bench/results/beta_c3d15769.json) records the npm archive SHA-256 and all eight report digests. This baseline used the first two pairs of independent specifications and previously recorded gas measurements. The current checks also require the third pair, fresh gas execution and a separate linked certificate suite. Later source and verifier changes require another complete run.
 
 ## First milestone — change the economics of a pool
 
@@ -209,24 +209,27 @@ Keep the [alpha replay](untrusted/replay_alpha.py) as a regression. Publish a mi
 
 ## Continuous checks
 
-The [GitHub Actions workflow](.github/workflows/beta.yml) runs four independent jobs on pull requests, pushes to main and manual dispatch. Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The archive job needs Node.js 22 and uses the bundled solvers. The Cancun job installs the pinned Anvil and verifies its digest.
+The [GitHub Actions workflow](.github/workflows/beta.yml) runs five independent jobs on pull requests, pushes to main and manual dispatch. Reproduce a job in a clean Linux x86-64 checkout with Elan, Python 3.12 and the solver wheels from `requirements-solvers.txt`. The archive job needs Node.js 22 and uses the bundled solvers. The Cancun job installs the pinned Anvil and verifies its digest.
 
 | Local command | What a passing job establishes |
 | --- | --- |
 | `python3 -B untrusted/beta_ci.py compiler` | Default compiler regressions, the selected statement inventory and parse/preflight for the eight Stable sources |
+| `python3 -B untrusted/beta_ci.py linked` | Storage effects, relocated LP proofs, a proxy migration, routed orders, the Market network and fresh coverage checks on both historical systems |
 | `python3 -B untrusted/beta_ci.py engine` | Fresh example packages, replay, the product property and upgrade checks in the engine suite |
 | `python3 -B untrusted/beta_ci.py cancun` | Frame and deployment gas checks on Anvil, partial arithmetic, source tokens and a token optimized from call history |
 | `python3 -B untrusted/beta_ci.py archive` | Local npm pack, offline global installation outside the checkout and CLI tests against the same archive |
 
 Inspect `dist/checks/<suite>.json` and the adjacent logs for the commit, working-tree status, stage commands, exit codes and SHA-256 digests. A job can pass while optional unittest cases are skipped. Inspect the logs for those counts. The archive digest covers the file before and after installation. CI retains the archive alongside its report. Require clean, matching revisions for release evidence.
 
-These are development checks. Release qualification still requires linked regressions, the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
+The `linked` job records seven commands in `dist/checks/linked.json`. [Storage writes](scripts/test_storage_suffix.py) include aliased and branched updates. [LP relocation](scripts/test_storage_paths.py) requires `--recheck` to replay the proofs. [Migration](scripts/test_bounded_upgrade.py) moves fields and rechecks a reader. [Routed orders](scripts/test_market_route_orders.py) and [network checks](scripts/test_service_network.py) exercise receipts, funding and rollback. The two [coverage runs](scripts/test_protocol_cover.py) require `--linked` to reverify selected journals and reject missing entries. The compiler job checks these journal inputs and coverage counts without building the linked packages. The npm job below checks the installed archive on the recorded journals.
+
+Run the [full developer suite](docs/development.md#how-to-change-the-engine) separately to include Fixed peer and account variants, indexed and table migrations, property replay with linked implementations and optional Anvil scenarios. Release qualification still requires the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
 
 After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. It also checks a separate journal with live factory creation and requires the selected certificate and coverage of all 35 exchange entries after moving the package. Its result is recorded in `dist/checks/protocols.json`.
 
 ### Reconcile a candidate
 
-Run the four jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. Use fresh output directories for Stable (`.work/beta-full`) and gas (`.work/beta-gas`). The gas job checks the published inputs, verifies the pinned toolchain, rebuilds the token and four pool packages and replays the Cancun comparisons. It requires the new token receipts, pool measurements and evidence manifest to match the frozen data. The evidence includes the hashes of the Lean proofs and their native trust reports. A previous report that only checked saved measurements cannot qualify a new candidate.
+Run the five jobs above on one clean commit. Keep the installed CLI checks together in the checkout that ran `archive`. Use fresh output directories for Stable (`.work/beta-full`) and gas (`.work/beta-gas`). The gas job checks the published inputs, verifies the pinned toolchain, rebuilds the token and four pool packages and replays the Cancun comparisons. It requires the new token receipts, pool measurements and evidence manifest to match the frozen data. The evidence includes the hashes of the Lean proofs and their native trust reports. A previous report that only checked saved measurements cannot qualify a new candidate.
 
 ```sh
 python3 -B untrusted/beta_ci.py protocols
@@ -236,6 +239,6 @@ python3 -B untrusted/beta_ci.py gas
 python3 -B untrusted/beta_ci.py summary
 ```
 
-For jobs in separate checkouts, pass the eight JSON paths after `summary`. Keep each log beside its JSON file and the tested npm archive one directory above the corresponding reports. The command requires the current clean revision at both ends of each run, the complete stage commands, successful exits, matching log digests and a single archive digest for all three npm checks. It outputs the commit, archive identity and report digests. A missing or duplicate suite fails the check.
+For jobs in separate checkouts, pass the nine JSON paths after `summary`. Keep each log beside its JSON file and the tested npm archive one directory above the corresponding reports. The command requires the current clean revision at both ends of each run, the complete stage commands, successful exits, matching log digests and a single archive digest for all three npm checks. It outputs the commit, archive identity and report digests. A missing or duplicate suite fails the check.
 
 This is a consistency check for local test evidence. It cannot authenticate the runner, certify an untested path, turn the existing holdouts into unseen challenges or replace independent bytecode verification.

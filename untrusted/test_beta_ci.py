@@ -118,6 +118,41 @@ class Evidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete stage list"):
                 beta_ci.reconcile(paths, current)
 
+    def test_linked_checks_are_mandatory(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            path = Path(tmp) / "checks/linked.json"
+            with self.assertRaisesRegex(ValueError, "missing checks for linked"):
+                beta_ci.reconcile([p for p in paths if p != path], current)
+            data = json.loads(path.read_text())
+            stages = data["stages"]
+            commands = [row["command"][2:] for row in stages]
+            self.assertCountEqual(commands, [
+                ["scripts/test_storage_suffix.py"],
+                ["scripts/test_storage_paths.py", "--recheck"],
+                ["scripts/test_bounded_upgrade.py"],
+                ["scripts/test_market_route_orders.py"],
+                ["scripts/test_service_network.py"],
+                ["scripts/test_protocol_cover.py", "--linked", "--engine", "market"],
+                ["scripts/test_protocol_cover.py", "--linked", "--engine", "three-pool-linked"],
+            ])
+            for i, row in enumerate(stages):
+                # A cheaper mode can also return zero with a valid log.
+                weaker = [arg for arg in row["command"] if arg not in ("--linked", "--recheck")]
+                changes = [dict(status="skipped"), dict(exit=1)]
+                if weaker != row["command"]:
+                    changes.append(dict(command=weaker))
+                for change in changes:
+                    with self.subTest(stage=i, change=change):
+                        rows = [*stages[:i], row | change, *stages[i+1:]]
+                        path.write_text(json.dumps(data | {"stages": rows}))
+                        with self.assertRaises(ValueError):
+                            beta_ci.reconcile(paths, current)
+            path.write_text(json.dumps(data | {"stages": stages[:-1]}))
+            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
+                beta_ci.reconcile(paths, current)
+
     def test_incomplete_holdout_run(self):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:
