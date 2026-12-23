@@ -352,14 +352,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
 /-- Runs a linear solver on `goal` with the given proofs. `omega` is faster on small problems, but
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
-  let k ← easy facts goal --LOG
-  let h ← IO.FS.Handle.mk "/tmp/log" .append --LOG
-  let t1 ← IO.monoMsNow --LOG
-  h.putStr s!"@@ {facts.length} forks {k} {← ppExpr goal} FACTS {← if goal.isConstOf ``False then facts.mapM fun f => do ppExpr (← inferType f) else pure []}" --LOG
-  h.flush --LOG
-  let r ← if k then omegaRaw? facts goal else lia? facts goal --LOG
-  h.putStrLn s!" ==> {r.isSome} {(← IO.monoMsNow)-t1}" --LOG
-  return r --LOG
+  if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
 
 /-- Terms that a linear solver treats as unknowns. -/
 partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=
@@ -417,9 +410,7 @@ def falsified (e : Expr) (look := false) : M Bool := do
   let some c ← p.compile e | return false
   if s.models.any (!c.run ·) then return true
   unless look do return false
-  let t1 ← IO.monoMsNow --LOG
   let found := (p.add ⟨c.uses,fun ρ => !c.run ρ⟩).models 1 12 1000
-  (← IO.FS.Handle.mk "/tmp/log" .append).putStrLn s!"@@ falsify FACTS ==> {found.size} {(← IO.monoMsNow)-t1}" --LOG
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
@@ -439,9 +430,7 @@ def restrict (e : Expr) : M Unit := do
   | some c =>
     let p := p.add c
     let left := s.models.filter c.run
-    let t1 ← IO.monoMsNow --LOG
     let left := if left.isEmpty then p.models 1 30 2000 else left
-    (← IO.FS.Handle.mk "/tmp/log" .append).putStrLn s!"@@ restrict FACTS ==> {left.size} {(← IO.monoMsNow)-t1}" --LOG
     modify fun s => {s with problem := some p, models := left}
 
 /-- `a ≤ b`, by the cheap rules first. -/
