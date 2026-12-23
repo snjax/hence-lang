@@ -113,7 +113,7 @@ def order : Order where
   world := {ledger := {state := {}}}
   sender := 1
   me := 2^159
-  gas := 30000000
+  gas := 16777216
 
 theorem lawful : order.Lawful where
   code := rfl
@@ -135,7 +135,7 @@ theorem lawful : order.Lawful where
 
 /-- A certified creation succeeds here. -/
 theorem must {P : Package} {code : EVM.Bytes} {need : Nat} (cert : P.Certificate code need)
-    (same : P.spec = spec) (block : P.block = 30000000)
+    (same : P.spec = spec) (block : P.block = 16777216)
     (quiet : (birthGame order code).asked Hash.keccak = []) :
     ∃ j, birth order code = some (.created j) := by
   have args : Spec.accepts P.spec.creation.inputs order.args = true := by rw [same]; decide

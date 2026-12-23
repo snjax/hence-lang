@@ -24,8 +24,9 @@ structure Package where
   gas : List (String × Nat)
   /-- Gas bound of every other input. -/
   idle : Nat
-  /-- The gas of one block. Every bound has to fit it, see `Affordable`. -/
-  block : Nat := 30000000
+  /-- The gas one transaction may use (EIP-7825). Every bound has to fit it, see
+      `Affordable`. -/
+  block : Nat := 16777216
 
 namespace Package
 variable (P : Package)

@@ -14,7 +14,7 @@ For these bytes and every caller, input, gas budget and call history, the behavi
 
 | Requirement | Consequence for a release |
 | --- | --- |
-| Explicit gas bound | Every method and the constructor have a proved bound that fits a block limit, 30,000,000 gas by default. A package without one does not verify. |
+| Explicit gas bound | Every method and the constructor have a proved bound that fits a transaction limit, 16,777,216 gas by default (EIP-7825). A package without one does not verify. |
 | No undeclared reverts | A request reverts only where the specification fails, where the ABI rejects it or when gas is short. `hence explain` lists every condition, including implicit ones. |
 | Convergence | A runtime check of a solver result does not replace a proof that the solver returns the solution. |
 | Storage | The theorem holds for every hash function without a collision among the queried preimages. The probability of a collision has a proved bound in the random oracle model. No certificate assumes separated keys. |
