@@ -281,6 +281,9 @@ elab "recheck" n:ident : command => liftTermElabM do
 
 theorem heavy_xor (x y : Nat) (h : y < 2^250) :
     (((x+(2^256-1))%2^256/4 ^^^ y) + (y ||| (x+(2^256-1))%2^256/4))/2 < 2^256 := by core_arith
+-- a word below 2^238 and one shifted by 238 bits, whose top is cut off, have no bit in common
+example (x y : Nat) (h : x < 2^256) : (2^238*(y+1) % 2^256 ||| x/2^18) = 2^238*(y+1) % 2^256 + x/2^18 := by core_arith
+example (x y : Nat) (h : x < 2^256) : (x/2^18 ||| (y+1)*2^238 % 2^256) = x/2^18 + (y+1)*2^238 % 2^256 := by core_arith
 theorem heavy_octave (x y v : Nat)
     (i : Math.Octave.Inv (⟨[0,0,1],0,(x+(2^256-1))%2^256/4⟩ : Convex).Below 105 v ((y+(2^256-1))%2^256/4)) :
     v < (y+(2^256-1))%2^256/4 := by core_arith
