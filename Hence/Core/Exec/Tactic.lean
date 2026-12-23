@@ -2,7 +2,6 @@ import Hence.Core.Exec.Refuse
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
-import Hence.Core.Exec.Spelling
 import Hence.Core.Tactic
 
 /-! The condition prover `core_path`.
@@ -1530,7 +1529,6 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
     for d in ← getLCtx do
       unless d.isImplementationDetail do visit (← instantiateMVars d.type)
     hits.get
-  let (g,found) ← oneSpelling g found
   let mut places : Array (Nat × String) := #[]
   let mut offset := start
   for a in Spec.flat inputs do
