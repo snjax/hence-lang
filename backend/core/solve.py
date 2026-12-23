@@ -963,7 +963,13 @@ def complete(gen, p, st):
             changes[id(mine[0])] = ms       # the change of the unknown place
         else:
             constraints.append(([], None, ms))
-    values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints)
+    # A place that a sum decides still has to satisfy the other rules.
+    known = {}
+    for u in unknown:
+        if id(u) in changes and any(c is not None and contains(c, symbols[id(u)]) for _, c, _ in constraints):
+            pos, neg = difference(changes[id(u)])
+            known[symbols[id(u)]] = sub(add(gen.current(p, st, u.table, u.keys), pos), neg)
+    values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints, known)
     out = []
     for u in st.updates:
         if u.kind != "solve":
@@ -1011,7 +1017,7 @@ def replace_all(t, values):
     return t
 
 
-def settle(gen, p, unknown, symbols, constraints):
+def settle(gen, p, unknown, symbols, constraints, known):
     """Solve for the unknown places one after another."""
     values, left = {}, {symbols[id(u)]: u for u in unknown}
     later = []
@@ -1047,6 +1053,8 @@ def settle(gen, p, unknown, symbols, constraints):
                     return i, n, difference(rest)
         return None
 
+    for n, x in known.items():
+        constraints = replace_in(constraints, n, x)
     while left:
         found = isolate(True) or isolate(False)
         if found:

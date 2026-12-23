@@ -910,6 +910,15 @@ class Stock:
         ok, size, *ws = names = [self.fresh() for _ in range(2+len(outs))]
         p.emit("staticcall" if m["view"] else "call", *xs, out=names, signature=m["signature"])
         p.guard(ok)
+        # A call to an address without code succeeds in the EVM and fails in the
+        # specification. Only empty return data leaves the question open, and
+        # the answer is the same after the call, when the address is warm.
+        silent = Path(self, p)
+        code = self.fresh()
+        silent.emit("extcodesize", xs[0], out=(code,))
+        silent.guard(silent.op("ne", code, 0))
+        if not outs:
+            p.out += silent.out
         if opened:
             self.reopen(p, st)
         if len(outs) == 1 and outs[0][2]:
@@ -918,7 +927,7 @@ class Stock:
             q.guard(q.op("lt", ws[0], 2))
             v = self.fresh()
             p.out.append(Node("if", (v,), (size,), line=p.line,
-                              blocks=(q.out + [Node("yield", (), (ws[0],))], [Node("yield", (), (1,))])))
+                              blocks=(q.out + [Node("yield", (), (ws[0],))], silent.out + [Node("yield", (), (1,))])))
             st.env.append(word((v,), 1))
             return
         if outs:

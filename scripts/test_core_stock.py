@@ -273,7 +273,8 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--keep", action="store_true", help="continue after a failure")
     a = ap.parse_args()
-    files = [Path(f) for f in a.files] or sorted([*ROOT.glob("examples/auto/**/*.hence"), ROOT/"examples/fixed/Token.hence"])
+    files = [Path(f) for f in a.files] or [ROOT/"examples/fixed/Token.hence"]+[
+        f for d in ("examples/auto", "examples/core/migrated", "tests/core/round") for f in sorted(ROOT.glob(d+"/**/*.hence"))]
     start, total, failed, refused = time.time(), {}, [], []
     with ThreadPoolExecutor(4) as pool:
         specs = list(pool.map(export, files))

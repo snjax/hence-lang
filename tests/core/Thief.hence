@@ -1,0 +1,42 @@
+// A hostile peer for the tests. It poses as a borrower and as a token, and calls
+// back into the contract that is waiting for it.
+contract Thief {
+  enum Coin { A, B, C }
+  interface Victim {
+    payable repay()
+    payable deposit(): UInt
+    give(to: address, amount: UInt)
+    view owed(): UInt
+    view unitsOf(a: address): UInt
+    borrow(client: address, amount: UInt)
+    view balances(k: Coin): UInt
+    fund(amounts: UInt[Coin])
+  }
+  endpoint Target using Victim
+  state mode: UInt
+
+  external plan(m: UInt) { mode = m }
+
+  external payable onLoan(amount: UInt) {
+    let t = Target(msg.sender)
+    if mode == 1 { let got = call t.deposit() value amount }
+    if mode == 2 { let got = call t.unitsOf(self) }
+    if mode == 3 { call t.give(zero, 0) }
+    if mode == 4 { call t.borrow(self, 1) }
+    if mode == 5 { let due = call t.owed() }
+    if mode != 6 { call t.repay() value amount }
+    return true
+  }
+
+  external transferFrom(a: address, b: address, amount: UInt) {
+    let t = Target(msg.sender)
+    if mode == 1 { let got = call t.balances(A) }
+    if mode == 2 { call t.fund([1, 1, 1]) }
+    return true
+  }
+  external transfer(a: address, amount: UInt) {
+    let t = Target(msg.sender)
+    if mode == 3 { let got = call t.balances(B) }
+    return true
+  }
+}
