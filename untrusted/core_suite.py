@@ -120,7 +120,8 @@ PROVER = (sys.executable, "-B", str(ROOT / "scripts/core_property.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
-STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release"}
+STREAMS = {"core-spec", "core-backend", "core-checker", "core-storage", "core-math", "core-release", "core-callee",
+           "core-upgrade", "core-create", "core-reentry", "core-paths", "core-audit", "core-gas"}
 # Every entry can reject a malformed request or run out of gas.
 COMMON = {"abi", "gas"}
 REASONS = {"source", "bytes", "layout", "hints", "gas", "condition", "callee", "unrepresentable", "unsupported"}
