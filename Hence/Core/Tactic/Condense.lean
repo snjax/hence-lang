@@ -102,7 +102,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     let contradiction : M (Option (Array (Name × Expr))) := do
       claim.mvarId!.assign (mkConst ``False)
       return none
-    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps | contradiction
+    let some g' ← Verify.stage "condense: learn" <| learnAll part.mvarId! hyps (tests.map (·.1)) | contradiction
     let some g' ← Verify.stage "condense: settle" <| settle g' | contradiction
     g'.withContext do
     let s ← get

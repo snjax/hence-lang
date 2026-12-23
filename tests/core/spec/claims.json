@@ -408,6 +408,11 @@
  "tests/core/small/Shapes.hence": [
   "17 proved"
  ],
+ "tests/core/small/Shares.hence": [
+  "6 proved",
+  "6 proved",
+  "6 proved"
+ ],
  "tests/core/small/StoredBonus.hence": [
   "5 proved",
   "6 proved"
