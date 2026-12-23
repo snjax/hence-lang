@@ -224,14 +224,16 @@
   "21 proved"
  ],
  "examples/core/upgrade/Savings.hence": [
-  "7 refuted",
-  "8 proved",
-  "10 refuted"
- ],
- "examples/core/upgrade/SavingsV2.hence": [
   "9 refuted",
   "10 proved",
-  "11 refuted"
+  "12 refuted",
+  "0 proved"
+ ],
+ "examples/core/upgrade/SavingsV2.hence": [
+  "54 refuted",
+  "55 proved",
+  "56 refuted",
+  "0 proved"
  ],
  "examples/fixed/Token.hence": [
   "5 refuted"
