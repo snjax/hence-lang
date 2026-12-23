@@ -669,7 +669,8 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(4,true,[2]),(10,true,[0,40,200,1]),(4,true,[40,200,0])]
+    -- A round needs almost everything that is known, so all facts come early and with a large part.
+    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(2,true,[1]),(4,true,[2]),(10,true,[0,40,200]),(4,true,[40,200,0])]
     else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in rounds do
