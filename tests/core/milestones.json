@@ -629,7 +629,7 @@
           "methods": {
             "constructor": [],
             "deposit()": ["reentry", "require", "static-write"],
-            "withdraw(uint256)": ["debit", "external-call", "reentry", "static-write"],
+            "withdraw(uint256)": ["debit", "external-call", "reentry", "result-width", "static-write"],
             "borrow(address,uint256)": ["external-call", "reentry", "require", "static-write"],
             "repay()": ["reentry", "require", "static-write"],
             "owed()": ["reentry"],
@@ -639,7 +639,7 @@
           },
           "impossible": [
             {"kind": "no-solution", "methods": ["deposit", "withdraw", "borrow"], "because": "The factor of the unknown is positive, and the new sum of the units determines the total"},
-            {"kind": "result-width", "methods": ["deposit", "withdraw", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and the payout is at most the assets"}
+            {"kind": "result-width", "methods": ["deposit", "owed"], "because": "The invariants limit the assets, the units, the loan and the toll by 10^27, and a deposit mints at most as many units as it pays"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of the transferred ether and of the storage accesses that no implementation can avoid in some valid call",
@@ -654,6 +654,29 @@
             {"name": "accept a repayment of any size", "expect": "stale", "method": "repay()", "replace": ["paid == lent + toll", "paid >= lent + toll"]},
             {"name": "round a payout up", "expect": "stale", "method": "withdraw(uint256)", "replace": ["let payout = max ? { payout * (total + 1) <= units * (assets + 1) }", "let payout = min ? { payout * (total + 1) >= units * (assets + 1) }"]},
             {"name": "close the window for repayments", "expect": "stale", "method": "borrow(address,uint256)", "replace": ["during (repay, owed)", "during (owed)"]}
+          ],
+          "opcodes": [["SSTORE", "TSTORE"]]
+        },
+        {
+          "source": "tests/core/small/NestedOffer.hence",
+          "methods": {
+            "constructor": [],
+            "offer(address,uint256)": ["external-call", "reentry", "require", "static-write"],
+            "accept(address)": ["external-call", "reentry", "require", "static-write"],
+            "quote()": ["reentry"],
+            "soldFor()": ["reentry"],
+            "isOpen()": ["reentry"]
+          },
+          "gasFloor": {
+            "comment": "Cancun cost of the storage accesses that no implementation can avoid in some valid call",
+            "offer(address,uint256)": 22100,
+            "accept(address)": 5000,
+            "quote()": 2100
+          },
+          "edits": [
+            {"name": "refuse to offer for 7", "expect": "undeclared", "method": "offer(address,uint256)", "replace": ["require 0 < amount &&", "require 0 < amount && amount != 7 &&"]},
+            {"name": "accept no offer during its announcement", "expect": "stale", "method": "offer(address,uint256)", "replace": ["during (accept, quote)", "during (quote)"]},
+            {"name": "keep the offer open", "expect": "stale", "method": "accept(address)", "replace": ["    open = 0\n    sold", "    sold"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         }

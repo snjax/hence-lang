@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // A solver with two loops, whose result is checked and stored. Every path is proved in seconds.
 // Then the search for reasons that never occur gives no answer. With the body on one line it verifies.
 contract RootStored {

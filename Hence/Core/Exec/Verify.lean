@@ -195,8 +195,9 @@ private partial def beyond (base env : Environment) (root : Name) : Except Strin
   return (← (visit root).run ({},#[])).2.2
 
 /-- Runs the jobs on several threads, and `take` on their results in the order of the jobs. Every
-job starts from the present environment and leaves it as it is. -/
-private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (take : Nat → α → TermElabM Unit) :
+job starts from the present environment and leaves it as it is. A result that is `enough` for a run
+that stops at the first open condition does not wait for the jobs before it. -/
+private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (enough : α → Bool) (take : Nat → α → TermElabM Unit) :
     TermElabM Unit := do
   let stop ← IO.CancelToken.new
   let (tctx,tst,mctx,mst) := (← readThe Term.Context,← getThe Term.State,← readThe Meta.Context,← getThe Meta.State)
@@ -214,6 +215,13 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (t
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
+    if hence.core.first.get (← getOptions) then
+      let mut left := done.toList.zipIdx
+      while !left.isEmpty do
+        let tasks := left.map fun (p,i) => p.result?.map ((i,·))
+        let some (i,r) ← (if h : 0 < tasks.length then some <$> IO.waitAny tasks h else pure none) | break
+        if let some (.ok a) := r then if enough a then take i a
+        left := left.filter (·.2 != i)
     for i in [0:jobs.size] do
       let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
       match r with
@@ -230,8 +238,8 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
   logInfoAt s.ref m!"hence-open {{d with contract := s.contract}.json.compress}"
   if hence.core.first.get (← getOptions) then throwErrorAt s.ref "stopped at the first open condition"
 
-/-- The gas of one round of every loop. A round is explored with a price that
-exceeds everything else. A loop inside of another one is priced first. -/
+/-- The gas of one round of every loop whose hints do not name it. A round is explored with a price
+that exceeds everything else. A loop inside of another one is priced first. -/
 def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
   let starts := (Exec.ways p).map fun w => (w.route p).start
   let huge := 2^64
@@ -243,9 +251,9 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec
       | .error _ => []
     cuts.map fun c =>
       let most := rounds.foldl (fun m (pc,spent) => if pc = c.pc then max m spent else m) 0
-      if most < huge then {c with price := most} else c
+      if c.price = huge && most < huge then {c with price := most} else c
   (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
-    (cuts.map ({· with price := huge}))
+    (cuts.map fun c => if c.bound > 0 && c.price = 0 then {c with price := huge} else c)
 
 /-- The parts of a specification that conditions mention. -/
 private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do
@@ -428,7 +436,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
   let old := (← getTraces).size
   let said := (← Core.getMessageLog).toList.length
   let lists ← IO.mkRef #[]
-  together jobs fun i out => do
+  together jobs (!·.debts.isEmpty) fun i out => do
     -- a job starts with the messages and traces that were there before
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
@@ -631,7 +639,8 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
         budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
           package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
           method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
-          first := first, homes := homes, limits := s.P.limits} row
+          first := first, homes := homes
+          limits := if (Exec.Way.method m).doors s.P = [0] then s.P.limits else []} row
         skip := skip ++ [j]
         mine := mine.push R
         here := here.push ⟨global never_⟩
