@@ -237,7 +237,7 @@ def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode]
 
 /-- Conjunctions, membership and bit tests of a path. -/
 def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
-  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``ne_eq,
+  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
   ``List.drop_zero]
 
@@ -1108,7 +1108,19 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let g ← nameAtoms k.inputs k.start g wf σ
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← entries k g (.fvar valid) | return
-  arith g
+  -- a bound without unknowns is decided
+  let goal ← instantiateMVars (← g.getType)
+  let_expr And law rank := goal | arith g
+  if !rank.hasFVar then
+    for g in ← g.applyConst ``And.intro do arith g
+  else if let some g ← observing? (solver g law) then arith g
+  else arith g
+where
+  solver (g : MVarId) (law : Expr) : MetaM MVarId := do
+    let_expr And _ main := law | throwError "one condition"
+    unless [``Math.Top,``Math.Octave.Inv,``Math.Halving.Inv].any main.isAppOf do throwError "no solver"
+    let [g] ← g.applyConst ``Spec.regroup | throwError "regroup"
+    return g
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do

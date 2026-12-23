@@ -112,7 +112,8 @@ def head (cut loop : Json) : Except String Cut := do
     for i in list loop "invariant" do
       let l ← law i
       own := if own = .yes then l else .and own l
-    let both := fun (l : Law) => if own = .yes then l else .and l own
+    -- the solver's own part comes last, where the tactic finds it
+    let both := fun (l : Law) => if own = .yes then l else .and own l
     let curve : M (List Num × Num × Num) := do
       let c ← loop.getObjVal? "constraint"
       let below ← (list c "below").mapM num
@@ -138,7 +139,8 @@ def head (cut loop : Json) : Except String Cut := do
       let first :: more := xs.zipIdx | throw "no unknown"
       let x := more.foldl (fun e (y,i) => .op .add e (.op .mul (.lit (2^(256*i))) y)) first.1
       let get := fun (k : String) => (solver.2.lookup k).getD 0
-      return (both (.and (.top p m c x) (.rel .le x (.lit (2^(get "bits" - 1))))),
+      let size := Law.rel .le x (.lit (2^(get "bits" - 1)))
+      return (.and (if own = .yes then size else .and own size) (.top p m c x),
         .newton (get "degree") (get "order") (get "precision") p m c x,bound.getD (get "rounds" + 1))
     | _ => do
       let some n := bound | throw "a loop needs a bound"

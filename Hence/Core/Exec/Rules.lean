@@ -174,6 +174,9 @@ theorem cons_eq {α : Type} {x x' : α} {xs xs' : List α} (h : x = x') (k : xs 
 theorem log_eq {a a' : Nat} {t t' : List Nat} {d d' : EVM.Bytes} (h : a = a') (k : t = t')
     (l : d = d') : EVM.Storage.Log.mk a t d = EVM.Storage.Log.mk a' t' d' := by rw [h,k,l]
 
+/-- Puts the condition of a solver next to its measure. -/
+theorem regroup {o m r : Prop} (h : (m ∧ r) ∧ o) : (o ∧ m) ∧ r := ⟨⟨h.2,h.1.1⟩,h.1.2⟩
+
 theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a = x)
     (no : ¬ q → a = y) : a = if q then x else y := by
   by_cases h : q
@@ -182,6 +185,21 @@ theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a 
 
 @[core_flow] theorem bool_num (q : Prop) [Decidable q] : ((if q then 1 else 0) = 0) ↔ ¬ q := by
   split <;> simp_all
+
+/-! Conditions of a specification are numbers. `and` and `or` choose between them. -/
+
+@[core_flow] theorem both_not (q : Prop) [Decidable q] (x : Option Nat) :
+    ((if q then some 0 else x) = some 1) ↔ ¬ q ∧ x = some 1 := by split <;> simp_all
+@[core_flow] theorem both_yes (q : Prop) [Decidable q] (x : Option Nat) :
+    ((if q then x else some 0) = some 1) ↔ q ∧ x = some 1 := by split <;> simp_all
+@[core_flow] theorem either_yes (q : Prop) [Decidable q] (x : Option Nat) :
+    ((if q then some 1 else x) = some 1) ↔ q ∨ x = some 1 := by split <;> simp_all
+@[core_flow] theorem either_not (q : Prop) [Decidable q] (x : Option Nat) :
+    ((if q then x else some 1) = some 1) ↔ ¬ q ∨ x = some 1 := by split <;> simp_all
+
+theorem both_num (p q : Prop) [Decidable p] [Decidable q] :
+    (((if p then 1 else 0) &&& (if q then 1 else 0)) = 0) ↔ ¬ (p ∧ q) := by
+  by_cases p <;> by_cases q <;> simp_all
 
 @[core_flow] theorem run_stop (back : List Nat → Frame → Flow) :
     Body.stop.run p first c f back next = next f := rfl

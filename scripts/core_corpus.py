@@ -55,6 +55,10 @@ def lean(source, output):
     gas = [(m["signature"], m["gas"]["max"]) for m in hints["methods"]]
     idle = max([1000, *(g for _, g in gas)])
     layout = hints["layout"]
+    text, loops = "", ""
+    if hints["loops"]:
+        heads = {"cuts": [c for c in hints["cuts"] if c["kind"] == "loop"], "loops": hints["loops"]}
+        text, loops = f"def hints : String := {json.dumps(json.dumps(heads))}\n", " loops hints"
     return f"""import Hence.Core.Exec.Verify
 open Hence.Core
 set_option linter.all false
@@ -66,7 +70,7 @@ def package : Package :=
    layout := {{entries := [{", ".join(map(entry, layout["entries"]))}], tagBytes := {layout["tagBytes"]}}},
    places := [{", ".join(map(place, places))}],
    gas := [{", ".join(f"({json.dumps(s)}, {g})" for s, g in gas)}], idle := {idle}}}
-core_runtime verified for package
+{text}core_runtime verified for package{loops}
 end Corpus
 """
 
