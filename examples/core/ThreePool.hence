@@ -39,9 +39,7 @@ contract ThreePool {
   invariant 0 < startA && startA < maxA && 0 < endA && endA < maxA
   invariant feeRate <= maxFee && adminShare <= parts
   invariant nextFee <= maxFee && nextAdminShare <= parts
-  invariant reserve[dai] * unit[dai] <= cap
-  invariant reserve[usdc] * unit[usdc] <= cap
-  invariant reserve[usdt] * unit[usdt] <= cap
+  invariant each k in Coin { reserve[k] * unit[k] <= cap }
 
   event TokenExchange(indexed address, Coin@int128, UInt, Coin@int128, UInt)
   event AddLiquidity(indexed address, UInt[Coin], UInt[Coin], UInt, UInt)
@@ -57,6 +55,8 @@ contract ThreePool {
 
   // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
   // S is the sum and P the product of the balances.
+  // The level and the balances are the exact solutions, rounded to whole units.
+  // The 2020 contract stops an iteration instead, so some of its results differ.
   curve level(x: UInt[Coin], A: UInt) = D {
     let S = sum k in Coin { x[k] }
     let Q = 27 * product k in Coin { x[k] }
