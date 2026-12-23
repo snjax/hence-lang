@@ -178,7 +178,7 @@ macro "convex_shape" : tactic => `(tactic|
    · simp only [Convex.order,List.getD_cons_succ,List.getD_cons_zero,List.getD_nil]
      first
      | (split <;> decide)
-     | (rw [ite_eq_left] <;> first | decide | exact Nat.zero_le _ | exact Nat.le_mul_of_pos_left _ (by assumption) | omega | grind)
+     | (rw [ite_eq_left] <;> first | decide | exact Nat.zero_le _ | exact Nat.le_mul_of_pos_left _ (by nat_positive) | omega | grind)
    · decide))
 
 end Hence.Core.Math.Poly
