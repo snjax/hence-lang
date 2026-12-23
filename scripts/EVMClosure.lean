@@ -16,6 +16,8 @@ open Lean
 run_meta do
   let env ← getEnv
   let mut pending := [``Hence.EVM.run, ``Hence.EVM.Storage.run,
+    -- The semantics take the hash as an argument. This is the deployed one.
+    ``Hence.EVM.Hash.keccak,
     ``Hence.EVM.Deployment.run, ``Hence.EVM.Create.address,
     ``Hence.World.Execution.run, ``Hence.World.Execution.Creation.run,
     ``Hence.World.Execution.LocalCreate.run, ``Hence.World.Execution.series]
@@ -39,6 +41,10 @@ run_meta do
       throwError "dependency outside the model and Lean Init: {name} in {mod}"
     let some info := env.find? name | throwError "unknown declaration {name}"
     if info.isTheorem then continue
+    -- A definition that fixes the hash would escape theorems about every hash.
+    if name != ``Hence.EVM.Hash.keccak &&
+        info.getUsedConstantsAsSet.contains ``Hence.EVM.Hash.keccak then
+      throwError "{name} fixes the hash instead of taking it as an argument"
     pending := info.getUsedConstantsAsSet.toList ++ pending
     if info.isCtor || (info matches .recInfo _) || env.isProjectionFn name ||
         isAuxRecursor env name then

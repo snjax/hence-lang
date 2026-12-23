@@ -1,4 +1,4 @@
-"""Replay Stable bundles on fresh Cancun chains against the BETA.md economics.
+"""Replay Stable bundles on fresh Cancun chains against the economics in design/legacy-evidence.md.
 
 Supply the original directory, one or more edited directories, or both.
 Example: python3 -B scripts/test_pool_settlement.py .work/Original --fee .work/Fee

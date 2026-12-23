@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -188,7 +189,7 @@ class Evidence(unittest.TestCase):
     def test_composition_and_compatibility(self):
         commands = [row[2:] for row in beta_ci.SUITES["compiler"]]
         self.assertIn(("untrusted/replay_alpha.py", "--compat"), commands)
-        commands = [row[2:] for row in beta_ci.SUITES["cancun"]]
+        commands = [row[2:] for row in beta_ci.SUITES["cancun-programs"]]
         for stage in [
             ("scripts/test_affine_chain.py", "--linked", "--gas"),
             ("scripts/test_auto_share_ledger.py", "--linked", "--gas"),
@@ -207,7 +208,7 @@ class Evidence(unittest.TestCase):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:
             paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/cancun.json"
+            path = Path(tmp) / "checks/cancun-market.json"
             data = json.loads(path.read_text())
             stages = data["stages"]
             commands = [row["command"][2:] for row in stages]
@@ -256,12 +257,54 @@ class Evidence(unittest.TestCase):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:
             paths = self.reports(Path(tmp), current)
-            path = Path(tmp) / "checks/holdouts.json"
-            data = json.loads(path.read_text())
-            self.assertEqual(data["stages"].pop()["command"], ["bash", "npm/holdouts.sh", "--third"])
-            path.write_text(json.dumps(data))
-            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
-                beta_ci.reconcile(paths, current)
+            for name, command in (("holdouts", ["bash", "npm/holdouts.sh"]),
+                                  ("holdouts-third", ["bash", "npm/holdouts.sh", "--third"])):
+                path = Path(tmp) / f"checks/{name}.json"
+                with self.assertRaisesRegex(ValueError, f"missing checks for {name}"):
+                    beta_ci.reconcile([p for p in paths if p != path], current)
+                saved = path.read_text()
+                data = json.loads(saved)
+                self.assertEqual(data["stages"].pop()["command"], command)
+                path.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, "incomplete stage list"):
+                    beta_ci.reconcile(paths, current)
+                path.write_text(saved)
+
+    def test_core_library_runs_on_every_push(self):
+        self.assertIn("core-library", beta_ci.jobs(False)["checks"])
+        # The first stage builds the modules that the second one imports.
+        self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"]],
+                         ["scripts/test_core_library.py", "tests/CoreMath.lean", "scripts/test_core_math.py"])
+
+    def test_stable_jobs_cover_every_variant_once(self):
+        source = (beta_ci.ROOT / "scripts/beta_pools.py").read_text()
+        edits = re.findall(r'^    "(\w+)": \[', source.split("EDITS = {", 1)[1].split("\n}", 1)[0], re.M)
+        self.assertIn('CASES = ("baseline", *EDITS, "combined")', source)
+        found, folders = [], []
+        for name, commands in beta_ci.SUITES.items():
+            if name.startswith("stable-"):
+                install, command = commands
+                self.assertEqual(install, beta_ci.ANVIL)
+                script, full, out, folder, only, *cases = command[2:]
+                self.assertEqual((script, full, out, only), ("scripts/beta_pools.py", "--full", "--out", "--only"))
+                found += cases
+                folders.append(folder)
+        self.assertCountEqual(found, ["baseline", *edits, "combined"])
+        self.assertEqual(len(found), 8)
+        self.assertEqual(len(set(folders)), len(folders))
+
+    def test_workflow_runs_every_suite(self):
+        every = beta_ci.jobs(True)
+        self.assertCountEqual([*every["checks"], *every["installed"], "archive"], beta_ci.SUITES)
+        self.assertLessEqual(set(beta_ci.jobs(False)["checks"]), set(every["checks"]))
+        for commands in beta_ci.SUITES.values():
+            # A job that needs Anvil installs the pinned version first.
+            if any("--anvil" in c for c in commands):
+                self.assertEqual(commands[0], beta_ci.ANVIL)
+        workflow = (beta_ci.ROOT / ".github/workflows/beta.yml").read_text()
+        for name in ("checks", "installed"):
+            self.assertEqual(workflow.count(f"suite: ${{{{ fromJSON(needs.plan.outputs.{name}) }}}}"), 1)
+        self.assertIn("needs: [plan, archive, check, installed]", workflow)
 
     def test_archive_replacement(self):
         with TemporaryDirectory() as tmp:

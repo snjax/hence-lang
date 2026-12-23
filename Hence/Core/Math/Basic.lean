@@ -24,6 +24,33 @@ theorem IsMax.isMin {P : Nat → Prop} {t : Nat} (down : Down P) (h : IsMax P t)
   ⟨fun p => by have := h.2 _ p; omega,
     fun z out => Nat.lt_of_not_le fun le => out (down z t le h.1)⟩
 
+/-- `min ? P` is undefined only for an empty set. -/
+theorem isMin_exists {P : Nat → Prop} : (∃ t, IsMin P t) ↔ ∃ z, P z := by
+  refine ⟨fun ⟨t,h⟩ => ⟨t,h.1⟩,fun ⟨z,h⟩ => ?_⟩
+  induction z using Nat.strongRecOn with
+  | ind z ih =>
+    by_cases low : ∃ y, y < z ∧ P y
+    · obtain ⟨y,lt,p⟩ := low
+      exact ih y lt p
+    · exact ⟨z,h,fun y p => Nat.le_of_not_lt fun lt => low ⟨y,lt,p⟩⟩
+
+/-- `max ? P` is undefined only for an empty or an unbounded set. -/
+theorem isMax_exists {P : Nat → Prop} : (∃ t, IsMax P t) ↔ (∃ z, P z) ∧ ∃ b, ∀ z, P z → z ≤ b := by
+  refine ⟨fun ⟨t,h⟩ => ⟨⟨t,h.1⟩,t,h.2⟩,fun ⟨⟨z,p⟩,b,top⟩ => ?_⟩
+  obtain ⟨t,h⟩ := (isMin_exists (P := fun b => ∀ z, P z → z ≤ b)).mpr ⟨b,top⟩
+  refine ⟨t,?_,h.1⟩
+  apply Classical.byContradiction
+  intro out
+  have pos : t ≠ 0 := fun e => out (by
+    have := h.1 z p
+    have : z = t := by omega
+    exact this ▸ p)
+  have := h.2 (t-1) fun y q => by
+    have := h.1 y q
+    have : y ≠ t := fun e => out (e ▸ q)
+    omega
+  omega
+
 /-- Largest feasible point up to a bound, zero when there is none. A ghost
     term for invariants. No implementation evaluates it. -/
 def largest (P : Nat → Prop) [DecidablePred P] : Nat → Nat

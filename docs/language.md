@@ -4,6 +4,8 @@ Write a machine-readable whitepaper for your protocol. Define the state, public 
 
 An AI agent can generate and optimize the implementation. The verifier checks the resulting bytes against the same specification. A new build can reuse the economic proofs as long as it meets the same assumptions and preserves the observations they rely on.
 
+The beta engine will use the [Core language](core-language.md). This guide describes alpha.3.
+
 Start with a `.hence` file and the Auto profile for local state. Use [Fixed](fixed.md) for external calls. Its general interface embeds contracts in Lean. The [account book](fixed.md#building-the-token-from-a-specification) also accepts a `.hence` specification. The examples below use Auto.
 
 ## State and values

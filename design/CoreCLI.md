@@ -1,0 +1,56 @@
+# Connecting Core to the `hence` command
+
+Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/hence.py). The release stream owns this page and the wiring. The checker stream owns `scripts/core.py`, whose interface is defined in [untrusted/core_suite.py](../untrusted/core_suite.py).
+
+## Commands
+
+| Command | Effect with Core |
+| --- | --- |
+| `hence explain SOURCE --engine core` | Parses only. Prints the interface, the storage layout and every revert condition |
+| `hence build SOURCE PACKAGE --engine core` | Creates and verifies a package. Prints the gas bounds and the storage bound |
+| `hence verify SOURCE PACKAGE --engine core` | Rebuilds the claim from the source and the bytes. Hints and reports in the package are not trusted |
+
+`--block-gas-limit N` changes the limit from 30,000,000. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
+
+`hence` keeps exit code 1 for errors and passes on code 3 when the checker rejects a package, so a script can tell a failed proof from a broken installation.
+
+## Where the code goes
+
+1. Add `core` to `ENGINES`, and `--block-gas-limit` to `build` and `verify`.
+2. In `main`, reject every option Core does not define. One allowlist is enough, because the list of legacy options is closed.
+3. In `perform`, dispatch to `core.py` before `discover`. The source is already copied to a private file at that point, so parsing and proving read the same bytes.
+4. Render the revert table in one function used by both `explain` and `build`.
+
+## Routing without `--engine`
+
+| Stage | Rule |
+| --- | --- |
+| Until the `token` milestone passes | Core only with `--engine core`. All current defaults stay |
+| After it | A source that Core accepts goes to Core. Another source goes to its legacy profile, and the command prints which one and why Core declined |
+| Release | The same rule. Legacy profiles need an explicit `--engine` when Core also accepts the source |
+
+* The choice depends on the source alone, before any proof starts. A failed Core proof is an error. `hence` never retries with a legacy profile, because that would replace the requested claim with a weaker one.
+* `verify` without `--engine` on a package made by another profile stops and names the option to use. The files in a package can select an error message but never a weaker check.
+* The switch changes the meaning of `hence build Token.hence`. The installation tests, the examples in the documentation and [npm/test.sh](../npm/test.sh) need an explicit `--engine` in the same commit.
+
+## Output of `explain`
+
+Every entry lists all conditions, in the order they are checked. The example shows the intended format for one method of [Limits.hence](../examples/auto/Limits.hence).
+
+```text
+redeem(address,uint256) -> bool
+  Writes   quota(grantor, msg.sender)
+  Reverts
+    abi           value sent, short calldata or an address above 160 bits
+    static-write  called through STATICCALL
+    debit         quota(grantor, msg.sender) < amount            line 25
+    gas           less than the proved bound, printed by build
+```
+
+The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solution`, `result-width`, `abi`, `static-write`, `reentry`, `external-call` and `gas`. The list comes from the specification, so it is available before a build. At that point it can include conditions that never occur, such as a sum that always fits. The certificate lists only the conditions that the proof did not rule out, and says that the bytes revert in no other case. `build` prints that shorter list.
+
+## Open questions
+
+* **Trust options.** Core may use native evaluation and both solvers by default. Decide whether `--trust` narrows that set or disappears. The report lists what a proof used in either case.
+* **`prove`.** Properties of the model alone need a front end for Core specifications. The `property` milestone needs it.
+* **`upgrade`.** The `upgrade` milestone needs a command that verifies a migration between two packages.

@@ -16,7 +16,7 @@ For a new contract, start with the [Auto compiler](examples/auto/README.md). The
 
 To estimate audit scope, run `python3 scripts/count_evm.py --details`. It counts executable definitions in [EVM](Hence/EVM) and [World](Hence/World), including [local CREATE](Hence/World/LocalCreate.lean) and [transaction sequences](Hence/World/Series.lean). It reports input and storage validity predicates separately.
 
-Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lean dependencies of [eight entry points and two predicates](scripts/EVMClosure.lean). Shared definitions count once. Add `--details` to print declarations and source locations as JSON. The count excludes proofs, comments, empty lines and Lean directives. An audit must also cover DSL semantics, ABI rules, receipt comparison, certificate statements and the chosen trust mode.
+Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lean dependencies of [nine entry points and two predicates](scripts/EVMClosure.lean). Shared definitions count once. Add `--details` to print declarations and source locations as JSON. The count excludes proofs, comments, empty lines and Lean directives. An audit must also cover DSL semantics, ABI rules, receipt comparison, certificate statements and the chosen trust mode.
 
 ## Quickstart
 
@@ -229,3 +229,7 @@ The verifier checks the file list and sources against that commit, rebuilds it, 
 The `auto` profile supports [bytecode selection for a workload](scripts/hence.md#selecting-bytecode-under-load). In one [measurement](bench/auto.md#choice-of-transaction-history), deployment and 24 calls cost 677 234 gas with the selected `auto` build, 685 443 with Solar, 686 089 with Lithe and 716 069 with solc. Successful calls together saved 99 gas over Solar and 90 over Lithe. Failures cost 176 and 305 gas more respectively. Selection used the same workload as measurement.
 
 See the [Anvil commands and limitations](bench/results/README.md) and [results table](bench/results/summary.tsv) for successful and rejected calls. The measurements apply to the specified programs and inputs. Universal gas optimality remains unproved.
+
+## Licence
+
+Hence's own code is available under the [MIT licence](LICENSE). The repository also contains files from Curve, Uniswap and other projects, used for research and comparison. They keep their own terms, and the MIT licence does not cover them. See the [list of third-party files](design/third-party.md).

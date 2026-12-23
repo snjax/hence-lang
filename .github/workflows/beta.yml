@@ -10,11 +10,50 @@ permissions:
   contents: read
 
 jobs:
+  # Test the report rules once and read the job list from beta_ci.py.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      checks: ${{ steps.jobs.outputs.checks }}
+      installed: ${{ steps.jobs.outputs.installed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check the report generator
+        run: |
+          python3 -B untrusted/test_beta_ci.py
+          python3 -B untrusted/test_core_suite.py
+          python3 -B untrusted/test_property_pairs.py
+          python3 -B untrusted/core_suite.py --check
+      - id: jobs
+        run: python3 -B untrusted/beta_ci.py jobs ${{ github.event_name == 'workflow_dispatch' && '--candidate' || '' }} >> "$GITHUB_OUTPUT"
+
+  # Progress only. A candidate runs the strict core suite instead.
+  core-progress:
+    if: github.event_name != 'workflow_dispatch'
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/beta-setup
+      - name: Run the finished Core milestones
+        run: |
+          python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
+          python3 -B untrusted/core_suite.py --ready
+
   check:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["compiler","linked","engine","cancun","stable","gas"]' || '["compiler","linked","engine","cancun"]') }}
+        suite: ${{ fromJSON(needs.plan.outputs.checks) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -25,10 +64,6 @@ jobs:
       - name: Install solvers
         run: |
           python3 -m pip install --only-binary=:all: -r requirements-solvers.txt
-      - name: Check the report generator
-        run: |
-          python3 -B untrusted/test_beta_ci.py
-          python3 -B untrusted/test_property_pairs.py
       - name: Run ${{ matrix.suite }}
         run: python3 -B untrusted/beta_ci.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
@@ -67,11 +102,11 @@ jobs:
 
   installed:
     if: github.event_name == 'workflow_dispatch'
-    needs: archive
+    needs: [plan, archive]
     strategy:
       fail-fast: false
       matrix:
-        suite: [protocols, holdouts, properties]
+        suite: ${{ fromJSON(needs.plan.outputs.installed) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -99,7 +134,7 @@ jobs:
 
   summary:
     if: github.event_name == 'workflow_dispatch'
-    needs: [archive, check, installed]
+    needs: [plan, archive, check, installed]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6

@@ -202,12 +202,19 @@ theorem hashedSlot_bit {n h i : Nat} (hn : n ≤ 161) (hi : i < 2^n) :
     Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hi (Nat.pow_le_pow_right (by decide) hn))
   rw [hashedSlot,Nat.testBit_xor,Nat.testBit_or,this,Nat.testBit_two_pow_self]; rfl
 
+/-- The regions are disjoint for every hash value, with no assumption. -/
+theorem hashedSlot_ne {n x h i : Nat} (hx : x.testBit 161 = false) (hn : n ≤ 161) (hi : i < 2^n) :
+    x ≠ hashedSlot h i := by
+  intro eq
+  rw [eq,hashedSlot_bit hn hi] at hx
+  contradiction
+
 theorem hashedSlot_lt {n h i : Nat} (hh : h < modulus) (hn : n ≤ 161) (hi : i < 2^n) :
     hashedSlot h i < modulus :=
   Nat.xor_lt_two_pow (Nat.or_lt_two_pow (Nat.pow_lt_pow_right (by decide) (by decide)) hh)
     (Nat.lt_of_lt_of_le hi (Nat.pow_le_pow_right (by decide) (by omega)))
 
-private theorem low_bit {x : Nat} (h : x % 2^162 < 2^161) : x.testBit 161 = false := by
+theorem low_bit {x : Nat} (h : x % 2^162 < 2^161) : x.testBit 161 = false := by
   have := Nat.testBit_mod_two_pow x 162 161
   rw [Nat.testBit_lt_two_pow h] at this
   simpa using this.symm
@@ -333,6 +340,25 @@ theorem Layout.slot_inj (wf : L.WellFormed) {asked : List Bytes}
         have fld : c.field = d.field := xor_cancel eq
         cases c; cases d; simp_all
       · exact (safe ⟨p,ac p hp,q,ad q hq,same,roots⟩).elim
+
+/-- Records with one preimage, or none, need no assumption about the hash. -/
+theorem Layout.slot_inj_same (wf : L.WellFormed) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
+    (same : L.preimage c = L.preimage d) (eq : L.slot c = L.slot d) : c = d := by
+  refine Layout.slot_inj wf (asked := (L.preimage c).toList) ?_ vc vd
+    (fun p hp => by simp [hp]) (fun p hp => by simp [same,hp]) eq
+  rintro ⟨p,hp,q,hq,ne,_⟩
+  simp only [Option.mem_toList] at hp hq
+  exact ne (Option.some.inj (hp.symm.trans hq))
+
+/-- A direct cell aliases no other cell, for every hash and with no assumption
+    about collisions. -/
+theorem Layout.slot_inj_direct (wf : L.WellFormed) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
+    (direct : L.preimage c = none) (eq : L.slot c = L.slot d) : c = d := by
+  refine Layout.slot_inj wf (asked := (L.preimage d).toList) ?_ vc vd
+    (fun p hp => by rw [direct] at hp; contradiction) (fun p hp => by simp [hp]) eq
+  rintro ⟨p,hp,q,hq,ne,_⟩
+  simp only [Option.mem_toList] at hp hq
+  exact ne (Option.some.inj (hp.symm.trans hq))
 
 theorem Layout.slot_eq_iff (wf : L.WellFormed) {asked : List Bytes}
     (safe : ¬ Collides H L.fieldBits asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)

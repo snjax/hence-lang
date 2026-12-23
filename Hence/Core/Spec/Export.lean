@@ -1,4 +1,5 @@
 import Hence.Core.Spec.Source
+import Hence.Core.Spec.Reverts
 import Lean.Data.Json
 
 /-!
@@ -82,14 +83,17 @@ private def Step.fields : Step → List (String × Json)
   | .create c inputs args v => [("op","create"),("contract",c),("inputs",list Slot.json inputs),
       ("args",list Expr.json args),("value",v.json)]
 
+private def named (names : List String) : List (String × Json) :=
+  if names.isEmpty then [] else [("names",list Json.str names)]
+
 def Body.json : Body → List Json
   | .stop => []
   | .ret es => [.mkObj [("op","return"),("values",list Expr.json es)]]
-  | .step line s rest => .mkObj (("line",nat line) :: s.fields) :: rest.json
+  | .step line names s rest => .mkObj (("line",nat line) :: named names ++ s.fields) :: rest.json
   | .branch line c yes no rest => .mkObj [("line",nat line),("op","branch"),("test",c.json),
       ("yes",.arr yes.json.toArray),("no",.arr no.json.toArray)] :: rest.json
-  | .inline line name args body rest => .mkObj [("line",nat line),("op","inline"),("name",name),
-      ("args",list Expr.json args),("body",.arr body.json.toArray)] :: rest.json
+  | .inline line name names args body rest => .mkObj (named names ++ [("line",nat line),("op",.str "inline"),
+      ("name",.str name),("args",list Expr.json args),("body",.arr body.json.toArray)]) :: rest.json
 
 private def Method.json (m : Method) : Json := .mkObj
   [("name",m.name),("signature",m.canonical),("line",nat m.line),("inputs",list Slot.json m.inputs),
@@ -120,5 +124,13 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
+
+/-- For `hence explain`. The list can contain conditions that never occur. -/
+def Spec.revertsJson (p : Spec) : Lean.Json :=
+  let row : String × String × Nat → Lean.Json := fun (kind,condition,line) => .mkObj
+    [("kind",kind),("condition",condition),("line",if line == 0 then .null else Spec.nat line)]
+  Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
+    ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
+      [("gas","less gas than the proved bound",0)]))]) p.reverts
 
 end Hence.Core

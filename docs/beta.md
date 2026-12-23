@@ -1,0 +1,32 @@
+# Moving to the beta
+
+The beta is not released. Its [engine](../design/Core.md) has not certified a contract yet, so there is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+
+## What you can do now
+
+1. **Keep the approved source.** Every package is rebuilt from its `.hence` file. A package made by one engine is not meant to verify with another.
+2. **Name the engine in scripts.** Write `hence build Token.hence out --engine auto` instead of relying on the default. The default choice will change during the beta, and an explicit name keeps your build the same.
+3. **Prefer `.hence` over Lean.** Contracts written in Lean for the Fixed profile have no automatic conversion.
+4. **Write equations, not algorithms.** `let q = max ? { q * price <= budget }` describes a result. An iteration limit or a starting guess describes one way to compute it, and the beta language has neither.
+5. **State only limits that belong to the protocol.** Do not add a cap to make a proof easier unless users should see it. If a total really has a limit, declare it.
+6. **Treat alpha deployments as trials.** The storage layouts differ, so do not plan to replace the code behind an alpha contract with a beta build.
+
+## Planned differences
+
+The [Core language](core-language.md) page describes the source format of the beta.
+
+| Topic | Alpha.3 | Beta (pending) |
+| --- | --- | --- |
+| Engine | Chosen from about twenty profiles | One engine. Alpha profiles remain as regressions |
+| Approvals in `Token.hence` | Indexed build: a new spender can be refused when all IDs are taken. Account book: histories assume separated keys | Neither the refusal nor the assumption. A proved bound on hash collisions |
+| Gas | `--qualify` or `--gas` on request | Every build proves a bound within a block limit |
+| Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
+| Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
+| Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
+| Trust | Kernel by default, `--trust` for more | Native evaluation and solvers allowed, listed per package |
+
+## Spelling
+
+`UInt` is the number type. Older sources with `Nat` still parse in alpha.3 and mean the same. Use `UInt` in new files.
+
+For the step from alpha.2 to alpha.3, see the [alpha release notes](alpha.md#upgrading-from-alpha2).

@@ -20,7 +20,7 @@ MODELS = {
         "Bytes": ["Bytes:write"],
         "Machine": ["Input:run"],
         "Keccak": ["laneMask:keccak"],
-        "Storage": ["Env:State", "State.touch:run"],
+        "Storage": ["Hash:State", "State.touch:run"],
         "Deployment": ["AccessList:run"],
         "CreateAddress": ["width:address"],
     },
@@ -36,7 +36,7 @@ MODELS = {
     },
 }
 
-DEFINITION = re.compile(r"^(?:private +)?(?:def|abbrev|structure|inductive) +(\S+)")
+DEFINITION = re.compile(r"^(?:private +)?(?:def|abbrev|structure|inductive|class|instance) +(\S+)")
 TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|--|/-|-/|[^"\-/]+|.')
 
 

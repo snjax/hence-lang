@@ -69,7 +69,7 @@ npm run bundle
 npm test -- --packed
 ```
 
-The archive is written to `dist/`. The prepare script packs tracked engine inputs from your working tree. It checks the SHA-256 of the pinned python-build-standalone distribution and solver wheels and checks their versions against `requirements-solvers.txt`. It caches downloads under `.work/npm-cli/`. The runtime license is in `python/lib/python3.12/LICENSE.txt`. Solver notices are in its `site-packages` directory.
+The archive is written to `dist/`. The prepare script packs tracked engine inputs from your working tree. It checks the SHA-256 of the pinned python-build-standalone distribution and solver wheels and checks their versions against `requirements-solvers.txt`. It caches downloads under `.work/npm-cli/`. Hence's own code is under the MIT licence. The runtime license is in `python/lib/python3.12/LICENSE.txt`, solver notices are in its `site-packages` directory, and `npm/licenses` covers the libraries linked into them. The [list of third-party files](../design/third-party.md) names all components.
 
 `npm test` builds a new archive and tests it in a temporary npm prefix. The test blocks system Python, verifies a contract and a property, rejects a changed source, checks both solver policies and compares their bytecode. It also checks the ShareBurn example. Run `npm test -- --packed` to reuse an existing archive. The package is private to prevent accidental registry publication.
 

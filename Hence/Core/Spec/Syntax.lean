@@ -223,17 +223,17 @@ inductive Step where
   | create (contract : String) (inputs : List Slot) (args : List Expr) (value : Expr)
   deriving Repr, DecidableEq
 
-/-- `line` is the source line, for diagnostics only. -/
+/-- The source line and the names of the new variables are for diagnostics only. -/
 inductive Body where
   /-- The end of a block. Execution continues after it. -/
   | stop
   | ret (values : List Expr)
-  | step (line : Nat) (s : Step) (rest : Body)
+  | step (line : Nat) (names : List String) (s : Step) (rest : Body)
   /-- Names bound inside a branch are not visible in `rest`. -/
   | branch (line : Nat) (test : Expr) (yes no rest : Body)
   /-- A transition used by another one. `body` sees only `args`. Its results
       become the next variables of `rest`. -/
-  | inline (line : Nat) (name : String) (args : List Expr) (body rest : Body)
+  | inline (line : Nat) (name : String) (names : List String) (args : List Expr) (body rest : Body)
   deriving Repr, DecidableEq
 
 structure Method where

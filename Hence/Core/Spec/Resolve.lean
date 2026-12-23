@@ -1,5 +1,6 @@
 import Hence.Core.Spec.Syntax
 import Hence.Core.Spec.Parse
+import Hence.Core.Spec.Check
 
 /-!
 From the surface tree to a specification. Names get their declarations, finite
@@ -18,6 +19,14 @@ inductive Kind where
   /-- An entity or an endpoint. -/
   | named (type : String)
   deriving DecidableEq, Repr
+
+def Kind.print : Kind → String
+  | .nat => "a number"
+  | .bool => "a condition"
+  | .address => "address"
+  | .bytes32 => "bytes32"
+  | .text n => s!"String[{n}]"
+  | .index x | .named x => x
 
 /-- The kind of a value, or of each member of a family over `set`. -/
 structure Shape where
@@ -150,6 +159,7 @@ def compute (o : Op) (x y : Expr) : Expr :=
   | .pow, .lit a, .lit b => if a.log2 * b < 4096 then .lit (a^b) else .op o x y
   | .add, .lit a, .lit b => .lit (a+b)
   | .mul, .lit a, .lit b => .lit (a*b)
+  | .mul, .lit 1, e | .mul, e, .lit 1 => e
   | .sub, .lit a, .lit b => if b ≤ a then .lit (a-b) else .op o x y
   | .div, .lit a, .lit b => if b = 0 then .op o x y else .lit (a/b)
   | _, _, _ => .op o x y
@@ -181,7 +191,7 @@ def Globals.cast (g : Globals) (want : Shape) (v : Val) : M Val := do
   if let (.index set, .nat, [.lit n]) := (want.kind,v.kind,v.exprs) then
     unless n < (← g.size set) do throw s!"{n} is outside {set}"
     return {v with toShape := want}
-  unless g.fits want.kind v.kind do throw s!"expected {repr want.kind}, found {repr v.kind}"
+  unless g.fits want.kind v.kind do throw s!"expected {want.kind.print}, found {v.kind.print}"
   return {v with toShape := want}
 
 def Globals.comparable (g : Globals) (a b : Val) : Bool :=
@@ -195,7 +205,7 @@ def pick (i : Expr) (es : List Expr) : Expr :=
   | .lit n => es[n]?.getD (.lit 0)
   | _ => match es.reverse with
     | [] => .lit 0
-    | last :: more => (more.reverse.zipIdx).foldr (fun (e,k) rest => .ite (.op .eq i (.lit k)) e rest) last
+    | last :: more => if more.all (· == last) then last else (more.reverse.zipIdx).foldr (fun (e,k) rest => .ite (.op .eq i (.lit k)) e rest) last
 
 def Globals.load (g : Globals) (p : Place) : M Val := do
   match p.set with
@@ -257,7 +267,7 @@ def Globals.term (g : Globals) (sc : Scope) : Nat → Term → M Val
         unless vs.length == ps.length do throw s!"{f} takes {ps.length} arguments"
         return ← g.term {names := (ps.map (·.name)).zip vs, depth := sc.depth} n body
       if (g.curves.lookup f).isSome then throw s!"compare {f}(…) with a number"
-      let some type := g.types.lookup f | throw s!"unknown function {f}"
+      let some type := g.types.lookup f | throw s!"unknown function or transition {f}, a transition is declared before it is used"
       let [a] := args | throw s!"{f} takes one argument"
       let v ← g.term sc n a
       unless g.root v.kind == type.key.kind do throw s!"wrong argument to {f}"
@@ -438,27 +448,39 @@ def Mode.enter (m : Mode) (body : List Stmt) : M Mode := do
 
 abbrev Wrap := Body → Body
 
-private def steps (line : Nat) (ss : List Step) : Wrap := fun rest => ss.foldr (.step line) rest
+private def steps (line : Nat) (ss : List Step) : Wrap := fun rest => ss.foldr (.step line []) rest
+
+/-- Members of a family `x` are called `x[0]`, `x[1]` and so on. -/
+private def labels (names : List String) (vs : List Val) : List String :=
+  (names.zip vs).flatMap fun (x,v) => match v.set with
+    | none => [x]
+    | some _ => (List.range v.exprs.length).map fun k => s!"{x}[{k}]"
+
+private def binds (line : Nat) (names : List String) (es : List Expr) : Wrap := fun rest =>
+  (es.zipIdx).foldr (fun (e,k) rest => .step line (names[k]?).toList (.bind e) rest) rest
 
 /-- Put `rest` at the end of a block without `return`. -/
 def Body.then (rest : Body) : Body → Body
   | .stop => rest
   | .ret es => .ret es
-  | .step l s b => .step l s (Body.then rest b)
+  | .step l xs s b => .step l xs s (Body.then rest b)
   | .branch l c a b k => .branch l c a b (Body.then rest k)
-  | .inline l x es a k => .inline l x es a (Body.then rest k)
+  | .inline l x xs es a k => .inline l x xs es a (Body.then rest k)
 
 /-- Replace the last `return` of a block by bindings. -/
-def Body.yield (line : Nat) : Body → M (Wrap)
+def Body.yield (line : Nat) (name : String) : Body → M (Wrap)
   | .stop => throw "expected a return"
-  | .ret es => pure (steps line (es.map .bind))
-  | .step l s b => do let w ← Body.yield line b; return fun rest => .step l s (w rest)
-  | .branch l c a b k => do let w ← Body.yield line k; return fun rest => .branch l c a b (w rest)
-  | .inline l x es a k => do let w ← Body.yield line k; return fun rest => .inline l x es a (w rest)
+  | .ret es => pure (binds line [name] es)
+  | .step l xs s b => do let w ← Body.yield line name b; return fun rest => .step l xs s (w rest)
+  | .branch l c a b k => do
+    if a.returns || b.returns then throw s!"line {l}: a member of a family returns only at its end"
+    let w ← Body.yield line name k
+    return fun rest => .branch l c a b (w rest)
+  | .inline l x xs es a k => do let w ← Body.yield line name k; return fun rest => .inline l x xs es a (w rest)
 
 mutual
 /-- Evaluate a right-hand side. The flag tells whether the results are already variables. -/
-def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) :
+def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names : List String := []) :
     Nat → Source → M (Wrap × Scope × List Val × Bool)
   | 0, _ => throw "transitions are nested too deeply"
   | n+1, s => do
@@ -473,8 +495,9 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) :
       let mut inner := start
       for (p,v) in tr.params.zip vs do inner ← inner.bind g p.name v
       let (body,out,_) ← block (← m.enter tr.body) earlier inner n tr.body
+      if out.isSome && body.falls then throw s!"{f} does not return a value on every path"
       let (rs,sc) ← g.fresh sc (out.getD [])
-      return (.inline line f es body,sc,rs,true)
+      return (.inline line f (labels names rs) es body,sc,rs,true)
     | .term (.tuple ts) => return (id,sc,← ts.mapM (g.expr sc),false)
     | .term t => return (id,sc,[← g.expr sc t],false)
     | .choose _ _ => throw "`?` needs a name and a condition"
@@ -492,7 +515,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) :
         | some t => do (← g.expr sc t).nat
         | none => pure (.lit 0)
       let (vs,next) ← g.fresh sc p.outputs
-      return (.step line (.call (← target.one) p.sig es pay trust during),next,vs,true)
+      return (.step line (labels names vs) (.call (← target.one) p.sig es pay trust during),next,vs,true)
     | .create name args payment =>
       if m.view then throw "a view cannot create a contract"
       let some (slots,shapes,payable) := g.creations.lookup name | throw s!"unknown contract {name}"
@@ -502,7 +525,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) :
         | some t => do (← g.expr sc t).nat
         | none => pure (.lit 0)
       let (vs,next) ← g.fresh sc [⟨.address,none⟩]
-      return (.step line (.create name slots es pay),next,vs,true)
+      return (.step line (labels names vs) (.create name slots es pay),next,vs,true)
 
 /-- One statement other than `return`. -/
 def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt → M (Wrap × Scope × Returned)
@@ -515,20 +538,20 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
       if type.isSome then throw "a chosen number needs no type"
       let inner ← sc.bind g x (value .nat (.var sc.depth))
       let test ← (← g.expr inner test).bool
-      return (.step line (.choose (choiceOf how) test),{inner with depth := sc.depth+1},none)
+      return (.step line [x] (.choose (choiceOf how) test),{inner with depth := sc.depth+1},none)
     | .bind line xs type rhs =>
-      let (w,sc,vs,bound) ← source m defs sc line n rhs
+      let (w,sc,vs,bound) ← source m defs sc line xs n rhs
       unless xs.length == vs.length do throw s!"{xs.length} names for {vs.length} values"
       let vs ← match type, vs with
         | some t, [v] => do pure [← g.cast (← g.resolve t).toShape v]
         | none, vs => pure vs
         | _, _ => throw "one type for several values"
-      let (names,next,ss) ← if bound then pure (vs,sc,[]) else do
+      let (names,next,es) ← if bound then pure (vs,sc,[]) else do
         let (names,next) ← g.fresh sc (vs.map (·.toShape))
-        pure (names,next,vs.flatMap (·.exprs.map Step.bind))
+        pure (names,next,vs.flatMap (·.exprs))
       let mut out := next
       for (x,v) in xs.zip names do out ← out.bind g x v
-      return (w ∘ steps line ss,out,none)
+      return (w ∘ binds line (labels xs vs) es,out,none)
     | .gather line x i set body =>
       let m ← m.enter body
       let mut wrap : Wrap := id
@@ -539,7 +562,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         let start ← inner.bind g i (value (.index set) (.lit k))
         let (b,out,depth) ← block m defs start n body
         let some [⟨kind,none⟩] := out | throw "each member needs one value"
-        let w ← Body.yield line b
+        let w ← Body.yield line s!"{x}[{k}]" b
         let before := wrap
         wrap := fun rest => before (w rest)
         kinds := kinds ++ [kind]
@@ -571,7 +594,7 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
         let tests ← (conjuncts fuel t).mapM fun t => do (← g.expr sc t).bool
         return (steps line (tests.map (.require · reason)),sc,none)
       | test =>
-        let (w,next,vs,_) ← source m defs sc line n test
+        let (w,next,vs,_) ← source m defs sc line [] n test
         let [v] := vs | throw "expected a condition"
         return (w ∘ steps line [.require (← v.bool) reason],next,none)
     | .assign line place op rhs =>
@@ -585,20 +608,22 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
           | _ => pure none
         let wants := named.toList.flatMap fun x => m.wants.filter (mentions x fuel)
         match test, named, wants with
-        | none, _, [] => return (.step line (.write p.table p.keys (.solve (choiceOf how))),sc,none)
+        | none, _, [] => return (.step line [] (.write p.table p.keys (.solve (choiceOf how))),sc,none)
         | none, some x, w :: ws =>
           let inner := {sc with names := (x,value .nat (.var sc.depth)) :: sc.names}
           let test ← (← g.expr inner (ws.foldl (.bin "&&") w)).bool
-          return (steps line [.choose (choiceOf how) test,.write p.table p.keys (.set (.var sc.depth))],
+          return (fun rest => .step line [x] (.choose (choiceOf how) test)
+              (.step line [] (.write p.table p.keys (.set (.var sc.depth))) rest),
             {sc with depth := sc.depth+1},none)
         | some t, some x, _ =>
           let inner := {sc with names := (x,value .nat (.var sc.depth)) :: sc.names}
           let test ← (← g.expr inner t).bool
-          return (steps line [.choose (choiceOf how) test,.write p.table p.keys (.set (.var sc.depth))],
+          return (fun rest => .step line [x] (.choose (choiceOf how) test)
+              (.step line [] (.write p.table p.keys (.set (.var sc.depth))) rest),
             {sc with depth := sc.depth+1},none)
         | _, _, _ => throw "name the unknown with let first"
       | _, _ =>
-        let (w,next,vs,_) ← source m defs sc line n rhs
+        let (w,next,vs,_) ← source m defs sc line [] n rhs
         let [v] := vs | throw "expected one value"
         let v ← g.cast p.toShape v
         unless op == "=" || p.kind == .nat do throw s!"{op} needs numbers"
@@ -611,16 +636,16 @@ def statement (m : Mode) (defs : List Transition) (sc : Scope) : Nat → Stmt �
     | .emit line name args =>
       writable
       let some shapes := g.events.lookup name | throw s!"unknown event {name}"
-      return (.step line (.emit name (← g.arguments sc name shapes args)),sc,none)
+      return (.step line [] (.emit name (← g.arguments sc name shapes args)),sc,none)
     | .send line to amount =>
       writable
       let to ← g.cast ⟨.address,none⟩ (← g.expr sc to)
-      return (.step line (.send (← to.one) (← (← g.expr sc amount).nat)),sc,none)
+      return (.step line [] (.send (← to.one) (← (← g.expr sc amount).nat)),sc,none)
     | .perform line what =>
       if let .term (.app f _) := what then
-        unless defs.any (·.name == f) do throw s!"unknown transition {f}"
+        unless defs.any (·.name == f) do throw s!"unknown transition {f}, a transition is declared before it is used"
       else if let .term _ := what then throw "this statement has no effect"
-      let (w,next,_,_) ← source m defs sc line n what
+      let (w,next,_,_) ← source m defs sc line [] n what
       return (w,{sc with depth := next.depth},none)
     | .branch line test yes no =>
       let test ← (← g.expr sc test).bool
@@ -640,7 +665,7 @@ def block (m : Mode) (defs : List Transition) (sc : Scope) : Nat → List Stmt �
   | n+1, .ret line rhs :: rest => locate line do
     unless rest.isEmpty do throw "nothing can follow return"
     if let .choose .. := rhs then throw "name the chosen number with let first"
-    let (w,sc,vs,_) ← source m defs sc line n rhs
+    let (w,sc,vs,_) ← source m defs sc line [] n rhs
     return (w (.ret (vs.flatMap (·.exprs))),some (vs.map (·.toShape)),sc.depth)
   | n+1, s :: rest => do
     let (w,next,out) ← locate (lineOf s) (statement m defs sc n s)
