@@ -253,22 +253,29 @@ theorem picks_sound {s : State} {c : Ctx} {env : List Nat} {e : Expr} {k : Choic
         omega
     · cases h
 
-/-- No number satisfies the condition. -/
-def Expr.never (s : State) (c : Ctx) (env : List Nat) (e : Expr) : Bool :=
+/-- No number satisfies the condition, or there is no greatest one because all large numbers do. -/
+def Expr.never (s : State) (c : Ctx) (env : List Nat) (e : Expr) (k : Choice) : Bool :=
   match e.sign s c env with
-  | some P => (Poly.scale (-1) P).all (0 ≤ ·) && P.eval 0 < 0
+  | some P => ((Poly.scale (-1) P).all (0 ≤ ·) && P.eval 0 < 0) || (k = .greatest && P.rises && 0 ≤ P.eval 1)
   | none => false
 
-theorem never_sound {s : State} {c : Ctx} {env : List Nat} {e : Expr} (h : e.never s c env = true) (m : Nat) :
-    ¬ e.True s c (env ++ [m]) := by
+theorem never_sound {s : State} {c : Ctx} {env : List Nat} {e : Expr} {k : Choice} (h : e.never s c env k = true) :
+    (¬ ∃ n, k.Picks (fun n => e.True s c (env ++ [n])) n) ∧ ¬ (k = .only ∧ ∃ n, e.True s c (env ++ [n])) := by
   unfold Expr.never at h
   split at h
   · next P hP =>
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at h
-    rw [sign_iff hP]
-    have := (Poly.mono _ h.1 (Nat.zero_le m)).2
-    simp only [Poly.eval_scale] at this
-    omega
+    simp only [Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq] at h
+    rcases h with h | ⟨⟨rfl,up⟩,one⟩
+    · have no : ∀ m, ¬ e.True s c (env ++ [m]) := fun m => by
+        rw [sign_iff hP]
+        have := (Poly.mono _ h.1 (Nat.zero_le m)).2
+        simp only [Poly.eval_scale] at this
+        omega
+      exact ⟨fun ⟨n,hn⟩ => no n (by cases k <;> exact hn.1),fun ⟨_,n,hn⟩ => no n hn⟩
+    · refine ⟨fun ⟨n,_,top⟩ => ?_,fun h => by cases h.1⟩
+      have := Poly.rises_mono P up (a := 1) (b := n+1) (by omega) (by omega) one
+      have := top (n+1) ((sign_iff hP _).mpr (by omega))
+      omega
   · cases h
 
 /- ## Finite states -/
@@ -667,23 +674,80 @@ theorem solved_iff {us : List Update} {t : String} {ks : List Nat} :
   · rintro ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩; exact ⟨u,⟨hu,h⟩,a,b⟩
   · rintro ⟨u,⟨hu,h⟩,a,b⟩; exact ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩
 
-/-- The total that determines an unknown value of the table. -/
-def Spec.balance (p : Core.Spec) (table : String) : Option Expr :=
+/-- The only value of this place that a `sum` invariant allows, `some none` if it
+    allows none. The place holds zero in `base`. -/
+def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option (Option Nat) :=
   p.invariants.findSome? fun i => match i.rule with
-    | .sum t total => if t = table && total.avoids table then some total else none
+    | .sum table total =>
+      if table = t then
+        if total.avoids t then (total.eval base.state nobody []).map fun n =>
+          if n < base.total t then none else some (n - base.total t)
+        else none
+      else if ks = [] ∧ total = .read t [] then some (some (base.total table))
+      else none
     | _ => none
 
-theorem Spec.balance_sound {p : Core.Spec} {table : String} {total : Expr} (h : Spec.balance p table = some total) :
-    total.avoids table = true ∧ ∃ i ∈ p.invariants, i.rule = .sum table total := by
+theorem Total.unique {s : State} {t : String} {a b : Nat} (x : Total s t a) (y : Total s t b) : a = b := by
+  obtain ⟨u,_,hu⟩ := x
+  obtain ⟨v,_,hv⟩ := y
+  rw [← hu _ (nodup_distinct (u ++ v)) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx),
+    ← hv _ (nodup_distinct (u ++ v)) fun x hx => mem_distinct.mpr (List.mem_append_right _ hx)]
+
+theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {o : Option Nat}
+    (h : Store.forced p (((t,ks),0) :: l) t ks = some o) {s : State}
+    (off : ∀ t' ks', (t',ks') ≠ (t,ks) → s t' ks' = Store.state (((t,ks),0) :: l) t' ks')
+    (rules : ∀ i ∈ p.invariants, i.rule.Holds s) : o = some (s t ks) := by
+  let base : Store := ((t,ks),0) :: l
+  have others : ∀ t', t' ≠ t → s t' = base.state t' := fun t' ne =>
+    funext fun ks' => off t' ks' fun e => ne (Prod.mk.inj e).1
   obtain ⟨i,hi,e⟩ := List.exists_of_findSome?_eq_some h
+  have holds := rules i hi
   split at e
-  · next t total' rule =>
+  · next table total rule =>
+    rw [rule] at holds
+    obtain ⟨n',en,sums⟩ := holds
     split at e
-    · next c =>
-      simp only [Bool.and_eq_true,decide_eq_true_eq] at c
-      cases e
-      exact ⟨c.2,i,hi,by rw [rule,c.1]⟩
-    · cases e
+    · next same =>
+      subst same
+      split at e
+      · next avoid =>
+        rw [avoids_eval others _ _ _ avoid] at en
+        have en : total.eval (Store.state (((table,ks),0) :: l)) nobody [] = some n' := en
+        rw [en,Option.map_some] at e
+        have : n' = Store.total (((table,ks),0) :: l) table + s table ks := by
+          obtain ⟨support,_,sum⟩ := sums
+          let all := distinct (support ++ base.keys table)
+          have mem : ks ∈ all := mem_distinct.mpr (List.mem_append_right _ (mem_distinct.mpr (List.mem_map.mpr
+            ⟨_,List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩,rfl⟩)))
+          have a := sum all (nodup_distinct _) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx)
+          have b := sum_differ (f := s table) (g := base.state table) (k := ks)
+            (fun x hx => off table x fun e => hx (Prod.mk.inj e).2) (by simp [base,Store.state_cons])
+            (nodup_distinct _) mem
+          have c := sum_cover (f := base.state table) (nodup_distinct _) (nodup_distinct (support ++ base.keys table))
+            (small := base.keys table) (fun x hx => mem_distinct.mpr (List.mem_append_right _ hx))
+            fun x hx => Decidable.byContradiction fun h => hx (Store.mem_keys h)
+          rw [← a,b,c]
+          rfl
+        have e := (Option.some.inj e).symm
+        rw [ite_eq_right (by omega)] at e
+        rw [e]
+        congr 1
+        omega
+      · cases e
+    · next ne =>
+      split at e
+      · next own =>
+        obtain ⟨rfl,rfl⟩ := own
+        have e := (Option.some.inj e).symm
+        simp only [Expr.eval,evalAll,Option.bind_eq_bind,Option.bind_some,Option.pure_def,Option.some.injEq] at en
+        rw [e,en]
+        congr 1
+        have b : Total base.state table n' := by
+          obtain ⟨support,cover,sum⟩ := sums
+          rw [others table ne] at cover sum
+          exact ⟨support,cover,sum⟩
+        exact (base.total_sound table).unique b
+      · cases e
   · cases e
 
 /-- The state after a commit, `some none` if it fails and `none` if `play` cannot tell. -/
@@ -693,16 +757,13 @@ def Store.commit (p : Spec) (first : Bool) (l : Store) (us : List Update) : Opti
   else if ¬ us.all (fun u => funded (deltas us u.table u.keys) (l.state u.table u.keys)) then some none
   else if us.any (fun u => solved (deltas us u.table u.keys)) then
     match unknowns us with
-    | [(t,ks)] => match Spec.balance p t with
-      | some total =>
-        let base : Store := ((t,ks),0) :: l.update us
-        match total.eval base.state nobody [] with
-        | some n =>
-          if n < base.total t + credits (deltas us t ks) then some none
-          else
-            let l' : Store := ((t,ks),n - base.total t) :: base
-            if l.valid p first l' then some (some l') else none
-        | none => none
+    | [(t,ks)] => match Store.forced p (((t,ks),0) :: l.update us) t ks with
+      | some (some v) =>
+        if v < credits (deltas us t ks) then some none
+        else
+          let l' : Store := ((t,ks),v) :: ((t,ks),0) :: l.update us
+          if l.valid p first l' then some (some l') else none
+      | some none => some none
       | none => none
     | _ => none
   else
@@ -712,15 +773,13 @@ def Store.commit (p : Spec) (first : Bool) (l : Store) (us : List Update) : Opti
 
 /-- With one unknown place there is at most one solution. -/
 theorem solution_unique {p : Spec} {first : Bool} {l : Store} {us : List Update} {t : String} {ks : List Nat}
-    {total : Expr} {n : Nat} (one : unknowns us = [(t,ks)]) (rule : Spec.balance p t = some total)
-    (value : total.eval (Store.state (((t,ks),0) :: l.update us)) nobody [] = some n) {s : State}
+    {o : Option Nat} (one : unknowns us = [(t,ks)])
+    (value : Store.forced p (((t,ks),0) :: l.update us) t ks = some o) {s : State}
     (sol : Solution p first us l.state s) :
-    credits (deltas us t ks) ≤ s t ks ∧ n = Store.total (((t,ks),0) :: l.update us) t + s t ks ∧
+    credits (deltas us t ks) ≤ s t ks ∧ o = some (s t ks) ∧
       s = Store.state (((t,ks),s t ks) :: ((t,ks),0) :: l.update us) := by
-  obtain ⟨avoid,i,hi,ir⟩ := Spec.balance_sound rule
   obtain ⟨changes,⟨_,rules⟩,_⟩ := sol
-  let base : Store := ((t,ks),0) :: l.update us
-  have off : ∀ t' ks', (t',ks') ≠ (t,ks) → s t' ks' = base.state t' ks' := by
+  have off : ∀ t' ks', (t',ks') ≠ (t,ks) → s t' ks' = Store.state (((t,ks),0) :: l.update us) t' ks' := by
     intro t' ks' ne
     have := changes t' ks'
     have free : solved (deltas us t' ks') = false := by
@@ -731,36 +790,13 @@ theorem solution_unique {p : Spec} {first : Bool} {l : Store} {us : List Update}
     simp only [free,Bool.false_eq_true,ite_false] at this
     rw [Store.state_cons,ite_eq_right ne,Store.update_state]
     exact this
-  have atPlace : credits (deltas us t ks) ≤ s t ks := by
-    have := changes t ks
-    have here : solved (deltas us t ks) = true := solved_iff.mpr (by rw [one]; exact List.mem_singleton.mpr rfl)
-    simpa [here] using this
-  have sums := rules i hi
-  rw [ir] at sums
-  obtain ⟨n',e,support,cover,sum⟩ := sums
-  have : n' = n := by
-    have same : total.eval s nobody [] = total.eval base.state nobody [] :=
-      avoids_eval (fun t' ne => funext fun ks' => off t' ks' fun e => ne (Prod.mk.inj e).1) _ _ _ avoid
-    rw [same,value] at e
-    exact (Option.some.inj e).symm
-  subst this
-  refine ⟨atPlace,?_,?_⟩
-  · let all := distinct (support ++ base.keys t)
-    have mem : ks ∈ all := mem_distinct.mpr (List.mem_append_right _ (mem_distinct.mpr (List.mem_map.mpr
-      ⟨_,List.mem_filter.mpr ⟨List.mem_cons_self,by simp⟩,rfl⟩)))
-    have a := sum all (nodup_distinct _) fun x hx => mem_distinct.mpr (List.mem_append_left _ hx)
-    have b := sum_differ (f := s t) (g := base.state t) (k := ks)
-      (fun x hx => off t x fun e => hx (Prod.mk.inj e).2) (by simp [base,Store.state_cons]) (nodup_distinct _) mem
-    have c := sum_cover (f := base.state t) (nodup_distinct _) (nodup_distinct (support ++ base.keys t))
-      (small := base.keys t) (fun x hx => mem_distinct.mpr (List.mem_append_right _ hx))
-      fun x hx => Decidable.byContradiction fun h => hx (Store.mem_keys h)
-    rw [← a,b,c]
-    rfl
-  · funext t' ks'
-    rw [Store.state_cons]
-    split
-    · next e => cases e; rfl
-    · next ne => exact off t' ks' ne
+  have here : solved (deltas us t ks) = true := solved_iff.mpr (by rw [one]; exact List.mem_singleton.mpr rfl)
+  refine ⟨by simpa [here] using changes t ks,Store.forced_sound value off rules,?_⟩
+  funext t' ks'
+  rw [Store.state_cons]
+  split
+  · next e => cases e; rfl
+  · next ne => exact off t' ks' ne
 
 theorem Store.commit_sound {p : Spec} {first : Bool} {l : Store} {us : List Update} {r : Option Store}
     (h : l.commit p first us = some r) :
@@ -785,56 +821,59 @@ theorem Store.commit_sound {p : Spec} {first : Bool} {l : Store} {us : List Upda
     split at h
     · next t ks one =>
       split at h
-      · next total rule =>
-        dsimp only at h
+      · next v value =>
+        have unique := fun s => solution_unique (first := first) (s := s) one value
         split at h
-        · next n value =>
-          have unique := fun s => solution_unique (first := first) (s := s) one rule value
+        · next low =>
+          cases h
+          have none_ : ¬ ∃ s, Solution p first us l.state s := fun ⟨s,sol⟩ => by
+            have ⟨a,b,_⟩ := unique s sol
+            cases b
+            omega
+          rw [dite_eq_right fun ⟨s,b⟩ => none_ ⟨s,b.1⟩,ite_eq_right none_]
+        · next high =>
+          dsimp only at h
           split at h
-          · next low =>
+          · next ok =>
             cases h
-            have none_ : ¬ ∃ s, Solution p first us l.state s := fun ⟨s,sol⟩ => by
-              have ⟨a,b,_⟩ := unique s sol
-              omega
-            rw [dite_eq_right fun ⟨s,b⟩ => none_ ⟨s,b.1⟩,ite_eq_right none_]
-          · next high =>
-            split at h
-            · next ok =>
-              cases h
-              have ⟨valid,keeps⟩ := Store.valid_sound ok
-              let l' : Store := ((t,ks),n - Store.total (((t,ks),0) :: l.update us) t) :: ((t,ks),0) :: l.update us
-              have hl : l' = ((t,ks),n - Store.total (((t,ks),0) :: l.update us) t) :: ((t,ks),0) :: l.update us := rfl
-              have sol : Solution p first us l.state l'.state := by
-                refine ⟨fun t' ks' => ?_,valid,keeps⟩
-                dsimp only
-                by_cases e : (t',ks') = (t,ks)
-                · cases e
-                  have here : solved (deltas us t ks) = true :=
-                    solved_iff.mpr (by rw [one]; exact List.mem_singleton.mpr rfl)
-                  rw [ite_eq_left here,hl,Store.state_cons,ite_eq_left rfl]
-                  omega
-                · have free : ¬ solved (deltas us t' ks') = true := fun h => by
-                    have := solved_iff.mp h
-                    rw [one] at this
-                    exact e (List.mem_singleton.mp this)
-                  rw [ite_eq_right free,hl,Store.state_cons,ite_eq_right e,Store.state_cons,ite_eq_right e,
-                    Store.update_state]
-                  rfl
-              have only : ∀ s, Solution p first us l.state s → s = l'.state := by
-                intro s hs
-                have ⟨_,x,same⟩ := unique s hs
-                have : s t ks = n - Store.total (((t,ks),0) :: l.update us) t := by omega
-                rw [same,this,hl]
-              have best : Best p first us l.state l'.state := by
-                refine ⟨sol,fun s hs => ⟨fun u _ => ?_,.inl (only s hs)⟩⟩
-                rw [only s hs]
-                unfold Update.Prefers
-                split <;> simp
-              have some_ : ∃ s, Best p first us l.state s := ⟨_,best⟩
-              rw [dite_eq_left some_]
-              exact congrArg Commit.ok (some_.choose_spec.unique best)
-            · cases h
-        · cases h
+            have ⟨valid,keeps⟩ := Store.valid_sound ok
+            let l' : Store := ((t,ks),v) :: ((t,ks),0) :: l.update us
+            have hl : l' = ((t,ks),v) :: ((t,ks),0) :: l.update us := rfl
+            have sol : Solution p first us l.state l'.state := by
+              refine ⟨fun t' ks' => ?_,valid,keeps⟩
+              dsimp only
+              by_cases e : (t',ks') = (t,ks)
+              · cases e
+                have here : solved (deltas us t ks) = true :=
+                  solved_iff.mpr (by rw [one]; exact List.mem_singleton.mpr rfl)
+                rw [ite_eq_left here,hl,Store.state_cons,ite_eq_left rfl]
+                omega
+              · have free : ¬ solved (deltas us t' ks') = true := fun h => by
+                  have := solved_iff.mp h
+                  rw [one] at this
+                  exact e (List.mem_singleton.mp this)
+                rw [ite_eq_right free,hl,Store.state_cons,ite_eq_right e,Store.state_cons,ite_eq_right e,
+                  Store.update_state]
+                rfl
+            have only : ∀ s, Solution p first us l.state s → s = l'.state := by
+              intro s hs
+              have ⟨_,x,same⟩ := unique s hs
+              have : s t ks = v := (Option.some.inj x).symm
+              rw [same,this,hl]
+            have best : Best p first us l.state l'.state := by
+              refine ⟨sol,fun s hs => ⟨fun u _ => ?_,.inl (only s hs)⟩⟩
+              rw [only s hs]
+              unfold Update.Prefers
+              split <;> simp
+            have some_ : ∃ s, Best p first us l.state s := ⟨_,best⟩
+            rw [dite_eq_left some_]
+            exact congrArg Commit.ok (some_.choose_spec.unique best)
+          · cases h
+      · next value =>
+        cases h
+        have none_ : ¬ ∃ s, Solution p first us l.state s := fun ⟨s,sol⟩ => by
+          cases (solution_unique one value sol).2.1
+        rw [dite_eq_right fun ⟨s,b⟩ => none_ ⟨s,b.1⟩,ite_eq_right none_]
       · cases h
     · cases h
   · next d =>
@@ -950,7 +989,7 @@ def Step.play (p : Spec) (first : Bool) (c : Ctx) (g : Seat) (next : Seat → Op
   | .choose k test => match g.choices with
     | some n :: rest =>
       if test.picks g.store.state c g.env k n then next {g with env := g.env ++ [n], choices := rest} else none
-    | none :: rest => if test.never g.store.state c g.env then {g with choices := rest}.failed .empty else none
+    | none :: rest => if test.never g.store.state c g.env k then {g with choices := rest}.failed .empty else none
     | [] => none
   | .require test why => match g.frame.eval c test with
     | none => g.failed .empty
@@ -1068,11 +1107,9 @@ theorem step_play {p : Spec} {first : Bool} {c : Ctx} {st : Step} {g : Seat} {ne
     · next rest _ =>
       split at h
       · next no =>
-        have no := never_sound no
-        have a : ¬ ∃ n, k.Picks (fun n => test.True g.frame.state c (g.frame.env ++ [n])) n := fun ⟨n,hn⟩ =>
-          no n (by cases k <;> exact hn.1)
-        have b : ¬ (k = .only ∧ ∃ n, test.True g.frame.state c (g.frame.env ++ [n])) := fun ⟨_,n,hn⟩ => no n hn
-        rw [dite_eq_right a,ite_eq_right b]
+        have ⟨a,b⟩ := never_sound no
+        rw [dite_eq_right (show ¬ ∃ n, k.Picks (fun n => test.True g.frame.state c (g.frame.env ++ [n])) n from a),
+          ite_eq_right (show ¬ (k = .only ∧ ∃ n, test.True g.frame.state c (g.frame.env ++ [n])) from b)]
         exact Seat.failed_sound (g := {g with choices := rest}) h
       · cases h
     · cases h
