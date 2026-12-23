@@ -35,6 +35,8 @@ structure State where
   /-- Concrete values that satisfy every fact, and the conditions for more of them. -/
   problem : Option Refute.Problem := none
   models : Array Refute.Env := #[]
+  /-- The last choices that were known before an assumption that none of them satisfies. -/
+  before : Array Refute.Env := #[]
   /-- Equations `v = t` for variables that occur nowhere else: they are replaced and forgotten. -/
   eqs : Array (Expr × Expr × Expr) := #[]
   /-- The operations as the code states them, before any normalization. -/
@@ -454,6 +456,19 @@ private def Row.of (p : Expr) : Row :=
   else if let some (a,b) := eq? p then (Row.term {equation := true} a 1).term b (-1)
   else {mixed := linearAtoms p}
 
+/-- Whether `K*x = c*y` takes `omega` too many rounds. A round divides the larger coefficient by about
+the smaller one, and its new unknown contains the terms of the round before twice. So the time
+doubles with every round, and no limit on heartbeats stops it. -/
+private def manyRounds (K c : Nat) : Bool :=
+  let g := K.gcd c
+  g < c && (K/g).log2 > 10*(c/g+1).log2
+
+/-- The same for the coefficients of one fact: the other unknowns may turn out to be constants. -/
+private def Row.manyRounds (r : Row) (K : Nat := 0) : Bool :=
+  let cs := r.coeffs.fold (fun cs _ c => c.natAbs :: cs) []
+  let K := cs.foldl max K
+  cs.any fun c => 0 < c && Tactic.manyRounds K c
+
 /-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
 disjunctions, inequations), and it does not end in practice with two large moduli. -/
 def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
@@ -462,6 +477,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
   let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
   let links := types.filter fun p => let r := Row.of p; r.coeffs.size + r.mixed.size > 1
   if links.length > 6 then return false
+  if (goal :: types).any fun p => (Row.of p).manyRounds then return false
   let mut seen : ExprSet := {}
   let mut n := 0
   let mut moduli : List Nat := []
@@ -476,7 +492,8 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
       | .app f a =>
         if (bin? e ``HSub.hSub).isSome || (eq? e).isNone && e.isAppOfArity ``Or 2 || e.isAppOfArity ``Iff 2 ||
             (e.not?.bind eq?).isSome then n := n+1
-        if let some k := (bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv).bind (lit? ·.2) then
+        if let some (a,k) := (bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv).bind fun (a,b) => (lit? b).map (a,·) then
+          if (Row.term {} a 1).manyRounds k then return false
           if k ≥ 2^64 && !moduli.contains k then
             -- Powers of two divide each other.
             if k != 2^k.log2 && !moduli.isEmpty || moduli.any (fun m => m != 2^m.log2) then n := n+9
@@ -607,11 +624,10 @@ def falsified (e : Expr) (look := false) : M Bool := do
   modify fun s => {s with models := s.models ++ found}
   return !found.isEmpty
 
-/-- The models of a problem with a new unknown. -/
+/-- A new unknown. The models stay: nothing is known about it yet. -/
 def extend (x : Expr) : M Unit := do
   if let some p := (← get).problem then
-    let p := p.extend x
-    modify fun s => {s with problem := some p, models := p.models 3 30 3000 (quick := true)}
+    modify fun s => {s with problem := some (p.extend x)}
 
 /-- Keeps the models of an assumption, or looks for others. Facts that follow from what is known
 need no such step. -/
@@ -622,9 +638,21 @@ def restrict (e : Expr) : M Unit := do
   | none => modify fun s => {s with problem := none, models := #[]}
   | some c =>
     let p := p.add c
-    let left := s.models.filter c.run
-    let left := if left.isEmpty then p.models 1 30 2000 (quick := true) else left
-    modify fun s => {s with problem := some p, models := left}
+    let left := s.models.foldl (init := #[]) fun out ρ => match p.repair c ρ with
+      | some ρ' => if out.contains ρ' then out else out.push ρ'
+      | none => out
+    let left := if left.isEmpty && !s.models.isEmpty then p.models 1 30 2000 (quick := true) else left
+    let before := if !left.isEmpty then #[] else if s.models.isEmpty then s.before else s.models
+    modify fun s => {s with problem := some p, models := left, before}
+
+/-- No choice of values satisfies the assumptions, but the condition was false before the last of
+them. It holds now only if that one says so, and a long search for another reason is wasted. -/
+def unlikely (e : Expr) : M Bool := do
+  let s ← get
+  if !s.models.isEmpty || s.before.isEmpty then return false
+  let some p := s.problem | return false
+  let some c ← p.compile e | return false
+  return s.before.any (!c.run ·)
 
 /-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
 only defines a variable that the question does not have. -/

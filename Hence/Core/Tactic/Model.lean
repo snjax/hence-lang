@@ -241,10 +241,37 @@ structure Problem where
   tests : Array (Array (Code Bool))
   /-- An equation `a = b` holds at single places, so `a ≤ b` leads to them. -/
   slopes : Array (Array (Code Bool))
+  /-- A condition on several unknowns also limits the earlier ones, with 0 for those that have no
+  value yet. -/
+  limits : Array (Array (Code Bool))
   goal : Code Bool
   pools : Array (Array Nat)
   sampled : Bool
   loose : Bool
+  /-- Places in the order, in groups that no condition connects. The largest group comes first. -/
+  groups : Array (Array Nat) := #[]
+
+/-- Finds the groups again. Values for one group say nothing about another, so each is found alone. -/
+def Problem.regroup (p : Problem) : Problem := Id.run do
+  let mut at_ : Array (Option Nat) := Array.replicate p.atoms.size none
+  for k in [0:p.order.size] do at_ := at_.set! p.order[k]! (some k)
+  let mut label := Array.range p.order.size
+  let mut links := #[p.goal.uses]
+  for k in [0:p.order.size] do
+    let i := p.order[k]!
+    links := links.push (p.sources[i]!.uses.push i)
+    for c in p.tests[k]! ++ p.slopes[k]! do links := links.push c.uses
+  for uses in links do
+    let ks := uses.filterMap fun i => (at_[i]?).join
+    if let some k := ks[0]? then
+      let old := ks.map (label[·]!)
+      let new := label[k]!
+      label := label.map fun l => if old.contains l then new else l
+  let mut groups : Array (Array Nat) := #[]
+  for l in [0:p.order.size] do
+    let ks := (Array.range p.order.size).filter (label[·]! == l)
+    unless ks.isEmpty do groups := groups.push ks
+  return {p with groups := groups.qsort fun a b => a.size > b.size || a.size = b.size && a[0]! < b[0]!}
 
 private def next (g : Nat) : Nat := (g*6364136223846793005+1442695040888963407) % 2^64
 
@@ -256,12 +283,13 @@ private def choose (pool : Array Nat) (g : Nat) (attempt : Nat) : Nat :=
   | 6 => let p := pool.getD ((r/8) % pool.size) 7; (r*r*r*r*r) % (p+1)
   | _ => let k := (r/8) % 257; (r*r*r*r*r*r*r) % 2^k   -- every length of a word is as likely
 
-/-- One run: every unknown is retried a few times against the facts it completes. A `quick` run
-looks for fewer places where a condition changes. -/
-def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run do
-  let mut ρ : Env := Array.replicate (frame+4) 0
+/-- Values for the unknowns at the given places: every unknown is retried a few times against the
+facts it completes. A `quick` run looks for fewer places where a condition changes. -/
+def attemptGroup (p : Problem) (order : Array Nat) (start : Env) (seed : Nat) (quick : Bool) : Option Env := Id.run do
+  let mut ρ := start
   let mut g := next (seed*7919+13)
-  for k in [0:p.order.size] do
+  let mut first := true
+  for k in order do
     let i := p.order[k]!
     let mut ok := false
     let fixed := match p.sources[i]! with | .free => false | _ => true
@@ -269,8 +297,12 @@ def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run d
     g := next g
     -- One run in three takes the greatest values that fit, one the least, one mixes. One in nine
     -- ignores the places, which gives small values to several unknowns at once.
-    let edges := if fixed || p.tests[k]!.isEmpty || seed % 9 = 2 || seed % 3 = 2 && g % 3 = 0 then #[]
-      else (if quick then p.tests[k]! else p.tests[k]! ++ p.slopes[k]!).flatMap fun c =>
+    -- Two runs in nine give the first unknown a share of the greatest value that its conditions allow,
+    -- and the others the same share, or all that is left.
+    let shared := seed % 9 = 4 || seed % 9 = 8
+    let places := p.tests[k]! ++ (if quick then #[] else p.slopes[k]!) ++ (if shared then p.limits[k]! else #[])
+    let edges := if fixed || places.isEmpty || seed % 9 = 2 || seed % 3 = 2 && g % 3 = 0 && !shared then #[]
+      else places.flatMap fun c =>
         let q := fun z => c.run (ρ.set! i z)
         -- An equation may ask for a value next to that of another unknown.
         let near := if quick || c.uses.size > 4 then #[] else c.uses.flatMap fun j =>
@@ -280,6 +312,12 @@ def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run d
         | none => near
     let edges := if seed % 3 = 0 then edges.qsort (· > ·) else if seed % 3 = 1 then edges.qsort (· < ·) else edges
     let turn := if seed % 3 = 2 then (g >>> 9) % 64 else 0
+    let (edges,turn) := if shared && !edges.isEmpty then
+        let part := #[0,1,4,16,2,40,8,64,30,100][(seed/9) % 10]!
+        let edges := edges.qsort (· > ·)
+        if seed % 9 = 8 && !first then (edges,0) else (#[max 1 (edges[0]! >>> part)] ++ edges,0)
+      else (edges,turn)
+    if !fixed then first := false
     for attempt in [0:if fixed then 1 else 24] do
       g := next g
       let v := if fixed then p.sources[i]!.pick ρ
@@ -288,6 +326,19 @@ def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run d
       ρ := ρ.set! i v
       if p.tests[k]!.all (·.run ρ) then ok := true; break
     unless ok do return none
+  return some ρ
+
+/-- One run. The first group is tried once, since it is the hardest to find, and the others until they
+fit. Otherwise a run would need luck in all of them at the same time. -/
+def attempt (p : Problem) (seed : Nat) (quick := false) : Option Env := Id.run do
+  let mut ρ : Env := Array.replicate (frame+4) 0
+  for n in [0:p.groups.size] do
+    let mut found := none
+    for again in [0:if n = 0 then 1 else 60] do
+      found := attemptGroup p p.groups[n]! ρ (seed+again*1009) quick
+      if found.isSome then break
+    let some ρ' := found | return none
+    ρ := ρ'
   return some ρ
 
 /-- A run whose values satisfy the facts and not the goal. -/
@@ -404,8 +455,13 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
       return if order.size > 0 then all.modify last (·.push c) else all
     let mut tests := Array.replicate order.size #[]
     let mut slopes := tests
+    let mut limits := tests
     for (h,c) in codes do
       tests := place tests c
+      let places := (Array.range order.size).filter fun k => c.uses.contains order[k]!
+      if places.size ≤ 4 then
+        for k in places.pop do
+          if let .free := sources[order[k]!]! then limits := limits.modify k (·.push c)
       if let some (a,b) := eq? h then
         slopes := place slopes (map₂ (fun a b => decide (a ≤ b)) (← term a [] 60) (← term b [] 60))
     let mut pool := #[0,1,2,3,2^256-1]
@@ -418,7 +474,7 @@ def setup (hyps : Array Expr) (goal : Expr) : MetaM Problem := do
         if h.containsFVar (if let .fvar x := a then x else ⟨`none⟩) then
           for n in literals h do own := own ++ #[n-1,n,n+1,n/2,n.log2]
       pools := pools.push (own ++ pool)
-    return {atoms, sources, order, tests, slopes, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose}
+    return ({atoms, sources, order, tests, slopes, limits, goal := goal', pools, sampled := (← get).sampled, loose := (← get).loose} : Problem).regroup
   (run.run' {} : MetaM Problem)
 
 /-- Up to `count` choices of values that satisfy all facts. -/
@@ -431,19 +487,28 @@ def Problem.models (p : Problem) (count runs : Nat) (start : Nat := 0) (quick :=
       if out.size ≥ count then break
   return out
 
-/-- Variants of the given choices with one unknown as large as the facts allow. They show which
-values can leave a word. -/
-def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 6) : Array Env := Id.run do
+/-- Variants of the given choices with one unknown as large as the facts allow, and variants with all
+of them raised in turn. They show which values can leave a word. -/
+def Problem.raised (p : Problem) (ρs : Array Env) (count : Nat := 12) : Array Env := Id.run do
+  let tests := p.tests.flatten
+  let free := p.order.filter fun i => match p.sources[i]! with | .free => true | _ => false
+  let raise (ρ : Env) (i : Nat) : Option Env := Id.run do
+    -- The conditions on the unknown itself are cheap. The others need its consequences.
+    let own := tests.filter (·.uses.contains i)
+    let fits := fun v => let ρ := ρ.set! i v; if own.all (·.run ρ) then valid p ρ else none
+    for k in (List.range 257).reverse do
+      if 2^k ≤ 2*ρ[i]! then break
+      if let some ρ' := (fits (2^k)).orElse fun _ => fits (2^k-1) then return some ρ'
+    return none
   let mut out := ρs
   for ρ in ρs do
-    for i in p.order do
-      if let .free := p.sources[i]! then
-        for k in (List.range 257).reverse do
-          if 2^k ≤ 2*ρ[i]! then break
-          if let some ρ' := (valid p (ρ.set! i (2^k))).orElse fun _ => valid p (ρ.set! i (2^k-1)) then
-            unless out.contains ρ' do out := out.push ρ'
-            break
-        if out.size ≥ ρs.size + count then return out
+    let ρ' := free.foldl (fun ρ i => (raise ρ i).getD ρ) ρ
+    unless out.contains ρ' do out := out.push ρ'
+  let full := out.size+count
+  for i in free do
+    if out.size ≥ full then break
+    if let some ρ' := ρs.findSome? (raise · i) then
+      unless out.contains ρ' do out := out.push ρ'
   return out
 
 /-- A condition over the unknowns of the problem, if it can be evaluated exactly. -/
@@ -461,6 +526,8 @@ def Problem.extend (p : Problem) (x : Expr) : Problem :=
     order := p.order.push p.atoms.size
     tests := p.tests.push #[]
     slopes := p.slopes.push #[]
+    limits := p.limits.push #[]
+    groups := p.groups.push #[p.order.size]
     pools := p.pools.push (p.pools[0]?.getD #[0,1,2,3,2^256-1])}
 
 /-- One more condition for the values. -/
@@ -468,7 +535,18 @@ def Problem.add (p : Problem) (c : Code Bool) : Problem := Id.run do
   if p.order.isEmpty then return p
   let mut last := 0
   for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := k
-  return {p with tests := p.tests.modify last (·.push c)}
+  return ({p with tests := p.tests.modify last (·.push c)} : Problem).regroup
+
+/-- Other values for the last unknown of the condition, if a choice does not satisfy it. -/
+def Problem.repair (p : Problem) (c : Code Bool) (ρ : Env) : Option Env := Id.run do
+  if c.run ρ then return some ρ
+  let mut last := none
+  for k in [0:p.order.size] do if c.uses.contains p.order[k]! then last := some k
+  let some k := last | return none
+  if let .free := p.sources[p.order[k]!]! then
+    for seed in [0:9] do
+      if let some ρ' := (attemptGroup p #[k] ρ seed false).bind (valid p) then return some ρ'
+  return none
 
 end Refute
 end Hence.Core.Tactic
