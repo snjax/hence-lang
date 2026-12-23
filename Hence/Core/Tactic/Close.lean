@@ -141,6 +141,15 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
   let mut p ← instantiateMVars p
   let mut pf := pf
   if norm then
+    if let .app (.app (.const ``And _) a) b := p then
+      let some g ← learn g a (mkApp3 (mkConst ``And.left) a b pf) | return none
+      return ← learn g b (mkApp3 (mkConst ``And.right) a b pf)
+  if p.isAppOfArity ``Math.Top 2 || p.isAppOfArity ``Math.Octave.Inv 4 || p.isAppOfArity ``Math.Halving.Inv 4 then
+    modify fun s => {s with raw := s.raw.push (p,pf)}
+    if p.isAppOf ``Math.Top then return some g
+    let some p' ← unfoldDefinition? p | return some g
+    return ← learn g p'.headBeta (← mkExpectedTypeHint pf p'.headBeta)
+  if norm then
     let r ← normalize p
     pf ← r.mkCast pf
     p := r.expr
@@ -220,12 +229,13 @@ structure Open where
 
 /-- Closes a goal without case distinctions on its shape. The goal is a fact by contradiction. -/
 def contradiction (g : MVarId) (level : Nat) : M Bool := g.withContext do
-  let some p ← omega? (← get).facts.toList (mkConst ``False) | do
+  let facts ← useful
+  let some p ← omega? facts.toList (mkConst ``False) | do
     if level = 0 then return false
     for l in [1:level+1] do
       let more ← consequences l
-      trace[core.arith] "level {l}: {← ((← get).facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
-      if let some p ← omega? ((← get).facts ++ more).toList (mkConst ``False) then
+      trace[core.arith] "level {l}: {← (facts ++ more).mapM fun e => (inferType e : MetaM Expr)}"
+      if let some p ← omega? (facts ++ more).toList (mkConst ``False) then
         g.assign (← mkFalseElim (← g.getType) p)
         return true
     return false
@@ -241,8 +251,12 @@ theorem same_max' {P : Nat → Prop} {x y : Nat} (h : Math.IsMax P x) (g : Math.
 theorem same_min {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : y = x := g.unique h
 theorem same_min' {P : Nat → Prop} {x y : Nat} (h : Math.IsMin P x) (g : Math.IsMin P y) : x = y := h.unique g
 
-theorem same_div {a b c d : Nat} (h : a = c) (g : b = d) : a/b = c/d := by rw [h,g]
-theorem same_mod {a b c d : Nat} (h : a = c) (g : b = d) : a%b = c%d := by rw [h,g]
+
+/-- Applies a rule whose first premise is the given proof. The other premises remain. -/
+def applyTo (g : MVarId) (rule : Name) (h : Expr) : MetaM (Option (List MVarId)) := g.withContext do
+  let i :: rest ← g.apply (mkConst rule) | return none
+  unless ← isDefEq (.mvar i) h do return none
+  return some (← rest.filterM fun m => return !(← m.isAssigned))
 
 mutual
 /-- Closes the goal, or returns the first part that stays open. -/
@@ -304,11 +318,28 @@ partial def contradictionOf (g : MVarId) (level : Nat) : M Bool := g.withContext
 
 /-- Optima: a known optimum of an equivalent condition, or the definition. -/
 partial def optimum (g : MVarId) (max : Bool) (P x : Expr) (splits : Nat) : M (Option Open) := g.withContext do
+  -- A bound that is itself a solution is the greatest one.
+  for (p,h) in (← get).raw do
+    let_expr Math.Top Q y := p | continue
+    let known := (← get).optima.any fun (_,Q',y',_) => Q' == Q && y' == y
+    let fits := if max then y == x else mkNatAdd y (L 1) == x
+    if fits && !known then
+      let q ← mkFreshExprSyntheticOpaqueMVar (Q.beta #[y])
+      if ← quickly (return (← solve q.mvarId! 1).isNone) then
+        let m ← mkAppM ``Math.Top.max #[h,← instantiateMVars q]
+        if max then modify fun s => {s with optima := s.optima.push (true,Q,y,m)}
+        else
+          let ok ← quickly do
+            let some gs ← applyTo g ``Math.Newton.least_of m | return false
+            for g in gs do
+              unless (← solve g 1).isNone do return false
+            return true
+          if ok then return none
   for (max',Q,y,h) in (← get).optima do
     if max' == max && y == x then
       if Q == P then g.assign h; return none
       let ok ← quickly do
-        let [e] ← g.apply (← mkAppM (if max then ``optimum_max else ``optimum_min) #[h]) | return false
+        let some [e] ← applyTo g (if max then ``optimum_max else ``optimum_min) h | return false
         return (← solve e 0).isNone
       if ok then return none
   let [a,b] ← g.apply (mkConst ``And.intro) | return some ⟨g,"optimum"⟩
@@ -372,30 +403,12 @@ partial def close (g : MVarId) (t : Expr) (splits : Nat) : M (Option Open) := g.
             | true, true => ``same_max | true, false => ``same_max'
             | false, true => ``same_min | false, false => ``same_min'
           let ok ← quickly do
-            let [e] ← g.apply (← mkAppM name #[h]) | return false
+            let some [e] ← applyTo g name h | return false
             return (← solve e 0).isNone
           if ok then return none
   for level in [1,2,3] do
     if ← quickly (contradictionOf g level) then return none
   return some ⟨g,"no rule applies"⟩
 end
-
-/-! ### The tactic -/
-
-/-- Proves the goal from the local context, or returns what stays open. -/
-def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
-  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
-    let mut hyps := #[]
-    for d in ← getLCtx do
-      unless d.isImplementationDetail do
-        if ← isProp d.type then hyps := hyps.push (d.type,d.toExpr)
-    let run : M (Option Open) := do
-      let mut g := g
-      for (p,h) in hyps do
-        let some g' ← learn g p h | return none
-        g := g'
-      let some g' ← settle g | return none
-      solve g' splits
-    run.run' {}
 
 end Hence.Core.Tactic

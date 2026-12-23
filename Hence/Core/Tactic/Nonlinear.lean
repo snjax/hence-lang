@@ -1,5 +1,4 @@
 import Hence.Core.Tactic.Normal
-import Hence.Core.Tactic.Monomial
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -13,72 +12,6 @@ private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
 
-namespace Mono
-
-def E.quote : E → Expr
-  | .num n => mkApp (mkConst ``E.num) (mkRawNatLit n)
-  | .atom i => mkApp (mkConst ``E.atom) (mkRawNatLit i)
-  | .add a b => mkApp2 (mkConst ``E.add) a.quote b.quote
-  | .mul a b => mkApp2 (mkConst ``E.mul) a.quote b.quote
-  | .pow a n => mkApp2 (mkConst ``E.pow) a.quote (mkRawNatLit n)
-
-private def listOf (t : Expr) (l : List Expr) : Expr :=
-  l.foldr (fun a r => mkApp3 (mkConst ``List.cons [0]) t a r) (mkApp (mkConst ``List.nil [0]) t)
-
-def quoteP (p : P) : Expr :=
-  let nat := mkConst ``Nat
-  let line := mkApp (mkConst ``List [0]) nat
-  listOf (mkApp2 (mkConst ``Prod [0,0]) nat line) (p.map fun (c,l) =>
-    mkApp4 (mkConst ``Prod.mk [0,0]) nat line (mkRawNatLit c) (listOf nat (l.map mkRawNatLit)))
-
-abbrev R := StateT (Array Expr) MetaM
-
-def index (e : Expr) : R Nat := do
-  match (← get).findIdx? (· == e) with
-  | some i => return i
-  | none => modify (·.push e); return (← get).size-1
-
-partial def reify (e : Expr) : R E := do
-  if let some n := lit? e then return .num n
-  if let some (a,b) := bin? e ``HAdd.hAdd then return .add (← reify a) (← reify b)
-  if let some (a,b) := bin? e ``HMul.hMul then return .mul (← reify a) (← reify b)
-  if let some (a,n) := bin? e ``HPow.hPow then
-    if let some n := lit? n then if n ≤ 16 then return .pow (← reify a) n
-  return .atom (← index e)
-
-def monomial (as : Array Expr) (l : List Nat) : Expr :=
-  match l.reverse with
-  | [] => L 1
-  | i :: r => r.foldl (fun acc j => mkNatMul as[j]! acc) as[i]!
-
-def build (as : Array Expr) : P → Expr
-  | [] => L 0
-  | p => match (p.map one).reverse with
-    | [] => L 0
-    | t :: r => r.foldl (fun acc u => mkNatAdd u acc) t
-where one : Nat × List Nat → Expr
-  | (c,[]) => L c
-  | (c,l) => if c = 1 then monomial as l else mkNatMul (L c) (monomial as l)
-
-def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
-
-/-- The sum of monomials equal to `e`, with a proof. The atoms are shared between calls. -/
-def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do
-  let r ← reify e
-  let p := r.norm
-  if p.length > 200 then return none
-  let as ← get
-  let e' := build as p
-  if e' == e then return none
-  let pf := mkAppN (mkConst ``Mono.expand) #[quoteAtoms as,r.quote,quoteP p,
-    mkApp2 (mkConst ``Eq.refl [1]) (toTypeExpr P) (quoteP p)]
-  return some (p,e',← mkExpectedTypeHint pf (mkNatEq e e'))
-where
-  toTypeExpr (_ : Type) : Expr :=
-    mkApp (mkConst ``List [0]) (mkApp2 (mkConst ``Prod [0,0]) (mkConst ``Nat)
-      (mkApp (mkConst ``List [0]) (mkConst ``Nat)))
-
-end Mono
 
 /-- Maximal polynomial subterms with a product of two unknowns, and everything inside atoms. -/
 partial def products (e : Expr) (acc : ExprSet := {}) (inside := false) : ExprSet := Id.run do
@@ -134,12 +67,25 @@ private def cofactors (as : Array Expr) (p : Mono.P) : Array (Expr × Expr) := I
         out := out.push (as[i]!,Mono.monomial as (l.erase i))
   return out
 
+/-- Facts without the definitions that are already substituted everywhere. -/
+def useful : M (Array Expr) := do
+  let s ← get
+  let types ← s.facts.mapM fun f => (inferType f : MetaM Expr)
+  let mut out := #[]
+  for h : i in [0:s.facts.size] do
+    let own := match eq? types[i]! with
+      | some (a,b) => [a,b].find? fun v => (s.defs[v]?).isSome &&
+          !(types.zipIdx.any fun (t,j) => j != i && (t.find? (· == v)).isSome)
+      | none => none
+    if own.isNone then out := out.push s.facts[i]
+  return out
+
 /-- Nonlinear consequences of the facts. A higher level multiplies more comparisons. -/
 def consequences (level : Nat) : M (Array Expr) := do
   let mut types := #[]
-  for f in (← get).facts do types := types.push (← inferType f)
+  for f in ← useful do types := types.push (← inferType f)
   let mut out : Array Expr := #[]
-  let mut atoms : Array Expr := #[]
+  let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]
   let mut seen : ExprSet := {}
   let mut queue : Array Expr := #[]
@@ -228,6 +174,7 @@ def consequences (level : Nat) : M (Array Expr) := do
     for f in out[start:] do queue := queue ++ (products (← inferType f)).toArray
     if queue.isEmpty then break
     round := round+1
+  modify ({· with atoms := atoms})
   return out
 
 /-- A condition inside a flag or a conditional value, without conditions of its own. -/
@@ -235,20 +182,5 @@ partial def condition? (e : Expr) : Option Expr := Id.run do
   let isCond (e : Expr) := e.isAppOfArity ``EVM.flag 2 || e.isAppOfArity ``ite 5
   let found := (heads isCond e).toArray.map fun c => if c.isAppOf ``ite then c.getArg! 1 else c.getArg! 0
   return found.find? fun p => (heads isCond p).isEmpty
-
-/-- Rewrites every polynomial inside a term to its sum of monomials. -/
-def canonical (e : Expr) : MetaM Simp.Result := do
-  let atoms ← IO.mkRef #[]
-  let ctx ← Simp.mkContext {} #[] {}
-  let post (e : Expr) : SimpM Simp.Step := do
-    unless (bin? e ``HMul.hMul).isSome || (bin? e ``HAdd.hAdd).isSome || (bin? e ``HPow.hPow).isSome do
-      return .done {expr := e}
-    if e.hasLooseBVars then return .done {expr := e}
-    let (r,as) ← (Mono.expand? e).run (← atoms.get)
-    atoms.set as
-    match r with
-    | some (_,e',pf) => return .done {expr := e', proof? := pf}
-    | none => return .done {expr := e}
-  return (← Simp.main e ctx {} {post}).1
 
 end Hence.Core.Tactic

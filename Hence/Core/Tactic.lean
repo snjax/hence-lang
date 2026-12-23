@@ -15,6 +15,11 @@ inductive Outcome where
   /-- Neither a proof nor a counterexample. -/
   | stuck (report : MessageData)
 
+private def values (e : Refute.Example) : MetaM MessageData := do
+  let list ← e.values.toList.mapM fun (a,n) => return m!"{← ppExpr a} = {Refute.show? n}"
+  let note := if e.sampled then m!"\n(a quantified fact was tested on samples only)" else m!""
+  return m!"{MessageData.joinSep list ", "}{note}"
+
 /-- Tries to prove `g`. On failure the metavariable context is unchanged. -/
 def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
   let saved ← saveState
@@ -22,27 +27,31 @@ def attempt (g : MVarId) (splits : Nat := 4) : MetaM Outcome := do
     if e.isInterrupt then throw e
     pure (some ⟨g,s!"stopped: {← e.toMessageData.toString}"⟩)
   let some o := result | return .proved
-  let rest ← o.goal.withContext do
-    ppExpr (← instantiateMVars (← o.goal.getType))
-  saved.restore
-  let (_,h) ← (← mkFreshExprSyntheticOpaqueMVar (← g.getType) |> fun m => g.withContext m).mvarId!.intros
-  let example? ← h.withContext do
+  let find (h : MVarId) : MetaM (Option Refute.Example) := h.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
       unless d.isImplementationDetail do
         if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type)
     Refute.search hyps (← instantiateMVars (← h.getType))
+  let rest ← o.goal.withContext do
+    ppExpr (← instantiateMVars (← o.goal.getType))
+  -- The part that stays open can be false even if the whole goal is not executable.
+  let part ← find o.goal
+  let shown ← part.mapM fun e => o.goal.withContext do values e
+  saved.restore
+  let (_,h) ← (← mkFreshExprSyntheticOpaqueMVar (← g.getType) |> fun m => g.withContext m).mvarId!.intros
+  let example? ← find h
   let condition ← ppGoal h
   match example? with
   | some e =>
-    let values ← h.withContext <| e.values.toList.mapM fun (a,n) =>
-      return m!"{← ppExpr a} = {Refute.show? n}"
-    let note := if e.sampled then m!"\n(a quantified fact was tested on samples only)" else m!""
-    let report := m!"the condition is false for {MessageData.joinSep values ", "}{note}\n{condition}"
+    let report := m!"the condition is false for {← h.withContext (values e)}\n{condition}"
     saved.restore
     return .refuted e report
   | none =>
-    let report := m!"no proof and no counterexample ({o.reason}). What remains:\n  {rest}\nof\n{condition}"
+    let why := match shown with
+      | some v => m!"This part is false for {v}"
+      | none => m!"No counterexample was found"
+    let report := m!"no proof ({o.reason}). What remains:\n  {rest}\n{why}\n{condition}"
     saved.restore
     return .stuck report
 
