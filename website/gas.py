@@ -205,18 +205,22 @@ def competition(history, candidate, references, failures, receipts, losses):
     """Keep one Hence program. A rival can optimize separately for each objective."""
     names = {"solc": "solc", "solar": "Solar", "lithe": "Lithe"}
 
-    def row(title, start, calls):
+    def row(title, start, calls, images):
+        # The table counts losses to one whole-history winner. The detailed
+        # report includes every measured build, even if it lost both targets.
         count = 0
-        for name, a, b in zip(receipts, candidate.paid, calls.paid, strict=True):
-            if a > b:
-                losses.append(f"{history} {name} vs {title} {calls.image} (+{a - b:,} gas)")
-                count += 1
+        for image in images:
+            for name, a, b in zip(receipts, candidate.paid, image.paid, strict=True):
+                if a > b:
+                    losses.append(f"{history} {name} vs {title} {image.image} (+{a - b:,} gas)")
+                    if image == calls:
+                        count += 1
         label = f"{title} · {start.image}" + (f" / {calls.image}" if calls != start else "")
         sizes = f"{start.size:,}" + (f" / {calls.size:,}" if calls != start else "")
         return (f"| {history} | {label} | {start.deployment:,} | {sizes} | {calls.success:,} | "
                 f"{calls.calls - calls.success:,} | {calls.calls:,} | {count if title != 'Hence' else '—'} |")
 
-    lines = [row("Hence", candidate, candidate)]
+    lines = [row("Hence", candidate, candidate, ())]
     for family, title in names.items():
         peers = references.get(family)
         if not peers:
@@ -227,12 +231,12 @@ def competition(history, candidate, references, failures, receipts, losses):
             delta = getattr(candidate, metric) - getattr(winner, metric)
             if delta >= 0:
                 failures.append(f"{history} {metric} vs {title} {winner.image} ({delta:+,} gas)")
-        lines.append(row(title, start, calls))
+        lines.append(row(title, start, calls, peers))
     # Alpha is a mandatory historical comparison. Strict wins apply only to the rivals above.
     if len(references.get("fixed", [])) != 1:
         raise ValueError(f"Expected one alpha comparison on {history}")
     baseline, = references["fixed"]
-    lines.append(row("Alpha.2", baseline, baseline))
+    lines.append(row("Alpha.2", baseline, baseline, (baseline,)))
     return lines
 
 

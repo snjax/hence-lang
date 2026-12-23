@@ -76,7 +76,7 @@ Passing the strict history at build time reproduced the default bytes. Passing t
 
 ## Independent gas targets
 
-For each history, one Hence build must beat **both** the cheapest deployment and the cheapest complete call sequence from each of solc, Solar and Lithe. A tie with any of these compilers fails. The separate Alpha.2 comparison is required and allows ties. A pair of image names or byte counts gives the deployment winner first and the call winner second. The successful and reverted gas columns split the call winner's receipts. Losses count individual calls where that build beat Hence.
+For each history, one Hence build must beat **both** the cheapest deployment and the cheapest complete call sequence from each of solc, Solar and Lithe. A tie with any of these compilers fails. The separate Alpha.2 comparison is required and allows ties. A pair of image names or byte counts gives the deployment winner first and the call winner second. The successful and reverted gas columns split the call winner's receipts. The Losses column counts individual calls where that build beat Hence. The [detailed report](#how-to-reproduce) also lists calls won by other builds. For example, Solar `v04` saves 13 gas on `supply` in both token histories and solc `v57` saves 514 gas on `transferFrom.allEqual` in Positive.
 
 <!-- performance -->
 | History | Build | Deploy | Runtime B | Successful | Reverted | Calls | Losses |
@@ -166,7 +166,7 @@ The pool comparison uses Hence's compact layout, solc via IR with one optimizer 
 
 ## How to reproduce
 
-Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence.
+Run `python3 website/gas.py --qualify` to check the tables and both targets against stored receipts. This compares the input digests with the [published manifest](../bench/results/beta_performance.json) and lists each call that cost more in Hence for every frozen rival build and the selected Alpha.2 baseline.
 
 The manifest pins archived data relative to `bench/results` under `inputsSHA256` and replay sources relative to the repository root under `sourceInputsSHA256`. The checker also compares `Token.hence` with the source hash in [default.json](../bench/results/token_compilers/book/default.json). We added the original replay source hashes after measurement using files identical to those at `88c16878`. Reproducing the measurements from source still requires a fresh run.
 

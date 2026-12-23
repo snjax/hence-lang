@@ -86,6 +86,29 @@ class Performance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing Solar"):
             gas.competition("sample", peer("candidate", 100, 100), refs, [], ["swap"], [])
 
+    def test_losses_include_every_frozen_image_without_mixing_their_totals(self):
+        def image(name, deploy, paid):
+            return gas.price(name, 10, deploy, paid, [True, False])
+
+        candidate = image("candidate", 100, [100, 100])
+        series = image("series", 110, [101, 101])
+        refs = {k: [series] for k in ("solc", "solar", "lithe", "fixed")}
+        refs["solar"] = [series, image("small", 101, [98, 106]), image("other", 120, [110, 95])]
+        failures, losses = [], []
+        rows = gas.competition("sample", candidate, refs, failures, ["swap", "refund"], losses)
+        self.assertEqual(failures, [])
+        self.assertIn("Solar · small / series", rows[2])
+        self.assertTrue(rows[2].endswith("| 202 | 0 |"))
+        self.assertCountEqual(losses, ["sample swap vs Solar small (+2 gas)",
+                                       "sample refund vs Solar other (+5 gas)"])
+
+    def test_loss_report_includes_alternate_token_settings(self):
+        losses = gas.checked_tables(qualify=True)["losses"].splitlines()
+        for history in ("Strict", "Positive"):
+            self.assertIn(f"{history} supply vs Solar v04 (+13 gas)", losses)
+        self.assertIn("Positive transferFrom.allEqual vs solc v57 (+514 gas)", losses)
+        self.assertEqual(len(losses), len(set(losses)))
+
     def test_alpha_is_mandatory_and_separate_from_competitors(self):
         candidate = peer("candidate", 100, 100)
         refs = {k: [peer(k, 101, 101)] for k in ("solc", "solar", "lithe")}
