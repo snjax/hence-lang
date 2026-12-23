@@ -129,3 +129,35 @@ example {a x y : Nat} (ha : 0 < a) :
     grind
   exact fun d h => Stable.level_top ha (n := 2) (by decide) amgm d ((Stable.level_iff ha (by decide)).mpr h)
 end Hence.Core.Math.Tests
+
+namespace Hence.Core.Math.Tests
+/-! Round bounds quoted for StableSwap. The first group starts within a factor of two, the second
+at any sum below `2^114`. One final round is added by the solver theorems. -/
+example : covers 3 2 (2^64) 2 128 11 = true := by decide +kernel
+example : covers 4 3 (2^64) 2 128 13 = true := by decide +kernel
+example : covers 5 4 (2^64) 2 128 16 = true := by decide +kernel
+example : covers 2 2 (2^64) 2 128 10 = true := by decide +kernel
+example : covers 3 2 (2^64) (2^114) 114 200 = true := by decide +kernel
+example : covers 4 3 (2^64) (2^114) 114 281 = true := by decide +kernel
+example : covers 5 4 (2^64) (2^114) 114 360 = true := by decide +kernel
+
+set_option exponentiation.threshold 1024
+/-- Word sizes: with `a < 2^22` two words hold every value of the exit test up to these sums. -/
+example {S a : Nat} (ha : a < 2^22) (hS : S < 2^122) : (a+1)*S^4 < 2^512 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul ha (Nat.pow_le_pow_left (Nat.le_of_lt hS) 4)) (by decide)
+example {S a : Nat} (ha : a < 2^22) (hS : S < 2^98) : (a+1)*S^5 < 2^512 :=
+  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_le_of_lt ha (Nat.pow_lt_pow_left hS (by decide)) (by decide))
+    (by decide)
+/-- Beyond them two words are not enough although the answer is a word: three equal reserves of
+    `2^130` have the level `3*2^130`, and the test needs its fourth power. -/
+example : Stable.Curve 1 3 (3*2^130) (27*(2^130*2^130*2^130)) (3*2^130) ∧
+    3*2^130 < 2^256 ∧ 2^512 < (3*2^130)^4 := by unfold Stable.Curve; decide
+/-- A reserve can be too large for a word: two others of one unit at the level `2^140`. -/
+example : ∀ y, y < 2^256 → ¬ Stable.Curve 1 3 (2+y) (27*y) (2^140) := by
+  intro y h c
+  unfold Stable.Curve at c
+  have e : 27*y*y ≤ 27*2^256*2^256 := Nat.mul_le_mul (by omega) (Nat.le_of_lt h)
+  have : (2^140)^4 ≤ 27*y*y + 54*y := by grind
+  have big : (2:Nat)^560 = (2^140)^4 := by decide
+  omega
+end Hence.Core.Math.Tests
