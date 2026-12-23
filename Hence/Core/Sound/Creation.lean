@@ -55,6 +55,7 @@ structure Leaf.Presumes (P : Package) (init : Bytes) [H : Hash] (l : Leaf) (σ :
   args : Spec.accepts P.spec.creation.inputs o.args = true
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Collides H P.layout.fieldBits σ.asked
+  tick : P.Ticks (blockTime σ.base)
 
 def Leaf.Builds (P : Package) (init : Bytes) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (o : Order), l.Presumes P init σ o → l.Begins P σ o
@@ -74,7 +75,7 @@ structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
 theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
     (built : P.Built init need) : P.Constructor init need where
   creates := by
-    intro H asked o ok args known safe
+    intro H asked o ok args tick known safe
     obtain ⟨n,ls,run_,good⟩ := built.explored
     unfold birth
     unfold birthGame at known
@@ -111,7 +112,8 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
       change o.gas < o.intrinsic c + need
       omega
     have leaf (links : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) : l.Begins P σ o :=
-      builds σ o ⟨wf',holds,base,frame,ok,args,links,by rw [asks]; exact safe⟩
+      builds σ o ⟨wf',holds,base,frame,ok,args,links,by rw [asks]; exact safe,by
+        rw [base]; change P.Ticks j.ledger.state.timestamp.val; rw [accounts]; exact tick⟩
     change ∃ b, Birth.settle o.me (eval j (start j f)) = some b ∧ _
     cases ends with
     | short stop less =>

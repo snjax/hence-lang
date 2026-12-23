@@ -14,6 +14,7 @@ structure Package.Ready (P : Package) [Hash] (asked : List EVM.Bytes) (a : Addre
   valid : Spec.Valid P.spec s
   words : ∀ k, k < modulus → j.ledger.state.current a k < modulus
   brief : ∀ k, k < modulus → j.ledger.state.transient a k < modulus
+  tick : P.Ticks j.ledger.state.timestamp.val
 
 /-- Facts of the machine, not restrictions of a request. -/
 structure Physical (a : Address) (f : World.Frame) : Prop where
@@ -46,6 +47,7 @@ structure Leaf.Assumes (P : Package) [H : Hash] (l : Leaf) (σ : Val) (s : Spec.
   asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
   safe : ¬ Storage.Collides H P.layout.fieldBits σ.asked
   stands : P.Stands σ.asked σ.frame.owner σ.base s
+  tick : P.Ticks σ.base.ledger.state.timestamp.val
 
 def Leaf.Good (P : Package) (l : Leaf) : Prop :=
   ∀ [Hash] (σ : Val) (s : Spec.State), l.Assumes P σ s → l.Fulfills P σ s
@@ -114,7 +116,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
   obtain ⟨⟨ep,out⟩,tw⟩ := shape
   have assume (x : ∀ b ∈ l.state.asks, b.bytes σ ∈ σ.asked) : l.Assumes P σ s :=
     ⟨wf',ready.valid,holds,x,by rw [asks]; exact safe,
-     by rw [asks,frame,base,phys.owner]; exact ready.stands⟩
+     by rw [asks,frame,base,phys.owner]; exact ready.stands,by rw [base]; exact ready.tick⟩
   cases ends with
   | short o low =>
     exact ⟨_,s,open_.trans o,.short (Nat.lt_of_lt_of_le (frame ▸ low) (bound l mem)) rfl,ready⟩
@@ -159,7 +161,7 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
         (lg.trans (by rw [logs])) ?_ ⟨code,bal,non,tm,oth,trans_⟩ seen,?_⟩
       · change Storage.Represents _ _ (q.journal.ledger.state.current f.owner) _
         rw [cur]; exact store
-      · refine ⟨?_,?_,Spec.enter_valid ready.valid flow,?_,?_⟩
+      · refine ⟨?_,?_,Spec.enter_valid ready.valid flow,?_,?_,?_⟩
         · change q.journal.ledger.code a = _
           rw [code]; exact ready.code
         · change Storage.Represents _ _ (q.journal.ledger.state.current a) _
@@ -180,6 +182,8 @@ theorem entry_sound (ready : P.Ready asked a j s) (phys : Physical a f)
         · intro x small
           change q.journal.ledger.state.transient a x < _
           rw [← phys.owner,trans_,phys.owner]; exact ready.brief x small
+        · change P.Ticks q.journal.ledger.state.timestamp.val
+          rw [tm]; exact ready.tick
 
 end Exec
 end Hence.Core

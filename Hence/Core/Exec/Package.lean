@@ -98,12 +98,13 @@ theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s) (p
   exact Exec.entry_sound ready phys cert.size (Exec.Code.ofBytes_self _) hashes safe ok facts good
     plain (fun l m => claim ▸ bound l m)
 
-theorem Package.Ready.enter (ready : P.Ready asked a j s) (o : Opening) :
+theorem Package.Ready.enter (ready : P.Ready asked a j s) (any : P.clock = none) (o : Opening) :
     P.Ready asked a (o.enter j) s :=
-  ⟨ready.code,ready.stands,ready.valid,ready.words,fun _ _ => Nat.two_pow_pos 256⟩
+  ⟨ready.code,ready.stands,ready.valid,ready.words,fun _ _ => Nat.two_pow_pos 256,
+    fun _ e => nomatch any.symm.trans e⟩
 
 /-- Finite histories. Each call starts from the state the previous one left. -/
-theorem Package.Runtime.history (cert : P.Runtime) (calls : List Invocation)
+theorem Package.Runtime.history (cert : P.Runtime) (any : P.clock = none) (calls : List Invocation)
     (ready : P.Ready asked a j s) (phys : ∀ i ∈ calls, Physical a i.frame)
     (hashes : ∀ b ∈ Storage.hashedSeries calls j, b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
@@ -117,7 +118,7 @@ theorem Package.Runtime.history (cert : P.Runtime) (calls : List Invocation)
     have entered : P.Ready asked a (i.enter j) s := by
       unfold Invocation.enter; split
       · exact ready
-      · exact ready.enter _
+      · exact ready.enter any _
     have native : World.Calls.precompile i.frame.codeAt = false := by rw [here.code]; exact here.native
     simp only [Storage.hashedSeries,List.mem_append] at hashes
     obtain ⟨o,t,ran,meets,ready'⟩ := cert.call entered here (fun b m => hashes b (.inl (by
