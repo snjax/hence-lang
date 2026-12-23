@@ -419,6 +419,11 @@ def main():
             got = run("--reverts", path).stdout
             if not got or any(x not in got for x in present) or any(x in got for x in absent):
                 failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
+    for command in (["lake", "build", "Hence.Core.Spec.Constants"], ["lake", "env", "lean", "tests/core/spec/constants.lean"]):
+        got = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+        if got.returncode:
+            failures.append(f"constants.lean\n{got.stdout[-1500:]}{got.stderr[-1500:]}")
+            break
     count, _, claims, wrong = test_grammar.check()
     failures += wrong
     for f in failures:
