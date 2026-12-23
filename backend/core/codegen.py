@@ -410,6 +410,7 @@ def compile(program, options=None, places=None, library=None):
     for name, r in shares.items():
         body = r.items()
         items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
+    items = share_tails(items, options.weight)
     if tail:
         items += [("data", "library"), tail]
     runtime, marks, spots = link(items)
@@ -419,6 +420,77 @@ def compile(program, options=None, places=None, library=None):
     from .hints import describe
     out.hints = describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared)
     return out
+
+
+ENDS = {b"\xf3", b"\xfd", b"\x00", b"\x56", b"\xfe"}
+
+
+def share_tails(items, weight):
+    """Let straight code that ends in the same instructions as another piece jump into it.
+
+    The bytes after the jump are the same, so nothing else has to be compared.
+    A jump costs 12 gas, and `weight` is the price of a byte.
+    """
+    runs, run, k = [], [], 0        # lists of tokens, labels stand alone
+    for i in items:
+        if isinstance(i, bytes):
+            at = 0
+            while at < len(i):
+                n = 1 + (i[at]-0x5f if 0x60 <= i[at] <= 0x7f else 0)
+                run.append(i[at:at+n])
+                at += n
+                if run[-1] in ENDS:
+                    runs.append(run)
+                    run = []
+        elif i[0] in ("label", "data"):
+            runs += [run, [i]]
+            run = []
+        else:
+            run.append(i)
+    runs.append(run)
+    seen = lambda x: not (isinstance(x, tuple) and x[0] == "at")
+    size = lambda x: len(x) if isinstance(x, bytes) else 3 if x[0] == "ref" else 0
+    tails = {}
+    for r in range(len(runs)):
+        if runs[r] and runs[r][-1] in ENDS:
+            tails[r] = [x for x in runs[r] if seen(x)][::-1]
+    while True:
+        order = sorted(tails, key=lambda r: [repr(x) for x in tails[r]])
+        best = 0, None
+        for a, b in zip(order, order[1:]):
+            n = saved = 0
+            for x, y in zip(tails[a], tails[b]):
+                if x != y or x[0] == "label":
+                    break
+                n, saved = n+1, saved+size(x)
+            # The last jump of a merged pair is no gain by itself.
+            if n < len(tails[b]) or n < len(tails[a]):
+                best = max(best, (saved-5, (a, b, n)), key=lambda x: x[0])
+        if best[0]*weight <= 12:
+            break
+        _, (a, b, n) = best
+        if n == len(tails[b]):
+            a, b = b, a
+        k += 1
+        name = f"tail~{k}"
+
+        def cut(run):
+            """Position of the shared part, markers that belong to it included."""
+            at, left = len(run), n
+            while left:
+                at -= 1
+                left -= seen(run[at])
+            while at and not seen(run[at-1]):
+                at -= 1
+            return at
+        # The surviving copy is split, so that later rounds may share its tail as well.
+        i = cut(runs[a])
+        runs[a][i:i] = [("label", name)]
+        j = cut(runs[b])
+        runs[b][j:] = [("ref", name), b"\x56"]
+        tails[a] = [x for x in runs[a] if seen(x)][::-1]
+        tails[b] = [x for x in runs[b] if seen(x)][::-1]
+    return [x for r in runs for x in r]
 
 
 def link(items, extra=()):

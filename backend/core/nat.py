@@ -708,6 +708,10 @@ class Path:
                 return self.op("and", self.truth(t), self.truth(x))
             if x is ONE and self.cheap(y) >= 0:
                 return self.op("or", self.truth(t), self.truth(y))
+            if y is ONE and self.cheap(x) >= 0:
+                return self.op("or", self.op("iszero", self.truth(t)), self.truth(x))
+            if x is ZERO and self.cheap(y) >= 0:
+                return self.op("and", self.op("iszero", self.truth(t)), self.truth(y))
         w = self.words(c)
         if boolean(c) or self.hi(c) <= 1:
             return w[0]
