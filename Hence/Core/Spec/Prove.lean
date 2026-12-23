@@ -905,10 +905,12 @@ register_option hence.property.effort : Nat := {
 }
 
 /-- Every method has its own budget. A limit that stops the search leaves the claims open.
-    `stopped` gets the reason, because time is not the only limit. -/
+    `stopped` gets the reason, because time is not the only limit. Numbers of two words have
+    bounds like 2^512, which Lean evaluates only if the exponent is allowed. -/
 private def budget {α} (x : TermElabM α) (stopped : String → TermElabM α) : TermElabM α := do
   let most := hence.property.effort.get (← getOptions) * 1000
-  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) x) fun e => do
+  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := most}) <|
+      withOptions (exponentiation.threshold.set · 4096) x) fun e => do
     unless e.isRuntime do throw e
     -- `simp` puts a line of its own before the reason.
     let lines := (← e.toMessageData.toString).splitOn "\n" |>.map (·.trimAscii.toString)

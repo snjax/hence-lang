@@ -90,6 +90,18 @@ RESERVE = """contract Reserve {
 }
 """
 
+# Numbers of two words. Lean evaluates 2^512 only on request.
+PAIR = """contract Pair {
+  state best: UInt
+  external view product(a: UInt, b: UInt) = a * b
+  external bid(n: UInt) { best = n / 2^256 }
+  abi {
+    product(uint256, uint256): ((uint256, uint256))
+    bid((uint256, uint256))
+  }
+}
+"""
+
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
     (LEDGER, "ShareLedger", "nondecreasing(issued / assets)",
@@ -118,6 +130,8 @@ CLAIMS = [
     (RATCHET, "Ratchet", "nondecreasing((n + 1) / (n - floor + 1))", {"set(uint256)"}),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 99", set()),
     (RESERVE, "Reserve", "held * 100 <= owed * 101 + 50", {"lend(uint256)"}),
+    (PAIR, "Pair", "best < 2^256", set()),
+    (PAIR, "Pair", "best < 2^256 - 1", {"bid((uint256,uint256))"}),
 ]
 # Contracts for which packages are built. They differ in one number.
 METER = """contract Meter {
