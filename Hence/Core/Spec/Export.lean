@@ -1,0 +1,127 @@
+import Hence.Core.Spec.Source
+import Lean.Data.Json
+
+/-!
+The parsed specification as JSON for the compiler. Nothing trusts this file.
+Expressions are arrays headed by a name. A number stands for itself.
+-/
+namespace Hence.Core.Spec
+open Lean (Json)
+
+private def tag (name : String) (xs : List Json) : Json := .arr (Json.str name :: xs).toArray
+private def list {α} (f : α → Json) (xs : List α) : Json := .arr (xs.map f).toArray
+private def nat (n : Nat) : Json := .num n
+
+def Ty.json : Ty → Json
+  | .uint => "uint"
+  | .word bits => tag "word" [nat bits]
+  | .address => "address"
+  | .bool => "bool"
+  | .index size => tag "index" [nat size]
+  | .bytes32 => "bytes32"
+  | .text max => tag "text" [nat max]
+
+def Slot.json (s : Slot) : Json := .mkObj <|
+  (if s.name.isEmpty then [] else [("name",Json.str s.name)]) ++
+  [("type",s.ty.json),("abi",s.abi)] ++
+  (if s.wire == .ack then [("optional",Json.bool true)] else []) ++
+  (match s.count with | none => [] | some n => [("count",nat n)])
+
+private def Ambient.name : Ambient → String
+  | .sender => "sender" | .self => "self" | .value => "value" | .balance => "balance" | .time => "time"
+
+private def Op.name : Op → String
+  | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div" | .mod => "mod" | .pow => "pow"
+  | .eq => "eq" | .lt => "lt" | .le => "le"
+
+mutual
+def Expr.json : Expr → Json
+  | .lit n => nat n
+  | .var i => tag "var" [nat i]
+  | .ctx a => tag "ctx" [a.name]
+  | .read t keys => tag "read" [t,.arr (jsons keys).toArray]
+  | .op o x y => tag o.name [x.json,y.json]
+  | .ite c x y => tag "ite" [c.json,x.json,y.json]
+def jsons : List Expr → List Json
+  | [] => []
+  | e :: es => e.json :: jsons es
+end
+
+private def Choice.name : Choice → String
+  | .only => "only" | .least => "least" | .greatest => "greatest"
+
+private def Change.json : Change → Json
+  | .set e => tag "set" [e.json]
+  | .add e => tag "add" [e.json]
+  | .sub e => tag "sub" [e.json]
+  | .solve c => tag "solve" [c.name]
+
+private def Reason.json : Reason → Json
+  | .empty => .null
+  | .text m => tag "text" [m]
+  | .error name args => tag "error" [name,list Expr.json args]
+
+private def Trust.json : Trust → Json
+  | .abi => tag "abi" []
+  | .assumed x => tag "assumed" [x]
+  | .certified x => tag "certified" [x]
+
+private def Signature.json (s : Signature) : Json := .mkObj
+  [("name",s.name),("signature",s.canonical),("inputs",list Slot.json s.inputs),
+   ("outputs",list Slot.json s.outputs),("view",s.view),("payable",s.payable)]
+
+private def Step.fields : Step → List (String × Json)
+  | .bind e => [("op","bind"),("value",e.json)]
+  | .choose c t => [("op","choose"),("choice",c.name),("test",t.json)]
+  | .require t why => [("op","require"),("test",t.json),("why",why.json)]
+  | .write t keys change => [("op","write"),("table",t),("keys",list Expr.json keys),("change",change.json)]
+  | .emit e args => [("op","emit"),("event",e),("args",list Expr.json args)]
+  | .call target m args v trust during => [("op","call"),("target",target.json),("method",m.json),
+      ("args",list Expr.json args),("value",v.json),("trust",trust.json),("during",list Json.str during)]
+  | .send target v => [("op","send"),("target",target.json),("value",v.json)]
+  | .create c inputs args v => [("op","create"),("contract",c),("inputs",list Slot.json inputs),
+      ("args",list Expr.json args),("value",v.json)]
+
+private def named (names : List String) : List (String × Json) :=
+  if names.isEmpty then [] else [("names",list Json.str names)]
+
+def Body.json : Body → List Json
+  | .stop => []
+  | .ret es => [.mkObj [("op","return"),("values",list Expr.json es)]]
+  | .step line names s rest => .mkObj (("line",nat line) :: named names ++ s.fields) :: rest.json
+  | .branch line c yes no rest => .mkObj [("line",nat line),("op","branch"),("test",c.json),
+      ("yes",.arr yes.json.toArray),("no",.arr no.json.toArray)] :: rest.json
+  | .inline line name names args body rest => .mkObj (named names ++ [("line",nat line),("op",.str "inline"),
+      ("name",.str name),("args",list Expr.json args),("body",.arr body.json.toArray)]) :: rest.json
+
+private def Method.json (m : Method) : Json := .mkObj
+  [("name",m.name),("signature",m.canonical),("line",nat m.line),("inputs",list Slot.json m.inputs),
+   ("outputs",list Slot.json m.outputs),("view",m.view),("payable",m.payable),("body",.arr m.body.json.toArray)]
+
+private def Rule.json : Rule → Json
+  | .holds t => tag "holds" [t.json]
+  | .every keys t => tag "every" [list Ty.json keys,t.json]
+  | .sum t e => tag "sum" [t,e.json]
+  | .grows x y => tag "grows" [x.json,y.json]
+
+private def Table.json (t : Table) : Json := .mkObj
+  [("name",t.name),("group",t.group),("keys",list Ty.json t.keys),("value",t.value.json)]
+
+private def Event.json (e : Event) : Json := .mkObj
+  [("name",e.name),("signature",e.canonical),
+   ("inputs",list (fun (s,i) => (Slot.json s).setObjVal! "indexed" (Json.bool i)) e.inputs)]
+
+private def ErrorDecl.json (e : ErrorDecl) : Json := .mkObj
+  [("name",e.name),("signature",e.canonical),("inputs",list Slot.json e.inputs)]
+
+end Spec
+
+def Spec.json (p : Spec) : Lean.Json := .mkObj
+  [("format","hence-core-spec/1"),("name",p.name),
+   ("tables",Spec.list Spec.Table.json p.tables),
+   ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
+   ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
+   ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
+   ("receive",match p.receive with | some m => m.json | none => .null)]
+
+end Hence.Core
