@@ -1,0 +1,211 @@
+import Hence.Core.Tactic.Close
+
+/-!
+Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
+
+* start of Newton: `Top f.Below x0 ∧ left f k K W x0 ≤ N+1`
+* one round: `Top f.Below x' ∧ left f k K W x' < left f k K W x` from `Top f.Below x`
+* start of a search: `Octave.Inv P E 0 E`, or `Halving.Inv P H 0 H`
+* one round: `Octave.Inv P E lo' hi' ∧ clog (hi'-lo') < clog (hi-lo)` from `Octave.Inv P E lo hi`
+
+The exit needs no rule here: an optimum is recognized from `Top` and the test of the loop.
+-/
+namespace Hence.Core.Tactic
+open Lean Meta Math
+
+/-- Proves the goals in turn. -/
+def solveAll (gs : List MVarId) (splits : Nat) : M (Option Open) := do
+  let s ← get
+  for g in gs do
+    set s
+    unless ← g.isAssigned do
+      if let some o ← solve g splits then return some o
+  return none
+
+private def raw? (test : Expr → Bool) : M (Option (Expr × Expr)) := return (← get).raw.find? fun (p,_) => test p
+
+/-- Evaluation by the kernel. -/
+private def byKernel (g : MVarId) : MetaM Unit := do
+  let some (_,_,_) := (← g.getType).eq? | throwError "unexpected side condition"
+  g.assign (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true))
+
+private def shape (g : MVarId) (splits : Nat) : M (Option Open) := do
+  let gs ← g.apply (mkConst ``Newton.Shape.mk)
+  let mut rest := []
+  for g in gs do
+    let t ← instantiateMVars (← g.getType)
+    match t with
+    | .app (.app (.const ``And _) _) _ => g.assign (← mkDecideProof t)
+    | _ => rest := rest ++ [g]
+  solveAll rest splits
+
+private def forms (g : MVarId) : MetaM Unit := do
+  let (z,g) ← g.intro1P
+  g.withContext do
+    let some (a,_) := (← whnfR (← g.getType)).iff? | throwError "unexpected form"
+    let _ := z
+    g.assign (← mkAppM ``Iff.refl #[a])
+
+/-- Literal powers of two by which the slope is divided before the quotient. -/
+private def scales (e : Expr) : Array Nat := Id.run do
+  let mut out := #[]
+  for t in (heads (fun e => (bin? e ``HAdd.hAdd).isSome) e).toArray do
+    if let some (q,k) := bin? t ``HAdd.hAdd then
+      if lit? k == some 1 then
+        if let some (_,d) := bin? q ``HDiv.hDiv then
+          if let some n := lit? d then
+            if n = 2^n.log2 && n > 1 && !out.contains n.log2 then out := out.push n.log2
+  return out
+
+/-- Splits the goal on `p`. Both cases have it among the facts. -/
+private def byCases (g : MVarId) (p : Expr) (k : MVarId → M (Option Open)) : M (Option Open) := do
+  let t ← g.getType
+  let d := mkApp (mkConst ``Classical.propDecidable) p
+  let yes ← mkFreshExprSyntheticOpaqueMVar (.forallE `h p t .default)
+  let no ← mkFreshExprSyntheticOpaqueMVar (.forallE `h (mkNot p) t .default)
+  g.assign (← mkAppOptM ``dite #[t,p,d,yes,no])
+  let s ← get
+  for side in [yes,no] do
+    set s
+    let (h,g) ← side.mvarId!.intro1P
+    let o ← g.withContext do
+      let some g ← learn g (← h.getType) (.fvar h) | return none
+      let some g ← refresh g | return none
+      g.withContext (k g)
+    if o.isSome then return o
+  return none
+
+partial def newtonRound (g : MVarId) (splits : Nat) : M (Option Open) := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  let_expr And top lt := t | return some ⟨g,"round"⟩
+  let_expr Top P x' := top | return some ⟨g,"round"⟩
+  let some (_,l) := rel? lt ``LT.lt | return some ⟨g,"round"⟩
+  let_expr Newton.left f k K W x := l | return some ⟨g,"round"⟩
+  let some (_,h) ← raw? (fun p => p.isAppOfArity ``Top 2 && p.getArg! 0 == P && p.getArg! 1 == x)
+    | return some ⟨g,"no fact `Top` for the state before the round"⟩
+  let nf := (← normalize x').expr
+  let choice := (heads (fun e => e.isAppOfArity ``ite 5) nf).toArray.map (·.getArg! 1)
+  if splits > 0 then
+    if let some c := choice.find? fun p => (condition? p).isNone then
+      return ← byCases g c (newtonRound · (splits-1))
+  let gs ← g.apply (mkConst ``Newton.top_round)
+  let [form,sh,top,out,step] := gs | return some ⟨g,"round"⟩
+  forms form
+  top.assign h
+  if let some o ← shape sh splits then return some o
+  if let some o ← solveAll [out] splits then return some o
+  let known := #[← instantiateMVars (.mvar form),← mkAppM ``Newton.Shape.zero #[.mvar sh],.mvar out]
+  let ss := scales nf
+  let small ← if ss.isEmpty then mkAppM ``Newton.step_le known
+    else mkAppM ``Newton.step_le_by (#[mkNatLit ss[0]!] ++ known)
+  let some step ← step.withContext do learn step (← inferType small) small | return none
+  step.withContext do
+  if ss.isEmpty then return ← update step (mkConst ``Newton.round_exact') known splits
+  let mut last := none
+  for s in ss do
+    let saved ← (saveState : MetaM _)
+    last ← update step (mkApp (mkConst ``Newton.round_by) (mkNatLit s)) known splits
+    if last.isNone then return none
+    if ss.size > 1 then saved.restore
+  return last
+where
+  /-- Applies a rule for the update. Its first premises are already proved. -/
+  update (step : MVarId) (rule : Expr) (known : Array Expr) (splits : Nat) : M (Option Open) := do
+    let mut rest := []
+    for g in ← step.apply rule do
+      let t ← g.getType
+      let mut done := false
+      for h in known do
+        unless done do
+          if ← g.withContext (isDefEq t (← inferType h)) then
+            g.assign h
+            done := true
+      unless done do rest := rest ++ [g]
+    solveAll rest splits
+
+/-- The search over exponents ends next to the greatest solution. -/
+private def searchExit (g : MVarId) : M (Option MVarId) := g.withContext do
+  let mut g := g
+  for (p,h) in (← get).raw do
+    if p.isAppOfArity ``Octave.Inv 4 then
+      let last := mkNatEq (mkNatSub (p.getArg! 3) (p.getArg! 2)) (mkNatLit 1)
+      let m ← mkFreshExprSyntheticOpaqueMVar last
+      if ← quickly (return (← solve m.mvarId! 0).isNone) then
+        let pf ← mkAppM ``Octave.exit #[h,← instantiateMVars m]
+        let some g' ← learn g (← inferType pf) pf | return none
+        g := g'
+  return some g
+
+def newtonStart (g : MVarId) (x0 : Expr) (splits : Nat) : M (Option Open) := do
+  let some g ← searchExit g | return none
+  g.withContext do
+    let some (top,_) ← hi (← normalize x0).expr | return some ⟨g,"no upper bound for the start"⟩
+    let mut rest := []
+    let mut counts := []
+    let mut sh := none
+    for m in ← g.apply (mkConst ``Newton.top_half) do
+      let t ← instantiateMVars (← m.getType)
+      if t.isConstOf ``Nat then m.assign (mkNatLit (top.log2+1))
+      else if t.isForall then forms m
+      else if t.isAppOf ``Newton.Shape then sh := some m
+      else if t.isAppOfArity ``Eq 3 then counts := m :: counts
+      else rest := rest ++ [m]
+    for m in counts do byKernel m
+    if let some m := sh then
+      if let some o ← shape m splits then return some o
+    solveAll rest splits
+
+/-- The loop rule for a goal, if one applies. -/
+partial def loop? (g : MVarId) (splits : Nat) : M (Option (Option Open)) := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  if t.isAppOfArity ``Octave.Inv 4 || t.isAppOfArity ``Halving.Inv 4 then
+    let name := if t.isAppOf ``Octave.Inv then ``Octave.start else ``Halving.start
+    return some (← solveAll (← g.apply (mkConst name)) splits)
+  let_expr And a b := t | return none
+  let isLoop (e : Expr) := e.isConstOf ``Top || e.isConstOf ``Octave.Inv || e.isConstOf ``Halving.Inv
+  unless isLoop a.getAppFn do
+    if (a.find? isLoop).isNone then return none
+    let [x,y] ← g.apply (mkConst ``And.intro) | return none
+    let s ← get
+    for m in [x,y] do
+      set s
+      let r ← match ← loop? m splits with
+        | some r => pure r
+        | none => solve m splits
+      if r.isSome then return some r
+    return some none
+  for (inv,rule) in [(``Octave.Inv,``Octave.round'),(``Halving.Inv,``Halving.round')] do
+    if a.isAppOfArity inv 4 then
+      let some (_,w) := rel? b ``LT.lt | return none
+      let some (_,h) ← raw? (fun p => p.isAppOfArity inv 4 && p.getArg! 0 == a.getArg! 0 &&
+          (w.find? (· == p.getArg! 2)).isSome && (w.find? (· == p.getArg! 3)).isSome)
+        | return some (some ⟨g,"no invariant for the state before the round"⟩)
+      let some rest ← applyTo g rule h | return some (some ⟨g,"the invariant does not match"⟩)
+      return some (← solveAll rest splits)
+  if a.isAppOfArity ``Top 2 then
+    if (rel? b ``LT.lt).isSome then return some (← newtonRound g splits)
+    let some (l,_) := rel? b ``LE.le | return none
+    unless l.isAppOfArity ``Newton.left 5 do return none
+    return some (← newtonStart g (l.getArg! 4) splits)
+  return none
+
+/-! ### The tactic -/
+
+/-- Proves the goal from the local context, or returns what stays open. -/
+def prove (g : MVarId) (splits : Nat := 3) : MetaM (Option Open) :=
+  withOptions (exponentiation.threshold.set · 4096) <| g.withContext do
+    let mut hyps := #[]
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do
+        if ← isProp d.type then hyps := hyps.push (d.type,d.toExpr)
+    let run : M (Option Open) := do
+      let mut g := g
+      for (p,h) in hyps do
+        let some g' ← learn g p h | return none
+        g := g'
+      let some g' ← settle g | return none
+      if let some r ← loop? g' splits then return r
+      solve g' splits
+    run.run' {}
+
+end Hence.Core.Tactic

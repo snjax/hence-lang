@@ -16,6 +16,9 @@ theorem word_mul (h : a*b < m) : (a*b)%m = a*b := Nat.mod_eq_of_lt h
 theorem word_small (h : a < m) : a%m = a := Nat.mod_eq_of_lt h
 theorem word_sub (le : b ≤ a) (h : a < m) : (a+m-b)%m = a-b := by
   rw [show a+m-b = a-b+m by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+theorem word_sub_lit (hk : b ≤ m) (le : m-b ≤ a) (h : a < m) : (a+b)%m = a-(m-b) := by
+  have := word_sub m a (m-b) le h
+  rwa [show a+m-(m-b) = a+b by omega] at this
 theorem word_shl (n : Nat) (hn : Nat.blt n 256 = true) :
     (if n < 256 then (a <<< n)%m else 0) = (a*2^n)%m := by
   have : n < 256 := Nat.blt_eq.mp hn
@@ -234,5 +237,11 @@ theorem mul_mono (h : a ≤ b) : a*c ≤ b*c := Nat.mul_le_mul_right c h
 theorem mul_mono' (h : a ≤ b) : c*a ≤ c*b := Nat.mul_le_mul_left c h
 theorem mul_both (h : a ≤ b) (g : c ≤ d) : a*c ≤ b*d := Nat.mul_le_mul h g
 theorem mul_pos' (h : 0 < a) (g : 0 < b) : 0 < a*b := Nat.mul_pos h g
+
+theorem hi_power {a A n N C : Nat} (h : a ≤ A) (g : n ≤ N) (pos : Nat.blt 0 A = true)
+    (e : Nat.ble (A^N) C = true) : a^n ≤ C :=
+  Nat.le_trans (Nat.pow_le_pow_left h n)
+    (Nat.le_trans (Nat.pow_le_pow_right (Nat.blt_eq.mp pos) g) (Nat.le_of_ble_eq_true e))
+theorem lo_power {a n : Nat} (h : 1 ≤ a) : 1 ≤ a^n := Nat.pow_pos h
 
 end Hence.Core.Tactic

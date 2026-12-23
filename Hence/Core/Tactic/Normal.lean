@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Arith
+import Hence.Core.Tactic.Canonical
 import Hence.Core.Tactic.Rules
 
 /-! Normal form of facts and goals, and the table of facts. -/
@@ -187,9 +187,25 @@ def step (e : Expr) : M (Option Simp.Result) := do
               (← mkAppM ``carry_bit #[C ``lit_lt #[L 0,k,yes],lt]) (mkNatEq e (mkNatDiv x k)))
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
-    let some N := lit? m | return none
+    let some N := lit? m | do
+      let p ← ordered x false
+      let q ← ordered m false
+      if p.isNone && q.isNone then return none
+      let (x',p) ← match p with | some r => pure r | none => pure (x,← mkEqRefl x)
+      let (m',q) ← match q with | some r => pure r | none => pure (m,← mkEqRefl m)
+      return ← done (mkNatMod x' m') (C ``same_mod #[x,m,x',m',p,q])
     if N = 0 then return none
     if let some lt ← under x m then return ← done x (C ``word_small #[m,x,lt])
+    if let some (a,k) := bin? x ``HAdd.hAdd then
+      if let some K := lit? k then
+        -- A literal was subtracted.
+        if 0 < K && K < N && K > N/2 then
+          if let some lt ← under a m then
+            let b := L (N-K)
+            if let some le ← proveLe b a then
+              return ← done (mkNatSub a b) (← mkExpectedTypeHint
+                (C ``word_sub_lit #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
+                  ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a),lt]) (mkNatEq e (mkNatSub a b)))
     if let some (y,b) := bin? x ``HSub.hSub then
       if let some (a,w) := bin? y ``HAdd.hAdd then
         if lit? w == some N then
@@ -201,12 +217,26 @@ def step (e : Expr) : M (Option Simp.Result) := do
     -- Reduction of the parts is redundant under the outer one.
     if let some (x',pf) ← strip m x then return ← done (mkNatMod x' m) pf
     if let some lt ← proveLt x m then return ← done x (C ``word_small #[m,x,lt])
+    if let some (x',p) ← ordered x true then
+      return ← done (mkNatMod x' m) (C ``same_mod #[x,m,x',m,p,← mkEqRefl m])
     return none
   if let some (x,d) := bin? e ``HDiv.hDiv then
     if let some D := lit? d then
       if 0 < D then
         if let some lt ← under x d then return ← done (L 0) (C ``Nat.div_eq_of_lt #[x,d,lt])
-    return none
+        -- A power of two by a power of two.
+        if let some (b,n) := bin? x ``HPow.hPow then
+          if lit? b == some 2 && (lit? n).isNone then
+            if let some k := two D then
+              if let some le ← proveLe (L k) n then
+                let r ← mkAppM ``HPow.hPow #[L 2,mkNatSub n (L k)]
+                return ← done r (← mkExpectedTypeHint (C ``two_div #[n,L k,le]) (mkNatEq e r))
+    let p ← ordered x (lit? d).isSome
+    let q ← ordered d false
+    if p.isNone && q.isNone then return none
+    let (x',p) ← match p with | some r => pure r | none => pure (x,← mkEqRefl x)
+    let (d',q) ← match q with | some r => pure r | none => pure (d,← mkEqRefl d)
+    return ← done (mkNatDiv x' d') (C ``same_div #[x,d,x',d',p,q])
   if let some (a,b) := bin? e ``HAnd.hAnd then
     if (lit? a).isSome && (lit? b).isNone then
       return ← done (← mkAppM ``HAnd.hAnd #[b,a]) (C ``Nat.and_comm #[a,b])
