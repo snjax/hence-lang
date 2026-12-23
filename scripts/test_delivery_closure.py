@@ -88,6 +88,27 @@ class Inventories(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "inventory mismatch"):
                         closure.validate(log, profile)
 
+    def test_market_route_prefixes(self):
+        # NetworkHistories carries AfterPrefixesAt. InputAudit also checks
+        # concrete route inputs. Neither changes the ABI or entry-only claim.
+        prefix = "Hence.Market.RouteInputProgress"
+        check = "Hence.Market.Route.InputProgress"
+        for profile in closure.policies()[1]:
+            if not profile.startswith("market") or profile.startswith("market-factory"):
+                continue
+            roots = closure.policy(profile)
+            for claim, modules in roots.items():
+                with self.subTest(profile=profile, claim=claim):
+                    network = claim == "Hence.Request.Required" and not profile.startswith("market-entry")
+                    self.assertEqual(prefix in modules, network)
+                    self.assertEqual(check in modules, network and profile.endswith("-cover"))
+                    for module in (prefix, check):
+                        changed = {**roots, claim: modules ^ {module}}
+                        log = "".join(closure.PREFIX + json.dumps([k, sorted(v)]) + "\n"
+                                      for k, v in changed.items())
+                        with self.assertRaisesRegex(ValueError, "inventory mismatch"):
+                            closure.validate(log, profile)
+
     def test_market_input_audit(self):
         groups, _ = closure.policies()
         claim = "Hence.Request.Required"

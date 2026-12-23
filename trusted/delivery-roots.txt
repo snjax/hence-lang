@@ -774,6 +774,7 @@ Hence.Market.Route.Guard
 Hence.Market.Route.Order
 Hence.Market.Route.Payment
 Hence.Market.Route.Run
+Hence.Market.RouteInputProgress
 Hence.Market.RouteOrderProgress
 Hence.Market.RouteProgress
 Hence.Market.SaleProgress
@@ -1795,6 +1796,7 @@ Hence.World.LeafHistory
 Hence.IR.Auto.ServiceSchedule
 Hence.Market.BookFrames
 Hence.Market.InputBook
+Hence.Market.Route.InputProgress
 
 [market-replay-model-cover Required abi-market]
 +market-replay-model
