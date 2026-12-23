@@ -33,6 +33,8 @@ structure Package where
   /-- The methods that stay open for a value of the guard. All are closed for
   every other nonzero value. -/
   windows : List (Nat × List String) := []
+  /-- The initcode of each contract that `create` names, without arguments. -/
+  children : List (String × EVM.Bytes) := []
 
 namespace Package
 variable (P : Package)

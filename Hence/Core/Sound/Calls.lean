@@ -1,12 +1,16 @@
-import Hence.Core.Sound.Isolation
+import Hence.Core.Sound.Create
 import Hence.Core.Exec.Statement
 
-/-! What a certificate says about a frame that calls other contracts.
+/-! What a certificate says about a frame that calls or creates other contracts.
 
 The specification is a flow. Its external requests are matched one by one with
-the CALL instructions the frame executes. Between them the frame changes its own
-storage only, and during them the account is in a phase that tells which
-entries are open. A frame without calls is the special case of an empty list. -/
+the CALL and CREATE instructions the frame executes. Between them the frame
+changes its own storage only, and during them the account is in a phase that
+tells which entries are open. A frame without either is the special case of an
+empty list.
+
+The outer frame of a transaction runs on `LocalCreate.run`, the machine with
+CREATE. Below it only the ordinary machine is modelled, which stops there. -/
 namespace Hence.Core
 open EVM (Bytes Hash modulus)
 open World hiding Bytes
@@ -41,63 +45,97 @@ def reply (code : Bytes) : Spec.Request → Exit → Spec.Reply
 
 end Abi
 
-/-- One CALL instruction of a frame and its result. The machine refuses a call
-    at the depth limit or without the ether for it. -/
+/-- How a CALL or CREATE went. -/
+inductive Event where
+  /-- No call was made: the depth limit, or not enough ether. -/
+  | refused
+  | called (t : Call) (b : Outcome)
+  /-- The frame after CREATE. The new address, or zero, is on its stack. -/
+  | created (q : Process)
+
+/-- One CALL or CREATE instruction of a frame and its result. -/
 structure Talk where
   parent : Process
-  result : Option (Call × Outcome)
+  result : Event
 
 namespace Talk
 
-/-- What the instruction asks for, read from the stack and memory. -/
+/-- What a CALL asks for, read from the stack and memory. -/
 def asks (v : Talk) : Option (Kind × Nat × Bytes) :=
   match parse (((image v.parent)[v.parent.cpu.pc]?).getD 0) v.parent.cpu.stack with
   | .call m => some (m.kind,m.target.val,
       EVM.slice (EVM.slice v.parent.cpu.memory 0 (m.memorySize v.parent.cpu.memory)) m.inOffset m.inSize)
   | _ => none
 
-def reply (v : Talk) (q : Spec.Request) : Spec.Reply :=
+/-- What a CREATE asks for: ether and initcode. -/
+def makes (v : Talk) : Option (Nat × Bytes) :=
+  match v.result, v.parent.cpu.stack with
+  | .created _, value :: off :: size :: _ => some (value,EVM.slice v.parent.cpu.memory off size)
+  | _, _ => none
+
+/-- The gas a CREATE shares with the constructor. -/
+def budget (v : Talk) : Nat :=
+  match v.parent.cpu.stack with
+  | _ :: off :: size :: _ => v.parent.env.gas - LocalCreate.cost v.parent.cpu.memory off size
+  | _ => 0
+
+/-- The gas the other contract starts with. -/
+def given (v : Talk) : Nat :=
   match v.result with
-  | none => .failed
-  | some (t,b) => Abi.reply (t.entry.ledger.code t.child.codeAt) q b.exit
+  | .refused => 0
+  | .called t _ => t.child.gas
+  | .created _ => v.budget - v.budget/64
+
+def reply (v : Talk) (q : Spec.Request) : Spec.Reply :=
+  match v.result, q with
+  | .called t b, _ => Abi.reply (t.entry.ledger.code t.child.codeAt) q b.exit
+  | .created p, .create .. =>
+    match p.cpu.stack with
+    | [] | 0 :: _ => .failed
+    | a :: _ => .returned [a]
+  | _, _ => .failed
 
 /-- The world in which the frame goes on. -/
 def after (v : Talk) : State :=
   match v.result with
-  | none => v.parent.journal
-  | some (t,b) => (resume t b).journal
+  | .refused => v.parent.journal
+  | .called t b => (resume t b).journal
+  | .created q => q.journal
 
 /-- The gas the other contract used up. -/
 def used (v : Talk) : Nat :=
   match v.result with
-  | none => 0
-  | some (t,b) => t.child.gas - b.gasLeft
+  | .refused => 0
+  | .called t b => t.child.gas - b.gasLeft
+  | .created q => v.budget - q.env.gas
 
 end Talk
 
 section
 variable [H : Hash]
 
-/-- The calls of a frame in order, up to its end or to a call that never
-    returns because it leaves the supported machine. -/
+/-- The calls and creations of a frame in order, up to its end or to a call
+    that never returns because it leaves the supported machine. -/
 def talks : Nat → Process → List Talk
   | 0, _ => []
-  | fuel+1, p => match step p with
-    | .next q => match beginCall p with
-      | .refused _ => ⟨p,none⟩ :: talks fuel q
+  | fuel+1, p => match LocalCreate.step p with
+    | .next q =>
+      if Creates p then ⟨p,.created q⟩ :: talks fuel q else
+      match beginCall p with
+      | .refused _ => ⟨p,.refused⟩ :: talks fuel q
       | _ => talks fuel q
     | .enter t => match run t.entry t.child with
       | none => []
-      | some b => ⟨p,some (t,b)⟩ :: talks fuel (resume t b)
+      | some b => ⟨p,.called t b⟩ :: talks fuel (resume t b)
     | _ => []
 
-/-- The call that never returns, and the frame that made it. -/
-def stalled : Nat → Process → Option (Process × Call)
+/-- The frame at the call that never returns. -/
+def stalled : Nat → Process → Option Process
   | 0, _ => none
-  | fuel+1, p => match step p with
+  | fuel+1, p => match LocalCreate.step p with
     | .next q => stalled fuel q
     | .enter t => match run t.entry t.child with
-      | none => some (p,t)
+      | none => some p
       | some b => stalled fuel (resume t b)
     | _ => none
 
@@ -189,25 +227,33 @@ structure Package.At (P : Package) [Hash] (asked : List Bytes) (x : Account) (φ
 
 /-! ### One frame -/
 
-/-- The calls of a frame entered in the phase `φ` are the requests of the flow,
+/-- The instruction carries the request. A creation deploys the initcode that
+    the package names, followed by the encoded arguments. -/
+def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
+  | .create name inputs args value => ∃ init, P.children.lookup name = some init ∧
+      v.makes = some (value,init ++ Abi.encode inputs args)
+  | q => v.asks = Abi.sent q
+
+/-- The talks of a frame entered in the phase `φ` are the requests of the flow,
     in order, with these answers. `g` is what remains of the flow afterwards. -/
 inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) (φ : Phase) :
     Spec.Flow → List Talk → Spec.Flow → Prop
   | nil (g : Spec.Flow) : Walk P asked me φ g [] g
   /-- A call that the machine refused had no effect and may be ignored. -/
-  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (refused : v.result = none)
+  | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (refused : v.result = .refused)
       (tail : Walk P asked me φ f rest g) : Walk P asked me φ f (v :: rest) g
   /-- Every entry is closed meanwhile. A static call may leave them open if the
-      frame has not changed anything yet, because only views can be used then. -/
+      frame has not changed anything yet, because only views can be used then.
+      A constructor cannot call anybody, so nothing is asked in that case. -/
   | shut {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} {v : Talk} {rest : List Talk}
-      {g : Spec.Flow} (s : Spec.State) (asks : v.asks = Abi.sent q)
-      (phase : ∀ t b, v.result = some (t,b) → P.At asked (account me t.entry) (.busy none) ∨
+      {g : Spec.Flow} (s : Spec.State) (sends : P.Sends v q)
+      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy none) ∨
         (t.child.readOnly = true ∧ P.At asked (account me t.entry) φ))
       (tail : Walk P asked me φ (k s (v.reply q)) rest g) :
       Walk P asked me φ (.call q none k) (v :: rest) g
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
-      {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (asks : v.asks = Abi.sent q)
-      (phase : ∀ t b, v.result = some (t,b) → P.At asked (account me t.entry) (.busy (some w)))
+      {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (sends : P.Sends v q)
+      (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some w)))
       (moves : P.Moves me (some w.methods) w.state s)
       (back : P.At asked (account me v.after) (.busy (some {w with state := s})))
       (tail : Walk P asked me φ (k s (v.reply q)) rest g) :
@@ -228,16 +274,19 @@ structure Alone (me : Address) (j k : State) (own : List EVM.Storage.Log) : Prop
 inductive Threads (me : Address) : State → List Talk → List EVM.Storage.Log → State → Prop
   | last {j k : State} {own : List EVM.Storage.Log} (alone : Alone me j k own) : Threads me j [] own k
   | skip {j k : State} {v : Talk} {rest : List Talk} {own : List EVM.Storage.Log}
-      (refused : v.result = none) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
+      (refused : v.result = .refused) (tail : Threads me j rest own k) : Threads me j (v :: rest) own k
   | call {j k : State} {v : Talk} {rest : List Talk} {own more : List EVM.Storage.Log}
       (alone : Alone me j v.parent.journal own) (tail : Threads me v.after rest more k) :
       Threads me j (v :: rest) (own ++ more) k
 
 /-- Each contract gets all the gas that the frame itself does not need, less
-    the 64th part that the machine holds back. -/
+    the 64th part that the machine holds back. The claim includes the price of
+    CREATE without the constructor. -/
 def Fed (gas claim : Nat) : List Talk → Prop
   | [] => True
-  | v :: rest => (∀ t b, v.result = some (t,b) → (gas-claim) - (gas-claim)/64 ≤ t.child.gas) ∧
+  | v :: rest => (match v.result with
+      | .refused => True
+      | _ => (gas-claim) - (gas-claim)/64 ≤ v.given) ∧
     Fed (gas - v.used) claim rest
 
 /-- The only outcomes of an own frame in the phase `φ`, and the phase after it.
@@ -279,7 +328,7 @@ structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Addr
   native : precompile me = false
   sane : Sane j f
   at_ : P.At asked (account me j) φ
-  known : ∀ b ∈ hashed j (start j f), b ∈ asked
+  known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked
   safe : ¬ Collides H P.layout.fieldBits asked
   /-- Every call keeps the account within the rules, whoever is called. -/
   rely : Rely me asked (P.rules asked me) f.gas
@@ -288,21 +337,21 @@ structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Addr
     machine. The call is the next request of the specification. -/
 def Package.Waits (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop :=
-  ∃ q w k p t, stalled (f.gas+1) (start j f) = some (p,t) ∧ (Talk.mk p none).asks = Abi.sent q ∧
+  ∃ q w k p, stalled (f.gas+1) (start j f) = some p ∧ (Talk.mk p .refused).asks = Abi.sent q ∧
     P.Walk asked me φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (talks (f.gas+1) (start j f))
       (.call q w k)
 
 /-- The certificate of the runtime, proved from its bytes. -/
 structure Package.Frames (P : Package) : Prop where
-  acts : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
+  acts : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → LocalCreate.run j f = some a →
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ
   /-- Also the calls of a frame that fails in the end are made in a phase. -/
-  calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
+  calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → LocalCreate.run j f = some a →
     Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
-    ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = some (t,b) →
+    ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
       Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ
   /-- The frame always finishes, unless a contract it has to call does not. -/
-  total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → run j f = none →
+  total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → LocalCreate.run j f = none →
     P.Waits asked me j f φ
 
 /-! ### Closure over all call trees -/
@@ -345,7 +394,7 @@ theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk as
   | skip _ _ ih => exact ih e
   | shut | window => cases e
 
-theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = none) →
+theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = .refused) →
     P.Walk asked me φ g vs g
   | [], _ => .nil g
   | v :: vs, h => .skip (h v List.mem_cons_self)
@@ -388,11 +437,11 @@ private theorem at_credit [Hash] {x : Account} (h : P.At asked x φ) (v : Nat) :
     P.At asked (x.credit v) φ := ⟨h.code,h.words,h.brief,h.phase⟩
 
 theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a) :
-    ∀ t ∈ children entry n p, ∃ v ∈ talks n p, ∃ b, v.result = some (t,b) := by
+    ∀ t ∈ children entry n p, ∃ v ∈ talks n p, ∃ b, v.result = .called t b := by
   induction n generalizing p with
   | zero => omega
   | succ n ih =>
-    rw [children,talks]
+    rw [children]
     cases act : step p with
     | unsupported => exact fun _ m => absurd m List.not_mem_nil
     | halt => exact fun _ m => absurd m List.not_mem_nil
@@ -401,13 +450,18 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
       rw [eval_next act] at done
       intro t m
       obtain ⟨v,mem,b,e⟩ := ih (by omega) done t m
+      refine ⟨v,?_,b,e⟩
+      rw [talks,step_known (by rw [act]; nofun),act]
       dsimp only
       split
-      · exact ⟨v,List.mem_cons_of_mem _ mem,b,e⟩
-      · exact ⟨v,mem,b,e⟩
+      · exact List.mem_cons_of_mem _ mem
+      split
+      · exact List.mem_cons_of_mem _ mem
+      · exact mem
     | enter t =>
       have came := entered_step act
       rw [eval_enter came] at done
+      rw [talks,step_known (by rw [act]; nofun),act]
       cases ran : run t.entry t.child with
       | none => rw [ran] at done; contradiction
       | some b =>
@@ -422,11 +476,12 @@ theorem children_talks {n : Nat} (low : p.env.gas < n) (done : eval entry p = so
 
 /-- A frame without observations made no call that the machine accepted. -/
 theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some a)
-    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.result = none := by
+    (quiet : a.observed = []) : ∀ v ∈ talks n p, v.result = .refused := by
   induction n generalizing p with
   | zero => omega
   | succ n ih =>
-    rw [talks]
+    have known : step p ≠ .unsupported := fun e => by rw [eval,drive,e] at done; contradiction
+    rw [talks,step_known known]
     cases act : step p with
     | unsupported => exact fun _ m => absurd m List.not_mem_nil
     | halt => exact fun _ m => absurd m List.not_mem_nil
@@ -434,6 +489,7 @@ theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some 
       have := next_lt act
       rw [eval_next act] at done
       dsimp only
+      rw [ite_eq_right (fun c => known (step_create c))]
       split
       · intro v m
         rcases List.mem_cons.mp m with rfl | m
@@ -444,6 +500,96 @@ theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some 
       have none_ := children_quiet low done quiet
       rw [children,act] at none_
       cases none_
+
+/-- What is known about every call of a frame. -/
+theorem talks_known {n : Nat} (fit : Fit p) (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked) :
+    ∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Sane t.entry t.child ∧
+      run t.entry t.child = some b ∧ ∀ x ∈ hashed t.entry (start t.entry t.child), x ∈ asked := by
+  induction n generalizing p with
+  | zero => exact fun _ m => absurd m List.not_mem_nil
+  | succ n ih =>
+    rw [followCreate,Game.asked_bind,moveCreate_eval] at known
+    rw [talks]
+    cases act : LocalCreate.step p <;> rw [act] at known <;> dsimp only at known ⊢
+    case halt => exact fun _ m => absurd m List.not_mem_nil
+    case unsupported => exact fun _ m => absurd m List.not_mem_nil
+    case next q =>
+      have tail := ih (top_fit fit act) fun b m => known b (List.mem_append_right _ m)
+      split
+      · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
+      split
+      · exact List.forall_mem_cons.mpr ⟨nofun,tail⟩
+      · exact tail
+    case enter t =>
+      have go := top_enter act
+      rw [Game.asked_bind,runGame_eval] at known
+      cases ran : run t.entry t.child <;> rw [ran] at known
+      · exact fun _ m => absurd m List.not_mem_nil
+      next b =>
+        refine List.forall_mem_cons.mpr ⟨fun u c e => ?_,ih (fit.resume go ran) fun b m =>
+          known b (List.mem_append_right _ (List.mem_append_right _ m))⟩
+        cases e
+        refine ⟨fit.enter go,ran,fun x m => known x (List.mem_append_right _ (List.mem_append_left _ ?_))⟩
+        rw [runGame_asked H (run_native ran)]; exact m
+
+/-- The outer frame of a transaction to another contract. -/
+theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv x → x.code ≠ [])
+    {n : Nat} (fit : Fit p) (foreign : p.env.owner ≠ me)
+    (first : R.Inv (account me entry)) (inv : R.Inv (account me p.journal))
+    (rel : R.Rel (account me entry) (account me p.journal))
+    (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked) :
+    (∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Routed me t.child ∧ R.Inv (account me t.entry)) ∧
+    ∀ a, LocalCreate.drive entry n p = some a →
+      R.Inv (account me a.pending) ∧ R.Rel (account me entry) (account me a.pending) := by
+  induction n generalizing p with
+  | zero => exact ⟨fun _ m => absurd m List.not_mem_nil,nofun⟩
+  | succ n ih =>
+    have facts := talks_known fit known
+    rw [followCreate,Game.asked_bind,moveCreate_eval] at known
+    rw [talks] at facts ⊢
+    rw [LocalCreate.drive]
+    cases act : LocalCreate.step p <;> rw [act] at known facts <;> dsimp only at known facts ⊢
+    case unsupported => exact ⟨fun _ m => absurd m List.not_mem_nil,nofun⟩
+    case halt e left =>
+      refine ⟨fun _ m => absurd m List.not_mem_nil,fun a e => ?_⟩
+      cases e
+      unfold close
+      dsimp only
+      split
+      · exact ⟨inv,rel⟩
+      · exact ⟨first,D.refl _⟩
+    case next q =>
+      obtain ⟨same,owner⟩ := top_foreign foreign (solid _ inv) act
+      have ⟨head,rest⟩ := ih (top_fit fit act) (owner ▸ foreign) (same ▸ inv) (same ▸ rel)
+        fun b m => known b (List.mem_append_right _ m)
+      refine ⟨?_,rest⟩
+      split
+      · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
+      split
+      · exact List.forall_mem_cons.mpr ⟨nofun,head⟩
+      · exact head
+    case enter t =>
+      have go := top_enter act
+      obtain ⟨routed,owner,same,v,paid⟩ := foreign_enter foreign go
+      have ⟨inv',rel'⟩ := D.credit v inv
+      rw [Game.asked_bind,runGame_eval] at known
+      cases ran : run t.entry t.child <;> rw [ran] at known facts
+      · exact ⟨fun _ m => absurd m List.not_mem_nil,nofun⟩
+      next b =>
+        have ⟨sane,_,mine⟩ := facts _ List.mem_cons_self t b rfl
+        have kept := D.call routed sane (paid ▸ inv') mine ran
+        have after : R.Inv (account me (resume t b).journal) ∧
+            R.Rel (account me entry) (account me (resume t b).journal) := by
+          rw [account_resume]
+          split
+          · exact ⟨kept.inv,D.trans rel (D.trans rel' (paid ▸ kept.rel))⟩
+          · rw [same]; exact ⟨inv,rel⟩
+        have ⟨head,rest⟩ := ih (fit.resume go ran)
+          (show t.suspended.env.owner ≠ me from owner ▸ foreign) after.1 after.2
+          fun b m => known b (List.mem_append_right _ (List.mem_append_right _ m))
+        refine ⟨List.forall_mem_cons.mpr ⟨fun u c e => ?_,head⟩,rest⟩
+        cases e
+        exact ⟨routed,paid ▸ inv'⟩
 
 /-- One entry into the code settles every call tree in every world. -/
 theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = false)
@@ -459,16 +605,57 @@ theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = f
   credit := fun v ⟨φ,h⟩ => ⟨⟨φ,at_credit h v⟩,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
   frame := by
     intro j f a own sane ⟨φ₀,h₀⟩ known ran rely
+    have ⟨top,same⟩ := run_agrees ran
     have entry (φ : Phase) (h : P.At asked (account me j) φ) : P.Entry asked me j f φ :=
-      ⟨own,native,sane,h,known,safe,rely⟩
-    have each (φ : Phase) (h : P.At asked (account me j) φ) := cert.acts (entry φ h) ran
+      ⟨own,native,sane,h,by rw [same]; exact known,safe,rely⟩
+    have each (φ : Phase) (h : P.At asked (account me j) φ) := cert.acts (entry φ h) top
     obtain ⟨ψ₀,acts₀,after₀⟩ := each φ₀ h₀
     refine ⟨⟨⟨φ₀,h₀⟩,each⟩,fun t m => ?_,⟨ψ₀,after₀⟩,(acts₀.later own.1 sane).2.2,fun φ h => ?_⟩
     · obtain ⟨v,mem,b,e⟩ := children_talks (Nat.lt_succ_self _) (run_eval ran) t m
-      exact (cert.calls (entry φ₀ h₀) ran).2 v mem t b e
+      exact (cert.calls (entry φ₀ h₀) top).2 v mem t b e
     · obtain ⟨ψ,acts,after⟩ := each φ h
       have ⟨later,same,_⟩ := acts.later own.1 sane
       exact ⟨ψ,after,later,fun e => by rw [same e]⟩
+
+theorem stalled_none {n : Nat} (h : (stalled n p).isSome) : LocalCreate.drive entry n p = none := by
+  induction n generalizing p with
+  | zero => rfl
+  | succ n ih =>
+    rw [stalled] at h
+    rw [LocalCreate.drive]
+    cases act : LocalCreate.step p <;> rw [act] at h <;> dsimp only at h ⊢
+    case next => exact ih h
+    case halt => cases h
+    case enter t =>
+      cases ran : run t.entry t.child <;> rw [ran] at h
+      · rfl
+      · exact ih h
+
+omit H in
+/-- The same proved about the ordinary machine is enough, for a contract that
+    creates nothing. -/
+theorem Package.Frames.of_run
+    (acts : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
+      ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ)
+    (calls : ∀ [Hash] {asked me j f φ a}, P.Entry asked me j f φ → run j f = some a →
+      Fed f.gas (P.claim f.data) (talks (f.gas+1) (start j f)) ∧
+      ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
+        Routed me t.child ∧ ∃ χ, P.At asked (account me t.entry) χ)
+    (total : ∀ [Hash] {asked me j f φ}, P.Entry asked me j f φ → run j f = none →
+      P.Waits asked me j f φ) : P.Frames := by
+  have back {H : Hash} {asked me j f φ a} (e : P.Entry asked me j f φ)
+      (ran : LocalCreate.run j f = some a) : run j f = some a := by
+    cases low : run j f with
+    | some b => rw [(run_agrees low).1] at ran; exact ran
+    | none =>
+      obtain ⟨_,_,_,_,stop,_⟩ := total e low
+      have native : precompile f.codeAt = false := by rw [e.own.2]; exact e.native
+      rw [LocalCreate.run,ite_eq_right (by simp [native]),stalled_none (by rw [stop]; rfl)] at ran
+      contradiction
+  exact ⟨fun e ran => acts e (back e ran),fun e ran => calls e (back e ran),fun e ran => total e (by
+    cases low : run _ _ with
+    | none => rfl
+    | some b => rw [(run_agrees low).1] at ran; contradiction)⟩
 
 end
 end Hence.Core
