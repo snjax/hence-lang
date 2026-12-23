@@ -764,6 +764,19 @@ def step (e : Expr) : M (Option Simp.Result) := do
             let r := mkNatAdd x y
             return ← done r (← mkExpectedTypeHint
               (C n #[x,z,L s,L t,yes,h,C ``lt_of_hi #[L (2^t),y,L Y,q,yes]]) (mkNatEq e r))
+    for (x,y,flip) in [(a,b,false),(b,a,true)] do
+      -- `x ||| 2^s*z%2^k` with `x < 2^s`: the parts have no bit in common
+      let some (p,m) := bin? y ``HMod.hMod | continue
+      let some k := (lit? m).bind two | continue
+      let some (u,v) := bin? p ``HMul.hMul | continue
+      let (z,q,n) := if (lit? u).isSome then (v,u,``or_shifted) else (u,v,``or_shifted')
+      let some s := (lit? q).bind two | continue
+      unless s ≤ k do continue
+      let some lt ← under x (L (2^s)) | continue
+      let r := mkNatAdd x y
+      let pf := C n #[x,z,L s,L k,C ``Nat.le_of_ble_eq_true #[L s,L k,yes],lt]
+      let pf ← if flip then mkEqTrans (C ``Nat.or_comm #[a,b]) (← mkExpectedTypeHint pf (mkNatEq (← mkAppM ``HOr.hOr #[x,y]) r)) else pure pf
+      return ← done r (← mkExpectedTypeHint pf (mkNatEq e r))
     return none
   if let .app (.app (.app (.app (.app (.const ``ite _) t) c) d) a) b := e then
     if t.isConstOf ``Nat then
