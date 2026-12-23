@@ -92,6 +92,8 @@ def record (p pf : Expr) : M Unit := do
       if 0 < n then order a (L (n-1)) (C ``pred_hi #[a,b,L (n-1),pf,yes])
     else
       order (L 1) b (C ``lt_one #[a,b,pf])
+      if let some (B,q) ← hi b then
+        if 0 < B then order a (L (B-1)) (C ``lt_hi #[a,b,L B,L (B-1),pf,q,yes])
       order a b (C ``Nat.le_of_lt #[a,b,pf])
     match lit? a with
     | some n => order (L (n+1)) b pf
