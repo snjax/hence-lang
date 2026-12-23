@@ -22,6 +22,7 @@ For the default account book build of [Token.hence](../examples/fixed/Token.henc
 | Native Lean evaluation is correct | Large finite checks run as compiled code | The report lists every fact established this way |
 | Z3 is right when it answers `unsat` | Linear conditions about numbers are left to it | `unknown`, a limit or an error proves nothing |
 | Our translation gives Z3 the condition that Lean has to prove, and the answers about its cases are put together correctly | Lean sees only the answer, not the query | See [below](#solvers-and-native-evaluation) |
+| The compiled engine in `.lake/build` was made from the sources beside it | `core.py` asks Lake whether anything has to be compiled again, and Lake compares the sources with its own records | A compiled file that somebody replaced. Lake does not notice it. If others can write to that folder, delete it and build the engine again |
 
 The compiler, its intermediate representation, the hints and any generated implementation are not trusted. A mistake there can only make a check fail.
 
