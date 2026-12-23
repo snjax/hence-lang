@@ -380,21 +380,13 @@
     {
       "id": "external",
       "title": "Callees known by ABI, by assumption and by bytecode",
-      "ready": false,
+      "ready": true,
       "shows": [
         "One caller verifies against a callee known only by its ABI, against one with stated behavior and against a verified package",
         "The certificate lists exactly the assumptions it uses, and a verified package adds none",
         "A callee that reverts, returns malformed data or burns the forwarded gas leaves the caller's state unchanged",
         "Control: removing a needed assumption or changing the bytes of the verified callee is rejected"
       ],
-      "missing": {
-        "core-spec": [
-          "Use what an assumption says about an answer, and list it as the only premise (TrustingShop). One condition is open without it"
-        ],
-        "core-callee": [
-          "Name the contract itself when a gas limit is too low for it. BoundShop verifies, but this control is rejected for \"callee\""
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/external/PriceFeed.hence",
@@ -624,18 +616,13 @@
     {
       "id": "reentrancy",
       "title": "Permitted reentry and no visible intermediate state",
-      "ready": false,
+      "ready": true,
       "shows": [
         "A source names the entries that may run during one of its external calls, and the certificate covers every nested history",
         "Every other entry reverts with kind reentry, also when the call arrives through a third contract",
         "A view called during an external call never returns an intermediate state",
         "Control: an image without the lock, with an early release or with an unprotected view is rejected"
       ],
-      "missing": {
-        "core-reentry": [
-          "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. Left are \"no-solution\" of deposit, withdraw and borrow, and \"result-width\" of withdraw and borrow. Lender verifies, and the controls start after this check"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/Lender.hence",
