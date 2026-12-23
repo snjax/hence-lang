@@ -191,6 +191,20 @@ partial def sorted (hyps : Array (Expr × Expr)) : Array (Expr × Expr) := Id.ru
   let own := acc.2.foldl (fun m (_,h) => m.insert h) ({} : ExprSet)
   return acc.2 ++ hyps.filter fun (_,h) => !own.contains h
 
+/-- A term whose shape shows that it is below `2^256`. -/
+partial def isWord (words : FVarIdSet) (e : Expr) : Bool := Id.run do
+  if let .fvar v := e then return words.contains v
+  if let some n := lit? e then return n < EVM.modulus
+  if e.isAppOfArity ``EVM.flag 2 then return true
+  if e.isAppOfArity ``ite 5 then return isWord words (e.getArg! 3) && isWord words (e.getArg! 4)
+  if let some (a,m) := bin? e ``HMod.hMod then
+    return (lit? m).any (fun n => 0 < n && n ≤ EVM.modulus) || isWord words a
+  if let some (a,_) := bin? e ``HDiv.hDiv then return isWord words a
+  if let some (a,b) := bin? e ``HAnd.hAnd then return isWord words a || isWord words b
+  for op in [``HOr.hOr,``HXor.hXor] do
+    if let some (a,b) := bin? e op then return isWord words a && isWord words b
+  return false
+
 /-- Learns the hypotheses: every operation after those it uses, and every other fact as soon as its
 variables are defined. The steps of a sequence are left out, unless something else uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
 def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
@@ -219,24 +233,35 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
   for (p,_) in hyps do found := found.push (← findSequences code p)
   let mut last ← findSequences code (← instantiateMVars (← g.getType))
   for f in found.flatten ++ last do trace[core.arith] "sequence: {f.term} is {f.value}"
-  let used := (found.flatten ++ last).toList.flatMap (·.used)
-  -- Variables of the sequences that occur anywhere else stay.
+  -- A definition says nothing unless its variable is used. The steps of a sequence are used only
+  -- where something besides the sequence reads them.
+  let defines (p h : Expr) : Option FVarId := do
+    let (.fvar v,_) ← eq? p | none
+    let (_,h') ← code.get? v
+    guard (h == h')
+    return v
+  let inside := (found.flatten ++ last).toList.flatMap (·.used)
   let mut kept : FVarIdSet := {}
-  -- The size of a word is no reason to keep its definition.
+  -- The size of a word is no reason to keep its definition, unless it says something about it.
+  let words : FVarIdSet := hyps.foldl (init := {}) fun m (p,_) => match rel? p ``LT.lt with
+    | some (.fvar v,b) => if (lit? b).any (· ≤ EVM.modulus) then m.insert v else m
+    | _ => m
   let sized (p : Expr) : Option FVarId := do
     let (a,b) ← rel? p ``LT.lt
     let .fvar v := a | none
-    guard ((lit? b).isSome && used.contains v)
+    let (e,_) ← code.get? v
+    guard (lit? b == some EVM.modulus && (inside.contains v || isWord words e))
     return v
   let short (fs : Array Found) (p : Expr) := p.replace fun e => (fs.find? (·.term == e)).map (·.value)
+  let uses : ExprMap (Array Found) := (hyps.zip found).foldl (init := {}) fun m ((_,h),fs) => m.insert h fs
   let mut todo := #[short last (← instantiateMVars (← g.getType))]
-  for (p,_) in hyps, fs in found do
-    let own := match eq? p with
-      | some (.fvar v,_) => used.contains v
-      | _ => false
-    let own := own && fs.isEmpty || (sized p).isSome
-    unless own do todo := todo.push (short fs p)
-    for f in fs do todo := (todo.push f.value).push (← mkSides f)
+  for (p,h) in hyps, fs in found do
+    let own := match defines p h with
+      | some v => fs.isEmpty || !inside.contains v
+      | none => (sized p).isSome
+    unless own do
+      todo := todo.push (short fs p)
+      for f in fs do todo := (todo.push f.value).push (← mkSides f)
   for f in last do todo := (todo.push f.value).push (← mkSides f)
   while !todo.isEmpty do
     let p := todo.back!
@@ -244,12 +269,13 @@ def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := d
     for v in (collectFVars {} p).fvarIds do
       unless kept.contains v do
         kept := kept.insert v
-        if let some (e,_) := code.get? v then todo := todo.push (short found.flatten e)
+        if let some (e,h) := code.get? v then
+          todo := todo.push (short found.flatten e)
+          for f in (uses.get? h).getD #[] do todo := (todo.push f.value).push (← mkSides f)
   let mut g := g
   let mut waiting := #[]
   for (p,h) in hyps, fs in found do
-    if let some (.fvar v,_) := eq? p then
-      if used.contains v && !kept.contains v then continue
+    if (defines p h).any (!kept.contains ·) then continue
     if (sized p).any (!kept.contains ·) then continue
     let mut ready := true
     for f in fs do
