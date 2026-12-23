@@ -229,6 +229,20 @@ def hashedRuns [H : Hash] (turn : Turn ι) : List ι → State → List Bytes
     | none => []
     | some a => hashedRuns turn rest a.pending
 
+/-- Everything hashed on chain by `World.Execution.series`. -/
+def hashedSeries [H : Hash] : List Invocation → State → List Bytes
+  | [], _ => []
+  | i :: rest, j => (runGame (i.enter j) i.frame).asked H ++
+    match run (i.enter j) i.frame with
+    | none => []
+    | some a => hashedSeries rest a.pending
+
+theorem hashedRuns_series [H : Hash] (calls : List Invocation) (j : State) :
+    hashedRuns Invocation.turn calls j = hashedSeries calls j := by
+  induction calls generalizing j with
+  | nil => rfl
+  | cons i rest ih => simp only [hashedRuns,hashedSeries,ih]; rfl
+
 /-- The adversary sees the whole state and all receipts, hashes at will and
     picks the next move, or stops. -/
 abbrev Player (ι : Type u) := State → List Outcome → Game (Option ι)
@@ -317,7 +331,7 @@ theorem launch_sound {β : Type v} (L : Layout) (turn : Turn ι) (launch : Game 
 theorem history_sound (L : Layout) (j : State)
     (Good : Hash → List Invocation → Option (List Outcome × State) → Prop)
     (conforms : ∀ (H : Hash) calls,
-      ¬ Collides H L.fieldBits (hashedRuns (H := H) Invocation.turn calls j) →
+      ¬ Collides H L.fieldBits (hashedSeries (H := H) calls j) →
       Good H calls (series (H := H) calls j))
     (A : Player Invocation) (n q : Nat)
     (budget : ∀ H, ((play Invocation.turn A n [] j).asked H).length ≤ q)
@@ -327,7 +341,9 @@ theorem history_sound (L : Layout) (j : State)
         ((play Invocation.turn A n [] j).eval K).2) ≤
       ((q * (q-1) * 2^L.fieldBits : Nat) : Rat) / (2^256 : Nat) :=
   launch_sound L Invocation.turn (.done j) id (fun K _ => Good K)
-    (fun K calls safe => by rw [runs_series]; exact conforms K calls safe)
+    (fun K calls safe => by
+      rw [runs_series]
+      exact conforms K calls (by rw [←hashedRuns_series]; exact safe))
     (fun _ => A) n q budget nodup cover H
 
 end Hence.Core.Storage
