@@ -87,7 +87,8 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 2. `summary` accepts all reports, and its output is published with the archive.
 3. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 4. Gas losses against other compilers are published next to the gains.
-5. The owner has decided on the licence and on the third-party files in the repository.
+5. The owner has decided on the licence and on the [third-party files](design/third-party.md) in the repository and the archive.
+6. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
 
 ## Outside the beta
 
