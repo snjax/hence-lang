@@ -222,6 +222,36 @@ class Evidence(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "command changed"):
                         beta_ci.reconcile(paths, current)
 
+    def test_properties_required(self):
+        current = dict(commit="f00", dirty=False)
+        with TemporaryDirectory() as tmp:
+            paths = self.reports(Path(tmp), current)
+            path = Path(tmp) / "checks/properties.json"
+            with self.assertRaisesRegex(ValueError, "missing checks for properties"):
+                beta_ci.reconcile([p for p in paths if p != path], current)
+            # A zero exit from just one pair must not count for another pair.
+            data = json.loads(path.read_text())
+            stages = data["stages"]
+            commands = [stage["command"] for stage in stages]
+            self.assertCountEqual(commands, [
+                [*beta_ci.PY, "untrusted/property_pairs.py", "--only", name]
+                for name in ("supply", "vault", "stable")
+            ])
+            for i, row in enumerate(stages):
+                with self.subTest(command=row["command"]):
+                    changes = [{"command": commands[i-1]}, {"status": "skipped"}]
+                    for change in changes:
+                        rows = [*stages[:i], row | change, *stages[i+1:]]
+                        path.write_text(json.dumps(data | {"stages": rows}))
+                        with self.assertRaises(ValueError):
+                            beta_ci.reconcile(paths, current)
+            path.write_text(json.dumps(data | {"stages": stages[:-1]}))
+            with self.assertRaisesRegex(ValueError, "incomplete stage list"):
+                beta_ci.reconcile(paths, current)
+            path.write_text(json.dumps(data | {"archive": None}))
+            with self.assertRaisesRegex(ValueError, "archive digest mismatch"):
+                beta_ci.reconcile(paths, current)
+
     def test_incomplete_holdout_run(self):
         current = dict(commit="f00", dirty=False)
         with TemporaryDirectory() as tmp:

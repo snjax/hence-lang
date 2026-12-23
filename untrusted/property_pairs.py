@@ -99,6 +99,9 @@ def image(folder, prefix):
         raw = bytes.fromhex((folder / (prefix + key + ".hex")).read_text().strip().removeprefix("0x"))
         require(raw, f"empty {key} in {folder}")
         data[key] = {"bytes": len(raw), "sha256": sha(raw)}
+    if prefix == "stable.":
+        for name in ("token", "six"):
+            data[name] = image(folder, name + ".")
     return data
 
 
@@ -108,12 +111,9 @@ def pair(packages, prefix):
     require(a["abiSha256"] == b["abiSha256"], "different ABIs")
     for key in ("creation", "runtime"):
         require(a[key] != b[key], f"identical {key} bytes")
-    if prefix:
-        for name in ("token.", "six."):
-            left, right = [image(path, name) for path in packages]
-            require(left == right, f"different linked {name[:-1]} images")
-            for item in images:
-                item[name.rstrip(".")] = left
+    if prefix == "stable.":
+        for name in ("token", "six"):
+            require(a[name] == b[name], f"different linked {name} images")
     return images
 
 
@@ -171,15 +171,18 @@ def check_case(out, cli, name, case, supplied):
     require(stamp(model) == saved, "stale model replay rewrote the proof")
 
     packages = (cwd / "baseline", cwd / "alternate")
+    # Stable retains one audited build. Replay each package before the next
+    # layout invalidates its Lean modules. Never reuse a verification result.
+    images = []
     for path, supplied_path, extra in zip(packages, supplied, ((), case.alternative)):
         if supplied_path is None:
             run(cwd, "build-" + path.name, cli, "build", source, path, *case.common, *case.trust, *extra)
         else:
             copy_package(supplied_path, path)
-    images = pair(packages, case.prefix)
-    for path in packages:
+        images.append(image(path, case.prefix))
         prove("link-" + path.name, source, model, path)
         require(stamp(model) == saved, "model proof changed on replay")
+    require(pair(packages, case.prefix) == images, "images changed during replay")
     # The property also holds for the edited model. Its valid proof must not lift
     # through a package built for the original semantics.
     prove("wrong-source", changed, other, packages[0], reject=case.wrong_source)
@@ -198,7 +201,7 @@ def check_case(out, cli, name, case, supplied):
     pos = len(text.rstrip()) - 1
     runtime.write_text(text[:pos] + format(int(text[pos], 16) ^ 1, "x") + text[pos + 1:])
     prove("wrong-runtime", source, model, bad, reject=case.wrong_runtime)
-    require(pair(packages, case.prefix) == images, "images changed during replay")
+    require(pair(packages, case.prefix) == images, "images changed during negative checks")
     require(source.read_bytes() == raw and stamp(model) == saved, "source or model changed during replay")
     require(changed.read_bytes() == raw.replace(old.encode(), new.encode()), "edited source changed during replay")
     return dict(source=case.source, sourceSha256=sha(raw), modelSha256=saved[0], claim=case.claim,

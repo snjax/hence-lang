@@ -12,7 +12,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
-INSTALLED = {"protocols", "holdouts"}
+INSTALLED = {"protocols", "holdouts", "properties"}
 SUITES = {
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
@@ -68,6 +68,11 @@ SUITES = {
     "archive": [("npm", "run", "bundle"), ("npm", "test", "--", "--packed")],
     "protocols": [("npm", "test", "--", "--protocols")],
     "holdouts": [ANVIL, ("bash", "npm/holdouts.sh"), ("bash", "npm/holdouts.sh", "--third")],
+    # Independent evidence for every pair, sharing the installed engine's Lake cache.
+    "properties": [
+        (*PY, "untrusted/property_pairs.py", "--only", case)
+        for case in ("supply", "vault", "stable")
+    ],
     "stable": [ANVIL, (*PY, "scripts/beta_pools.py", "--full", "--out", ".work/beta-full")],
     "gas": [
         (*PY, "website/gas.py", "--qualify"),

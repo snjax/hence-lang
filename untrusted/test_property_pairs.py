@@ -55,7 +55,16 @@ class PropertyPairs(unittest.TestCase):
             calls = []
 
             def simulate(cwd, label, cli, *args, markers=(), reject=None):
+                calls.append(label)
+                if label.startswith("build-"):
+                    self.assertEqual(args[0], "build")
+                    base, alternate = self.packages
+                    options = case.alternative if label == "build-alternate" else ()
+                    self.assertEqual(args[3:], (*case.common, *case.trust, *options))
+                    shutil.copytree(alternate if options else base, args[2])
+                    return
                 raw = args[1].read_bytes()
+                self.assertEqual(args[2:args.index("--out")], case.claim)
                 proof = args[args.index("--out") + 1]
                 if label in ("model", "changed"):
                     self.assertNotIn("--package", args)
@@ -64,7 +73,7 @@ class PropertyPairs(unittest.TestCase):
                     self.assertIn("--check", args)
                     if label in ("link-baseline", "link-alternate"):
                         self.assertEqual(proof, cwd / "Model.lean")
-                        self.assertIn("--package", args)
+                        self.assertEqual(args[args.index("--package") + 1], cwd / label.removeprefix("link-"))
                         self.assertTrue(any("strict replay" in marker for marker in markers))
                     else:
                         self.assertIsNotNone(reject)
@@ -73,12 +82,12 @@ class PropertyPairs(unittest.TestCase):
                         base = pairs.image(self.packages[0], case.prefix)
                         self.assertEqual(mutated["creation"], base["creation"])
                         self.assertNotEqual(mutated["runtime"], base["runtime"])
-                    calls.append(label)
 
             with patch.object(pairs, "run", simulate):
-                pairs.check_case(self.root, None, name, case, self.packages)
-            self.assertCountEqual(calls, ["stale-model", "link-baseline", "link-alternate",
-                                          "wrong-source", "mixed-image", "wrong-runtime"])
+                pairs.check_case(self.root, None, name, case, (None, None))
+            self.assertEqual(calls, ["model", "changed", "stale-model", "build-baseline", "link-baseline",
+                                     "build-alternate", "link-alternate", "wrong-source", "mixed-image",
+                                     "wrong-runtime"])
 
     def test_replay_must_not_rewrite_model(self):
         case = pairs.CASES["stable"]
