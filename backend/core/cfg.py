@@ -160,6 +160,21 @@ class Builder:
                 self.defs[n.out[0]] = self.defs.get(r, ("copy", (r,)))
         elif op in ir.ENV:
             self.leaves[n.out[0]] = (op,)
+        elif op == "argsize":
+            if self.constructor:
+                self.leaves["codesize"] = "codesize",
+                self.add("sub", "codesize", ("args",), out=n.out[0], line=line)
+            else:
+                self.leaves["calldatasize"] = "calldatasize",
+                self.add("sub", "calldatasize", 4, out=n.out[0], line=line)
+        elif op == "argword":
+            if self.constructor:
+                # Arguments follow the code. One word at a time keeps every memory address a literal.
+                at = self.add("add", n.args[0], ("args",), out=True, line=line)
+                self.add("codecopy", 0, at, 32, write=(0, 32), line=line)
+                self.add("mload", 0, out=n.out[0], read=(0, 32), line=line)
+            else:
+                self.add("calldataload", self.pure("add", n.args[0], 4, line=line), out=n.out[0], line=line)
         elif op in ir.READ:
             self.add(op, *n.args, out=n.out[0], line=line)
         elif op == "hash":

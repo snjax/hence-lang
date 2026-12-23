@@ -558,7 +558,7 @@ def fresh_graph(b, end):
     b = deepcopy(b)
     for block in b.blocks.values():
         for i in block.insts:
-            i.args = tuple(end if a == ("end",) else a for a in i.args)
+            i.args = tuple(end if a == ("end",) else end-32*len(b.m.words()) if a == ("args",) else a for a in i.args)
     if b.scratch > 256:
         raise ir.IRError("constructor needs more scratch memory than reserved")
     b.scratch = max(b.scratch, 256+32*len(b.m.words())) if b.m.words() else b.scratch

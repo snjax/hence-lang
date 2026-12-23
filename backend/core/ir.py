@@ -13,7 +13,9 @@ PURE = {"add": 2, "sub": 2, "mul": 2, "div": 2, "mod": 2, "mulmod": 3, "mulhi": 
         "lt": 2, "gt": 2, "le": 2, "ge": 2, "eq": 2, "ne": 2, "iszero": 1, "slt": 2, "sgt": 2,
         "and": 2, "or": 2, "xor": 2, "not": 1, "shl": 2, "shr": 2, "byte": 2, "copy": 1}
 ENV = {"caller": 0, "callvalue": 0, "self": 0, "timestamp": 0}
-READ = {"selfbalance": 0, "balance": 1, "extcodesize": 1}
+READ = {"selfbalance": 0, "balance": 1, "extcodesize": 1,
+        # The encoded arguments of a method or constructor: a word at any offset, and the number of bytes
+        "argword": 1, "argsize": 0}
 EXITS = ("return", "revert", "returndata")
 ENDS = EXITS + ("yield", "break", "continue")
 
@@ -113,7 +115,11 @@ class Program:
 
 
 def flatten(type, name):
-    """Words of a static ABI value: a fixed array becomes one word per element."""
+    """Words of an ABI value in the head: one per element of a fixed array, for a string its offset."""
+    if type == "string":
+        return [("uint256", name)]
+    if type == "(uint256,uint256)":
+        return [("uint256", name+"_high"), ("uint256", name+"_low")]
     m = re.fullmatch(r"(.*)\[(\d+)\]", type)
     if not m:
         scalar_bits(type)
@@ -516,7 +522,9 @@ def static_words(types):
 
 def arguments(signature):
     inner = signature[signature.index("(")+1:-1]
-    return [t for t in inner.split(",") if t]
+    if "string" in inner:
+        raise IRError(f"dynamic arguments of {signature} are not supported")
+    return [t for t in re.sub(r"[()]", "", inner).split(",") if t]       # a pair is two words in a row
 
 
 def ends(block):
@@ -527,7 +535,9 @@ def validate(p):
     for m in [*p.methods, *(x for x in (p.constructor, p.receive) if x)]:
         names = [n for _, n in m.words()]
         kind = "constructor" if m is p.constructor else "method"
-        body(p, m.body, set(), set(names), {}, kind, len(static_words(m.returns)), None, m.name)
+        # The size of an answer with strings is only known at run time.
+        results = None if "string" in m.returns else len(static_words(m.returns))
+        body(p, m.body, set(), set(names), {}, kind, results, None, m.name)
     for f in p.functions.values():
         body(p, f.body, set(), set(f.params), {}, "function", f.results, None, f.name)
     seen = {}
@@ -621,7 +631,7 @@ def body(p, nodes, defined, scope, arrays, kind, results, loop, where, yields=No
                 bad(n, f"{n.op} does not match its loop")
             return False
         elif n.op == "return":
-            if len(n.args) != results:
+            if results is not None and len(n.args) != results:
                 bad(n, f"return of {len(n.args)} words, expected {results}")
             return False
         elif n.op == "revert":

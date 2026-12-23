@@ -400,6 +400,10 @@ class Path:
             if not truth:
                 x, y, op = y, x, "le" if op == "lt" else "lt"
             self.below.setdefault(y, []).append(x)
+            if y.op == "sub" and self.leq(y.args[1], y.args[0]):
+                # The difference is exact, so the subtrahend can change sides.
+                for s in (add(x, y.args[1]), add(y.args[1], x)):
+                    self.below.setdefault(y.args[0], []).append(s)
             strict = int(op == "lt")
             if self.hi(y) < strict:
                 self.dead = True
@@ -744,7 +748,7 @@ class Path:
     def demand(self, c, why=None):
         """Guard a condition and remember it."""
         c = self.simplify(c)
-        if value(c) == 1:
+        if value(c) == 1 or c.op == "le" and self.leq(*c.args):
             return
         self.guard(self.truth(c), why)
         self.assume(c)
