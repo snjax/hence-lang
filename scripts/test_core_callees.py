@@ -2,7 +2,7 @@
 
     python3 -B scripts/test_core_callees.py [--jobs N]
 
-Builds three families with scripts/core.py. Every control changes one thing about a callee and has
+Builds families of contracts with scripts/core.py. Every control changes one thing about a callee and has
 to be rejected for the stated reason. The engine has to be compiled before.
 """
 import argparse
@@ -20,11 +20,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import core
 
 SHOPS, OWN = ROOT / "examples/core/external", ROOT / "tests/core/callees"
-SOURCES = {p.stem: p for p in (SHOPS / "PriceFeed.hence", SHOPS / "BoundShop.hence", *OWN.glob("*.hence"))}
+SOURCES = {p.stem: p for p in (SHOPS / "PriceFeed.hence", SHOPS / "BoundShop.hence", ROOT / "examples/fixed/Token.hence", *OWN.glob("*.hence"))}
 # Every contract with all packages that its certificate needs.
-NEEDS = {"PriceFeed": [], "Rates": [], "BoundShop": ["PriceFeed"], "Desk": ["Rates"], "Relay": ["PriceFeed"],
+NEEDS = {"PriceFeed": [], "Rates": [], "Token": [], "Swap": ["Token"], "BoundShop": ["PriceFeed"], "Desk": ["Rates"], "Relay": ["PriceFeed"],
          "RelayShop": ["Relay", "PriceFeed"]}
-RELIES = {"BoundShop": [("BoundShop", "PriceFeed")], "Desk": [("Desk", "Rates")], "Relay": [("Relay", "PriceFeed")],
+RELIES = {"Swap": [("Swap", "Token")], "BoundShop": [("BoundShop", "PriceFeed")], "Desk": [("Desk", "Rates")], "Relay": [("Relay", "PriceFeed")],
           "RelayShop": [("Relay", "PriceFeed"), ("RelayShop", "Relay")]}
 
 
@@ -56,7 +56,7 @@ def main():
             print(f"{name}: verified, {time.time()-start:.0f} s", flush=True)
 
         # Callees first, since a build reads their packages.
-        for wave in ("PriceFeed", "Rates"), ("BoundShop", "Desk", "Relay"), ("RelayShop",):
+        for wave in ("PriceFeed", "Rates", "Token"), ("BoundShop", "Desk", "Relay", "Swap"), ("RelayShop",):
             list(pool.map(positive, wave))
 
         def altered(name, tag, old, new):
