@@ -20,6 +20,44 @@ def plain():
             .replace("limit", "quota").replace("transfer(", "send(").replace("Token", "Plain"))
 
 
+def scalar_history(folder, source, package):
+    """Check one source proof on the exact indexed deployment without changing its text."""
+    output = folder / "Supply.lean"
+    claim = ("prove", source, "--constant", "supply", "--out", output)
+    run(folder, *claim, contains="preserves supply")
+    saved = output.read_bytes()
+    assert b"Hence.DSL.Property.Relation" in saved
+    assert not any(prefix in saved for prefix in (b"Hence.EVM.", b"Hence.IR.", b"Hence.World."))
+    run(folder, *claim, "--check", "--package", package, contains="every finite run")
+    assert output.read_bytes() == saved
+
+
+def changed_measure(folder):
+    source = folder / "Grants.hence"
+    source.write_text("""contract Grants {
+  entity Party(owner: address) { credit: UInt }
+  relation debt(Party, Party): UInt
+  state issued: UInt
+  constructor(seed: UInt) {
+    let p = Party(msg.sender)
+    p.credit = seed
+    issued = seed
+  }
+  external authorize(dst: Party, qty: UInt) {
+    let p = Party(msg.sender)
+    debt(p, dst) = qty
+    issued += qty
+    return true
+  }
+}
+""")
+    run(folder, "prove", source, "--nondecreasing", "issued", contains="preserves or increases issued")
+    out = folder / "False.lean"
+    run(folder, "prove", source, "--constant", "issued", "--out", out,
+        success=False, contains="omega could not prove")
+    assert not out.exists()
+
+
 def exhaustion(package):
     """Seed the counter in a local node so the next approval uses the last ID."""
     from allowance_fixture import chain, create, encode, hexfile, signature, word
@@ -126,6 +164,8 @@ def exercise(folder, anvil):
     run(folder, "build", *args, contains="Verified Plain")
     run(folder, "verify", *args, contains="Verified Plain")
     assert not (package / "trust.json").exists()
+    scalar_history(folder, source, package)
+    changed_measure(folder)
     if anvil:
         check_chain(package, transfer="send", unlimited=False)
     print("Renamed relation and unconditional debit passed strict replay.", flush=True)

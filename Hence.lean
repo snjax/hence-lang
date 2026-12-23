@@ -155,6 +155,7 @@ import Hence.IR.Auto.InferRemote
 import Hence.IR.Auto.InferArithmetic
 import Hence.DSL.FactoryProperty
 import Hence.DSL.Property.Unique
+import Hence.DSL.Property.Relation
 import Hence.DSL.Property.Ratio
 import Hence.DSL.Property.Binary
 import Hence.DSL.Property.Ambiguity
@@ -270,6 +271,7 @@ import Hence.IR.Auto.Indexed
 import Hence.IR.Auto.RelationSource
 import Hence.IR.Auto.Relation.World
 import Hence.IR.Auto.Relation.Lifecycle.Factory
+import Hence.IR.Auto.Relation.Property
 import Hence.IR.Auto.Relation.Funding
 import Hence.IR.Auto.Relation.Join
 import Hence.IR.Auto.Relation.Blocks

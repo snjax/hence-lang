@@ -1404,9 +1404,15 @@ For [Token](../examples/fixed/Token.hence), the default engine uses the account 
 
 ```sh
 token=examples/fixed/Token.hence
+hence prove "$token" --constant supply --out .work/Supply.lean
 hence build "$token" .work/AutoToken --engine auto --qualify
 hence verify "$token" .work/AutoToken --engine auto --qualify
+hence prove "$token" --constant supply --out .work/Supply.lean --check --package .work/AutoToken
 ```
+
+The first command proves that every transition preserves the scalar `supply`. The contract invariant alone would allow a mint that increased both balances and supply. This separate property rules out that transition. The proof imports only the source model and its [relation lemmas](../Hence/DSL/Property/Relation.lean).
+
+The last command checks the same proof against the literal creation and runtime bytes. The [history theorem](../Hence/IR/Auto/Relation/Property.lean) applies to any finite sequence of direct calls from a valid indexed layout, including failed calls. The deployment theorem establishes such a layout after a successful constructor. Indexed packages with a batch constructor also support `--nondecreasing` and `--nonincreasing` on scalar expressions. Use strict replay as shown to reuse a source-only file across deployments. With `--trust native`, the accompanying trust report is specific to the full request.
 
 The [combined certificate](../Hence/IR/Auto/Relation/Mixed.lean) checks the constructor, balances, supply, allowances and event sequence against the original source. The constructor can initialize scalar and entity fields. The relation starts empty. This profile supports field-sum invariants, grants with optional events and debits with a field or scalar write. It checks at most one pair per method. Both indexed profiles support strict checking and `--trust native`. They exclude links, the ordinary `upgrade` command and tuning.
 

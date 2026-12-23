@@ -467,6 +467,13 @@ def audit(package, raw, parsed, *, create=False, trust=None, gas=False, cover=No
     return init, runtime, proof, manifest
 
 
+def indexed_evidence(package, raw, parsed, trust):
+    """Only callers with a relation-specific delivery theorem can use this evidence."""
+    if trust and (package / "trust.json").exists():
+        return audit(package, raw, parsed, trust=trust)
+    return _evidence(package, raw, parsed, direct=True)[0]
+
+
 def linked_evidence(package, raw, parsed, trust, *, price_targets=None):
     # A strict package can also feed a trusted proof. Before combining proofs,
     # independently re-establish each input package's own trust receipt.

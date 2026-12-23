@@ -2311,6 +2311,12 @@ Hence.IR.Auto.ConstructorGas
 Hence.IR.Auto.FrameGas
 Hence.IR.Auto.Relation.Funding
 
+[property-relation-batch Delivery abi-factory]
++auto-relation-batch
+Hence.DSL.FactoryProperty
+Hence.DSL.Property.Order
+Hence.IR.Auto.Relation.Property
+
 [indexed-series]
 Hence.IR.Auto.MigrationHistory
 Hence.IR.Auto.MigrationReaderGas

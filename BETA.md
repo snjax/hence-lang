@@ -188,7 +188,7 @@ ThreePool requires [input admission](Hence/IR/Auto/Batch/JournalInputAudit.lean)
 The native Market, Market slices and linked ThreePool deliveries require [suffix independence](docs/conformance.md#trailing-calldata) on every complete static request. This covers 34 named Market methods and all 38 pool methods at equal frame gas. For [modified Market sources](Hence/IR/Auto/ServiceTail.lean) the verifier derives widths from each parsed endpoint and checks the bound target in the actual dispatcher. Market's remaining entry, `receive()`, has empty calldata. The [graph tests](tests/TailGraph.lean) exercise loops, shared return paths, omitted successors and a one-byte overread. This proof alone does not establish the expected behavior on short input.
 
 The [beta statement inventory](trusted/README.md#statement-and-abi-review-in-the-beta)
-checks 102 delivery and property profiles plus source-only issuance. Three
+checks 103 delivery and property profiles plus source-only issuance. Three
 pool deployment profiles use a separate inventory. A passing inventory
 check establishes which theorem was checked and which modules its statement
 uses. It gives no credit for an unproved execution path.
@@ -242,6 +242,8 @@ Two jobs also rebuild an edited protocol, independently verify it and reject the
 Run the [full developer suite](docs/development.md#how-to-change-the-engine) separately to include Fixed peer and account variants, indexed and table migrations, property replay with linked implementations and optional Anvil scenarios. Release qualification still requires the full Stable matrix (`python3 -B scripts/beta_pools.py --full`), both historical suites and the remaining checks above.
 
 After the archive job, run `python3 -B untrusted/beta_ci.py protocols` locally in the same clean checkout. This additional check requires the recorded archive digest. It installs that archive outside the checkout, builds both historical systems from the bundled examples, moves their packages and verifies them again. It checks the gas totals, the selected certificate type, the hashes of all delivered files and the five extra Market responses. It also checks a separate journal with live factory creation and requires the selected certificate and coverage of all 35 exchange entries after moving the package. Its result is recorded in `dist/checks/protocols.json`.
+
+The [indexed token regression](scripts/test_relation_mixed.py) reuses a scalar source proof on a batch deployment with a renamed allowance and unconditional debit. The [transfer theorem](Hence/IR/Auto/Relation/Property.lean) covers arbitrary finite direct call sequences starting in a sound indexed layout. Changing an authorization to increase an issuance counter passes the nondecreasing check and fails the constancy check.
 
 The [property replay job](untrusted/property_pairs.py) builds two different runtimes for each of Token, ShareLedger and Stable. It checks one unchanged source proof against both packages. Each pair also has four rejection tests covering a stale proof, an edited specification, exchanged creation images and a changed runtime. An implementation can change code layout without changing the economic model.
 

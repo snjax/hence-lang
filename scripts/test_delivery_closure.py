@@ -178,7 +178,8 @@ class Inventories(unittest.TestCase):
                 self.assertIn("Hence.IR.Auto.Relation.Runtime", groups[profile], profile)
                 self.assertIn("Hence.IR.Auto.RelationSource", groups[profile], profile)
             elif profile.startswith(("auto-", "upgrade-")) or profile in (
-                    "property-Parameter", "property-Deploy", "property-Batch", "property-ratio-linked"):
+                    "property-Parameter", "property-Deploy", "property-Batch", "property-ratio-linked",
+                    "property-relation-batch"):
                 self.assertIn("Hence.DSL.Determinism", groups[profile], profile)
             elif profile.startswith("property-"):
                 self.assertNotIn("Hence.DSL.Determinism", groups[profile], profile)

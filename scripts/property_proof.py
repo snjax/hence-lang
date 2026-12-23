@@ -29,7 +29,7 @@ def parse(raw, query):
     if not 0 < len(raw) <= 16384 or not 0 < len(query) <= 4096:
         raise ValueError("expected 1..16384 source and 1..4096 query bytes")
     WORK.mkdir(exist_ok=True)
-    run(ROOT, "build", "Hence.DSL.FactoryProperty", "Hence.DSL.Conservation")
+    run(ROOT, "build", "Hence.DSL.FactoryProperty", "Hence.DSL.Conservation", "Hence.DSL.Property.Relation")
     with TemporaryDirectory(dir=WORK) as tmp:
         src = Path(tmp) / "source.hence"
         prop = Path(tmp) / "query.txt"
@@ -228,8 +228,8 @@ def branch(method_ref, method, fields, tactics, known, branches, finish, resolve
             steps.append("apply Writes." + ("guard" if op == "require" else op))
             continue
         if isinstance(name, tuple) and name[0] == "relation":
-            if not (indexed or resolve):
-                raise ValueError("binary relations require an indexed relation proof")
+            if finish and not (indexed or resolve):
+                raise ValueError("ratio proofs do not support binary relations")
             if indexed and name[1] != indexed.name:
                 raise ValueError("expected just one declared relation")
             target, apply = relation_step(name, op, tree)
@@ -360,6 +360,9 @@ def generate(raw, query, parsed, *, trust=None, order="nondecreasing"):
     sums = field_sums(d)
     if sums:
         yield "import Hence.DSL.Conservation"
+    relations = bool(d.get("relations"))
+    if relations:
+        yield "import Hence.DSL.Property.Relation"
     ctor = parsed.get("constructor")
     module, claim, target = (("FactoryProperty", "Factory.Claim", "⟨⟨spec,[]⟩,ctor⟩")
                              if ctor else ("Property", "Claim", "⟨spec,[]⟩"))
@@ -374,7 +377,7 @@ def source : List Nat := {seq(raw)}
 def query : List Nat := {seq(query)}
 def ordering : DSL.Property.Order := {direction(order)}
 def measure : Expr := {term(expr(parsed["measure"]))}"""
-    yield from model(d, ctor, closed=tactics.closed)
+    yield from model(d, ctor, closed=tactics.closed, indexed=relations)
     for j, m in enumerate(d["methods"]):
         yield from obligation(j, m, d["scalars"] + d["addresses"], tactics, sums=sums)
     cases = " | ".join("rfl" for _ in d["methods"])
@@ -402,6 +405,28 @@ def bind_claim(statement, *params):
     with_reducible exact h"""
 
 
+def indexed_claim(query, order, init, runtime, binding):
+    """Join the literal deployment with a source property for every indexed World history."""
+    imports = "\nimport Hence.IR.Auto.Relation.Property\nimport Hence.DSL.Determinism"
+    statement = f""" ∧
+  ∃ d entry l name xs,
+    IR.Auto.Relation.Installed raw d entry l name IR.Auto.Relation.capacity xs {list(init)} {list(runtime)} ∧
+    IR.Auto.StorageMap d l ∧ DSL.Contract.Determined d entry ∧
+    IR.Auto.Relation.Lifecycle.Factory d entry l name IR.Auto.Relation.capacity {list(init)} {list(runtime)} ∧
+    ∃ e, (DSL.Property.Factory.parse raw {list(query)}).toOption = some e ∧
+      IR.Auto.Relation.WorldProperty d l name IR.Auto.Relation.capacity {list(runtime)} e {direction(order)}"""
+    witness = f"""{binding}
+  have parsed : (DSL.Property.Factory.parse raw ModelCertificate.query).toOption =
+      some ModelCertificate.measure := by decide +kernel
+  obtain ⟨total, steps⟩ := ModelCertificate.certified.resolve Generated.verified.proof.source parsed
+  exact ⟨checked, Generated.spec, Generated.ctor, Generated.layout, Generated.relationName,
+    Generated.bindings, Generated.verified, Generated.storageMap, Generated.UniqueState.determined,
+    IR.Auto.Relation.Lifecycle.factory Generated.verified Generated.storageMap Generated.transparent,
+    ModelCertificate.measure, parsed, IR.Auto.Relation.worldHistories Generated.verified.proof.runtime
+      Generated.storageMap Generated.transparent total steps⟩"""
+    return imports, statement, witness
+
+
 def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecreasing"):
     scopes = ["ModelCertificate"]
     if Tactics(trust).solver:
@@ -421,22 +446,32 @@ def certify(raw, query, abi, proof, package=None, *, trust=None, order="nondecre
         data = verify_auto.parse(raw)
         if data["abi"] != abi or factory != ("constructor" in data):
             raise ValueError("property and bytecode parsers disagree on ABI")
-        init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
-        dependency, parser, deployment, fields = verify_auto.deployment(json.dumps(abi), auto_parameter.batch(data))
-        run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
-        unique, determined = verify_auto.uniqueness(factory)
-        imports += (f"\nimport Hence.IR.Auto.{dependency}\nimport Hence.IR.Auto.WorldProperty"
-                    "\nimport Hence.DSL.Determinism")
-        statement += f""" ∧
+        if data["ast"]["contract"].get("relations"):
+            if not factory or not auto_parameter.batch(data) or trust not in (None, "native"):
+                raise ValueError("indexed scalar properties need a batch constructor and strict or native replay")
+            init, runtime, contract, _ = verify_auto.indexed_evidence(package, raw, data, trust)
+            run(ROOT, "build", "Hence.IR.Auto.Relation.Property")
+            extra, claim, witness = indexed_claim(query, order, init, runtime, binding)
+            dependency = "relation-batch"
+            imports += extra
+            statement += claim
+        else:
+            init, runtime, contract, _ = verify_auto.linked_evidence(package, raw, data, trust)
+            dependency, parser, deployment, fields = verify_auto.deployment(json.dumps(abi), auto_parameter.batch(data))
+            run(ROOT, "build", "Hence.IR.Auto.WorldProperty")
+            unique, determined = verify_auto.uniqueness(factory)
+            imports += (f"\nimport Hence.IR.Auto.{dependency}\nimport Hence.IR.Auto.WorldProperty"
+                        "\nimport Hence.DSL.Determinism")
+            statement += f""" ∧
   {deployment} {list(init)} {list(runtime)} ∧ {unique} ∧
   ∃ e, ({prop}.parse raw {list(query)}).toOption = some e ∧
     IR.Auto.Durable l ∧
     IR.Auto.WorldProperty d l {list(runtime)} e {direction(order)} ∧
     ∀ s t, IR.Auto.Good d l s → IR.Auto.Runs {list(runtime)} l s t →
       IR.Auto.Good d l t ∧ DSL.Property.Ordered e (IR.Auto.state l s) (IR.Auto.state l t) {direction(order)}"""
-        facts = ("ModelCertificate.certified.resolve Generated.verified.source parsed" if factory else
-                 "Generated.verified.propertyFacts ModelCertificate.certified parsed")
-        witness = f"""{binding}
+            facts = ("ModelCertificate.certified.resolve Generated.verified.source parsed" if factory else
+                     "Generated.verified.propertyFacts ModelCertificate.certified parsed")
+            witness = f"""{binding}
   have parsed : ({prop}.parse raw ModelCertificate.query).toOption =
       some ModelCertificate.measure := by decide +kernel
   have stable : IR.Auto.Durable Generated.layout := by
