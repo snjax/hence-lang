@@ -357,6 +357,9 @@
  "tests/core/small/OwnLock.hence": [
   "10 proved"
  ],
+ "tests/core/small/Portions.hence": [
+  "6 proved"
+ ],
  "tests/core/small/RaiseTotal.hence": [
   "6 proved",
   "7 proved"
