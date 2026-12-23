@@ -1,6 +1,6 @@
 """The universal IR to EVM compiler: passes, scheduling, dispatch and creation code."""
-from dataclasses import dataclass, field
-import hashlib
+from copy import copy, deepcopy
+from dataclasses import dataclass, field, replace
 
 from . import cfg, evm, ir, layout, opt
 from .cfg import FAIL
@@ -31,23 +31,78 @@ class Output:
     places: dict
     hints: dict
     program: ir.Program
+    spills: int = 0
 
 
 class Routine:
     """A scheduled method or constructor before linking."""
     def __init__(self, graph, prefix, options, base):
-        self.g, self.prefix, self.o = graph, prefix, options
-        self.base = base
+        self.source, self.prefix, self.o = graph, prefix, options
+        self.base, self.spilled = base, {}
+        # A narrow search finds which values must live in memory. Only then
+        # is the full width worth its time.
         while True:
+            self.g = spill(graph, self.spilled)
             try:
-                self.compile()
-                return
+                self.compile(min(4, options.width))
+                break
             except Spill as s:
-                self.spill(s.stack)
+                live = {x for x in s.stack if x and x != SELECTOR}
+                self.evict(s.stack, max(1, len(live)-11))
+        narrow = self.layouts, self.code
+        try:
+            self.compile(options.width)
+        except Spill:
+            self.layouts, self.code = narrow
+        self.audit()
 
-    def compile(self):
+    def audit(self):
+        """Replay stack depths over the emitted bytes against the planned layouts."""
+        def fail(b, why):
+            raise AssertionError(f"{self.prefix}/{b}: {why}")
+        for b, items in self.code.items():
+            depth = len(self.layouts[b])
+            for i in items:
+                if isinstance(i, tuple):
+                    if i[0] == "guard":
+                        depth -= 1
+                        want = len(i[2])
+                    else:
+                        code = [x for x in self.machine(i[1], i[2], i[3]) if isinstance(x, bytes)]
+                        depth = evm.effect(code[0], depth) if code else depth
+                        want = len(i[3]) + (i[2].out is not None)
+                    if depth != want:
+                        fail(b, f"depth {depth}, planned {want}")
+                else:
+                    depth = evm.effect(i, depth)
+                if depth is None or depth > 1000:
+                    fail(b, "stack underflow or overflow")
+            term = self.g.blocks[b].term
+            depth -= term[0] == "branch"
+            for t in self.g.targets(self.g.blocks[b]):
+                if depth != len(self.layouts[t]):
+                    fail(b, f"enters {t} at depth {depth}")
+
+    def evict(self, stack, count):
+        """Move values into memory, preferring those rarely used inside loops."""
+        g = self.source
+        uses = {}
+        for b in g.blocks.values():
+            for a in [a for i in b.insts for a in i.args] + list(
+                    b.term[2] if b.term[0] == "jump" else [b.term[1]] if b.term[0] == "branch" else []):
+                uses[a] = uses.get(a, 0) + 8**b.depth
+        known = {i.out for b in g.blocks.values() for i in b.insts} | {
+            p for b in g.blocks.values() for p in b.params}
+        options = [x for x in dict.fromkeys(stack) if x and x in known and x not in self.spilled]
+        if not options:
+            raise ir.IRError(f"{g.method.name}: cannot schedule the stack")
+        options.sort(key=lambda x: (uses.get(x, 0), -stack.index(x)))
+        for v in options[:count]:
+            self.spilled[v] = g.top + 32*len(self.spilled)
+
+    def compile(self, width):
         g = self.g
-        s = self.s = Scheduler(g, self.o.weight, self.o.width)
+        s = self.s = Scheduler(g, self.o.weight, width)
         self.layouts, self.code = {g.entry: self.base}, {}
         for b in g.order():
             block = g.blocks[b]
@@ -64,77 +119,6 @@ class Routine:
                 for t in block.term[2:]:
                     keep = s.live[t]
                     self.layouts[t] = tuple(x if x in keep or x == SELECTOR else None for x in final)
-
-    def spill(self, stack):
-        """Move one value into memory, preferring values rarely used inside loops."""
-        g = self.g
-        uses = {}
-        for b in g.blocks.values():
-            for a in [a for i in b.insts for a in i.args] + list(
-                    b.term[2] if b.term[0] == "jump" else [b.term[1]] if b.term[0] == "branch" else []):
-                uses[a] = uses.get(a, 0) + 8**b.depth
-        options = [x for x in dict.fromkeys(stack) if x and x != SELECTOR and x not in g.leaves]
-        if not options:
-            raise ir.IRError(f"{g.method.name}: cannot schedule the stack")
-        v = min(options, key=lambda x: (uses.get(x, 0), -stack.index(x)))
-        at = g.top
-        g.top += 32
-        g.leaves[v] = "mem", at
-        g.spilled[v] = at
-        cell = (at, at+32)
-        for b in g.blocks.values():
-            if v in b.params:
-                k = b.params.index(v)
-                b.params = b.params[:k] + b.params[k+1:]
-                for c in g.blocks.values():
-                    if c.term[0] == "jump" and c.term[1] == b.id:
-                        args = list(c.term[2])
-                        x = args.pop(k)
-                        # Read every spilled argument before this store can change it.
-                        for j, y in enumerate(args):
-                            if y == v:
-                                args[j] = g.names("s")
-                                c.insts.append(cfg.Inst("mload", args[j], (at,), read=cell))
-                        if x != v:
-                            c.insts.append(cfg.Inst("mstore", None, (at, x), write=cell))
-                        c.term = "jump", b.id, tuple(args)
-                return self.reads()
-            for k, i in enumerate(b.insts):
-                if i.out == v:
-                    i.out = g.names("d")
-                    b.insts.insert(k+1, cfg.Inst("mstore", None, (at, i.out), write=cell))
-                    return self.reads()
-        raise ir.IRError(f"{g.method.name}: cannot spill {v}")
-
-    def reads(self):
-        """Uses of a spilled value depend on its stores, so order them explicitly."""
-        spans = {v: (at, at+32) for v, at in self.g.spilled.items()}
-        for b in self.g.blocks.values():
-            stores = {i.write for i in b.insts if i.op == "mstore" and i.write in spans.values()}
-            if not stores:
-                continue
-            out = []
-            fresh = {}
-            for i in b.insts:
-                args = []
-                for a in i.args:
-                    if a in spans and spans[a] in stores and i.op != "mload":
-                        if a not in fresh:
-                            fresh[a] = self.g.names("s")
-                            out.append(cfg.Inst("mload", fresh[a], (spans[a][0],), read=spans[a]))
-                        a = fresh[a]
-                    args.append(a)
-                i.args = tuple(args)
-                if i.op == "mstore" and i.write in stores:
-                    fresh = {a: n for a, n in fresh.items() if spans[a] != i.write}
-                out.append(i)
-            b.insts = out
-            t = b.term
-            sub = lambda a: fresh.get(a, a)
-            if t[0] == "jump":
-                b.term = "jump", t[1], tuple(sub(a) for a in t[2])
-            elif t[0] == "branch":
-                b.term = "branch", sub(t[1]), *t[2:]
 
     # Linking
     def label(self, b):
@@ -200,6 +184,40 @@ class Routine:
             name = op
         code = bytes([OPS[name][0]])
         return [("at", op, inst, stack), code] if op in ("call", "staticcall", "create") else [code]
+
+
+def spill(graph, spilled):
+    """A copy of the graph in which the given values live in memory words."""
+    if not spilled:
+        return graph
+    g = copy(graph)
+    g.leaves = graph.leaves | {v: ("mem", at) for v, at in spilled.items()}
+    g.blocks, g.spilled = {}, spilled
+    g.top = graph.top + 32*len(spilled)
+    cell = lambda v: (spilled[v], spilled[v]+32)
+
+    def store(v, x):
+        return cfg.Inst("mstore", None, (spilled[v], x), write=cell(v))
+    for name, b in graph.blocks.items():
+        insts = []
+        for i in b.insts:
+            if i.out in spilled:
+                d = g.names("d")
+                insts += [replace(i, out=d), store(i.out, d)]
+            else:
+                insts.append(i)
+        term = b.term
+        if term[0] == "jump":
+            params = graph.blocks[term[1]].params
+            moves = [(p, x) for p, x in zip(params, term[2]) if p in spilled and p != x]
+            # The edge is a parallel move: read each word before overwriting it.
+            lost = {p for p, _ in moves}
+            temps = {x: g.names("s") for x in dict.fromkeys(term[2]) if x in lost}
+            insts += [cfg.Inst("mload", t, (spilled[x],), read=cell(x)) for x, t in temps.items()]
+            insts += [store(p, temps.get(x, x)) for p, x in moves]
+            term = "jump", term[1], tuple(temps.get(x, x) for p, x in zip(params, term[2]) if p not in spilled)
+        g.blocks[name] = replace(b, params=tuple(p for p in b.params if p not in spilled), insts=insts, term=term)
+    return g
 
 
 def compile_body(program, places, method, names, options, prefix, base, guard_value, constructor=False):
@@ -306,7 +324,7 @@ def compile(program, options=None, places=None):
         items += [("label", "receive/entry")] + body[1:]
     runtime, marks, spots = link(items)
     creation, start = construct(program, places, names, options, runtime)
-    out = Output(creation, runtime, places, None, program)
+    out = Output(creation, runtime, places, None, program, sum(len(r.spilled) for r in routines.values()))
     from .hints import describe
     out.hints = describe(program, places, routines, runtime, creation, start, marks, spots, shared)
     return out
@@ -374,7 +392,6 @@ def construct(program, places, names, options, runtime):
 
 
 def fresh_graph(b, end):
-    from copy import deepcopy
     b = deepcopy(b)
     for block in b.blocks.values():
         for i in block.insts:

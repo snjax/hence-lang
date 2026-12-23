@@ -30,8 +30,18 @@ def arrange(pattern, goal, keep, loads, weight):
     want = [goal.count(i) + keep[i] for i in range(len(keep))]
     n = len(goal)
 
+    copy = 3+weight
+    again = [copy if p is None else min(copy, p) for p in loads]
+
     def bound(s):
-        return sum(max(0, w - s.count(i)) for i, w in enumerate(want)) * (3+weight)
+        total = 0
+        for i, w in enumerate(want):
+            have = s.count(i)
+            if have < w:
+                total += (w-have)*again[i]
+                if not have and loads[i] is not None:
+                    total += loads[i]-again[i]
+        return total
 
     start = tuple(pattern)
     queue, best, tick = [(bound(start), 0, 0, start, ())], {start: 0}, 0
@@ -51,8 +61,15 @@ def arrange(pattern, goal, keep, loads, weight):
                 best[t] = c
                 tick += 1
                 heappush(queue, (c+bound(t), tick, c, t, path+(move,)))
+        # Long operand lists are built strictly from the last operand up.
+        inplace = None
+        if n > 3:
+            done = next(k for k in range(n, -1, -1) if s[:k] == goal[n-k:])
+            inplace = {goal[n-k-1] for k in (done, 0) if k < n}
         for i, w in enumerate(want):
-            if s.count(i) < w:
+            if s.count(i) < w or inplace:
+                if inplace is not None and i not in inplace:
+                    continue
                 if i in s[:DEEP]:
                     offer((i,)+s, 3+weight, ("dup", s.index(i)+1))
                 if loads[i] is not None:
@@ -196,14 +213,19 @@ class Scheduler:
         where = {i.out: k for k, i in enumerate(insts) if i.out}
         deps = []
         overlap = lambda a, b: a and b and a[0] < b[1] and b[0] < a[1]
+        cells = [[(k[1], k[1]+32) for a in i.args if a in self.leaves and (k := self.g.leaves[a])[0] == "mem"]
+                 for i in insts]
         for k, i in enumerate(insts):
             mask = 0
-            for a in i.args:
+            needs = self.live[i.attrs["to"]] if i.op == "guard" and i.attrs["to"] != FAIL else ()
+            for a in (*i.args, *needs):
                 if a in where:
                     mask |= 1 << where[a]
             for j in range(k):
                 p = insts[j]
                 if self.ordered(p, i) or overlap(p.write, i.read) or overlap(p.read, i.write) or overlap(p.write, i.write):
+                    mask |= 1 << j
+                elif any(overlap(p.write, c) for c in cells[k]) or any(overlap(i.write, c) for c in cells[j]):
                     mask |= 1 << j
             deps.append(mask)
         return deps
