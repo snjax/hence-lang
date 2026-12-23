@@ -168,6 +168,8 @@ class Builder:
         elif op == "array":
             if self.loops:
                 raise IRError(f"line {line}: arrays must be declared outside loops")
+            if self.function:
+                raise IRError(f"line {line}: a shared function cannot hold arrays")
             self.arrays[n.attrs["array"]] = n.attrs["size"]
         elif op in ("aload", "astore"):
             a = n.attrs["array"]
@@ -367,7 +369,7 @@ def build(program, method, nodes, names, guard_value=False, constructor=False, f
 class Graph:
     def __init__(self, b):
         self.blocks, self.leaves, self.scratch = b.blocks, b.leaves, b.scratch
-        self.method, self.names = b.m, b.names
+        self.method, self.names, self.function = b.m, b.names, b.function
         self.entry = next(iter(b.blocks))
         self.arrays, at = {}, b.scratch
         for a, size in b.arrays.items():
@@ -500,7 +502,8 @@ class Graph:
             b.insts = out
 
     def memory(self):
-        """Drop stores of a value the word already holds. Fresh memory is zero."""
+        """Drop stores of a value the word already holds. A call starts with zeros, a shared function does not."""
+        blank = None if self.function else 0
         order = self.order()
         state = {self.entry: {}}
         work = [self.entry]
@@ -511,7 +514,7 @@ class Graph:
                 if i.write:
                     lo, hi = i.write
                     if i.op == "mstore" and i.args[0] == lo and lo % 32 == 0:
-                        if s.get(lo, 0) == i.args[1]:
+                        if s.get(lo, blank) == i.args[1]:
                             continue
                         s[lo] = i.args[1]
                     else:
@@ -529,7 +532,7 @@ class Graph:
                 if old is None:
                     new = s
                 else:
-                    new = {k: old.get(k, 0) if old.get(k, 0) == s.get(k, 0) else None for k in {*old, *s}}
+                    new = {k: old.get(k, blank) if old.get(k, blank) == s.get(k, blank) else None for k in {*old, *s}}
                 if self.blocks[b].loop is None and old == new:
                     continue
                 if old != new:

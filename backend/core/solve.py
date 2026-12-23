@@ -409,6 +409,22 @@ def newton(gen, p, P, M, ceiling=None):
     return shared(gen, p, P, M, E, ceiling, guess and p.simplify(guess), p.leq(at(M, 1), at(P, 1)))
 
 
+def merge_shapes(uses):
+    """Serve shapes with equally many words by one function that assumes only what holds for all of them."""
+    words = lambda f: ("words", (f[1]+255)//256) if isinstance(f, tuple) else f
+    groups = {}
+    for key in uses:
+        a, b, facts, *rest = key
+        groups.setdefault((a, b, tuple(map(words, facts)), *rest), []).append(key)
+    out = {}
+    for keys in groups.values():
+        facts = tuple((min(f[0] for f in fs), max(f[1] for f in fs)) if isinstance(fs[0], tuple) else fs[0]
+                      for fs in zip(*(k[2] for k in keys)))
+        for k in keys:
+            out[k] = *k[:2], facts, *k[3:]
+    return out
+
+
 def shared(gen, p, P, M, E, ceiling, guess, monotone):
     """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
     E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
@@ -430,11 +446,16 @@ def shared(gen, p, P, M, E, ceiling, guess, monotone):
     key = len(P), len(M), tuple(facts), E, ceiling is not None, guess is not None, monotone
     size = (E+256)//256
     gen.uses[key] = gen.uses.get(key, 0)+1
-    if gen.once and gen.once.get(key) == 1:
+    if gen.once:
+        key = gen.once[0].get(key, key)
+        facts = key[2]
+    if gen.once and gen.once[1].get(key) == 1:
         return search(gen, p, P, M, E, start, ceiling is not None, monotone)
     if key not in gen.solvers:
         q = Path(gen)
         q.line = p.line
+        # Only the facts of the shape hold here, not those of the call that came first.
+        known = [word(t.args[0], (1 << f[1])-1) if isinstance(f, tuple) else t for t, f in zip(known, facts)]
         for t, f in zip(known, facts):
             if isinstance(f, tuple):
                 q.floor(t, f[0])
