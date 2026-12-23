@@ -498,13 +498,15 @@ class Graph:
         self.memory()
         self.dead()
 
-    def copies(self):
-        sub = {i.out: i.args[0] for b in self.blocks.values() for i in b.insts if i.op == "copy"}
+    def sub(self, a):
+        """The name that a copy stands for."""
+        while a in self.copied:
+            a = self.copied[a]
+        return a
 
-        def atom(a):
-            while a in sub:
-                a = sub[a]
-            return a
+    def copies(self):
+        self.copied = {i.out: i.args[0] for b in self.blocks.values() for i in b.insts if i.op == "copy"}
+        atom = self.sub
         for b in self.blocks.values():
             b.insts = [i for i in b.insts if i.op != "copy"]
             for i in b.insts:
@@ -516,7 +518,6 @@ class Graph:
                 b.term = "branch", atom(t[1]), *t[2:]
             elif t[0] == "leave":
                 b.term = "leave", tuple(atom(a) for a in t[1])
-        self.sub = atom
 
     def merge_guards(self):
         """Two failures with one outcome need one JUMPI if nothing happens between them.
