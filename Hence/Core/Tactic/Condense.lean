@@ -137,6 +137,11 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       if raw.contains v then continue
       raw := raw.insert v
       if let some (_,t) := known.get? v then open_ := open_ ++ variables t
+    -- A fact may give the value of a variable already, such as the quotient that a sequence computes. The
+    -- operations behind it would only come back with all their steps.
+    let stated : FVarIdSet := new.foldl (init := {}) fun m (_,p,_) => match eq? p with
+      | some (.fvar v,t) => if t.containsFVar v || raw.contains v then m else m.insert v
+      | _ => m
     let mut definitions : Array (Name × Expr × Expr) := #[]
     let mut todo := variables (← instantiateMVars (← g.getType))
     for (_,p,_) in new do todo := todo ++ variables p
@@ -147,6 +152,7 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       todo := todo.pop
       if seen.contains v then continue
       seen := seen.insert v
+      if stated.contains v then continue
       let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
       let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
