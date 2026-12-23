@@ -2,6 +2,8 @@ import Hence.World.ExecutionOps
 
 namespace Hence.World.Execution
 
+variable [H : EVM.Hash]
+
 /-- A segment using a fixed amount of gas with no independent minimum.
     Gas failure carries the original checkpoint and observation history. -/
 structure Straight (p : Process) (cost : Nat) (q : Process) : Prop where

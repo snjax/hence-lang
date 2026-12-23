@@ -6,6 +6,9 @@ open Calls
 variable {entry j : State} {p q r : Process} {a : Outcome} {t : Call}
   {cost need : Nat} {b : EVM.Frame} {s : EVM.Storage.State}
 
+section
+variable [H : EVM.Hash]
+
 theorem drive_more {n m : Nat} (h : drive entry n p = some a) (bound : n ≤ m) :
     drive entry m p = some a := by
   induction n generalizing p entry m a with
@@ -56,6 +59,8 @@ theorem run_of_path {f : Frame} (native : precompile f.codeAt = false)
   rw [native]
   exact h _ _ tail
 
+end
+
 @[simp] theorem project_patch (j : State) (owner : Address) (s : EVM.Storage.State) :
     project (patch j owner s) owner = s := by simp [project,patch]
 
@@ -83,6 +88,8 @@ def applyStorage (p : Process) (cost : Nat) (b : EVM.Frame) (s : EVM.Storage.Sta
     (s t : EVM.Storage.State) :
     applyStorage (applyStorage p g a s) h b t = applyStorage p (g+h) b t := by
   simp [applyStorage,Nat.sub_sub]
+
+variable [H : EVM.Hash]
 
 private theorem storageAux {code i e cpu state}
     (path : EVM.Storage.Path code i e cpu state cost need b s) (p : Process)

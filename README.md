@@ -16,7 +16,7 @@ For a new contract, start with the [Auto compiler](examples/auto/README.md). The
 
 To estimate audit scope, run `python3 scripts/count_evm.py --details`. It counts executable definitions in [EVM](Hence/EVM) and [World](Hence/World), including [local CREATE](Hence/World/LocalCreate.lean) and [transaction sequences](Hence/World/Series.lean). It reports input and storage validity predicates separately.
 
-Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lean dependencies of [eight entry points and two predicates](scripts/EVMClosure.lean). Shared definitions count once. Add `--details` to print declarations and source locations as JSON. The count excludes proofs, comments, empty lines and Lean directives. An audit must also cover DSL semantics, ABI rules, receipt comparison, certificate statements and the chosen trust mode.
+Run `python3 scripts/check_evm_closure.py` to compare both lists against the Lean dependencies of [nine entry points and two predicates](scripts/EVMClosure.lean). Shared definitions count once. Add `--details` to print declarations and source locations as JSON. The count excludes proofs, comments, empty lines and Lean directives. An audit must also cover DSL semantics, ABI rules, receipt comparison, certificate statements and the chosen trust mode.
 
 ## Quickstart
 

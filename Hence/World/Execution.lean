@@ -109,7 +109,7 @@ def extra (p : Process) : Action :=
     | .entered t => .enter t
     | .unsupported => .unsupported
 
-def step (p : Process) : Action :=
+def step [H : EVM.Hash] (p : Process) : Action :=
   match EVM.Storage.step (image p) (Pure.input p.env) (context p.journal p.env)
       p.cpu (project p.journal p.env.owner) with
   | .next cost guard b s => advance p cost guard b (patch p.journal p.env.owner s)
@@ -130,7 +130,7 @@ def close (entry : State) (p : Process) (exit : Exit) (left : Nat) : Outcome :=
 
 /-- Fuel bounds the length of a branch in the execution tree. The actual
     gas left in each suspended frame is always taken from the machine. -/
-def drive (entry : State) : Nat → Process → Option Outcome
+def drive [H : EVM.Hash] (entry : State) : Nat → Process → Option Outcome
   | 0, _ => none
   | fuel+1, p =>
     match step p with
@@ -142,10 +142,10 @@ def drive (entry : State) : Nat → Process → Option Outcome
     | .halt e left => some (close entry p e left)
     | .unsupported => none
 
-def run (j : State) (f : Frame) : Option Outcome :=
+def run [H : EVM.Hash] (j : State) (f : Frame) : Option Outcome :=
   if precompile f.codeAt then none else drive j (f.gas+1) (start j f)
 
-def machine : Machine State Observation where
+def machine [H : EVM.Hash] : Machine State Observation where
   code j := j.ledger.code
   run bytes j f a := j.ledger.code f.codeAt = bytes ∧ run j f = some a
 
