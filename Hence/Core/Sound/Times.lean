@@ -61,12 +61,12 @@ theorem Forward.chronicle (lasts : I.Lasts cs) (past : Forward cs asked w l v) :
 
 /-- The property holds whenever one of our contracts is entered while it rests,
     and at the end. -/
-theorem Certificate.lasting (cert : Certificate cs) (steady : ∀ C ∈ cs, Steady C.package) (lasts : I.Lasts cs)
+theorem Certificate.lasting (cert : Certificate cs) (lasts : I.Lasts cs)
     (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (width cs) asked) :
     (∀ d ∈ l, d.Has I asked) ∧
     ∀ a C, (a,C) ∈ w.ours → ∃ s, Reached C.package a s ∧ I C s (blockTime w.state) ∧
       C.package.At asked (account a w.state) (.idle s) := by
-  have ⟨met,_,rested⟩ := (past.chronicle lasts).explained cert steady safe (.none j)
+  have ⟨met,_,rested⟩ := (past.chronicle lasts).explained cert safe (.none j)
   refine ⟨fun d m => ?_,fun a C m => ?_⟩
   · have held := (met d m).held
     cases d with

@@ -1535,7 +1535,8 @@ private def answers (g : MVarId) : MetaM MVarId := g.withContext do
   let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
       pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
     else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_named,``Exec.play_choice,``Exec.play_send,
-      ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
+      ``Exec.play_create,``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.born_failed,
+      ``Exec.born_returned,``Exec.ack_zero,
       ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
       ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
   g.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
