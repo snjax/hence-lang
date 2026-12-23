@@ -99,6 +99,9 @@ def decide(text):
     query = Query(text)
     if len(query.facts) != text.count("(assert "):
         return "unknown"
+    # The names of sums are d0, d1 and so on. They must not occur yet.
+    if re.search(r"\bd\d", text):
+        return "unknown"
     said = query.check(FIRST)
     if said == z3.unknown:
         said = query.cases()

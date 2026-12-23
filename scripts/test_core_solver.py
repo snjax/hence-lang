@@ -86,6 +86,14 @@ class Solver(unittest.TestCase):
             with patch.object(solver_unknowns, "combinations", lambda *_: [([2, 0], value), ([1, 1], None)]):
                 self.assertEqual(query.check(solver_server.LAST, query.settle(list(query.facts), [])), z3.sat)
 
+    def test_the_name_of_a_sum_is_new(self):
+        # With v0 = d0 + 1, a second meaning of d0 as v0 would be a contradiction.
+        text = "(declare-const d0 Int)(assert (<= 0 d0))(declare-const v0 Int)(assert (= v0 (+ d0 1)))"
+        with patch.object(solver_server, "FIRST", 1), patch.object(solver_server, "STEP", 1), \
+                patch.object(solver_unknowns, "combinations", lambda *_: [([0, 1], None)]):
+            self.assertEqual(solver_server.answer(text), "unknown")
+            self.assertEqual(solver_server.answer(text.replace("d0", "v1")), "sat")
+
     def test_the_limit_ends_a_query(self):
         with patch.object(solver_server, "TOTAL", 100_000):
             self.assertEqual(solver_server.answer(HARD[0]), "unknown")
