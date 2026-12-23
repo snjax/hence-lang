@@ -285,7 +285,8 @@ class Evidence(unittest.TestCase):
         # The workflow runs this one before all suites.
         used.add("untrusted/test_core_suite.py")
         found = [str(path.relative_to(beta_ci.ROOT)) for folder, name in (
-            ("scripts", "test_core_*.py"), ("untrusted", "test_core_*.py"), ("tests/core", "**/test_*.py"), ("tests", "Core*.lean"))
+            ("scripts", "test_core_*.py"), ("untrusted", "test_core_*.py"),
+            ("untrusted", "core_[ms]*.py"), ("tests/core", "**/test_*.py"), ("tests", "Core*.lean"))
             for path in (beta_ci.ROOT / folder).glob(name)]
         self.assertGreater(len(found), 20)
         self.assertEqual(sorted(set(found) - used), [])
@@ -315,7 +316,7 @@ class Evidence(unittest.TestCase):
     def test_the_engine_is_compiled_before_its_driver_starts(self):
         starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
                   "tests/core/spec/test_properties.py", "scripts/test_core_native.py", "scripts/test_core_trust.py", "scripts/test_core_text.py",
-                  "scripts/test_core_callees.py", "scripts/test_core_balance.py")
+                  "scripts/test_core_callees.py", "scripts/test_core_balance.py", "untrusted/core_mutants.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():
             for i, command in enumerate(commands):
