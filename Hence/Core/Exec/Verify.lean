@@ -97,9 +97,12 @@ private def kindName : Exec.Kind → String
   | .fault => "exception"
 
 /-- Every path has its own budget, so a long contract needs no larger one. -/
-private def budget {α} (x : TermElabM α) : TermElabM α := do
+private def budget {α : Type} (x : TermElabM α) : TermElabM α := do
   let max := hence.core.effort.get (← getOptions) * 1000
-  withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := max}) x
+  let x := withCurrHeartbeats <| withTheReader Core.Context (fun c => {c with maxHeartbeats := max}) x
+  -- an exhausted budget is an open condition like any other
+  tryCatchRuntimeEx x fun e =>
+    if e.isRuntime then throwError "the search ran out of its budget: {e.toMessageData}" else throw e
 
 /-- Something that the certificate still owes. -/
 structure Debt where
@@ -357,7 +360,8 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
 
 /-- `core_runtime c for p` proves `c : p.Runtime`. Every path that stays open is
 reported with its method, program counter and assumptions. -/
-elab "core_runtime " name:ident " for " pkg:ident : command => liftTermElabM <| budget do
+elab "core_runtime " name:ident " for " pkg:ident : command =>
+  liftTermElabM <| withTheReader Core.Context (fun c => {c with maxHeartbeats := 0}) do
   let root := (← getCurrNamespace) ++ name.getId
   let s ← Session.open_ root name (← realizeGlobalConstNoOverloadWithInfo pkg)
   s.runtime root
