@@ -170,44 +170,46 @@ noncomputable def Package.flow (P : Package) (c : Spec.Ctx) (i : Spec.Input) : P
   | .busy none => .fail .empty
   | .busy (some w) => P.turn (some w.methods) w.state c i
 
-/-- What a contract can learn about a call into it. -/
-structure Genuine (me : Address) (c : Spec.Ctx) : Prop where
+/-- What a contract can learn about a call into it, in a block of the time `now`. -/
+structure Genuine (me : Address) (now : Nat) (c : Spec.Ctx) : Prop where
   self : c.self = me.val
   sender : c.sender < 2^160
   value : c.value < modulus
   balance : c.balance < modulus
-  time : c.time < modulus
+  time : c.time = now
+  limit : now < modulus
 
 /-! The specification alone, without any machine. Proofs about a protocol start
-    here. During a call the state changes only through the open methods. -/
+    here. During a call the state changes only through the open methods. A
+    transaction belongs to one block, so all its entries see the same time. -/
 mutual
 
-/-- Finitely many successful entries. -/
-inductive Package.Moves (P : Package) (me : Address) : Doors → Spec.State → Spec.State → Prop
-  | refl (d : Doors) (s : Spec.State) : Moves P me d s s
+/-- Finitely many successful entries in one transaction. -/
+inductive Package.Moves (P : Package) (me : Address) (now : Nat) : Doors → Spec.State → Spec.State → Prop
+  | refl (d : Doors) (s : Spec.State) : Moves P me now d s s
   | step {d : Doors} {s t : Spec.State} {r : Spec.Outcome} (c : Spec.Ctx) (i : Spec.Input)
-      (real : Genuine me c) (flow : Runs P me (P.turn d s c i) r) (rest : Moves P me d r.state t) :
-      Moves P me d s t
+      (real : Genuine me now c) (flow : Runs P me now (P.turn d s c i) r)
+      (rest : Moves P me now d r.state t) : Moves P me now d s t
 
 /-- A successful end of a flow, whatever the other contracts answer. -/
-inductive Package.Runs (P : Package) (me : Address) : Spec.Flow → Spec.Outcome → Prop
-  | done (r : Spec.Outcome) : Runs P me (.done r) r
+inductive Package.Runs (P : Package) (me : Address) (now : Nat) : Spec.Flow → Spec.Outcome → Prop
+  | done (r : Spec.Outcome) : Runs P me now (.done r) r
   /-- The specification ignores the state when nothing is open. -/
   | shut {q : Spec.Request} {k : Spec.State → Spec.Reply → Spec.Flow} (s : Spec.State)
-      (a : Spec.Reply) {r : Spec.Outcome} (rest : Runs P me (k s a) r) :
-      Runs P me (.call q none k) r
+      (a : Spec.Reply) {r : Spec.Outcome} (rest : Runs P me now (k s a) r) :
+      Runs P me now (.call q none k) r
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
-      {s : Spec.State} (during : Moves P me (some w.methods) w.state s) (a : Spec.Reply)
-      {r : Spec.Outcome} (rest : Runs P me (k s a) r) : Runs P me (.call q (some w) k) r
+      {s : Spec.State} (during : Moves P me now (some w.methods) w.state s) (a : Spec.Reply)
+      {r : Spec.Outcome} (rest : Runs P me now (k s a) r) : Runs P me now (.call q (some w) k) r
 
 end
 
-/-- One phase later, after any code has run. -/
-inductive Package.Later (P : Package) (me : Address) : Phase → Phase → Prop
-  | idle {s t : Spec.State} (moves : P.Moves me none s t) : Later P me (.idle s) (.idle t)
-  | shut : Later P me (.busy none) (.busy none)
-  | window {w : Spec.Window} {t : Spec.State} (moves : P.Moves me (some w.methods) w.state t) :
-      Later P me (.busy (some w)) (.busy (some {w with state := t}))
+/-- One phase later, after any code has run in the same transaction. -/
+inductive Package.Later (P : Package) (me : Address) (now : Nat) : Phase → Phase → Prop
+  | idle {s t : Spec.State} (moves : P.Moves me now none s t) : Later P me now (.idle s) (.idle t)
+  | shut : Later P me now (.busy none) (.busy none)
+  | window {w : Spec.Window} {t : Spec.State} (moves : P.Moves me now (some w.methods) w.state t) :
+      Later P me now (.busy (some w)) (.busy (some {w with state := t}))
 
 def Package.lock (P : Package) (x : Account) : Nat :=
   match P.guard with
@@ -236,12 +238,12 @@ def Package.Sends (P : Package) (v : Talk) : Spec.Request → Prop
 
 /-- The talks of a frame entered in the phase `φ` are the requests of the flow,
     in order, with these answers. `g` is what remains of the flow afterwards. -/
-inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) (φ : Phase) :
+inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) (now : Nat) (φ : Phase) :
     Spec.Flow → List Talk → Spec.Flow → Prop
-  | nil (g : Spec.Flow) : Walk P asked me φ g [] g
+  | nil (g : Spec.Flow) : Walk P asked me now φ g [] g
   /-- A call that the machine refused had no effect and may be ignored. -/
   | skip {f g : Spec.Flow} {v : Talk} {rest : List Talk} (refused : v.result = .refused)
-      (tail : Walk P asked me φ f rest g) : Walk P asked me φ f (v :: rest) g
+      (tail : Walk P asked me now φ f rest g) : Walk P asked me now φ f (v :: rest) g
   /-- Every entry is closed meanwhile. A static call may leave them open if the
       frame has not changed anything yet, because only views can be used then.
       A constructor cannot call anybody, so nothing is asked in that case. -/
@@ -249,15 +251,15 @@ inductive Package.Walk (P : Package) [Hash] (asked : List Bytes) (me : Address) 
       {g : Spec.Flow} (s : Spec.State) (sends : P.Sends v q)
       (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy none) ∨
         (t.child.readOnly = true ∧ P.At asked (account me t.entry) φ))
-      (tail : Walk P asked me φ (k s (v.reply q)) rest g) :
-      Walk P asked me φ (.call q none k) (v :: rest) g
+      (tail : Walk P asked me now φ (k s (v.reply q)) rest g) :
+      Walk P asked me now φ (.call q none k) (v :: rest) g
   | window {q : Spec.Request} {w : Spec.Window} {k : Spec.State → Spec.Reply → Spec.Flow}
       {v : Talk} {rest : List Talk} {g : Spec.Flow} {s : Spec.State} (sends : P.Sends v q)
       (phase : ∀ t b, v.result = .called t b → P.At asked (account me t.entry) (.busy (some w)))
-      (moves : P.Moves me (some w.methods) w.state s)
+      (moves : P.Moves me now (some w.methods) w.state s)
       (back : P.At asked (account me v.after) (.busy (some {w with state := s})))
-      (tail : Walk P asked me φ (k s (v.reply q)) rest g) :
-      Walk P asked me φ (.call q (some w) k) (v :: rest) g
+      (tail : Walk P asked me now φ (k s (v.reply q)) rest g) :
+      Walk P asked me now φ (.call q (some w) k) (v :: rest) g
 
 /-- Nothing but the storage of one account changed, and `own` was logged. -/
 structure Alone (me : Address) (j k : State) (own : List EVM.Storage.Log) : Prop where
@@ -302,11 +304,11 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
   /-- The specification fails, for this reason. As in `Flow.Permits` the
       failure may be noticed early or late. -/
   | failed (why : Spec.Failure) (n : Nat) (g : Spec.Flow)
-      (walk : P.Walk asked f.owner φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (vs.take n) g)
+      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (vs.take n) g)
       (fails : g.Fails why) (exit : a.exit = .reverted (Abi.failure P.spec why))
       (back : a.pending = j) : Acts P asked j f φ vs a φ
   | done (r : Spec.Outcome)
-      (walk : P.Walk asked f.owner φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs (.done r))
+      (walk : P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs (.done r))
       (exit : a.exit = .returned
         (Abi.encode (Abi.outputs P.spec (Abi.input P.spec f.data)) r.values))
       (threads : Threads f.owner j vs (r.logs.map (Abi.log P.spec f.owner.val)) a.pending)
@@ -315,9 +317,9 @@ inductive Package.Acts (P : Package) [Hash] (asked : List Bytes) (j : State) (f 
 
 /-- What the contract relies on during a call, and what it gives to others. -/
 def Package.rules (P : Package) [Hash] (asked : List Bytes) (me : Address) : Rules where
-  Inv x := ∃ φ, P.At asked x φ
-  Rel x y := y.transient = x.transient ∧ ∀ φ, P.At asked x φ → ∃ ψ, P.At asked y ψ ∧ P.Later me φ ψ ∧
-    (φ = .busy none → y.storage = x.storage)
+  Inv x := P.Ticks x.time ∧ ∃ φ, P.At asked x φ
+  Rel x y := y.transient = x.transient ∧ y.time = x.time ∧ ∀ φ, P.At asked x φ →
+    ∃ ψ, P.At asked y ψ ∧ P.Later me x.time φ ψ ∧ (φ = .busy none → y.storage = x.storage)
   Meets j f a := (∃ φ, P.At asked (account me j) φ) ∧ ∀ φ, P.At asked (account me j) φ →
     ∃ ψ, P.Acts asked j f φ (talks (f.gas+1) (start j f)) a ψ ∧ P.At asked (account me a.pending) ψ
 
@@ -327,6 +329,7 @@ structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Addr
   own : Own me f
   native : precompile me = false
   sane : Sane j f
+  tick : P.Ticks (blockTime j)
   at_ : P.At asked (account me j) φ
   known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked
   safe : ¬ Collides H P.layout.fieldBits asked
@@ -338,7 +341,7 @@ structure Package.Entry (P : Package) [H : Hash] (asked : List Bytes) (me : Addr
 def Package.Waits (P : Package) [Hash] (asked : List Bytes) (me : Address) (j : State) (f : Frame)
     (φ : Phase) : Prop :=
   ∃ q w k p, stalled (f.gas+1) (start j f) = some p ∧ (Talk.mk p .refused).asks = Abi.sent q ∧
-    P.Walk asked me φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (talks (f.gas+1) (start j f))
+    P.Walk asked me (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (talks (f.gas+1) (start j f))
       (.call q w k)
 
 /-- The certificate of the runtime, proved from its bytes. -/
@@ -357,20 +360,20 @@ structure Package.Frames (P : Package) : Prop where
 /-! ### Closure over all call trees -/
 
 section
-variable {P : Package} {me : Address}
+variable {P : Package} {me : Address} {now : Nat}
 
 theorem Package.Moves.trans {d : Doors} {s t u : Spec.State} :
-    P.Moves me d s t → P.Moves me d t u → P.Moves me d s u
+    P.Moves me now d s t → P.Moves me now d t u → P.Moves me now d s u
   | .refl _ _, h => h
   | .step c i real flow rest, h => .step c i real flow (rest.trans h)
 
-theorem Package.Later.refl : ∀ φ, P.Later me φ φ
+theorem Package.Later.refl : ∀ φ, P.Later me now φ φ
   | .idle _ => .idle (.refl _ _)
   | .busy none => .shut
   | .busy (some _) => .window (.refl _ _)
 
-theorem Package.Later.trans {φ ψ χ : Phase} (a : P.Later me φ ψ) (b : P.Later me ψ χ) :
-    P.Later me φ χ := by
+theorem Package.Later.trans {φ ψ χ : Phase} (a : P.Later me now φ ψ) (b : P.Later me now ψ χ) :
+    P.Later me now φ χ := by
   cases a with
   | idle m => cases b with | idle n => exact .idle (m.trans n)
   | shut => exact b
@@ -380,14 +383,14 @@ variable [H : Hash] {asked : List Bytes} {j entry : State} {f : Frame} {a : Outc
   {p : Process}
 
 theorem Package.Walk.runs {g h : Spec.Flow} {vs : List Talk} {r : Spec.Outcome}
-    (walk : P.Walk asked me φ g vs h) (rest : P.Runs me h r) : P.Runs me g r := by
+    (walk : P.Walk asked me now φ g vs h) (rest : P.Runs me now h r) : P.Runs me now g r := by
   induction walk with
   | nil => exact rest
   | skip _ _ ih => exact ih rest
   | shut s _ _ _ ih => exact .shut s _ (ih rest)
   | window _ _ moves _ _ ih => exact .window moves _ (ih rest)
 
-theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me φ g vs h)
+theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me now φ g vs h)
     {why : Spec.Failure} (e : g = .fail why) : h = .fail why := by
   induction walk with
   | nil => exact e
@@ -395,14 +398,14 @@ theorem Package.Walk.failed {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk as
   | shut | window => cases e
 
 theorem Package.Walk.skips (g : Spec.Flow) : ∀ vs : List Talk, (∀ v ∈ vs, v.result = .refused) →
-    P.Walk asked me φ g vs g
+    P.Walk asked me now φ g vs g
   | [], _ => .nil g
   | v :: vs, h => .skip (h v List.mem_cons_self)
     (skips g vs fun u m => h u (List.mem_cons_of_mem _ m))
 
 /-- The matching agrees with `Flow.after`, the meaning of a flow in the
     specification language. -/
-theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me φ g vs h) :
+theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk asked me now φ g vs h) :
     ∃ xs, g.after xs = some h := by
   induction walk with
   | nil g => exact ⟨[],by cases g <;> rfl⟩
@@ -416,7 +419,7 @@ theorem Package.Walk.after {g h : Spec.Flow} {vs : List Talk} (walk : P.Walk ask
 
 /-- What one frame does to the contract is a step of the specification. -/
 theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (own : f.owner = me)
-    (sane : Sane j f) : P.Later me φ ψ ∧ (φ = .busy none → a.pending = j) ∧
+    (sane : Sane j f) : P.Later me (blockTime j) φ ψ ∧ (φ = .busy none → a.pending = j) ∧
       a.pending.ledger.state.transient me = j.ledger.state.transient me := by
   subst own
   cases h with
@@ -424,8 +427,8 @@ theorem Package.Acts.later {vs : List Talk} (h : P.Acts asked j f φ vs a ψ) (o
   | static _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | failed _ _ _ _ _ _ back => exact ⟨.refl _,fun _ => back,by rw [back]⟩
   | done r walk _ _ transient =>
-    have real : Genuine f.owner (ctx j f) := ⟨rfl,f.sender.isLt,sane.value,
-      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,j.ledger.state.timestamp.isLt⟩
+    have real : Genuine f.owner (blockTime j) (ctx j f) := ⟨rfl,f.sender.isLt,sane.value,
+      Nat.lt_of_le_of_lt (le_supply _ _) sane.ether,rfl,j.ledger.state.timestamp.isLt⟩
     have runs := walk.runs (.done r)
     match φ with
     | .idle s => exact ⟨.idle (.step _ _ real runs (.refl _ _)),nofun,transient⟩
@@ -501,6 +504,66 @@ theorem talks_quiet {n : Nat} (low : p.env.gas < n) (done : eval entry p = some 
       rw [children,act] at none_
       cases none_
 
+/-- No code can change the block time. -/
+theorem drive_time {n : Nat} (done : LocalCreate.drive entry n p = some a) (same : blockTime entry = blockTime p.journal) :
+    blockTime a.pending = blockTime p.journal := by
+  induction n generalizing p with
+  | zero => contradiction
+  | succ n ih =>
+    rw [LocalCreate.drive] at done
+    cases act : LocalCreate.step p <;> rw [act] at done <;> dsimp only at done
+    case unsupported => contradiction
+    case halt e left =>
+      cases done
+      unfold close
+      dsimp only
+      split
+      · rfl
+      · exact same
+    case next q =>
+      have t := top_time act
+      exact (ih done (same.trans t.symm)).trans t
+    case enter t =>
+      have ⟨e,u⟩ := enter_time (top_enter act)
+      cases ran : run t.entry t.child <;> rw [ran] at done
+      · contradiction
+      next b =>
+        have r := resume_time (a := b) (top_enter act) (ran_time ran)
+        exact (ih done (same.trans r.symm)).trans r
+
+theorem run_time (ran : LocalCreate.run j f = some a) : blockTime a.pending = blockTime j := by
+  unfold LocalCreate.run at ran
+  split at ran
+  · contradiction
+  · exact drive_time ran rfl
+
+theorem talks_time {n : Nat} : ∀ v ∈ talks n p, blockTime v.after = blockTime p.journal ∧
+    ∀ t b, v.result = .called t b → blockTime t.entry = blockTime p.journal := by
+  induction n generalizing p with
+  | zero => exact fun _ m => absurd m List.not_mem_nil
+  | succ n ih =>
+    rw [talks]
+    cases act : LocalCreate.step p <;> dsimp only
+    case halt => exact fun _ m => absurd m List.not_mem_nil
+    case unsupported => exact fun _ m => absurd m List.not_mem_nil
+    case next q =>
+      have t := top_time act
+      have tail : ∀ v ∈ talks n q, blockTime v.after = blockTime p.journal ∧
+          ∀ t b, v.result = .called t b → blockTime t.entry = blockTime p.journal := by rw [← t]; exact ih
+      split
+      · exact List.forall_mem_cons.mpr ⟨⟨t,nofun⟩,tail⟩
+      split
+      · exact List.forall_mem_cons.mpr ⟨⟨rfl,nofun⟩,tail⟩
+      · exact tail
+    case enter t =>
+      cases ran : run t.entry t.child <;> dsimp only
+      · exact fun _ m => absurd m List.not_mem_nil
+      next b =>
+        have r := resume_time (a := b) (top_enter act) (ran_time ran)
+        refine List.forall_mem_cons.mpr ⟨⟨r,fun u c e => ?_⟩,by rw [← r]; exact ih⟩
+        cases e
+        exact (enter_time (top_enter act)).1
+
 /-- What is known about every call of a frame. -/
 theorem talks_known {n : Nat} (fit : Fit p) (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked) :
     ∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Sane t.entry t.child ∧
@@ -538,7 +601,8 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
     (first : R.Inv (account me entry)) (inv : R.Inv (account me p.journal))
     (rel : R.Rel (account me entry) (account me p.journal))
     (known : ∀ b ∈ (followCreate entry n p).asked H, b ∈ asked) :
-    (∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Routed me t.child ∧ R.Inv (account me t.entry)) ∧
+    (∀ v ∈ talks n p, ∀ t b, v.result = .called t b → Routed me t.child ∧ R.Inv (account me t.entry) ∧
+      R.Rel (account me entry) (account me t.entry)) ∧
     ∀ a, LocalCreate.drive entry n p = some a →
       R.Inv (account me a.pending) ∧ R.Rel (account me entry) (account me a.pending) := by
   induction n generalizing p with
@@ -589,30 +653,33 @@ theorem top_walk {R : Rules} (D : Disciplined me asked R) (solid : ∀ x, R.Inv 
           fun b m => known b (List.mem_append_right _ (List.mem_append_right _ m))
         refine ⟨List.forall_mem_cons.mpr ⟨fun u c e => ?_,head⟩,rest⟩
         cases e
-        exact ⟨routed,paid ▸ inv'⟩
+        exact ⟨routed,paid ▸ inv',D.trans rel (paid ▸ rel')⟩
 
 /-- One entry into the code settles every call tree in every world. -/
 theorem Package.Frames.disciplined (cert : P.Frames) (native : precompile me = false)
     (safe : ¬ Collides H P.layout.fieldBits asked) : Disciplined me asked (P.rules asked me) where
-  refl x := ⟨rfl,fun φ h => ⟨φ,h,.refl φ,fun _ => rfl⟩⟩
-  trans := fun ⟨e,one⟩ ⟨g,two⟩ => ⟨g.trans e,fun φ h => by
+  refl x := ⟨rfl,rfl,fun φ h => ⟨φ,h,.refl φ,fun _ => rfl⟩⟩
+  trans := fun ⟨e,t,one⟩ ⟨g,u,two⟩ => ⟨g.trans e,u.trans t,fun φ h => by
     obtain ⟨ψ,hψ,a,x⟩ := one φ h
     obtain ⟨χ,hχ,b,y⟩ := two ψ hψ
-    refine ⟨χ,hχ,a.trans b,fun z => ?_⟩
+    refine ⟨χ,hχ,a.trans (t ▸ b),fun z => ?_⟩
     subst z
     cases a
     exact (y rfl).trans (x rfl)⟩
-  credit := fun v ⟨φ,h⟩ => ⟨⟨φ,at_credit h v⟩,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
+  credit := fun v ⟨tick,φ,h⟩ => ⟨⟨tick,φ,at_credit h v⟩,rfl,rfl,fun ψ k => ⟨ψ,at_credit k v,.refl ψ,fun _ => rfl⟩⟩
   frame := by
-    intro j f a own sane ⟨φ₀,h₀⟩ known ran rely
+    intro j f a own sane ⟨tick,φ₀,h₀⟩ known ran rely
     have ⟨top,same⟩ := run_agrees ran
+    have time := run_time top
     have entry (φ : Phase) (h : P.At asked (account me j) φ) : P.Entry asked me j f φ :=
-      ⟨own,native,sane,h,by rw [same]; exact known,safe,rely⟩
+      ⟨own,native,sane,tick,h,by rw [same]; exact known,safe,rely⟩
     have each (φ : Phase) (h : P.At asked (account me j) φ) := cert.acts (entry φ h) top
     obtain ⟨ψ₀,acts₀,after₀⟩ := each φ₀ h₀
-    refine ⟨⟨⟨φ₀,h₀⟩,each⟩,fun t m => ?_,⟨ψ₀,after₀⟩,(acts₀.later own.1 sane).2.2,fun φ h => ?_⟩
+    refine ⟨⟨⟨φ₀,h₀⟩,each⟩,fun t m => ?_,⟨by rw [show (account me a.pending).time = _ from time]; exact tick,
+      ψ₀,after₀⟩,(acts₀.later own.1 sane).2.2,time,fun φ h => ?_⟩
     · obtain ⟨v,mem,b,e⟩ := children_talks (Nat.lt_succ_self _) (run_eval ran) t m
-      exact (cert.calls (entry φ₀ h₀) top).2 v mem t b e
+      have ⟨routed,phase⟩ := (cert.calls (entry φ₀ h₀) top).2 v mem t b e
+      exact ⟨routed,by rw [show (account me t.entry).time = _ from (talks_time v mem).2 t b e]; exact tick,phase⟩
     · obtain ⟨ψ,acts,after⟩ := each φ h
       have ⟨later,same,_⟩ := acts.later own.1 sane
       exact ⟨ψ,after,later,fun e => by rw [same e]⟩

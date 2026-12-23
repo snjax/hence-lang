@@ -293,7 +293,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
     (clean : Vacant (account v.fresh p.journal))
     (odd : ¬ v.Odd) (creates : Creates p) (go : LocalCreate.step p = .next q)
     (sent : v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args))
-    (accepts : Spec.accepts C.spec.creation.inputs args = true)
+    (accepts : Spec.accepts C.spec.creation.inputs args = true) (tick : C.Ticks (blockTime p.journal))
     (known : ∀ b ∈ (moveCreate p).asked H, b ∈ asked) {name : String} :
     let answer := v.reply (.create name C.spec.creation.inputs args value)
     C.Raised asked need args value v answer ∧ (answer ≠ .failed → p.env.owner ≠ v.fresh) := by
@@ -361,7 +361,7 @@ theorem Package.Constructor.raises [H : Hash] {asked : List Bytes} (cert : C.Con
       EVM.slice p.cpu.memory off size := code.symm
   have runs := iso lawful accepts (by rw [same,size_]; omega)
   rw [same] at runs
-  have begins := cert.creates lawful accepts (by
+  have begins := cert.creates lawful accepts (by exact tick) (by
     rw [same]
     exact order_asks runs fun b m => known b (List.mem_append_left _ m)) safe
   rw [same] at begins
@@ -391,8 +391,8 @@ structure Package.Lives (C : Package) [Hash] (asked : List Bytes) (i : Transacti
     (later : List Talk) (rest : List Transaction) (s : Spec.State) : Prop where
   calls : ∀ u ∈ later, ∀ t b, u.result = .called t b → C.Observed asked v.fresh t.entry t.child b
   after : ∀ o, LocalCreate.run i.world i.frame = some o → o.exit.success = true →
-    ∃ t, C.Moves v.fresh none s t ∧ C.At asked (account v.fresh o.pending) (.idle t) ∧
-      (Lawful v.fresh rest o.pending → C.Explains asked v.fresh rest t)
+    ∃ t, C.Moves v.fresh i.time none s t ∧ C.At asked (account v.fresh o.pending) (.idle t) ∧
+      (Lawful v.fresh rest o.pending → C.Timed rest → C.Explains asked v.fresh rest t)
 
 /-- Whatever a history creates from this initcode is an instance of the
     package. The outer frames of the transactions may do so, whoever they
@@ -400,7 +400,7 @@ structure Package.Lives (C : Package) [Hash] (asked : List Bytes) (i : Transacti
 def Package.Grows (C : Package) (init : Bytes) (need : Nat) [Hash] (asked : List Bytes) :
     List Transaction → Prop
   | [] => True
-  | i :: rest => (i.Proper → ∀ before v later,
+  | i :: rest => (i.Proper → C.Ticks i.time → ∀ before v later,
       talks (i.frame.gas+1) (start i.world i.frame) = before ++ v :: later →
       ∀ value args, v.makes = some (value,init ++ Abi.encode C.spec.creation.inputs args) →
         Spec.accepts C.spec.creation.inputs args = true → ¬ v.Odd →
@@ -421,7 +421,7 @@ theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isol
   | nil => trivial
   | cons i rest ih =>
     rw [hashedRuns] at known
-    refine ⟨fun proper before v later split_ value args sent accepts odd name => ?_,?_⟩
+    refine ⟨fun proper tick before v later split_ value args sent accepts odd name => ?_,?_⟩
     · obtain ⟨x,res⟩ := v
       obtain ⟨q,rfl⟩ : ∃ q, res = .created q := by
         unfold Talk.makes at sent
@@ -434,35 +434,39 @@ theorem Package.Certificate.grows (cert : C.Certificate init need) (iso : C.Isol
         rw [Transaction.turn,factoryGame,ite_eq_right native]; exact m))
       have point := talks_point (p := start i.world i.frame) proper.plain proper.sane.start asks split_
       have plain := point.stays.plain proper.plain
+      have here : blockTime x.journal = i.time := point.time
+      have same : blockTime q.journal = i.time := (top_time point.step).trans here
       have ⟨raised,apart⟩ := cert.creation.raises iso safe point.fit plain rfl
         (point.vacant _ fun me _ _ => proper.empty me) odd point.creates point.step sent accepts
-        point.asks (name := name)
+        (by rw [here]; exact tick) point.asks (name := name)
       refine ⟨raised,fun real s ready => ?_⟩
       have apart := apart real
       obtain ⟨m,rfl,tail,ends⟩ := point.rest
       have native' : World.Calls.precompile (Talk.mk x (.created q)).fresh = false :=
         Bool.eq_false_iff.mpr fun h => odd (.inr h)
       have D := cert.runtime.disciplined native' safe
+      have tick' : C.Ticks (blockTime q.journal) := by rw [same]; exact tick
       have fit := top_fit point.fit point.step
       have foreign : q.env.owner ≠ (Talk.mk x (.created q)).fresh := by
         rw [(top_stays point.step).1]; exact apart
       have tail' : ∀ b ∈ (followCreate q.journal m q).asked H, b ∈ asked := by
         rw [follow_entry (k := i.world)]; exact tail
-      have ⟨head,close_⟩ := top_walk D (fun _ ⟨_,h⟩ => by rw [h.code]; exact cert.code) fit foreign
-        (entry := q.journal) ⟨_,ready⟩ ⟨_,ready⟩ (D.refl _) tail'
+      have ⟨head,close_⟩ := top_walk D (fun _ ⟨_,_,h⟩ => by rw [h.code]; exact cert.code) fit foreign
+        (entry := q.journal) ⟨tick',_,ready⟩ ⟨tick',_,ready⟩ (D.refl _) tail'
       refine ⟨fun u mem t b e => ?_,fun o ran good => ?_⟩
       · have ⟨sane,ran,mine⟩ := talks_known fit tail' u mem t b e
-        have ⟨routed,inv⟩ := head u mem t b e
+        have ⟨routed,inv,_⟩ := head u mem t b e
         have kept := D.call routed sane inv mine ran
         exact ⟨kept.meets,kept.nested⟩
       · have drive : LocalCreate.drive i.world (i.frame.gas+1) (start i.world i.frame) = some o := by
           rw [LocalCreate.run,ite_eq_right native] at ran; exact ran
         have ⟨_,rel⟩ := close_ o (drive_entry (ends o drive) good)
-        obtain ⟨ψ,after,later,_⟩ := rel.2 _ ready
+        obtain ⟨ψ,after,later,_⟩ := rel.2.2 _ ready
+        rw [show (account _ q.journal).time = i.time from same] at later
         cases later with
         | idle moves =>
-        refine ⟨_,moves,after,fun lawful => ?_⟩
-        refine cert.runtime.explains native' cert.code safe rest after lawful fun b m =>
+        refine ⟨_,moves,after,fun lawful timed => ?_⟩
+        refine cert.runtime.explains native' cert.code safe rest after lawful timed fun b m =>
           known b (List.mem_append_right _ ?_)
         rw [Transaction.turn,factoryGame_eval,ran]; exact m
     · intro o ran

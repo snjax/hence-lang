@@ -405,15 +405,59 @@ def newton(gen, p, P, M, ceiling=None):
         E = p.hi(ceiling).bit_length()
     else:
         E, ceiling = outside(p, P, M), None
+    guess = None if ceiling is not None else candidate(p, P, M, 1 << E)
+    return shared(gen, p, P, M, E, ceiling, guess and p.simplify(guess), p.leq(at(M, 1), at(P, 1)))
+
+
+def shared(gen, p, P, M, E, ceiling, guess, monotone):
+    """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
+    E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
+    start = ceiling if ceiling is not None else guess
+    known, args, names, facts = [], [], [], []
+    for t in [*P, *M, *([start] if start is not None else [])]:
+        if value(t) is not None:
+            known.append(t)
+            facts.append(value(t))
+            continue
+        lo, hi = p.lo(t).bit_length(), p.hi(t).bit_length()
+        hi = hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
+        lo = 1 << (lo-1)//8*8 if lo else 0
+        xs = tuple(f"a{len(names)+i}" for i in range((hi+255)//256))
+        names += xs
+        args += p.words(t, len(xs))
+        known.append(word(xs, (1 << hi)-1))
+        facts.append((lo, hi))
+    key = len(P), len(M), tuple(facts), E, ceiling is not None, guess is not None, monotone
+    size = (E+256)//256
+    gen.uses[key] = gen.uses.get(key, 0)+1
+    if gen.once and gen.once.get(key) == 1:
+        return search(gen, p, P, M, E, start, ceiling is not None, monotone)
+    if key not in gen.solvers:
+        q = Path(gen)
+        q.line = p.line
+        for t, f in zip(known, facts):
+            if isinstance(f, tuple):
+                q.floor(t, f[0])
+        P, M, rest = known[:len(P)], known[len(P):len(P)+len(M)], known[len(P)+len(M):]
+        root = search(gen, q, P, M, E, *(rest or [None]), ceiling is not None, monotone)
+        q.emit("return", *q.words(root, size))
+        # Parameters need names of their own, since functions may be expanded in place.
+        gen.solvers[key] = gen.function("solve", names, size, q.out)
+    outs = tuple(gen.fresh() for _ in range(size))
+    p.emit("invoke", *args, out=outs, function=gen.solvers[key])
+    return word(outs, 1 << E)
+
+
+def search(gen, p, P, M, E, given, violates, monotone):
     slopes = [mul(a, lit(i)) for i, a in enumerate(P)][1:]
     for t in (*P, *M, *slopes):
         p.words(t)
     top = 1 << E
     size = p.width(word(("?",), top))
+    ceiling, guess = (given, None) if violates else (None, given)
     if ceiling is not None:
         start, wide = p.words(ceiling, size), True
     else:
-        guess = candidate(p, P, M, top)
         wide = guess is not None
         if wide:
             # The guess is used only where it violates the constraint.
@@ -425,7 +469,7 @@ def newton(gen, p, P, M, ceiling=None):
                                    lambda q: word(q.words(x, size), top)), size)
         else:
             start = p.words(octave(gen, p, P, M, E), size)
-    return descend(gen, p, P, M, slopes, start, E, 1 << (E+1) if wide else 2)
+    return descend(gen, p, P, M, slopes, start, E, 1 << (E+1) if wide else 2, monotone)
 
 
 def octave(gen, p, P, M, E):
@@ -450,7 +494,7 @@ def octave(gen, p, P, M, E):
     return number(p, end)
 
 
-def descend(gen, p, P, M, slopes, start, E, factor):
+def descend(gen, p, P, M, slopes, start, E, factor, monotone):
     """Newton steps from a start at most `factor` times the first violating number."""
     k, top = len(P)-1, 1 << E
     xs = tuple(gen.fresh("x") for _ in start)
@@ -481,7 +525,7 @@ def descend(gen, p, P, M, slopes, start, E, factor):
     step = quotient(q)
     ds = q.words(step, len(xs))
     q.emit("continue", *q.difference(xs, [q.op("add", ds[0], q.op("iszero", any_of(q, ds))), *ds[1:]]))
-    order = k-1 if p.leq(at(M, 1), at(P, 1)) else 2*(k-1)
+    order = k-1 if monotone else 2*(k-1)
     precision = 1 << 64
     n = rounds(k, order, precision, factor, E+1)
     outs = tuple(gen.fresh() for _ in xs)
