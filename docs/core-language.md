@@ -242,13 +242,54 @@ If the proof fails, the report names the method. If it finds numbers that break 
 Reversed of ShareLedger: open
   nondecreasing(issued / assets)
     fails in mint(uint256,uint256), ShareLedger.hence, line 24
-      n = 1, limit = 1, due = 1, caller = 0
-      assets 1 → 2, issued 2 → 3, Member.units[caller] 0 → 1
+      caller = 0, n = 1, limit = 1, due = 1
+      issued 2 → 3, assets 1 → 2, Member.units[caller] 0 → 1
 ```
 
 The proof looks at one call at a time. It knows about the state before the call only what the invariants and the property itself say. So it can be that no sequence of calls leads to these numbers. Then add the missing fact as another line of the property.
 
 `nondecreasing(assets / issued) except (spoil)` leaves out the changes made by the method `spoil`. The report always prints the exceptions with the claim. It also lists the assumptions about other contracts that the proof needed.
+
+## Upgrades
+
+The engine reads these declarations and checks their form, but proves nothing about them yet. A contract that contains one gets no certificate, and no property of it can be proved. `lake env lean --run scripts/core_spec.lean --version FILE.hence` prints what an upgrade means.
+
+`upgradeable by manager` in the first version `Savings` says that the address in its field `manager` may replace the code. The second version says what every state of the first one becomes. `old.x` is the field `x` of the first version:
+
+```hence
+import "Savings.hence"
+
+contract SavingsV2 {
+  upgrade from Savings {
+    Member.points = old.Member.points
+    supply = old.total
+    basisPoints = 100 * old.percent
+    admin = old.manager
+    successor = zero
+  }
+  …
+}
+```
+
+Every field of the new version needs a line, also if its name stays the same. A line depends only on the old state, not on the caller or the time, and an upgrade has no `require`. A field with a value for each account takes over a whole field with the same types or starts with `0`, because nothing can run over all accounts. An `enum` with the same name has to begin with the members that it had before. The report lists the old fields that no line reads, because their values are lost.
+
+An upgrade is correct if three things hold for every state that the old invariants allow:
+
+- every line has a value, so nothing is divided by zero and no subtraction falls below zero;
+- the new state satisfies the new invariants;
+- every view that both versions have gives the same answer before and after.
+
+`upgrade from Savings except (bonus)` allows the answer of `bonus` to change.
+
+The manager calls `upgradeTo(address)` with the address of the new code. The `abi` section can give this method another name:
+
+```hence
+abi {
+  setImplementation(address) = upgrade
+}
+```
+
+If the new version does not say `upgradeable by` itself, this upgrade is the last one.
 
 ## When a call reverts
 
