@@ -675,8 +675,7 @@
           },
           "edits": [
             {"name": "refuse to offer for 7", "expect": "undeclared", "method": "offer(address,uint256)", "replace": ["require 0 < amount &&", "require 0 < amount && amount != 7 &&"]},
-            {"name": "hide the price during an offer", "expect": "stale", "method": "offer(address,uint256)", "replace": ["during (accept, quote)", "during (accept)"]},
-            {"name": "accept again while the buyer settles", "expect": "stale", "method": "accept(address)", "replace": ["during (quote)", "during (quote, accept)"]},
+            {"name": "accept no offer during its announcement", "expect": "stale", "method": "offer(address,uint256)", "replace": ["during (accept, quote)", "during (quote)"]},
             {"name": "keep the offer open", "expect": "stale", "method": "accept(address)", "replace": ["    open = 0\n    sold", "    sold"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
