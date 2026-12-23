@@ -2,6 +2,7 @@ import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 import Hence.Core.Exec.Library
+import Hence.Core.Tactic.Trust
 
 /-! Commands of a generated certificate. Everything computed here is only a
 proposal: the resulting theorem mentions the approved source, the candidate
@@ -85,17 +86,10 @@ def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := 
   let value ← withSynthesize <| elabTermEnsuringType tac type
   theorem_ name type value
 
-/-- Assumptions of a certificate: the logic, and evaluations by compiled code
-that are part of the same certificate. -/
-def audit (root : Name) : MetaM Unit := do
+/-- A theorem rests only on the logic, on results of compiled code and on answers of a solver in this run. -/
+def audit (root : Name) (again : Bool := false) : MetaM Unit := do
   let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
-  for a in ← collectAxioms root do
-    if [``propext,``Classical.choice,``Quot.sound].contains a then continue
-    -- names like `x._native.native_decide.ax_1`, whose statement was evaluated
-    if a.components.contains `_native && a.components.contains `native_decide then continue
-    -- statements that the solver has proved in this very run
-    if ← Tactic.Solver.justified a then continue
-    throwError "{root} assumes {a}"
+  discard <| Tactic.Trust.grounds root again
 
 /-- Proves a statement by one run of the prover. -/
 private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do

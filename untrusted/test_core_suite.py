@@ -171,7 +171,7 @@ else:
 if limit < GAS + 53_000 and FAULT != "expensive":
     reject("gas", NAMES[0])
 rows = [dict(signature=m, gas=GAS, calls=0 if FAULT == "uncounted" else kinds.count("external-call"),
-             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]])
+             reverts=[dict(kind=k, condition="stated", line=1) for k in kinds + ["abi"]], **(dict() if FAULT == "no-call" else dict(example=None)))
         for m, kinds in KINDS.items()]
 if FAULT == "extra-revert":
     rows[1]["reverts"].append(dict(kind="require", condition="registry is full", line=None))
@@ -191,7 +191,8 @@ if FAULT == "unbound":
     bound = bound[1:]
 finish(0, schema="hence.core.report.v1", status="verified", theorem="Package.verified",
        histories="transactions" if FAULT == "narrow" else "foreign code at any point",
-       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0),
+       example=None if FAULT == "empty" else dict(arguments=[], value=0, time=0, sender=1),
+       creations="" if FAULT == "any-creation" else "with the standard encoding",
        sourceSha256=digest(source.encode()), creationSha256=digest(creation), runtimeSha256=digest(runtime),
        blockGasLimit=limit, clock=None if FAULT == "no-clock" else args.clock, constructor=rows[0], methods=rows[1:],
        storage=dict(queries="q", bound="q^2 / 2^161"), callees=bound, premises=premises, libraries=libraries,
@@ -444,8 +445,9 @@ class Gate(unittest.TestCase):
             "drops-require": "did not change the code", "expensive": "no gas bound", "cheap": "storage alone costs",
             "extra-revert": "reverts for", "moved": "reports differ", "premise": "has the premises",
             "axiom": "unexpected axioms", "narrow": "covers only these histories: transactions",
-            "empty": "so the theorem may be empty",
-            "axiom": "unexpected axioms", "compiled": "not verified with interpreted tactics",
+            "empty": "so the theorem may be empty", "any-creation": "which creations the theorem covers",
+            "no-call": "does not say whether a call",
+            "compiled": "not verified with interpreted tactics",
         }.items():
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 self.run_suite(fault)

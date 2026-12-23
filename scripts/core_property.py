@@ -80,8 +80,6 @@ def prove(path, package=None, limit=None):
     if carried:
         if (verified["creation"], verified["runtime"]) != (creation.hex(), runtime.hex()):
             raise RuntimeError("the theorem is about a different package")
-        if verified["example"] is None:
-            print(f"core_property: warning: {core.EMPTY}", file=sys.stderr, flush=True)
         for r in reports:
             r["package"] = {"creationSha256": core.digest(creation), "runtimeSha256": core.digest(runtime)}
     for r in reports:
@@ -131,8 +129,7 @@ def main():
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
     args = parser.parse_args()
     engine = CARRY if args.package else ENGINE
-    if not (core.LIBRARY / (engine.replace(".", "/") + ".olean")).is_file():
-        raise SystemExit(f"core_property: compile the engine first: lake build {engine}")
+    core.built("core_property", engine)
     core.tactics(args.tactics, "core_property")
     if missing := core.unsolved():
         print(f"core_property: warning: {missing}", file=sys.stderr, flush=True)

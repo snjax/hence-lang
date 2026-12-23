@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Change one instruction of a verified contract and see whether the certificate notices.
 
-  core_mutants.py SOURCE [--count N] [--seed S] [--jobs J] [--loops] [--calls C]
+  core_mutants.py SOURCE [--count N] [--seed S] [--jobs J] [--loops | --joins] [--calls C]
 
 Every mutant keeps the hints of the original, so only the bytes are wrong. The
 checker has to reject a mutant or prove it. A proved mutant is run next to the
 original on random call sequences by the interpreter below, which shares no code
 with the engine. A different answer, storage or event is a hole in the checker,
-and the exit code is 1. With --loops only instructions inside of loops change.
+and the exit code is 1. With --loops only instructions inside of loops change. With
+--joins only those just before and behind a place where paths go on as one. Then the
+hints lie too: the checker also gets each mutant without the law of the joins and
+without the joins, and none of these may hide what the change does.
 
 This covers contracts without external calls. A rejected mutant that no call
 tells from the original is no error: it may cost more gas, or the calls miss it.
@@ -160,8 +163,8 @@ def number(rng, bits):
 
 def arguments(rng, inputs):
     out = b""
-    for x in inputs:
-        kind = x["type"]
+    each = [(m[1], int(m[2])) if (m := re.fullmatch(r"(.*)\[(\d+)\]", x["type"])) else (x["type"], 1) for x in inputs]
+    for kind in (kind for kind, count in each for _ in range(count)):
         if kind == "address":
             word = rng.choice(PEOPLE)
         elif kind == "bool":
@@ -228,6 +231,33 @@ def inside(code, hints):
     return out
 
 
+def around(code, hints, reach=10):
+    """The instructions of the arms of each join, or the last ones before it, and the first ones behind it."""
+    pcs = [pc for pc, *_ in disassemble(code)]
+    out = set()
+    for cut in joins(hints):
+        at = pcs.index(cut["pc"])
+        first = pcs.index(cut["split"]) if "split" in cut else max(0, at - reach)
+        out |= set(pcs[first:at + reach])
+    return out
+
+
+def joins(hints):
+    return [c for c in hints["cuts"] if c["kind"] == "join"]
+
+
+def stories(hints, lies):
+    """The hints, and with `lies` the same with less said about the joins."""
+    out = [copy.deepcopy(hints)]
+    if lies:
+        silent, blind = copy.deepcopy(hints), copy.deepcopy(hints)
+        for cut in joins(silent):
+            cut["law"] = []
+        blind["cuts"] = [c for c in blind["cuts"] if c["kind"] != "join"]
+        out += [silent, blind]
+    return out
+
+
 def changes(code, places, rng):
     """All single changes at these places, in a random order."""
     out = []
@@ -263,7 +293,9 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--calls", type=int, default=4000, help="calls that compare a proved mutant with the original")
-    ap.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument("--loops", action="store_true", help="change instructions inside of loops only")
+    where.add_argument("--joins", action="store_true", help="change instructions around joins only, and weaken the hints about them")
     args = ap.parse_args()
     # A rejection that a missing solver may have caused says nothing about the mutant.
     if missing := core.unsolved():
@@ -277,21 +309,26 @@ def main():
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
         calls = Calls(package, creation, runtime, args.calls, args.seed)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed}), flush=True)
-        places = inside(runtime, hints) if args.loops else {pc for pc, *_ in disassemble(runtime)}
+        places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
+                  {pc for pc, *_ in disassemble(runtime)})
+        if not places:
+            raise SystemExit(f"{args.source.name} has no such instructions")
         offset = hints["creation"]["runtimeOffset"]
 
         def judge(change):
             pc, _, _, new = change
             image = runtime[:pc] + new + runtime[pc + len(new):]
             init = creation[:offset] + image + creation[offset + len(runtime):]
-            told = copy.deepcopy(hints)
-            try:
-                core.check(replace(whole, creation=init, runtime=image, hints=told), [], core.BLOCK, True)
-                return image, "proved", ""
-            except core.Rejected as exc:
-                return image, "rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"
-            except RuntimeError as exc:
-                return image, "crashed", str(exc)[-200:].replace("\n", " ")
+            answers = []
+            for told in stories(hints, args.joins):
+                try:
+                    core.check(replace(whole, creation=init, runtime=image, hints=told), [], core.BLOCK, True)
+                    return image, "proved", ""
+                except core.Rejected as exc:
+                    answers.append(("rejected", f"{exc.reason}, {exc.open[0]['method']}, {exc.open[0].get('path')}"))
+                except RuntimeError as exc:
+                    answers.append(("crashed", str(exc)[-200:].replace("\n", " ")))
+            return image, *min(answers)
         chosen = changes(runtime, places, rng)[:args.count]
         with ThreadPoolExecutor(args.jobs) as pool:
             for (pc, old, new, _), (image, verdict, why) in zip(chosen, pool.map(judge, chosen)):
