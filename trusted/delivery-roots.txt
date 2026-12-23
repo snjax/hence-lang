@@ -1696,6 +1696,7 @@ Hence.IR.Auto.Batch.JournalPolicy
 Hence.IR.Auto.Batch.JournalPrefix
 Hence.IR.Auto.Batch.JournalProbe
 Hence.IR.Auto.Batch.JournalReplay
+Hence.IR.Auto.Batch.JournalSettlement
 Hence.IR.Auto.Batch.JournalWhole
 Hence.IR.Auto.Batch.JournalWriter
 Hence.IR.Auto.Batch.LeafBudget

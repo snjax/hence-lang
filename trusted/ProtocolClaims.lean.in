@@ -93,6 +93,8 @@
   JournalReplay.Participants.LocalAfter boot body DSL.ThreePool.methods groups
     ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
     ThreePool.LocalFrames.selected ThreePool.LocalFrames.listed ∧
+  (∀ d ∈ DSL.ThreePool.methods, JournalReplay.Participants.RowSettles boot body
+      ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs d) ∧
   ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
     journalInitial ThreePool.MoveFrames.listed ∧
   ThreePool.MoveForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs

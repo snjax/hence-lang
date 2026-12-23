@@ -182,7 +182,8 @@ def build_replay():
                      "Hence.IR.Auto.Batch.ServiceLeaves", "Hence.IR.Auto.Batch.JournalWhole",
                      "Hence.IR.Auto.Batch.JournalClosed", "Hence.ThreePool.AddressArguments",
                      "Hence.CurveLP.Wire", "Hence.ThreePool.ShareReads", "Hence.ThreePool.LocalFrames",
-                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadBudgets")
+                     "Hence.ThreePool.MoveBudgets", "Hence.ThreePool.ReadBudgets",
+                     "Hence.ThreePool.Settlement")
 
 
 LP_CORE = ["totalSupply", "mint", "burnFrom", "balanceOf", "allowance", "transfer"]
@@ -412,6 +413,15 @@ def replay_report(history, trust, requests=None):
         scope="observed children of non-LP roots in the maximal executable prefix",
         addressArguments=["sender", "self"], includesReverts=True, value=0)
     if hasattr(history, "read_prices"):
+        inputs["allMethods"] = dict(
+            rule="ThreePool.allMethods", theorem="JournalReplay.Participants.RowSettles",
+            scope="each DSL endpoint after every covered direct prefix",
+            methods=sum(map(len, (history.local_prices, history.read_prices, history.lp_prices, history.move_prices))),
+            requires=["checked participant book containing the pool and sender",
+                      "fresh payable direct request with zero value, matching selector and minimum length",
+                      "writable frame for state changes"],
+            frameGasMinimum=0, guaranteesSuccess=False,
+            result="receipt and settlement, restoring the credited world before fees on rejection")
         inputs["coinReads"] = frame_guarantee(history.read_prices, "ReadAfter", "NextRead",
                                               "using covered coin cells and the executed prefix of the listed reads")
         inputs["lpReads"] = frame_guarantee(history.lp_prices, "LeafAfter", "NextLeaf",
@@ -499,6 +509,8 @@ def replay_report(history, trust, requests=None):
 READ_CLAIM = """    JournalReplay.Participants.LocalAfter boot body DSL.ThreePool.methods groups
       ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       ThreePool.LocalFrames.selected ThreePool.LocalFrames.listed ∧
+    (∀ d ∈ DSL.ThreePool.methods, JournalReplay.Participants.RowSettles boot body
+        ThreePool.storage Ready [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs d) ∧
     ThreePool.MoveFrames.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
       journalInitial ThreePool.MoveFrames.listed ∧
     ThreePool.MoveForecast.After [(init1,image1),(init2,image2)] trace0 roots lpAddress books journalInputs
@@ -521,10 +533,13 @@ READ_PROOF = """    have prior := IR.Auto.Batch.JournalReplay.Participants.certi
     obtain ⟨fees,quoted⟩ := Option.isSome_iff_exists.mp shares
     have disjoint : ThreePool.MoveFrames.separated [(init1,image1),(init2,image2)]
         trace0 lpAddress books = true := by native_decide
-    exact ⟨prior,ThreePool.LocalFrames.afterPrefix active prior (by native_decide),
+    have locals := ThreePool.LocalFrames.afterPrefix (bs := ThreePool.LocalFrames.listed)
+      active prior (by native_decide)
+    have moves := ThreePool.MoveForecast.everyBudget active prior seedsOK disjoint
+    have reads := ThreePool.ReadForecast.everyBudget active prior seedsOK disjoint
+    exact ⟨prior,locals,ThreePool.allMethods locals reads moves,
       ThreePool.MoveFrames.afterPrefix active prior seedsOK (by native_decide) disjoint,
-      ThreePool.MoveForecast.everyBudget active prior seedsOK disjoint,
-      ThreePool.ReadForecast.everyBudget active prior seedsOK disjoint,
+      moves,reads,
       ⟨prices,IR.Auto.Batch.JournalReplay.Participants.readAfter active seedsOK prior
       ThreePool.certified (by intro a t h; pool_widths h) ThreePool.installed.screened
       ThreePool.ReadGas.Coins.effects ThreePool.ReadGas.Coins.funded measured⟩,
@@ -970,6 +985,7 @@ def lpSelectors (c : Leaf.Catalog Unit) := c.entries.map fun h => EVM.methodID h
             "import Hence.ThreePool.LocalFrames\n"
             "import Hence.ThreePool.MoveBudgets\n"
             "import Hence.ThreePool.ReadBudgets\n"
+            "import Hence.ThreePool.Settlement\n"
             "import Hence.CurveLP.Bootstrap\nimport Hence.CurveLP.Catalog\n", defs, statement, proof)
 
 

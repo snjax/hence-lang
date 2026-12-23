@@ -113,6 +113,7 @@ class Inventories(unittest.TestCase):
         for name, modules in groups.items():
             if name.startswith("three-"):
                 with self.subTest(profile=name):
+                    self.assertEqual("Hence.IR.Auto.Batch.JournalSettlement" in modules, name != "three-linked")
                     for side in ("Move", "Read"):
                         self.assertIn(f"Hence.IR.Auto.Batch.{side}Budgets", modules)
                         if name != "three-linked":

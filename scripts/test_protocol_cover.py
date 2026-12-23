@@ -189,6 +189,10 @@ def run(work, out, linked, engine, source, replay, scenarios):
         actual = data["selected"] if engine == "market" else data["journals"]["inputs"]
         assert actual["sha256"] == sha256(path.read_bytes()).hexdigest()
         if engine == "three-pool-linked":
+            all_methods = actual["allMethods"]
+            assert all_methods["methods"] == 38 and all_methods["frameGasMinimum"] == 0
+            assert not all_methods["guaranteesSuccess"]
+            assert all_methods["theorem"] == "JournalReplay.Participants.RowSettles"
             for name, extra in (("coinReads", 5), ("lpReads", 5), ("moveFrames", 0)):
                 group = actual[name]
                 assert group["gas"] == dict(externalCalls=True, denialExtra=extra)

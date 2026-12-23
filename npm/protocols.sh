@@ -109,6 +109,12 @@ if (model === 'market') {
   assert.equal(b.sha256['Public.hence'], digest('examples/historical/three-pool/Public.hence'));
   assert.equal(b.sha256['ThreePool.hence'], digest('examples/historical/three-pool/ThreePool.hence'));
   assert.equal(r.journals.inputs.jointHistory.theorem,'JournalReplay.JointHistory');
+  const methods = r.journals.inputs.allMethods;
+  assert.equal(methods.theorem, 'JournalReplay.Participants.RowSettles');
+  assert.equal(methods.rule, 'ThreePool.allMethods');
+  assert.equal(methods.methods, c.required);
+  assert.equal(methods.frameGasMinimum, 0);
+  assert.equal(methods.guaranteesSuccess, false);
 }
 console.log('Verified installed package',model,...counts,'entries',c.covered+'/'+c.required,r.certificateSHA256);
 JS
