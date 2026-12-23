@@ -79,6 +79,15 @@ def environment():
     return env
 
 
+def built(program, *modules):
+    """Stop unless the compiled engine belongs to its sources. An older one could still accept what the sources refuse."""
+    run = subprocess.run(["lake", "build", "--no-build", *modules], cwd=ROOT, capture_output=True, text=True)
+    if run.returncode:
+        # 3 is the answer of Lake that something has to be compiled.
+        why = "" if run.returncode == 3 else f"\n{(run.stderr or run.stdout).strip()[-1000:]}"
+        raise SystemExit(f"{program}: compile the engine first: lake build {' '.join(modules)}{why}")
+
+
 def unsolved():
     """Why Lean cannot ask Z3, or None. Lean goes on with `omega` alone, and says so only if a goal stays open."""
     env = environment()
@@ -735,8 +744,7 @@ def main():
     if args.clock is not None and args.clock < 32:
         # The block time is above 2^30 already, so a theorem for less would say nothing about a real chain.
         parser.error("--clock is a number of bits from 32 on, since 2^31 seconds end in 2038")
-    if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
-        raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
+    built("core", *MODULES)
     tactics(args.tactics or ("compiled" if args.action == "build" else "interpreted"))
     if missing := unsolved():
         print(f"core: warning: {missing}", file=sys.stderr, flush=True)

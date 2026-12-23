@@ -129,8 +129,7 @@ def main():
     parser.add_argument("--tactics", choices=("compiled", "interpreted"), default="interpreted", help="default: %(default)s")
     args = parser.parse_args()
     engine = CARRY if args.package else ENGINE
-    if not (core.LIBRARY / (engine.replace(".", "/") + ".olean")).is_file():
-        raise SystemExit(f"core_property: compile the engine first: lake build {engine}")
+    core.built("core_property", engine)
     core.tactics(args.tactics, "core_property")
     if missing := core.unsolved():
         print(f"core_property: warning: {missing}", file=sys.stderr, flush=True)

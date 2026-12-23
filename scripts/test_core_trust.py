@@ -16,6 +16,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+import unittest.mock
 
 import core
 from backend.core import codegen, stock
@@ -78,6 +79,22 @@ class Trust(unittest.TestCase):
                 reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
                 self.assertEqual(reports, [], err)
                 self.assertIn("layout: the storage layout keeps all entries apart and has a place for every table", errors)
+
+    def test_engine_older_than_its_sources(self):
+        """The rules of an old engine are not those that the reader finds in the sources."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Old.lean").write_text("def old := 1\n")
+            (root / "lakefile.toml").write_text('name = "old"\n[[lean_lib]]\nname = "Old"\n')
+            (root / "lean-toolchain").write_text((core.ROOT / "lean-toolchain").read_text())
+            with unittest.mock.patch.object(core, "ROOT", root):
+                with self.assertRaisesRegex(SystemExit, "compile the engine first: lake build Old$"):
+                    core.built("core", "Old")
+                subprocess.run(["lake", "build", "Old"], cwd=root, check=True, capture_output=True)
+                core.built("core", "Old")
+                (root / "Old.lean").write_text("def old := 2\n")
+                with self.assertRaisesRegex(SystemExit, "compile the engine first: lake build Old$"):
+                    core.built("core", "Old")
 
     def test_clock_in_the_past(self):
         """A theorem for block times below 2^30 would be true and say nothing, since all blocks are later."""
