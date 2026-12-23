@@ -62,7 +62,8 @@ contract Exchange {
       if k == j then y else if k == i then x[k] + amount * unit[k] else x[k]
     }, amplification) >= D }
 
-    let gross = x[j] - y
+    // An input too small to pay for one unit buys nothing.
+    let gross = if y < x[j] then x[j] - y else 0
     let charge = gross * fee / parts
     let paid = (gross - charge) / unit[j]
     let admin = charge * adminShare / parts / unit[j]

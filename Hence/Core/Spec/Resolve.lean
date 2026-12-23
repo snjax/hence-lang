@@ -1,5 +1,6 @@
 import Hence.Core.Spec.Syntax
 import Hence.Core.Spec.Parse
+import Hence.Core.Spec.Check
 
 /-!
 From the surface tree to a specification. Names get their declarations, finite
@@ -471,7 +472,10 @@ def Body.yield (line : Nat) (name : String) : Body → M (Wrap)
   | .stop => throw "expected a return"
   | .ret es => pure (binds line [name] es)
   | .step l xs s b => do let w ← Body.yield line name b; return fun rest => .step l xs s (w rest)
-  | .branch l c a b k => do let w ← Body.yield line name k; return fun rest => .branch l c a b (w rest)
+  | .branch l c a b k => do
+    if a.returns || b.returns then throw s!"line {l}: a member of a family returns only at its end"
+    let w ← Body.yield line name k
+    return fun rest => .branch l c a b (w rest)
   | .inline l x xs es a k => do let w ← Body.yield line name k; return fun rest => .inline l x xs es a (w rest)
 
 mutual
@@ -491,6 +495,7 @@ def source (m : Mode) (defs : List Transition) (sc : Scope) (line : Nat) (names 
       let mut inner := start
       for (p,v) in tr.params.zip vs do inner ← inner.bind g p.name v
       let (body,out,_) ← block (← m.enter tr.body) earlier inner n tr.body
+      if out.isSome && body.falls then throw s!"{f} does not return a value on every path"
       let (rs,sc) ← g.fresh sc (out.getD [])
       return (.inline line f (labels names rs) es body,sc,rs,true)
     | .term (.tuple ts) => return (id,sc,← ts.mapM (g.expr sc),false)

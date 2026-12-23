@@ -95,7 +95,7 @@ def main():
         assert kept(at(y), a, d) and not kept(at(y - 1), a, d)
         d0 = old_d(x, a)
         y0 = old_y(z, j, a, d0)
-        exact, old = settle(x[j] - y, fee, share, j), settle(x[j] - y0 - 1, fee, share, j)
+        exact, old = settle(max(x[j] - y, 0), fee, share, j), settle(x[j] - y0 - 1, fee, share, j)
         endings["zero input" if amount == 0 else "positive input", kind(exact), kind(old)] += 1
         skew = max(z) // min(min(z), y)
         band = next((b for b in (10**2, 10**4, 10**6) if skew < b), None)

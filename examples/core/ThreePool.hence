@@ -72,6 +72,7 @@ contract ThreePool {
     else endA
 
   function distance(a, b) = if a < b then b - a else a - b
+  function excess(a, b) = if b < a then a - b else 0
   function with(x, i, y) = each k in Coin { if k == i then y else x[k] }
   // Unbalanced deposits and withdrawals pay this rate on the distance from balance.
   function liquidityRate() = feeRate * 3 / 8
@@ -92,6 +93,7 @@ contract ThreePool {
   // ---- Trading
 
   // The level is rounded up and so is the balance that stays, so no trade lowers it.
+  // An input too small to pay for one unit buys nothing. `minimum` protects the trader.
   transition price(i: Coin, j: Coin, amount: UInt) {
     require i != j
     let A = amplification()
@@ -100,7 +102,7 @@ contract ThreePool {
     require x[i] + amount * unit[i] <= cap
     let D = min ? { level(x, A) <= D }
     let y = min ? { level(with(with(x, i, x[i] + amount * unit[i]), j, y), A) >= D }
-    let gross = x[j] - y
+    let gross = excess(x[j], y)
     let charge = gross * feeRate / parts
     return ((gross - charge) / unit[j], charge * adminShare / parts / unit[j])
   }
@@ -132,11 +134,12 @@ contract ThreePool {
     each k in Coin { require x[k] > 0 && x[k] * unit[k] <= cap }
     let before = min ? { level(reserve * unit, A) <= before }
     let ideal = max ? { level(x * unit, A) >= ideal }
-    require ideal > before
     let fees = each k in Coin {
       if supply == 0 then 0 else distance(reserve[k] * ideal / before, x[k]) * liquidityRate() / parts
     }
+    each k in Coin { require fees[k] < x[k] else "The deposit is too uneven" }
     let after = max ? { level((x - fees) * unit, A) >= after }
+    require before < after else "The deposit is too small"
     let minted = if supply == 0 then ideal else supply * (after - before) / before
     require minted >= minimum else "Slippage screwed you"
     each k in Coin {
@@ -149,6 +152,8 @@ contract ThreePool {
     emit AddLiquidity(msg.sender, amounts, fees, ideal, supply + minted)
   }
 
+  // Every holder can always leave this way: neither the limit nor the curve,
+  // the fees or the switch matters here.
   external remove_liquidity(burned: UInt, minima: UInt[Coin]) {
     let supply = call shares.totalSupply()
     let amounts = reserve * burned / supply
@@ -172,9 +177,12 @@ contract ThreePool {
     let fees = each k in Coin {
       distance(reserve[k] * ideal / before, x[k]) * liquidityRate() / parts
     }
+    each k in Coin { require fees[k] < x[k] else "The withdrawal is too uneven" }
     let after = max ? { level((x - fees) * unit, A) >= after }
     let burned = min ? { burned * before >= supply * (before - after) }
     require 0 < burned && burned <= maximum else "Slippage screwed you"
+    // Without this the last share could pay for one unit and leave the rest to nobody.
+    require burned < supply else "The last share leaves with remove_liquidity"
     require call shares.burnFrom(msg.sender, burned)
     each k in Coin {
       if amounts[k] > 0 { require call token[k].transfer(msg.sender, amounts[k]) }
@@ -188,7 +196,7 @@ contract ThreePool {
   transition withdrawal(burned: UInt, i: Coin) {
     let A = amplification()
     let supply = call shares.totalSupply()
-    require burned < supply
+    require burned < supply else "The last share leaves with remove_liquidity"
     let x = reserve * unit
     let before = min ? { level(x, A) <= before }
     let after = min ? { after * supply >= before * (supply - burned) }
@@ -198,8 +206,8 @@ contract ThreePool {
       x[k] - distance(x[k] * after / before, ideal[k]) * liquidityRate() / parts
     }
     let z = min ? { level(with(reduced, i, z), A) >= after }
-    let paid = (reduced[i] - z) / unit[i]
-    return (paid, (x[i] - y) / unit[i] - paid)
+    let paid = excess(reduced[i], z) / unit[i]
+    return (paid, excess(x[i], y) / unit[i] - paid)
   }
 
   external view calc_withdraw_one_coin(burned: UInt, i: Coin@int128) {
