@@ -108,7 +108,8 @@ def evaluate(spec, index, entry, example):
     world.solution = Solution(after)
     contract = Contract(rest)
     world.at[names["self"]] = contract
-    run = Calling(world, contract, names["caller"], names["self"], names["paid"])
+    # Otherwise `paid` is a variable of the method.
+    run = Calling(world, contract, names["caller"], names["self"], names["paid"] if method["payable"] else 0)
     run.ctx["balance"] = names["balance"]
     if not first:
         # Other members of a table have what is missing in its sum.

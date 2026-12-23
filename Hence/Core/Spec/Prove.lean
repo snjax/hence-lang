@@ -58,7 +58,7 @@ private def put (g : MVarId) (proof : Expr) (name : Name := `raw) : MetaM MVarId
 
 private def more : List Name := lists ++ [``Frame.eval,``Frame.evalAll,``Change.eval,``Slot.accepts,
   ``Wire.carries,``Rule.Holds,``State.empty,``lawful,``Trust.Obeyed,``Slotted,``Suits,``Choice.Picks,
-  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one]
+  ``keysFit,``yes_some,``yes_none,``yes_ite,``off_one,``on_one,``and_assoc,``exists_and_left]
 
 /-- Decided equations between keys. They compute which updates meet. -/
 private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
@@ -205,23 +205,23 @@ private def intros (g : MVarId) (names : List String) : MetaM MVarId := do
 /-- Values of slots, each with a name and its type. -/
 private partial def spread (g : MVarId) (names : List String) : MetaM MVarId := do
   let [g] ← g.applyConst ``fits_all | throwError "fits_all"
-  go g names
+  go g names []
 where
-  go (g : MVarId) (names : List String) : MetaM MVarId := do
+  go (g : MVarId) (rest : List String) (args : List Expr) : MetaM MVarId := do
     let t ← g.withContext do instantiateMVars (← g.getType)
     let slots ← g.withContext do whnf (t.bindingBody!.bindingDomain!.getArg! 0)
     if slots.isAppOf ``List.nil then
       let [g] ← g.applyConst ``fits_nil | throwError "fits_nil"
-      return g
+      return ← put g (← g.withContext do mkAppM ``args_given #[toExpr names,← mkListLit nat args]) `given
     let g ← g.replaceTargetDefEq (← g.withContext do
       let some d := t.bindingBody!.bindingDomain!.getAppFn.constName? | throwError "slots"
       let fits := mkApp2 (.const d []) slots (.bvar 0)
       return .forallE t.bindingName! t.bindingDomain!
         (.forallE t.bindingBody!.bindingName! fits t.bindingBody!.bindingBody! .default) .default)
     let [g] ← g.applyConst ``fits_cons | throwError "fits_cons"
-    let (_,g) ← g.intro (match names with | n :: _ => if n.isEmpty then `x else .mkSimple n | [] => `x)
+    let (x,g) ← g.intro (match rest with | n :: _ => if n.isEmpty then `x else .mkSimple n | [] => `x)
     let (_,g) ← g.intro `raw
-    go g names.tail
+    go g rest.tail (args ++ [.fvar x])
 
 /-! ### One commit -/
 
@@ -332,6 +332,15 @@ private def note (x : Commit) (g : MVarId) (example? : Option Tactic.Refute.Exam
       if a.getAppFn == x.t then after := after ++ [(name,n)] else before := before ++ [(name,n)]
     -- only the caller matters if nothing mentions the rest
     else unless n == 0 && (ambient a).any (· != "caller") do values := values ++ [(← show_ a,n)]
+  -- An argument that equals something else has lost its name.
+  if let some h ← find g ``Given then
+    let #[names,args] := (← inferType h).getAppArgs | throwError "Given"
+    for name in (names.listLit?.map (·.2)).getD [], arg in ← listOf args do
+      let .lit (.strVal name) := name | continue
+      if name.isEmpty || (values.lookup name).isSome || (← show_ arg) == name then continue
+      let arg := arg.replace fun a =>
+        (e.values.find? fun (b,_) => b == a || (ambient a).isSome && ambient a == ambient b).map (mkNatLit ·.2)
+      if let some n := Tactic.Refute.value? arg then values := values ++ [(name,n)]
   let changes := (before.map (·.1) ++ after.map (·.1)).eraseDups.map fun name =>
     (name,before.lookup name,after.lookup name)
   add ⟨x.job.entry,x.claim.line,x.line,some (values,changes),← text.toString⟩

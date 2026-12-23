@@ -68,6 +68,28 @@ LEVY = """contract Levy {
 }
 """
 
+# Each of these claims needs a kind of fact that the search once left out: the type of what an event
+# carries, a promise of growth, and that a solved field has the least value.
+BELL = """contract Bell {
+  state n: UInt
+  event Rung(uint256)
+  external ring(v: UInt) { n = v emit Rung(4 * v) }
+}
+"""
+RATCHET = """contract Ratchet {
+  state n, floor: UInt
+  invariant nondecreasing(n)
+  invariant floor <= n
+  external set(v: UInt) { n = v }
+}
+"""
+RESERVE = """contract Reserve {
+  state owed, held: UInt
+  invariant owed * 101 <= held * 100
+  external lend(v: UInt) { owed += v held = min ? }
+}
+"""
+
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
     (LEDGER, "ShareLedger", "nondecreasing(issued / assets)",
@@ -89,6 +111,13 @@ CLAIMS = [
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
     (LEVY, "Levy", "held + owed <= 1000", set()),
     (LEVY, "Levy", "owed <= held", {"take(uint256)"}),
+    (BELL, "Bell", "n < 2^254", set()),
+    (BELL, "Bell", "n < 2^254 - 1", {"ring(uint256)"}),
+    (RATCHET, "Ratchet", "nondecreasing(2 * n)", set()),
+    (RATCHET, "Ratchet", "nondecreasing(n - floor)", set()),
+    (RATCHET, "Ratchet", "nondecreasing((n + 1) / (n - floor + 1))", {"set(uint256)"}),
+    (RESERVE, "Reserve", "held * 100 <= owed * 101 + 99", set()),
+    (RESERVE, "Reserve", "held * 100 <= owed * 101 + 50", {"lend(uint256)"}),
 ]
 # Contracts for which packages are built. They differ in one number.
 METER = """contract Meter {
