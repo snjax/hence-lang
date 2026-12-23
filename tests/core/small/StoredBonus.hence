@@ -1,6 +1,5 @@
-// OPEN
-// ConstantBonus.hence with a factor from the state. It verified at 5f9ad6b9 and ends in a
-// recursion error of Lean since 30e7903f.
+// VERIFIED
+// ConstantBonus.hence with a factor from the state.
 contract StoredBonus {
   state total, percent: UInt
   invariant total <= 10^30

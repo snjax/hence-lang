@@ -449,7 +449,8 @@
             {"name": "refuse to sell 7 tickets", "expect": "undeclared", "method": "buy(uint256)", "replace": ["require paid == count * price\n", "require paid == count * price && count != 7\n"]},
             {"name": "swap two numbers of the event", "expect": "stale", "method": "buy(uint256)", "replace": ["emit Sold(caller, count, paid)", "emit Sold(caller, paid, count)"]},
             {"name": "use the price without the assumption", "expect": "refused", "replace": [" assumed PositivePrice", ""]},
-            {"name": "accept a price of zero", "expect": "refused", "replace": ["price() > 0", "price() >= 0"]}
+            {"name": "accept a price of zero", "expect": "refused", "replace": ["price() > 0", "price() >= 0"]},
+            {"name": "trust nobody", "expect": "refused", "replace": ["  assumption PositivePrice of Feed { price() > 0 }\n  endpoint Source using Feed assumed PositivePrice\n", "  endpoint Source using Feed\n"]}
           ],
           "opcodes": [["SSTORE", "TSTORE"]]
         },
@@ -542,7 +543,6 @@
       "missing": {
         "core-checker": [
           "Prove that `total = ?` has no solution when the limit is passed (tests/core/small/TotalAbove)",
-          "Keep a recursion error inside its condition. Today it ends the certificate with an error (tests/core/small/StoredBonus)",
           "Certify a contract with `upgradeable by`, and prove Upgrade.Sound for the second version",
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each"
         ],
@@ -733,9 +733,6 @@
       "missing": {
         "core-storage": [
           "Compute a field from an invariant instead of storing it. Allocation writes `fees` and loses 39,262 gas in the recorded calls because of it"
-        ],
-        "core-backend": [
-          "Decide whether a transfer of zero skips the storage. Token loses 33,978 gas in the recorded calls only there"
         ],
         "core-checker": [
           "Leave conditions out of the report that the invariants exclude. \"impossible\" in the case gives the reason for each. The engine already proves Allocation, and every control is rejected"

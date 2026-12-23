@@ -276,8 +276,15 @@ class Evidence(unittest.TestCase):
         self.assertEqual([row[-1] for row in beta_ci.SUITES["core-library"][1:5]],
                          ["scripts/test_core_library.py", "tests/CoreMath.lean", "tests/CoreArith.lean", "scripts/test_core_math.py"])
 
+    def test_the_corpus_is_a_report(self):
+        self.assertLessEqual({"core-corpus", "spec-properties", "spec-upgrades"}, set(beta_ci.jobs(False)["checks"]))
+        _, main, migrated = beta_ci.SUITES["core-corpus"]
+        self.assertEqual(migrated[:len(main)], main)
+        self.assertGreater(len(migrated), len(main) + 20)
+
     def test_the_engine_is_compiled_before_its_driver_starts(self):
-        starts = "untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py"
+        starts = ("untrusted/core_suite.py", "untrusted/core_small.py", "bench/core_packages.py", "scripts/core_corpus.py",
+                  "tests/core/spec/test_properties.py")
         found = 0
         for name, commands in beta_ci.SUITES.items():
             for i, command in enumerate(commands):
