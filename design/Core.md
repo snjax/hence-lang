@@ -61,7 +61,12 @@ General mathematics lives in `Hence/Core/Math`: rounding division, full 512-bit 
 2. `examples/fixed/Token.hence` unchanged: hashed allowance, no separation premise, no extra revert, cheaper than the indexed version.
 3. **Slice:** one 3pool `exchange` with the curve as an equation, two certified tokens and rollback when the second transfer fails. Proves both the correct payout and success of every admitted exchange.
 4. Whole 3pool and LP, then Uniswap V1 with its factory. Specifications entirely in `.hence`.
-5. Freeze, run all suites on one revision, unseen projects by a separate author, release.
+5. The remaining requirements of `TASK.md`: external contracts known by ABI, by stated assumptions or by bytecode; inline and separate libraries; an upgrade with a proven migration; explicitly permitted reentrancy; one model property carried to two implementations; deployment and call gas compared with solc, Solar and Lithe, with losses published next to gains.
+6. Freeze, run all suites on one revision, unseen projects by a separate author, release.
+
+`tests/core/milestones.json` holds the cases and `untrusted/core_suite.py` the negative controls. A milestone passes only there.
+
+Verification time is part of the design. The gate runs the driver tens of times per contract, so the checker reuses the compiled engine, checks methods independently and in parallel, and stops at the first open condition when asked to.
 
 ## Working rules
 
