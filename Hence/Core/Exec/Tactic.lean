@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Refuse
 import Hence.Core.Exec.Talk
+import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
 import Hence.Core.Tactic
 
@@ -190,6 +191,21 @@ find the unfolding itself and expands numbers of 256 bits. -/
 namespace Hence.Core.Verify
 open Lean Meta Elab Tactic
 
+register_option hence.core.progress : String := {
+  defValue := ""
+  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
+}
+
+register_option hence.core.steps : Bool := {
+  defValue := false
+  descr := "for debugging: the kernel checks every arithmetic step on its own, and slow ones go to the progress file"
+}
+
+/-- Progress of a long run. -/
+def say (line : MessageData) : MetaM Unit := do
+  let file := hence.core.progress.get (← getOptions)
+  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← line.toString)
+
 /-- What the prover knows about the package. -/
 structure Known where
   package : Expr
@@ -346,8 +362,7 @@ def tidy (g : MVarId) : MetaM MVarId := do
       g ← g.tryClear d.fvarId
   return g
 
-/-- Closes a goal over numbers or fails with a report. -/
-def arith (g : MVarId) : TacticM Unit := do
+private def search (g : MVarId) : TacticM Unit := do
   let g ← tidy g
   g.withContext do
   let t ← instantiateMVars (← g.getType)
@@ -361,6 +376,15 @@ def arith (g : MVarId) : TacticM Unit := do
   | .proved => return
   | .refuted _ r => throwError r
   | .stuck r => throwError r
+
+/-- Closes a goal over numbers or fails with a report. -/
+def arith (g : MVarId) : TacticM Unit := do
+  search g
+  if hence.core.steps.get (← getOptions) then g.withContext do
+    let find := do
+      let some r ← culprit (← instantiateMVars (.mvar g)) | return
+      say m!"slow for the kernel:\n{r}"
+    tryCatchRuntimeEx find fun e => say m!"slow for the kernel, but the search for the reason fails: {e.toMessageData}"
 
 /-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
 private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
