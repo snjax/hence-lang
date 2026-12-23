@@ -60,10 +60,9 @@ theorem Within.known (h : Within code p) : LocalCreate.step p ≠ .unsupported :
   rw [step_plain h.ordinary]
   exact Coverage.supported (Bool.and_eq_true_iff.mp h.allowed).1
 
-/-- A call never runs other code for our account. -/
-theorem Within.routed (h : Within code p) (act : LocalCreate.step p = .enter t) : t.child.codeAt = t.child.owner := by
+/-- There are no delegate calls. -/
+theorem Within.plain (h : Within code p) (act : LocalCreate.step p = .enter t) : t.msg.kind ≠ .delegateCall := by
   have go := entered_step (top_enter act)
-  have route := (entered go).dispatch
   have ok := h.allowed
   unfold beginCall at go
   dsimp only at go
@@ -75,23 +74,26 @@ theorem Within.routed (h : Within code p) (act : LocalCreate.step p = .enter t) 
     split at go <;> try contradiction
     split at go <;> try contradiction
     cases go; rfl
-  rw [kind] at route
-  cases how : msg.kind with
-  | call v =>
-    rw [how,Frame.child] at route
-    split at route <;> try contradiction
+  rw [kind]
+  intro how
+  unfold ownOpcode at ok
+  unfold parse at parsed
+  split at parsed
+  · cases parsed; cases how
+  next op _ => unfold image at ok; rw [op] at ok; exact absurd ok (by decide)
+  · cases parsed; cases how
+  all_goals cases parsed
+
+/-- A call never runs other code for our account. -/
+theorem Within.routed (h : Within code p) (act : LocalCreate.step p = .enter t) : t.child.codeAt = t.child.owner := by
+  have route := (entered (entered_step (top_enter act))).dispatch
+  have plain := h.plain act
+  unfold Frame.child at route
+  split at route
+  · split at route <;> try contradiction
     rw [← Option.some.inj route]
-  | staticCall =>
-    rw [how,Frame.child] at route
-    rw [← Option.some.inj route]
-  | delegateCall =>
-    unfold ownOpcode at ok
-    unfold parse at parsed
-    split at parsed
-    · cases parsed; cases how
-    next op _ => unfold image at ok; rw [op] at ok; exact absurd ok (by decide)
-    · cases parsed; cases how
-    all_goals cases parsed
+  · rw [← Option.some.inj route]
+  next how => exact absurd how plain
 
 /-- CREATE installs code only where there was none. -/
 theorem create_codes {value off size : Nat} {rest : List Nat} (h : LocalCreate.create p value off size rest = .next q)

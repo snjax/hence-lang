@@ -1,0 +1,12 @@
+// VERIFIED with --clock 64
+// The end of a period from now fits a word only because block times are small. The theorem says so.
+contract Pause {
+  const day = 86400
+  state end: UInt
+  constructor() { end = now + 60 * day }
+  external start() {
+    require end < now
+    end = now + 60 * day
+  }
+  abi { view until = end }
+}

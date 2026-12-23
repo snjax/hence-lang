@@ -124,16 +124,21 @@ def W.bytes (ρ : Val) : W → EVM.Bytes
 end
 
 /-- Physical side conditions of an entered frame. None restricts a request:
-every word of the machine is below 2^256. -/
+every word of the machine is below 2^256, and a call pays before it enters. -/
 structure Val.WF (ρ : Val) : Prop where
   gas : ρ.frame.gas < modulus
   value : ρ.frame.value < modulus
+  funds : ρ.frame.value ≤ ρ.base.ledger.balance ρ.frame.owner
   size : ∀ b, (ρ.buf b).length < modulus
   var : ∀ i, ρ.var i < modulus
   store : ∀ e k, k < modulus → ρ.store e k < modulus
   tstore : ∀ e k, k < modulus → ρ.tstore e k < modulus
   /-- Less than `2^256` wei exist. -/
   rich : ∀ e, ρ.balance e < modulus
+
+omit H in
+/-- The balance at entry has the payment in it. A later balance need not have it. -/
+theorem Val.WF.paid {ρ : Val} (h : ρ.WF) : ρ.frame.value ≤ ρ.balance 0 := h.funds
 
 omit H in
 theorem flag_lt (p : Prop) [Decidable p] : flag p < modulus := by

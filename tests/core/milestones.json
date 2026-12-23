@@ -528,7 +528,7 @@
     {
       "id": "upgrade",
       "title": "Upgrade with a proven migration",
-      "ready": false,
+      "ready": true,
       "shows": [
         "A second version with another storage layout keeps every observation that the two specifications share",
         "This holds from every reachable state of the first version, and the invariants of the second version hold after it",
@@ -536,11 +536,6 @@
         "A migration that would have to visit an unbounded table is refused",
         "Control: a migration that drops a table, swaps two fields or can run twice is rejected"
       ],
-      "missing": {
-        "core-release": [
-          "Run the whole milestone once with all its controls"
-        ]
-      },
       "cases": [
         {
           "source": "examples/core/upgrade/Savings.hence",

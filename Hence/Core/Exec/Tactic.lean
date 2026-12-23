@@ -284,6 +284,8 @@ structure Known where
   homes : List (String × Nat × Nat × Storage.Entry) := []
   /-- The transient slot of the lock, if the method runs only while it is zero. -/
   guard : Option Nat := none
+  /-- Block times are below this power of two. -/
+  clock : Option Nat := none
   /-- The path ends at a call that leaves methods open. -/
   offers : Bool := false
   /-- The last call that left methods open. The tables at the end are read after it. -/
@@ -1533,6 +1535,11 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 || (answerOf e).isSome then continue
       let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
       g := g'
+  -- what was paid is in the balance at entry
+  if found.any (·.isAppOf ``World.Frame.value) &&
+      found.any (fun e => e.isAppOfArity ``Exec.Val.balance 2 && (e.getArg! 1).nat? == some 0) then
+    let (h,g') ← note g (← g.withContext <| mkAppM ``Exec.Val.WF.paid #[.fvar wf]) `paid
+    if let some (_,g') ← simpFact g' h false [] then g := g'
   let mut names : Array (Expr × Name) := #[]
   for e in found do
     let (proof?,name) ← g.withContext do
@@ -1921,11 +1928,22 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
           tries rest
     tries [(ready,short,effort),(plain,g,effort/2),(ready,short,3*effort)]
 
+/-- Adds the bound of the block time that the package declares. `ticks` proves `P.Ticks` of it. -/
+private def clocked (k : Known) (g : MVarId) (ticks : MetaM Expr) : MetaM MVarId := do
+  let some n := k.clock | return g
+  let (_,g) ← note g (← g.withContext do
+    let ticks ← ticks
+    let time := (← instantiateMVars (← inferType ticks)).appArg!
+    mkExpectedTypeHint (mkApp2 ticks (mkNatLit n) (← mkEqRefl (← mkAppM ``Option.some #[mkNatLit n])))
+      (← mkAppM ``LT.lt #[time,mkNatLit (2^n)])) `clock
+  return g
+
 /-- One path of one method. -/
 def path (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 9 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free,`later]
   closed g fun g => do
   let #[_,σ,s,wf,valid,path,eqs,free,later] := xs | throwError "the condition has no path"
+  let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let more ← match k.guard with
     | none => pure #[]
     | some n => g.withContext do
@@ -2098,6 +2116,7 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
 def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
   let g ← nameAtoms k.inputs k.start g wf σ
@@ -2131,8 +2150,10 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 8 [`H,`σ,`wf,`path,`eqs,`ro,`size,`ok]
-  let #[_,σ,wf,path,eqs,ro,size,ok] := xs | throwError "the condition has no path"
+  let (xs,g) ← g.introN 9 [`H,`σ,`wf,`path,`eqs,`ro,`size,`ok,`tick]
+  let #[_,σ,wf,path,eqs,ro,size,ok,tick] := xs | throwError "the condition has no path"
+  let g ← clocked k g (pure (.fvar tick))
+  let g ← g.tryClear tick
   let arrays := [``List.range,``List.range.loop,``Exec.supplied,``Abi.values,``Abi.words,
     ``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries] ++ wire ++ lists
   let some (size,g) ← simpFact g size true arrays | return
@@ -2389,7 +2410,7 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
         pure (v,some h,some l,g)
   let mut goal := g
   for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.balance,
-      ``Spec.Ctx.Real.time] do
+      ``Spec.Ctx.Real.time,``Spec.Ctx.Real.funds] do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g

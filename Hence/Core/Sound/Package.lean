@@ -41,8 +41,8 @@ structure Transaction.Follows (me : Address) (i : Transaction) (j : State) : Pro
     i.world.ledger.state.transient me = fun _ => 0
   /-- Less than `2^256` wei exist, and the gas and the input are machine words. -/
   sane : Sane i.world i.frame
-  /-- A transaction executes the code of the account it is sent to. -/
-  routed : Routed me i.frame
+  /-- A transaction executes the code of the account it is sent to, and has paid it before. -/
+  routed : Routed me i.world i.frame
 
 def Lawful [Hash] (me : Address) : List Transaction → State → Prop
   | [], _ => True
@@ -201,7 +201,7 @@ theorem Package.Runtime.frames (cert : P.Runtime) (free : P.guard = none) : P.Fr
     match φ, rest with
     | .idle s, ⟨_,stands,valid⟩ =>
       exact ⟨s,rfl,cert.call ⟨e.at_.code,stands,valid,e.at_.words,e.at_.brief,e.tick⟩
-        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.sane.ether
+        ⟨e.own.1,e.own.2,e.native,e.sane.gas,e.sane.value,e.sane.data⟩ e.funds e.sane.ether
         (fun b m => e.known b (hashed_within b m (by rw [e.own.2]; exact e.native))) e.safe⟩
     | .busy none, ⟨off,_⟩ => exact absurd (still _) off
     | .busy (some _), ⟨off,_⟩ => exact absurd (still _) off
@@ -277,7 +277,7 @@ theorem Package.Frames.rely (cert : P.Frames) (native : World.Calls.precompile m
 /-- One transaction to any contract. -/
 theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile me = false)
     (solid : P.runtime ≠ []) (safe : ¬ Collides H P.layout.fieldBits asked) {j : State} {f : Frame}
-    {a : Outcome} {s : Spec.State} (sane : Sane j f) (routed : Routed me f) (tick : P.Ticks (blockTime j))
+    {a : Outcome} {s : Spec.State} (sane : Sane j f) (routed : Routed me j f) (tick : P.Ticks (blockTime j))
     (ready : P.At asked (account me j) (.idle s))
     (known : ∀ b ∈ (factoryGame j f).asked H, b ∈ asked) (ran : LocalCreate.run j f = some a) :
     ∃ t, P.Answers asked me j f a s t := by
@@ -292,7 +292,7 @@ theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile
     known b (by rw [factoryGame,ite_eq_right (by simp [runs.1])]; exact m)
   have facts := talks_known sane.start asks
   have below (h : ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
-      Routed me t.child ∧ (P.rules asked me).Inv (account me t.entry)) :
+      Routed me t.entry t.child ∧ (P.rules asked me).Inv (account me t.entry)) :
       ∀ v ∈ talks (f.gas+1) (start j f), ∀ t b, v.result = .called t b →
         P.Observed asked me t.entry t.child b := fun v m t b e =>
     have ⟨sane,ran,known⟩ := facts v m t b e
@@ -301,9 +301,9 @@ theorem Package.Frames.answer (cert : P.Frames) (native : World.Calls.precompile
     ⟨kept.meets,kept.nested⟩
   by_cases own : f.owner = me
   · have entry : P.Entry asked me j f (.idle s) :=
-      ⟨⟨own,routed own⟩,native,sane,tick,ready,known,safe,cert.rely native safe _⟩
+      ⟨⟨own,(routed own).1⟩,(routed own).2,native,sane,tick,ready,known,safe,cert.rely native safe _⟩
     obtain ⟨ψ,acts,after⟩ := cert.acts entry ran
-    have later := (acts.later own sane).1
+    have later := (acts.later own (routed own).2 sane).1
     cases later with
     | idle moves =>
       refine ⟨_,fun _ => acts,below fun v m t b e => ?_,fun h => absurd own h,moves,after⟩
@@ -353,7 +353,7 @@ theorem Package.Frames.explains (cert : P.Frames) (native : World.Calls.precompi
       known b (List.mem_append_left _ m)
     have tick := timed i List.mem_cons_self
     refine ⟨fun own stop => ?_,fun a ran => ?_⟩
-    · exact cert.total ⟨own,native,link.sane,tick,here,mine,safe,cert.rely native safe _⟩ stop
+    · exact cert.total ⟨own,(link.routed own.1).2,native,link.sane,tick,here,mine,safe,cert.rely native safe _⟩ stop
     · obtain ⟨t,answers⟩ := cert.answer native solid safe link.sane link.routed tick here mine ran
       refine ⟨t,answers,ih answers.ready (later a ran)
         (fun k m => timed k (List.mem_cons_of_mem _ m)) fun b m => known b (List.mem_append_right _ ?_)⟩
