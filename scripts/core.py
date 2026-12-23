@@ -302,7 +302,7 @@ def verify(source, package, limit, callees=(), first=False):
     said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
     if said != (text, creation.hex(), runtime.hex(), limit):
         raise RuntimeError("the theorem is about a different package")
-    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"],
+    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
             "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],

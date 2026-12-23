@@ -1475,7 +1475,7 @@ private def nowhere (g : MVarId) (x : Expr) : MetaM Bool := do
   let saved ← saveState
   let g ← g.exfalso
   let own ← g.withContext <| (← facts g).filterM fun h => do
-    return (← unknowns (← instantiateMVars (← inferType h))) == #[x]
+    return (← numbers (← instantiateMVars (← inferType h))) == #[x]
   try Omega.omega own g; return true
   catch _ => saved.restore; return false
 
