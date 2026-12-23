@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Verify
+import Hence.Core.Sound.Refused
 import Hence.Core.Spec.Export
 
 /-! The outer part of a certificate. `core_certificate` proves the guarantee of
