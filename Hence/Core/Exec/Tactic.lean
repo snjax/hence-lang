@@ -802,7 +802,8 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   -- the first rounds pass over what the path could not decide
   let rounds := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
-    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(4,true,[2]),(10,true,[0,40,200,1]),(4,true,[40,200,0])]
+    -- A round needs almost everything that is known, so all facts come early and with a large part.
+    else if Core.Tactic.aboutLoop t then [(24,true,[2]),(2,true,[1]),(4,true,[2]),(10,true,[0,40,200]),(4,true,[40,200,0])]
     else [(24,false,[2,0,40,200,1]),(10,false,[2,40,200,1,0]),(4,true,[2,40,200,0])]
   let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in rounds do
@@ -2988,7 +2989,8 @@ namespace Hence.Core.Exec
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
   (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,Exec.behind,Exec.ctx_entry,Abi.received,Abi.values,Abi.head,Abi.split,Abi.words,Abi.Wire.words,
-     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.piece_known,Spec.Frame.eval,Spec.Frame.evalAll,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,↓Spec.named_brief,↓Spec.given_first,↓Spec.pick_first,
+     ↓Spec.namedAll_first,↓Spec.step_first,↓Spec.body_first,Spec.piece_known,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
      Spec.Wire.carries]))
