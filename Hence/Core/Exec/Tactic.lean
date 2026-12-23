@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Refuse
+import Hence.Core.Exec.Line
 import Hence.Core.Exec.Offer
 import Hence.Core.Exec.Recheck
 import Hence.Core.Exec.Commit
@@ -373,7 +373,9 @@ def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
     sets := sets.push (← ext.getTheorems)
   let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
     (congrTheorems := ← getSimpCongrTheorems)
-  return (ctx,#[← Simp.getSimprocs,← (← (← ({} : Simprocs).add ``Spec.named_brief true).add ``Spec.text_known false).add ``Spec.packed_known false])
+  let mut own ← ({} : Simprocs).add ``Spec.named_brief true
+  for d in [``Spec.text_known,``Spec.packed_known,``Spec.line_choice,``Spec.line_picks] do own ← own.add d false
+  return (ctx,#[← Simp.getSimprocs,own])
 
 /-- Simplifies the goal. `none` when it is closed. -/
 def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
@@ -2547,7 +2549,7 @@ namespace Hence.Core.Exec
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
   (simp -implicitDefEqProofs (maxSteps := 5000000) [-ite_not,-Classical.ite_not,-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,Exec.ctx_entry,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
-     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.packed_known,Spec.Frame.eval,Spec.Frame.evalAll,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.named_brief,Spec.packed_known,Spec.line_choice,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
      Spec.Wire.carries]))
