@@ -30,6 +30,26 @@ The [multi-file engines](../scripts/hence.md#multi-file-protocols) have separate
 
 A journal can demonstrate that each pool entry succeeded at least once. It does not establish every possible interaction with external contracts or equivalence to the historical Uniswap V1 and Curve deployments. [Flash loans](flash-policy.md#what-the-proof-covers), [library placement](../scripts/hence.md#inline-and-linked-prices) and [upgrades](../scripts/hence.md#upgrades-without-data-migration) also have specific proof obligations.
 
+## Features now and in the beta
+
+The beta replaces these profiles with [one engine](../design/Core.md). It is in development and no contract passes through it yet. "Pending" names the [milestone](../BETA.md#milestones) that must pass first.
+
+| Feature | Available in alpha.3 | Beta engine |
+|---|---|---|
+| Local state, events, typed errors | Auto | Pending, `limits` |
+| Balances by address | Auto, account book | Pending, `token` |
+| Relation between two arbitrary addresses | Indexed Auto, limited to 2^95 − 2 spenders. The account book has no limit but assumes separated keys | Pending, `token`. No limit and no assumption about keys, with a proved collision bound |
+| Least and greatest solutions, curves | Auto for the [documented forms](language.md#local-choices-and-curves). Stable for its curve family | Pending, `slice` |
+| Iterative formulas | Separate `solver`, `prepared` and `pipeline` profiles with a stated iteration limit | Pending, `slice`. The equation alone, without iterations in the source |
+| Calls to other contracts with rollback | Fixed contracts in Lean, linked projects | Pending, `slice` |
+| 3pool | Specialized profile. Part of the mathematics is in Lean | Pending, `three-pool`. Entirely in `.hence` |
+| Uniswap V1 with its factory | Specialized profile | Pending, `uniswap-v1`. Entirely in `.hence` |
+| Gas bound for every method | Optional, `--qualify` on Auto | Pending. Always required, checked against a block limit |
+| List of every revert condition | Auto lists guards and implicit arithmetic conditions. Indexed Auto and the other profiles print less | Pending. Every condition of every method, with source lines |
+| Flash loans, libraries, upgrades, model properties | Separate profiles and commands | [No milestone yet](../BETA.md#requirements-without-a-core-milestone) |
+
+See [Moving to the beta](beta.md) before you rely on an alpha package for longer than a trial.
+
 ## Gas on Anvil Cancun
 
 The [benchmark tables](gas.md#independent-gas-targets) compare deployment and total call gas separately against solc, Solar and Lithe. They split successful calls from reverts and link the individual receipts. The standalone token uses the default account book. The pool workload deploys SharePool and two `Token.lean` instances. Neither measures the indexed token.

@@ -111,6 +111,13 @@ class Gate(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaisesRegex(core_suite.Failure, message):
                 core_suite.run(self.data, driver=self.engine(fault))
 
+    def test_gas_target(self):
+        self.case["gasBelow"] = {"comment": "baseline", "spend(uint256)": 50_001}
+        core_suite.run(self.data, driver=self.engine())
+        self.case["gasBelow"]["spend(uint256)"] = 50_000
+        with self.assertRaisesRegex(core_suite.Failure, "the target is below 50000"):
+            core_suite.run(self.data, driver=self.engine())
+
     def test_missing_engine(self):
         with self.assertRaisesRegex(core_suite.Failure, "ended with an error"):
             core_suite.run(self.data, driver=(sys.executable, "-B", str(self.root / "absent.py")))
@@ -135,6 +142,7 @@ class Gate(unittest.TestCase):
         for change in (lambda m, c: m.update(cases=[]), lambda m, c: m.update(ready="yes"),
                        lambda m, c: c["methods"].pop("constructor"),
                        lambda m, c: c["methods"].update(spend=["registry"]),
+                       lambda m, c: c.update(gasBelow={"absent()": 1}),
                        lambda m, c: c["edits"].pop(0),
                        lambda m, c: c["edits"][0].update(replace=["absent", "other"]),
                        lambda m, c: c["edits"][0].update(replace=["amount", "amount"]),

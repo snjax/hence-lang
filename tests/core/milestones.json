@@ -42,6 +42,12 @@
             "approve(address,uint256)": ["static-write"],
             "transferFrom(address,address,uint256)": ["debit", "static-write"]
           },
+          "gasBelow": {
+            "comment": "Proved frame bounds of the indexed build, hence build Token.hence --engine auto --qualify at 1ec8d470",
+            "allowance(address,address)": 4542,
+            "approve(address,uint256)": 73803,
+            "transferFrom(address,address,uint256)": 80341
+          },
           "edits": [
             {"name": "charge the owner's own allowance", "expect": "stale", "replace": ["limit(owner, spender) -= amount", "limit(spender, owner) -= amount"]},
             {"name": "approve in the wrong direction", "expect": "stale", "replace": ["limit(owner, spender) = amount", "limit(spender, owner) = amount"]},

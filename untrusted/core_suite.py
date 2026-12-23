@@ -77,6 +77,8 @@ def load(path=MANIFEST):
             need(set(case["methods"]) >= {"constructor"}, f"{case['source']}: list the constructor")
             for name, kinds in case["methods"].items():
                 need(set(kinds) <= KINDS - COMMON, f"{case['source']}: unknown revert kind for {name}")
+            limits = case.get("gasBelow", {})
+            need(limits.keys() - {"comment"} <= case["methods"].keys(), f"{case['source']}: gas target for an unknown method")
             need(any(e["expect"] == "stale" for e in case["edits"]), f"{case['source']}: no stale control")
             for item in case["edits"]:
                 need(item["expect"] in ("stale", "refused"), f"{item['name']}: unknown expectation")
@@ -166,6 +168,8 @@ def check_report(report, package, case, limit):
         need(type(row["gas"]) is int and 0 < row["gas"] <= limit, f"{name} has no gas bound within the block limit")
         kinds = {r["kind"] for r in row["reverts"]}
         need(all(r["condition"] for r in row["reverts"]), f"{name} has a revert without a condition")
+        target = case.get("gasBelow", {}).get(name, limit + 1)
+        need(row["gas"] < target, f"{name} needs {row['gas']} gas, the target is below {target}")
         # An extra kind is an undeclared revert. A missing kind is an incomplete explanation.
         need(kinds - COMMON == set(case["methods"][name]),
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
