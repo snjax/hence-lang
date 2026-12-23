@@ -48,9 +48,14 @@ SUITES = {
         (*PY, "scripts/test_core_library.py"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreMath.lean"),
         ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreArith.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreSolver.lean"),
+        ("lake", "env", "lean", "-DwarningAsError=true", "tests/CoreAbi.lean"),
         (*PY, "scripts/test_core_math.py"),
         ENGINE,
         (*PY, "untrusted/core_small.py"),
+        (*PY, "scripts/test_core_native.py"),
+        (*PY, "scripts/test_core_trust.py"),
+        (*PY, "scripts/test_core_text.py"),
         (*PY, "bench/toolchain.py"),
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
@@ -79,6 +84,7 @@ SUITES = {
         (*PY, "scripts/test_core_stock.py"),
         (*PY, "scripts/test_core_random.py"),
         (*PY, "scripts/test_core_pool.py"),
+        (*PY, "scripts/test_core_runs.py"),
     ],
     "compiler": [
         (*PY, "scripts/compiler_regressions.py"),
@@ -300,6 +306,8 @@ def main():
     os.environ.setdefault("HENCE_REPLAY_THREADS", "2")
     os.environ.setdefault("LEAN_WORKERS", "2")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    # What a release rests on does not depend on a C compiler. See scripts/core_native.py.
+    os.environ["HENCE_CORE_TACTICS"] = "interpreted"
     out = ROOT / "dist/checks"
     archive = expected = None
     try:

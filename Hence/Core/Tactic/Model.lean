@@ -17,6 +17,15 @@ def lit? (e : Expr) : Option Nat :=
   | .app (.app (.app (.const ``OfNat.ofNat _) _) (.lit (.natVal n))) _ => some n
   | _ => none
 
+/-- Adds a proved fact to the context. The proof gets a `have` there: a chain of `assert` and `intro`
+is put together by copying every proof into all that follows. -/
+def haveFact (g : MVarId) (name : Name) (p pf : Expr) : MetaM (FVarId × MVarId) := g.withContext do
+  withLocalDeclD name p fun x => do
+    let new ← mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let body ← mkLambdaFVars #[x] new
+    g.assign (.letE name p pf body.bindingBody! true)
+    return (x.fvarId!,new.mvarId!)
+
 /-- The invariants of loops that a general theorem explains, with the number of their arguments. -/
 def loopLaws : List (Name × Nat) := [(``Math.Octave.Inv,4),(``Math.Halving.Inv,4),(``Math.Power.Inv,4),(``Math.Power.Capped,6)]
 
