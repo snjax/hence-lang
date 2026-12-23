@@ -1,5 +1,7 @@
-// First version. Members save points that the manager hands out.
+// First version. Members save points that the manager hands out. The manager
+// can also put another version in the place of this one.
 contract Savings {
+  upgradeable by manager
   entity Member(owner: address) { points: UInt }
   state total: UInt
   state manager: address

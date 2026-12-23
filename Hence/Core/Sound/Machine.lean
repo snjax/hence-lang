@@ -71,6 +71,19 @@ private theorem supply_set (l : Address → Nat) (a : Address) (x : Nat) :
   unfold supply
   exact this
 
+/-- One account owns everything. -/
+theorem supply_only (a : Address) (x : Nat) : supply (fun b => if b = a then x else 0) = x := by
+  have none_ (n : Nat) : total (held fun _ => 0) n = 0 := by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [total,ih]
+      unfold held
+      split <;> rfl
+  have := supply_set (fun _ => 0) a x
+  have empty : supply (fun _ : Address => 0) = 0 := by unfold supply; exact none_ _
+  omega
+
 theorem supply_transfer {S : Type} (l : Ledger S) {src dst : Address} {v : Nat}
     (funds : v ≤ l.balance src) : supply (l.transfer src dst v).balance = supply l.balance := by
   unfold Ledger.transfer

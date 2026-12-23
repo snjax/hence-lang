@@ -19,6 +19,15 @@ namespace Exec
 def outward (op : Nat) : Bool :=
   [0x30,0x31,0x37,0x3b,0x3d,0x3e,0x42,0x47,0x5a,0x5c,0x5d,0x5e,0xf0,0xf1,0xf4,0xfa].contains op
 
+/-- No path of the code makes a call, creates a contract or leaves the modelled instructions. -/
+def alone (c : Code) : Nat → Sym → Bool
+  | 0, _ => false
+  | n+1, s => match symStep c s with
+    | .stop .. => true
+    | .ask q => alone c n (s.assume (q.fact true)) && alone c n (s.assume (q.fact false))
+    | .go cost guard t => alone c n (s.charge cost guard t).tidy
+    | _ => false
+
 /-- Every path of the code stays on the small interpreter. -/
 def isolated (c : Code) : Nat → Sym → Bool
   | 0, _ => false
@@ -242,28 +251,5 @@ theorem construct_covers {n : Nat} {p : Process} (entry : EVM.Storage.State) (j 
         exact this
 
 end
-
-/-! ### The certificate -/
-
-/-- The initcode runs under CREATE as well, whoever creates the contract. -/
-def Package.Isolated (P : Package) (init : Bytes) : Prop :=
-  ∀ [Hash] {o : Order}, o.Lawful → Spec.accepts P.spec.creation.inputs o.args = true →
-    (P.initcode init o).length ≤ 49152 →
-    (localRun (o.entry (P.initcode init o)) (o.frame (P.initcode init o))).1 ≠ .unsupported
-
-/-- Checked by computation, like the certificate of the constructor itself. -/
-theorem Package.Isolated.of_check {P : Package} {init : Bytes} {n : Nat}
-    (ok : Exec.isolated (Exec.Code.ofBytes init) n {} = true) : P.Isolated init := by
-  intro H o lawful args small
-  let c := P.initcode init o
-  let j := o.entry c
-  let f := o.frame c
-  have image_ : Execution.image (start j f) = c := ite_eq_left rfl
-  have runs := Exec.isolated_sound j ok
-    (lawful.wf (asked := hashed j (start j f)) (Nat.lt_of_le_of_lt small (by decide)))
-    (fun _ m => absurd m List.not_mem_nil) (Nat.succ_pos 0)
-    (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep []).toAt
-    (fun _ m => m)
-  exact runs _ _ (Nat.lt_succ_self _)
 
 end Hence.Core
