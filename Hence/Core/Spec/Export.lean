@@ -127,11 +127,13 @@ def Spec.Assumption.print (p : Spec) (a : Spec.Assumption) : String :=
   let call := s!"{a.method.name}({String.intercalate "," (inputs.map (·.1))})"
   a.law.print p ((inputs.flatMap (fun (x,s) => members x s) ++ a.method.outputs.flatMap (members call)).map (·,none)) 0
 
-/-- What a certificate has to say about the assumptions it uses. An example shows that they are not empty. -/
+/-- What a certificate has to say about the assumptions it uses. For a method without arguments the answer is a
+    witness: it proves that the assumption can be met. With arguments it is only a sample, because nobody
+    checked all other arguments. -/
 def Spec.assumesJson (p : Spec) : Lean.Json := Spec.list (fun a => .mkObj <|
   [("name",Lean.Json.str a.name),("method",a.method.canonical),("condition",a.print p),("law",a.law.json)] ++
   match Spec.example? a.method a.law with
-    | .ok (args,vs) => [("example",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
+    | .ok (args,vs) => [(if a.method.inputs.isEmpty then "witness" else "sample",Lean.Json.mkObj [("arguments",Spec.list Spec.nat args),("answer",Spec.list Spec.nat vs)])]
     | .error _ => []) p.assumes
 
 /-- A claim in the words of the source. Its exceptions belong to it and are never left out. -/

@@ -1,5 +1,5 @@
-// OPEN
-// The same with a factor from the state.
+// VERIFIED
+// ConstantBonus.hence with a factor from the state.
 contract StoredBonus {
   state total, percent: UInt
   invariant total <= 10^30
