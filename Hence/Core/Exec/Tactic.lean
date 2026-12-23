@@ -1528,8 +1528,14 @@ private partial def answerOf (e : Expr) : Option Nat :=
   | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
   | _ => none
 
+/-- The method speaks of the balance. The code also compares the balance when it sends ether, and there
+what was paid is one more unknown that only makes the search longer. -/
+private def Known.funds (k : Known) : MetaM Bool := do
+  let some c := (← getEnv).find? k.method | return false
+  return c.value?.any (·.getUsedConstants.contains ``Spec.Ambient.balance)
+
 /-- Gives the arguments and the environment names of their own, with bounds. -/
-def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
+def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) (funds := false) : MetaM MVarId := do
   let found ← g.withContext do
     let hits ← IO.mkRef (#[] : Array Expr)
     let visit := fun (e : Expr) => e.forEach fun e => do
@@ -1555,7 +1561,7 @@ def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVar
       let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
       g := g'
   -- what was paid is in the balance at entry
-  if found.any (·.isAppOf ``World.Frame.value) &&
+  if funds && found.any (·.isAppOf ``World.Frame.value) &&
       found.any (fun e => e.isAppOfArity ``Exec.Val.balance 2 && (e.getArg! 1).nat? == some 0) then
     let (h,g') ← note g (← g.withContext <| mkAppM ``Exec.Val.WF.paid #[.fvar wf]) `paid
     if let some (_,g') ← simpFact g' h false [] then g := g'
@@ -1917,7 +1923,7 @@ private def cases_ (k : Known) (goal : MVarId) (wf σ valid s : FVarId) (later f
   let (g,valid,s) ← match later with | some h => later_ k g σ h valid s | none => pure (g,valid,s)
   -- what the statement says about locks and later tables is used up, the arithmetic does not need it
   let g ← match later with | some h => g.tryClear h | none => pure g
-  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ
+  let g ← stage "nameAtoms" <| nameAtoms k.inputs k.start g wf σ (← k.funds)
   after g fun g => do
   let some (g,_) ← stage "invariants" <| invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let g? ← match free with
@@ -1973,7 +1979,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
   let some (g,reads) ← stage "prepare" <| prepare k g path eqs more | return
   let short := [``Exec.tooShort,``Exec.least,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
   let long := fun (g : MVarId) => do
-    if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
+    if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ (← k.funds))
   if k.offers then
     let (sent :: is :: open_ :: old :: hs :: tables :: rs :: rest) ← g.applyConst ``Exec.asks_offered | throwError "offered"
     sent.refl
@@ -1998,7 +2004,7 @@ def path (k : Known) (g : MVarId) : TacticM Unit := do
     -- without data nothing is owed, with data the calldata is long enough
     if let [empty] ← compute empty then
       if let some (_,g) ← simpFact empty h true short then
-        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds))
     let (h,fails) ← fails.intro `long
     let some (_,fails) ← simpFact fails h true short | return
     let (other,fails) ← fails.intro `other
@@ -2017,7 +2023,7 @@ def barred (k : Known) (g : MVarId) : TacticM Unit := do
   let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
   let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
   let some (g,_) ← prepare k (← g.tryClear free) path eqs | return
-  let g ← nameAtoms k.inputs k.start g wf σ
+  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds)
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← entries k g (.fvar valid) | return
   arith g
@@ -2138,7 +2144,7 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
   let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
   let some (g,reads) ← prepare k g path eqs | return
   let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  let g ← nameAtoms k.inputs k.start g wf σ
+  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds)
   let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
   let some g ← limited k g (rests free) s | return
   let some g ← entries k g (.fvar valid) | return
@@ -2180,7 +2186,7 @@ def founding (k : Known) (g : MVarId) : TacticM Unit := do
   let some g ← scatter g ok | return
   let some (g,reads) ← prepare k g path eqs #[.fvar ro,.fvar size] | return
   match k.kind with
-  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
+  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ (← k.funds))
   | .reverted =>
     let (kind :: is :: rest) ← g.applyConst ``Exec.founds_reverted | throwError "reverted"
     kind.refl; normal k reads is
@@ -2429,11 +2435,21 @@ def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
         pure (v,some h,some l,g)
   let mut goal := g
   for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.balance,
-      ``Spec.Ctx.Real.time,``Spec.Ctx.Real.funds] do
+      ``Spec.Ctx.Real.time] do
     let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
     let some g ← simplify g h | return
     goal := g
   let some g ← simpGoal goal true (tracing k row) | return
+  -- What was paid is in the balance. Two more unknowns make every search longer, so this is only for a
+  -- reason that speaks of the balance. The bound of the balance itself is one fact.
+  let speaks ← g.withContext do
+    let facts := (← factsOf).filter fun (_,t) => t.getUsedConstants.contains ``Spec.Ctx.balance
+    return facts.size > 1 || (← instantiateMVars (← g.getType)).getUsedConstants.contains ``Spec.Ctx.balance
+  let g ← if speaks then do
+      let (h,g) ← note g (← g.withContext <| mkAppM ``Spec.Ctx.Real.funds #[.fvar real]) `bound
+      let some g ← simplify g h | return
+      pure g
+    else pure g
   exclude k row g [⟨s,valid,stored,limits⟩]
 
 end Hence.Core.Verify

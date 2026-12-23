@@ -124,6 +124,17 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
     -- a definition is written out everywhere but in the goal
     let mut known : FVarIdMap (Expr × Expr) := {}
     for (p,h,_) in facts do if let some (.fvar v,t) := eq? p then unless known.contains v do known := known.insert v (h,t)
+    -- A division of two words by one is the division only if its result is a word. The specification may say
+    -- so later. The sequence, with everything that it is computed from, then has to be there as the code
+    -- states it.
+    let mut raw : FVarIdSet := {}
+    let mut open_ := s.pending.toArray
+    while !open_.isEmpty do
+      let v := open_.back!
+      open_ := open_.pop
+      if raw.contains v then continue
+      raw := raw.insert v
+      if let some (_,t) := known.get? v then open_ := open_ ++ variables t
     let mut definitions : Array (Name × Expr × Expr) := #[]
     let mut todo := variables (← instantiateMVars (← g.getType))
     for (_,p,_) in new do todo := todo ++ variables p
@@ -134,7 +145,8 @@ def condense (g : MVarId) (skip : Expr → Bool) : MetaM (Option MVarId) :=
       todo := todo.pop
       if seen.contains v then continue
       seen := seen.insert v
-      let some (t,h) := ((s.eqs.find? (·.1 == .fvar v)).map (·.2)).orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
+      let eq? := if raw.contains v then none else (s.eqs.find? (·.1 == .fvar v)).map (·.2)
+      let some (t,h) := eq?.orElse fun _ => (known.get? v).map fun (h,t) => (t,h) | continue
       definitions := definitions.push (`found,mkNatEq (.fvar v) t,h)
       todo := todo ++ variables t
     new := definitions.reverse ++ new

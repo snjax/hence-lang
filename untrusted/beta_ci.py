@@ -79,6 +79,7 @@ SUITES = {
         (*PY, "tests/core/spec/test_properties.py"),
         (*PY, "tests/core/spec/test_claims.py", "--stored"),
     ],
+    # Every invariant of the examples as a property. This takes long, so a push does not run it.
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
@@ -86,6 +87,7 @@ SUITES = {
         ANVIL,
         ("lake", "build", "Hence.Core.Spec.Export", "Hence.Core.Spec.Import", "Hence.Core.Spec.Reverts", "Hence.Core.Spec.Replay"),
         (*PY, "tests/core/spec/test_spec.py"),
+        (*PY, "tests/core/spec/test_grammar.py"),
         (*PY, "tests/core/spec/test_pools.py"),
         (*PY, "tests/core/spec/test_replay.py"),
         (*PY, "tests/core/spec/test_migrate.py"),

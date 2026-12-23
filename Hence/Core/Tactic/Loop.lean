@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Division
+import Hence.Core.Tactic.Round
 
 /-!
 Conditions of the solver loops. The constraint is `f.Below` for the coefficients in the hint.
@@ -377,11 +378,12 @@ def slice (hyps : Array (Expr × Expr)) (goal : Expr) : Option (Array (Expr × E
 
 /-- Proves the goal from the local context, or returns what stays open. Unless `again`, it does not ask
 what the path could not decide. -/
-def prove (g : MVarId) (splits : Nat := 3) (again := true) : MetaM (Option Open) :=
+partial def prove (g : MVarId) (splits : Nat := 3) (again := true) (join := true) : MetaM (Option Open) :=
   withOptions (exponentiation.threshold.set · 4096) do
   let {goals,atoms} ← Undecided.known
   let undecided := if again then {} else goals
-  let g ← Verify.stage "joinWords" <| joinWords g
+  if let some r ← Verify.stage "divisionRound" <| divisionRound g (prove · splits again ·) then return r
+  let g ← if join then Verify.stage "joinWords" <| joinWords g else pure g
   g.withContext do
     let mut hyps := #[]
     for d in ← getLCtx do
