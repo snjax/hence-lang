@@ -11,13 +11,13 @@ namespace Spec
 /-- Both states have the same table `T`. -/
 def Same (T : String) (s t : State) : Prop := ∀ ks, t T ks = s T ks
 
-def Body.spares (T : String) (b : Body) : Bool := b.writes.all (·.1 != T)
+def Body.omits (T : String) (b : Body) : Bool := b.writes.all (·.1 != T)
 
 end Spec
 
 /-- No method writes the table, and neither does `receive`. The constructor may write it. -/
 def Spec.fixed (p : Spec) (T : String) : Bool :=
-  p.methods.all (·.body.spares T) && p.receive.all (·.body.spares T)
+  p.methods.all (·.body.omits T) && p.receive.all (·.body.omits T)
 
 namespace Spec
 variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {T : String} {I : State → Prop}
@@ -34,7 +34,7 @@ private theorem commit_same {s t : State} {us : List Update} (clean : Clean T us
 private abbrev Goes (T : String) (I : State → Prop) (next : Frame → Flow) : Prop :=
   ∀ g : Frame, Clean T g.updates → I g.state → (next g).Keeps I (Same T) g.state
 
-private theorem step_same (back : ∀ s t, I s → Same T s t → I t) {st : Step} (spares : st.writes.all (·.1 != T) = true)
+private theorem step_same (back : ∀ s t, I s → Same T s t → I t) {st : Step} (omits : st.writes.all (·.1 != T) = true)
     {next : Frame → Flow} (go : Goes T I next) : Goes T I fun f => st.run p first c f next := by
   intro f clean good
   cases st with
@@ -53,7 +53,7 @@ private theorem step_same (back : ∀ s t, I s → Same T s t → I t) {st : Ste
       rcases List.mem_append.mp m with m | m
       · exact clean u m
       · cases List.mem_singleton.mp m
-        simpa [Step.writes] using spares
+        simpa [Step.writes] using omits
     · trivial
   | emit event es =>
     dsimp only [Step.run]; split
@@ -104,7 +104,7 @@ private theorem step_same (back : ∀ s t, I s → Same T s t → I t) {st : Ste
         · trivial
     · trivial
 
-private theorem body_same (back_ : ∀ s t, I s → Same T s t → I t) (b : Body) (spares : b.spares T = true) :
+private theorem body_same (back_ : ∀ s t, I s → Same T s t → I t) (b : Body) (omits : b.omits T = true) :
     ∀ {back : List Nat → Frame → Flow} {next : Frame → Flow}, (∀ vs, Goes T I (back vs)) → Goes T I next →
       Goes T I fun f => b.run p first c f back next := by
   induction b with
@@ -116,25 +116,25 @@ private theorem body_same (back_ : ∀ s t, I s → Same T s t → I t) (b : Bod
     · trivial
   | step line names st rest ih =>
     intro back next ret go
-    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares ih
-    exact step_same back_ spares.1 (ih spares.2 ret go)
+    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits ih
+    exact step_same back_ omits.1 (ih omits.2 ret go)
   | branch line test yes no rest iy in_ ir =>
     intro back next ret go f clean good
-    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares iy in_ ir
+    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits iy in_ ir
     have join : Goes T I fun g => rest.run p first c {g with env := f.env} back next :=
-      fun g clean good => ir spares.2 ret go {g with env := f.env} clean good
+      fun g clean good => ir omits.2 ret go {g with env := f.env} clean good
     dsimp only [Body.run]; split
     · trivial
-    · exact in_ spares.1.2 ret join f clean good
-    · exact iy spares.1.1 ret join f clean good
+    · exact in_ omits.1.2 ret join f clean good
+    · exact iy omits.1.1 ret join f clean good
   | inline line name names args body rest ib ir =>
     intro back next ret go f clean good
-    simp only [Body.spares,Body.writes,List.all_append,Bool.and_eq_true] at spares ib ir
+    simp only [Body.omits,Body.writes,List.all_append,Bool.and_eq_true] at omits ib ir
     have after (vs : List Nat) : Goes T I fun g => rest.run p first c {g with env := f.env ++ vs} back next :=
-      fun g clean good => ir spares.2 ret go {g with env := f.env ++ vs} clean good
+      fun g clean good => ir omits.2 ret go {g with env := f.env ++ vs} clean good
     dsimp only [Body.run]; split
     · trivial
-    · next vs _ => exact ib spares.1 after (after []) {f with env := vs} clean good
+    · next vs _ => exact ib omits.1 after (after []) {f with env := vs} clean good
 
 private theorem finish_same (back : ∀ s t, I s → Same T s t → I t) (outs : List Slot) (vs : List Nat) :
     Goes T I (finish p first outs vs) := by
@@ -146,13 +146,13 @@ private theorem finish_same (back : ∀ s t, I s → Same T s t → I t) (outs :
     · trivial
     · trivial
 
-theorem Method.same (back : ∀ s t, I s → Same T s t → I t) {m : Method} (spares : m.body.spares T = true) {s : State}
+theorem Method.same (back : ∀ s t, I s → Same T s t → I t) {m : Method} (omits : m.body.omits T = true) {s : State}
     (good : I s) (args : List Nat) : (m.flow p first s c args).Keeps I (Same T) s := by
   unfold Method.flow; split
   · trivial
   · split
     · trivial
-    · exact body_same back m.body spares (finish_same back m.outputs) (finish_same back m.outputs []) {state := s, env := args}
+    · exact body_same back m.body omits (finish_same back m.outputs) (finish_same back m.outputs []) {state := s, env := args}
         (fun _ m => absurd m List.not_mem_nil) good
 
 end Spec
