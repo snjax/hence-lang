@@ -12,28 +12,28 @@ initialize registerTraceClass `Hence.core
 with a filter never ends in a certificate. -/
 register_option hence.core.only : String := {defValue := "", descr := "restrict the paths"}
 
-private unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
+unsafe def evalUnsafe (α : Type) (type value : Expr) : MetaM α := evalExpr α type value
 
 @[implemented_by evalUnsafe]
-private opaque evalAs (α : Type) (type value : Expr) : MetaM α
+opaque evalAs (α : Type) (type value : Expr) : MetaM α
 
 /-- Adds a declaration that the kernel has accepted. By default Lean checks
 declarations later and turns a rejected theorem into an axiom of the same
 statement, which would leave a certificate that proves nothing. -/
-private def admit (decl : Declaration) (compile := false) : MetaM Unit := do
+def admit (decl : Declaration) (compile := false) : MetaM Unit := do
   let env ← getEnv
   try
     withOptions (Elab.async.set · false) <| if compile then addAndCompile decl else addDecl decl
   catch e => setEnv env; throw e
 
-private def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
+def theorem_ (name : Name) (type value : Expr) : MetaM Unit := do
   let type ← instantiateMVars type
   let value ← instantiateMVars value
   if type.hasMVar || value.hasMVar then throwError "the proof of {name} has holes"
   if value.hasSyntheticSorry || value.hasSorry then throwError "open"
   admit (.thmDecl {name, levelParams := [], type, value})
 
-private def define (name : Name) (type value : Expr) : MetaM Expr := do
+def define (name : Name) (type value : Expr) : MetaM Expr := do
   admit (compile := true) (.defnDecl {
     name, levelParams := [], type, value, hints := .abbrev, safety := .safe})
   enableRealizationsForConst name
@@ -64,13 +64,13 @@ elab "core_spec " name:ident " := " source:ident : command => do
   elabCommand (← `(theorem $parsed : Spec.parse $source = .ok $name :=
     Verify.parses_ok (by native_decide)))
 
-private def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
+def prove (name : Name) (type : Expr) (tac : TSyntax `term) : TermElabM Unit := do
   let value ← withSynthesize <| elabTermEnsuringType tac type
   theorem_ name type value
 
 /-- Assumptions of a certificate: the logic, and evaluations by compiled code
 that are part of the same certificate. -/
-private def audit (root : Name) : MetaM Unit := do
+def audit (root : Name) : MetaM Unit := do
   let some (.thmInfo _) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
   for a in ← collectAxioms root do
     if [``propext,``Classical.choice,``Quot.sound].contains a then continue
@@ -79,16 +79,78 @@ private def audit (root : Name) : MetaM Unit := do
     throwError "{root} assumes {a}"
 
 /-- Proves a statement by one run of the prover. -/
-private def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
+def solve (name : Name) (type : Expr) (run : MVarId → Tactic.TacticM Unit) : TermElabM Unit := do
   let goal ← mkFreshExprSyntheticOpaqueMVar type
   let rest ← Tactic.run goal.mvarId! do run (← Tactic.getMainGoal); Tactic.setGoals []
   unless rest.isEmpty do throwError "open"
   theorem_ name type goal
 
-private def kindName : Exec.Kind → String
+def kindName : Exec.Kind → String
   | .returned => "success"
   | .reverted => "revert"
   | .fault => "exception"
+
+/-- Open obligations are printed as JSON, for scripts/core.py. -/
+register_option hence.core.json : Bool := {defValue := false, descr := "report open obligations as JSON"}
+
+/-- Stop at the first open obligation. -/
+register_option hence.core.first : Bool := {defValue := false, descr := "stop at the first open obligation"}
+
+/-- One obligation that stays open. -/
+structure Open where
+  /-- The method, or `none` before one was selected. -/
+  method : Option String := none
+  /-- How the path ends. -/
+  path : String := ""
+  /-- The program counter where it ends, counted in the initcode if `first`. -/
+  pc : Option Nat := none
+  first : Bool := false
+  /-- One of the reasons in untrusted/core_suite.py. -/
+  reason : String
+  goal : MessageData := ""
+  /-- For `gas`: what the path needs. -/
+  needs : Option Nat := none
+
+def Open.json (o : Open) : MetaM Json := do
+  let opt {α} [ToJson α] : Option α → Json := fun | some a => toJson a | none => .null
+  return .mkObj [("method",opt o.method),("path",o.path),("pc",opt o.pc),("first",o.first),
+    ("reason",o.reason),("goal",(← o.goal.toString)),("needs",opt o.needs)]
+
+def complain (at_ : Syntax) (o : Open) : MetaM Unit := do
+  if hence.core.json.get (← getOptions) then
+    logErrorAt at_ m!"core-open {(← o.json).compress}"
+  else
+    let who := (o.method.map (s!"{·}, ")).getD ""
+    let pc := (o.pc.map (s!" at pc {·}")).getD ""
+    logErrorAt at_ m!"{who}{o.path}{pc}: {o.goal}"
+  if hence.core.first.get (← getOptions) then throwErrorAt at_ "stopped at an open obligation"
+
+/-- What a leaf leaves behind that no specification can express. -/
+def unusual (l : Exec.Leaf) : Option String :=
+  if !l.state.twrites.isEmpty then some "the call changes no transient storage" else
+  if !l.plain then some "the call reaches no other contract" else none
+
+/-- Unfolds the declarations and the invariants of a package in the simplifier. -/
+def prepare (at_ : Syntax) (pkg : Name) (P : Package) : MetaM Unit := do
+  unless Abi.static P.spec do
+    complain at_ {reason := "unsupported", goal := "every type is static and no two methods share a selector"}
+    throwErrorAt at_ "the interface is not supported"
+  unless P.sane do
+    complain at_ {reason := "layout", goal := "the storage layout keeps all entries apart"}
+    throwErrorAt at_ "the layout is not sound"
+  if P.spec.receive.isSome then
+    complain at_ {reason := "unsupported", goal := "the contract accepts no plain transfer of ether"}
+    throwErrorAt at_ "plain transfers are not supported"
+  let specE ← mkAppM ``Package.spec #[.const pkg []]
+  for (n,proj,lit) in [(`events,``Spec.events,toExpr P.spec.events),
+      (`errors,``Spec.errors,toExpr P.spec.errors),
+      (`tables,``Spec.tables,toExpr P.spec.tables),
+      (`invariants,``Spec.invariants,toExpr P.spec.invariants)] do
+    let n := pkg ++ n
+    if (← getEnv).contains n then continue
+    theorem_ n (← mkEq (← mkAppM proj #[specE]) lit) (← mkEqRefl lit)
+    let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+    addSimpTheorem ext n true false .local 1000
 
 /-- `core_runtime c for p` proves `c : p.Runtime`. Every path that stays open is
 reported with its method, program counter and assumptions. -/
@@ -100,25 +162,15 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
     let pkgE := Expr.const pkgName []
     let P ← evalAs Package (.const ``Package []) pkgE
     let id := fun (n : Name) => mkIdent (`_root_ ++ n)
-    let events := root ++ `events
-    let errors := root ++ `errors
     let specE ← mkAppM ``Package.spec #[pkgE]
-    for (n,proj,lit) in [(events,``Spec.events,toExpr P.spec.events),
-        (errors,``Spec.errors,toExpr P.spec.errors),
-        (root ++ `tables,``Spec.tables,toExpr P.spec.tables),
-        (root ++ `invariants,``Spec.invariants,toExpr P.spec.invariants)] do
-      let type ← mkEq (← mkAppM proj #[specE]) lit
-      let value ← mkEqRefl lit
-      theorem_ n type value
-      let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
-      addSimpTheorem ext n true false .local 1000
+    prepare name pkgName P
     let mut open_ := 0
     let mut parts : Array Expr := #[]
     let mut proofs : Array (Array Name) := #[]
     for (w,i) in (Exec.ways P.spec).zipIdx do
-      let ((label,wayE,flow) : String × Expr × Name) ← match w with
-        | .brief => pure ("calldata without a selector",.const ``Exec.Way.brief [],Name.anonymous)
-        | .unknown => pure ("unknown selector",.const ``Exec.Way.unknown [],Name.anonymous)
+      let ((who,wayE,flow) : Open × Expr × Name) ← match w with
+        | .brief => pure ({path := "calldata without a selector", reason := ""},.const ``Exec.Way.brief [],Name.anonymous)
+        | .unknown => pure ({path := "unknown selector", reason := ""},.const ``Exec.Way.unknown [],Name.anonymous)
         | .method m =>
           let mn := root ++ (`method).appendIndexAfter i
           let mE ← define mn (.const ``Spec.Method []) (toExpr m)
@@ -142,23 +194,29 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
             let type ← instantiateMVars (← mkForallFVars xs (← mkEq lhs normal))
             let value ← instantiateMVars (← mkLambdaFVars xs goal)
             theorem_ fn type value
-          pure (m.canonical,mkApp (.const ``Exec.Way.method []) mE,fn)
+          pure ({method := m.canonical, reason := ""},mkApp (.const ``Exec.Way.method []) mE,fn)
       match Exec.exec (Exec.Code.ofBytes P.runtime) fuel (w.route P.spec).start with
       | .error e =>
         open_ := open_+1
-        logErrorAt name m!"{label}: the code cannot be followed, {e}"
+        complain name {who with reason := "unsupported", goal := m!"the code cannot be followed, {e}"}
       | .ok leaves =>
         let mut entries : Array Expr := #[]
         let mut names : Array Name := #[]
         for (l,j) in leaves.zipIdx do
-          let at_ := s!"{label}, {kindName l.kind} at pc {l.state.pc}"
+          let who := {who with
+            path := (if who.path.isEmpty then "" else who.path ++ ", ") ++ kindName l.kind, pc := l.state.pc}
+          let at_ := s!"{who.method.getD ""} {who.path} at pc {l.state.pc}"
           unless l.state.need ≤ w.claim P do
             open_ := open_+1
-            logErrorAt name m!"{at_}: needs {l.state.need} gas, but {w.claim P} is claimed"
+            complain name {who with
+              reason := "gas", goal := m!"needs {l.state.need} gas, but {w.claim P} is claimed", needs := l.state.need}
+          if let some goal := unusual l then
+            open_ := open_+1
+            complain name {who with reason := "condition", goal}
           match l.lower P with
           | .error e =>
             open_ := open_+1
-            logErrorAt name m!"{at_}: {e}"
+            complain name {who with reason := "layout", goal := e}
           | .ok low =>
             let tag := fun (s : String) => root ++ Name.mkSimple s!"{s}_{i}_{j}"
             let lE ← define (tag "leaf") (.const ``Exec.Leaf []) (toExpr l)
@@ -180,7 +238,7 @@ elab "core_runtime " name:ident " for " pkg:ident : command => do
               | _ => solve (tag "path") type (idle (tag "leaf"))
             catch e =>
               open_ := open_+1
-              logErrorAt name m!"{at_}: open condition{indentD e.toMessageData}"
+              complain name {who with reason := "condition", goal := e.toMessageData}
             trace[Hence.core] "{at_}: {(← IO.monoMsNow) - t0} ms"
         parts := parts.push (← mkListLit (← mkAppM ``Prod #[.const ``Exec.Leaf [],.const ``Exec.Lowered []]) entries.toList)
         proofs := proofs.push names
