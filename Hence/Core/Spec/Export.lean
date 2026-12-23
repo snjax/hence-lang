@@ -159,6 +159,21 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
 
+/-- The old specification comes whole, because the lines of the upgrade speak about its state. -/
+def Spec.Upgrade.json (u : Spec.Upgrade) : Lean.Json := .mkObj
+  [("from",u.old.name),("old",u.old.json),
+   ("fields",Spec.list (fun (x,c) => .mkObj (("field",Lean.Json.str x) :: match c with
+     | .value e => [("text",.str (e.print u.old [] 0)),("value",e.json)]
+     | .table t => [("text",.str t),("table",.str t)])) u.fields),
+   ("except",Spec.list Lean.Json.str u.except),("dropped",Spec.list Lean.Json.str u.dropped)]
+
+def Spec.Version.json (v : Spec.Version) : Lean.Json := .mkObj
+  [("format","hence-core-version/1"),("spec",v.spec.json),
+   ("upgradeable",match v.upgradeable with
+     | some x => .mkObj [("by",.str (x.who.print v.spec [] 0)),("who",x.who.json),("method",.str x.signature)]
+     | none => .null),
+   ("upgrade",match v.upgrade with | some u => u.json | none => .null)]
+
 /-- For `hence explain`. The list is complete for valid states whose entries fit
     into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/
 def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n => (none,n)) : Lean.Json :=
