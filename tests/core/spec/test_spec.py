@@ -15,6 +15,7 @@ UNSUPPORTED = {
     "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
     "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
     "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
+    "examples/core/tokens/ERC20.hence",  # An interface without a contract.
 }
 # Files of one protocol, the main one first, and the expected report of --check without the folder.
 PROTOCOLS = [
@@ -46,6 +47,7 @@ REJECTED = [
     ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
     ("state x: UInt external f() { pay 1 }", "expected of"),
     ("abi { view n }", "unknown name n"),
+    ("interface I { ping(): bool? }", "expected"),
     ("event E() abi { view E }", "unknown name E"),
     ("state n: UInt external n() = 1 abi { view n }", "method n() is declared twice"),
     ("state x: UInt external view f() { x = 1 return x }", "a view cannot change anything"),
@@ -186,6 +188,7 @@ ABI = [
     ("event Sold(uint256)", "there is no event Sold with 1 values"),
     ("name(): uint8", "string cannot travel as uint8"),
     ("name(): bool?", "string cannot travel as bool?"),
+    ("Pool.pay(address, bool?): bool", "uint256 cannot travel as bool?"),
     ("places(): address", "uint256 cannot travel as address"),
     ("places(): uint7", "uint256 cannot travel as uint7"),
     ("trade(int128, uint256[3], address)", "uint256[2] cannot travel as uint256[3]"),
@@ -243,7 +246,7 @@ def main():
             failures.append(f"{golden.name} differs")
     # Every `hence` block of the language page that is a complete file has to parse.
     page = ROOT / "docs/core-language.md"
-    blocks = re.findall(r"```hence\n(contract .*?)```", page.read_text(), re.S) if page.exists() else []
+    blocks = re.findall(r"```hence\n((?:contract|interface) .*?)```", page.read_text(), re.S) if page.exists() else []
     with tempfile.TemporaryDirectory() as tmp:
         for k, forms in enumerate(SAME):
             got = []

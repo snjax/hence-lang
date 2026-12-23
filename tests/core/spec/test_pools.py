@@ -219,8 +219,16 @@ def leave(steps, rng):
             x = reserves()
             room = CAP // UNIT[i] - x[i] - w.call(ALICE, pool, "admin_balances", i)
             n = min(room, rng.choice([0, 1, 2, room, room, room // 2, x[i], 10**6]))
-            w.call(rng.choice(users), pool, "exchange", i, j, n, 0)
+            trader = rng.choice(users)
+            before, owned = w.call(ALICE, coins[j], "balanceOf", trader), w.call(ALICE, coins[j], "balanceOf", pool)
+            w.call(trader, pool, "exchange", i, j, n, 0)
             ends["trades"] += 1
+            # Fees stay where they were as reserves, so whatever a trade paid out fits in again.
+            paid = w.call(ALICE, coins[j], "balanceOf", trader) - before
+            assert w.call(ALICE, coins[j], "balanceOf", pool) == owned - paid
+            if rng.random() < 0.3:
+                w.call(trader, pool, "exchange", j, i, paid, 0)
+                ends["trades back"] += 1
             user, x = rng.choice(users), reserves()
             held = w.call(ALICE, shares, "balanceOf", user)
             supply = w.call(ALICE, shares, "totalSupply")

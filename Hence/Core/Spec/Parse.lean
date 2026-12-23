@@ -23,11 +23,10 @@ inductive Term where
   | tuple (xs : List Term)
   deriving Repr, Inhabited
 
-/-- `UInt`, `String[64]`, `UInt[Coin]`, `UInt@uint8`, `bool?`. -/
+/-- `UInt`, `String[64]`, `UInt[Coin]`. -/
 structure Type' where
   name : String
   size : Option String := none
-  ack : Bool := false
   deriving Repr, Inhabited
 
 structure Param where
@@ -352,7 +351,7 @@ def type' : P Type' := do
       expect "]"
       pure (some n)
     else pure none
-  return ⟨name,size,← accept "?"⟩
+  return ⟨name,size⟩
 
 /-- `x: T`, `x`, and inside events also `T`, `indexed T` and `x: indexed T`. -/
 def param (typeOnly : Bool) : P Param := do
