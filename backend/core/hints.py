@@ -205,7 +205,11 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
         if op in ("call", "staticcall", "create"):
             n = inst.attrs.get("logical")
             out["calls"].append({"pc": pc, "kind": op, "line": inst.line,
-                                 "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []})
+                                 "signature": inst.attrs.get("signature"), "results": list(n.out) if n else []}
+                                | ({"creates": inst.attrs["name"]} if op == "create" else {}))
+    if program.library:
+        out["library"] = {name: digest(code) | {"offset": len(runtime)-distance, "size": len(code)}
+                          for name, (code, distance) in program.library.items()}
     bounds, idle = gas.claims(runtime, program, heads, tops, meets,
                               {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()})
     for m in program.methods:

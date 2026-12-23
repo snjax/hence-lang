@@ -516,10 +516,13 @@ class Stock:
             elif op == "inline":
                 args = [self.eval(p, st, a) for a in s["args"]]
                 key = self.site(p, st, s)
-                if key and self.plan and self.plan[key].count > 1 and self.plan[key].size >= SHARE:
+                # What the caller knows. The body learns more from its own tests.
+                before, bounds = nodes(p.out), [p.bounds(a) for a in args]
+                site = self.plan.get(key) if key and self.plan else None
+                if site and site.count > 1 and site.size >= SHARE and all(
+                        lo <= a and b <= hi for (a, b), (lo, hi) in zip(bounds, site.bounds)):
                     st.env += self.perform(p, st, s, args, key)
                     continue
-                before = nodes(p.out)
                 inner = st.copy()
                 inner.env = list(args)
                 r = self.run(p, inner, s["body"], scan(rest) | later, False)
@@ -528,7 +531,6 @@ class Stock:
                 st.updates, st.base, st.lock, st.credited = inner.updates, inner.base, inner.lock, inner.credited
                 st.env += r.values or []
                 if key:
-                    bounds = [p.bounds(a) for a in args]
                     site = self.sites.setdefault(key, Site(bounds=bounds))
                     site.count += 1
                     site.size = max(site.size, nodes(p.out)-before)

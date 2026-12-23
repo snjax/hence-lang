@@ -341,8 +341,22 @@ def usage(program):
     return counts
 
 
-def compile(program, options=None, places=None):
+def created(nodes):
+    """Contracts that a body creates."""
+    return {n.attrs["name"] for n in nodes if n.op == "create"} | {x for n in nodes for b in n.blocks for x in created(b)}
+
+
+def compile(program, options=None, places=None, library=None):
+    """`library` gives the outputs of the contracts that this one creates."""
     options = options or Options()
+    tail = b""
+    program.library = {}
+    for name in sorted(set().union(*(created(b.body) for b in [
+            *program.methods, *program.functions.values(), *([program.receive] if program.receive else [])]))):
+        if name not in (library or {}):
+            raise ir.IRError(f"{program.name} creates {name}, which is not in the library")
+        tail = library[name].creation + tail
+        program.library[name] = library[name].creation, len(tail)
     names = opt.Names()
     places = places or layout.allocate(program.families.values(), usage(program), options.packing)
     # One shared value check is cheaper to deploy, one per method is cheaper to run.
@@ -396,6 +410,8 @@ def compile(program, options=None, places=None):
     for name, r in shares.items():
         body = r.items()
         items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
+    if tail:
+        items += [("data", "library"), tail]
     runtime, marks, spots = link(items)
     creation, start = construct(program, places, names, options, runtime)
     out = Output(creation, runtime, places, None, program,

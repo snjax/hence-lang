@@ -146,8 +146,9 @@ class Run(simulate.Run):
 simulate.Run = Run
 
 
-def export(path):
-    r = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", str(path)], cwd=ROOT,
+def export(*paths):
+    """The last contract. Earlier files give the contracts it extends or creates."""
+    r = subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", "--join", *map(str, paths)], cwd=ROOT,
                        capture_output=True, text=True)
     return json.loads(r.stdout) if r.returncode == 0 and r.stdout else None
 
