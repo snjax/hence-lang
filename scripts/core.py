@@ -27,6 +27,7 @@ import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -298,14 +299,24 @@ def verify(source, package, limit, callees=(), first=False):
             "axioms": found["axioms"], "native": found["native"], "solvers": []}
 
 
-def build(source, package, limit, callees=(), first=False):
-    from backend.core import codegen, ir, stock
+def build(source, package, limit, callees=(), first=False, runs=None, address=None):
+    from backend.core import codegen, ir, placement, stock
     if package.exists():
         raise FileExistsError(f"{package} exists")
     spec = json.loads(specification(source.resolve()))
     try:
         program, _ = stock.lower(spec)
-        out = codegen.compile(program, codegen.Options(packing=False))
+        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs)
+        # A contract creates others with the bytes of their packages.
+        library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
+                   for path, folder in callees}
+        for name in codegen.children(program):
+            if name not in library:
+                raise Rejected("callee", f"{name} is created, so its package is needed")
+        if address is None:
+            out, second = codegen.compile(program, options, library=library), None
+        else:
+            out, second = placement.compile(program, address, options, library)
     except ir.IRError as exc:
         raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
     package.parent.mkdir(parents=True, exist_ok=True)
@@ -317,7 +328,12 @@ def build(source, package, limit, callees=(), first=False):
         (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
         (folder / "abi.json").write_text(json.dumps(abi(spec), indent=1) + "\n")
         (folder / "hints.json").write_text(json.dumps(out.hints, indent=1) + "\n")
-        (folder / "ir.json").write_text(json.dumps(ir.to_json(program), indent=1) + "\n")
+        (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+        if second:
+            (folder / "library").mkdir()
+            (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+            (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+            (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
         report = verify(source, folder, limit, callees, first)
         folder.rename(package)
     return report
@@ -331,12 +347,20 @@ def main():
     parser.add_argument("--block-gas-limit", type=int, default=BLOCK, metavar="N", help="default: %(default)s")
     parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
     parser.add_argument("--first", action="store_true", help="stop at the first open condition")
+    parser.add_argument("--runs", type=int, metavar="N",
+                        help="build: calls expected per deployment, few for short code and many for cheap calls")
+    parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
+                        help="build: place shared mathematics in a library at this address")
     args = parser.parse_args()
+    if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
+        parser.error("--library is an address for build")
+    if args.runs is not None and (args.action != "build" or args.runs < 1):
+        parser.error("--runs is a positive number for build")
     if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
         raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
     try:
-        report = (build if args.action == "build" else verify)(
-            args.source, args.package, args.block_gas_limit, args.callee, args.first)
+        shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
+        report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
     except Rejected as exc:
         print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
                           "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
