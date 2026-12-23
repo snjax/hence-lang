@@ -1,0 +1,33 @@
+import Lean
+
+/-! Progress of the prover, for people who look for the cost of a path. -/
+namespace Hence.Core.Verify
+open Lean Meta
+
+register_option hence.core.progress : String := {
+  defValue := ""
+  descr := "a file that names the path being proved. Lean shows messages only when a command ends"
+}
+
+register_option hence.core.steps : Bool := {
+  defValue := false
+  descr := "for debugging: the kernel checks every arithmetic step on its own, and slow ones go to the progress file"
+}
+
+/-- Progress of a long run. -/
+def say (line : MessageData) : MetaM Unit := do
+  let file := hence.core.progress.get (← getOptions)
+  unless file.isEmpty do (← IO.FS.Handle.mk file .append).putStrLn (← (← addMessageContextFull line).toString)
+
+/-- Reports the time and the heartbeats, in thousands, of a stage that takes long. -/
+def stage {m : Type → Type} {α : Type} [Monad m] [MonadLiftT MetaM m] [MonadFinally m] (name : String) (x : m α) : m α := do
+  let (on,ms,beats) ← (show MetaM _ from do
+    return (hence.core.steps.get (← getOptions),← IO.monoMsNow,← IO.getNumHeartbeats))
+  unless on do return ← x
+  try x finally
+    (show MetaM Unit from do
+      let ms := (← IO.monoMsNow) - ms
+      let now ← IO.getNumHeartbeats
+      if ms ≥ 50 then say m!"  stage {name}: {ms} ms, {if beats ≤ now then (now-beats)/1000 else 0} beats")
+
+end Hence.Core.Verify

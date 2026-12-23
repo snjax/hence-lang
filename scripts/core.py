@@ -281,6 +281,11 @@ def abi(spec):
     return out
 
 
+def interface(source):
+    """The text of abi.json for a source."""
+    return json.dumps(abi(json.loads(specification(source.resolve()))), indent=1) + "\n"
+
+
 def read_image(path):
     text = path.read_text()
     if not re.fullmatch(r"0x(?:[0-9a-f]{2})+\n?", text):
@@ -321,6 +326,9 @@ def member(source, package):
     creation, runtime, hints = read(package)
     if (package / "source.hence").read_bytes() != text.encode():
         raise Rejected("source", "the package was built from a different source")
+    # Wallets read this file, and the theorem does not mention it.
+    if (package / "abi.json").read_bytes() != interface(source).encode():
+        raise Rejected("bytes", "abi.json is not the interface of the source")
     return text, creation, runtime, hints
 
 
@@ -389,7 +397,7 @@ def build(source, package, limit, callees=(), first=False, runs=None, address=No
         (folder / "source.hence").write_bytes(joined(source).encode())
         (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
         (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
-        (folder / "abi.json").write_text(json.dumps(abi(spec), indent=1) + "\n")
+        (folder / "abi.json").write_text(interface(source))
         (folder / "hints.json").write_text(json.dumps(out.hints, indent=1) + "\n")
         (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
         if second:
