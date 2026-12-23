@@ -63,7 +63,7 @@ def anvil():
         port = s.getsockname()[1]
     p = subprocess.Popen([ANVIL, "--silent", "--host", "127.0.0.1", "--port", str(port), "--hardfork", "cancun",
                           "--timestamp", str(START), "--threads", "2", "--base-fee", "0", "--gas-price", "0",
-                          "--accounts", "1"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
+                          "--accounts", "1", "--gas-limit", "100000000", "--disable-code-size-limit"], stdin=subprocess.DEVNULL, preexec_fn=lambda: os.nice(5))
     try:
         for _ in range(400):
             try:
@@ -111,7 +111,7 @@ class Pair:
         nonce = int(self.node.rpc("eth_getTransactionCount", address(sender), "latest"), 16)
         self.world.at(sender).nonce = nonce
         self.world.timestamp = self.clock()
-        _, r = self.send(sender, None, output.creation + interp.encode(*args), value, 30_000_000)
+        _, r = self.send(sender, None, output.creation + interp.encode(*args), value, 60_000_000)
         a, _ = self.world.deploy(sender, output.program, args, value)
         ok = int(r["status"], 16) == 1
         assert ok == (a != 0), f"deployment status {ok}, expected {a != 0}"
