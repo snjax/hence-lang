@@ -851,3 +851,49 @@ example (j amount minimum r0 r1 r2 a1 fee w7 w8 w9 w11 w12 w13 w16 w18 w19 w22 w
   core_arith
 
 end Hence.Core.Tactic.Tests
+
+/-! ### A number less one, in words -/
+
+-- The borrow goes through every word that is zero. All words are those of the one number `a-1`.
+example (a lo mid hi : Nat) (_ : 0 < a) (_ : a < modulus*modulus*1000) (_ : lo = a%modulus)
+    (_ : mid = a/modulus%modulus) (_ : hi = a/(modulus*modulus)) :
+    (hi + modulus - flag (mid < flag (lo = 0)))%modulus = (a-1)/(modulus*modulus) := by core_arith
+example (a lo mid : Nat) (_ : 0 < a) (_ : lo = a%modulus) (_ : mid = a/modulus%modulus) :
+    (mid + modulus - flag (lo = 0))%modulus = (a-1)/modulus%modulus := by core_arith
+example (a : Nat) (_ : 0 < a) : (a%modulus + (modulus-1))%modulus = (a-1)%modulus := by core_arith
+-- The parts of one product, with its factors in both orders.
+example (p lo hi : Nat) (_ : 0 < p) (_ : p < modulus) (_ : lo = 1000*p%modulus) (_ : hi = p*1000/modulus) :
+    (hi + modulus - flag (lo = 0))%modulus = (1000*p-1)/modulus := by core_arith
+-- Zero has no number before it.
+/-- error: core_arith: the condition is false for a = 0 -/
+#guard_msgs (error, substring := true) in
+example (a : Nat) : (a%modulus + (modulus-1))%modulus = (a-1)%modulus := by core_arith
+
+/-! ### A remainder by a constant, word by word -/
+
+example (n r2 r1 t1 r0 t0 : Nat) (_ : r2 = n/(modulus*modulus) - 997*(n/(modulus*modulus)/997))
+    (_ : t1 = r2*668%997 + n/modulus%modulus%997) (_ : r1 = t1 - 997*flag (997 ≤ t1))
+    (_ : t0 = r1*668%997 + n%modulus%997) (_ : r0 = t0 - 997*flag (997 ≤ t0)) : r0 = n%997 := by core_arith
+-- `2^256 % 997` is 668
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n r1 t0 r0 : Nat) (_ : r1 = n/modulus%997) (_ : t0 = r1*669%997 + n%modulus%997)
+    (_ : r0 = t0 - 997*flag (997 ≤ t0)) : r0 = n%997 := by core_arith
+
+/-! ### Words of a quotient by an unknown number -/
+
+-- The quotient and one more fit a word if nothing is left above the lowest word.
+example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = n/(997*d)/modulus%modulus)
+    (_ : q2 = n/(997*d)/(modulus*modulus)) (_ : q2 + (q1 + (1+q0)/modulus)/modulus = 0)
+    (_ : (q1 + (1+q0)/modulus)%modulus = 0) : 1 + n/(997*d) < modulus := by core_arith
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n d q0 q1 q2 : Nat) (_ : 0 < d) (_ : q0 = n/(997*d)%modulus) (_ : q1 = n/(997*d)/modulus%modulus)
+    (_ : q2 = n/(997*d)/(modulus*modulus)) (_ : q2 + (q1 + (1+q0)/modulus)/modulus = 0) :
+    1 + n/(997*d) < modulus := by core_arith
+
+/-! ### A test whose result is a variable -/
+
+-- `ok = 1` says that `a` is not zero, and the operations before it need that.
+example (a b ok w : Nat) (_ : a < modulus) (_ : w = (a + modulus - 1)%modulus) (_ : ok = flag (0 < a)) (_ : ok = 1) :
+    w = a-1 := by core_arith
