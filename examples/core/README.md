@@ -5,11 +5,16 @@
 | `Exchange.hence` | One trade of a three-asset pool (milestone 3) |
 | `ThreePool.hence`, `CurveLP.hence` | The whole pool and its share token (milestone 4) |
 | `uniswap/Exchange.hence`, `uniswap/Factory.hence` | Uniswap V1 (milestone 4). The factory imports the exchange |
+| `external/` | One ticket shop three times: it asks any contract for the price, one with a stated assumption, or the verified `PriceFeed.hence` |
+| `Pot.hence` | Two assets shared by their geometric mean, for the placement of shared mathematics |
+| `upgrade/` | A savings programme and its second version with other fields. The migration cannot be written yet |
+| `Lender.hence` | A flash loan of ether. While it is open, only `repay` and `owed` answer |
 | `tokens/` | The interface of ERC-20, its events and errors, and a token with a fixed supply, to be extended |
 | `migrated/` | Sources of the older engines, written by `scripts/core_migrate.py` |
 
 These files parse and pass the tests below. The exchanges, the pool and the factory also compile, and
 `scripts/test_core_pool.py` compares their bytecode with the interpreter. None of these is proved yet.
+`tests/core/milestones.json` says what a certificate of each has to state and what is still missing for it.
 `ERC20.hence` holds only an interface for other files, and `FixedToken.hence` is valid only together
 with the constants that a token declares.
 
@@ -20,6 +25,7 @@ python3 tests/core/spec/compare_stable.py   # exact curve against the old intege
 python3 tests/core/spec/test_pools.py       # random scenarios of all four contracts
 python3 tests/core/spec/test_migrate.py     # converted sources of the older engines
 python3 tests/core/spec/test_replay.py      # the runs of these scenarios against the Lean semantics
+python3 untrusted/core_cases.py             # recorded calls for every expected revert and every changed source
 ```
 
 `--reverts` lists every reason a call can fail. It leaves out reasons that a state with valid
@@ -123,12 +129,13 @@ set travel as `uint256`, and the first three addresses of an event are indexed.
 ## Sources of the older engines
 
 Of the 172 sources outside `core`, 85 are valid in Core as they are. `scripts/core_migrate.py` converts
-24 more, where only names change, for example `external pure` to `external view` and `formula` to
-`function`, or where an ABI type moves to the `abi` section. It refuses the other 63 and says why:
+25 more. In most of them only names change, for example `external pure` to `external view` and `formula`
+to `function`, or an ABI type moves to the `abi` section. In `CreditLines.hence` a field for a list of
+addresses becomes a relation, and `require` says that only these addresses can lend. The script refuses
+the other 62 and says why:
 
 * `checked` methods fail when an intermediate result exceeds 256 bits. Core computes with exact
   numbers, so the same formula would accept more inputs.
-* `storage` parameters, `via`, fields for a list of addresses and `deploy` have another form in Core,
-  which an author has to choose.
+* `storage` parameters, `via` and `deploy` have another form in Core, which an author has to choose.
 * Deployments, fragments and the historical sources with old library contracts are not contracts of
   their own. Curve and Uniswap are written for Core in this folder.

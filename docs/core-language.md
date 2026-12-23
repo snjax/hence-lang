@@ -19,8 +19,10 @@ contract Escrow {
 
   entity Buyer(owner: address) { deposit: UInt }
   state asset: Asset
-  state held: uint256
+  state held: UInt
   invariant sum(Buyer.deposit) = held
+  // The escrow accepts at most 10^30 units.
+  invariant held <= 10^30
 
   event Paid(address, UInt)
   error NotEnough(UInt)
@@ -54,7 +56,7 @@ contract Escrow {
 
 Put each field of an `entity` on its own line if there are several. A file can hold several contracts. The last one is the contract being built. It can create the others with `create Name(...)`. With `extends Name` it takes over everything another contract declares, including the constructor, and `except (a, b)` leaves some names out. If both declare a constructor, the source is rejected. Comments start with `//`.
 
-`import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. An interface declared outside of the contracts can be used by all of them.
+`import "tokens/ERC20.hence"` at the top of a file adds the contracts and interfaces of another file. The path is relative to the file with the import. A contract that you create has to be valid too. An interface declared outside of the contracts can be used by all of them.
 
 ## Values
 
@@ -68,7 +70,7 @@ Put each field of an `entity` on its own line if there are several. A file can h
 
 * `a - b` needs `b <= a`, and `a / b` rounds down and needs `b > 0`. Otherwise the expression has no value and the call reverts.
 * A `UInt` travels as `uint256`. A result that does not fit reverts. The [`abi` section](#abi) can choose another type.
-* If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants. For a field of type `uint256`, a change above the limit reverts.
+* If a `UInt` in the state can grow without limit, the build fails and shows how. Then declare the limit that the protocol wants as an `invariant`, and `require` it where the number grows. For a field of type `uint256`, a change above the limit reverts.
 * Conditions use `==`, `!=`, `<`, `<=`, `>`, `>=`, `!`, `&&` and `||`. A value can depend on one: `if c then a else b`.
 * `caller`, `now` (the time of the block in seconds), `self` (this contract) and `zero` (the zero address) can be used in every method. `paid` is the ether sent with the call. If you give one of the names `caller`, `now` or `paid` to a value of your own, it means your value. `msg.sender`, `block.timestamp` and `msg.value` are the same three values.
 * `const`, `function` and `enum` give names to values and formulas. `sum k in Side { x[k] }` and `product k in Side { x[k] }` run over a finite set. Nothing runs over all accounts, except `sum` in an invariant.
@@ -87,7 +89,7 @@ An `invariant` holds after the constructor and after every successful call:
 | `invariant sum(Buyer.deposit) = held` | The total over all accounts |
 | `invariant each b: Buyer, b.deposit <= 100` | A condition for every account |
 | `invariant each k in Side { x[k] <= 100 }` | A condition for every member of a finite set. After `each b: Buyer,` it covers every member for every account |
-| `invariant nondecreasing(assets / shares)` | The exact fraction never falls |
+| `invariant nondecreasing(assets / shares)` | No call lowers the exact fraction. `0 / 0` is not compared with anything: once all shares are gone, the next price can be lower. `(assets + 1) / (shares + 1)` has no such gap |
 
 If a call could break an invariant, the build fails. An invariant never makes a call revert by itself, unless it determines an unknown as described below.
 
@@ -128,12 +130,13 @@ contract Quotes {
 ```
 
 * `let n = max ? { ... }` is the greatest number that satisfies the condition, and `min ?` the least. Here `side(10)` is 4. If there is no such number, as for a zero price, the call reverts. State the condition without a rounded division where you can, such as `n * price <= budget` instead of `n <= budget / price`. The compiler solves this form directly.
-* `field = ?` is the only value that the invariants allow. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
+* `field = ?` is the only value that the invariants allow. If there is none, the call reverts. In the escrow, a payment above the limit fails this way. `field = min ?` takes the least. An `invariant` line inside the method adds a condition for this choice. If several values are possible and you did not say which one, the build fails.
 * `curve` defines a value by an equation whose left side grows with that value. Compare the curve with a number: `root(area) <= s` means that `s` has reached the curve.
 
 ## Calls to other contracts
 
-`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data, or if the address has no code. The compiler does not check for missing code yet. `require call` also needs the result `true`. 
+`call asset.transfer(to, n)` calls a method of an `interface`, and `value n` after it sends ether along. Mark methods that change nothing with `view`. The call reverts if the other contract reverts or returns malformed data, or if the address has no code. The compiler does not check for missing code yet. `require call` also needs the result `true`.
+
 For ERC-20 tokens there is a short form. The interface has to contain the method that it uses:
 
 | Statement | Same as |

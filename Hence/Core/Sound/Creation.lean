@@ -40,7 +40,7 @@ def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
   let flow := P.spec.create (ctx σ.base σ.frame) o.args
   match l.kind with
   | .fault => False
-  | .reverted => ∃ why, flow = .fail why ∧ l.data.den σ = Abi.failure P.spec why
+  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
   | .returned => l.data.den σ = P.runtime ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       Represents P.layout σ.asked (l.state.writes.over σ fun _ => 0) (P.cells r.state)
@@ -133,7 +133,7 @@ theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
         obtain ⟨why,flow,data⟩ := g
         refine ⟨.failed (l.data.den σ),rfl,?_⟩
         rw [data]
-        exact .failed why ⟨0,_,Exec.after_nil _,by rw [flow]; exact .now⟩
+        exact .failed why ⟨0,_,Exec.after_nil _,flow⟩
       | returned =>
         simp only [Exec.Leaf.Begins,k,frame,base,asks] at g
         obtain ⟨data,r,flow,valid,logs,rep⟩ := g

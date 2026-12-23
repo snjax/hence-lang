@@ -172,7 +172,7 @@
       "type": "event"
     }
   ],
-  "assumptions_sha256": "2adbd7bd401211d5dc2ea8f56d72ba589d3faa983603b159ae7274e03170ac4b",
+  "assumptions_sha256": "60f5209d9a91e0d905987b98fffaf784e5139845e96eeff677e7be7f58137e17",
   "hardfork": "Cancun",
   "history_sha256": "ca83ba53c8e91ec91ec6f84521a0cd0bb4713abf371410605ea8211e9d66f1b5",
   "images": {
@@ -409,8 +409,8 @@
       "runtime_sha256": "d5c6e01757fc9c4567181fc96f69a5d7da1aa1fc192a958f4e8e7118971d8a2c"
     }
   },
-  "native_obligations": 6,
-  "source_sha256": "1d1d9ee40472951a470d71665d008f17f5af095abc83b78245b4314290a4b742",
+  "native_obligations": 8,
+  "source_sha256": "efc04d800d730730b47de7a364e086abd11b98edac4779afab04aae790f4e428",
   "sources": {
     "array-skip.sol": "d7c0927bc0436f7398cd6df4d4c6feadcfd554a95ed60eb4f05a0f4b68a612da",
     "array.sol": "660c9032bd19e85bf20eddc80e3780ebe235129bfeea39a993b934e21af72322",
@@ -429,5 +429,5 @@
     "solar": "0.3.1+a849fe3d",
     "solc": "0.9.0+e1c1dafd"
   },
-  "trust_sha256": "dd81bd6c06ef2e5dfb6dbba82c081ce2d5c8cb3748f673fea2ca55714864407c"
+  "trust_sha256": "5e28c460923a8947a2753572778636028bc452c83dea4880632b144bc956718e"
 }

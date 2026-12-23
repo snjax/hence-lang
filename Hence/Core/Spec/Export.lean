@@ -1,5 +1,6 @@
 import Hence.Core.Spec.Source
 import Hence.Core.Spec.Reverts
+import Hence.Core.Spec.Counters
 import Lean.Data.Json
 
 /-!
@@ -120,6 +121,8 @@ end Spec
 def Spec.json (p : Spec) : Lean.Json := .mkObj
   [("format","hence-core-spec/1"),("name",p.name),
    ("tables",Spec.list Spec.Table.json p.tables),
+   -- Tables that only count, and the most that one entry adds to one of their values.
+   ("counters",Spec.list (fun (t,n) => .mkObj [("table",t),("step",Spec.nat n)]) p.counters),
    ("invariants",Spec.list (fun i => .mkObj [("line",Spec.nat i.line),("rule",i.rule.json)]) p.invariants),
    ("events",Spec.list Spec.Event.json p.events),("errors",Spec.list Spec.ErrorDecl.json p.errors),
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),

@@ -133,7 +133,7 @@ def Leaf.Founds (P : Package) (l : Leaf) (rows : List Row) [Hash] (σ : Val) (ar
   let flow := P.spec.create (ctx σ.base σ.frame) args
   match l.kind with
   | .fault => False
-  | .reverted => ∃ why, flow = .fail why ∧ l.data.den σ = Abi.failure P.spec why
+  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
   | .returned => ∃ r, flow = .done r ∧
       l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
       r.state = post σ rows Spec.State.empty

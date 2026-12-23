@@ -88,6 +88,8 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/core/milestones.json"
+# The driver must not outlive this program.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 DRIVER = (sys.executable, "-B", str(ROOT / "scripts/core.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
@@ -213,7 +215,7 @@ def invoke(driver, *args):
     command = [*driver, *map(str, args)]
     print("+ " + " ".join(command) + "\n", end="", flush=True)
     try:
-        proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+        proc = subprocess.run([*BOUND, *command], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired as exc:
         raise Failure(f"{args[0]} exceeded {TIMEOUT} seconds") from exc
     print(proc.stdout, end="", flush=True)

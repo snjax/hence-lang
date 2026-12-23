@@ -1,5 +1,6 @@
 import Hence.Core.Exec.Attr
 import Hence.Core.Exec.Quote
+import Hence.Core.Math.Rounding
 
 /-! Rewrite rules of the condition prover. None of them mentions a contract. -/
 namespace Hence.Core
@@ -66,6 +67,112 @@ variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → 
 @[core_flow] theorem failure_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
     Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
   split <;> rfl
+
+/-! ### Choices
+
+`max ? P`, `min ? P` and `? P` with a linear constraint have one closed form. -/
+
+open Classical in
+/-- What a step of choice does with its constraint. -/
+noncomputable def choice (k : Choice) (P : Nat → Prop) (next : Nat → Flow) : Flow :=
+  if h : ∃ n, k.Picks P n then next h.choose
+  else if k = .only ∧ ∃ n, P n then .stuck else .fail .empty
+
+@[core_flow] theorem step_choose (k : Choice) (test : Expr) :
+    (Step.choose k test).run p first c f next =
+      choice k (fun n => test.eval f.state c (f.env ++ [n]) = some 1) fun n => next (f.bind [n]) := rfl
+
+@[core_flow] theorem bool_one (q : Prop) [Decidable q] : ((if q then 1 else 0) = 1) ↔ q := by
+  split <;> simp_all
+
+theorem choice_eq {k : Choice} {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : k.Picks P n) :
+    choice k P next = next n := by
+  have e : ∃ n, k.Picks P n := ⟨n,h⟩
+  unfold choice
+  rw [dite_eq_left e,Choice.Picks.unique e.choose_spec h]
+
+theorem choice_none {k : Choice} {P : Nat → Prop} {next : Nat → Flow} (h : ∀ n, ¬ k.Picks P n)
+    (one : k ≠ .only) : choice k P next = .fail .empty := by
+  unfold choice
+  rw [dite_eq_right (by simpa using h),ite_eq_right (by simp [one])]
+
+@[core_flow] theorem max_all (next : Nat → Flow) :
+    choice .greatest (fun _ => True) next = .fail .empty :=
+  choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
+@[core_flow] theorem max_le (b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => n ≤ b) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+@[core_flow] theorem max_mul (a b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+  by_cases h : a = 0
+  · rw [ite_eq_left h]; subst h
+    exact choice_none (fun n h => by have := h.2 (n+1) (by simp); omega) (by decide)
+  · rw [ite_eq_right h]
+    exact choice_eq ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
+@[core_flow] theorem max_mul' (a b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+  simp only [Nat.mul_comm a,max_mul]
+@[core_flow] theorem min_le (b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ n) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+/-- The quotient rounded up, in the form that needs no remainder. -/
+theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
+    Math.Rounding.ceil b a = 1 + (b - 1) / a := by
+  apply Nat.le_antisymm
+  · rw [Math.Rounding.ceil_le (by omega),Nat.add_mul,Nat.one_mul]
+    have e := Nat.div_add_mod (b-1) a
+    have r := Nat.mod_lt (b-1) (show 0 < a by omega)
+    rw [Nat.mul_comm] at e
+    omega
+  · have h := (Math.Rounding.ceil_le (n := b) (d := a) (k := Math.Rounding.ceil b a) (by omega)).mp
+      (Nat.le_refl _)
+    have pos : 0 < Math.Rounding.ceil b a := by
+      apply Nat.pos_of_ne_zero
+      intro z; rw [z] at h; omega
+    have : (b - 1) / a < Math.Rounding.ceil b a := by
+      rw [Nat.div_lt_iff_lt_mul (by omega)]; omega
+    omega
+
+@[core_flow] theorem min_mul (a b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ n * a) next =
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+  by_cases e : b = 0
+  · rw [ite_eq_left e]
+    exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
+  · rw [ite_eq_right e]
+    by_cases h : a = 0
+    · rw [ite_eq_left h]; subst h
+      exact choice_none (fun n h => by have := h.1; simp at this; omega) (by decide)
+    · rw [ite_eq_right h,← ceil_pred h e]
+      exact choice_eq ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
+        fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
+@[core_flow] theorem min_mul' (a b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ a * n) next =
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+  simp only [Nat.mul_comm a,min_mul]
+
+/-! ### Rules about every key -/
+
+theorem every_nil {P : List Nat → Prop} (h : P []) : ∀ ks, keysFit [] ks → P ks := by
+  intro ks fit; cases ks with
+  | nil => exact h
+  | cons => exact fit.elim
+theorem every_cons {t : Ty} {ts : List Ty} {P : List Nat → Prop}
+    (h : ∀ k, t.has k = true → ∀ ks, keysFit ts ks → P (k :: ks)) :
+    ∀ ks, keysFit (t :: ts) ks → P ks := by
+  intro ks fit; cases ks with
+  | nil => exact fit.elim
+  | cons k ks => exact h k fit.1 ks fit.2
+
+/-! Equal parts make equal data. No step here unfolds anything, one side may be
+the hash of a signature. -/
+
+theorem append_eq {a a' b b' : EVM.Bytes} (h : a = a') (k : b = b') : a ++ b = a' ++ b' := by
+  rw [h,k]
+theorem write_eq {n n' x x' : Nat} (h : n = n') (k : x = x') :
+    EVM.write n x = EVM.write n' x' := by rw [h,k]
+theorem cons_eq {α : Type} {x x' : α} {xs xs' : List α} (h : x = x') (k : xs = xs') :
+    x :: xs = x' :: xs' := by rw [h,k]
+theorem log_eq {a a' : Nat} {t t' : List Nat} {d d' : EVM.Bytes} (h : a = a') (k : t = t')
+    (l : d = d') : EVM.Storage.Log.mk a t d = EVM.Storage.Log.mk a' t' d' := by rw [h,k,l]
 
 theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a = x)
     (no : ¬ q → a = y) : a = if q then x else y := by

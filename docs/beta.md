@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. Its [engine](../design/Core.md) has not certified a contract yet, so there is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. Its [engine](../design/Core.md) has verified two small contracts in development, but no milestone has passed yet. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -28,5 +28,7 @@ The [Core language](core-language.md) page describes the source format of the be
 ## Spelling
 
 `UInt` is the number type. Older sources with `Nat` still parse in alpha.3 and mean the same. Use `UInt` in new files.
+
+Core has no `pure`, `formula` or iteration limits, and it writes ABI types in a section of their own. From a checkout of the repository, `python3 scripts/core_migrate.py OUT FILE.hence` writes a converted copy to the folder `OUT` if only such names change. Otherwise it says what you have to decide. [Sources of the older engines](../examples/core/README.md#sources-of-the-older-engines) lists the usual reasons.
 
 For the step from alpha.2 to alpha.3, see the [alpha release notes](alpha.md#upgrading-from-alpha2).

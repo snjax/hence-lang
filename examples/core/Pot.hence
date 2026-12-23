@@ -19,7 +19,7 @@ contract Pot {
   }
 
   external add(dx: UInt, dy: UInt) {
-    let me = Member(msg.sender)
+    let me = Member(caller)
     require x + dx <= cap && y + dy <= cap
     let before = size(x, y)
     let after = size(x + dx, y + dy)
@@ -32,7 +32,7 @@ contract Pot {
   }
 
   external remove(units: UInt) {
-    let me = Member(msg.sender)
+    let me = Member(caller)
     require 0 < units
     let dx = x * units / total
     let dy = y * units / total
@@ -45,6 +45,8 @@ contract Pot {
 
   external view sizeOf() = size(x, y)
   external view amounts() { return (x, y) }
-  external view totalUnits() = total
-  external view unitsOf(member: Member) = member.units
+
+  abi {
+    view totalUnits = total, unitsOf = Member.units
+  }
 }
