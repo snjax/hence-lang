@@ -1,0 +1,11 @@
+// VERIFIED
+// A root whose factor rises until `length`. Only the condition of its first part keeps that part small.
+contract RampedRoot {
+  state low, high, length: UInt
+  invariant low <= high && high <= 10^18
+  external root(amount: UInt, elapsed: UInt) {
+    require amount <= 10^30
+    let side = max ? { side^2 * (1 + (if elapsed < length then low + (high - low) * elapsed / length else high)) <= amount }
+    return side
+  }
+}

@@ -144,6 +144,7 @@ def look (b : Nat) (stack : List W) (mem : Mem) : Site → Option W
   | .stack i => stack[i]?
   | .memory o => if o+32 ≤ mem.size then (mem.slice o 32).toWord else none
   | .word w => if w.within b then some w else none
+  | _ => none
 
 def looks (b : Nat) (stack : List W) (mem : Mem) (ps : List Site) : Option (List W) := ps.mapM (look b stack mem)
 
@@ -151,7 +152,7 @@ def looks (b : Nat) (stack : List W) (mem : Mem) (ps : List Site) : Option (List
 def Site.now (p : Process) : Site → Nat
   | .stack i => p.cpu.stack[i]?.getD 0
   | .memory o => read 32 (EVM.slice p.cpu.memory o 32)
-  | .word _ => 0
+  | _ => 0
 
 /-- The variables of a head take their values from the machine. -/
 def Val.land (ρ : Val) (b : Nat) (vars : List Site) (p : Process) : Val :=
@@ -180,7 +181,7 @@ theorem Val.WF.land [H : Hash] {ρ : Val} (h : ρ.WF) (b : Nat) (vars : List Sit
           | none => exact Nat.two_pow_pos 256
           | some x => exact small x (List.mem_of_getElem? e)
         | memory => exact read_lt 32 _
-        | word => exact Nat.two_pow_pos 256
+        | word | oldStack | oldMemory | oldStore => exact Nat.two_pow_pos 256
       · exact Nat.two_pow_pos 256
     · exact h.var i
 
@@ -199,7 +200,7 @@ theorem stackPart_var {i v : Nat} (h : (i,v) ∈ stackPart b vars) : ∃ j, v = 
       rcases List.mem_cons.mp h with e | h
       · cases e; exact ⟨0,rfl,rfl⟩
       · exact later h
-    | memory | word => exact later h
+    | memory | word | oldStack | oldMemory | oldStore => exact later h
 
 theorem memoryPart_var {i v : Nat} (h : (i,v) ∈ memoryPart b vars) : ∃ j, v = b+j ∧ vars[j]? = some (.memory i) := by
   induction vars generalizing b with
@@ -213,7 +214,7 @@ theorem memoryPart_var {i v : Nat} (h : (i,v) ∈ memoryPart b vars) : ∃ j, v 
       rcases List.mem_cons.mp h with e | h
       · cases e; exact ⟨0,rfl,rfl⟩
       · exact later h
-    | stack | word => exact later h
+    | stack | word | oldStack | oldMemory | oldStore => exact later h
 
 theorem Val.land_var {j : Nat} {x : Site} (h : vars[j]? = some x) : (ρ.land b vars p).var (b+j) = x.now p := by
   change (if b ≤ b+j then _ else _) = _
@@ -347,6 +348,7 @@ theorem looks_same {σ : Val} (wf : ρ.WF) (wf' : σ.WF) (ag : Agree b ρ σ) {a
       rw [ite_eq_left ok] at hy
       cases hx; cases hy
       exact (ag.den ok).symm
+    | oldStack | oldMemory | oldStore => simp only [look] at hx; contradiction
   induction ps generalizing xs ys with
   | nil => cases hx; cases hy; rfl
   | cons q ps ih =>
@@ -406,12 +408,14 @@ structure Leaf where
   deriving Repr, DecidableEq
 
 /-- A loop that a path has entered. `from_` is the state of the first arrival
-and `head` that of any arrival. -/
+and `head` that of any arrival. If it `waits`, then the paths are still on the
+way from the branch to the head. Then `from_` is what they have in common. -/
 structure Loop where
   cut : Cut
   from_ : Sym
   head : Sym
   args : List W
+  waits : Bool := false
   deriving Repr
 
 /-- All rounds are paid for in advance. -/
@@ -428,9 +432,33 @@ def Sym.arrive (c : Cut) (s : Sym) : Except String (Loop × Leaf) :=
     | some now, some args =>
       let u := s.enter c x args
       if s.within s.vars ∧ u.within u.vars then
-        .ok (⟨c,s,u,args⟩,⟨{s with cost := u.cost, need := u.need},.fault,[],some (.start c now)⟩)
+        .ok (⟨c,s,u,args,false⟩,⟨{s with cost := u.cost, need := u.need},.fault,[],some (.start c now)⟩)
       else .error s!"pc {s.pc}: scope of a loop"
     | _, _ => .error s!"pc {s.pc}: the invariant names a word that is not there"
+
+/-- Zeros at the places that the paths may leave different. -/
+def Mem.blank (vars : List Site) (m : Mem) : Mem :=
+  (memoryPart 0 vars).foldl (fun m (o,_) => m.put o [⟨.word (.lit 0),0,32⟩]) m
+
+/-- The words of a law that stood at the branch. -/
+def Sym.recall (s : Sym) : Site → Site
+  | .oldStack i => match s.stack[i]? with | some w => .word w | none => .oldStack i
+  | .oldMemory o => match if o+32 ≤ s.mem.size then (s.mem.slice o 32).toWord else none with
+    | some w => .word w
+    | none => .oldMemory o
+  | .oldStore k => .word (s.writes.load s.path (.sel s.epoch) (.lit k))
+  | x => x
+
+/-- `t` is one arrival, found by a search that nobody has to trust. The common state keeps from it
+only where the words stand. What is known are the facts from before the branch. -/
+def Sym.meeting (s t : Sym) (k : Cut) : Except String Loop :=
+  let c := {k with args := k.args.map s.recall}
+  match ({s with
+      pc := t.pc, ret := t.ret, fuel := none
+      stack := over t.stack ((stackPart 0 c.vars).map fun (i,_) => (i,[.lit 0])), mem := t.mem.blank c.vars
+      cost := s.cost+c.arms, need := max s.need (s.cost+c.arms)} : Sym).arrive c with
+  | .ok (h,_) => .ok {h with waits := true}
+  | .error e => .error e
 
 /-- The same loop, seen from the same place of the program. A function can have
 a loop and be called twice, then the return address differs. -/
@@ -454,6 +482,14 @@ def Loop.differs (h : Loop) (t : Sym) (x : List W × Mem) : String :=
     s!"a round costs {max (t.cost - h.head.cost) (t.need - h.head.cost)}, but {h.cut.price} is claimed" else
   "a round ends in another state"
 
+/-- What keeps two paths from going on as one. -/
+def Loop.parts (h : Loop) (t : Sym) (x : List W × Mem) : String :=
+  if t.cost > h.from_.cost || t.need > h.head.need then
+    s!"this one costs {max t.cost t.need - (h.from_.cost - h.cut.arms)}, but {h.cut.arms} is claimed" else
+  if x.1 != h.head.stack then
+    s!"at {(List.range x.1.length).filter fun i => x.1[i]? != h.head.stack[i]?} on the stack" else
+  if x.2 != h.head.mem then "in memory" else "in what they have done"
+
 /-- The gas of a round is part of the price that was paid at the first arrival. -/
 def Loop.close (h : Loop) (t : Sym) : Except String Leaf :=
   match t.clear h.cut.vars h.from_.vars, looks h.from_.vars t.stack t.mem h.cut.args with
@@ -465,9 +501,18 @@ def Loop.close (h : Loop) (t : Sym) : Except String Leaf :=
     else .error s!"pc {t.pc}: {h.differs t x}"
   | _, _ => .error s!"pc {t.pc}: a word of the loop is missing after a round"
 
+/-- A path from the branch has come to the head. It owes what a first arrival owes. -/
+def Loop.meet (h : Loop) (t : Sym) : Except String Leaf :=
+  match t.clear h.cut.vars h.from_.vars, looks h.from_.vars t.stack t.mem h.cut.args with
+  | some x, some now =>
+    if x = (h.head.stack,h.head.mem) ∧ t.alike h.from_ ∧ t.cost ≤ h.from_.cost ∧ t.need ≤ h.head.need then
+      .ok ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+    else .error s!"pc {t.pc}: paths that shall go on as one differ, {h.parts t x}"
+  | _, _ => .error s!"pc {t.pc}: a word is missing where paths meet"
+
 def returns (t : Sym) : List Loop → Option (Except String Leaf)
   | [] => none
-  | h :: hs => if h.similar t then some (h.close t) else returns t hs
+  | h :: hs => if h.similar t then some (if h.waits then h.meet t else h.close t) else returns t hs
 
 /-- What a first arrival has checked. -/
 structure Loop.Made (h : Loop) (l : Leaf) : Prop where
@@ -511,14 +556,36 @@ theorem close_closed {h : Loop} {t : Sym} {l : Leaf} (e : h.close t = .ok l) : h
     exact ⟨cl,⟨now,_,lo,rfl⟩,al,fun a m => of_decide_eq_true (List.all_eq_true.mp as a m),co,ne⟩
   · contradiction
 
+structure Loop.Met (h : Loop) (t : Sym) (l : Leaf) : Prop where
+  clear : t.clear h.cut.vars h.from_.vars = some (h.head.stack,h.head.mem)
+  now : ∃ now, looks h.from_.vars t.stack t.mem h.cut.args = some now ∧
+    l = ⟨{t with cost := h.head.cost, need := h.head.need},.fault,[],some (.start h.cut now)⟩
+  alike : t.alike h.from_ = true
+  cost : t.cost ≤ h.from_.cost
+  need : t.need ≤ h.head.need
+
+theorem meet_met {h : Loop} {t : Sym} {l : Leaf} (e : h.meet t = .ok l) : h.Met t l := by
+  unfold Loop.meet at e
+  split at e
+  · next x now cl lo =>
+    split at e <;> cases e
+    next ok =>
+    obtain ⟨rfl,al,co,ne⟩ := ok
+    exact ⟨cl,⟨now,lo,rfl⟩,al,co,ne⟩
+  · contradiction
+
 theorem returns_some {t : Sym} {hs : List Loop} {l : Leaf} (e : returns t hs = some (.ok l)) :
-    ∃ pre h outer, hs = pre ++ h :: outer ∧ h.Closed t l := by
+    ∃ pre h outer, hs = pre ++ h :: outer ∧ (h.waits = false ∧ h.Closed t l ∨ h.waits = true ∧ h.Met t l) := by
   induction hs with
   | nil => contradiction
   | cons h hs ih =>
     unfold returns at e
     split at e
-    · exact ⟨[],h,hs,rfl,close_closed (Option.some.inj e)⟩
+    · refine ⟨[],h,hs,rfl,?_⟩
+      have e := Option.some.inj e
+      split at e
+      · next w => exact .inr ⟨w,meet_met e⟩
+      · next w => exact .inl ⟨Bool.eq_false_iff.mpr w,close_closed e⟩
     · obtain ⟨pre,g,outer,rfl,ok⟩ := ih e
       exact ⟨h :: pre,g,outer,rfl,ok⟩
 
@@ -531,7 +598,32 @@ def Loop.rank (ρ : Val) (h : Loop) : Nat := h.cut.rank.den (h.args.map (W.den �
 /-- Gas of the rounds that were paid for and did not happen yet. -/
 def slack (ρ : Val) : List Loop → Nat
   | [] => 0
-  | h :: hs => h.rank ρ * h.cut.price + slack ρ hs
+  | h :: hs => (if h.waits then 0 else h.rank ρ * h.cut.price) + slack ρ hs
+
+theorem slack_runs (runs : h.waits = false) : slack ρ (h :: hs) = h.rank ρ * h.cut.price + slack ρ hs := by
+  change (if h.waits then 0 else _) + _ = _
+  rw [runs]; rfl
+
+theorem slack_waits (waits : h.waits = true) : slack ρ (h :: hs) = slack ρ hs := by
+  change (if h.waits then 0 else _) + _ = _
+  rw [waits]; exact Nat.zero_add _
+
+/-- The paths have come together, and the rounds can begin. -/
+def Loop.begin (h : Loop) : Loop := {h with waits := false}
+
+theorem Loop.Made.waiting (m : h.Made l) (b : Bool) : ({h with waits := b} : Loop).Made l :=
+  ⟨m.clear,m.now,m.args,m.head,m.before,m.within⟩
+
+theorem meeting_made {c : Cut} {s t : Sym} {h : Loop} (e : s.meeting t c = .ok h) :
+    h.waits = true ∧ h.from_.path = s.path ∧ h.from_.vars = s.vars ∧ h.from_.asks = s.asks ∧
+      s.need ≤ h.from_.need ∧ ∃ l, h.Made l := by
+  unfold Sym.meeting at e
+  dsimp only at e
+  split at e <;> cases e
+  next g l made =>
+  obtain ⟨a,_,m⟩ := arrive_made made
+  refine ⟨rfl,?_,?_,?_,?_,l,m.waiting true⟩ <;> dsimp only <;> rw [a]
+  exact Nat.le_max_left _ _
 
 theorem Agree.mono {m n : Nat} (h : Agree m ρ σ) (le : n ≤ m) (pos : 0 < n) : Agree n ρ σ :=
   ⟨pos,h.frame,h.asked,fun i lt => h.world i (by omega),fun i lt => h.var i (by omega),fun i lt => h.reply i (by omega),
@@ -584,7 +676,11 @@ theorem Sym.alike_self (s : Sym) : s.alike s = true := by
 /-- What is known about the loops that a path has entered. -/
 inductive Loops (c : Code) (run : List Loop → Sym → Prop) (K : Nat) (ρ : Val) : Nat → List Loop → Prop
   | nil {v : Nat} : Loops c run K ρ v []
-  | cons {v : Nat} {h : Loop} {hs : List Loop} {l : Leaf} (le : h.head.vars ≤ v) (made : h.Made l)
+  | wait {v : Nat} {h : Loop} {hs : List Loop} {l : Leaf} (waits : h.waits = true) (le : h.from_.vars ≤ v) (made : h.Made l)
+      (again : run (h.begin :: hs) h.head) (path : h.from_.holds ρ)
+      (asks : ∀ a ∈ h.from_.asks, a.bytes ρ ∈ ρ.asked) (pos : 0 < h.from_.vars)
+      (rest : Loops c run K ρ h.from_.vars hs) : Loops c run K ρ v (h :: hs)
+  | cons {v : Nat} {h : Loop} {hs : List Loop} {l : Leaf} (runs : h.waits = false) (le : h.head.vars ≤ v) (made : h.Made l)
       (again : run (h :: hs) h.head) (path : h.from_.holds ρ)
       (asks : ∀ a ∈ h.from_.asks, a.bytes ρ ∈ ρ.asked) (cheap : h.head.need ≤ K) (pos : 0 < h.from_.vars)
       (rest : Loops c run K ρ h.from_.vars hs) : Loops c run K ρ v (h :: hs)
@@ -594,30 +690,43 @@ variable {c : Code} {run : List Loop → Sym → Prop} {K : Nat}
 theorem Loops.more {m n : Nat} (h : Loops c run K ρ m hs) (le : m ≤ n) : Loops c run K ρ n hs := by
   cases h with
   | nil => exact .nil
-  | cons a b c d e f g h => exact .cons (Nat.le_trans a le) b c d e f g h
+  | wait w a b c d e f g => exact .wait w (Nat.le_trans a le) b c d e f g
+  | cons w a b c d e f g h => exact .cons w (Nat.le_trans a le) b c d e f g h
 
 theorem Loops.agree {m : Nat} (ag : Agree m ρ σ) (h : Loops c run K ρ m hs) :
     Loops c run K σ m hs ∧ slack σ hs = slack ρ hs := by
   induction h with
   | nil => exact ⟨.nil,rfl⟩
-  | @cons v h hs l le made again path asks cheap pos rest ih =>
+  | @wait v h hs l waits le made again path asks pos rest ih =>
+    have ag' := ag.mono le pos
+    have ⟨rest',same⟩ := ih ag'
+    refine ⟨.wait waits le made again (ag'.holds made.before path) (fun a mem => ?_) pos rest',?_⟩
+    · have all := made.before
+      simp only [Sym.within,Bool.and_eq_true] at all
+      rw [ag'.bytes (List.all_eq_true.mp all.1.2 a mem),ag'.asked]; exact asks a mem
+    · unfold slack
+      rw [same,waits]; rfl
+  | @cons v h hs l runs le made again path asks cheap pos rest ih =>
     have more := made.more
     have ag' := ag.mono (Nat.le_trans more le) pos
     have ⟨rest',same⟩ := ih ag'
-    refine ⟨.cons le made again (ag'.holds made.before path) (fun a mem => ?_) cheap pos rest',?_⟩
+    refine ⟨.cons runs le made again (ag'.holds made.before path) (fun a mem => ?_) cheap pos rest',?_⟩
     · have all := made.before
       simp only [Sym.within,Bool.and_eq_true] at all
       rw [ag'.bytes (List.all_eq_true.mp all.1.2 a mem),ag'.asked]; exact asks a mem
     · unfold slack Loop.rank
-      rw [same,(ag.mono le (Nat.lt_of_lt_of_le pos more)).words made.words]
+      rw [same,runs,(ag.mono le (Nat.lt_of_lt_of_le pos more)).words made.words]
 
 theorem Loops.find {v : Nat} {pre outer : List Loop} (all : Loops c run K ρ v (pre ++ h :: outer)) :
-    Loops c run K ρ v (h :: outer) ∧ h.rank ρ * h.cut.price + slack ρ outer ≤ slack ρ (pre ++ h :: outer) := by
+    Loops c run K ρ v (h :: outer) ∧ slack ρ (h :: outer) ≤ slack ρ (pre ++ h :: outer) := by
   induction pre generalizing v with
   | nil => exact ⟨all,Nat.le_refl _⟩
   | cons g pre ih =>
     cases all with
-    | cons le made _ _ _ _ _ rest =>
+    | wait _ le _ _ _ _ _ rest =>
+      have ⟨a,b⟩ := ih rest
+      exact ⟨a.more le,Nat.le_trans b (Nat.le_add_left _ _)⟩
+    | cons _ le made _ _ _ _ _ rest =>
       have ⟨a,b⟩ := ih rest
       exact ⟨a.more (Nat.le_trans made.more le),Nat.le_trans b (Nat.le_add_left _ _)⟩
 

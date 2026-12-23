@@ -120,6 +120,9 @@ def facing (c : Code) (o : Outside) : Code := {c with outside := some o}
 
 def cutAt (c : Code) (pc : Nat) : Option Cut := c.cuts.find? (·.pc = pc)
 
+/-- The place where the paths of a branch go on as one. -/
+def splitAt (c : Code) (pc : Nat) : Option Cut := c.cuts.find? (·.split = some pc)
+
 def cutting (c : Code) (cuts : List Cut) : Code := {c with cuts}
 
 theorem For.cutting {c : Code} {bs : Bytes} (h : c.For bs) (cuts : List Cut) : (c.cutting cuts).For bs :=

@@ -218,7 +218,7 @@ def data(part, limit, initcode, specs):
                        for t, p in hints["places"].items()),
         "gas": rows(f"({quote(name)}, {number(m['gas']['max'])})" for name, m in
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
-        "idle": "idle", "block": str(limit)}
+        "idle": "idle", "block": str(limit), "laws": "core_laws spec", "limits": "limits"}
     # A wrong slot only makes the proof fail.
     lock = hints.get("lock", {"slot": 0, "windows": []} if {0x5c, 0x5d} & set(opcodes(runtime)) else None)
     if lock is not None:
@@ -233,6 +233,7 @@ def data(part, limit, initcode, specs):
     text, loops = annotations(hints)
     return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
+core_limits limits for spec
 {text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
@@ -266,12 +267,28 @@ end Certificate
 """
 
 
+def expensive(main, limit):
+    """What cannot fit into a transaction. The engine finds this too, but it proves the callees first,
+    and a limit that is too low for a callee as well would only be reported for the callee."""
+    hints = main.hints
+    rows = [("constructor", 53_000, 200 * len(main.runtime)), *((m["signature"], 21_000, m["gas"]["max"]) for m in hints["methods"])]
+    if "receive" in hints:
+        rows.append(("receive()", 21_000, hints["receive"]["gas"]["max"]))
+    return [dict(method=name, line=None, pc=0, path="transaction", reason="gas", goal=f"{fee} + {gas} ≤ {limit}", assumptions=[])
+            for name, fee, gas in rows if gas is not None and fee + gas > limit]
+
+
 def check(main, others, limit, first):
     """Run the certificate. Returns what its theorem says or raises Rejected."""
     try:
         text = certificate(main, others, limit, first)
+        high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if high:
+        rejected = Rejected("gas", "")
+        rejected.open = high
+        raise rejected
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
@@ -452,7 +469,7 @@ def verify(source, package, limit, callees=(), first=False):
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
             "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": found["premises"],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

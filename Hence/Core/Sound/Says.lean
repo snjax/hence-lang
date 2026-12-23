@@ -33,18 +33,21 @@ end Abi
 abbrev Says := Spec.Request → Spec.Reply → Prop
 
 /-- An answer of a certified endpoint is one that the specification of the callee gives, if the
-    callee offers this method and the arguments fit it. Nothing is known about other endpoints,
-    and nothing if the package does not name the callee. -/
+    callee offers this method and the arguments fit it. An answer of an assumed endpoint obeys the
+    law that the source states. Nothing is known about other endpoints, and nothing if the package
+    does not name the callee or the assumption. -/
 def Package.says (P : Package) : Says
   | .call _ _ sig args (.certified n), .returned vs => ∀ p, P.peers.lookup n = some p → Abi.offers p sig = true →
       Spec.accepts sig.inputs args = true → p.Answers sig.canonical args vs
+  | .call _ _ _ args (.assumed n law), .returned vs => n ∈ P.laws → Spec.lawful law args vs = true
   | _, _ => True
 
-/-- Without certified callees nothing is claimed. -/
-theorem Package.says_alone {P : Package} (none_ : P.peers = []) (q : Spec.Request) (r : Spec.Reply) : P.says q r := by
+/-- Without certified callees and assumptions nothing is claimed. -/
+theorem Package.says_alone {P : Package} (none_ : P.Unaided) (q : Spec.Request) (r : Spec.Reply) : P.says q r := by
   unfold Package.says
   split
-  · intro p h; rw [none_] at h; cases h
+  · intro p h; rw [none_.1] at h; cases h
+  · intro h; rw [none_.2] at h; cases h
   · trivial
 
 /-- From these tables the flow may go on after the call `v`. If methods were open during it, they are the
@@ -73,7 +76,7 @@ theorem Package.Honest.always {says : Says} (true_ : ∀ q r, says q r) :
   | _ :: _, .call .. => .call (fun _ => true_ _ _) fun _ _ _ => Honest.always true_
   | _ :: _, .done _ | _ :: _, .fail _ | _ :: _, .stuck => .over nofun
 
-theorem Package.Honest.alone {Q : Package} (none_ : Q.peers = []) {vs : List Talk} {f : Spec.Flow} :
+theorem Package.Honest.alone {Q : Package} (none_ : Q.Unaided) {vs : List Talk} {f : Spec.Flow} :
     P.Honest asked me Q.says f vs :=
   .always (Q.says_alone none_)
 
