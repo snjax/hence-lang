@@ -1,37 +1,37 @@
-# Alpha coverage and gas costs
+# Alpha.3 coverage and gas costs
 
-Use this alpha to develop and verify contracts locally. The verifier models a [subset of Cancun](../Hence/EVM) and [nested calls](../Hence/World). Each profile restricts the supported programs, states and environments. Contracts handling real assets require a separate audit.
+Use Hence Alpha.3 to check a proposed implementation against an approved specification. Start with a local contract, then choose a profile that covers the calls, storage and deployment assumptions your protocol needs. The verifier models a subset of the Cancun EVM. A certificate for a model does not certify a live deployment.
 
 ## Verify a contract
 
-Follow the [npm quickstart](index.md#install-hence). Choose a fresh output path.
+After [installing Hence](index.md#install-hence) and copying the examples, run these commands with a fresh output directory.
 
 ```sh
-hence build examples/auto/Claim.hence .work/Claim --engine auto
-hence verify examples/auto/Claim.hence .work/Claim --engine auto
+src=examples/static/Limits.hence
+hence build "$src" .work/Limits --qualify
+hence verify "$src" .work/Limits --qualify
 ```
 
-[Claim](../examples/auto/Claim.hence) demonstrates an event, a conditional debit and a typed error. Give `verify` the approved source independently of the package. The certificate binds that source to specific creation and runtime bytes. Check [economic properties](../scripts/hence.md#model-property) separately. Bytecode can faithfully implement an unsafe specification.
-
-Lean checks the proof. The [trust mode](../scripts/hence.md#solver-trust) determines whether verification may use native evaluation, Z3 or cvc5. Inspect `trust.json` when present, along with the theorem premises.
+[Limits](../examples/static/Limits.hence) caps reservations at 10,000. The compiler must implement the cap, including rejection when a request exceeds the available balance. Read the [conformance record](conformance.md#reading-an-auto-conformance-record) for the creation and runtime hashes, gas conditions and evidence that each method can succeed. Supply the source you reviewed independently of the package.
 
 ## Coverage
 
-* **Fixed** covers [Token](../examples/fixed/Token.lean) and [SharePool](../examples/fixed/SharePool.lean). The checks for 13 SharePool methods cover direct calls and histories assuming distinct allowance keys occupy distinct slots. [Rules](../examples/fixed/SharePool.rules) specify pricing and rounding. A check on a [fixed key set](../examples/fixed/SharePool.scope.json) leaves collisions outside that set open. [Isolation](../Hence/IR/Auto/Batch/Isolation.lean) covers reentrant calls to the pool, including reads during updates.
-* **External code** supports three levels for [external reads](../scripts/hence.md#external-reads). Use an ABI alone, an explicit behavioral assumption or verified code. A signature alone gives no guarantee about the value returned. The project supports [inline and external libraries](../examples/libraries/README.md) and [upgrade checks for state, behavior and proxies](../scripts/hence.md#upgrades-without-data-migration). Arbitrary migrations between storage layouts remain outside this guarantee.
-* **Uniswap V1** has a [specialized Exchange profile](../examples/historical/Exchange.md) for 34 named methods and ETH reception. The [historical comparison](../bench/results/v1-market/README.md) checks specific calls and documents differences in decoding.
-* **Curve 3pool** has a [specialized profile](../examples/historical/ThreePool.md) covering 38 pool methods. The [network proof](../Hence/ThreePool/Linked.lean) links the pool, LP token and three token instances under assumptions about addresses, state and installed code. Coverage of nested calls from the pool does not extend automatically to direct calls to LP `set_name`. A [separate test](../scripts/test_three_pool_queries.py) checks specific query sequences.
+| Choose | Use it for | Check before relying on the result |
+|---|---|---|
+| [Auto](cli.md#inspect-and-build) | Local state, address balances, arithmetic, events and typed errors | `--qualify` adds gas bounds and one successful path per method. The history theorem covers direct calls after successful installation. |
+| [Account book](fixed.md#building-the-token-from-a-specification) | The default build of `Token.hence` | Conservation of supply and correct use of allowances are separate claims. Full allowance histories require coverage and separation of the accessed keys. |
+| [Indexed Auto](cli.md#check-an-indexed-token) | The same token with a collision-free allowance layout | Each new spender receiving a positive grant takes a permanent ID. Exhaustion can reject a new grant. |
+| [Fixed](fixed.md#external-calls-and-trust) and [linked projects](network.md) | Lean contracts, external reads and payments | Check the installed peers, entry policy and state assumptions. A successful ABI response alone cannot establish payment. |
+| [Pool](../examples/pools/projects/Guide.md) | Single-file V1, Liquidity and Stable projects | The compiler supports specific formulas and deployment shapes. The [Stable property](no-arbitrage.md) bounds aggregate committed swaps. |
 
-These certificates cover the generated code. Full equivalence with historical deployments remains open. Receipt comparisons cover the sequences tested.
+### Specialized profiles
+
+The [multi-file engines](../scripts/hence.md#multi-file-protocols) have separate certificates. Market covers 34 named exchange methods and ETH reception. `market-factory` adds creation and registration. ThreePool covers 38 pool methods. `three-pool-linked` also checks the LP token and three asset instances. Review the required addresses, initial states, code images and key separation for each linked claim.
+
+A journal can demonstrate that each pool entry succeeded at least once. It does not establish every possible interaction with external contracts or equivalence to the historical Uniswap V1 and Curve deployments. [Flash loans](flash-policy.md#what-the-proof-covers), [library placement](../scripts/hence.md#inline-and-linked-prices) and [upgrades](../scripts/hence.md#upgrades-without-data-migration) also have specific proof obligations.
 
 ## Gas on Anvil Cancun
 
-Each total includes deployment and all calls in the workload, including reverts. Parent transactions include the gas spent on nested calls. Each competing compiler gets its best measured total from a single build for that workload.
+The [benchmark tables](gas.md#independent-gas-targets) compare deployment and total call gas separately against solc, Solar and Lithe. They split successful calls from reverts and link the individual receipts. The standalone token uses the default account book. The pool workload deploys SharePool and two `Token.lean` instances. Neither measures the indexed token.
 
-| Workload | Fixed | Solar | solc | Lithe |
-|---|---:|---:|---:|---:|
-| [Token v00, 47 calls](../bench/results/token_compilers/README.md) | 1 669 839 | 1 619 267 | 1 704 823 | 1 629 734 |
-| [SharePool, 57 calls](../bench/results/share_pool_compilers/README.md) | 2 806 575 | 2 822 235 | 2 973 469 | 3 001 463 |
-| [PoolLeanOps, pool and two tokens, 62 calls](../bench/results/project_pool/holdout/README.md) | 3 929 322 | 3 962 461 | 4 257 161 | 4 175 801 |
-
-On the holdout workload, PoolLeanOps saves 33,139 gas overall compared with `solar-deploy`. It costs more than `solar-calls` on 31 of 62 calls. The [settings](../bench/results/project_pool/holdout/settings.tsv) were fixed before the run. Results depend on the [workload forecast](../bench/results/share_pool_compilers/profiles/README.md), compiler versions and options. Follow the links in the table for reproduction commands.
+These figures describe the recorded workloads. To determine a sufficient budget for an Auto method, use [the gas proof](verification.md#gas-and-reachability). A cheap benchmark cannot guarantee that a different request will finish.

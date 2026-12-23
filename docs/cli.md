@@ -11,7 +11,7 @@ hence explain "$src" --engine auto
 hence build "$src" "$out" --engine auto
 ```
 
-`explain` reports the contract, profile and method names. Check that the result lists `allocate` and `available`. A successful build produces a checked package.
+`explain` reports the contract, profile and method names. Check that the result lists `allocate` and `available`. A successful build produces a checked package. The proposed layout in `explain` may change during optimization. Inspect the files from the actual build.
 
 | Auto file | What to inspect |
 |---|---|
@@ -30,16 +30,18 @@ hence verify "$src" "$out" --engine auto
 
 Supply the source you reviewed independently. The verifier uses that file to reconstruct the expected claim. A source copy supplied by whoever built the package could describe a different contract.
 
+For a local Auto package, add `--qualify` to both `build` and `verify` to require [gas bounds and successful examples](verification.md#gas-and-reachability). To replay specific paths, save the `witness` object from the `Entry coverage` line and pass `--paths paths.json` to `verify`.
+
 ## Prove a property
 
 The first command checks the specification alone. The second connects the same claim to the verified build.
 
 ```sh
-hence prove "$src" --nondecreasing fees
-hence prove "$src" --nondecreasing fees --package "$out"
+hence prove "$src" --nondecreasing fees --out .work/Fees.lean
+hence prove "$src" --nondecreasing fees --out .work/Fees.lean --check --package "$out"
 ```
 
-Both ask whether fees can decrease across an allowed transition. For an example with two variables see [swap pricing](pool.md#swaps-at-fixed-supply).
+The property requires fees to stay constant or increase across each allowed transition. With `--check`, the verifier compares the saved file to a proof it reconstructs locally and runs its own copy. For an example with two variables see [swap pricing](pool.md#swaps-at-fixed-supply).
 
 To check a theorem about any finite sequence of swaps, run the bundled [no-arbitrage example](no-arbitrage.md). This checks the supplied Lean proof against the Stable model alone.
 
@@ -68,6 +70,28 @@ hence prove "$next" --nondecreasing fees --package "$out"
 ```
 
 Compare the two ABIs before updating your client. A fresh deployment proof does not establish that live balances can migrate to the smaller budget.
+
+## Check an indexed token
+
+[Token.hence](../examples/fixed/Token.hence) uses the [account book](fixed.md#building-the-token-from-a-specification) by default. Select Auto to give each spender a permanent ID on the first positive approval. The verifier proves that distinct owner and spender pairs have distinct slots. The registry holds up to `2^95 − 2` spenders. Clearing an approval keeps the ID.
+
+```sh
+token=examples/fixed/Token.hence
+hence prove "$token" --constant supply --out .work/Supply.lean
+hence build "$token" .work/Indexed --engine auto --qualify
+hence verify "$token" .work/Indexed --engine auto --qualify
+hence prove "$token" --constant supply --out .work/Supply.lean --check --package .work/Indexed
+```
+
+The first command checks the model alone. The last checks that supply stays constant over any finite sequence of direct calls from a valid indexed state, including failed calls. Successful deployment establishes the initial state. If every ID is taken, a positive approval for a new spender may revert. Existing allowances still work. See [indexed storage](conformance.md#indexed-storage).
+
+## Choose another engine
+
+Use `hence explain` to see which profile the source selects. Some profiles require an explicit engine. Keep the same engine and trust policy when verifying the package.
+
+* For a Lean contract that calls a token, try [Collection](fixed.md#build-the-example) with `--engine fixed --trust native`.
+* For a single-file pool with a `deploy` block, use [the pool engine](../scripts/hence.md#single-file-pool-projects). The [Stable example](no-arbitrage.md#run-the-proof) supports `prove --no-round-trip` with or without a package.
+* For the exchange, factory or linked three-asset pool, use the [multi-file commands](../scripts/hence.md#multi-file-protocols). Check the [scope of each certificate](verification.md#linked-contracts).
 
 ## Solver modes
 
