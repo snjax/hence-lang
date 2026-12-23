@@ -33,7 +33,12 @@ structure State where
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
   truths : ExprMap (Bool × Expr) := {}
-  cyclic : Bool := false
+  /-- Terms whose bounds are being computed, with their depth. -/
+  active : ExprMap Nat := {}
+  /-- The outermost active term that the present computation came back to. -/
+  back : Nat := 1000000000
+  /-- Bounds stay valid while the table grows, so a rebuild keeps them until its end. -/
+  keep : Bool := false
   /-- Results of the linear solver on side conditions. -/
   asked : ExprMap (Option Expr) := {}
 
@@ -43,24 +48,35 @@ private def yes : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkCon
 private def L (n : Nat) : Expr := mkNatLit n
 private def C (n : Name) (as : Array Expr) : Expr := mkAppN (mkConst n) as
 
+/-- Starts the computation for a term. -/
+private def enter (tag : Expr) : M (Nat × Nat) := do
+  let s ← get
+  let d := s.active.size
+  set {s with active := s.active.insert tag d, back := 1000000000}
+  return (d,s.back)
+
+/-- Ends it. The result is final unless it depends on a term further out that is not done. -/
+private def leave (tag : Expr) (d outer : Nat) : M Bool := do
+  let s ← get
+  let done := d ≤ s.back
+  set {s with active := s.active.erase tag, back := if done then outer else min outer s.back}
+  return done
+
 mutual
 /-- Least known literal `n` with a proof of `e ≤ n`. -/
 partial def hi (e : Expr) : M (Option (Nat × Expr)) := do
   if let some n := lit? e then return some (n,C ``hi_lit #[e,L n,yes])
-  if let some r := (← get).hi[e]? then
-    if r.isNone then modify ({· with cyclic := true})
-    return r
-  modify fun s => {s with hi := s.hi.insert e none}
-  let outer := (← get).cyclic
-  modify ({· with cyclic := false})
+  if let some r := (← get).hi[e]? then return r
+  let tag := mkApp (mkConst `hi) e
+  if let some d := (← get).active[tag]? then
+    modify fun s => {s with back := min s.back d}
+    return none
+  let (d,outer) ← enter tag
   let mut best ← hiShape e
   for (t,pf) in (← get).above.getD e #[] do
     if let some (n,p) ← hi t then
       if best.all (n < ·.1) then best := some (n,C ``hi_trans #[e,t,L n,pf,p])
-  let cyclic := (← get).cyclic
-  modify fun s => {s with
-    hi := if cyclic || best.isNone then s.hi.erase e else s.hi.insert e best
-    cyclic := cyclic || outer}
+  if ← leave tag d outer then modify fun s => {s with hi := s.hi.insert e best}
   return best
 
 partial def hiShape (e : Expr) : M (Option (Nat × Expr)) := do
@@ -148,13 +164,16 @@ partial def lo (e : Expr) : M (Nat × Expr) := do
   if let some n := lit? e then return (n,C ``lo_lit #[e,L n,yes])
   if let some r := (← get).lo[e]? then return r
   let zero := (0,C ``lo_zero #[e])
-  modify fun s => {s with lo := s.lo.insert e zero}
+  let tag := mkApp (mkConst `lo) e
+  if let some d := (← get).active[tag]? then
+    modify fun s => {s with back := min s.back d}
+    return zero
+  let (d,outer) ← enter tag
   let mut best ← loShape e zero
   for (t,pf) in (← get).below.getD e #[] do
     let (n,p) ← lo t
     if best.1 < n then best := (n,C ``Nat.le_trans #[L n,t,e,p,pf])
-  -- A zero may only mean that the term is being computed.
-  modify fun s => {s with lo := if best.1 = 0 then s.lo.erase e else s.lo.insert e best}
+  if ← leave tag d outer then modify fun s => {s with lo := s.lo.insert e best}
   return best
 
 partial def loShape (e : Expr) (zero : Nat × Expr) : M (Nat × Expr) := do
@@ -353,6 +372,7 @@ def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
 its time has no limit and grows quickly with the number of cases. -/
 def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+
 
 /-- Terms that a linear solver treats as unknowns. -/
 partial def linearAtoms (e : Expr) (acc : ExprSet := {}) : ExprSet :=

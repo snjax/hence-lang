@@ -125,8 +125,8 @@ def Spec.json (p : Spec) : Lean.Json := .mkObj
    ("constructor",p.creation.json),("methods",Spec.list Spec.Method.json p.methods),
    ("receive",match p.receive with | some m => m.json | none => .null)]
 
-/-- For `hence explain`. The list can contain conditions that never occur. `place`
-    gives a line of the source. A file is named if it is not the main one. -/
+/-- For `hence explain`. The list is complete for valid states whose entries fit
+    into one word. It can contain conditions that never occur. `place` gives a line of the source. A file is named if it is not the main one. -/
 def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n => (none,n)) : Lean.Json :=
   let row : String × String × Nat → Lean.Json := fun (kind,condition,line) =>
     let (file,line) := if line == 0 then (none,0) else place line
@@ -134,6 +134,6 @@ def Spec.revertsJson (p : Spec) (place : Nat → Option String × Nat := fun n =
       (file.map fun f => ("file",Lean.Json.str f)).toList)
   Spec.list (fun (name,rs) => .mkObj [("signature",.str name),("reverts",Spec.list row
     ((rs.map fun r => (r.cause.kind,r.condition p,r.line)).eraseDups ++
-      [("gas","less gas than the proved bound",0)]))]) p.reverts
+      [("gas","less gas than the proved bound",0)]))]) p.remaining
 
 end Hence.Core
