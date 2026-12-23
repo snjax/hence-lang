@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Plan
 
 namespace Hence.Market.Direct
@@ -43,16 +44,16 @@ theorem beforeEtherOut (ok : (env d).Valid) :
   exact .refl _
 
 theorem beforeTokenIn :
-    ReadPath code d ⟨2447,[to],m⟩ 31 ⟨1242,[r,d.balance,arg d 4,2461,to],m⟩ := by
-  walk dest,push2 2461,push1 4,arg,selfbalance,zero
+    ReadPath code d ⟨2447,[to],m⟩ 31 ⟨1242,[r,d.balance,arg d 4,Layout.tiPrice,to],m⟩ := by
+  walk dest,push2 Layout.tiPrice,push1 4,arg,selfbalance,zero
   refine ReadPath.first (ReadPath.load (by decide +kernel) (by simp [len]) (x:=r)
     (by simpa using rd) (by simp)) (by decide) ?_
   walk push2 1242,jump
   exact .refl _
 
 theorem beforeTokenOut :
-    ReadPath code d ⟨2504,[to],m⟩ 31 ⟨1284,[r,d.balance,arg d 4,2518,to],m⟩ := by
-  walk dest,push2 2518,push1 4,arg,selfbalance,zero
+    ReadPath code d ⟨Layout.toReserve,[to],m⟩ 31 ⟨1284,[r,d.balance,arg d 4,Layout.toPrice,to],m⟩ := by
+  walk dest,push2 Layout.toPrice,push1 4,arg,selfbalance,zero
   refine ReadPath.first (ReadPath.load (by decide +kernel) (by simp [len]) (x:=r)
     (by simpa using rd) (by simp)) (by decide) ?_
   walk push2 1284,jump

@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Collect
 import Hence.Market.Price
 
@@ -34,13 +35,13 @@ def limit (d : Snapshot) (k : Kind) (s : DSL.State) (tr : Trace) (peer : Address
   fun rs => settle (ambient d) s d.caller peer.val (k.order d.input) false rs tr n v
 
 theorem minEther (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2800,[eth,peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.riPrice,[eth,peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (side : k.exact = .input)
     (addr : (k.order (snapshot p).input).recipient.getD (snapshot p).caller = recipient.val) :
     Checks o p tr (limit (snapshot p) k o.source tr peer (word (snapshot p).input 4) eth) := by
   let i := (snapshot p).input
-  have path : ReadPath code (snapshot p) ⟨2800,[eth,peer.val,recipient.val],m⟩ 26
-      ⟨if word i 68 > eth then 63 else 2809,[eth,peer.val,recipient.val],m⟩ :=
+  have path : ReadPath code (snapshot p) ⟨Layout.riPrice,[eth,peer.val,recipient.val],m⟩ 26
+      ⟨if word i 68 > eth then 63 else Layout.Path.collectI.start,[eth,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.minEther i e s eth peer.val recipient.val m
   have e : (k.order (snapshot p).input).exact = .input := side
   by_cases bad : word i 68 > eth
@@ -50,8 +51,8 @@ theorem minEther (h : Live o p o.source)
     simp only [limit,settle,e,off,↓reduceIte]; rfl
   rw [ite_eq_right bad] at path
   have ok : (k.order (snapshot p).input).etherLimit ≤ eth := Nat.le_of_not_gt bad
-  have buy : ReadPath code (snapshot p) ⟨2809,[eth,peer.val,recipient.val],m⟩ 20
-      ⟨1395,[word i 4,2819,eth,peer.val,recipient.val],m⟩ :=
+  have buy : ReadPath code (snapshot p) ⟨Layout.Path.collectI.start,[eth,peer.val,recipient.val],m⟩ 20
+      ⟨1395,[word i 4,Layout.riCollected,eth,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.collectI i e s eth peer.val recipient.val m
   refine Checks.follow h cpu (path.trans buy) ?_
   unfold limit; simp only [settle,e,addr,ok,↓reduceIte]
@@ -63,14 +64,14 @@ private theorem within (n eth x y : Nat) :
   split <;> split <;> simp <;> omega
 
 theorem maxima (h : Live o p o.source)
-    (cpu : p.cpu = ⟨3114,[v,n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.roPrice,[v,n,peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (side : k.exact = .output)
     (addr : (k.order (snapshot p).input).recipient.getD (snapshot p).caller = recipient.val) :
     Checks o p tr (limit (snapshot p) k o.source tr peer n v) := by
   let i := (snapshot p).input
-  have path : ReadPath code (snapshot p) ⟨3114,[v,n,peer.val,recipient.val],m⟩ 41
+  have path : ReadPath code (snapshot p) ⟨Layout.roPrice,[v,n,peer.val,recipient.val],m⟩ 41
       ⟨if n ≤ (k.order (snapshot p).input).etherLimit ∧ v ≤ (k.order (snapshot p).input).limit
-        then 3129 else 63,[v,n,peer.val,recipient.val],m⟩ := by
+        then Layout.Path.collectO.start else 63,[v,n,peer.val,recipient.val],m⟩ := by
     apply plain
     intro e s _
     have check := Paths.maxima i e s v n peer.val recipient.val m
@@ -79,8 +80,8 @@ theorem maxima (h : Live o p o.source)
   have e : (k.order (snapshot p).input).exact = .output := side
   split at path
   next ok =>
-    have buy : ReadPath code (snapshot p) ⟨3129,[v,n,peer.val,recipient.val],m⟩ 17
-        ⟨1395,[v,3137,v,n,peer.val,recipient.val],m⟩ :=
+    have buy : ReadPath code (snapshot p) ⟨Layout.Path.collectO.start,[v,n,peer.val,recipient.val],m⟩ 17
+        ⟨1395,[v,Layout.roCollected,v,n,peer.val,recipient.val],m⟩ :=
       plain fun e s _ => Paths.collectO i e s v n peer.val recipient.val m
     refine Checks.follow h cpu (path.trans buy) ?_
     unfold limit; simp only [settle,e,addr,ok.1,ok.2,↓reduceIte]

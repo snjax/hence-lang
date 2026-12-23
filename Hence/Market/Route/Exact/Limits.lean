@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Exact.Pay
 import Hence.Market.Route.Limits
 
@@ -27,11 +28,11 @@ def minimum (j : State) (p : Process) (asset peer recipient : Address) (eth : Na
     low j p (26+20) (collect j q asset .input n eth peer recipient)
 
 theorem minimum_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨2800,[eth,peer.val,recipient.val],m⟩) (mem : m.length = 64) (j : State) :
+    (cpu : p.cpu = ⟨Layout.riPrice,[eth,peer.val,recipient.val],m⟩) (mem : m.length = 64) (j : State) :
     eval j p = minimum j p asset peer recipient eth := by
   let i := (snapshot p).input
-  have path : ReadPath code (snapshot p) ⟨2800,[eth,peer.val,recipient.val],m⟩ 26
-      ⟨if word i 68 > eth then 63 else 2809,[eth,peer.val,recipient.val],m⟩ :=
+  have path : ReadPath code (snapshot p) ⟨Layout.riPrice,[eth,peer.val,recipient.val],m⟩ 26
+      ⟨if word i 68 > eth then 63 else Layout.Path.collectI.start,[eth,peer.val,recipient.val],m⟩ :=
     plain fun e s _ => Paths.minEther i e s eth peer.val recipient.val m
   unfold minimum
   dsimp only
@@ -41,8 +42,8 @@ theorem minimum_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source 
     exact reject h cpu path (by simp) j
   next good =>
     rw [ite_eq_right (show ¬ word i 68 > eth from good)] at path
-    have buy : ReadPath code (snapshot p) ⟨2809,[eth,peer.val,recipient.val],m⟩ 20
-        ⟨1395,[word i 4,2819,eth,peer.val,recipient.val],m⟩ :=
+    have buy : ReadPath code (snapshot p) ⟨Layout.Path.collectI.start,[eth,peer.val,recipient.val],m⟩ 20
+        ⟨1395,[word i 4,Layout.riCollected,eth,peer.val,recipient.val],m⟩ :=
       plain fun e s _ => Paths.collectI i e s eth peer.val recipient.val m
     rw [cpu]
     exact Market.Exact.adv ((path.trans buy) p h.img rfl cpu)
@@ -62,11 +63,11 @@ private theorem within (n eth x y : Nat) :
   split <;> split <;> simp <;> omega
 
 theorem maximum_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨3114,[n,eth,peer.val,recipient.val],m⟩) (mem : m.length = 64) (j : State) :
+    (cpu : p.cpu = ⟨Layout.roPrice,[n,eth,peer.val,recipient.val],m⟩) (mem : m.length = 64) (j : State) :
     eval j p = maximum j p asset peer recipient n eth := by
   let i := Pure.input p.env
-  have path : ReadPath code (snapshot p) ⟨3114,[n,eth,peer.val,recipient.val],m⟩ 41
-      ⟨if eth ≤ word i 68 ∧ n ≤ word i 36 then 3129 else 63,[n,eth,peer.val,recipient.val],m⟩ := by
+  have path : ReadPath code (snapshot p) ⟨Layout.roPrice,[n,eth,peer.val,recipient.val],m⟩ 41
+      ⟨if eth ≤ word i 68 ∧ n ≤ word i 36 then Layout.Path.collectO.start else 63,[n,eth,peer.val,recipient.val],m⟩ := by
     apply plain
     intro e s _
     have check := Paths.maxima i e s n eth peer.val recipient.val m
@@ -77,8 +78,8 @@ theorem maximum_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source 
   split
   next ok =>
     rw [ite_eq_left (show eth ≤ word i 68 ∧ n ≤ word i 36 from ok)] at path
-    have buy : ReadPath code (snapshot p) ⟨3129,[n,eth,peer.val,recipient.val],m⟩ 17
-        ⟨1395,[n,3137,n,eth,peer.val,recipient.val],m⟩ :=
+    have buy : ReadPath code (snapshot p) ⟨Layout.Path.collectO.start,[n,eth,peer.val,recipient.val],m⟩ 17
+        ⟨1395,[n,Layout.roCollected,n,eth,peer.val,recipient.val],m⟩ :=
       plain fun e s _ => Paths.collectO i e s n eth peer.val recipient.val m
     rw [cpu]
     exact Market.Exact.adv ((path.trans buy) p h.img rfl cpu)

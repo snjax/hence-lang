@@ -81,18 +81,18 @@ theorem fetch (h : Live o p o.source) (cpu : p.cpu = ⟨Layout.query,x::ret::xs,
         (of_decide_eq_true fit)
 
 theorem reserveInput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2778,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
+    (cpu : p.cpu = ⟨Layout.routeInputPricing,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
     (cash : (snapshot p).balance < 2^256) (positive : 0 < word (snapshot p).input 4)
     (side : k.exact = .input)
     (addr : (k.order (snapshot p).input).recipient.getD (snapshot p).caller = recipient.val) :
     Checks o p tr (fun rs => priced (ambient (snapshot p)) o.source (snapshot p).caller peer.val
       (k.order (snapshot p).input) false (word (snapshot p).input 4) rs tr) := by
-  have path : ReadPath code (snapshot p) ⟨2778,[peer.val,recipient.val],m⟩ 17
-      ⟨Layout.query,[peer.val,2786,recipient.val],m⟩ :=
+  have path : ReadPath code (snapshot p) ⟨Layout.routeInputPricing,[peer.val,recipient.val],m⟩ 17
+      ⟨Layout.query,[peer.val,Layout.riReserve,recipient.val],m⟩ :=
     plain fun e s _ => Paths.queryInput _ _ _ _ _ _
   refine Checks.follow h cpu path ?_
   unfold priced
-  refine fetch (h.step _ _) (x:=peer.val) (xs:=[recipient.val]) (ret:=2786) rfl mem
+  refine fetch (h.step _ _) (x:=peer.val) (xs:=[recipient.val]) (ret:=Layout.riReserve) rfl mem
     (by simp) (by rw [destinations]; decide) _ ?_
   intro q r live snap cpu' size load fit
   change snapshot q = snapshot p at snap
@@ -104,22 +104,22 @@ theorem reserveInput (h : Live o p o.source)
   exact proof
 
 theorem reserveOutput (h : Live o p o.source)
-    (cpu : p.cpu = ⟨3087,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.Path.queryOutput.start,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = n)
     (cash : (snapshot p).balance < 2^256) (fit : n < 2^256)
     (side : k.exact = .output)
     (addr : (k.order (snapshot p).input).recipient.getD (snapshot p).caller = recipient.val) :
     Checks o p tr (fun rs => priced (ambient (snapshot p)) o.source (snapshot p).caller peer.val
       (k.order (snapshot p).input) false n rs tr) := by
-  have path : ReadPath code (snapshot p) ⟨3087,[peer.val,recipient.val],m⟩ 22
-      ⟨Layout.query,[n,3097,peer.val,recipient.val],m⟩ := by
+  have path : ReadPath code (snapshot p) ⟨Layout.Path.queryOutput.start,[peer.val,recipient.val],m⟩ 22
+      ⟨Layout.query,[n,Layout.roReserve,peer.val,recipient.val],m⟩ := by
     refine plain fun e s _ => ?_
     have ready := Paths.queryOutput (snapshot p).input e s peer.val recipient.val m (by omega)
     rw [List.drop_zero,load] at ready
     exact ready
   refine Checks.follow h cpu path ?_
   unfold priced
-  refine fetch (h.step _ _) (x:=n) (xs:=[peer.val,recipient.val]) (ret:=3097) rfl (by omega)
+  refine fetch (h.step _ _) (x:=n) (xs:=[peer.val,recipient.val]) (ret:=Layout.roReserve) rfl (by omega)
     (by simp) (by rw [destinations]; decide) _ ?_
   intro q r live snap cpu' size load' reserve
   change snapshot q = snapshot p at snap

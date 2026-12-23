@@ -30,20 +30,20 @@ theorem Checks.limit {f g : EVM.Frame} {fee fail : Nat} {ok : Prop} [Decidable o
   rw [rejected]
   exact .rejected rfl
 
-private theorem payout_ite (limit result : Nat) (ok bad : DSL.Exchange.Full.Liquidity.Verdict) :
-    (if payoutStrict && result == limit then bad else if limit ≤ result then ok else bad) =
-      if payoutOK limit result then ok else bad := by
-  unfold payoutOK
+private theorem payout_ite (strict : Bool) (limit result : Nat) (ok bad : DSL.Exchange.Full.Liquidity.Verdict) :
+    (if strict && result == limit then bad else if limit ≤ result then ok else bad) =
+      if withinPrice strict limit result then ok else bad := by
+  unfold withinPrice
   by_cases eq : result = limit
-  · by_cases strict : payoutStrict = true <;> simp [strict,eq]
+  · cases strict <;> simp [eq]
   · simp [eq, show limit < result ↔ limit ≤ result by omega]
 
-private theorem Checks.payoutLimit {f g : EVM.Frame} {fee fail limit result : Nat}
+private theorem Checks.payoutLimit {strict : Bool} {f g : EVM.Frame} {fee fail limit result : Nat}
     {model : Model} (h : Live o p o.source) (snap : snapshot p = d) (cpu : p.cpu = f)
-    (path : Reaches d f g (decide (payoutOK limit result)) fee fail)
-    (next : payoutOK limit result → Checks o (World.Execution.next p fee g p.journal) tr model) :
+    (path : Reaches d f g (decide (withinPrice strict limit result)) fee fail)
+    (next : withinPrice strict limit result → Checks o (World.Execution.next p fee g p.journal) tr model) :
     Checks o p tr (fun rs =>
-      if payoutStrict && result == limit then stop o.source rs tr
+      if strict && result == limit then stop o.source rs tr
       else if limit ≤ result then model rs else stop o.source rs tr) := by
   simp only [payout_ite]
   exact Checks.limit h snap cpu path next
@@ -63,7 +63,7 @@ theorem Checks.settle (h : Live o p o.source) (snap : snapshot p = d)
   all_goals simp only [Arm.order,Order.strict,settleAt,Bool.false_and,Bool.false_eq_true,↓reduceIte]
   case receive =>
     have yes : p.env.data.length = 0 := silent.mp rfl
-    refine Checks.payoutLimit (model:=fun rs => sellETH o.source false p.env.sender.val
+    refine Checks.payoutLimit (strict:=payoutStrict) (model:=fun rs => sellETH o.source false p.env.sender.val
       p.env.sender.val p.env.value n [] rs tr) h rfl cpu
       (etherInput (snapshot p) m n p.env.sender.val 1) ?_
     intro _
@@ -74,7 +74,7 @@ theorem Checks.settle (h : Live o p o.source) (snap : snapshot p = d)
     exact finish
   case ether.input tx =>
     have no : p.env.data.length ≠ 0 := fun e => by cases silent.mpr e
-    refine Checks.payoutLimit (model:=fun rs => sellETH o.source false p.env.sender.val
+    refine Checks.payoutLimit (strict:=payoutStrict) (model:=fun rs => sellETH o.source false p.env.sender.val
       to.val p.env.value n [n] rs tr) h rfl cpu
       (etherInput (snapshot p) m n to.val (arg (snapshot p) 4)) ?_
     intro _
@@ -95,13 +95,14 @@ theorem Checks.settle (h : Live o p o.source) (snap : snapshot p = d)
     intro paid
     exact Checks.refunding (to:=to) (m:=m) (h.step _ _) rfl mem bounds.1 rfl no paid fits
   case token.input tx =>
-    refine Checks.limit (model:=fun rs => sellToken (env (snapshot p)) o.source false
+    refine Checks.payoutLimit (strict:=saleStrict .input) (model:=fun rs => sellToken (env (snapshot p)) o.source false
       p.env.sender.val to.val (arg (snapshot p) 4) n n rs tr) h rfl cpu
       (tokensIn (snapshot p) m n to.val) ?_
     intro _
     exact Checks.payTokens (to:=to) (m:=m) (h.step _ _) rfl mem bounds.1 rfl
   case token.output tx =>
-    refine Checks.limit (model:=fun rs => sellToken (env (snapshot p)) o.source false
+    simp only [Bool.beq_comm (a:=n)]
+    refine Checks.payoutLimit (strict:=saleStrict .output) (model:=fun rs => sellToken (env (snapshot p)) o.source false
       p.env.sender.val to.val n (arg (snapshot p) 4) n rs tr) h rfl cpu
       (tokensOut (snapshot p) m n to.val) ?_
     intro _

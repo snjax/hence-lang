@@ -71,7 +71,7 @@ def specialization():
     files["ExchangeActions.hence"] = files["ExchangeActions.hence"].replace(
         b"require tokens >= minTokens", b"require tokens > minTokens")
     wanted, local = market_fee.operands(files, model=True)
-    assert wanted == (998, 1000, 1, 255, 1) and local == (997, 1000, 0, 10**9, 0)
+    assert wanted == (998, 1000, 1, 255, 1, 0, 0) and local == (997, 1000, 0, 10**9, 0, 0, 0)
     with TemporaryDirectory() as tmp:
         stage = Path(tmp)
         package.write(package.read(SOURCE, package.SOURCES), stage / market_fee.TEMPLATE.parent)

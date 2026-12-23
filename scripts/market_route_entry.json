@@ -3,6 +3,7 @@
   "labels":"../backend/market.json",
   "namespace":"Hence.Market.Route.Paths",
   "imports":["Hence.Market.Code","Hence.Proof.Blocks","Hence.Proof.MemOps"],
+  "scan_region":true,
   "fragments":[
     ["gateTSI","tokenToTokenSwapInput","tokenToTokenSwapInput.body","sig"],
     ["gateESI","tokenToExchangeSwapInput","tokenToExchangeSwapInput.body","sig"],

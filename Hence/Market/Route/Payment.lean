@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Route.Run
 import Hence.Market.Liquidity.Locked
 import Hence.Market.PeerReady
@@ -63,7 +64,7 @@ def purchase (p : Process) (mode : Mode) (eth n : Nat) (s : DSL.State) (tr : Tra
 private theorem ending (mode : Mode) (d : Snapshot) (eth : Nat) (peer recipient : Address)
     (m : Bytes) (room : 32 ≤ m.length) (load : EVM.read 32 (m.drop 0) = n) :
     ReadPath code d ⟨mode.pc+2+9,mode.stack eth peer recipient [],m⟩ (charge mode)
-      ⟨2553,[sold mode d.input,eth,answer mode n,peer.val,recipient.val],m⟩ := by
+      ⟨Layout.ethPaid,[sold mode d.input,eth,answer mode n,peer.val,recipient.val],m⟩ := by
   refine plain fun e s _ => ?_
   cases mode
   · have h := Paths.paidI d.input e s eth peer.val recipient.val m room
@@ -80,7 +81,7 @@ theorem purchased (h : Live o p o.source)
   have post := ending mode (snapshot p) eth peer recipient p.cpu.memory room ((congrArg (EVM.read 32) (List.drop_zero (l:=p.cpu.memory))).trans load)
   rw [←pc,←stack] at post
   have path := post p h.img rfl rfl
-  let q := next p (charge mode) ⟨2553,[sold mode (snapshot p).input,eth,answer mode n,peer.val,recipient.val],p.cpu.memory⟩ p.journal
+  let q := next p (charge mode) ⟨Layout.ethPaid,[sold mode (snapshot p).input,eth,answer mode n,peer.val,recipient.val],p.cpu.memory⟩ p.journal
   exact path.finish (ethPaid (p:=q) (tail:=[peer.val,recipient.val]) h.img rfl (by simp) room h.rw j)
 
 theorem purchased_check (h : Live o p o.source)

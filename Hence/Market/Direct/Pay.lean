@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Send
 import Hence.DSL.Exchange.Trade.Spec
 
@@ -18,7 +19,7 @@ theorem Checks.pay {k : List DSL.Service.Answer → Trace → Verdict}
     (h : Live o p o.source)
     (cpu : p.cpu = ⟨pc,0::to.val::amount::0::0::0::0::tail,m⟩)
     (mem : m.length = 64) (wide : tail.length ≤ 1017)
-    (whereAt : pc = 2348 ∨ pc = 2540)
+    (whereAt : pc = 2348 ∨ pc = Layout.sendEth)
     (again : ∀ q : Process, Live o q o.source → q.cpu = ⟨pc+5,tail,m⟩ →
       q.env = {p.env with gas := q.env.gas} → ∀ t, Checks o q t (fun rs => k rs t)) :
     Checks o p tr (fun rs => pay o.source false rs tr to.val amount k) := by

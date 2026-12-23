@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.ExactToken
 import Hence.Market.Direct.Send
 import Hence.Market.Exact.Send
@@ -14,7 +15,7 @@ variable {o : Origin} {p : Process} {m : Bytes} {tail : List Nat}
 private theorem sentExact (h : Live o p o.source)
     (cpu : p.cpu = ⟨pc,0::to.val::amount::0::0::0::0::tail,m⟩)
     (mem : m.length = 64) (wide : tail.length ≤ 1017)
-    (whereAt : pc = 2348 ∨ pc = 2540)
+    (whereAt : pc = 2348 ∨ pc = Layout.sendEth)
     (k : Process → Option Outcome)
     (again : ∀ q : Process, Live o q o.source → q.cpu = ⟨pc+5,tail,m⟩ →
       q.env = {p.env with gas := q.env.gas} → eval o.entry q = k q) :
@@ -38,17 +39,17 @@ private theorem sentExact (h : Live o p o.source)
 def payout (j : State) (token : Address) (sold bought n : Nat) (to : Address)
     (p : Process) : Option Outcome :=
   let tail := [sold,bought,n,to.val]
-  let q := next p 17 ⟨2540,0::to.val::bought::0::0::0::0::tail,p.cpu.memory⟩ p.journal
+  let q := next p 17 ⟨Layout.sendEth,0::to.val::bought::0::0::0::0::tail,p.cpu.memory⟩ p.journal
   Exact.low j p 17 (Exact.send j q to bought tail (collect j token sold bought n to))
 
 theorem paidOut (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2532,[sold,bought,n,to.val],m⟩)
+    (cpu : p.cpu = ⟨Layout.payEth,[sold,bought,n,to.val],m⟩)
     (mem : m.length = 64) (fit : sold < 2^256) :
     eval o.entry p = payout o.entry (asset o.source h.valid) sold bought n to p := by
   unfold payout
   rw [show p.cpu.memory = m by rw [cpu]]
   apply Exact.adv (sendEther (snapshot p) m n to.val sold bought p h.img rfl cpu)
-  refine sentExact (to:=to) (pc:=2540) (m:=m) (tail:=[sold,bought,n,to.val])
+  refine sentExact (to:=to) (pc:=Layout.sendEth) (m:=m) (tail:=[sold,bought,n,to.val])
     (h.step _ _) rfl mem (by simp) (.inr rfl) _ ?_
   intro q live pos _
   exact collected (to:=to) live pos mem fit

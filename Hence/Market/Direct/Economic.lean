@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Plan
 import Hence.World.GateWrites
 
@@ -63,7 +64,7 @@ theorem tokenInput :
   exact .refl _
 
 theorem tokenOutput :
-    Reaches d ⟨2478,[to],[]⟩ ⟨2492,[to],[]⟩
+    Reaches d ⟨Layout.tokenOutput,[to],[]⟩ ⟨Layout.acquireTO,[to],[]⟩
       (decide (d.time ≤ arg d 68 ∧ 0 < arg d 4)) 37 := by
   apply Reaches.guarded (by simp)
   walk dest,push1 68,arg,timestamp,gt,push1 4,arg,iszero,lor,push1 63,branch

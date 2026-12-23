@@ -16,9 +16,12 @@ def fragments(code, labels):
     # counts. Only the ETH input path carries its limit below the result.
     specs = [(label + str(n), label, {"run": n},
               "x l t" if label == "eiPrice" and n == 0 else "x t", ["*"])
-             for label, count in (("eiPrice", 2), ("eoPrice", 3), ("noRefund", 1),
-                                  ("tiPrice", 2), ("toPrice", 2))
+             for label, count in (("eiPrice", 2), ("eoPrice", 3), ("noRefund", 1))
              for n in range(count)]
+    # Each checked continuation starts a new labelled region after the JUMPI.
+    for stem in ("ti", "to"):
+        specs.append((stem + "Price0", stem + "Price", {"run": 0}, "x t", ["*"]))
+        specs.append((stem + "Price1", stem + "Checked", {"run": 0}, "x t", ["*"]))
     return segments.resolve(code, labels, specs)
 
 

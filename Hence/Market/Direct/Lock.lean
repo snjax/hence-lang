@@ -52,7 +52,7 @@ theorem toQuery (d : Snapshot) (k : Arm) :
     exact .refl _
   · walk push2 2447,swap,push2 Layout.query,jump
     exact .refl _
-  · walk push2 2504,swap,push2 Layout.query,jump
+  · walk push2 Layout.toReserve,swap,push2 Layout.query,jump
     exact .refl _
   · walk push2 2240,swap,push2 Layout.query,jump
     exact .refl _

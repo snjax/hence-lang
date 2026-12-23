@@ -48,21 +48,21 @@ theorem read_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = a
   exact proof.trans (congrArg (k q) kept.mload.symm)
 
 def reserveIn (j : State) (p : Process) (asset peer recipient : Address) :=
-  let q := Gate.back p Layout.query [peer.val,2786,recipient.val] 17
-  low j p 17 (read j q asset peer.val 2786 [recipient.val]
+  let q := Gate.back p Layout.query [peer.val,Layout.riReserve,recipient.val] 17
+  low j p 17 (read j q asset peer.val Layout.riReserve [recipient.val]
     (fun t => inputPrice j t asset peer recipient))
 
 theorem reserveIn_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨2778,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
+    (cpu : p.cpu = ⟨Layout.routeInputPricing,[peer.val,recipient.val],m⟩) (mem : m.length ≤ 64)
     (cash : (snapshot p).balance < 2^256) (positive : 0 < word (snapshot p).input 4)
     (j : State) : eval j p = reserveIn j p asset peer recipient := by
-  have path : ReadPath code (snapshot p) ⟨2778,[peer.val,recipient.val],m⟩ 17
-      ⟨Layout.query,[peer.val,2786,recipient.val],m⟩ :=
+  have path : ReadPath code (snapshot p) ⟨Layout.routeInputPricing,[peer.val,recipient.val],m⟩ 17
+      ⟨Layout.query,[peer.val,Layout.riReserve,recipient.val],m⟩ :=
     plain fun e s _ => Paths.queryInput _ _ _ _ _ _
   unfold reserveIn Gate.back
   rw [cpu]
   refine Market.Exact.adv (path p h.img rfl cpu) ?_
-  refine read_eq (h.step _ _) token (x:=peer.val) (xs:=[recipient.val]) (ret:=2786) rfl mem
+  refine read_eq (h.step _ _) token (x:=peer.val) (xs:=[recipient.val]) (ret:=Layout.riReserve) rfl mem
     (by simp) (by rw [destinations]; decide) j _ ?_
   intro q r live snap post size load fit
   change snapshot q = snapshot p at snap
@@ -70,16 +70,16 @@ theorem reserveIn_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sourc
     (snap.symm ▸ cash) (snap.symm ▸ positive) j
 
 def reserveOut (j : State) (p : Process) (asset peer recipient : Address) (n : Nat) :=
-  let q := Gate.back p Layout.query [n,3097,peer.val,recipient.val] 22
-  low j p 22 (read j q asset n 3097 [peer.val,recipient.val]
+  let q := Gate.back p Layout.query [n,Layout.roReserve,peer.val,recipient.val] 22
+  low j p 22 (read j q asset n Layout.roReserve [peer.val,recipient.val]
     (fun t r => outputPrice j t asset peer recipient r n))
 
 theorem reserveOut_eq (h : Live o p o.source) (token : DSL.Exchange.token o.source = asset.val)
-    (cpu : p.cpu = ⟨3087,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
+    (cpu : p.cpu = ⟨Layout.Path.queryOutput.start,[peer.val,recipient.val],m⟩) (mem : m.length = 64)
     (load : EVM.read 32 m = n) (cash : (snapshot p).balance < 2^256) (fit : n < 2^256)
     (j : State) : eval j p = reserveOut j p asset peer recipient n := by
-  have path : ReadPath code (snapshot p) ⟨3087,[peer.val,recipient.val],m⟩ 22
-      ⟨Layout.query,[n,3097,peer.val,recipient.val],m⟩ := by
+  have path : ReadPath code (snapshot p) ⟨Layout.Path.queryOutput.start,[peer.val,recipient.val],m⟩ 22
+      ⟨Layout.query,[n,Layout.roReserve,peer.val,recipient.val],m⟩ := by
     refine plain fun e s _ => ?_
     have ready := Paths.queryOutput (snapshot p).input e s peer.val recipient.val m (by omega)
     rw [List.drop_zero,load] at ready
@@ -87,7 +87,7 @@ theorem reserveOut_eq (h : Live o p o.source) (token : DSL.Exchange.token o.sour
   unfold reserveOut Gate.back
   rw [cpu]
   refine Market.Exact.adv (path p h.img rfl cpu) ?_
-  refine read_eq (h.step _ _) token (x:=n) (xs:=[peer.val,recipient.val]) (ret:=3097) rfl (by omega)
+  refine read_eq (h.step _ _) token (x:=n) (xs:=[peer.val,recipient.val]) (ret:=Layout.roReserve) rfl (by omega)
     (by simp) (by rw [destinations]; decide) j _ ?_
   intro q r live snap post size load' reserve
   change snapshot q = snapshot p at snap

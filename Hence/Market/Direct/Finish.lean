@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Run
 import Hence.DSL.Exchange.Trade.Spec
 
@@ -67,7 +68,7 @@ theorem Checks.etherLog (h : Live o p o.source)
   · rw [← tokenEncoding]; rfl
 
 theorem Checks.tokenLog (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2553,[sold,bought,n,to],m⟩)
+    (cpu : p.cpu = ⟨Layout.ethPaid,[sold,bought,n,to],m⟩)
     (space : 32 ≤ m.length) :
     Checks o p tr (fun rs =>
       accept o.source false rs tr "EthPurchase" p.env.sender.val sold bought [n]) := by

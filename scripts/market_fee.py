@@ -34,6 +34,10 @@ open DSL.Exchange.Full.Liquidity.Term in
   let some strict := DSL.Exchange.Full.Trade.payoutStrict? p |
     throw (IO.userError "Different Exchange model: missing payout guard")
   IO.println s!"PAYOUT {strict.toNat} {DSL.Exchange.Full.Trade.payoutStrict.toNat}"
+  for side in [DSL.Exchange.Exact.input, .output] do
+    let some mode := DSL.Exchange.Full.Trade.saleStrict? p side |
+      throw (IO.userError "Different Exchange model: expected a shared token sale bound")
+    IO.println s!"SALE {mode.toNat} {(DSL.Exchange.Full.Trade.saleStrict side).toNat}"
   IO.println s!"FLOOR {x.strict.toNat} {x.amount} {defaultFloor.strict.toNat} {defaultFloor.amount}"
 """
     else:
@@ -63,7 +67,9 @@ open DSL.Exchange.Full.Liquidity.Term in
             raise ValueError("Different Exchange model: effective initial payment exceeds PUSH4")
     line, = [s for s in result.stdout.splitlines() if s.startswith("PAYOUT ")]
     payout, base_payout = map(int, line.split()[1:])
-    return (net, scale, strict, amount, payout), (base_net, base_scale, base_strict, base_amount, base_payout)
+    low, high = [tuple(map(int, s.split()[1:])) for s in result.stdout.splitlines() if s.startswith("SALE ")]
+    return ((net, scale, strict, amount, payout, low[0], high[0]),
+            (base_net, base_scale, base_strict, base_amount, base_payout, low[1], high[1]))
 
 
 def guard(strict, amount):
@@ -74,6 +80,14 @@ def payout_guard(strict):
     return b"require tokens > minTokens" if strict else b"require tokens >= minTokens"
 
 
+def sale_minimum(strict):
+    return (b"require eth > minEth" if strict else b"require eth >= minEth") + b"\n    send"
+
+
+def sale_maximum(strict):
+    return (b"require sold < maxTokens" if strict else b"require sold <= maxTokens") + b"\n    send"
+
+
 def configure(root, wanted, local):
     """Edit only the compiler's template, never the selected DSL or Lean code."""
     path = root / TEMPLATE
@@ -81,7 +95,8 @@ def configure(root, wanted, local):
     if local[2:] != wanted[2:]:
         actions = path.with_name("ExchangeActions.hence")
         source = actions.read_bytes()
-        for render, selection in ((guard, slice(2, 4)), (payout_guard, slice(4, 5))):
+        for render, selection in ((guard, slice(2, 4)), (payout_guard, slice(4, 5)),
+                                  (sale_minimum, slice(5, 6)), (sale_maximum, slice(6, 7))):
             if local[selection] == wanted[selection]:
                 continue
             pattern = re.compile(rb"\b" + re.escape(render(*local[selection])) + rb"\b")
@@ -110,7 +125,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
     wanted, local = operands(files, model=model)
     fee = dict(net=wanted[0], scale=wanted[1])
     if model:
-        strict, amount, payout = wanted[2:]
+        strict, amount, payout, low, high = wanted[2:]
+        sales = dict(minEth=">" if low else ">=", maxTokens="<" if high else "<=")
         comparison = ">" if payout else ">="
         payment = dict(comparison=">" if strict else ">=", amount=amount,
                        effectiveMinimum=max(1, amount + strict))
@@ -120,6 +136,7 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             if model:
                 print(f"Initial payment  {payment['effectiveMinimum']} wei minimum")
                 print(f"ETH input payout  tokens {comparison} minTokens (1 on receive)")
+                print(f"Token sales  eth {sales['minEth']} minEth, sold {sales['maxTokens']} maxTokens")
             return package.explain(engine, files)
         report = package.replay_reference(engine, source, folder, create, model=model, history=history,
                                           trace=trace, compare=compare, requests=requests, cover=cover)
@@ -127,6 +144,7 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
         if model:
             report["initialPayment"] = payment
             report["ethInputPayout"] = comparison
+            report["tokenSaleBounds"] = sales
         return report
     if os.environ.get("HENCE_MARKET_SPECIALIZED"):
         raise ValueError("Rebuilt Market model disagrees with selected parameters")
@@ -178,6 +196,8 @@ def dispatch(source, folder=None, create=False, *, engine=ENGINE, history=None, 
             raise ValueError("Unexpected specialized initial payment")
         if model and report["ethInputPayout"] != comparison:
             raise ValueError("Unexpected specialized ETH input payout")
+        if model and report["tokenSaleBounds"] != sales:
+            raise ValueError("Unexpected specialized token sale bounds")
         if cover:
             package.require_coverage(report.get("coverage"))
         return report

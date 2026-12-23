@@ -1,3 +1,4 @@
+import Hence.Market.Layout
 import Hence.Market.Direct.Pay
 import Hence.Market.Direct.Token
 
@@ -14,13 +15,13 @@ variable {o : Origin} {p : Process} {tr : Trace} {m : Bytes}
   {sold bought n : Nat} {to : Address} {a : DSL.Ambient}
 
 theorem Checks.payTokens (h : Live o p o.source)
-    (cpu : p.cpu = ⟨2532,[sold,bought,n,to.val],m⟩)
+    (cpu : p.cpu = ⟨Layout.payEth,[sold,bought,n,to.val],m⟩)
     (mem : m.length = 64) (fit : sold < 2^256) (self : p.env.owner.val = a.self) :
     Checks o p tr (fun rs =>
       sellToken a o.source false p.env.sender.val to.val sold bought n rs tr) := by
   apply Checks.advance (sendEther (snapshot p) m n to.val sold bought p h.img rfl cpu) rfl
   unfold sellToken
-  refine Checks.pay (to:=to) (pc:=2540) (m:=m) (tail:=[sold,bought,n,to.val])
+  refine Checks.pay (to:=to) (pc:=Layout.sendEth) (m:=m) (tail:=[sold,bought,n,to.val])
     (h.step _ _) rfl mem (by simp) (.inr rfl) ?_
   intro q live pos same t
   have halt := Checks.collectTokens (tr:=t) (to:=to) live pos mem fit

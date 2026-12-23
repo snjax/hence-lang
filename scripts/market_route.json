@@ -3,6 +3,7 @@
   "labels":"../backend/market.json",
   "namespace":"Hence.Market.Route.Paths",
   "imports":["Hence.Market.Code","Hence.Proof.Blocks","Hence.Proof.MemOps"],
+  "scan_region":true,
   "fragments":[
     ["preI","routeInput",{"run":0},"peer recipient",["*"]],
     ["preDeadlineI","routeInput",{"run":1},"owner peer bad peer recipient",["*"]],
