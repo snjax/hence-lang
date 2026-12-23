@@ -273,7 +273,7 @@ class Stock:
         def walk(steps):
             for s in steps:
                 if s.get("during"):
-                    w = tuple(sorted(s["during"]))
+                    w = tuple(s["during"])
                     if w not in windows:
                         windows.append(w)
                 for key in ("yes", "no", "body"):
@@ -928,7 +928,7 @@ class Stock:
                 p.words(t)
             self.commit(p, st)
         self.flush(p, st)
-        lock = self.windows[tuple(sorted(during))] if during else 1
+        lock = self.windows[tuple(during)] if during else 1
         if self.locked and not self.view and not self.first and st.lock != lock:
             p.emit("tstore", lock, family="lock", field="")
             st.lock = lock
@@ -1031,7 +1031,7 @@ class Stock:
                 parts += wires(p, [values.pop(0)], one)
         self.commit(p, st)
         if st.lock:
-            p.emit("tstore", 0, family="lock", field="")
+            p.emit("tstore", self.held, family="lock", field="")
         self.reply(p, parts, [])
 
     def reply(self, p, parts, sizes):
@@ -1191,9 +1191,13 @@ class Stock:
                 t = word(n[::-1], MAX if abi.startswith("int") else wire_of(abi))
                 env.append(t)
                 self.fit(p, t, top)
+        # What the lock is at the end. A method that a call leaves open finds the lock of that call.
+        self.held = 0
         if self.locked and not self.first:
             held = self.fresh()
             p.emit("tload", out=(held,), family="lock", field="")
+            if any(m["name"] in w for w in self.windows):
+                self.held = held
             free = p.op("iszero", held)
             for w, i in self.windows.items():
                 if m["name"] in w:
@@ -1229,6 +1233,7 @@ class Stock:
             out.receive = self.method(spec["receive"], "receive")
         out.functions = self.functions
         out.logical = True
+        out.windows = {i: list(w) for w, i in self.windows.items()}
         ir.validate(out)
         return out
 
