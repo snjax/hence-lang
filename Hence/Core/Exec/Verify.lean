@@ -170,6 +170,26 @@ structure Session where
   /-- What the methods of a library may expect of their arguments. -/
   needs : Exec.Needs := []
   contract : Option String := none
+  /-- The functions of the code. -/
+  routines : List Exec.Routine := []
+
+/-- What several paths owe inside of one function. -/
+private structure Common where
+  leaf : Exec.Leaf
+  name : Name
+  /-- The number of the paths. -/
+  uses : Nat
+  /-- `name` proves it for any arguments. -/
+  proved : Bool
+  /-- Without such a proof the first path decides whether the others are tried. -/
+  first : IO.Ref (Option (IO.Promise Bool))
+
+/-- The first path that asks gets the promise to keep. The others hear how it went. -/
+private def Common.ask (c : Common) : BaseIO (Option (IO.Promise Bool) × Bool) := do
+  let mine ← IO.Promise.new
+  match ← c.first.modifyGet fun | none => (none,some mine) | some p => (some p,some p) with
+  | none => return (some mine,true)
+  | some p => return (none,p.result?.get.getD false)
 
 /-- What one path has come to: the declarations of its proof, or what is still owed. -/
 private structure Outcome where
@@ -177,6 +197,8 @@ private structure Outcome where
   /-- Nobody takes this path, so its results were not compared. -/
   void : Bool := false
   debts : List (Debt × MessageData) := []
+  /-- What is still owed if no other path has reported it. -/
+  same : List (Debt × MessageData) := []
   messages : MessageLog := {}
   traces : PersistentArray TraceElem := {}
   deriving Inhabited
@@ -375,7 +397,8 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
-    (known : Option (Name → Name → Exec.Leaf → Known) := none) : TermElabM (Expr × Array Name) := do
+    (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) :
+    TermElabM (Expr × Array Name) := do
   let filter := hence.core.only.get (← getOptions)
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
@@ -419,36 +442,61 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
       say name
       let start ← IO.monoMsNow
       let base ← getEnv
-      let proof : TermElabM (Array Declaration) := do
+      let proof_ : TermElabM (Array Declaration) := do
         match beyond base (← getEnv) (tag "path") with
         | .ok ds => return ds
         | .error e => throwError "the proof cannot be kept: {e}"
       let mut out : Outcome := {debts := owed}
       if locked && owed.isEmpty then
         budget <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.closed [])) held
-        out := {decls := ← proof}
+        out := {decls := ← proof_}
       else
-        if let some tables := tables then
+        let shared := common.findSome? fun c => (l.guess c.leaf).map ((c,·))
+        if let (some tables,some (c,words),true) := (tables,shared,shared.any (·.1.proved)) then
+          let words ← define (tag "words") (toTypeExpr (List Exec.W)) (toExpr words)
+          let general := Expr.const c.name []
+          let yes := fun (n : Name) (e : Expr) => do
+            prove (tag n.toString) (← mkEq e (.const ``Bool.true [])) (← `(by native_decide))
+            return Expr.const (tag n.toString) []
+          let fits ← yes `fits (mkAppN (.const ``Exec.Leaf.follows []) #[leaf,.const (c.name ++ `leaf) [],words])
+          let loops ← yes `loops (.app (.const ``Exec.Leaf.loops []) leaf)
+          let type ← condition leaf (basis tables)
+          let args := type.getAppArgs
+          let here := mkAppN (.const ``Exec.Leaf.Always.instance []) #[words,leaf,.const (c.name ++ `leaf) [],general,fits]
+          theorem_ (tag "path") type (mkAppN (.const ``Exec.Condition.once []) #[args[0]!,args[1]!,leaf,tables,here,loops])
+          out := {decls := ← proof_}
+        else if let some tables := tables then
+          let also := match shared with
+            | some (c,_) => s!", which {c.uses} paths owe in a function that they share"
+            | none => ""
+          let (promise,go) ← match shared with
+            | some (c,_) => c.ask
+            | none => pure (none,true)
+          -- the same search has failed for another path, where it is reported
+          unless go do
+            say s!"{name}\n  open like another path of the same function"
+            return {same := [({debt with goal := "open like another path of the same function"},m!"{at_}: open condition")]}
           try
             let some run := goal (tag "leaf") (tag "tables") l
               | throwError "the code does not refuse a call that selects no method"
             stage "path" <| budget <| solve (tag "path") (← condition leaf (basis tables)) run
-            out := {decls := ← proof}
+            out := {decls := ← proof_}
           catch e =>
             setEnv base
             out := {debts := [({debt with goal := ← e.toMessageData.toString},
-              m!"{at_}: open condition{indentD (← addMessageContextFull e.toMessageData)}")]}
+              m!"{at_}: open condition{also}{indentD (← addMessageContextFull e.toMessageData)}")]}
+          if let some p := promise then p.resolve out.debts.isEmpty
         -- nothing is owed for a path that no call takes, whatever it does with the lock
         if !out.debts.isEmpty then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (.const ``Exec.Basis.void [])) (idle (tag "leaf"))
-            out := {decls := ← proof, void := true}
+            out := {decls := ← proof_, void := true}
           catch _ => setEnv base
         -- a path that the invariants exclude can read places that the layout does not know
         if let (false,some tables,some known) := (out.debts.isEmpty,glimpse,known) then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf (excluded tables)) (barred (known (tag "leaf") (tag "glimpse") l))
-            out := {decls := ← proof}
+            out := {decls := ← proof_}
           catch _ => setEnv base
       let ms := (← IO.monoMsNow) - start
       trace[Hence.core] "{at_}: {ms} ms"
@@ -462,6 +510,7 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     for m in out.messages.toList.drop said do modifyThe Core.State fun s => {s with messages := s.messages.add m}
     modifyTraces fun ts => (out.traces.toArray.extract old out.traces.size).foldl (·.push ·) ts
     for (d,m) in out.debts do s.owe d m
+    if (← s.debts.get).isEmpty then for (d,m) in out.same do s.owe d m
     if out.debts.isEmpty then
       -- the kernel checks each proof again, now in the environment of the certificate
       for d in out.decls do
@@ -518,6 +567,48 @@ private def Session.limited (s : Session) : MetaM Term := do
   unless (← getEnv).contains (list ++ `proved) do throwErrorAt s.ref "{list} is not the result of core_limits"
   return ⟨global (list ++ `proved)⟩
 
+/-- Proves for any arguments what a function owes, if more than one path comes there. -/
+private def Session.common (s : Session) (code : Exec.Code) (walked : Array (Except String (List Exec.Leaf))) :
+    TermElabM (Array Common) := do
+  let some back := code.dead | return #[]
+  let all := walked.toList.flatMap fun | .ok ls => ls.filter (·.loops) | .error _ => []
+  let own := (s.routines.flatMap (·.owes code back fuel)).eraseDups
+  let counted := own.map fun g => (g,(all.filter fun l => (l.guess g).isSome).length)
+  let used := (counted.filter (1 < ·.2)).toArray
+  let jobs ← used.zipIdx.mapM fun ((g,n),i) => do
+    let name := s.root ++ Name.mkSimple s!"shared_{i}"
+    let leaf ← define (name ++ `leaf) (.const ``Exec.Leaf []) (toExpr g)
+    return (do
+      let label := s!"{kindName g} at pc {g.state.pc}, for {n} paths"
+      say label
+      let start ← IO.monoMsNow
+      let base ← getEnv
+      let out : Outcome ← try
+          budget <| solve name (.app (.const ``Exec.Leaf.Always []) leaf) <| always {
+            package := s.package, spec := s.P.spec, leaf := name ++ `leaf, low := .anonymous, method := .anonymous
+            flow := .anonymous, kind := g.kind, inputs := []}
+          match beyond base (← getEnv) name with
+          | .ok ds => pure {decls := ds}
+          | .error e => throwError "the proof cannot be kept: {e}"
+        catch e =>
+          setEnv base
+          say m!"{label}: {e.toMessageData}"
+          pure {void := true}
+      say s!"{label}\n  {if out.void then "open" else "proved"} after {(← IO.monoMsNow) - start} ms"
+      return out : TermElabM Outcome)
+  let lists ← IO.mkRef #[]
+  together jobs (fun _ => false) fun i out => do
+    for d in out.decls do
+      match d with
+      | .axiomDecl v => if let some (.axiomInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+      | .thmDecl v => if let some (.thmInfo w) := (← getEnv).find? v.name then if v.type == w.type then continue
+      | _ => pure ()
+      admit d
+    let some (leaf,uses) := used[i]? | throwError "a condition was dropped"
+    let name := s.root ++ Name.mkSimple s!"shared_{i}"
+    lists.modify (·.push {leaf, name, uses, proved := !out.void, first := ← IO.mkRef none})
+  lists.get
+
 /-- Proves `P.Runtime`, or `P.Checked` if the contract calls others. `closed` asks for `P.Runtime` as well, as
 `name.closed`, from the same paths. -/
 def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false) : TermElabM Unit := do
@@ -539,6 +630,8 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
   let mut parts : Array Expr := .replicate ways.length default
   let mut proofs : Array Term := .replicate ways.length default
   let known ← s.learnt
+  let walked := (ways.map fun (w,_) => Exec.exec code fuel (s.start w)).toArray
+  let common ← s.common code walked
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
@@ -553,7 +646,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
         -- a method without a chosen path needs no normal form
         let filter := hence.core.only.get (← getOptions)
         unless filter.isEmpty do
-          if let .ok leaves := Exec.exec code fuel (s.start w) then
+          if let some (.ok leaves) := walked[i]? then
             unless leaves.zipIdx.any fun (l,j) => ((pathName i j title l).splitOn filter).length > 1 do
               s.owe {reason := "condition", method := some title, path := "", pc := 0, goal := "skipped"}
                 m!"{title}: skipped"
@@ -565,7 +658,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
             m!"{title}: no normal form of the specification{indentD e.toMessageData}"
           continue
         pure (title,some title,mkApp (.const head []) E)
-    match Exec.exec code fuel (s.start w) with
+    match walked[i]?.getD (.error "the way is unknown") with
     | .error e =>
       let reason := if e.endsWith Exec.strangeChild then "condition" else "unsupported"
       s.owe {reason, method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
@@ -593,7 +686,7 @@ def Session.runtime (s : Session) (name : Name) (calls : Bool) (closed := false)
           | .method m | .receive m => some fun leaf low l => {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words}
-          | _ => none)
+          | _ => none) common
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
   s.settle
@@ -708,23 +801,34 @@ def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
 
 syntax loopsFrom := " loops " ident
 
+/-- The text of a hint file. -/
+private def textOf (text : Ident) : MetaM String := do
+  evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
+
 /-- The loops of the code, read from the text of a hint file. A cut that no jump can reach would leave
 its loop to be followed round by round, which does not end. -/
 def loopsOf (code : EVM.Bytes) (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
   let some x := x | return []
   let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
-  let text ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])
-  match Exec.Hint.cuts text with
+  match Exec.Hint.cuts (← textOf text) with
   | .ok cs =>
     if let some c := cs.find? fun c => (code[c.pc]?).all (·.toNat != 0x5b) then
       throwErrorAt x "the loop annotations cannot be read: there is no jump destination at pc {c.pc}"
     return cs
   | .error e => throwErrorAt x "the loop annotations cannot be read: {e}"
 
+/-- The functions of the code, read from the same text. -/
+private def Session.calling (s : Session) (x : Option (TSyntax ``loopsFrom)) : MetaM Session := do
+  let some x := x | return s
+  let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
+  match Exec.Hint.routines (← textOf text) with
+  | .ok rs => return {s with routines := rs}
+  | .error e => throwErrorAt x "the functions cannot be read: {e}"
+
 private def session (root : Name) (ref pkg : Ident) (hints : Option (TSyntax ``loopsFrom)) : MetaM Session := do
   let package ← realizeGlobalConstNoOverloadWithInfo pkg
   let P ← evalAs Package (.const ``Package []) (.const package [])
-  Session.open_ root ref package (← loopsOf P.runtime hints)
+  (← Session.open_ root ref package (← loopsOf P.runtime hints)).calling hints
 
 /-- `core_runtime c for p` proves `c : p.Runtime`, or `c : p.Checked` if the
 contract calls others. Every path that stays open is
@@ -748,6 +852,7 @@ elab "core_library " name:ident " for " pkg:ident " requires " text:ident hints:
   let package ← realizeGlobalConstNoOverloadWithInfo pkg
   let P ← evalAs Package (.const ``Package []) (.const package [])
   let s ← Session.open_ root name package (← loopsOf P.runtime hints) needs
+  let s ← s.calling hints
   let s := {s with contract := some s.P.spec.name}
   unless s.P.computes do
     s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := "a library has no state and calls nobody"}

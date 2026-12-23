@@ -1616,6 +1616,34 @@ private partial def tablesOf : Spec.Expr → List String
   | .ite c x y => tablesOf c ++ tablesOf x ++ tablesOf y
   | _ => []
 
+/-- Splits what is known at the end of a path into facts about words. -/
+private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array Expr := #[]) :
+    MetaM (Option (MVarId × Array Expr)) := do
+  let reads ← g.withContext do
+    let mut out := more
+    for d in ← getLCtx do
+      if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.W.den 3 then
+        out := out.push d.toExpr
+      -- slots of different entries differ, which decides a read after a write
+      if let some (_,a,_) := d.type.not?.bind (·.eq?) then
+        if (a.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
+    return out
+  let some (path,g) ← simpFact g path false
+    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
+  -- the newest test comes first and keeps a name of its own
+  let t ← g.withContext do instantiateMVars (← path.getType)
+  let g ← if t.isAppOfArity ``And 2 then do
+      let (rest,g) ← note g (← g.withContext <| mkAppM ``And.right #[.fvar path]) `h
+      let (newest,g) ← note g (← g.withContext <| mkAppM ``And.left #[.fvar path]) `test
+      let some g ← scatter (← g.tryClear path) rest | return none
+      let some g ← scatter g newest `test | return none
+      pure g
+    else do
+      let (newest,g) ← note g (.fvar path) `test
+      let some g ← scatter (← g.tryClear path) newest `test | return none
+      pure g
+  return some (g,reads)
+
 /-- Splits what is known at the end of a path into facts about tables and
 words. The second result rewrites storage reads into table entries. -/
 private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array Expr := #[]) :
@@ -1648,31 +1676,7 @@ private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array E
             mkAppM ``Exec.Lowered.Holds.later #[.fvar eqs,mkNatLit k.epoch,known,toExpr t,mem]) `word
           let some (_,g') ← simpFact g' h false base | return none
           goal := g'
-  let g := goal
-  let reads ← g.withContext do
-    let mut out := more
-    for d in ← getLCtx do
-      if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.W.den 3 then
-        out := out.push d.toExpr
-      -- slots of different entries differ, which decides a read after a write
-      if let some (_,a,_) := d.type.not?.bind (·.eq?) then
-        if (a.find? (·.isAppOfArity ``Exec.W.den 3)).isSome then out := out.push d.toExpr
-    return out
-  let some (path,g) ← simpFact g path false
-    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_ ++ laws_) reads | return none
-  -- the newest test comes first and keeps a name of its own
-  let t ← g.withContext do instantiateMVars (← path.getType)
-  let g ← if t.isAppOfArity ``And 2 then do
-      let (rest,g) ← note g (← g.withContext <| mkAppM ``And.right #[.fvar path]) `h
-      let (newest,g) ← note g (← g.withContext <| mkAppM ``And.left #[.fvar path]) `test
-      let some g ← scatter (← g.tryClear path) rest | return none
-      let some g ← scatter g newest `test | return none
-      pure g
-    else do
-      let (newest,g) ← note g (.fvar path) `test
-      let some g ← scatter (← g.tryClear path) newest `test | return none
-      pure g
-  return some (g,reads)
+  prepareWords k goal path more
 
 /-- Assigns `?x` in `e = ?x` the normal form of `e`. -/
 private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit := g.withContext do
@@ -2118,17 +2122,8 @@ private def opaque_ (g : MVarId) : MetaM (Option MVarId) := g.withContext do
         dropped := true
     return if dropped || !words.isEmpty then some new else none
 
-/-- One arrival at the head of a loop. -/
-def arrival (k : Known) (g : MVarId) : TacticM Unit := do
-  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
-  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
-  let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
-  let some (g,reads) ← prepare k g path eqs | return
-  let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
-  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds)
-  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
-  let some g ← limited k g (rests free) s | return
-  let some g ← entries k g (.fvar valid) | return
+/-- The law of a head and the size of its rank, from facts about numbers. -/
+private def owing (g : MVarId) : TacticM Unit := do
   -- a bound without unknowns is decided
   let goal ← instantiateMVars (← g.getType)
   let_expr And law rank := goal | arith g
@@ -2153,6 +2148,27 @@ def arrival (k : Known) (g : MVarId) : TacticM Unit := do
     -- There is no other attempt after this one, and a round of a solver needs more than most paths.
     let effort := (← readThe Core.Context).maxHeartbeats
     withTheReader Core.Context ({· with maxHeartbeats := 3*effort}) <| withCurrHeartbeats <| arith g
+
+/-- One arrival at the head of a loop. -/
+def arrival (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let g ← clocked k g (mkAppM ``Package.Free.tick #[.fvar free])
+  let some (g,reads) ← prepare k g path eqs | return
+  let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
+  let g ← nameAtoms k.inputs k.start g wf σ (← k.funds)
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← limited k g (rests free) s | return
+  let some g ← entries k g (.fvar valid) | return
+  owing g
+
+/-- What a function owes at a loop or a join, whatever its arguments are. -/
+def always (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 4 [`H,`σ,`wf,`path]
+  let #[_,σ,wf,path] := xs | throwError "the condition has no path"
+  let some (g,reads) ← prepareWords k g path | return
+  let some g ← simpGoal g false ([k.leaf] ++ facts_ ++ laws_) reads | return
+  owing (← nameAtoms [] 0 g wf σ)
 
 /-- One path of the initcode. -/
 def founding (k : Known) (g : MVarId) : TacticM Unit := do
