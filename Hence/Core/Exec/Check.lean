@@ -47,9 +47,11 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Option Lowered → Prop
       l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → g.holds σ
   | none => match w with
   | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Asks P m (least m) L.writes σ s
+      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Heeds P m (least m) σ s →
+        l.Asks P m (least m) L.writes σ s
   | .receive m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
-      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Asks P m 0 L.writes σ s
+      l.state.holds σ → L.Holds σ s → P.Opens (w.doors P) σ → L.Later P σ s → l.Heeds P m 0 σ s →
+        l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
 
 theorem way_method {p : Core.Spec} {m : Spec.Method} (mem : Way.method m ∈ ways p) : m ∈ p.methods := by

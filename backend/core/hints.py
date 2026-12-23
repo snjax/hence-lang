@@ -127,8 +127,11 @@ class Terms:
         return [i.op, *(self.term(x, depth+1) for x in i.args)]
 
 
-def cut(routine, b, marks, selector):
-    """The state at a loop head or a join. Positions outside `vars` keep their incoming terms."""
+def cut(routine, b, marks, selector, split=None):
+    """The state at a loop head or a join. Positions outside `vars` keep their incoming terms.
+
+    `split` is the pc where paths part that go on from here as one, with the blocks between.
+    """
     g, block = routine.g, routine.g.blocks[b]
     terms = Terms(routine, selector)
     layout = routine.layouts[b]
@@ -148,6 +151,9 @@ def cut(routine, b, marks, selector):
         d["memory"] = [[w, terms.term(x)] for w, x in sorted(g.known[b].items()) if x is not None]
         return d, None
     inside = g.natural(b)
+    if split:
+        d["split"] = split[0]
+        inside |= split[1]
     writes = sorted({i.write for x in inside for i in g.blocks[x].insts if i.write})
     d["clobbers"] = [list(w) for w in writes if not any(v["at"] == ["memory", w[0]] for v in out)]
     d["stores"] = sorted({i.attrs["family"].split("+")[0] for x in inside for i in g.blocks[x].insts if i.op == "store"})
@@ -228,17 +234,22 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
            "families": [p.json() for p in places.values() if not p.transient],
            "transient": [p.json() for p in places.values() if p.transient],
            "methods": [], "functions": [], "cuts": [], "loops": [], "calls": []}
-    heads, tops, meets = {}, {}, {}
+    heads, tops, meets, splits = {}, {}, {}, {}
+    branches = {stack: pc for pc, op, _, stack in spots if op == "branch"}
     tags = {m.signature: m.selector for m in program.methods}
     for name, r in [*routines.items(), *shares.items()]:
         tag = tags.get(name, 0)
-        tops[name] = r.g.top
+        tops[name], shared_ = r.g.top, r.g.shared()
         for b in r.g.order():
             block = r.g.blocks[b]
             joins = len(r.g.preds()[b]) > 1
             if b == r.g.entry or not (block.loop is not None or joins):
                 continue
-            d, loop = cut(r, b, marks, tag)
+            split = None
+            if b in shared_ and r.label(shared_[b][0]) in branches:
+                split = branches[r.label(shared_[b][0])], shared_[b][1]
+                splits[split[0]] = marks[r.label(b)]
+            d, loop = cut(r, b, marks, tag, split)
             out["cuts"].append(d)
             meets[d["pc"]] = [v["at"][1] for v in d["vars"] if v["at"][0] == "stack"]
             if loop:
@@ -262,7 +273,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
         out["library"] = {name: digest(code) | {"offset": len(runtime)-distance, "size": len(code)}
                           for name, (code, distance) in program.library.items()}
     bounds, idle = gas.claims(runtime, program, heads, tops, meets,
-                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()})
+                              {marks[f"{f}/entry"]: len(r.params)-1 for f, r in shares.items()}, splits)
     for m in program.methods:
         r = routines[m.signature]
         out["methods"].append({"name": m.name, "signature": m.signature, "selector": f"0x{m.selector:08x}",

@@ -1,4 +1,4 @@
-import Hence.Core.Exec.Tactic
+import Hence.Core.Exec.Learn
 import Hence.Core.Exec.Whole
 import Hence.Core.Exec.Hint
 
@@ -250,42 +250,101 @@ def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec
   (List.range (cuts.length+1)).foldl (fun cs _ => if cs.any (·.price = huge) then step cs else cs)
     (cuts.map ({· with price := huge}))
 
+/-- The parts of a specification that conditions mention. -/
+private def exposed (name : Name) (spec : Expr) (p : Core.Spec) : MetaM Unit := do
+  for (n,proj,lit) in [(`events,Expr.const ``Spec.events [],toExpr p.events),
+      (`errors,Expr.const ``Spec.errors [],toExpr p.errors),
+      (`tables,Expr.const ``Spec.tables [],toExpr p.tables),
+      (`invariants,Expr.const ``Spec.invariants [],toExpr p.invariants),
+      (`creation,Expr.const ``Spec.creation [],toExpr p.creation)] do
+    theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
+    let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
+    addSimpTheorem ext (name ++ n) true false .local 1000
+
+/-- A constant for the specification of a callee. -/
+private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
+  let e ← define name (.const ``Core.Spec []) (toExpr p)
+  exposed name e p
+  return e
+
 private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) : MetaM Session := do
   let E := Expr.const package []
   let P ← evalAs Package (.const ``Package []) E
   let spec ← mkAppM ``Package.spec #[E]
-  -- the parts of a specification that conditions mention
-  for (n,proj,lit) in [(`events,Expr.const ``Spec.events [],toExpr P.spec.events),
-      (`errors,Expr.const ``Spec.errors [],toExpr P.spec.errors),
-      (`tables,Expr.const ``Spec.tables [],toExpr P.spec.tables),
-      (`invariants,Expr.const ``Spec.invariants [],toExpr P.spec.invariants),
-      (`creation,Expr.const ``Spec.creation [],toExpr P.spec.creation)] do
-    theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
-    let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
-    addSimpTheorem ext (name ++ n) true false .local 1000
+  exposed name spec P.spec
   let cuts := priced P.spec P.code loops
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
+
+/-- The theorem `name : ∀ xs, lhs = …` with the cases of `method` written out. -/
+private def cased (name method : Name) (xs : Array Expr) (lhs : Expr) : TermElabM Unit := do
+  say s!"cases of {method}"
+  let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
+  let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
+  let id := mkIdent (`_root_ ++ method)
+  -- a long method is a deep term
+  let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
+    Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
+  unless left.isEmpty do throwError "{method}: the specification has no normal form"
+  let normal ← instantiateMVars rhs
+  theorem_ name (← mkForallFVars xs (← mkEq lhs normal)) (← mkLambdaFVars xs (← instantiateMVars goal))
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
 the arguments found by a valuation. -/
 private def Session.cases (s : Session) (name : Name) (method : Name) (m : Expr) (first : Bool)
     (call : Expr → Expr) : TermElabM Unit := do
-  say s!"cases of {method}"
   withLocalDecl `inst .instImplicit (.const ``EVM.Hash []) fun inst =>
   withLocalDeclD `σ (.const ``Exec.Val []) fun σ =>
   withLocalDeclD `s (.const ``Spec.State []) fun st => do
     let c ← mkAppM ``ctx #[← mkAppM ``Exec.Val.base #[σ],← mkAppM ``Exec.Val.frame #[σ]]
-    let lhs := mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
-    let rhs ← mkFreshExprMVar (Expr.const ``Spec.Flow [])
-    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq lhs rhs)
-    let id := mkIdent (`_root_ ++ method)
-    -- a long method is a deep term
-    let (left,_) ← withTheReader Core.Context (fun c => {c with maxRecDepth := max c.maxRecDepth depth}) <|
-      Elab.runTactic goal.mvarId! (← `(tactic| (core_normal $id:ident; try exact rfl)))
-    unless left.isEmpty do throwError "{method}: the specification has no normal form"
-    let normal ← instantiateMVars rhs
-    theorem_ name (← mkForallFVars #[inst,σ,st] (← mkEq lhs normal))
-      (← mkLambdaFVars #[inst,σ,st] (← instantiateMVars goal))
+    cased name method #[inst,σ,st] <| mkAppN (.const ``Spec.Method.flow []) #[s.spec,toExpr first,m,st,c,call σ]
+
+/-- The specifications of the certified callees, as far as this contract uses their answers. A
+callee that does not offer the method is not certified for it, and nothing is learnt. -/
+private def Session.learnt (s : Session) : TermElabM (List Learnt) := do
+  let mut out := []
+  let mut terms : List (String × Expr) := []
+  for ((n,sig),i) in (certified s.P.spec).zipIdx do
+    let some p := s.P.peers.lookup n | continue
+    let some m := p.methods.find? (·.canonical == sig.canonical) | continue
+    unless Learnt.useful sig && Abi.offers p sig do continue
+    let term ← match terms.lookup n with
+      | some e => pure e
+      | none =>
+        let e ← opened (s.root ++ `callee ++ Name.mkSimple n) p
+        terms := (n,e) :: terms
+        pure e
+    let method := s.root ++ (`callee_method).appendIndexAfter i
+    let flow := s.root ++ (`callee_flow).appendIndexAfter i
+    let fact := s.root ++ (`callee_fact).appendIndexAfter i
+    let E ← define method (.const ``Spec.Method []) (toExpr m)
+    let numbers := (List.range (Spec.flat m.inputs).length).map fun i => (Name.mkSimple s!"a{i}",fun (_ : Array Expr) => pure (Expr.const ``Nat []))
+    try
+      withLocalDeclD `s (.const ``Spec.State []) fun st =>
+      withLocalDeclD `c (.const ``Spec.Ctx []) fun c =>
+      withLocalDeclsD numbers.toArray fun as => do
+        cased flow method (#[st,c] ++ as) <| mkAppN (.const ``Spec.Method.flow [])
+          #[term,toExpr false,E,st,c,← mkListLit (.const ``Nat []) as.toList]
+    catch e =>
+      trace[Hence.core] "nothing is learnt from {n}.{sig.name}: {e.toMessageData}"
+      continue
+    let look ← mkEq (← mkAppM ``List.lookup #[toExpr n,← mkAppM ``Package.peers #[s.package]]) (← mkAppM ``Option.some #[term])
+    prove (fact ++ `look) look (← `(by native_decide))
+    prove (fact ++ `offers) (← mkEq (mkApp2 (.const ``Abi.offers []) term (toExpr sig)) (.const ``Bool.true [])) (← `(by native_decide))
+    let found ← withLocalDeclD `m (.const ``Spec.Method []) fun x => do
+      let test ← mkAppM ``BEq.beq #[.app (.const ``Spec.Method.canonical []) x,.app (.const ``Spec.Signature.canonical []) (toExpr sig)]
+      mkEq (← mkAppM ``List.find? #[← mkLambdaFVars #[x] test,← mkAppM ``Core.Spec.methods #[term]]) (← mkAppM ``Option.some #[E])
+    prove (fact ++ `found) found (← `(by native_decide))
+    withLocalDeclD `args (toTypeExpr (List Nat)) fun args =>
+    withLocalDeclD `vs (toTypeExpr (List Nat)) fun vs =>
+    withLocalDecl `t .implicit (.const ``Nat []) fun t =>
+    withLocalDecl `v .implicit (.const ``Nat []) fun v => do
+      let call ← mkAppM ``Spec.Request.call #[t,v,toExpr sig,args,← mkAppM ``Spec.Trust.certified #[toExpr n]]
+      withLocalDeclD `h (← mkAppM ``Package.says #[s.package,call,← mkAppM ``Spec.Reply.returned #[vs]]) fun h => do
+        let e ← mkAppM ``Exec.says_gives #[args,vs,.const (fact ++ `look) [],.const (fact ++ `offers) [],.const (fact ++ `found) [],h]
+        let xs := #[args,vs,t,v,h]
+        theorem_ fact (← mkForallFVars xs (← inferType e)) (← mkLambdaFVars xs e)
+    out := out ++ [{callee := n, signature := sig, spec := p, term, fact, flow}]
+  return out
 
 /-- How the option `hence.core.only` names a path. -/
 private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :=
@@ -424,6 +483,7 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     else some "the path makes no call and writes no transient storage"
   let mut parts : Array Expr := .replicate ways.length default
   let mut proofs : Array Term := .replicate ways.length default
+  let known ← s.learnt
   -- Methods first. Other calldata can run into a faulty method, which should be named.
   for (w,i) in ways.drop 2 ++ ways.take 2 do
     let method := s.root ++ (`method).appendIndexAfter i
@@ -464,10 +524,12 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, words := s.P.words
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
-          | none, .method m | none, .receive m => some <| path {
+          | none, .method m | none, .receive m =>
+            let k : Known := {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
               flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
               guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch}
+            some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
       parts := parts.set! i part
       proofs := proofs.set! i (← each (names.map fun n => ⟨global n⟩))
@@ -544,7 +606,7 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
       let start ← IO.monoMsNow
       try
         let R ← define row revert (toExpr r)
-        budget <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
+        budget (part := 8) <| solve never_ (← mkAppM ``Package.Never #[s.package,toExpr first,E,R]) <| never {
           package := s.package, spec := s.P.spec, leaf := .anonymous, low := .anonymous
           method := method, flow := .anonymous, kind := .reverted, inputs := m.inputs
           first := first, homes := homes} row
@@ -680,6 +742,17 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
           unless all.any fun D => D.name = n ∧ D.init = code do
             s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
               m!"{C.name} creates {n}, whose certificate is missing"
+        for (n,sig) in certified C.package.spec do
+          if let some p := C.package.peers.lookup n then
+            unless p.methods.any (·.canonical == sig.canonical) do
+              s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{n} has the method {sig.canonical}, which {C.name} calls"}
+                m!"{C.name} calls {sig.canonical} of {n}, which has no such method"
+        unless C.backed all do
+          s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"the certified callees of {C.name} are verified with it"}
+            m!"{C.name} relies on a contract whose certificate is missing"
+        unless C.confined do
+          s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"{C.name} creates no contracts, since it relies on certified callees"}
+            m!"{C.name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
         unless decide (C.package.Endowed C.init C.need all) do
           s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
             m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"

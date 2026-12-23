@@ -14,7 +14,10 @@ Both accept --block-gas-limit N and --clock N, which makes block times below 2^N
 a premise of the theorem. They also need --callee SOURCE PACKAGE once for every
 contract that SOURCE calls as `certified` or creates, directly or through another
 callee. The driver verifies each PACKAGE against its SOURCE with the same limits.
-verify also accepts --first to stop at the first open condition. build takes two
+verify also accepts --first to stop at the first open condition. Both accept
+--tactics compiled, which lets Lean load a library of the engine's tactics if
+there is one. build does so by default. A package counts as verified only by a
+verify that interprets them. The controls use the library. build takes two
 options that change the code but not the claim. --runs N sets how many calls are
 expected per deployment. --library ADDRESS moves shared mathematics to a second
 contract, whose files are in PACKAGE/library.
@@ -35,7 +38,8 @@ The last line of stdout is a JSON object. A verified package reports
                 "runtimeSha256": H}, ...],
    "libraries": [{"address": A, "creationSha256": H, "runtimeSha256": H}, ...],
    "premises": [{"assumption": NAME, "method": S, "condition": TEXT}, ...],
-   "axioms": [...], "native": [...], "solvers": [...]}
+   "axioms": [...], "native": [...], "solvers": [...],
+   "tactics": "compiled" or "interpreted"}
 
 where ENTRY is {"signature": S, "gas": N, "calls": N, "reverts": [{"kind": K,
 "condition": TEXT, "line": N or null}, ...]}. A plain transfer has the signature
@@ -58,6 +62,7 @@ reports
   {"schema": "hence.core.rejection.v1", "status": "rejected", "reason": R,
    "open": [{"method": S or null, "line", "path", "goal", "assumptions"}, ...]}
 
+A "warning" in a rejection says that a solver was missing, and then the suite fails.
 KINDS and REASONS below list the values of K and R. "method" is null when the
 failing path ends before it selects a method. Any fault of a contract passed
 with --callee, or a missing one, has the reason "callee".
@@ -129,6 +134,8 @@ INVALID = b"\xfe"
 REVERT = bytes.fromhex("5f5ffd")  # PUSH0 PUSH0 REVERT
 STOP = b"\x00"
 TIMEOUT = 3 * 3600
+# How the controls run. HENCE_CORE_TACTICS=interpreted, which beta_ci.py sets, overrides it.
+FAST = "--tactics", "compiled"
 # Each job starts Lean, which uses several threads of its own.
 JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
 
@@ -259,6 +266,8 @@ def outcome(action, code, output):
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise Failure(f"{action} printed no valid result") from exc
     need(valid, f"{action} printed a result that contradicts its exit code")
+    # A rejection that a missing tool may have caused is no evidence, neither against a package nor for a control.
+    need("warning" not in data, f"{action} rejected without all of its tools: {data.get('warning')}")
     return data
 
 
@@ -266,6 +275,18 @@ def accept(driver, *args):
     data = invoke(driver, *args)
     need(data["status"] == "verified", f"{args[0]} rejected a valid input: {data.get('reason')}")
     return data
+
+
+def same(said, report):
+    """Build and verify may run the tactics differently, and nothing else."""
+    return said | {"tactics": None} == report | {"tactics": None}
+
+
+def confirm(driver, said, source, package, *options, what="reports"):
+    """Verify a package that build has accepted. Only the report of verify counts."""
+    report = accept(driver, "verify", source, package, *options)
+    need(same(said, report), f"build and verify {what} differ")
+    return report
 
 
 def reject(driver, name, *args, reasons=FOUND, methods=None):
@@ -436,6 +457,7 @@ def check_package(report, package, source, limit, premises=(), others=()):
     for name, digest in digests(package).items():
         need(report[name] == digest, f"report names a different {name.removesuffix('Sha256')}")
     need(report["schema"] == "hence.core.report.v1" and report["theorem"], "report names no theorem")
+    need(report["tactics"] == "interpreted", "the package was not verified with interpreted tactics")
     order = partial(json.dumps, sort_keys=True)
     actual, expected = sorted(report["premises"], key=order), sorted(premises, key=order)
     need(actual == expected, f"theorem has the premises {actual}, expected {expected}")
@@ -479,11 +501,11 @@ def check_report(report, package, case, limit, others=()):
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
 
 
-def prove(source, premises=(), package=None, limit=None):
+def prove(source, premises=(), package=None, limit=None, options=()):
     """Ask for the properties in SOURCE. True means that all are proved, False that a claim is open."""
     print(f"+ prove {source} {package or ''}\n", end="", flush=True)
     about = ("--package", str(package), "--block-gas-limit", str(limit)) if package else ()
-    run = subprocess.run([*BOUND, *PROVER, "--json", *about, str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+    run = subprocess.run([*BOUND, *PROVER, "--json", *about, *options, str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
     need(run.returncode in (0, 3), f"the proof of {source.name} ended with an error, exit code {run.returncode}")
     try:
         rows = json.loads(run.stdout)
@@ -506,7 +528,7 @@ def disprove(name, folder, contract, claims):
     text, count = re.subn(r'^import "[^"]*"', 'import "Contract.hence"', claims, flags=re.M)
     need(count == 1, "a file of properties imports one source")
     (folder / "Claims.hence").write_text(text)
-    need(not prove(folder / "Claims.hence"), f"negative control '{name}' was accepted")
+    need(not prove(folder / "Claims.hence", options=FAST), f"negative control '{name}' was accepted")
     print(f"Rejected '{name}' (claim)\n", end="", flush=True)
 
 
@@ -531,20 +553,19 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
         linked = (*option, *flags(others))
 
         built = root / "built"
-        report = accept(driver, "build", source, built, *linked)
+        said = accept(driver, "build", source, built, *linked)
         # Verification must not depend on the directory that produced the package.
         package = root / "moved/package"
         package.parent.mkdir()
         built.rename(package)
-        need(accept(driver, "verify", source, package, *linked) == report,
-             "build and verify reports differ")
+        report = confirm(driver, said, source, package, *linked)
         check_report(report, package, case, limit, others)
 
         # Prepare every control first, then run them in parallel.
         controls = []
 
         def rejects(name, *args, options=linked, **kwargs):
-            first = ("--first",) if args[0] == "verify" else ()
+            first = ("--first", *FAST) if args[0] == "verify" else ()
             controls.append(partial(reject, driver, name, *args, *options, *first, **kwargs))
 
         creation, runtime = (read_hex(package / f"{k}.hex") for k in ("creation", "runtime"))
@@ -566,7 +587,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             accept(driver, "build", changed, folder, *linked)
             need(read_hex(folder / "runtime.hex") != runtime, f"'{item['name']}' did not change the code")
             (folder / "source.hence").write_text(joined(source))
-            reject(driver, item["name"], "verify", source, folder, *linked, "--first",
+            reject(driver, item["name"], "verify", source, folder, *linked, "--first", *FAST,
                    reasons={"condition"}, methods=[item["method"]])
 
         def refused(item, changed, folder):
@@ -662,8 +683,8 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             name = ", ".join(f"{k} {v}" for k, v in variant.items())
             folder = root / f"variant{i}"
             # Only build knows the option. The package has to say the rest.
-            report = accept(driver, "build", source, folder, *linked, *(x for k, v in variant.items() for x in (f"--{k}", v)))
-            need(accept(driver, "verify", source, folder, *linked) == report, f"build and verify reports differ for {name}")
+            said = accept(driver, "build", source, folder, *linked, *(x for k, v in variant.items() for x in (f"--{k}", v)))
+            report = confirm(driver, said, source, folder, *linked, what=f"reports for {name}")
             check_report(report, folder, case, limit, others)
             code = read_hex(folder / "runtime.hex")
             need(code not in seen, f"{name} did not change the code")

@@ -374,6 +374,11 @@ def tooShort (n : Nat) (σ : Val) : Prop := σ.frame.data.length < n
 instance (n : Nat) (σ : Val) : Decidable (tooShort n σ) :=
   inferInstanceAs (Decidable (_ < _))
 
+/-- What is known about the answers on a path of this method. Shorter calldata fails before any call. -/
+def Leaf.Heeds (P : Package) (m : Spec.Method) (low : Nat) (l : Leaf) (σ : Val) (s : Spec.State) : Prop :=
+  ¬ tooShort low σ → Sincere P.says (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ))
+    (l.before.map (·.heard σ) ++ l.since.map (·.heard σ))
+
 /-- Once the specification has come through these calls, the claim holds of what
 remains of it. That it came so far was shown when the last of them began. -/
 def Passed (cs : List Heard) (Q : Spec.Flow → Prop) (f : Spec.Flow) : Prop := ∀ g, Follows f cs g → Q g
@@ -471,6 +476,12 @@ theorem Passed.whole {Q : Spec.Flow → Prop} {f : Spec.Flow} (past : Past P σ 
   obtain ⟨g,came⟩ := past.came
   exact ⟨g,h g came,fun _ _ a => came.append a⟩
 
+theorem Leaf.heard_split (owed : l.owed = none) :
+    l.heard σ = l.before.map (·.heard σ) ++ l.since.map (·.heard σ) := by
+  have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
+  unfold Leaf.heard Leaf.calls
+  rw [← List.map_append,← l.past_split,old]
+
 /-- The two ways to end, for a method that the call has reached. -/
 theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : List Row} {f : Spec.Flow}
     (flow : m.flow P.spec false s (ctx σ.base σ.frame) (called m σ) = f) (long : ¬ tooShort low σ)
@@ -483,9 +494,7 @@ theorem Leaf.obeys (owed : l.owed = none) {m : Spec.Method} {low : Nat} {rows : 
         logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
         r.state = post σ rows (l.tables σ s) := by
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
-  have heard : l.heard σ = l.before.map (·.heard σ) ++ l.since.map (·.heard σ) := by
-    unfold Leaf.heard Leaf.calls
-    rw [← List.map_append,← l.past_split,old]
+  have heard := l.heard_split (σ := σ) owed
   unfold Leaf.Asks at ask
   dsimp only at ask
   rw [flow] at ask
@@ -504,14 +513,18 @@ theorem Leaf.fine_method (sane : P.sane = true) {m : Spec.Method} (mem : m ∈ P
     {L : Lowered} (ok : l.lower P = .ok L) {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.method m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Asks P m (least m) L.writes σ s) : l.Fine P doors := by
-  intro H σ s h free past
+      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Heeds P m (least m) σ s → l.Asks P m (least m) L.writes σ s) :
+    l.Fine P doors := by
+  intro H σ s h free past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
-  have ask := vc σ s h.wf h.valid h.path eqs free later
   have ⟨inp,find⟩ := method_input sane mem (h.path _ (route _ List.mem_cons_self))
     (h.path _ (route _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+  have ask := vc σ s h.wf h.valid h.path eqs free later fun long => by
+    unfold Package.entered at told
+    rw [inp,ite_eq_right long,l.heard_split owed] at told
+    simpa only [Spec.enter,find] using told
   by_cases short : tooShort (least m) σ
   · unfold Leaf.Asks at ask
     unfold Leaf.Obeys Package.entered
@@ -555,13 +568,14 @@ theorem Leaf.fine_receive (sane : P.sane = true) {m : Spec.Method} (mem : P.spec
     {doors : List Nat} (owed : l.owed = none)
     (route : ∀ x ∈ (Way.receive m).route P.spec, x ∈ l.state.path)
     (vc : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
-  intro H σ s h free past
+      L.Holds σ s → P.Opens doors σ → L.Later P σ s → l.Heeds P m 0 σ s → l.Asks P m 0 L.writes σ s) : l.Fine P doors := by
+  intro H σ s h free past told
   have old : l.past = l.state.sent := by unfold Leaf.past; rw [owed]
   have ⟨eqs,later,stand⟩ := lowered sane ok h (old.symm ▸ past)
   have stand := stand (by unfold Leaf.loops; rw [owed])
-  have ask := vc σ s h.wf h.valid h.path eqs free later
   have ⟨inp,enter⟩ := receive_input (s := s) mem inputs (h.path _ (route _ List.mem_cons_self))
+  have ask := vc σ s h.wf h.valid h.path eqs free later fun _ => by
+    rw [← enter,← l.heard_split owed]; exact told
   have obeys := l.obeys owed enter.symm (Nat.not_lt_zero _) past ask
   unfold Leaf.Obeys
   dsimp only
@@ -635,7 +649,7 @@ theorem Leaf.fine_other {w : Way}
     (way : w.route P.spec = Way.unknown.route P.spec ∨ w.route P.spec = Way.brief.route P.spec)
     (route : ∀ x ∈ w.route P.spec, x ∈ l.state.path)
     (vc : l.kind = .reverted ∧ l.data = []) {doors : List Nat} : l.Fine P doors := by
-  intro H σ s h _ _
+  intro H σ s h _ _ _
   obtain ⟨kind,data⟩ := vc
   · have fails : P.spec.enter s (ctx σ.base σ.frame) (Abi.input P.spec σ.frame.data) = .fail .empty := by
       unfold Abi.input

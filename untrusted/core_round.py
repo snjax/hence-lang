@@ -526,7 +526,7 @@ def check_project(out, driver, project, env=None):
         if action == "build":
             first = report
             built.rename(package)
-    need(report == first, "build and verify reports differ")
+    need(core_suite.same(first, report), "build and verify reports differ")
     core_suite.check_package(report, package, source, LIMIT, report["premises"])
     results, uncovered = replay(project["plan"], package, report)
     failed = any(r["status"] == "failed" for r in results)
