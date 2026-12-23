@@ -44,7 +44,7 @@ private def flag? (e : Expr) : Option (Expr × Expr) :=
   | .app (.app (.const ``EVM.flag _) p) d => some (p,d)
   | _ => none
 
-private def modulusPred (k : Expr) : Bool :=
+def modulusPred (k : Expr) : Bool :=
   match bin? k ``HSub.hSub with
   | some (a,b) => lit? a == some EVM.modulus && lit? b == some 1
   | none => false

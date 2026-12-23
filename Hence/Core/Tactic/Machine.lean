@@ -1,0 +1,219 @@
+import Hence.Core.Math.Exact
+import Hence.Core.Tactic.Close
+
+/-!
+Sequences of machine operations with one known result, such as the division of a double word.
+
+A sequence is a theorem. Its equations `x = operation` list the code, one per operation; other
+premises are conditions on the inputs. Matching runs from the result back to the inputs, through
+equations for variables in the context or through nested terms. The operations of a match are not
+normalized one by one.
+-/
+namespace Hence.Core.Tactic
+open Lean Meta
+
+/-- The known sequences. -/
+def sequences : List Name := [``Math.Exact.quotient,``Math.Exact.remainder]
+
+theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
+theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
+theorem swap_and {x a b : Nat} (h : x = a &&& b) : x = b &&& a := by rw [Nat.and_comm]; exact h
+theorem swap_or {x a b : Nat} (h : x = a ||| b) : x = b ||| a := by rw [Nat.or_comm]; exact h
+theorem swap_xor {x a b : Nat} (h : x = a ^^^ b) : x = b ^^^ a := by rw [Nat.xor_comm]; exact h
+
+/-- An operation with exchanged operands, and the rule for its equation. -/
+private def swapped (e : Expr) : Option (Expr × Name) := do
+  let turn (e : Expr) := match e with
+    | .app (.app f a) b => .app (.app f b) a
+    | e => e
+  if let some (x,m) := bin? e ``HMod.hMod then
+    let rule ← if (bin? x ``HAdd.hAdd).isSome then some ``swap_add
+      else if (bin? x ``HMul.hMul).isSome then some ``swap_mul else none
+    return (mkNatMod (turn x) m,rule)
+  if (bin? e ``HAnd.hAnd).isSome then return (turn e,``swap_and)
+  if (bin? e ``HOr.hOr).isSome then return (turn e,``swap_or)
+  if (bin? e ``HXor.hXor).isSome then return (turn e,``swap_xor)
+  none
+
+/-- First-order matching up to the notation of literals and `>`. -/
+private partial def unify (p e : Expr) : MetaM Bool := do
+  let p ← instantiateMVars p
+  if let .mvar m := p then
+    unless ← isDefEq (← m.getType) (← inferType e) do return false
+    m.assign e
+    return true
+  if p == e then return true
+  if let some a := lit? p then return lit? e == some a
+  if modulusPred p then return modulusPred e || lit? e == some (EVM.modulus-1)
+  let e := match e with
+    | .app (.app (.app (.app (.const ``GT.gt us) t) _) a) b =>
+      mkApp4 (mkConst ``LT.lt us) t Nat.mkInstLT b a
+    | e => e
+  let (f,g) := (p.getAppFn,e.getAppFn)
+  unless f.isConst && g.isConst && f.constName! == g.constName! do return false
+  let (as,bs) := (p.getAppArgs,e.getAppArgs)
+  unless as.size == bs.size do return false
+  let info ← getFunInfoNArgs f as.size
+  for i in [0:as.size] do
+    unless info.paramInfo[i]!.isInstImplicit || info.paramInfo[i]!.isDecInst do
+      unless ← unify as[i]! bs[i]! do return false
+  for i in [0:as.size] do
+    if info.paramInfo[i]!.isInstImplicit || info.paramInfo[i]!.isDecInst then
+      unless ← isDefEq as[i]! bs[i]! do return false
+  return true
+
+/-- Equations of the context: variable, operation, proof. -/
+abbrev Code := FVarIdMap (Expr × Expr)
+
+structure Found where
+  term : Expr
+  value : Expr
+  proof : Expr
+  /-- Conditions that remain to be proved. -/
+  sides : List MVarId
+  /-- Variables whose equations belong to the sequence. -/
+  used : List FVarId
+
+/-- Matches the equations of one sequence from the last to the first. -/
+private partial def follow (code : Code) : List (MVarId × Expr × Expr) → List FVarId → Nat → MetaM (Option (List FVarId × Nat))
+  | [],used,fuel => return some (used,fuel)
+  | (h,x,p)::rest,used,fuel => do
+    if fuel = 0 then return none
+    let x ← instantiateMVars x
+    if x.isMVar then return none
+    let (e,pf,used) ← match x with
+      | .fvar v => match code.get? v with
+        | some (e,pf) => pure (e,pf,v::used)
+        | none => return none
+      | _ => pure (x,← mkEqRefl x,used)
+    let s ← saveState
+    if ← unify p e then
+      h.assign pf
+      if let some r ← follow code rest used (fuel-1) then return some r
+    s.restore
+    let some (e',rule) := swapped e | return none
+    if ← unify p e' then
+      h.assign (← mkAppM rule #[pf])
+      if let some r ← follow code rest used (fuel/2) then return some r
+    s.restore
+    return none
+
+/-- One sequence with the result `e`. -/
+private def matchOne (code : Code) (rule : Name) (e : Expr) : MetaM (Option Found) := do
+  let c ← mkConstWithFreshMVarLevels rule
+  let (ms,_,concl) ← forallMetaTelescope (← inferType c)
+  let some (_,x,value) := concl.eq? | throwError "{rule}: the conclusion is not an equation"
+  let mut eqs := []
+  let mut sides := []
+  for m in ms do
+    let t ← inferType m
+    if ← isProp t then
+      match t.eq? with
+      | some (_,l,r) => if l.isMVar then eqs := (m.mvarId!,l,r) :: eqs else sides := sides ++ [m.mvarId!]
+      | none => sides := sides ++ [m.mvarId!]
+  unless ← isDefEq x e do return none
+  let some (used,_) ← follow code eqs [] 200 | return none
+  return some ⟨e,← instantiateMVars value,mkAppN c ms,sides,used⟩
+
+/-- All sequences inside a term, inner ones first. -/
+def findSequences (code : Code) (e : Expr) : MetaM (Array Found) := do
+  let mut out := #[]
+  for t in subterms e do
+    if (bin? t ``HMod.hMod).any (fun (_,m) => lit? m == some EVM.modulus) then
+      let s ← saveState
+      let mut hit := false
+      for r in sequences do
+        unless hit do
+          if let some f ← matchOne code r t then
+            out := out.push f
+            hit := true
+          else s.restore
+  return out
+where
+  subterms (e : Expr) : Array Expr := (go e ({},#[])).2
+  go (e : Expr) (acc : ExprSet × Array Expr) : ExprSet × Array Expr := Id.run do
+    if e.hasLooseBVars || acc.1.contains e then return acc
+    let mut acc := (acc.1.insert e,acc.2)
+    match e with
+    | .app f a => acc := go a (go f acc)
+    | .mdata _ a => acc := go a acc
+    | _ => return acc
+    return (acc.1,acc.2.push e)
+
+/-- Proves the conditions of a match and records its value. -/
+def accept (f : Found) : M Bool := do
+  let s ← get
+  let ok ← quickly do
+    for g in f.sides do
+      set s
+      unless ← g.isAssigned do
+        -- The facts learned since the match are only in the present context.
+        let m ← mkFreshExprSyntheticOpaqueMVar (← instantiateMVars (← g.getType))
+        if (← solve m.mvarId! 0).isSome then return false
+        g.assign (← instantiateMVars m)
+    return true
+  if ok then
+    let pf ← instantiateMVars f.proof
+    modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
+  return ok
+
+/-- Learns the hypotheses: first the plain facts, then the operations in order. The steps of a sequence are left out, unless something else
+uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
+def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
+  let operation (p : Expr) := match eq? p with
+    | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
+    | _ => false
+  let hyps := hyps.filter (!operation ·.1) ++ hyps.filter (operation ·.1)
+  let mut code : Code := {}
+  for (p,h) in hyps do
+    if let some (.fvar v,e) := eq? p then
+      if (lit? e).isNone && !e.isFVar && !code.contains v then code := code.insert v (e,h)
+  let mut found : Array (Array Found) := #[]
+  for (p,_) in hyps do found := found.push (← findSequences code p)
+  let mut last ← findSequences code (← instantiateMVars (← g.getType))
+  let used := (found.flatten ++ last).toList.flatMap (·.used)
+  -- Variables of the sequences that occur anywhere else stay.
+  let mut kept : FVarIdSet := {}
+  let short (fs : Array Found) (p : Expr) := p.replace fun e => (fs.find? (·.term == e)).map (·.value)
+  let mut todo := #[short last (← instantiateMVars (← g.getType))]
+  for (p,_) in hyps, fs in found do
+    let own := match eq? p with
+      | some (.fvar v,_) => used.contains v
+      | _ => false
+    let own := own && fs.isEmpty
+    unless own do todo := todo.push (short fs p)
+    for f in fs do todo := (todo.push f.value).push (← mkSides f)
+  for f in last do todo := (todo.push f.value).push (← mkSides f)
+  while !todo.isEmpty do
+    let p := todo.back!
+    todo := todo.pop
+    for v in (collectFVars {} p).fvarIds do
+      unless kept.contains v do
+        kept := kept.insert v
+        if let some (e,_) := code.get? v then todo := todo.push (short found.flatten e)
+  let mut g := g
+  let mut waiting := #[]
+  for (p,h) in hyps, fs in found do
+    if let some (.fvar v,_) := eq? p then
+      if used.contains v && !kept.contains v then continue
+    let mut ready := true
+    for f in fs do
+      if ready then ready := (← get).known.contains f.term || (← g.withContext (accept f))
+    if ready then
+      let some g' ← learn g p h | return none
+      g := g'
+    else waiting := waiting.push (p,h,fs)
+  for (p,h,fs) in waiting do
+    for f in fs do
+      unless (← get).known.contains f.term do discard <| g.withContext (accept f)
+    let some g' ← learn g p h | return none
+    g := g'
+  for f in last do discard <| g.withContext (accept f)
+  return some g
+where
+  mkSides (f : Found) : MetaM Expr := do
+    let mut e := mkConst ``True
+    for s in f.sides do e := mkAnd (← instantiateMVars (← s.getType)) e
+    return e
+
+end Hence.Core.Tactic

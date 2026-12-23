@@ -25,6 +25,8 @@ structure State where
   atoms : Array Expr := #[]
   /-- Loop invariants as they were stated, with proofs. -/
   raw : Array (Expr × Expr) := #[]
+  /-- Values of terms as they are written, before any normalization. -/
+  known : ExprMap (Expr × Expr) := {}
   /-- Definitions `v = t` of opaque terms, with proofs. -/
   defs : ExprMap (Expr × Expr) := {}
   /-- Propositions known to hold or to fail. -/
@@ -307,9 +309,26 @@ def limited {α : Type} (limit : Nat) (k : MetaM α) : MetaM (Option α) := do
       (some <$> k))
     (fun e => do if e.isInterrupt then throw e else saved.restore; return none)
 
-/-- Runs the linear solver on `goal` with the given proofs. The local context is not used: it still
+/-- The integer solver of `grind`. It searches for a model, so it stops soon when there is one. -/
+def lia? (facts : List Expr) (target : Expr) : MetaM (Option Expr) := do
+  let mut ctx ← getLCtx
+  for d in ctx do
+    if ← isProp d.type then ctx := ctx.erase d.fvarId
+  let types ← facts.mapM fun f => do instantiateMVars (← inferType f)
+  let goal := types.foldr (fun p t => .forallE `h p t .default) target
+  let r ← limited 20000 <| withLCtx ctx (← getLocalInstances) do
+    let g ← mkFreshExprSyntheticOpaqueMVar goal
+    let config : Grind.Config := {splits := 4, clean := false, verbose := false, ring := false, linarith := false, ac := false, ematch := 0, lookahead := false}
+    let params ← Grind.mkParams config (← Grind.getLiaExtensions)
+    let (_,m) ← g.mvarId!.introNP facts.length
+    let r ← m.withContext <| Grind.main m params
+    if r.hasFailed then throwError "open"
+    instantiateMVars g
+  return r.map fun p => mkAppN p facts.toArray
+
+/-- Runs `omega` on `goal` with the given proofs. The local context is not used: it still
 has the facts in their original form, and those cost the solver far more than they tell it. -/
-def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+def omegaRaw? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
   let r ← limited 20000 do
     let g ← mkFreshExprMVar goal
     let before ← getLCtx
@@ -324,9 +343,88 @@ def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
     instantiateMVars g
   return r
 
+/-- Whether `omega` should be tried. Its time grows with the number of cases (differences,
+disjunctions, inequations), and it does not end in practice with two large moduli. -/
+def easy (facts : List Expr) (goal : Expr) : MetaM Bool := do
+  if facts.length > 100 then return false
+  let mut seen : ExprSet := {}
+  let mut n := 0
+  let mut moduli : List Nat := []
+  for f in goal :: (← facts.mapM fun f => do instantiateMVars (← inferType f)) do
+    let mut todo := [f]
+    while !todo.isEmpty do
+      let e := todo.head!
+      todo := todo.tail!
+      if seen.contains e then continue
+      seen := seen.insert e
+      match e with
+      | .app f a =>
+        if (bin? e ``HSub.hSub).isSome || (eq? e).isNone && e.isAppOfArity ``Or 2 || e.isAppOfArity ``Iff 2 ||
+            (e.not?.bind eq?).isSome then n := n+1
+        if let some k := (bin? e ``HMod.hMod <|> bin? e ``HDiv.hDiv).bind (lit? ·.2) then
+          if k ≥ 2^64 && !moduli.contains k then
+            -- Powers of two divide each other.
+            if k != 2^k.log2 && !moduli.isEmpty || moduli.any (fun m => m != 2^m.log2) then n := n+9
+            moduli := k :: moduli
+        todo := f :: a :: todo
+      | .forallE _ d b _ => n := n+1; todo := d :: b :: todo
+      | _ => pure ()
+    if n > 8 then return false
+  return true
+
+/-- Runs a linear solver on `goal` with the given proofs. `omega` is faster on small problems, but
+its time has no limit and grows quickly with the number of cases. -/
+def omega? (facts : List Expr) (goal : Expr) : MetaM (Option Expr) := do
+  if ← easy facts goal then omegaRaw? facts goal else lia? facts goal
+
+/-- Terms that a linear solver treats as unknowns. -/
+partial def unknowns (e : Expr) (acc : ExprSet := {}) : ExprSet :=
+  if (lit? e).isSome then acc else
+  let through := [``HAdd.hAdd,``HSub.hSub].findSome? (bin? e)
+  let scaled := match bin? e ``HMul.hMul with
+    | some (a,b) => if (lit? a).isSome || (lit? b).isSome then some (a,b) else none
+    | none => none
+  match through <|> scaled with
+  | some (a,b) => unknowns b (unknowns a acc)
+  | none =>
+    let part := [``HDiv.hDiv,``HMod.hMod].findSome? fun f => (bin? e f).bind fun (a,b) =>
+      if (lit? b).isSome then some a else none
+    match part with
+    | some a => unknowns a acc
+    | none =>
+      match e with
+      | .app (.app (.const ``EVM.flag _) p) _ => unknowns p acc
+      | .app (.app (.app (.app (.app (.const ``ite _) _) c) _) a) b => unknowns b (unknowns a (unknowns c acc))
+      | .app (.app (.const ``And _) a) b | .app (.app (.const ``Or _) a) b | .app (.app (.const ``Iff _) a) b =>
+        unknowns b (unknowns a acc)
+      | .app (.const ``Not _) a => unknowns a acc
+      | .forallE _ a b _ => unknowns b (unknowns a acc)
+      | _ =>
+        match rel? e ``LE.le <|> rel? e ``LT.lt <|> eq? e with
+        | some (a,b) => unknowns b (unknowns a acc)
+        | none => acc.insert e
+
+/-- The facts that share unknowns with the goal, directly or through other facts. -/
+def connected (facts : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
+  let mut rest ← facts.mapM fun f => do return (f,unknowns (← instantiateMVars (← inferType f)))
+  let mut have_ := unknowns goal
+  let mut out := #[]
+  let mut more := true
+  while more do
+    more := false
+    let mut next := #[]
+    for (f,us) in rest do
+      if us.any have_.contains then
+        out := out.push f
+        have_ := us.fold (·.insert ·) have_
+        more := true
+      else next := next.push (f,us)
+    rest := next
+  return out
+
 /-- Linear arithmetic from the facts. -/
 def linear (goal : Expr) (extra : Array Expr := #[]) : M (Option Expr) := do
-  omega? ((← get).facts ++ extra).toList goal
+  omega? (← connected ((← get).facts ++ extra) goal).toList goal
 
 /-- `a ≤ b`, by the cheap rules first. -/
 def proveLe (a b : Expr) : M (Option Expr) := do
@@ -335,8 +433,26 @@ def proveLe (a b : Expr) : M (Option Expr) := do
   if let some r := (← get).asked[goal]? then return r
   let r ← match ← linear goal with
     | some p => pure (some p)
-    | none => linear goal (← saturate goal)
+    | none =>
+      let more ← saturate goal
+      if more.isEmpty then pure none else linear goal more
   modify fun s => {s with asked := s.asked.insert goal r}
   return r
+
+/-- Answers of the solver after a new fact. Proofs stay. An open question stays open if the fact
+only defines a variable that the question does not have. -/
+def State.afterFact (s : State) (p : Expr) (seen : FVarId → Bool) : State :=
+  let new := match eq? p with
+    | some (.fvar v,t) => if seen v || t.containsFVar v then none else some v
+    | _ => none
+  {s with asked := s.asked.filter fun q r => r.isSome || new.any fun v => !q.containsFVar v}
+
+/-- Answers for a part of a term under an assumption: open questions about other unknowns stay. -/
+def State.afterAssumption (s : State) (p : Expr) : State :=
+  let us := unknowns p
+  {s with asked := s.asked.filter fun q r => r.isSome || !(unknowns q).any us.contains}
+
+/-- Answers without some fact: what was open stays open. -/
+def State.withoutProofs (s : State) : State := {s with asked := s.asked.filter fun _ r => r.isNone}
 
 end Hence.Core.Tactic
