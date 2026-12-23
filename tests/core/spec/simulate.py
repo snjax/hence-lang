@@ -250,7 +250,7 @@ class Run:
     def method(self, m, args, first):
         if m is None:
             raise Revert("no such method or reentry")
-        self.name = m["name"]
+        self.name, self.view = m["name"], m["view"]
         if not accepts(m["inputs"], args) or (self.ctx["value"] and not m["payable"]):
             raise Revert("bad call")
         done, values, _ = self.body(m["body"], args)
@@ -320,7 +320,10 @@ class Run:
                             "call": ["call", target, value, s.get("method"), s.get("trust"), args]}[op],
                 "window": window and [rows(window[0]), window[1]], "reply": None}
         self.calls.append(call)
-        before, self.c.running = self.c.running, window
+        before = self.c.running
+        # A view changes nothing, so it closes nothing. The contract still answers other views, its own calls too.
+        if not self.view:
+            self.c.running = window
         try:
             if op == "send":
                 if target in self.w.at:

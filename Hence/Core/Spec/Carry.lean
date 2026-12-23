@@ -47,13 +47,15 @@ open Lean Meta Elab Command Term in
 /-- `core_carried name : verified proved` states the properties for the bytecode. -/
 elab "core_carried " name:ident " : " verified:ident proved:ident : command => do
   let full := (← getCurrNamespace) ++ name.getId
-  elabCommand (← `(def $name := carry $verified $proved (by native_decide)))
-  liftTermElabM do
-    let some info := (← getEnv).find? full | throwErrorAt name "the properties are not about this package"
-    let type ← instantiateMVars info.type
-    unless type.isAppOf ``Carried && !type.hasMVar do throwErrorAt name "{type}"
-    let logic := (← collectAxioms full).toList.filter fun a => !(a.components.contains `_native)
-    if logic.contains ``sorryAx then throwErrorAt name "{full} is not proved"
+  liftTermElabM <| withDeclName full do
+    let proof ← elabTerm (← `(carry $verified $proved (by native_decide))) none
+    synthesizeSyntheticMVarsNoPostponing
+    let proof ← instantiateMVars proof
+    let type ← instantiateMVars (← inferType proof)
+    if proof.hasMVar || type.hasMVar || proof.hasSorry then
+      throwErrorAt name "the properties are not about this package"
+    withOptions (Elab.async.set · false) do addDecl (.thmDecl {name := full, levelParams := [], type, value := proof})
+    Verify.audit full
     logInfoAt name m!"hence-carried {full}"
 
 end Hence.Core
