@@ -1273,7 +1273,7 @@ namespace Hence.Core.Exec
 
 /-- The flow of a literal method as nested cases over arguments and tables. -/
 macro "core_normal " m:ident : tactic => `(tactic|
-  (simp -implicitDefEqProofs [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
      List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
      Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
      Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,

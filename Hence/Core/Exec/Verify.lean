@@ -285,7 +285,11 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
       | .unknown => pure ("unknown selector",none,.const ``Exec.Way.unknown [])
       | .method m => do
         let E ← define method (.const ``Spec.Method []) (toExpr m)
-        s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        try s.cases flow method E false fun σ => mkApp2 (.const ``Exec.called []) E σ
+        catch e =>
+          s.owe {reason := "condition", method := some m.canonical, path := "", pc := 0, goal := "the normal form of the specification"}
+            m!"{m.canonical}: no normal form of the specification{indentD e.toMessageData}"
+          continue
         pure (m.canonical,some m.canonical,mkApp (.const ``Exec.Way.method []) E)
     match Exec.exec code fuel (w.route s.P.spec).start with
     | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
