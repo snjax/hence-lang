@@ -466,13 +466,15 @@ theorem reach {n K : Nat} {hot : Bool} {hs : List Loop} {all : List Leaf} (run :
     (bound : ∀ l ∈ all, l.Void ∨ l.state.need ≤ K) (loops : Loops c (Resumes c all) K ρ s.vars hs) (pays : Pays all ρ) :
     s.need ≤ K + slack ρ hs := by
   obtain ⟨σ,ag,wf',l,mem,ok,le⟩ := walk_leaf run wf path pos
-  rcases le with le | ⟨pre,h,outer,t,rfl,closed,le⟩
+  rcases le with le | ⟨pre,h,outer,t,rfl,runs,closed,le⟩
   · have := (bound l (sub l mem)).resolve_left fun v => v σ wf' ok
     omega
   have ⟨loops',same⟩ := loops.agree ag
   have ⟨mine,part⟩ := loops'.find
+  rw [slack_runs runs] at part
   cases mine with
-  | cons _ made again path asks cheap pos rest =>
+  | wait waits => rw [runs] at waits; contradiction
+  | cons _ _ made again path asks cheap pos rest =>
     obtain ⟨now,g,_,rfl⟩ := closed.now
     have law := pays _ (sub _ mem) _ rfl σ (ag.mono ag.pos (Nat.succ_pos 0)) wf' ok
       fun a m => asks a (closed.asks a m)
@@ -501,7 +503,7 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
   rw [walk,none_] at run
   dsimp only at run
   -- both arrivals end in the same way
-  have finish {g : Loop} {l : Leaf} {outer : List Loop} (made : g.Made l) (again : Resumes c all (g :: outer) g.head)
+  have finish {g : Loop} {l : Leaf} {outer : List Loop} (runs : g.waits = false) (made : g.Made l) (again : Resumes c all (g :: outer) g.head)
       (path : g.from_.holds ρ) (asks : ∀ a ∈ g.from_.asks, a.bytes ρ ∈ ρ.asked) (cheap : g.head.need ≤ K)
       (pos : 0 < g.from_.vars) (rest : Loops c (Resumes c all) K ρ g.from_.vars outer) (alike : s.alike g.from_ = true)
       (cl : s.clear g.cut.vars g.from_.vars = some (g.head.stack,g.head.mem)) {now : List W}
@@ -531,15 +533,15 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
       ⟨again,wf',path',Nat.lt_of_lt_of_le pos more,here,?_,h.most,made.cost,by rw [fuel']; nofun,
         by rw [outer']; exact Nat.lt_of_lt_of_le inOuter more,kept'.grow epoch' ⟨[],brief'.trans ts⟩,?_,?_,h.bound,?_,?_,h.pays.agree ag⟩⟩
     · have ⟨_,same⟩ := rest.agree ag
-      unfold slack
-      rw [rank,same]; exact gas
+      rw [slack_runs runs,rank,same]; exact gas
     · rw [outer',ag.world _ inOuter,← out]; exact h.sized
     · rw [outer',ag.world _ inOuter,← out,ag.base]; exact h.time
-    · have ⟨x,_⟩ := (Loops.cons (v := g.head.vars) (Nat.le_refl _) made again path asks cheap pos rest).find (pre := [])
+    · have ⟨x,_⟩ := (Loops.cons (v := g.head.vars) runs (Nat.le_refl _) made again path asks cheap pos rest).find (pre := [])
       cases x with
-      | cons le made again path asks cheap pos rest =>
+      | wait waits => rw [runs] at waits; contradiction
+      | cons _ le made again path asks cheap pos rest =>
         have ⟨rest,_⟩ := rest.agree ag
-        refine .cons le made again (ag.holds made.before path) (fun a mem => ?_) cheap pos rest
+        refine .cons runs le made again (ag.holds made.before path) (fun a mem => ?_) cheap pos rest
         have all := made.before
         simp only [Sym.within,Bool.and_eq_true] at all
         rw [ag.bytes (List.all_eq_true.mp all.1.2 a mem),ag.asked]; exact asks a mem
@@ -550,13 +552,33 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
   split at run
   · next l back =>
     cases run
-    obtain ⟨pre,g,outer,rfl,closed⟩ := returns_some back
+    obtain ⟨pre,g,outer,rfl,⟨runs,closed⟩ | ⟨waits,met⟩⟩ := returns_some back
+    rotate_left
+    · -- one of the paths from a branch
+      obtain ⟨now,words,rfl⟩ := met.now
+      have ⟨mine,part⟩ := h.loops.find
+      have mem := sub _ (List.mem_singleton_self _)
+      have cheap : g.head.need ≤ K := (h.bound _ mem).resolve_left fun v => v ρ h.wf h.path
+      rw [slack_waits waits] at part
+      cases mine with
+      | cons runs => rw [waits] at runs; contradiction
+      | wait _ le made again path asks pos rest =>
+        have law := h.pays _ mem _ rfl ρ (.refl (Nat.succ_pos 0) ρ) h.wf h.path h.at_.links.asks
+        refine finish (g := g.begin) rfl (made.waiting false) again path asks cheap pos rest met.alike met.clear words law.1 ?_
+        have gas := h.gas
+        have := Nat.mul_le_mul_right g.cut.price law.2
+        have cost : g.head.cost = g.from_.cost + g.cut.bound*g.cut.price := by rw [made.head]; rfl
+        have := met.cost
+        change _ + (g.cut.rank.den (now.map (W.den ρ)) * g.cut.price + slack ρ outer) ≤ _ + g.head.cost + U
+        omega
     obtain ⟨now,spent,words,rfl⟩ := closed.now
     have ⟨mine,part⟩ := h.loops.find
+    rw [slack_runs runs] at part
     cases mine with
-    | cons le made again path asks cheap pos rest =>
+    | wait waits => rw [runs] at waits; contradiction
+    | cons _ le made again path asks cheap pos rest =>
       have law := h.pays _ (sub _ (List.mem_singleton_self _)) _ rfl ρ (.refl (Nat.succ_pos 0) ρ) h.wf h.path h.at_.links.asks
-      refine finish made again path asks cheap pos rest closed.alike closed.clear words law.1 ?_
+      refine finish runs made again path asks cheap pos rest closed.alike closed.clear words law.1 ?_
       have less : g.cut.rank.den (now.map (W.den ρ)) + 1 ≤ g.rank ρ := law.2
       have := Nat.mul_le_mul_right g.cut.price less
       rw [Nat.succ_mul] at this
@@ -565,16 +587,25 @@ theorem Stage.land {K U : Nat} {all : List Leaf} {hot : Bool} {hs : List Loop}
       omega
   · contradiction
   split at run
+  · exact ⟨_,ρ,s,true,hs,.refl h.pos ρ,⟨h.outer,h.sents⟩,.refl _,rfl,{h with run := ⟨n,ls,run,sub⟩}⟩
+  split at run
   · contradiction
   next g l made =>
   split at run <;> cases run
   next ls again =>
+  have runs : g.waits = false := by
+    unfold Sym.arrive at made
+    split at made <;> try contradiction
+    split at made <;> try contradiction
+    dsimp only at made
+    split at made <;> cases made
+    rfl
   obtain ⟨rfl,_,made⟩ := arrive_made made
   obtain ⟨now,words,rfl⟩ := made.now
   have mem := sub _ List.mem_cons_self
   have law := h.pays _ mem _ rfl ρ (.refl (Nat.succ_pos 0) ρ) h.wf h.path h.at_.links.asks
   have cheap : g.head.need ≤ K := (h.bound _ mem).resolve_left fun v => v ρ h.wf h.path
-  refine finish made ⟨n,ls,again,fun l m => sub l (List.mem_cons_of_mem _ m)⟩ h.path h.at_.links.asks cheap h.pos h.loops
+  refine finish runs made ⟨n,ls,again,fun l m => sub l (List.mem_cons_of_mem _ m)⟩ h.path h.at_.links.asks cheap h.pos h.loops
     (Sym.alike_self _) made.clear words law.1 ?_
   have gas := h.gas
   have := Nat.mul_le_mul_right g.cut.price law.2
@@ -697,7 +728,7 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
     (none_ : (if hot then none else c.cutAt s.pc) = none) :
     Turn P asked me φ flow c K U all ρ s p := by
   obtain ⟨n,ls,run,sub⟩ := h.run
-  induction n generalizing s ls hot with
+  induction n generalizing s ls hot hs with
   | zero => contradiction
   | succ n ih =>
     have wf := h.wf
@@ -739,6 +770,30 @@ theorem Stage.turn (sc : Scene P asked me φ ρ)
       · exact ends _ stop
     · -- a question
       rename_i q
+      split at run
+      · -- both paths go on as one
+        next g parts =>
+        obtain ⟨waits,path',vars',asks',_,_,made⟩ := parting_made parts
+        split at run <;> cases run
+        next a b r ha hb hr =>
+        have into {l : Leaf} : l ∈ a ∨ l ∈ b ∨ l ∈ r → l ∈ all := fun m => sub l (by
+          rcases m with m | m | m
+          · exact List.mem_append_left _ (List.mem_append_left _ m)
+          · exact List.mem_append_left _ (List.mem_append_right _ m)
+          · exact List.mem_append_right _ m)
+        have loops : Loops c (Resumes c all) K ρ s.vars (g :: hs) :=
+          .wait waits (Nat.le_of_eq vars') made ⟨n,r,hr,fun l m => into (.inr (.inr m))⟩
+            (by unfold Sym.holds; rw [path']; exact path) (by rw [asks']; exact h.at_.links.asks)
+            (by rw [vars']; exact pos) (by rw [vars']; exact h.loops)
+        have gas : ρ.frame.gas + slack ρ (g :: hs) ≤ p.env.gas + s.cost + U := by
+          rw [slack_waits waits]; exact gas
+        rcases q.total ρ with f | f
+        · exact (ih (s := s.assume (q.fact true)) (past := past) ⟨⟨n,_,ha,fun l m => into (.inl m)⟩,wf,assume_holds wf path f,pos,
+            h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.time,
+            h.bound,loops,h.sents,h.pays⟩ rfl _ ha fun l m => into (.inl m)).back
+        · exact (ih (s := s.assume (q.fact false)) (past := past) ⟨⟨n,_,hb,fun l m => into (.inr (.inl m))⟩,wf,assume_holds wf path f,pos,
+            h.at_.keep rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl,gas,most,h.need,h.fuel,h.outer,h.kept,h.sized,h.time,
+            h.bound,loops,h.sents,h.pays⟩ rfl _ hb fun l m => into (.inr (.inl m))).back
       split at run <;> cases run
       next a b ha hb =>
       rcases q.total ρ with f | f

@@ -416,6 +416,25 @@ def same_before(options):
     assert codes[0] == codes[1], f"RampedRoot: {len(codes[0])} bytes with the condition inside the choice, {len(codes[1])} before it"
 
 
+def unplaced(hints):
+    """Words in the annotations of loops that the checker cannot find: it would refuse the whole package."""
+    cuts, out = {c["id"]: c for c in hints["cuts"]}, []
+    for loop in hints["loops"]:
+        known = {v["name"] for v in cuts[loop["cut"]]["vars"]} | {"?n"}
+
+        def names(e):
+            if isinstance(e, str):
+                return set() if e.startswith("0x") else {e}
+            if isinstance(e, dict):
+                return names(["+", *e.values()])
+            if not isinstance(e, list):
+                return set()
+            return set().union(*map(names, e[1:] if e and isinstance(e[0], str) else e))
+        out += sorted({(loop["cut"], x) for k in ("invariant", "measure", "constraint", "test") if k in loop
+                       for x in names(loop[k])-known})
+    return out
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
@@ -449,6 +468,7 @@ if __name__ == "__main__":
                 refused.append((f, str(e)))
                 continue
             try:
+                assert not unplaced(out.hints), f"no place for {unplaced(out.hints)}"
                 s = check(node, name, spec, out, a.calls, a.seed)
             except (AssertionError, interp.Broken) as e:
                 failed.append(f"{name}: {e}")

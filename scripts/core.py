@@ -23,6 +23,7 @@ engine has to be compiled before: python3 -B scripts/core_native.py, or without
 the library: lake build Hence.Core.Certify Hence.Core.Spec.Import
 """
 import argparse
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 import os
@@ -184,9 +185,30 @@ def annotations(hints):
     return f"def hints : String := {quote(json.dumps(dict(cuts=heads, loops=loops)))}\n", " loops hints"
 
 
-def data(source, creation, runtime, hints, limit, children=()):
+@dataclass
+class Part:
+    """One contract of a family. `children` are the names of the contracts that it creates, `peers`
+    those of its certified callees."""
+    name: str
+    source: str
+    creation: bytes
+    runtime: bytes
+    hints: dict
+    children: list = field(default_factory=list)
+    peers: list = field(default_factory=list)
+
+    def said(self):
+        return self.source, self.creation.hex(), self.runtime.hex()
+
+
+def approved(source):
+    return f"def source : String := {quote(source)}\ncore_spec spec := source\n"
+
+
+def data(part, limit, initcode, specs):
     """The definitions of one contract and the names of its loops. Everything specific to the package
-    is data. `children` are the names and the initcode of the contracts that this one creates."""
+    is data. `initcode` and `specs` say by name what the others of the family are."""
+    creation, runtime, hints = part.creation, part.runtime, part.hints
     layout = hints["layout"]
     fields = {
         "spec": "spec", "runtime": "runtime",
@@ -203,15 +225,14 @@ def data(source, creation, runtime, hints, limit, children=()):
         fields["guard"] = f"some {number(lock['slot'])}"
         if lock["windows"]:
             fields["windows"] = rows(f"({number(v)}, {rows(map(quote, names))})" for v, names in lock["windows"])
-    if children:
-        fields["children"] = rows(f"({quote(name)}, hex \"{code.hex()}\")" for name, code in children)
+    if part.children:
+        fields["children"] = rows(f"({quote(name)}, hex \"{initcode[name].hex()}\")" for name in part.children)
+    if part.peers:
+        fields["peers"] = rows(f"({quote(name)}, {specs[name]})" for name in part.peers)
     package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
     text, loops = annotations(hints)
-    return f"""def source : String := {quote(source)}
-def creation : EVM.Bytes := hex "{creation.hex()}"
+    return f"""def creation : EVM.Bytes := hex "{creation.hex()}"
 def runtime : EVM.Bytes := hex "{runtime.hex()}"
-
-core_spec spec := source
 {text}core_idle idle for spec runtime{loops}
 
 def package : Package := {{
@@ -219,33 +240,54 @@ def package : Package := {{
 """, loops
 
 
-def certificate(source, creation, runtime, hints, limit, first, children=(), others=()):
-    """The Lean file. Each of `others` holds the arguments of `data` for another contract of the
-    family, and the theorem is about all of them."""
-    family = []
-    for i, other in enumerate(others, 1):
-        text, loops = data(*other)
-        family.append(f"namespace Other{i}\n{text}\ncore_member member : source spec package creation{loops}\nend Other{i}\n\n")
-    text, loops = data(source, creation, runtime, hints, limit, children)
-    names = " with " + " ".join(f"Other{i}.member" for i in range(1, len(family)+1)) if family else ""
+def certificate(main, others, limit, first):
+    """The Lean file. The theorem is about the contract `main` and all `others` of its family. The
+    specifications come first, since any contract may rely on any other."""
+    spaces = {part.name: f"Other{i}" for i, part in enumerate(others, 1)}
+    specs = {name: f"_root_.Certificate.{space}.spec" for name, space in spaces.items()} | {main.name: "_root_.Certificate.spec"}
+    initcode = {part.name: part.creation for part in (main, *others)}
+    texts = [f"namespace {spaces[part.name]}\n{approved(part.source)}end {spaces[part.name]}\n\n" for part in others]
+    texts.append(approved(main.source) + "\n")
+    for part in others:
+        text, loops = data(part, limit, initcode, specs)
+        texts.append(f"namespace {spaces[part.name]}\n{text}\ncore_member member : source spec package creation{loops}\n"
+                     f"end {spaces[part.name]}\n\n")
+    text, loops = data(main, limit, initcode, specs)
+    names = " with " + " ".join(f"{spaces[part.name]}.member" for part in others) if others else ""
     return f"""import {ENGINE}
 set_option hence.core.first {str(first).lower()}
 namespace Certificate
 open Hence Hence.Core
 
-{"".join(family)}{text}
+{"".join(texts)}{text}
 core_verified verified : source spec package creation{loops}{names}
 core_report verified
 end Certificate
 """
 
 
-def check(source, creation, runtime, hints, limit, first, children=(), others=()):
+def expensive(main, limit):
+    """What cannot fit into a transaction. The engine finds this too, but it proves the callees first,
+    and a limit that is too low for a callee as well would only be reported for the callee."""
+    hints = main.hints
+    rows = [("constructor", 53_000, 200 * len(main.runtime)), *((m["signature"], 21_000, m["gas"]["max"]) for m in hints["methods"])]
+    if "receive" in hints:
+        rows.append(("receive()", 21_000, hints["receive"]["gas"]["max"]))
+    return [dict(method=name, line=None, pc=0, path="transaction", reason="gas", goal=f"{fee} + {gas} ≤ {limit}", assumptions=[])
+            for name, fee, gas in rows if gas is not None and fee + gas > limit]
+
+
+def check(main, others, limit, first):
     """Run the certificate. Returns what its theorem says or raises Rejected."""
     try:
-        text = certificate(source, creation, runtime, hints, limit, first, children, others)
+        text = certificate(main, others, limit, first)
+        high = expensive(main, limit) if others else []
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if high:
+        rejected = Rejected("gas", "")
+        rejected.open = high
+        raise rejected
     with TemporaryDirectory(prefix="hence-core-") as tmp:
         path = Path(tmp) / "Certificate.lean"
         path.write_text(text)
@@ -261,7 +303,7 @@ def check(source, creation, runtime, hints, limit, first, children=(), others=()
         elif message["severity"] == "error":
             failures.append(data)
     if found:
-        raise opened(found, hints)
+        raise opened(found, main.hints)
     refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
     if refusal:
         raise Rejected("source", refusal)
@@ -358,17 +400,27 @@ def read(package):
     return creation, runtime, hints
 
 
+def steps(spec, op):
+    """All steps of one kind in an exported specification."""
+    if isinstance(spec, list):
+        return [step for x in spec for step in steps(x, op)]
+    if not isinstance(spec, dict):
+        return []
+    return ([spec] if spec.get("op") == op else []) + steps(list(spec.values()), op)
+
+
 def created(spec):
     """The names of the contracts that a specification creates."""
-    if isinstance(spec, list):
-        return {name for x in spec for name in created(x)}
-    if not isinstance(spec, dict):
-        return set()
-    return ({spec["contract"]} if spec.get("op") == "create" else set()) | created(list(spec.values()))
+    return sorted({step["contract"] for step in steps(spec, "create")})
+
+
+def relied(spec):
+    """The names of the contracts whose guarantee a specification uses."""
+    return sorted({step["trust"][1] for step in steps(spec, "call") if step["trust"][0] == "certified"})
 
 
 def member(source, package):
-    """The text, the images and the hints of a package that belongs to this source."""
+    """The package of one contract, as it belongs to this source."""
     text = joined(source)
     creation, runtime, hints = read(package)
     if (package / "source.hence").read_bytes() != text.encode():
@@ -376,43 +428,47 @@ def member(source, package):
     # Wallets read this file, and the theorem does not mention it.
     if (package / "abi.json").read_bytes() != interface(source).encode():
         raise Rejected("bytes", "abi.json is not the interface of the source")
-    return text, creation, runtime, hints
+    spec = json.loads(specification(source.resolve()))
+    return Part(spec["name"], text, creation, runtime, hints, created(spec), relied(spec))
+
+
+DEPLOYMENT = ("The theorem covers a {caller} only if every contract that it calls as {callee} was created with the creation code "
+              "of this package. The certificate cannot see this, so check the transaction that created that contract. "
+              "Equal runtime code is not enough: other creation code can install it with a state that {callee} never has.")
 
 
 def verify(source, package, limit, callees=(), first=False):
-    text, creation, runtime, hints = member(source, package)
-    children, others = (), []
-    if callees or re.search(r"\bcreate\b", text):
-        # One theorem covers the whole family, so all of its packages are proved together.
-        folders = {}
-        for path, folder in callees:
-            spec = json.loads(specification(path.resolve()))
-            if spec["name"] in folders:
-                raise Rejected("callee", f"two packages are named {spec['name']}")
-            try:
-                folders[spec["name"]] = created(spec), member(path, folder)
-            except Rejected as exc:
-                raise Rejected("callee", f"{path.name}: {exc.open[0]['goal']}") from exc
-
-        def initcode(names):
-            for name in sorted(names):
-                if name not in folders:
-                    raise Rejected("callee", f"{name} is created, so its package is needed")
-            return [(name, folders[name][1][1]) for name in sorted(names)]
-        children = initcode(created(json.loads(specification(source.resolve()))))
-        others = [(*parts, limit, initcode(names)) for names, parts in folders.values()]
-    found = check(text, creation, runtime, hints, limit, first, children, others)
+    main = member(source, package)
+    # One theorem covers the whole family, so all of its packages are proved together.
+    family = {main.name: main}
+    for path, folder in callees:
+        try:
+            part = member(path, folder)
+        except Rejected as exc:
+            raise Rejected("callee", f"{path.name}: {exc.open[0]['goal']}") from exc
+        if part.name in family:
+            raise Rejected("callee", f"two packages are named {part.name}")
+        family[part.name] = part
+    for part in family.values():
+        for names, what in (part.children, "creates"), (part.peers, "relies on"):
+            for name in names:
+                if name not in family:
+                    raise Rejected("callee", f"{part.name} {what} {name}, so its package is needed")
+    others = list(family.values())[1:]
+    found = check(main, others, limit, first)
     # The theorem has to be about these files, whatever the generated text looked like.
-    said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
+    said = found["source"], found["creation"], found["runtime"], found["blockGasLimit"]
     also = [(m["source"], m["creation"], m["runtime"]) for m in found["members"]]
-    if said != (text.encode(), creation.hex(), runtime.hex(), limit) or also != [(t, c.hex(), r.hex()) for t, c, r, *_ in others]:
+    if said != (*main.said(), limit) or also != [part.said() for part in others]:
         raise RuntimeError("the theorem is about a different package")
     bound = [dict(contract=m["name"], sourceSha256=digest(m["source"].encode()), creationSha256=digest(bytes.fromhex(m["creation"])),
                   runtimeSha256=digest(bytes.fromhex(m["runtime"]))) for m in found["members"]]
+    deployment = [dict(contract=part.name, callee=name, condition=DEPLOYMENT.format(caller=part.name, callee=name))
+                  for part in family.values() for name in part.peers]
     return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"], "histories": found["histories"],
-            "sourceSha256": digest(text.encode()), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
+            "sourceSha256": digest(main.source.encode()), "creationSha256": digest(main.creation), "runtimeSha256": digest(main.runtime),
             "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
-            "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "deployment": deployment, "premises": [],
             "axioms": found["axioms"], "native": found["native"],
             "solvers": found["solvers"], "tactics": "compiled" if compiled else "interpreted"}
 

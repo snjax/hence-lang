@@ -1,3 +1,4 @@
+// VERIFIED
 // While a guest is called, only bump() stays open, and it calls nobody.
 contract OpenCounter {
   interface Guest { ring() }

@@ -179,7 +179,17 @@ Without the assumption a price of zero would break `sold <= income`, and the bui
 
 The certificate lists every assumption it uses. For a method without arguments it adds an answer that fits, as a `witness` that the assumption can be met. For other methods it adds a `sample`: arguments that were tried and an answer that fits them. From the first answer that breaks one it promises nothing. Everything before that answer stays guaranteed.
 
-The engine does not certify contracts with assumed or certified endpoints yet.
+For a certified endpoint, give the driver the package of the other contract:
+
+```sh
+python3 scripts/core.py build BoundShop.hence package --callee PriceFeed.hence feed-package
+```
+
+Repeat `--callee` for every certified contract, also for those that your callees rely on. All packages are proved together in one run. The certificate then holds under one condition, which the report lists under `deployment`: the contract behind the endpoint was created with the creation code of its package. The certificate cannot see this, so check the transaction that created that contract. The same runtime code is not enough, because other creation code can install it with a state that the specification never reaches. If somebody deploys your contract with a wrong address, only that deployment loses the guarantee.
+
+An answer counts as proved only as far as the specification of the callee goes. If that callee has asked a third contract, nothing is known about what it heard there.
+
+The engine does not certify contracts with assumed endpoints yet.
 
 While a method is waiting for a call, every entry to your contract reverts, views included. Only if the waiting method is a view itself, other views still answer. To allow some, name them: `call receiver.onLoan(n) during (repay)`. The changes made so far are then stored before the call, and `repay` works with them. After such a call, expressions read the state that it left.
 

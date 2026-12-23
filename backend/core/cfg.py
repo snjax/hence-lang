@@ -33,6 +33,7 @@ class Block:
     loop: dict = None
     line: int = 0
     depth: int = 0
+    keeps: tuple = ()       # words that stay in reach during the loop, because its annotation speaks about them
 
 
 FAIL = "fail"
@@ -508,9 +509,12 @@ class Graph:
         for head in order:
             if self.blocks[head].loop is None:
                 continue
-            meet = head
-            while len(came[meet]) == 1 and self.blocks[came[meet][0]].term[0] == "jump" and not self.blocks[came[meet][0]].insts:
-                meet = came[meet][0]
+            meet = head         # or a block before it that computes nothing
+            while len(came[meet]) == 1:
+                b = self.blocks[came[meet][0]]
+                if b.term[0] != "jump" or any(i.op != "mstore" for i in b.insts):
+                    break
+                meet = b.id
             if len(came[meet]) < 2:
                 continue
             split, between, todo = above[meet], {meet} - {head}, list(came[meet])
@@ -702,7 +706,7 @@ class Graph:
                     need.update(i.args)
                     if i.op == "guard" and i.attrs["to"] != FAIL:
                         need |= live[i.attrs["to"]]
-                need = {a for a in need if isinstance(a, str)}
+                need = {a for a in need if isinstance(a, str)} | set(block.keeps)
                 if need != live[b]:
                     live[b], changed = need, True
         return live

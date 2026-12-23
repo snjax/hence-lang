@@ -177,6 +177,53 @@ theorem Tells.take {flow : Spec.Flow} {pre : List Sent} {n : Nat} (h : Tells P a
     | zero => exact .nil
     | succ n => exact .cons head ih
 
+/-- What the code asked for is what the talk was about. -/
+theorem Told.sends {flow : Spec.Flow} {pre : List Sent} {x : Sent} {v : Talk} (h : Told P asked me φ flow σ pre x v)
+    (q : Spec.Request) (sends : (x.heard σ).Meets q) : P.Sends v q := by
+  have asks := h.asks
+  cases q with
+  | call | send =>
+    rw [show x.made = none from sends.1] at asks
+    exact asks.trans sends.2.symm
+  | create name inputs args value =>
+    rw [show x.made = some name from sends.1] at asks
+    obtain ⟨init,known,makes⟩ := asks
+    have same : ((if x.static then World.Kind.staticCall else .call (x.value.den σ)),x.target.den σ % 2^160,x.data.den σ) =
+      (.call value,0,Abi.encode inputs args) := sends.2
+    simp only [Prod.mk.injEq] at same
+    obtain ⟨kind,_,data⟩ := same
+    have value_ : x.value.den σ = value := by split at kind <;> cases kind; rfl
+    exact ⟨init,known,by rw [makes,value_,data]⟩
+
+/-- What is true of the calls that were made is true of the answers on the path. -/
+theorem Tells.sincere {says : Says} {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me φ flow σ pre xs vs)
+    (before : Follows flow (pre.map (·.heard σ)) f) (honest : P.Honest asked me says f vs) :
+    Sincere says f (xs.map (·.heard σ)) := by
+  induction h generalizing f with
+  | nil => exact .nil f
+  | @cons pre x v xs vs head _ ih =>
+    cases honest with
+    | over ends =>
+      cases f with
+      | call q w k => exact absurd rfl (ends q w k)
+      | done | fail | stuck => trivial
+    | @call q w k _ _ here rest =>
+      intro under sends
+      have sent := head.sends q sends
+      have same := head.reply q sends
+      refine ⟨same ▸ here sent,same ▸ ih ?_ (rest sent (σ.state x.id) ?_)⟩
+      · rw [List.map_append,same]
+        refine before.append ?_
+        cases w with
+        | none => exact .call under sends (.nil _)
+        | some w => exact .window under.1 under.2 sends (.nil _)
+      · cases w with
+        | none => trivial
+        | some w =>
+          obtain ⟨q',u,k',follows,_,_,back⟩ := head.window under.1
+          cases follows.unique before
+          exact back
+
 /-- The specification goes the same way as the frame. -/
 theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me φ flow σ pre xs vs)
     (before : Follows flow (pre.map (·.heard σ)) f) (to : Follows f (xs.map (·.heard σ)) g) :
@@ -184,24 +231,9 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
   induction h generalizing f with
   | nil => cases to; exact .nil _
   | @cons pre x v xs vs head _ ih =>
-    have on {q w k} (sends : (x.heard σ).Meets q) (_ : f = .call q w k) : P.Sends v q := by
-      have asks := head.asks
-      cases q with
-      | call | send =>
-        rw [show x.made = none from sends.1] at asks
-        exact asks.trans sends.2.symm
-      | create name inputs args value =>
-        rw [show x.made = some name from sends.1] at asks
-        obtain ⟨init,known,makes⟩ := asks
-        have same : ((if x.static then World.Kind.staticCall else .call (x.value.den σ)),x.target.den σ % 2^160,x.data.den σ) =
-          (.call value,0,Abi.encode inputs args) := sends.2
-        simp only [Prod.mk.injEq] at same
-        obtain ⟨kind,_,data⟩ := same
-        have value_ : x.value.den σ = value := by split at kind <;> cases kind; rfl
-        exact ⟨init,known,by rw [makes,value_,data]⟩
     cases to with
     | @call q k _ _ _ none_ sends tail =>
-      refine .shut (σ.state x.id) (on sends rfl) (head.shut none_) ?_
+      refine .shut (σ.state x.id) (head.sends q sends) (head.shut none_) ?_
       rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]
@@ -209,7 +241,7 @@ theorem Tells.walk {flow f : Spec.Flow} {pre : List Sent} (h : Tells P asked me 
     | @window q w k _ _ _ some_ same sends tail =>
       obtain ⟨q',u,k',follows,phase,moves,back⟩ := head.window some_
       cases follows.unique before
-      refine .window (on sends rfl) phase moves back ?_
+      refine .window (head.sends q sends) phase moves back ?_
       rw [head.reply q sends]
       refine ih ?_ tail
       rw [List.map_append]
@@ -459,7 +491,8 @@ theorem ends (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
       exact this.resolve_left fun v => v σ stage.wf holds
 
 theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.Path asked (start j f) vs p)
-    (fair : Open.Fairly me (P.rules asked me) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
+    (fair : Open.Fairly me (P.rules asked me) vs)
+    (honest : P.Honest asked me P.says (P.flow (ctx j f) (Abi.input P.spec f.data) φ) vs) {x : Exit} {left : Nat} (act : LocalCreate.step p = .halt x left) :
     ∃ ψ, P.Acts asked j f φ vs (close j p x left) ψ ∧ P.At asked (account me (close j p x left).pending) ψ := by
   have undone (no : x.success = false) : (close j p x left).pending = j := by unfold close; rw [no]; rfl
   rcases ends cert e path fair act with ⟨rfl,low⟩ |
@@ -481,6 +514,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
         rw [List.isEmpty_iff.mp empty]; rfl
   have obeys := (good.resolve_left fun held => l.held_shut held holds opens) σ s
     (assumes e frame base asks wf holds at_.links.asks stands valid) opens (flow ▸ past)
+    (by rw [← flow]; exact tells.sincere (.nil _) honest)
   have walk {n : Nat} {g : Spec.Flow} (h : Follows (P.entered σ s) ((l.heard σ).take n) g) :
       P.Walk asked f.owner (blockTime j) φ (P.flow (ctx j f) (Abi.input P.spec f.data) φ) (vs.take n) g := by
     rw [e.own.1,← now]
@@ -560,7 +594,7 @@ theorem acts (cert : P.Checked) (e : Open.Entry P asked me j f φ) (path : Open.
 omit H in
 /-- The certificate of a contract, with all its calls. -/
 theorem _root_.Hence.Core.Package.Checked.frames (cert : P.Checked) : Open.Frames P := by
-  refine ⟨fun e path fair act => acts cert e path fair act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
+  refine ⟨fun e path fair honest act => acts cert e path fair honest act,?_,?_,fun e path fair => (reaches cert e path fair).fed⟩
   · intro _ asked me j f φ vs p t e path fair act
     obtain ⟨⟨_,c,σ,s,ls,hot,hs,new,_,_,_,set,stage,none_,_,_,shown,past,_⟩,_⟩ := reaches cert e path fair
     have go := Sound.top_enter act
