@@ -1,0 +1,24 @@
+// Issues credit for pledged tokens. That the credit stays below the pledges
+// follows from the invariant of the contract that knows the rates.
+contract Desk {
+  interface Quote { view worth(token: address, amount: UInt): UInt }
+
+  endpoint Source using Quote certified Rates
+
+  const limit = 10^30
+
+  state source: Source
+  state pledged, issued: UInt
+
+  invariant pledged <= limit
+  invariant issued <= pledged
+
+  constructor(rates: Source) { source = rates }
+
+  external pledge(token: address, amount: UInt) {
+    let credit = call source.worth(token, amount)
+    require pledged + amount <= limit
+    pledged += amount
+    issued += credit
+  }
+}

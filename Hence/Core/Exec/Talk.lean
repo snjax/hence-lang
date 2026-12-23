@@ -188,21 +188,66 @@ open Spec
 this apart from the cases of a flow. -/
 def Agreed (a b : World.Kind × Nat × Bytes) : Prop := a = b
 
+/-- What is known about an answer that the flow accepts. -/
+def heeds (says : Says) : Request → Reply → Prop
+  | .call t v sig args trust, .returned vs =>
+    accepts sig.outputs vs = true → says (.call t v sig args trust) (.returned vs)
+  | _, _ => True
+
+/-- For a condition that may not use what callees say. -/
+def nothing : Says := fun _ _ => True
+
 open Classical in
-/-- The flow after these answers. Every call must be the one it asks for. No method
-was open during them, see `passed` for the others. -/
-noncomputable def play : List Heard → Flow → Flow
+/-- `f`, where `fact` may be used. Since `fact` is true, `w` can be anything and is never reached. -/
+noncomputable def heeding (fact : Prop) (f w : Flow) : Flow := if fact then f else w
+
+open Classical in
+/-- The flow after these answers. Every call must be the one it asks for. After an answer comes what
+is known about it. No method was open during these calls, see `passed` for the others. -/
+noncomputable def play (says : Says) (w : Flow) : List Heard → Flow → Flow
   | [], f => f
   | x :: xs, .call q none k =>
-    if x.during = [] ∧ x.Meets q then play xs (k x.state (x.reply q)) else .stuck
+    if x.during = [] ∧ x.Meets q then heeding (heeds says q (x.reply q)) (play says w xs (k x.state (x.reply q))) w
+    else .stuck
   | _ :: _, .fail why => .fail why
   | _ :: _, _ => .stuck
 
-variable {xs : List Heard} {x : Heard} {ds : List String} {st : State} {mk : Option String}
+variable {says : Says} {w : Flow} {xs : List Heard} {x : Heard} {ds : List String} {st : State} {mk : Option String}
 
-theorem play_nil {f : Flow} : play [] f = f := by unfold play; rfl
+theorem heeding_yes {fact : Prop} {f : Flow} (h : fact) : heeding fact f w = f := by
+  unfold heeding; rw [ite_eq_left h]
+theorem heeding_true {f : Flow} : heeding True f w = f := heeding_yes trivial
 
-theorem play_done {f : Flow} {r : Outcome} (h : play xs f = .done r) : Follows f xs (.done r) := by
+theorem heeds_of {q : Request} {r : Reply} (h : says q r) : heeds says q r := by
+  unfold heeds
+  split
+  · exact fun _ => h
+  · trivial
+
+theorem play_nil {f : Flow} : play says w [] f = f := by unfold play; rfl
+
+theorem Sincere.trivial : ∀ {xs : List Heard} {f : Flow}, Sincere nothing f xs
+  | [], f => .nil f
+  | _ :: _, .call .. => fun _ _ => ⟨True.intro,Sincere.trivial⟩
+  | _ :: _, .done _ | _ :: _, .fail _ | _ :: _, .stuck => True.intro
+
+/-- The facts about the answers are true, so it does not matter what follows without them. -/
+theorem play_same {f : Flow} (told : Sincere says f xs) (w' : Flow) : play says w xs f = play says w' xs f := by
+  induction xs generalizing f with
+  | nil => rw [play_nil,play_nil]
+  | cons x xs ih =>
+    match f with
+    | .call q none k =>
+      rw [play,play]
+      by_cases sends : x.during = [] ∧ x.Meets q
+      · have ⟨here,rest⟩ := told sends.1 sends.2
+        rw [ite_eq_left sends,ite_eq_left sends,heeding_yes (heeds_of here),heeding_yes (heeds_of here)]
+        exact ih rest
+      · rw [ite_eq_right sends,ite_eq_right sends]
+    | .call _ (some _) _ | .done _ | .stuck | .fail _ => unfold play; rfl
+
+theorem play_done {f : Flow} {r : Outcome} (told : Sincere says f xs) (h : play says w xs f = .done r) :
+    Follows f xs (.done r) := by
   induction xs generalizing f with
   | nil => rw [play_nil] at h; rw [h]; exact .nil _
   | cons x xs ih =>
@@ -212,12 +257,15 @@ theorem play_done {f : Flow} {r : Outcome} (h : play xs f = .done r) : Follows f
     · next e =>
       cases e
       split at h
-      · next sends => exact .call sends.1 sends.2 (ih h)
+      · next sends =>
+        have ⟨here,rest⟩ := told sends.1 sends.2
+        rw [heeding_yes (heeds_of here)] at h
+        exact .call sends.1 sends.2 (ih rest h)
       · contradiction
     · contradiction
     · contradiction
 
-theorem play_fails {f : Flow} {why : Failure} (h : (play xs f).Fails why) :
+theorem play_fails {f : Flow} {why : Failure} (told : Sincere says f xs) (h : (play says w xs f).Fails why) :
     ∃ n g, Follows f (xs.take n) g ∧ g.Fails why := by
   induction xs generalizing f with
   | nil => rw [play_nil] at h; exact ⟨0,f,.nil _,h⟩
@@ -229,14 +277,16 @@ theorem play_fails {f : Flow} {why : Failure} (h : (play xs f).Fails why) :
       cases e
       split at h
       · next sends =>
-        obtain ⟨n,g,to,fails⟩ := ih h
+        have ⟨here,rest⟩ := told sends.1 sends.2
+        rw [heeding_yes (heeds_of here)] at h
+        obtain ⟨n,g,to,fails⟩ := ih rest h
         exact ⟨n+1,g,.call sends.1 sends.2 to,fails⟩
       · cases h
     · exact ⟨0,_,.nil _,h⟩
     · cases h
 
-theorem play_asks {f : Flow} {q : Request} {w : Window} {k : State → Reply → Flow}
-    (h : play xs f = .call q (some w) k) : Follows f xs (.call q (some w) k) := by
+theorem play_asks {f : Flow} {q : Request} {u : Window} {k : State → Reply → Flow}
+    (h : play nothing w xs f = .call q (some u) k) : Follows f xs (.call q (some u) k) := by
   induction xs generalizing f with
   | nil => rw [play_nil] at h; rw [h]; exact .nil _
   | cons x xs ih =>
@@ -246,19 +296,38 @@ theorem play_asks {f : Flow} {q : Request} {w : Window} {k : State → Reply →
     · next e =>
       cases e
       split at h
-      · next sends => exact .call sends.1 sends.2 (ih h)
+      · next sends =>
+        rw [heeding_yes (heeds_of True.intro)] at h
+        exact .call sends.1 sends.2 (ih h)
       · contradiction
     · contradiction
     · contradiction
 
+/-- A statement about the flow that leaves out the flow `w` holds, if it does so for every `w`. -/
+theorem play_spared {f : Flow} {Q : Flow → Prop} (told : Sincere says f xs)
+    (h : ∀ w, play says w xs f = w ∨ Q (play says w xs f)) : Q (play says .stuck xs f) := by
+  rcases h .stuck with e | e
+  · rcases h (.fail .empty) with e' | e'
+    · rw [play_same told .stuck,e] at e'; cases e'
+    · rwa [play_same told .stuck] at e'
+  · exact e
+
+theorem flow_spared {f : Flow} {Q : Flow → Prop} (h : ∀ w, f = w ∨ Q f) : Q f := by
+  rcases h .stuck with e | e
+  · rcases h (.fail .empty) with e' | e'
+    · rw [e] at e'; cases e'
+    · exact e'
+  · exact e
+
 /-! The same function on flows in normal form. -/
 
-theorem play_fail {why : Failure} : play xs (.fail why) = .fail why := by
+theorem play_fail {why : Failure} : play says w xs (.fail why) = .fail why := by
   cases xs <;> unfold play <;> rfl
 theorem play_ite {q : Prop} [Decidable q] {a b : Flow} :
-    play xs (if q then a else b) = if q then play xs a else play xs b := by split <;> rfl
+    play says w xs (if q then a else b) = if q then play says w xs a else play says w xs b := by split <;> rfl
 
-theorem play_named {v : Nat} {k : Nat → Flow} : play xs (Spec.named v k) = Spec.named v fun v => play xs (k v) := rfl
+theorem play_named {v : Nat} {k : Nat → Flow} :
+    play says w xs (Spec.named v k) = Spec.named v fun v => play says w xs (k v) := rfl
 
 /-- A request that is no creation. -/
 theorem meets {ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {q : Request}
@@ -274,22 +343,22 @@ theorem meets {ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {q
 /-- The created package is the one that the specification names. -/
 theorem play_create {v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String} {ins : List Slot}
     {args : List Nat} {k : State → Reply → Flow} :
-    play (⟨a,ok,code,data,[],st,some name⟩ :: xs) (.call (.create name ins args v) none k) =
+    play says w (⟨a,ok,code,data,[],st,some name⟩ :: xs) (.call (.create name ins args v) none k) =
       open Classical in if Agreed a (.call v,0,Abi.encode ins args) then
-        if ok = 0 then play xs (k st .failed) else play xs (k st (.returned [ok]))
+        if ok = 0 then play says w xs (k st .failed) else play says w xs (k st (.returned [ok]))
       else .stuck := by
   rw [play]
   have this : (([] : List String) = [] ∧ (⟨a,ok,code,data,[],st,some name⟩ : Heard).Meets (.create name ins args v)) ↔
       Agreed a (.call v,0,Abi.encode ins args) := ⟨fun x => x.2.2,fun x => ⟨rfl,rfl,x⟩⟩
   by_cases h : Agreed a (.call v,0,Abi.encode ins args)
-  · rw [ite_eq_left (this.mpr h),ite_eq_left h]
+  · rw [ite_eq_left (this.mpr h),ite_eq_left h,heeding_yes (fact := heeds says (.create name ins args v) _) trivial]
     unfold Heard.reply; dsimp only
     split <;> rfl
   · rw [ite_eq_right (fun e => h (this.mp e)),ite_eq_right h]
 
 /-- The answers wait until the number is chosen. -/
-theorem play_choice {c : Choice} {P : Nat → Prop} {k : Nat → Flow} :
-    play xs (Spec.choice c P k) = Spec.choice c P fun n => play xs (k n) := by
+theorem play_choice {c : Choice} {Q : Nat → Prop} {k : Nat → Flow} :
+    play says w xs (Spec.choice c Q k) = Spec.choice c Q fun n => play says w xs (k n) := by
   unfold Spec.choice
   split
   · rfl
@@ -298,17 +367,41 @@ theorem play_choice {c : Choice} {P : Nat → Prop} {k : Nat → Flow} :
     · exact play_fail
 
 theorem play_send {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {k : State → Reply → Flow} :
-    play (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.send t v) none k) =
+    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.send t v) none k) =
       open Classical in if Agreed a (.call v,t,[]) then
-        if ok = 0 then play xs (k st .failed) else play xs (k st (.returned []))
+        if ok = 0 then play says w xs (k st .failed) else play says w xs (k st (.returned []))
       else .stuck := by
   rw [play]
   have same := meets (st := st) (a := a) (ok := ok) (code := code) (data := data) (q := .send t v) nofun rfl
   by_cases h : Agreed a (.call v,t,[])
-  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h,heeding_yes (fact := heeds says (.send t v) _) trivial]
     unfold Heard.reply; dsimp only
     split <;> rfl
   · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
+
+section
+variable {t v : Nat} {sig : Signature} {args : List Nat} {trust : Trust} {P : Package}
+
+theorem says_nothing {q : Request} {r : Reply} : nothing q r = True := rfl
+theorem says_abi {r : Reply} : P.says (.call t v sig args .abi) r = True := by unfold Package.says; cases r <;> rfl
+theorem says_assumed {name : String} {law : Expr} {r : Reply} : P.says (.call t v sig args (.assumed name law)) r = True := by
+  unfold Package.says; cases r <;> rfl
+
+/-- Something is known about an answer only if the flow accepts it. -/
+theorem play_answer {k : Reply → Flow} {r : Reply} :
+    heeding (heeds says (.call t v sig args trust) r) (play says w xs (if r.Ok sig.outputs then k r else .fail .empty)) w =
+      if r.Ok sig.outputs then heeding (says (.call t v sig args trust) r) (play says w xs (k r)) w else .fail .empty := by
+  by_cases h : r.Ok sig.outputs
+  · rw [ite_eq_left h,ite_eq_left h]
+    cases r with
+    | failed => exact absurd h id
+    | returned vs => exact congrArg (heeding · _ w) (propext ⟨fun x => x h,fun x _ => x⟩)
+  · rw [ite_eq_right h,ite_eq_right h,play_fail]
+    refine heeding_yes ?_
+    cases r with
+    | failed => trivial
+    | returned vs => exact fun x => absurd x h
+end
 
 /-- What an answer means that has to be there. -/
 theorem reply_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
@@ -391,7 +484,7 @@ theorem reply_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
 theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name : String}
     {ins outs : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow}
     (strict : outs.map (·.wire) ≠ [.ack]) :
-    play (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
+    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,outs,view,pay⟩ args trust) none
       fun _ r => if r.Ok outs then k r else .fail .empty) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -399,7 +492,9 @@ theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
         if code = 0 ∧ (data.length = 0 ∨ outs = []) then .fail .empty else
         if data.length < 32 * Abi.words outs then .fail .empty else
         if accepts outs (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i)))) then
-          play xs (k (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i))))))
+          heeding (says (.call t v ⟨name,ins,outs,view,pay⟩ args trust)
+              (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i))))))
+            (play says w xs (k (.returned (Abi.values (flat outs) ((List.range (Abi.words outs)).map fun i => read 32 (data.drop (32*i))))))) w
         else .fail .empty
       else .stuck := by
   rw [play]
@@ -409,13 +504,13 @@ theorem play_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)) rfl
   by_cases h : Agreed a (if view then .staticCall else .call v,t,
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
-  · rw [ite_eq_left (same.mpr h),ite_eq_left h,reply_call strict rfl]
-    simp only [play_ite,play_fail]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
+    exact play_answer.trans (reply_call (k := fun r => heeding (says _ r) (play says w xs (k r)) w) strict rfl)
   · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
 
 theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : Bytes} {name out : String}
     {ty : Ty} {ins : List Slot} {view pay : Bool} {args : List Nat} {trust : Trust} {k : Reply → Flow} :
-    play (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
+    play says w (⟨a,ok,code,data,[],st,none⟩ :: xs) (.call (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust) none
       fun _ r => if r.Ok [⟨out,ty,.ack,none⟩] then k r else .fail .empty) =
       open Classical in if Agreed a (if view then .staticCall else .call v,t,
           EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args) then
@@ -423,7 +518,9 @@ theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : By
         if code = 0 ∧ data.length = 0 then .fail .empty else
         if data.length ≠ 0 ∧ data.length < 32 then .fail .empty else
         if accepts [⟨out,ty,.ack,none⟩] [if data.length = 0 then 1 else read 32 data] then
-          play xs (k (.returned [if data.length = 0 then 1 else read 32 data]))
+          heeding (says (.call t v ⟨name,ins,[⟨out,ty,.ack,none⟩],view,pay⟩ args trust)
+              (.returned [if data.length = 0 then 1 else read 32 data]))
+            (play says w xs (k (.returned [if data.length = 0 then 1 else read 32 data]))) w
         else .fail .empty
       else .stuck := by
   rw [play]
@@ -433,8 +530,8 @@ theorem play_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : By
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)) rfl
   by_cases h : Agreed a (if view then .staticCall else .call v,t,
       EVM.write 4 (EVM.methodID (Spec.canonical name ins)) ++ Abi.encode ins args)
-  · rw [ite_eq_left (same.mpr h),ite_eq_left h,reply_ack rfl]
-    simp only [play_ite,play_fail]
+  · rw [ite_eq_left (same.mpr h),ite_eq_left h]
+    exact play_answer.trans (reply_ack (k := fun r => heeding (says _ r) (play says w xs (k r)) w) rfl)
   · rw [ite_eq_right (fun e => h (same.mp e)),ite_eq_right h]
 
 /-! ### After a call that left methods open
