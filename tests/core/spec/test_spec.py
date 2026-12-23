@@ -95,6 +95,9 @@ REJECTED = [
     ("state x: UInt external f() { g() } transition g() { x = 1 }", "declared before it is used"),
     ("entity U(o: address) { n: UInt } transition g(u: U) { u.n = 1 } external f(a: address) { g(a) }",
      "expected U, found address"),
+    # A viewer may show the end of these comments as a line of its own, or in another order.
+    *((f"external f(n: UInt) {{ // at most ten{c} require n <= 10\n}}", "can hide where it ends")
+      for c in "\r\v\f\x85\u2028\u2029\u200f\u202e\u2066"),
 ]
 # Two ways to write the same specification.
 TOKEN = "interface T { transfer(to: address, n: UInt): bool transferFrom(o: address, to: address, n: UInt): bool } "
@@ -112,6 +115,9 @@ SAME = [
     # Forty hexadecimal digits are an address, other lengths are a number.
     ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
      "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
+    # Comments may use tabs, other alphabets and the line breaks of Windows.
+    ("contract C { external f(n: UInt) { // \tне больше 10 → n\r\n require n <= 10 } }",
+     "contract C { external f(n: UInt) {\n require n <= 10 } }"),
     # The three words stay free for other names, which come first.
     ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
      "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),

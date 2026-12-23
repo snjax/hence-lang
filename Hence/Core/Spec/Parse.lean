@@ -1,7 +1,8 @@
 /-!
 From text to a surface tree. This file knows the grammar and nothing about
 names or types. Line breaks and indentation have no meaning. A comment starts
-with `//` and ends with the line.
+with `//` and ends with the line. It cannot hold characters that may show it
+differently, for example with its end on a line of its own.
 -/
 namespace Hence.Core.Spec.Surface
 
@@ -154,6 +155,13 @@ private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_'
 private def marks : List (List Char) :=
   ["==","!=",">=","<=","+=","-=","&&","||"].map String.toList
 
+/-- Characters that a viewer may show as a line break, or that reorder the text around them:
+    controls except the tab, separators of lines and paragraphs, and marks of direction. -/
+private def misleading (c : Char) : Bool :=
+  let n := c.toNat
+  n < 32 && n != 9 || 127 ≤ n && n < 160 || n == 0x61c || n == 0x200e || n == 0x200f ||
+    0x2028 ≤ n && n ≤ 0x202e || 0x2066 ≤ n && n ≤ 0x2069
+
 private inductive Mode where
   | code | string | comment
   /-- The second character of a mark that was already produced. -/
@@ -167,7 +175,11 @@ private def scan (line : Nat) (word : List Char) (mode : Mode) :
     | _ => pure (flush out).reverse
   | c :: cs, out => match mode with
     | .second => scan line [] .code cs out
-    | .comment => if c == '\n' then scan (line+1) [] .code cs out else scan line [] .comment cs out
+    | .comment =>
+      if c == '\n' then scan (line+1) [] .code cs out
+      else if misleading c && !(c == '\r' && cs.head? == some '\n') then
+        throw s!"line {line}: a comment contains the character {c.toNat}, which can hide where it ends"
+      else scan line [] .comment cs out
     | .string =>
       if c == '"' then scan line [] .code cs (⟨.text (String.ofList word.reverse),line⟩ :: out)
       else if c.toNat < 32 || c.toNat > 126 then throw s!"line {line}: expected printable ASCII"

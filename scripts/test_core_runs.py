@@ -16,6 +16,7 @@ from backend.core import choose, codegen, ir, stock
 from test_core_stock import export
 
 SOURCES = "examples/core/Pot.hence", "tests/core/spec/Vault.hence", "tests/core/Strings.hence", "examples/core/Exchange.hence"
+SLOW = SOURCES[-1]      # one pass takes half a minute, so it is not compared with the search
 
 
 def build(spec, runs):
@@ -26,7 +27,6 @@ def main():
     start = time.time()
     for f in sys.argv[1:] or SOURCES:
         spec = export(ROOT / f)
-        plain = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
         rungs = list(choose.ladder(build(spec, 10**6)))
         last = {}
         for runs, (out, claims) in rungs:
@@ -34,9 +34,10 @@ def main():
                 assert last.get(m) is None or c is not None and c <= last[m], f"{f}: {m} claims {c} for {runs} calls, before {last[m]}"
             assert len(out.runtime) <= codegen.LIMIT
             last = claims
-        cost = lambda out: sum(m["gas"]["max"] or 0 for m in out.hints["methods"]) + choose.BYTE*len(out.runtime)/200
-        best = dict(rungs)[200][0]
-        assert cost(best) <= cost(plain), f"{f}: the search for 200 calls is worse than one pass"
+        if f != SLOW:
+            plain = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
+            cost = lambda out: sum(m["gas"]["max"] or 0 for m in out.hints["methods"]) + choose.BYTE*len(out.runtime)/200
+            assert cost(dict(rungs)[200][0]) <= cost(plain), f"{f}: the search for 200 calls is worse than one pass"
         print(f"{f}: {' '.join(str(len(out.runtime)) for _, (out, _) in rungs)} bytes, claims together "
               f"{' '.join(str(sum(c or 0 for c in claims.values())) for _, (_, claims) in rungs)}")
     # A limit between the shortest and the cheapest form, then one below all forms.

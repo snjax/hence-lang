@@ -34,6 +34,9 @@ structure Sent where
   data : Mem
   /-- The logs since the call before. -/
   logs : List SLog
+  /-- The name of the contract that a CREATE makes. Then the variable is its
+  address or zero, `data` are the encoded arguments, and there is no target. -/
+  made : Option String := none
   deriving DecidableEq, Repr, Hashable
 
 /-- `epoch` and `outer` name the journals that own storage and everything else
@@ -106,7 +109,7 @@ structure Links (ρ : Val) (s : Sym) (j : Journal) : Prop where
   warm : ∀ k ∈ s.warm, j.warmSlot ρ.frame.owner (k.den ρ) = true
   asks : ∀ a ∈ s.asks, a.bytes ρ ∈ ρ.asked
   /-- What is known about the target of the last call. -/
-  peer : ∀ x ∈ s.sent.head?, j.warm (x.target.address ρ) = true ∧
+  peer : ∀ x ∈ s.sent.head?, x.made = none → j.warm (x.target.address ρ) = true ∧
     ρ.var (x.id+1) = (j.ledger.code (x.target.address ρ)).length
 
 /-- Everything but the gas. -/
@@ -247,11 +250,11 @@ theorem Agree.links (h : Agree n ρ σ) (ok : s.within n = true) {j : Journal}
   · intro a mem
     rw [h.bytes (List.all_eq_true.mp as a mem),h.asked]
     exact l.asks a mem
-  · intro x mem
+  · intro x mem none_
     have ok := List.all_eq_true.mp cs x (List.mem_of_mem_head? mem)
     simp only [Sent.within,Bool.and_eq_true,decide_eq_true_eq] at ok
     rw [W.address,h.den ok.1.1.1.2,h.var _ ok.1.1.1.1]
-    exact l.peer x mem
+    exact l.peer x mem none_
 
 theorem Agree.at_ (h : Agree n ρ σ) (ok : s.within n = true) (r : At ρ s p) : At σ s p := by
   have all := ok
