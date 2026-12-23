@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0-alpha.2"
+VERSION = json.loads((ROOT / "package.json").read_bytes())["version"]
 NAME = "hence-" + VERSION
 
 
@@ -33,6 +33,8 @@ def source():
             if not entry.isfile():
                 raise ValueError(entry.name)
             tree[entry.name] = (archive.extractfile(entry).read(), bool(entry.mode & 0o111))
+    if json.loads(tree["package.json"][0])["version"] != VERSION:
+        raise ValueError("commit the CLI version before packing a release")
     policy = json.loads(tree["trusted/modules.json"][0])
     roles = {}
     for role, paths in policy.items():

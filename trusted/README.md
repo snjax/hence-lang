@@ -4,6 +4,8 @@ Start with the [trust assumptions](../docs/trust.md). The [module list](modules.
 
 The [unpacked release](../docs/alpha.md) separates execution semantics in `execution/`, specifications in `specification/`, statements and dependencies in `statements/` and `definitions/`, verification in `verification/` and optional trust modes in `optional/`. The Git checkout keeps each source in one place, including the [EVM model](../Hence/EVM/Machine.lean) and [verifier](../scripts/verify.py).
 
+The archive split follows the selected reference roots. For a different profile, also audit the verifier that builds its required statement and the additional module inventories below. The [alpha.3 engineering notes](../ALPHA.3.md) explain how to reproduce the counts and read per-request trust reports.
+
 ## Pool deployments in the beta
 
 For a full project with a CREATE sequence, the verifier checks a separate

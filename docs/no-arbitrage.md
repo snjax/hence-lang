@@ -6,7 +6,7 @@ Start with 10 A. Swap it for B, trade B for C and convert C back to A. Can you f
 
 ## Run the proof
 
-With the beta CLI, copy the examples once with `hence examples`, then run
+With the installed CLI, copy the examples once with `hence examples`, then run
 
 ```sh
 hence prove examples/pools/projects/FullStable.hence --no-round-trip --out .work/Flow.lean

@@ -1,0 +1,63 @@
+# Hence 0.1.0-alpha.3 engineering notes
+
+The [release guide](docs/alpha.md) covers installation, archive checks and migration. This snapshot targets Lean 4.35.0 and a subset of Cancun. It is for local evaluation. The [beta acceptance plan](BETA.md) remains open.
+
+## What a reviewer can reproduce
+
+Start with a specification obtained independently of the generated package. Run the [indexed token example](docs/cli.md#check-an-indexed-token) to separate three questions.
+
+| Question | Evidence | Boundary |
+| --- | --- | --- |
+| Does the protocol preserve supply? | `hence prove` checks the model alone. [Relation projections](Hence/DSL/Property/Relation.lean) describe writes and unchanged fields. | The property quantifies over admitted transitions. It cannot show that a particular call succeeds. |
+| Do the supplied bytes implement that protocol? | [Verification](scripts/verify_auto.py) rebuilds the expected claim from the source and literal creation and runtime images. [Delivery checks](scripts/delivery_closure.py) check the theorem type and ABI dependencies for the selected profile. | The model fixes the entry conditions and EVM subset. A proof for one image cannot certify different bytes. |
+| Can the model result be used on those bytes? | The [history theorem](Hence/IR/Auto/Relation/Property.lean) transports the scalar property to finite direct call histories, including rollback. A successful constructor establishes a valid representation. | The indexed profile has a fixed storage and code address. It excludes arbitrary linked callers and proxy upgrades. |
+
+The default account book and indexed Auto have different storage assumptions. Use `--engine auto` explicitly for the indexed build. The first positive grant for a spender allocates a permanent ID. The owner and ID identify one slot without a hash separation premise. A full registry can reject a new grant. The [funding theorem](Hence/IR/Auto/Relation/Funding.lean) includes that outcome. Frame gas bounds exclude transaction overhead and refunds. Use [measured receipts](docs/gas.md) for workload comparisons.
+
+## Changes under test
+
+| Area | What changed | Regression or review point |
+| --- | --- | --- |
+| Scalar properties | A source proof can be checked against an indexed batch deployment. | [Mixed relations](scripts/test_relation_mixed.py) renames the relation and transfer method, changes the debit policy and checks reuse of the original proof text. Increasing issued supply must invalidate constancy while preserving monotonicity. |
+| ThreePool | The compiler accepts a bounded rounding offset in the product fee and can infer more than one indexed swap from the source. Swaps sharing a quote must agree on rounding. | [Exchange tests](scripts/test_fixed_exchange.py) compare emitted bytes, traces and alternative argument orders. See the [rounding example](examples/historical/ThreePool.md). This profile has specialized math and deployment requirements. |
+| Market | The checked deployment can yield the executable prefix of a finite request list and a prediction for local LP reads and updates after that prefix. | [Recompilation test](scripts/test_market_recompile.py) changes the mint threshold. [Forecast](Hence/Market/NetworkForecast.lean) requires funding, LP key separation, a free guard, valid direct inputs and enough gas. It excludes swaps and external calls. |
+| Linked deployments | Verify constructor images, peers and receipt assumptions for each supported network. | [Coverage guide](docs/status.md) distinguishes a recorded execution from a theorem over all admitted histories. |
+| Generality | Replay one property across two implementations and qualify new specifications with a frozen CLI. | [Property pairs](untrusted/property_pairs.py) and the [independent pair procedure](docs/pair-round.md) keep changes to the compiler separate from new submissions. |
+
+## Release checks
+
+The CLI and the split source archive use the version in [package.json](package.json). Run the following from a clean checkout at the release tag. The npm build needs the pinned runtime and solver downloads or a populated packer cache. The website build requires [these dependencies](website/requirements.txt).
+
+```sh
+npm run bundle
+prefix=$(mktemp -d)
+npm install --offline --ignore-scripts --global --prefix "$prefix" ./dist/hence-lang-cli-0.1.0-alpha.3.tgz
+"$prefix/bin/hence" --version
+python3 -B website/build.py --with-cli --base-url https://hence-lang.org --repository https://github.com/snjax/hence-lang --revision "$(git rev-parse HEAD)"
+python3 -B website/check.py
+```
+
+Follow the [archive procedure](docs/alpha.md#build-an-archive-from-git) to build Claim and Count. Verify the manifest against the selected Git commit **before** replay. Replay compares the ABI and bytecode, checks the Count postcondition, rejects a changed Claim opcode even with a recomputed manifest, and tests the imported arithmetic helpers.
+
+For contributors, the checks below exercise different parts of the release. Use the pinned [solvers](requirements-solvers.txt) for the wider suite. Anvil is needed for the optional chain tests.
+
+```sh
+lake build
+python3 -B scripts/check_evm_closure.py
+python3 -B scripts/check_alpha_closure.py
+python3 -B scripts/test_delivery_closure.py
+python3 -B scripts/test_market_imports.py
+python3 -B untrusted/test_beta_ci.py
+python3 -B untrusted/test_property_pairs.py
+python3 -B untrusted/replay_alpha.py --compat
+```
+
+The execution inventory contains **139 declarations and 690 lines**, or **141 and 694** including input predicates. This count excludes proofs, DSL interpretation, ABI handling and verifier code. The reference statement check visits **208 modules**. The [delivery inventories](trusted/README.md) cover **103 profiles**. These counts describe audit scope. They do not count proved contracts.
+
+The reference packages use kernel mode. The [trust guide](docs/trust.md#trust-modes) lists the extra assumptions of native, Z3 and cvc5 modes. Read the report for the exact request. Reusing a model proof does not transfer a native trust report to a new package.
+
+## Evidence still needed for beta
+
+The [eight-suite baseline](bench/results/beta_c3d15769.json) belongs to an earlier revision. Gas tables also preserve their original inputs and comparator versions. Do not combine those results with alpha.3 checks to claim a beta pass.
+
+The next candidate needs a clean run of the ten [current suites](untrusted/beta_ci.py) on one revision, with one CLI digest for the installed checks. This includes fresh gas measurements, the linked suite, historical edits and a third independent pair. The [beta plan](BETA.md) records the acceptance criteria and reproduction commands. Broader EVM coverage, production deployment assumptions and independent audits remain separate work.

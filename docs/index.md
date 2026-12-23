@@ -30,7 +30,7 @@ Use Linux x86-64 with glibc, Node.js 18+ with npm, tar, gzip and [Elan](https://
 From a Git checkout, run `npm install --global .`. With the prebuilt package, run the command below in the download directory.
 
 ```sh
-npm install --global ./hence-lang-cli-0.1.0-alpha.2.tgz
+npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz
 ```
 <!-- /npm-install -->
 

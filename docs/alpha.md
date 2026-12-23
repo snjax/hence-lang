@@ -1,21 +1,31 @@
-# Hence 0.1.0-alpha.2
+# Hence 0.1.0-alpha.3
 
 Use the [npm CLI](index.md#install-hence) for contract development. The separate source archive and its release tests require Linux, Python 3.11+, Lean 4.35.0 and Lake. The [toolchain file](../lean-toolchain) pins Lean. The two reference contracts require no Z3, cvc5 or Anvil. Allow several minutes for the first build.
 
 Start with the [language guide](language.md) and the [development workflow](development.md). Review the [trust assumptions](trust.md) and [gas benchmarks](gas.md).
 
-## Changes in alpha.2
+## What to try in alpha.3
+
+1. [Prove a property before compilation](no-arbitrage.md). For Stable, the property rules out a net gain across all committed swaps when the history closes in the other assets. It does not bound a single trader's profit in a market with other participants.
+2. [Reuse a token proof](cli.md#check-an-indexed-token). Prove that `supply` stays constant, compile the token with indexed allowances and check the same proof against the deployment. Each new spender with a positive allowance consumes a permanent ID.
+3. [Check gas and reachability](verification.md#gas-and-reachability). On supported Auto contracts, `--qualify` asks for a sufficient frame budget and a successful example for every method. An example demonstrates that a method is usable. The specification still determines which requests may revert.
+
+See [coverage by profile](status.md) for linked contracts, upgrades and the specialized Market and ThreePool examples. Read the [engineering notes](../ALPHA.3.md) for the tests behind this release and the remaining beta checks.
+
+## Upgrading from alpha.2
+
+Rebuild from the approved specification in a fresh directory. The verifier now checks that the Auto specification determines its result. The original Claim proof fails that check. Rebuilding changes its proof and manifest while retaining its bytecode and ABI. Count retains its package and postcondition. Run `python3 -B untrusted/replay_alpha.py --compat` to check the [frozen examples](../untrusted/README.md).
 
 Use `UInt` for amounts in new contracts. Existing DSL declarations using `Nat` keep the same meaning. [Arithmetic rules](language.md#state-and-values) distinguish an undefined operation from a valid result of zero. Fixed checks the dependencies of [Lean helpers](fixed.md#importing-lean-helpers) across module boundaries. A library that previously relied on truncating subtraction or division by zero may now fail to build.
 
 ## Verify the archive
 
-Run the following commands in the directory containing the archive and checksum file.
+Download `hence-0.1.0-alpha.3.tar.gz` and its checksum from the [GitHub prerelease](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3). The custom archive includes the two reference packages and the audit directories. GitHub's automatic source snapshots omit these generated files. Run the following commands in the download directory.
 
 ```sh
-sha256sum -c hence-0.1.0-alpha.2.tar.gz.sha256
-tar -xzf hence-0.1.0-alpha.2.tar.gz
-cd hence-0.1.0-alpha.2
+sha256sum -c hence-0.1.0-alpha.3.tar.gz.sha256
+tar -xzf hence-0.1.0-alpha.3.tar.gz
+cd hence-0.1.0-alpha.3
 python3 -B untrusted/alpha.py check
 python3 -B untrusted/replay_alpha.py
 python3 -B scripts/check_evm_closure.py
@@ -50,4 +60,4 @@ hence prove examples/fixed/Count.lean --engine fixed --post increase 'result.tot
 python3 -B untrusted/alpha.py pack .work/alpha
 ```
 
-The packer reads the tracked files from HEAD and the two packages from the given directory. It writes the archive and checksum to `dist/`. Check an unpacked copy before distributing it.
+The packer reads the tracked files from HEAD and the two packages from the given directory. It writes the archive and checksum to `dist/`. Check an unpacked copy before distributing it. Run `npm run bundle` separately to create the installable CLI for Linux x86-64.

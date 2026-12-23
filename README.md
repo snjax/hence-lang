@@ -6,11 +6,11 @@ Hence is a declarative language for the EVM. Write a machine-readable whitepaper
 
 [Quickstart](docs/index.md) · [Prove no profitable round trip](docs/no-arbitrage.md) · [Balancer and PancakeBunny](docs/amm.md) · [Build the website](website/README.md)
 
-**[0.1.0-alpha.2](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
+**[0.1.0-alpha.3](docs/alpha.md)** · [Language](docs/language.md) · [Development workflow](docs/development.md) · [Reentrancy](docs/reentrancy.md) · [Trust assumptions](docs/trust.md) · [Proof coverage](docs/verification.md) · [Gas benchmarks](docs/gas.md)
 
 This research alpha targets Lean 4.35.0 and a subset of Cancun. It is intended for local experiments. Review the [architecture](ARCHITECTURE.md), [DSL](Hence/DSL/README.md) and [benchmarks](bench/results/README.md) before evaluating the guarantees. Contracts handling real assets need an independent audit.
 
-In alpha.2, [`UInt` arithmetic](docs/language.md#state-and-values) rejects undefined results. Fixed checks [imported Lean helpers](docs/fixed.md#importing-lean-helpers) as well as local definitions.
+Alpha.3 can [prove that a token preserves supply](docs/cli.md#check-an-indexed-token) before compilation and reuse that proof on the issued bytecode. Use `--qualify` to check gas bounds and reachability for supported Auto contracts. See the [coverage guide](docs/status.md) and [engineering notes](ALPHA.3.md) for the assumptions behind each result.
 
 For a new contract, start with the [Auto compiler](examples/auto/README.md). The [CLI](scripts/hence.md) selects a profile based on the source. Other examples cover [arithmetic](examples/checked/README.md), [balances](examples/ledgers/Credits.hence) and [external reads](examples/static/README.md). The historical protocols use specialized generators with the same verification tools.
 
@@ -34,7 +34,7 @@ hence build examples/auto/Claim.hence .work/Claim --engine auto
 hence verify examples/auto/Claim.hence .work/Claim --engine auto
 ```
 
-With the prebuilt archive, run `npm install --global ./hence-lang-cli-0.1.0-alpha.2.tgz` instead of installing from Git. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
+With the prebuilt archive, run `npm install --global ./hence-lang-cli-0.1.0-alpha.3.tgz` instead of installing from Git. Run `hence examples` in a new directory before trying the same commands. The CLI needs no system Python, pip or virtual environment. Python commands elsewhere in this repository are for engine development, benchmarks and specialized tests.
 
 [Claim](examples/auto/Claim.hence) starts with 10,000 units. For a nonzero claim with `pay == true`, `redeem` debits the reserve and emits `Sent` or reverts with `Insufficient(amount)`.
 
@@ -198,7 +198,11 @@ All addresses share the [reference definitions](Hence/DSL/Contracts). The linker
 
 The [EVMLean bridge](independent/evmlean/README.md) translates statements about a specific ERC-20 and pure libraries to a second execution model. It also checks Keccak for arbitrary inputs. Coverage for other programs is listed per block. This separate check uses a different Lean version.
 
-## Verification and local release
+## Reproducing the release
+
+For the distributed CLI and the source archive with Claim and Count, follow the [alpha release instructions](docs/alpha.md). The [engineering notes](ALPHA.3.md) list the additional checks for the compiler and the next milestone.
+
+## Research suite and local packaging
 
 Building the archive also requires Git, GNU tar and sha256sum. For [compiler checks in isolation](scripts/hence.md#reproduction-of-compiler-verification), run `python3 scripts/release.py --trusted --compiler-only` with both SMT solvers installed. This checks selected examples and a composite client. The following commands cover the full research project.
 

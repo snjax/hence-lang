@@ -47,7 +47,7 @@ These rules cover built-in arithmetic and the declared contract roots. They cann
 | `trusted/optional` | Solver bridge for modes with additional assumptions |
 | `untrusted` | Implementation and proof search, optimization, helpers, experiments, tests and packaging |
 
-The Git checkout records the [module split](../trusted/modules.json). The archive contains whole files, including nearby proofs. Follow dependencies from the root declarations to identify the definitions that affect a claim.
+The Git checkout records the [module split](../trusted/modules.json) for the reference checks. For other profiles, review the [additional statement and ABI inventories](../trusted/README.md) and the code that constructs the request. The physical directory alone cannot identify the trust boundary for every profile. The archive contains whole files, including nearby proofs. Follow dependencies from the root declarations to identify the definitions that affect a claim.
 
 ```sh
 python3 -B scripts/check_evm_closure.py

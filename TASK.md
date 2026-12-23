@@ -2,7 +2,7 @@
 
 Developers specify state, invariants and transitions in a declarative language. The engine compiles the specification into optimized bytecode and checks it automatically. Certificates must cover creation and runtime bytes, including the ABI, errors, events and external interactions.
 
-The [proposed beta plan](BETA.md) maps these requirements to milestones and acceptance tests.
+The [alpha.3 engineering notes](ALPHA.3.md) record the release scope, verification procedure and remaining work. The [proposed beta plan](BETA.md) maps these requirements to milestones and acceptance tests.
 
 ## Conditions of the first release
 

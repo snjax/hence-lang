@@ -4,7 +4,11 @@ The [release](../docs/alpha.md) includes the compiler, optimizer, proof generato
 
 The [packer](alpha.py) collects sources from the commit and includes two verifiable packages. The [replay script](replay_alpha.py) rebuilds and verifies both. Packaging alone cannot establish bytecode correctness. Check the final statement using the [development workflow](../docs/development.md).
 
-## Replay the alpha examples with current tools
+## Check the alpha.3 release
+
+Follow the [release procedure](../docs/alpha.md) to verify the unpacked files against Git and replay both included certificates. The source archive and npm package share the version in [package.json](../package.json). The [engineering notes](../ALPHA.3.md) distinguish checks of those artifacts from earlier experiments.
+
+## Replay the alpha.2 examples with current tools
 
 Run `python3 -B untrusted/replay_alpha.py --compat` in the current checkout. The test uses the two original sources and the [frozen packages](../tests/alpha.2/artifacts) without downloading a release. Inside an unpacked release, run `python3 -B untrusted/replay_alpha.py` with its own tools to verify both shipped packages directly.
 

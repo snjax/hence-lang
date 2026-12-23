@@ -4,7 +4,7 @@
 
 This plan applies the [release requirements](TASK.md) and the [release theorem](ARCHITECTURE.md#proofs) to a documented subset of Cancun. The beta is for developers evaluating Hence. It carries no claim of an independent production audit or equivalence to historical deployments.
 
-**Build status.** The local npm archive `0.1.0-beta.0-dev.1` is a development snapshot. The [alpha release](docs/alpha.md) remains a separate distribution. The release checks below are open until there is matching evidence for the same candidate.
+**Build status.** [Alpha.3](docs/alpha.md) freezes the current compiler and verifier for evaluation. The [engineering notes](ALPHA.3.md) map the changes to tests and known limits. Beta requires all current checks to pass on the same candidate.
 
 The eight suites configured at clean revision `c3d15769` passed together. The [reconciled summary](bench/results/beta_c3d15769.json) records the npm archive SHA-256 and all eight report digests. This baseline used the first two pairs of independent specifications and previously recorded gas measurements. The current checks also require the third pair, fresh gas execution, a separate linked certificate suite and replay of edits to both historical models. Later source and verifier changes require another complete run.
 
