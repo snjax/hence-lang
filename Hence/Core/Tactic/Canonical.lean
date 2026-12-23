@@ -57,6 +57,16 @@ where one : Nat × List Nat → Expr
 
 def quoteAtoms (as : Array Expr) : Expr := listOf (mkConst ``Nat) as.toList
 
+/-- `pf as : type`, checked for variables in place of the atoms. With the atoms themselves the
+kernel evaluates them when it compares the sums, and a term like `(x + (2^256-1)) % 2^256 / 4`
+is then unrolled one by one. -/
+def overAtoms (as : Array Expr) (type : Expr) (pf : Expr → Expr) : MetaM Expr := do
+  let decls := as.map fun _ => (`x,fun _ => pure (mkConst ``Nat))
+  let general ← withLocalDeclsD decls fun xs => do
+    let type := type.replace fun e => (as.findIdx? (· == e)).map (xs[·]!)
+    mkLambdaFVars xs (← mkExpectedTypeHint (pf (quoteAtoms xs)) type)
+  return mkAppN general as
+
 /-- The sum of monomials equal to `e`, with a proof. The atoms are shared between calls. -/
 def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do
   let r ← reify e
@@ -65,9 +75,9 @@ def expand? (e : Expr) : R (Option (P × Expr × Expr)) := do
   let as ← get
   let e' := build as p
   if e' == e then return none
-  let pf := mkAppN (mkConst ``Mono.expand) #[quoteAtoms as,r.quote,quoteP p,
+  let pf := fun atoms => mkAppN (mkConst ``Mono.expand) #[atoms,r.quote,quoteP p,
     mkApp2 (mkConst ``Eq.refl [1]) (toTypeExpr P) (quoteP p)]
-  return some (p,e',← mkExpectedTypeHint pf (mkNatEq e e'))
+  return some (p,e',← overAtoms as (mkNatEq e e') pf)
 where
   toTypeExpr (_ : Type) : Expr :=
     mkApp (mkConst ``List [0]) (mkApp2 (mkConst ``Prod [0,0]) (mkConst ``Nat)
@@ -78,9 +88,9 @@ def equal? (a b : Expr) : MetaM (Option Expr) := do
   let ((x,y),as) ← (do return (← reify a,← reify b) : R (E × E)).run #[]
   let p := x.norm
   unless p == y.norm do return none
-  let pf := mkAppN (mkConst ``Mono.same) #[quoteAtoms as,x.quote,y.quote,
+  let pf := fun atoms => mkAppN (mkConst ``Mono.same) #[atoms,x.quote,y.quote,
     mkApp2 (mkConst ``Eq.refl [1]) (expand?.toTypeExpr P) (quoteP p)]
-  return some (← mkExpectedTypeHint pf (mkNatEq a b))
+  return some (← overAtoms as (mkNatEq a b) pf)
 
 /-- `a-b` for polynomials, when `b` is a part of `a`. -/
 def minus? (a b : Expr) : MetaM (Option Expr) := do
