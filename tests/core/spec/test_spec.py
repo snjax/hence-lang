@@ -326,7 +326,8 @@ def main():
                 good = isinstance(expected, str) and expected in got.stderr
             else:
                 rows = json.loads(got.stdout)["assumptions"]
-                good = [r["condition"] for r in rows] == expected and all("example" in r for r in rows)
+                good = [r["condition"] for r in rows] == expected and all(
+                    ("witness" if r["method"].endswith("()") else "sample") in r for r in rows)
             if not good:
                 failures.append(f"assumption {{ {laws} }}\n    expected: {expected}\n    got: {got.stderr or [r['condition'] for r in rows]}")
         for k, (body, expected) in enumerate(COUNTED):
