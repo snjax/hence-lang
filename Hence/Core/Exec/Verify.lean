@@ -645,10 +645,25 @@ elab "core_runtime " name:ident " for " pkg:ident hints:(loopsFrom)? : command =
   s.runtime root s.calls
   audit root
 
+/-- What its certified callees need, as far as the contract itself shows it. This comes before the
+long proofs. -/
+private def Session.demands (s : Session) : TermElabM Unit := do
+  let name := s.P.spec.name
+  for (n,sig) in certified s.P.spec do
+    if let some p := s.P.peers.lookup n then
+      unless p.methods.any (·.canonical == sig.canonical) do
+        s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{n} has the method {sig.canonical}, which {name} calls"}
+          m!"{name} calls {sig.canonical} of {n}, which has no such method"
+  unless Child.confined ⟨name,s.P,[],0⟩ do
+    s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"{name} creates no contracts, since it relies on certified callees"}
+      m!"{name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
+  s.settle
+
 /-- What the bytes of one contract prove by themselves. `apart` says that its constructor can run
 under CREATE, which only histories with foreign code need. -/
 private def Session.parts (s : Session) (init : Name) (code : EVM.Bytes) (need : Nat) (calls apart : Bool) : TermElabM Unit := do
   let root := s.root
+  s.demands
   unless decide (s.P.Affordable code need) do
     s.owe {reason := "gas", method := none, path := "", pc := 0, goal := "the claims fit a transaction"}
       m!"a claimed gas bound does not fit the limit of {s.P.block}"
@@ -739,17 +754,9 @@ elab "core_certificate " name:ident " for " pkg:ident " from " init:ident " with
           unless all.any fun D => D.name = n ∧ D.init = code do
             s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{C.name} creates {n}, so its package is needed"}
               m!"{C.name} creates {n}, whose certificate is missing"
-        for (n,sig) in certified C.package.spec do
-          if let some p := C.package.peers.lookup n then
-            unless p.methods.any (·.canonical == sig.canonical) do
-              s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"{n} has the method {sig.canonical}, which {C.name} calls"}
-                m!"{C.name} calls {sig.canonical} of {n}, which has no such method"
         unless C.backed all do
           s.owe {reason := "callee", method := none, path := "", pc := 0, goal := s!"the certified callees of {C.name} are verified with it"}
             m!"{C.name} relies on a contract whose certificate is missing"
-        unless C.confined do
-          s.owe {reason := "unsupported", method := none, path := "", pc := 0, goal := s!"{C.name} creates no contracts, since it relies on certified callees"}
-            m!"{C.name} relies on certified callees, but its bytes contain CREATE, DELEGATECALL or an instruction that is not modelled"
         unless decide (C.package.Endowed C.init C.need all) do
           s.owe {reason := "gas", method := none, path := "", pc := 0, goal := s!"{C.name} can pay for the contracts that it creates"}
             m!"the gas for the contracts that {C.name} creates does not fit the limit of {C.package.block}"
