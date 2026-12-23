@@ -228,7 +228,8 @@ class Repository(unittest.TestCase):
     def test_checked_in_manifest(self):
         data = core_suite.load()
         self.assertEqual([row["id"] for row in data["milestones"]],
-                         ["limits", "token", "slice", "three-pool", "uniswap-v1"])
+                         ["limits", "token", "slice", "three-pool", "uniswap-v1", "external", "libraries",
+                          "upgrade", "reentrancy", "property", "gas"])
         self.assertEqual(data["blockGasLimit"], 30_000_000)
 
     def test_release_runs_the_strict_mode(self):

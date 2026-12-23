@@ -31,25 +31,29 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | --- | --- | --- | --- |
 | `limits` | [Limits.hence](examples/auto/Limits.hence) | A local contract goes through the whole engine | Pending |
 | `token` | [Token.hence](examples/fixed/Token.hence), unchanged | Hashed allowances without a separation premise, no extra revert and lower gas than the indexed build | Pending |
-| `slice` | One 3pool `exchange` with two certified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
+| `slice` | One 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
 | `three-pool` | 3pool and its LP token | All methods, entirely in `.hence` | Pending |
 | `uniswap-v1` | Uniswap V1 exchange and factory | All methods, entirely in `.hence` | Pending |
+| `external` | One caller, three kinds of callee | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Draft |
+| `libraries` | One source, two placements | Shared mathematics inline and in a separate contract, under the same theorem | Draft |
+| `upgrade` | Two versions and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
+| `reentrancy` | A contract that permits a named reentry | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Draft |
+| `property` | One property, two implementations | The property is proved once and applies to both packages | Draft |
+| `gas` | The contracts above | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Draft |
+
+A draft milestone still needs a specification and an owner. Its acceptance criteria, negative controls and missing test support are in the [milestone file](tests/core/milestones.json). The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics. The historical ThreePool profile still has some, so its package does not satisfy the milestone.
 
-The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, list no premises, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection when the source changes, when an opcode changes in both images, when the runtime differs from the installed code, when the hints are missing and when the block limit is too low. A crash or an unsupported construct does not count as a rejection.
+The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, list no premises, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
 
-## Requirements without a Core milestone
+* the whole runtime, one method or the constructor always reverts, hits an invalid opcode or, for the runtime, stops at once
+* the package comes from a source that also refuses one input value
+* the source changes, or an opcode changes in both images
+* a claimed gas bound is lower than the storage accesses it must pay for, or the block limit is lower than a stated bound
+* the runtime differs from the installed code, or the hints are missing
 
-[TASK.md](TASK.md#release-criteria) also asks for the following. The legacy regressions cover each of them for specific examples. No Core milestone does yet, so each needs a milestone or a recorded decision to defer it.
-
-| Requirement | Covered today by |
-| --- | --- |
-| Inline and separately deployed libraries | [Placement tests](scripts/test_placement.py) |
-| Upgrades with proven migrations | [Migration tests](scripts/test_bounded_upgrade.py) |
-| Protection against observing intermediate states, explicit permitted reentrancy | [Publication](scripts/test_publication.py) and [flash loan](scripts/test_land_flash.py) tests |
-| Lower deployment and call gas than solc, Solar and Lithe | The `gas` suite, on legacy packages |
-| Model properties carried to the bytecode | [Property pairs](untrusted/property_pairs.py) |
+An altered image keeps correct hashes in its hints, and the rejection must name an open condition in the altered method. A crash, an unsupported construct or a stale hash does not count as a rejection.
 
 ## Unseen projects
 

@@ -35,6 +35,9 @@ under "runtime" and "creation" in hints.json (design/CoreHints.md). From each
 row of "methods" it reads "signature", "entry" and "gas". "gas.max" is the
 bound the certificate states. The checker proves it or rejects with "gas".
 
+A pending milestone lists what it "shows" and what this suite is still "missing"
+to check it. It cannot become ready while something is missing.
+
 This program is not trusted. A mistake here can hide a missing test but cannot
 create a proof.
 """
