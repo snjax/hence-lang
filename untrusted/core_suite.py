@@ -609,10 +609,8 @@ def check_package(report, package, source, limit, premises=(), others=()):
     return found
 
 
-def check_report(report, package, case, limit, others=()):
-    found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
-    need(found.keys() == case["methods"].keys(), "report lists different methods")
-    need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
+def check_versions(report, case):
+    """What the report says about upgrades. Nothing that the theorem needs or leaves out may be hidden."""
     for key in "upgradeable", "upgrade":
         said = {k: v for k, v in (report.get(key) or {}).items() if k not in ("gas", "trust", "example")}
         need(not report.get(key) or all(report[key].get(k) for k in (["trust"] if key == "upgradeable" else ["trust", "gas", "example"])),
@@ -621,7 +619,14 @@ def check_report(report, package, case, limit, others=()):
             need(report[key]["example"].get("sender"), "no upgrade is known to succeed, so the theorem may say nothing about the second version")
             need(any(row["contract"] == said["from"] and row["condition"] for row in report.get("deployment", [])),
                  "the report does not say what the theorem needs of the account with the new code")
-        need(said == case.get(key, {}), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+        need(said == case.get(key, {}) and bool(report.get(key)) == bool(said), f"theorem says {said} as '{key}', expected {case.get(key, {})}")
+
+
+def check_report(report, package, case, limit, others=()):
+    found = check_package(report, package, ROOT / case["source"], limit, case.get("premises", ()), others)
+    need(found.keys() == case["methods"].keys(), "report lists different methods")
+    need(report.get("clock") == case.get("clock"), f"theorem limits block times to {report.get('clock')} bits, expected {case.get('clock')}")
+    check_versions(report, case)
     for name, row in found.items():
         kinds = {r["kind"] for r in row["reverts"]}
         target = case.get("gasBelow", {}).get(name, limit + 1)

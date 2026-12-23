@@ -315,7 +315,7 @@ The certificate of the second version covers every history that starts with the 
 - only the manager can upgrade, and only once;
 - the gas bound in the report is enough for the whole upgrade.
 
-As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`: the account with the second version keeps its code. The certificate shows that this code cannot remove or replace itself. Still, an account can disappear at the end of the transaction that created it, if its creation code has used `SELFDESTRUCT`. So create it with the creation code of the package, or in an earlier transaction than the upgrade.
+As for every contract, nothing is assumed about the code of others but that it cannot change the code and the storage of this account. An upgrade adds one condition, which the report lists under `deployment`: the account with the second version keeps its code. The certificate shows that this code cannot remove or replace itself. Still, an account disappears at the end of the transaction that created it, if its creation code has used `SELFDESTRUCT`. The upgraded contract then does nothing, and whoever created the account may be able to put other code at its address and take the contract over. So create it with the creation code of the package, or in an earlier transaction than the upgrade. A [test](../scripts/test_core_upgrade.py) shows all of this on Anvil.
 
 The report also shows an example under `upgrade`: arguments with which the first version can be created, and the account that can then upgrade it. This upgrade was run on the model of the EVM.
 
