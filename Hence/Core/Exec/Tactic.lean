@@ -602,7 +602,7 @@ private partial def search (g : MVarId) : TacticM Unit := do
   let optimum := t.isAppOf ``Math.IsMin || t.isAppOf ``Math.IsMax
   let plan := if optimum then [(4,false,[0]),(4,true,[0,1,200])]
     else [(24,false,[0,40,200,1]),(10,false,[40,200,1,0]),(4,true,[40,200,0])]
-  let complete := (← Core.Tactic.Undecided.list).isEmpty
+  let complete := (← Core.Tactic.Undecided.known).goals.isEmpty
   for (part,again,selections) in plan do
     let mut before := 0
     for selection in selections do
