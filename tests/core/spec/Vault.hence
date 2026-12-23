@@ -15,7 +15,7 @@ contract Vault {
   invariant lent <= assets
   invariant nondecreasing((assets + 1) / (supply + 1))
 
-  event Moved(indexed address, UInt, UInt)
+  event Moved(address, UInt, UInt)
   error TooMuch(UInt, UInt)
 
   external payable deposit() {

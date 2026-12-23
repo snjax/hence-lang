@@ -2,14 +2,17 @@
 contract LiquidityToken {
   entity Provider(owner: address) { units: UInt }
   relation limit(Provider, Provider): UInt
-  state shares: uint256
+  state shares: UInt
   invariant sum(Provider.units) = shares
+  // ERC-20 reports a supply below 2^256.
+  const most = 2^256 - 1
+  invariant shares <= most
 
-  event Transfer(indexed address, indexed address, UInt)
-  event Approval(indexed address, indexed address, UInt)
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
 
-  external view name() = bytes32("Uniswap V1")
-  external view symbol() = bytes32("UNI-V1")
+  external view name() = "Uniswap V1"
+  external view symbol() = "UNI-V1"
   external view decimals() = 18
   external view totalSupply() = shares
   external view balanceOf(owner: Provider) = owner.units
@@ -35,6 +38,11 @@ contract LiquidityToken {
     limit(owner, Provider(msg.sender)) -= amount
     return move(owner, to, amount)
   }
+
+  abi {
+    name(): bytes32
+    symbol(): bytes32
+  }
 }
 
 // A market between ether and one token. Its reserves are the balances it owns.
@@ -57,10 +65,10 @@ contract Exchange extends LiquidityToken {
   state token: Token
   state factory: Factory
 
-  event TokenPurchase(indexed address, indexed UInt, indexed UInt)
-  event EthPurchase(indexed address, indexed UInt, indexed UInt)
-  event AddLiquidity(indexed address, indexed UInt, indexed UInt)
-  event RemoveLiquidity(indexed address, indexed UInt, indexed UInt)
+  event TokenPurchase(address, UInt, UInt)
+  event EthPurchase(address, UInt, UInt)
+  event AddLiquidity(address, UInt, UInt)
+  event RemoveLiquidity(address, UInt, UInt)
 
   constructor(asset: address) {
     require asset != zero
@@ -117,7 +125,7 @@ contract Exchange extends LiquidityToken {
       let reserve = call token.balanceOf(self)
       let tokens = min ? { tokens * eth >= msg.value * reserve }
       let minted = msg.value * shares / eth
-      require tokens <= maxTokens && minted >= minLiquidity
+      require tokens <= maxTokens && minted >= minLiquidity && shares + minted <= most
       require call token.transferFrom(msg.sender, self, tokens)
       user.units += minted
       shares += minted
@@ -285,4 +293,12 @@ contract Exchange extends LiquidityToken {
     routeOutput(bought, maxTokens, maxEth, deadline, msg.sender, peer)
   external tokenToExchangeTransferOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, peer: address) =
     routeOutput(bought, maxTokens, maxEth, deadline, recipient, peer)
+
+  // Where the signatures of 2018 differ from what the types give.
+  abi {
+    event TokenPurchase(indexed address, indexed uint256, indexed uint256)
+    event EthPurchase(indexed address, indexed uint256, indexed uint256)
+    event AddLiquidity(indexed address, indexed uint256, indexed uint256)
+    event RemoveLiquidity(indexed address, indexed uint256, indexed uint256)
+  }
 }

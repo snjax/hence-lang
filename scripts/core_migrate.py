@@ -10,7 +10,8 @@ A form is converted only if it means the same in Core:
   Nat             UInt
   implements      extends         the events and errors come from a file
   is FixedToken   extends         the four parameters become constants
-  = uint8(x)      : uint8 = x     the type of a result"""
+  = uint8(x)      = x             the type moves to the `abi` section
+  UInt@T          UInt            and so does a type after @"""
 import os, re, sys
 from pathlib import Path
 
@@ -29,6 +30,26 @@ REFUSED = [
 ]
 
 
+def outside(text):
+    """Move ABI types out of the methods. All parameters of such a method are `UInt`."""
+    lines = []
+
+    def types(m):
+        inputs = [re.sub(r".*@", "", p) if "@" in p else "uint256" for p in re.split(r",\s*(?![^{]*})", m[2])]
+        assert all(re.search(r":\s*UInt\b", p) for p in re.split(r",\s*(?![^{]*})", m[2])), m[0]
+        lines.append(f"{m[1]}({', '.join(inputs)})".replace("{", "(").replace("}", ")"))
+        return re.sub(r"@(\w+|{[^}]*})", "", m[0])
+
+    text = re.sub(r"\bexternal(?: view)? (\w+)\(([^()]*@[^()]*)\)", types, text)
+    for m in re.finditer(r"\bexternal view (\w+)\(\) = uint8\((\w+)\)", text):
+        lines.append(f"{m[1]}(): uint8")
+        text = text.replace(m[0], f"external view {m[1]}() = {m[2]}")
+    lines = [x for x in lines if re.search(r"\((?!uint256(, uint256)*\)$)", x)]
+    if lines:
+        text = text.rstrip().removesuffix("}") + "\n  abi {\n" + "".join(f"    {x}\n" for x in lines) + "  }\n}\n"
+    return text
+
+
 def convert(text, folder):
     """The new source for this folder, or a reason why there is none."""
     code = re.sub(r"//.*", "", text)
@@ -39,7 +60,7 @@ def convert(text, folder):
     text = re.sub(r"\bexternal pure\b", "external view", text)
     text = re.sub(r"^(\s*)formula\b", r"\1function", text, flags=re.M)
     text = re.sub(r"\bNat\b", "UInt", text)
-    text = re.sub(r"\) = uint8\((\w+)\)", r"): uint8 = \1", text)
+    text = outside(text)
     if re.search(r"\bimplements TokenABI\b", text):
         text = text.replace("implements TokenABI", "extends TokenABI")
         imports.append("TokenABI")
