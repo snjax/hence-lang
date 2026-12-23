@@ -267,7 +267,7 @@ theorem birth_genuine [Hash] {o : Order} {c : Bytes} (lawful : o.Lawful) :
   have all : supply (o.entry c).ledger.balance < modulus :=
     Nat.lt_of_le_of_lt (Nat.le_of_eq (supply_transfer _ lawful.funds)) lawful.ether
   refine ⟨rfl,o.sender.isLt,Nat.lt_of_le_of_lt (Nat.le_trans lawful.funds (le_supply _ _)) lawful.ether,
-    Nat.lt_of_le_of_lt (le_supply _ _) all,?_,o.world.ledger.state.timestamp.isLt⟩
+    Nat.lt_of_le_of_lt (le_supply _ _) all,?_,o.world.ledger.state.timestamp.isLt,transfer_held _ lawful.funds⟩
   change (o.world.ledger.transfer o.sender o.me o.value).state.timestamp.val = _
   rw [(transfer_only ..).1]; rfl
 
@@ -299,7 +299,7 @@ theorem child_genuine {p q : Process} {value : Nat} {c : Bytes} (made : Creates 
       rw [ite_eq_right ne.symm,ite_eq_left rfl]
       exact Nat.le_refl _
   exact ⟨rfl,p.env.owner.isLt,Nat.lt_of_le_of_lt (Nat.le_trans funds (le_supply _ _)) ether,held apart,rfl,
-    p.journal.ledger.state.timestamp.isLt⟩
+    p.journal.ledger.state.timestamp.isLt,Nat.le_add_left _ _⟩
 
 /-- From `j` to `k` nothing changed but the account `me`. -/
 structure Apart (me : Address) (j k : State) : Prop where
@@ -481,7 +481,7 @@ def Passed (K : Lore) (asked : List Bytes) (static : Bool) (w : Chain) (l : List
 
 def Answered (K : Lore) (asked : List Bytes) (r : Ours) (j : State) (f : Frame) (l : List Deed)
     (a : Outcome) (s : Ours) : Prop :=
-  Good K asked Nobody r j → Sane j f → Honors K asked l →
+  Good K asked Nobody r j → Sane j f → (∀ C, (f.owner,C) ∈ r → f.value ≤ j.ledger.balance f.owner) → Honors K asked l →
     Told K asked Nobody r j [] l ∧ a.gasLeft ≤ f.gas ∧ (data a.exit).length < modulus ∧
     a.pending = (settle ⟨j,r⟩ s a).state ∧ Went K asked f.readOnly ⟨j,r⟩ (settle ⟨j,r⟩ s a) ∧
     ∀ C, (f.owner,C) ∈ r → K.In f.owner C → ∃ φ ψ vs, C.package.At asked (account f.owner j) φ ∧
@@ -549,6 +549,13 @@ theorem Drift.went (d : Drift static w k) (good : Good K asked Nobody w.ours w.s
   obtain ⟨v,e,z⟩ := d.kept a C h
   rw [e,z ro]; rfl
 
+/-- The account that is called has what the call paid. -/
+theorem Enters.funds {f : Frame} (e : Enters static w C f k) : f.value ≤ k.ledger.balance f.owner := by
+  have paid := congrArg Account.balance (e.paid _ C e.ours)
+  rw [ite_eq_left rfl] at paid
+  change k.ledger.balance f.owner = w.state.ledger.balance f.owner + f.value at paid
+  rw [paid]; exact Nat.le_add_left _ _
+
 theorem Enters.went {f : Frame} (e : Enters static w C f k) (good : Good K asked Nobody w.ours w.state) :
     Went K asked static w ⟨k,w.ours⟩ := by
   have ev : Evolves K asked Nobody w.ours w.state w.ours k :=
@@ -560,7 +567,7 @@ theorem Passed.enter {f : Frame} {a : Outcome} (step : Enters static w C f k) (c
     (rest : Passed K asked static (settle w s a) l' v) : Passed K asked static w (l ++ l') v := by
   intro good ether honors
   have into := step.went good
-  obtain ⟨met,_,_,_,went,_⟩ := call into.good step.sane honors.left
+  obtain ⟨met,_,_,_,went,_⟩ := call into.good step.sane (fun _ _ => step.funds) honors.left
   refine Passed.next ether honors.right ⟨met.back into.moved fun _ m => m,?_⟩ rest
   unfold settle at went ⊢
   split
@@ -677,7 +684,7 @@ theorem Seen.lost (cert : Certificate K.cs) (act : Lost r p) : Seen K asked j r 
     · refine absurd ?_ bad
       rcases enter_code (top_enter act) with own | same
       · have own := own.trans here.owner
-        exact ((front.calls entry (here.path g) (here.fair g) act).1 own).trans own.symm
+        exact ((front.calls entry (here.path g) (here.fair g) act).1 own).1.trans own.symm
       · exact same
   · rcases act with bad | ⟨t,D,act,_,bad⟩
     · exact absurd bad (here.within g).known
@@ -809,7 +816,14 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
   have go := top_enter act
   obtain ⟨inside,paid⟩ := here.inside (runtime C known) known entry act
   have sane := here.fit.enter go
-  obtain ⟨met,gas,size,world,went,answers⟩ := child inside sane honors.left
+  have funds (D) (_ : (t.child.owner,D) ∈ r) : t.child.value ≤ t.entry.ledger.balance t.child.owner := by
+    by_cases mine : t.child.owner = f.owner
+    · by_cases g : K.In f.owner C
+      · rw [mine]
+        exact (((runtime C known).calls (entry g).1 (here.path g) (here.fair g) act).1 mine).2
+      · exact enter_held go ((here.within g).plain act)
+    · exact enter_apart go (here.owner ▸ mine)
+  obtain ⟨met,gas,size,world,went,answers⟩ := child inside sane funds honors.left
   have ⟨before,pause⟩ := enter_time go
   -- the world after the call, whether it failed or not
   have ended (a) : account a (resume t b).journal =
@@ -912,7 +926,7 @@ theorem Seen.call (loose : Loose K) (runtime : ∀ C ∈ K.cs, Frames C.package)
 theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Collides H (width K.cs) asked)
     (mem : (f.owner,C) ∈ r) (code : f.codeAt = f.owner) (run : Seen K asked j r (start j f) l vs x a s) :
     Answered K asked r j f (l ++ [.visit ⟨C,j,r,f,vs,x,a⟩]) a s := by
-  intro good sane honors
+  intro good sane funds honors
   have solid := good.solid _ C mem
   -- outside of the group the phase does not matter
   obtain ⟨φ,start_⟩ : ∃ φ, K.In f.owner C → C.package.At asked (account f.owner j) φ ∧
@@ -922,7 +936,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
     · exact ⟨.busy none,fun h => absurd h g⟩
   have entry (g : K.In f.owner C) (φ) (at_ : C.package.At asked (account f.owner j) φ) :
       Entry C.package asked f.owner j f φ :=
-    ⟨⟨rfl,code⟩,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_width solid.known) h),
+    ⟨⟨rfl,code⟩,funds C mem,solid.native,sane,good.sized,good.ticks C solid.known,at_,fun h => safe (wider (le_width solid.known) h),
       fun s rests => by
         obtain ⟨x,past⟩ := start_ g
         have ⟨t,e⟩ := x.rests rests
@@ -958,13 +972,13 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
   have rel (g : K.In f.owner C) :
       (C.package.rules asked f.owner).Rel (account f.owner j) (account f.owner (close j q e left).pending) := by
     obtain ⟨_,first,_⟩ := acts g φ (start_ g).1
-    refine ⟨(first.later rfl sane).2.2,?_,fun φ at_ => ?_⟩
+    refine ⟨(first.later rfl (funds C mem) sane).2.2,?_,fun φ at_ => ?_⟩
     · change blockTime (if e.success then q.journal else j) = blockTime j
       split
       · exact ev.time
       · rfl
     · obtain ⟨ψ,act,after⟩ := acts g φ at_
-      have ⟨later,same,_⟩ := act.later rfl sane
+      have ⟨later,same,_⟩ := act.later rfl (funds C mem) sane
       exact ⟨ψ,after,later,fun e => by rw [same e]⟩
   have answers (D) (h : (f.owner,D) ∈ r) (g : K.In f.owner D) : ∃ φ ψ vs, D.package.At asked (account f.owner j) φ ∧
       D.package.Acts asked j f φ vs (close j q e left) ψ := by
@@ -1001,7 +1015,7 @@ theorem Answered.ours (cert : Certificate K.cs) (loose : Loose K) (safe : ¬ Col
 theorem Answered.others {w : Chain} (out : ∀ C, (f.owner,C) ∉ r) (steps : Passed K asked f.readOnly ⟨j,r⟩ l w)
     (post : a.pending = if a.exit.success = true then w.state else j) (gas : a.gasLeft ≤ f.gas)
     (size : (data a.exit).length < modulus) : Answered K asked r j f l a w.ours := by
-  intro good sane honors
+  intro good sane _ honors
   obtain ⟨met,went⟩ := steps good sane.ether honors
   refine ⟨met,gas,size,?_,?_,fun C m => absurd m (out C)⟩ <;> unfold settle <;> split
   next ok => rfl

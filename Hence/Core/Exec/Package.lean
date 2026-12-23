@@ -182,13 +182,13 @@ variable [H : Hash] {P : Package} {asked : List EVM.Bytes} {a : Address} {j : St
 
 /-- Every call, at every gas budget, does what the specification says. -/
 theorem Package.Runtime.call (cert : P.Runtime) (ready : P.Ready asked a j s) (phys : Physical a f)
-    (ether : Sound.supply j.ledger.balance < modulus)
+    (funds : f.value ≤ j.ledger.balance a) (ether : Sound.supply j.ledger.balance < modulus)
     (hashes : ∀ b ∈ Storage.hashed j (start j f), b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
     ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t := by
   obtain ⟨w,mem,facts,claim,_⟩ := Exec.ways_cover P (Exec.entryVal asked j f)
   obtain ⟨n,ls,ok,plain,bound,good⟩ := cert.explored w mem
-  exact Exec.entry_sound ready phys ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
+  exact Exec.entry_sound ready phys funds ether cert.size rfl rfl (Exec.Code.ofBytes_self _) hashes safe ok facts good
     plain (fun l m => claim ▸ bound l m)
 
 theorem Package.Ready.enter (ready : P.Ready asked a j s) (any : P.clock = none) (o : Opening) :
@@ -199,7 +199,7 @@ theorem Package.Ready.enter (ready : P.Ready asked a j s) (any : P.clock = none)
 /-- Finite histories. Each call starts from the state the previous one left. -/
 theorem Package.Runtime.history (cert : P.Runtime) (any : P.clock = none) (calls : List Invocation)
     (ready : P.Ready asked a j s) (phys : ∀ i ∈ calls, Physical a i.frame)
-    (ether : Sound.supply j.ledger.balance < modulus)
+    (funds : ∀ i ∈ calls, i.frame.value ≤ j.ledger.balance a) (ether : Sound.supply j.ledger.balance < modulus)
     (hashes : ∀ b ∈ Storage.hashedSeries calls j, b ∈ asked)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) :
     ∃ receipts final last, series calls j = some (receipts,final) ∧
@@ -216,7 +216,7 @@ theorem Package.Runtime.history (cert : P.Runtime) (any : P.clock = none) (calls
     have same : (i.enter j).ledger.balance = j.ledger.balance := by unfold Invocation.enter; split <;> rfl
     have native : World.Calls.precompile i.frame.codeAt = false := by rw [here.code]; exact here.native
     simp only [Storage.hashedSeries,List.mem_append] at hashes
-    obtain ⟨o,t,ran,meets,ready'⟩ := cert.call entered here (by rw [same]; exact ether) (fun b m => hashes b (.inl (by
+    obtain ⟨o,t,ran,meets,ready'⟩ := cert.call entered here (by rw [same]; exact funds i List.mem_cons_self) (by rw [same]; exact ether) (fun b m => hashes b (.inl (by
       rw [Storage.runGame_asked H native]; exact m))) safe
     rw [ran] at hashes
     have kept : o.pending.ledger.balance = j.ledger.balance := by
@@ -225,7 +225,8 @@ theorem Package.Runtime.history (cert : P.Runtime) (any : P.clock = none) (calls
       | failed _ _ _ back => rw [back]; exact same
       | done _ _ _ _ _ kept => exact kept.balance.trans same
     obtain ⟨receipts,final,last,tail,explains,done⟩ :=
-      ih ready' (fun k m => phys k (List.mem_cons_of_mem _ m)) (by rw [kept]; exact ether) (fun b m => hashes b (.inr m))
+      ih ready' (fun k m => phys k (List.mem_cons_of_mem _ m)) (fun k m => by rw [kept]; exact funds k (List.mem_cons_of_mem _ m))
+        (by rw [kept]; exact ether) (fun b m => hashes b (.inr m))
     exact ⟨o :: receipts,final,last,by simp [series,ran,tail],
       .cons ready entered ran meets explains,done⟩
 

@@ -120,13 +120,13 @@ private theorem born (tables : P.spec.tables = []) (rules : P.spec.invariants = 
     rw [ok]
     simp [Spec.accepts,Spec.flat,c]
   exact .born (now := 0) (c := c) (args := []) (r := ⟨Spec.State.empty.update [],[],[]⟩)
-    ⟨rfl,Nat.two_pow_pos 160,Nat.two_pow_pos 256,Nat.two_pow_pos 256,rfl,Nat.two_pow_pos 256⟩
+    ⟨rfl,Nat.two_pow_pos 160,Nat.two_pow_pos 256,Nat.two_pow_pos 256,rfl,Nat.two_pow_pos 256,Nat.le_refl 0⟩
     (by rw [inputs]; rfl) ⟨_,by rw [flow]; rfl,rfl⟩
 
-/-- An account with these bytes, whoever created it, is asked for arguments within the bounds. It answers
+/-- An account with these bytes, whoever created it, is asked for arguments within the bounds and has what the call paid. It answers
 what the specification says, or it had too little gas. -/
 theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime) (own : Sound.Own me f)
-    (native : precompile me = false) (sane : Sound.Sane j f) (sized : Open.Sized j)
+    (native : precompile me = false) (sane : Sound.Sane j f) (funds : f.value ≤ j.ledger.balance me) (sized : Open.Sized j)
     (words : ∀ k, k < modulus → j.ledger.state.current me k < modulus)
     (brief : ∀ k, k < modulus → j.ledger.state.transient me k < modulus)
     (safe : ¬ Storage.Collides H P.layout.fieldBits asked) (needs : N.Hold P.spec f.data) :
@@ -146,7 +146,7 @@ theorem answers (lib : Library source P N) (code : j.ledger.code me = P.runtime)
     · intro x m; rw [tables] at m; contradiction
     · intro x m; rw [rules] at m; contradiction
   have entry : Open.Entry P asked me j f (.idle (Spec.State.empty.update [])) :=
-    ⟨own,native,sane,sized,fun n h => (by rw [clock] at h; contradiction),at_ _,safe,fun s _ => ⟨_,born tables rules inputs outputs body me,at_ _⟩⟩
+    ⟨own,funds,native,sane,sized,fun n h => (by rw [clock] at h; contradiction),at_ _,safe,fun s _ => ⟨_,born tables rules inputs outputs body me,at_ _⟩⟩
   have installed : j.ledger.code f.codeAt = P.runtime := by rw [own.2]; exact code
   obtain ⟨q,e,left,walk,ends,ran⟩ := path (asked := asked) (j := j) silent (f.gas+1) (start j f) installed
     (Coverage.first silent) (Nat.lt_succ_self _)

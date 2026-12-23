@@ -1,0 +1,11 @@
+// VERIFIED
+// What was paid is part of the balance at entry. After a call it need not be there any more.
+contract Tip {
+  state seen: UInt
+
+  external payable pass(to: address, amount: UInt) {
+    require amount <= self.balance
+    send(to, amount)
+    seen = self.balance - paid
+  }
+}

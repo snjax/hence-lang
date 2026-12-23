@@ -162,7 +162,7 @@ theorem Val.with_agree (ρ : Val) {n : Nat} (pos : 0 < n) (v : Nat) : Agree n ρ
 
 omit H in
 theorem Val.WF.with {ρ : Val} (h : ρ.WF) {n v : Nat} (small : v < modulus) : (ρ.with n v).WF := by
-  refine ⟨h.gas,h.value,fun b => ?_,fun i => ?_,h.store,h.tstore,h.rich⟩
+  refine ⟨h.gas,h.value,h.funds,fun b => ?_,fun i => ?_,h.store,h.tstore,h.rich⟩
   · have := h.size b
     cases b <;> exact this
   · change (if i = n then v else ρ.var i) < modulus
