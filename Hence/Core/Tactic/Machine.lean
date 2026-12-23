@@ -13,7 +13,7 @@ namespace Hence.Core.Tactic
 open Lean Meta
 
 /-- The known sequences. -/
-def sequences : List Name := [``Math.Exact.quotient,``Math.Exact.remainder]
+def sequences : List Name := [``Math.Exact.high,``Math.Exact.quotient,``Math.Exact.remainder]
 
 theorem swap_add {x a b m : Nat} (h : x = (a+b)%m) : x = (b+a)%m := by rw [Nat.add_comm]; exact h
 theorem swap_mul {x a b m : Nat} (h : x = a*b%m) : x = b*a%m := by rw [Nat.mul_comm]; exact h
@@ -157,13 +157,24 @@ def accept (f : Found) : M Bool := do
     modify fun s => {s with known := s.known.insert f.term (f.value,pf)}
   return ok
 
-/-- Learns the hypotheses: first the plain facts, then the operations in order. The steps of a sequence are left out, unless something else
+/-- Learns the hypotheses: operations in order, and every other fact as soon as its variables are defined. The steps of a sequence are left out, unless something else
 uses them. A hypothesis waits for the others if the conditions of its sequences do not hold yet. -/
 def learnAll (g : MVarId) (hyps : Array (Expr × Expr)) : M (Option MVarId) := do
   let operation (p : Expr) := match eq? p with
     | some (.fvar _,e) => (lit? e).isNone && !e.isFVar
     | _ => false
-  let hyps := hyps.filter (!operation ·.1) ++ hyps.filter (operation ·.1)
+  -- Operations in order, and every other fact as soon as all its variables are defined.
+  let mut place : FVarIdMap Nat := {}
+  let mut slots : Array (Array (Expr × Expr)) := #[#[]]
+  for (p,h) in hyps do
+    if operation p then
+      if let some (.fvar v,_) := eq? p then place := place.insert v slots.size
+      slots := slots.push #[(p,h)]
+  for (p,h) in hyps do
+    unless operation p do
+      let last := (collectFVars {} p).fvarIds.foldl (fun m v => max m ((place.get? v).getD 0)) 0
+      slots := slots.modify last (·.push (p,h))
+  let hyps := slots.flatten
   let mut code : Code := {}
   for (p,h) in hyps do
     if let some (.fvar v,e) := eq? p then

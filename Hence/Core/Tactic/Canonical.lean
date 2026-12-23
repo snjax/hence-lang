@@ -73,6 +73,40 @@ where
     mkApp (mkConst ``List [0]) (mkApp2 (mkConst ``Prod [0,0]) (mkConst ``Nat)
       (mkApp (mkConst ``List [0]) (mkConst ``Nat)))
 
+/-- A proof of `a = b` for equal polynomials. -/
+def equal? (a b : Expr) : MetaM (Option Expr) := do
+  let ((x,y),as) ← (do return (← reify a,← reify b) : R (E × E)).run #[]
+  let p := x.norm
+  unless p == y.norm do return none
+  let pf := mkAppN (mkConst ``Mono.same) #[quoteAtoms as,x.quote,y.quote,
+    mkApp2 (mkConst ``Eq.refl [1]) (expand?.toTypeExpr P) (quoteP p)]
+  return some (← mkExpectedTypeHint pf (mkNatEq a b))
+
+/-- `a-b` for polynomials, when `b` is a part of `a`. -/
+def minus? (a b : Expr) : MetaM (Option Expr) := do
+  let ((x,y),as) ← (do return (← reify a,← reify b) : R (E × E)).run #[]
+  let mut p := x.norm
+  let q := y.norm
+  if q.isEmpty then return none
+  for (c,l) in q do
+    let some (d,_) := p.find? (·.2 == l) | return none
+    if d < c then return none
+    p := p.filterMap fun t => if t.2 == l then (if d = c then none else some (d-c,l)) else some t
+  return some (build as p)
+
+/-- Replaces the atom `a` of a polynomial. -/
+partial def swap (a b e : Expr) : Expr :=
+  if e == a then b else
+  match e with
+  | .app (.app f x) y =>
+    if (bin? e ``HAdd.hAdd).isSome || (bin? e ``HMul.hMul).isSome then mkApp2 f (swap a b x) (swap a b y)
+    else if (bin? e ``HPow.hPow).any fun (_,n) => (lit? n).any (· ≤ 16) then mkApp2 f (swap a b x) y
+    else e
+  | _ => e
+
+/-- The atoms of a polynomial. -/
+def atomsOf (e : Expr) : MetaM (Array Expr) := return (← (reify e).run #[]).2
+
 end Mono
 
 /-- Rewrites the polynomials inside a term to sums of monomials, from the inside out. -/
@@ -89,18 +123,54 @@ def canonical (e : Expr) : M Simp.Result := fun ref => do
     | none => return .done {expr := e}
   return (← Simp.main e ctx {} {post}).1
 
+theorem same_sub {a b c d : Nat} (h : a = c) (g : b = d) : a-b = c-d := by rw [h,g]
+
+private partial def factors (e : Expr) : Array Expr :=
+  match bin? e ``HMul.hMul with
+  | some (a,b) => factors a ++ factors b
+  | none => #[e]
+
+/-- A product with sums among its factors: first the monomial, then the sums in a fixed order. -/
+def factored (e : Expr) : M (Option (Expr × Expr)) := do
+  let mut as := (← get).atoms
+  let mut single := L 1
+  let mut sums : Array (Mono.P × Expr) := #[]
+  for t in factors e do
+    if (bin? t ``HAdd.hAdd).isSome then
+      let (r,as') ← (Mono.expand? t).run as
+      as := as'
+      let (p,as') ← (do return (← Mono.reify t).norm : Mono.R Mono.P).run as
+      as := as'
+      sums := sums.push (p,(r.map (·.2.1)).getD t)
+    else single := mkNatMul single t
+  let (r,as') ← (Mono.expand? single).run as
+  modify ({· with atoms := as'})
+  single := (r.map (·.2.1)).getD single
+  let sorted := (sums.qsort fun a b => (compare (toString a.1) (toString b.1)).isLT).map (·.2)
+  let all := if lit? single == some 1 then sorted else #[single] ++ sorted
+  let some last := all.back? | return none
+  let e' := all.pop.foldr mkNatMul last
+  if e' == e then return none
+  return (← Mono.equal? e e').map fun p => (e',p)
+
 /-- A dividend or divisor in canonical form. A product by a sum over a literal stays a product,
 because its factors say more about the quotient than its expansion does. -/
-def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := do
+partial def ordered (e : Expr) (literal : Bool) : M (Option (Expr × Expr)) := do
+  if let some (a,b) := bin? e ``HSub.hSub then
+    let p ← ordered a false
+    let q ← ordered b false
+    if p.isNone && q.isNone then return none
+    let (a',p) ← match p with | some r => pure r | none => pure (a,← mkEqRefl a)
+    let (b',q) ← match q with | some r => pure r | none => pure (b,← mkEqRefl b)
+    return some (mkNatSub a' b',mkAppN (mkConst ``same_sub) #[a,b,a',b',p,q])
   let product (e : Expr) : Bool := (e.find? fun t => match bin? t ``HMul.hMul with
     | some (a,b) => (lit? a).isNone && (lit? b).isNone
     | none => (bin? t ``HPow.hPow).isSome).isSome
   let sum := (bin? e ``HAdd.hAdd).isSome || (bin? e ``HMul.hMul).isSome
   unless sum do return none
-  let factored := literal && match bin? e ``HMul.hMul with
-    | some (a,b) => (bin? a ``HAdd.hAdd).isSome || (bin? b ``HAdd.hAdd).isSome
-    | none => false
-  if factored || (literal && !product e) then return none
+  if literal && (bin? e ``HMul.hMul).isSome && (factors e).any fun t => (bin? t ``HAdd.hAdd).isSome then
+    return ← factored e
+  if literal && !product e then return none
   let s ← get
   let (r,as) ← (Mono.expand? e).run s.atoms
   set {s with atoms := as}

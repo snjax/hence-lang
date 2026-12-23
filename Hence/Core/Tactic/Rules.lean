@@ -145,6 +145,13 @@ theorem carry_left {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < a) 
 theorem carry_right {m a b : Nat} (ha : a < m) (hb : b < m) : flag ((a+b)%m < b) = (a+b)/m := by
   rw [← carry_bit (by omega) (by omega)]
   unfold flag; simp only [test_add' ha hb]
+/-- The same carry when the sum is already a polynomial `S = A+B`. -/
+theorem carry_low {m S A B : Nat} (pos : 0 < m) (h : S = A+B) : flag (S%m < B%m) = (A%m + B%m)/m := by
+  have := carry_right (Nat.mod_lt A pos) (Nat.mod_lt B pos)
+  rwa [← Nat.add_mod,← h] at this
+theorem carry_word {m S A B : Nat} (hb : B < m) (h : S = A+B) : flag (S%m < B) = (A%m + B)/m := by
+  have := carry_low (Nat.zero_lt_of_lt hb) h
+  rwa [Nat.mod_eq_of_lt hb] at this
 /-- A borrow. -/
 theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(m-1)-p)/m := by
   rw [← carry_bit (by omega) (by omega)]
@@ -154,6 +161,12 @@ theorem borrow_bit {m p q : Nat} (hp : p < m) (hq : q < m) : flag (p < q) = (q+(
 theorem bit_or {x y : Nat} (h : x+y ≤ 1) : x ||| y = x+y := by
   have : (x = 0 ∧ y = 0) ∨ (x = 0 ∧ y = 1) ∨ (x = 1 ∧ y = 0) := by omega
   rcases this with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rfl
+
+/-- A quotient takes back the high parts `r` of the numbers whose low parts are in its dividend. -/
+theorem join {m T r A : Nat} (F : Nat → Nat) (pos : 0 < m) (h : T + m*r = F (A%m + m*(A/m))) :
+    T/m + r = F A/m := by
+  rw [Nat.mod_add_div] at h
+  rw [← h,Nat.add_mul_div_left _ _ pos]
 
 /-- A number times a cofactor by its parts. -/
 theorem parts (a m c : Nat) : a*c = m*(a/m*c) + a%m*c := by
@@ -339,6 +352,8 @@ theorem ite_under' {c : Prop} [Decidable c] {a b b' : Nat} (h : ¬c → b = b') 
 
 /-! ### Facts for the table of bounds -/
 
+theorem lt_hi {a b B P : Nat} (h : a < b) (q : b ≤ B) (e : Nat.beq B (P+1) = true) : a ≤ P := by
+  have := Nat.eq_of_beq_eq_true e; omega
 theorem pred_hi {a n m : Nat} (h : a < n) (e : Nat.ble n (m+1) = true) : a ≤ m :=
   Nat.le_of_lt_succ (Nat.lt_of_lt_of_le h (Nat.le_of_ble_eq_true e))
 theorem lt_one {a b : Nat} (h : a < b) : 1 ≤ b := Nat.lt_of_le_of_lt (Nat.zero_le a) h

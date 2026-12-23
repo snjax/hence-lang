@@ -13,13 +13,14 @@ The exit needs no rule here: an optimum is recognized from `Top` and the test of
 namespace Hence.Core.Tactic
 open Lean Meta Math
 
-/-- Proves the goals in turn. -/
+/-- Proves the goals in turn. Facts from their contexts do not stay. -/
 def solveAll (gs : List MVarId) (splits : Nat) : M (Option Open) := do
   let s ← get
   for g in gs do
     set s
     unless ← g.isAssigned do
       if let some o ← solve g splits then return some o
+  set s
   return none
 
 private def raw? (test : Expr → Bool) : M (Option (Expr × Expr)) := return (← get).raw.find? fun (p,_) => test p
@@ -138,7 +139,7 @@ where
       let mut done := false
       for h in known do
         unless done do
-          if ← g.withContext (isDefEq t (← inferType h)) then
+          if ← g.withContext <| withReducible (isDefEq t (← inferType h)) then
             g.assign h
             done := true
       unless done do rest := rest ++ [g]

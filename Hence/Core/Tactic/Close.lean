@@ -20,7 +20,8 @@ partial def order (a b pf : Expr) (depth : Nat := 6) : M Unit := do
   modify fun s => {s with
     above := s.above.insert a (old.push (b,pf))
     below := s.below.insert b ((s.below.getD b #[]).push (a,pf))
-    hi := {}, lo := {}}
+    hi := if s.keep then s.hi else {}
+    lo := if s.keep then s.lo else {}}
   if let some (x,y) := bin? a ``HAdd.hAdd then
     if (lit? x).isNone then order x b (C ``part_left #[x,y,b,pf]) (depth-1)
     if (lit? y).isNone then order y b (C ``part_right #[x,y,b,pf]) (depth-1)
@@ -92,6 +93,8 @@ def record (p pf : Expr) : M Unit := do
       if 0 < n then order a (L (n-1)) (C ``pred_hi #[a,b,L (n-1),pf,yes])
     else
       order (L 1) b (C ``lt_one #[a,b,pf])
+      if let some (B,q) ← hi b then
+        if 0 < B then order a (L (B-1)) (C ``lt_hi #[a,b,L B,L (B-1),pf,q,yes])
       order a b (C ``Nat.le_of_lt #[a,b,pf])
     match lit? a with
     | some n => order (L (n+1)) b pf
@@ -217,9 +220,13 @@ def normalize (e : Expr) : M Simp.Result := fun ref => normalizeWith ref e
 
 /-- Rebuilds the table from all facts. Later facts can refine what earlier ones imply. -/
 def rebuild : M Unit := do
-  modify fun s => {s with above := {}, below := {}, hi := {}, lo := {}, truths := {}, defs := {}}
+  modify fun s => {s with
+    above := {}, below := {}, truths := {}, keep := true
+    defs := s.eqs.foldl (fun m (v,t,pf) => m.insert v (t,pf)) {}}
   for _ in [0:2] do
+    modify ({· with hi := {}, lo := {}})
     for f in (← get).facts do record (← inferType f) f
+  modify ({· with hi := {}, lo := {}, keep := false})
 
 /-- Adds a proved proposition. The result is `none` if it closes the goal. -/
 partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) := g.withContext do
@@ -260,8 +267,15 @@ partial def learn (g : MVarId) (p pf : Expr) (norm := true) : M (Option MVarId) 
     let (h,g) ← (← g.assert `h p pf).intro1P
     g.withContext do
       let mut seen := true
-      if let some (.fvar v,_) := eq? p then
+      if let some (.fvar v,t) := eq? p then
         seen := false
+        let s ← get
+        unless s.defs.contains (.fvar v) || (t.find? fun e => e == .fvar v || s.defs.contains e).isSome do
+          for f in s.facts do
+            unless seen do seen := (← inferType f).containsFVar v
+          unless seen do
+            set {s with eqs := s.eqs.push (.fvar v,t,.fvar h), defs := s.defs.insert (.fvar v) (t,.fvar h)}
+            return some g
         for f in (← get).facts do
           unless seen do seen := (← inferType f).containsFVar v
       let old := seen
@@ -285,6 +299,14 @@ partial def settle (g : MVarId) (fuel : Nat := 3) : M (Option MVarId) := g.withC
   let facts := (← get).facts
   let mut g := g
   let mut changed := false
+  for i in [0:(← get).eqs.size] do
+    let (v,t,pf) := (← get).eqs[i]!
+    unless (heads (fun e => (bin? e ``HMod.hMod).isSome) t).isEmpty do
+      let r ← normalize t
+      if r.expr != t then
+        changed := true
+        let pf ← mkEqTrans pf (← r.getProof)
+        modify fun s => {s with eqs := s.eqs.set! i (v,r.expr,pf), defs := s.defs.insert v (r.expr,pf)}
   for f in facts do
     let p ← inferType f
     let defs := (← get).defs
