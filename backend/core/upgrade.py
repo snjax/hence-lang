@@ -61,7 +61,7 @@ def lower(version, was=None):
             alone(b)
     if version["upgrade"]:
         if gate:
-            raise IRError("a second version that can be upgraded again is not supported yet")
+            raise IRError("a second version that can be upgraded again is not supported yet, so there are at most two versions")
         return follow(program, version, was)
     if gate:
         program.version = version["number"]
@@ -198,7 +198,7 @@ def follow(program, version, was):
         p = fields[0][0]
         lost = {f.offset: f.name for f in p.fields} | {f.offset: None for _, f in fields}
         if any(lost.values()):
-            raise IRError(f"an upgrade cannot drop {next(filter(None, lost.values()))} and keep other fields of the same entries yet")
+            raise IRError(f"upgrades do not support dropping {next(filter(None, lost.values()))} yet while other fields of the same entries stay")
         places[home] = layout.Place(home, p.kind, p.base, family.keys, tuple(f for _, f in fields), stride=p.stride, joined=p.joined)
     for b in bodies(program):
         rename(b, names)
