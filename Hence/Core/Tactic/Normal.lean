@@ -606,6 +606,12 @@ def step (e : Expr) : M (Option Simp.Result) := do
                 (C ``word_sub_lit #[m,a,k,C ``Nat.le_of_ble_eq_true #[k,m,yes],
                   ← mkExpectedTypeHint le (mkNatLE (mkNatSub m k) a),lt]) (mkNatEq e (mkNatSub a b)))
     if let some (y,b) := bin? x ``HSub.hSub then
+      -- A literal less a number: `a+N` has become one literal.
+      if let some K := lit? y then
+        if N ≤ K && K-N < N then
+          let a := L (K-N)
+          if let some le ← proveLe b a then
+            return ← done (mkNatSub a b) (C ``word_sub_from #[m,y,a,b,yes,le,C ``lit_lt #[a,m,yes]])
       if let some (a,w) := bin? y ``HAdd.hAdd then
         if lit? w == some N then return ← wordDifference e a b m
         if lit? a == some N then

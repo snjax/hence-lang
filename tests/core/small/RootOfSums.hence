@@ -1,4 +1,4 @@
-// OPEN
+// VERIFIED
 // The start of a solver. The sums under the root stay below a cap that the checks before it establish.
 contract RootOfSums {
   const cap = 10^30

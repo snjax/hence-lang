@@ -16,6 +16,9 @@ theorem word_mul (h : a*b < m) : (a*b)%m = a*b := Nat.mod_eq_of_lt h
 theorem word_small (h : a < m) : a%m = a := Nat.mod_eq_of_lt h
 theorem word_sub (le : b ≤ a) (h : a < m) : (a+m-b)%m = a-b := by
   rw [show a+m-b = a-b+m by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+/-- The same when `a+m` is one literal `k`. -/
+theorem word_sub_from {m k a b : Nat} (hk : Nat.beq (a+m) k = true) (le : b ≤ a) (h : a < m) : (k-b)%m = a-b := by
+  rw [← Nat.eq_of_beq_eq_true hk]; exact word_sub m a b le h
 theorem word_sub_lit (hk : b ≤ m) (le : m-b ≤ a) (h : a < m) : (a+b)%m = a-(m-b) := by
   have := word_sub m a (m-b) le h
   rwa [show a+m-(m-b) = a+b by omega] at this
