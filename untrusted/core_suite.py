@@ -78,6 +78,11 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 "variants" lists further options of build, each for another package of the same
 source. It must meet the same expectations with other bytes.
 
+"properties" names a file of properties about the source. scripts/core_property.py
+has to prove them from the source alone, and with --package state them for each
+package of the case. It must leave a claim open after each edit under "false" and
+after each edit of the source that "broken" names.
+
 A pending milestone lists what it "shows" and what is still "missing", by the
 stream that owns the work. It cannot become ready while something is missing.
 
@@ -102,6 +107,7 @@ MANIFEST = ROOT / "tests/core/milestones.json"
 # The driver must not outlive this program.
 BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
 DRIVER = (sys.executable, "-B", str(ROOT / "scripts/core.py"))
+PROVER = (sys.executable, "-B", str(ROOT / "scripts/core_property.py"))
 FILES = {"source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json"}
 KINDS = {"require", "debit", "undefined", "no-solution", "result-width", "abi",
          "static-write", "reentry", "external-call", "gas"}
@@ -168,6 +174,12 @@ def load(path=MANIFEST):
             for row in case.get("variants", ()):
                 need(row and row.keys() <= VARIANTS and all(type(v) in (int, str) for v in row.values()),
                      f"{case['source']}: unknown build option of a variant")
+            if claims := case.get("properties"):
+                need(joined(ROOT / claims["source"]).startswith(source + "\n"), f"{claims['source']} is about another source")
+                need(claims["false"] and claims["broken"], f"{claims['source']}: no control")
+                need(set(claims["broken"]) <= {e["name"] for e in case["edits"]}, f"{claims['source']}: unknown edit of the source")
+                for item in claims["false"]:
+                    edited((ROOT / claims["source"]).read_text(), item)
             for item in case.get("premises", ()):
                 need(set(item) == {"assumption", "method", "condition"}, f"{case['source']}: state the assumption, its method and its condition")
             floors = case["gasFloor"]
@@ -425,6 +437,37 @@ def check_report(report, package, case, limit, others=()):
              f"{name} reverts for {sorted(kinds - COMMON)}, expected {sorted(case['methods'][name])}")
 
 
+def prove(source, premises=(), package=None, limit=None):
+    """Ask for the properties in SOURCE. True means that all are proved, False that a claim is open."""
+    print(f"+ prove {source} {package or ''}\n", end="", flush=True)
+    about = ("--package", str(package), "--block-gas-limit", str(limit)) if package else ()
+    run = subprocess.run([*BOUND, *PROVER, "--json", *about, str(source)], cwd=ROOT, stdout=subprocess.PIPE, text=True, timeout=TIMEOUT)
+    need(run.returncode in (0, 3), f"the proof of {source.name} ended with an error, exit code {run.returncode}")
+    try:
+        rows = json.loads(run.stdout)
+        # A refused source prints no report.
+        open_ = [row["name"] for row in rows if row["open"] or row["status"] != "proved"]
+        assumed = [{"assumption": a["name"], "method": a["method"], "condition": a["condition"]} for row in rows for a in row["assumptions"]]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Failure(f"no valid report about {source.name}") from exc
+    need(rows and bool(open_) == bool(run.returncode), f"the report about {source.name} contradicts its exit code")
+    need(not package or open_ or all(row.get("package") == image_digests(package) for row in rows),
+         f"{source.name} is not proved for the bytes of the package")
+    need(all(a in premises for a in assumed), f"{source.name} is proved under other premises: {assumed}")
+    return not open_
+
+
+def disprove(name, folder, contract, claims):
+    """Require an open claim for this pair of texts."""
+    folder.mkdir()
+    (folder / "Contract.hence").write_text(contract)
+    text, count = re.subn(r'^import "[^"]*"', 'import "Contract.hence"', claims, flags=re.M)
+    need(count == 1, "a file of properties imports one source")
+    (folder / "Claims.hence").write_text(text)
+    need(not prove(folder / "Claims.hence"), f"negative control '{name}' was accepted")
+    print(f"Rejected '{name}' (claim)\n", end="", flush=True)
+
+
 def run_case(case, data, driver=DRIVER, jobs=JOBS):
     source, limit = ROOT / case["source"], data["blockGasLimit"]
     known = {c["source"]: c for row in data["milestones"] for c in row["cases"]}
@@ -565,7 +608,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             rejects(f"callee {name} differs from its source", "verify", source, package,
                     options=replaced((name, changed, folder)), reasons={"callee"})
 
-        seen = {runtime}
+        seen, packages = {runtime}, [package]
         for i, variant in enumerate(case.get("variants", ()), 1):
             name = ", ".join(f"{k} {v}" for k, v in variant.items())
             folder = root / f"variant{i}"
@@ -576,6 +619,7 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
             code = read_hex(folder / "runtime.hex")
             need(code not in seen, f"{name} did not change the code")
             seen.add(code)
+            packages.append(folder)
             item = next(e for e in case["edits"] if e["expect"] == "stale")
             changed, copy = root / f"variant{i}.hence", altered(f"variant{i}-stale", folder)
             changed.write_text(edited(joined(source), item))
@@ -606,6 +650,16 @@ def run_case(case, data, driver=DRIVER, jobs=JOBS):
                 copy = altered(f"variant{i}-ignored{j}", folder)
                 write_image(copy, runtime=new, creation=read_hex(copy / "creation.hex").replace(code, new))
                 rejects(f"failed library call {j} is ignored", "verify", source, copy, reasons=BEHAVIOR, methods=anywhere)
+
+        if row := case.get("properties"):
+            path = ROOT / row["source"]
+            for one in (None, *packages):
+                need(prove(path, case.get("premises", ()), one, limit), f"{row['source']} is not proved")
+            claims, text = path.read_text(), joined(source)
+            for i, item in enumerate(row["false"]):
+                controls.append(partial(disprove, item["name"], root / f"claim{i}", text, edited(claims, item)))
+            for i, item in enumerate(e for e in case["edits"] if e["name"] in row["broken"]):
+                controls.append(partial(disprove, f"property after '{item['name']}'", root / f"broken{i}", edited(text, item), claims))
 
         parallel(controls, jobs)
 

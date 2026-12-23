@@ -19,6 +19,34 @@ FALSE_RULES = [
     ("nondecreasing((assets + 1) / (supply + 1))", "nondecreasing((supply + 1) / (assets + 1))"),
     ("lent <= assets", "lent < assets"),
 ]
+# A contract that asks itself. A view closes nothing, so its own views answer. Other methods close everything.
+MIRROR = """contract Mirror {
+  interface Counts { view count(): UInt }
+  endpoint Counter using Counts
+  state n: uint256
+  external view count() = n
+  external view twice(of: Counter) { let k = call of.count() return 2 * k }
+  external add(of: Counter) { let k = call of.count() n += 1 + k }
+}
+"""
+
+
+def mirror():
+    """What a contract answers to itself, and to another contract that it asks."""
+    with tempfile.NamedTemporaryFile("w", suffix=".hence") as file:
+        file.write(MIRROR)
+        file.flush()
+        spec = load(file.name)
+        w = World()
+        a, b = w.deploy(spec, OWNER), w.deploy(spec, OWNER)
+        w.call(OWNER, a, "add", b)
+        w.call(OWNER, b, "add", a)
+        ends = [w.call(OWNER, x, "twice", y) for x in (a, b) for y in (a, b)]
+        try:
+            ends.append(w.call(OWNER, a, "add", a))
+        except Revert:
+            ends.append(None)
+        return ends, check(World.records)
 
 
 def vault(steps, rng, source=VAULT):
@@ -119,6 +147,8 @@ def check(records):
 def main():
     steps = int(sys.argv[1]) if len(sys.argv) > 1 else 160
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+    World.records = []
+    asked = mirror()
     records = World.records = []
     ends = vault(5 * steps, rng)
     print("vault:", {", ".join(k): n for k, n in sorted(ends.items())})
@@ -140,6 +170,8 @@ def main():
     refused = check(wrong).splitlines()[-1]
     print(f"with one wrong number: {refused}")
     failures = false_rules(unique, 5 * steps)
+    if asked[0] != [2, 4, 2, 4, None] or not asked[1].endswith(", 0 do not"):
+        failures.append(f"a contract that asks itself: {asked}")
     for f in failures:
         print("FAIL", f)
     return bool(failures) or not (verdict.endswith(", 0 do not") and refused == f"0 runs agree with the semantics, {len(wrong)} do not")

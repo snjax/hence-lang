@@ -20,8 +20,8 @@ INSTALLED = {"protocols", "holdouts", "holdouts-third", "properties"}
 PUSH = (*(name for name, ready in CORE.items() if ready), "core-library", "core-backend", "compiler", "linked", "engine", "cancun", "cancun-market", "cancun-programs")
 
 
-# scripts/core.py starts only with a compiled engine.
-ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import"
+# scripts/core.py and scripts/core_property.py start only with a compiled engine.
+ENGINE = "lake", "build", "Hence.Core.Certify", "Hence.Core.Spec.Import", "Hence.Core.Spec.Carry"
 
 
 def stable(name, *cases):
