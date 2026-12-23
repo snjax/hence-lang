@@ -48,19 +48,19 @@ structure Crafts (p q : Process) (left off size : Nat) (rest : List Nat) (w : Na
   env : q.env = {p.env with gas := q.env.gas}
   gas : q.env.gas ≤ left
   size : q.returnData.length < modulus
-  calm : Calm p.env.owner p.journal q.journal
+  calm : Calm p.env.owner [] p.journal q.journal
 
 omit H in
-private theorem calm_attempt (j : State) (me addr : Address) : Calm me j (LocalCreate.attempt j me addr) :=
-  ⟨rfl,rfl,rfl,rfl,rfl,fun _ h => h⟩
+private theorem calm_attempt (j : State) (me addr : Address) : Calm me [] j (LocalCreate.attempt j me addr) :=
+  ⟨rfl,fun _ => rfl,fun h => absurd rfl h,rfl,rfl,rfl,fun _ h => h⟩
 
 omit H in
 private theorem calm_install {j : State} {me addr : Address} (other : me ≠ addr) (value : Nat) (code : EVM.Bytes)
-    (post : EVM.Storage.State) : Calm me j (LocalCreate.install j me addr value code post) := by
+    (post : EVM.Storage.State) : Calm me [] j (LocalCreate.install j me addr value code post) := by
   have t : (j.ledger.transfer me addr value).state = j.ledger.state ∧
       (j.ledger.transfer me addr value).code = j.ledger.code := by
     unfold World.Calls.Ledger.transfer; split <;> exact ⟨rfl,rfl⟩
-  refine ⟨?_,?_,?_,?_,rfl,fun x h => ?_⟩
+  refine ⟨?_,fun _ => ?_,fun h => absurd rfl h,?_,?_,rfl,fun x h => ?_⟩
   · change (if me = addr then code else (j.ledger.transfer me addr value).code me) = _
     rw [ite_eq_right other,t.2]
   · change (if me = addr then post.current else (j.ledger.transfer me addr value).state.current me) = _
@@ -73,8 +73,8 @@ private theorem calm_install {j : State} {me addr : Address} (other : me ≠ add
     rw [ite_eq_right other]; exact h
 
 omit H in
-theorem Calm.trans {me : Address} {j k l : Journal} (a : Calm me j k) (b : Calm me k l) : Calm me j l :=
-  ⟨b.code.trans a.code,b.store.trans a.store,b.brief.trans a.brief,b.time.trans a.time,b.depth.trans a.depth,
+theorem Calm.trans {me : Address} {j k l : Journal} (a : Calm me [] j k) (b : Calm me [] k l) : Calm me [] j l :=
+  ⟨b.code.trans a.code,fun _ => (b.store rfl).trans (a.store rfl),fun h => absurd rfl h,b.brief.trans a.brief,b.time.trans a.time,b.depth.trans a.depth,
     fun x h => b.warm x (a.warm x h)⟩
 
 /-- A creation either cannot be paid for, or the creator goes on. -/
@@ -95,7 +95,7 @@ theorem create_crafts {init tail : EVM.Bytes} {value off size : Nat} {rest : Lis
   have less : left < modulus := by omega
   split
   · exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + (left - left/64) ≤ left; omega,
-      Nat.two_pow_pos 256,⟨rfl,rfl,rfl,rfl,rfl,fun _ h => h⟩⟩
+      Nat.two_pow_pos 256,⟨rfl,fun _ => rfl,fun h => absurd rfl h,rfl,rfl,rfl,fun _ h => h⟩⟩
   split
   · exact ⟨_,0,rfl,Nat.two_pow_pos 160,rfl,rfl,by change left - (left - left/64) + 0 ≤ left; omega,
       Nat.two_pow_pos 256,calm_attempt ..⟩
@@ -147,7 +147,7 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
     (done : Crafts p q left h.off h.size (r.map (W.den ρ)) w) :
     Agree s.vars ρ (Crafted.answer ρ s q w) ∧ (Crafted.answer ρ s q w).WF ∧
       (h.after v r).holds (Crafted.answer ρ s q w) ∧ At (Crafted.answer ρ s q w) (h.after v r) q := by
-  have calm : Calm ρ.frame.owner p.journal q.journal := at_.owner ▸ done.calm
+  have calm : Calm ρ.frame.owner [] p.journal q.journal := at_.owner ▸ done.calm
   generalize e : Crafted.answer ρ s q w = σ
   have agree : Agree s.vars ρ σ := e ▸ Val.hears_agree pos
   have links := agree.links scope at_.links
@@ -164,7 +164,7 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
   refine ⟨agree,?_,?_,?_⟩
   · rw [← e]
     refine wf.hears pos (Nat.lt_trans done.small (by decide)) (by decide) done.size (by decide) ?_ ?_
-    · rw [calm.store,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
+    · rw [calm.store rfl,at_.links.store]; exact over_lt wf (wf.store s.epoch) _
     · rw [calm.brief,at_.links.tstore]; exact over_lt wf (wf.tstore s.epoch) _
   · intro f m
     rcases List.mem_cons.mp m with rfl | m
@@ -194,7 +194,7 @@ theorem Crafted.returns (h : Crafted c o s i n) {v : W} {r : List W} (at_ : At �
       · intro a _
         change _ = (σ.world s.vars).ledger.state.current a ∧ _ = (σ.world s.vars).ledger.state.transient a
         rw [world]; exact ⟨rfl,rfl⟩
-      · rw [frame,calm.store,← frame,links.store]; rfl
+      · rw [frame,calm.store rfl,← frame,links.store]; rfl
       · rw [frame,calm.brief,← frame,links.tstore]; rfl
       · change _ = (σ.world s.vars).ledger.state.logs ++ []
         rw [world,List.append_nil]

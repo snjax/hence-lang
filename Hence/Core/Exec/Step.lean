@@ -143,6 +143,15 @@ def Outside.shut (o : Outside) (s : Sym) : Bool :=
     | none => false
   | none => false
 
+/-- The methods that a call leaves open. None if the lock closes all of them or
+if the path does not know its value. -/
+def Outside.open_ (o : Outside) (s : Sym) : List String :=
+  match o.guard with
+  | some g => match s.twrites.latest g with
+    | some v => if v = 0 then [] else (o.windows.lookup v).getD []
+    | none => []
+  | none => []
+
 /-- The frame has not changed the contract. -/
 def Sym.still (s : Sym) : Bool := s.writes.isEmpty && s.twrites.isEmpty
 
@@ -153,10 +162,11 @@ def heard (id words : Nat) : Mem :=
     (.word (.reply (id+1)) (32*i)) (.word (.reply id) (32*i))),0,32⟩
 
 /-- CALL, or STATICCALL with the value zero. A static call is harmless as long
-as the frame has changed nothing: only views can come back. -/
+as the frame has changed nothing: only views can come back. If methods stay open,
+storage is unknown afterwards, and the writes so far belong to the time before. -/
 def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m : W) (rest : List W) : Move :=
   if s.fuel.map W.var ≠ some gas then .stuck "a call has to pass on all gas" else
-  if !(o.shut s || (static && s.still)) then .stuck "a call while other methods are open" else
+  if !(o.shut s || (static && s.still) || !(o.open_ s).isEmpty) then .stuck "a call while other methods are open" else
   if !(static || value.num? = some 0 || .readOnly false ∈ s.path) then .stuck "ether from a static call" else
   match i.num?, n.num?, out.num?, m.num? with
   | some i, some n, some out, some m =>
@@ -168,7 +178,9 @@ def symCall (o : Outside) (s : Sym) (static : Bool) (gas target value i n out m 
       {s.step (.var id :: rest) with
         mem := mem.put out (heard id (m/32))
         ret := some id, outer := id, vars := id+2, logs := [], fuel := none
-        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,none⟩ :: s.sent
+        epoch := if (o.open_ s).isEmpty then s.epoch else id
+        writes := if (o.open_ s).isEmpty then s.writes else []
+        sent := ⟨id,static,target,if static then .lit 0 else value,mem.slice i n,s.logs,o.open_ s,none⟩ :: s.sent
         path := .test (.bin .lt (.var id) (.lit 2)) true :: s.path}
   | _, _, _, _ => .stuck "symbolic range of a call"
 
@@ -196,7 +208,7 @@ def symMake (c : Code) (o : Outside) (s : Sym) (value i n : W) (rest : List W) :
           {s.step (.var id :: rest) with
             mem := s.mem.extend i n
             ret := some id, outer := id, vars := id+2, logs := [], fuel := none
-            sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,some name⟩ :: s.sent
+            sent := ⟨id,false,.lit 0,value,(s.mem.slice i n).drop k,s.logs,[],some name⟩ :: s.sent
             path := .test (.bin .lt (.var id) (.lit (2^160))) true :: s.path}
       | none => .stuck "a creation from initcode that is not one of a known contract"
     | _, _ => .stuck "symbolic range of initcode"

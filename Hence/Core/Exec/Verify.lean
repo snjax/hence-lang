@@ -107,6 +107,7 @@ private def kindName (l : Exec.Leaf) : String :=
   match l.owed, l.kind with
   | some (.start ..), _ => "start of the loop"
   | some (.round ..), _ => "round of the loop"
+  | some .window, _ => "call"
   | none, .returned => "success"
   | none, .reverted => "revert"
   | none, .fault => "exception"
@@ -354,9 +355,10 @@ private def pathName (index j : Nat) (label : String) (l : Exec.Leaf) : String :
   s!"{index}.{j} {label}, {kindName l} at pc {l.state.pc}"
 
 /-- Proves the conditions of the paths of one entry. Returns the paths and the
-names of the proofs. `bad` says what a path does that it must not. -/
+names of the proofs. `doors` are the values of the lock at which it is open. `bad` says
+what a path does that it must not. -/
 private def Session.paths (s : Session) (index : Nat) (label : String) (method : Option String)
-    (leaves : List Exec.Leaf) (claim : Nat) (extra : Nat)
+    (leaves : List Exec.Leaf) (doors : List Nat) (claim : Nat) (extra : Nat)
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit)) :
     TermElabM (Expr × Array Name) := do
@@ -383,7 +385,7 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
     unless need ≤ claim do
       debts := ({debt with reason := "gas", goal := s!"{need} ≤ {claim}"},
         m!"{at_}: needs {need} gas, but {claim} is claimed") :: debts
-    let locked := l.held s.P.guard
+    let locked := l.held s.P doors
     let mut table : Option Expr := none
     unless locked && debts.isEmpty do
       match l.lower s.P with
@@ -416,8 +418,8 @@ private def Session.paths (s : Session) (index : Nat) (label : String) (method :
             setEnv base
             out := {debts := [({debt with goal := ← e.toMessageData.toString},
               m!"{at_}: open condition{indentD (← addMessageContextFull e.toMessageData)}")]}
-        -- nothing is owed for a path that no call takes
-        if !out.debts.isEmpty && (bad l).isNone then
+        -- nothing is owed for a path that no call takes, whatever it does with the lock
+        if !out.debts.isEmpty then
           try
             budget (part := 6) <| solve (tag "path") (← condition leaf none_) (idle (tag "leaf"))
             out := {decls := ← proof, plain := true}
@@ -489,12 +491,13 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
       s.owe {reason := "layout", method := none, path := "", pc := 0, goal := s!"every value of {l.table} has a place in the storage"}
         m!"the layout has no place for some keys of {l.table}"
   let code := if calls then s.P.code.cutting s.cuts else Exec.Code.ofBytes s.P.runtime
-  let bad := fun (l : Exec.Leaf) =>
+  let bad := fun (doors : List Nat) (l : Exec.Leaf) =>
     if calls then
-      if l.owed.isSome then
-        if l.free s.P.guard then none else some "the lock is open before a loop"
-      else if l.locked s.P.guard then none
-      else some "every path that passes the lock finds it open and opens it again"
+      if l.guarded s.P doors (!l.held s.P doors) then none
+      else match l.owed with
+        | some .window => some "the lock is not tested before a call that leaves methods open"
+        | some _ => some "the lock is not tested before a loop"
+        | none => some "every path that passes the lock finds it open and leaves it as it was"
     else if l.plain && l.state.sent.isEmpty then none
     else some "the path makes no call and writes no transient storage"
   let mut parts : Array Expr := .replicate ways.length default
@@ -529,18 +532,23 @@ private def Session.runtime (s : Session) (name : Name) (calls : Bool) : TermEla
     match Exec.exec code fuel (w.route s.P.spec).start with
     | .error e => s.owe {reason := "unsupported", method := sig, path := "", pc := 0, goal := e} m!"{label}: the code cannot be followed, {e}"
     | .ok leaves =>
-      let (part,names) ← s.paths i label sig leaves (w.claim s.P) 0 bad
+      let (part,names) ← s.paths i label sig leaves (w.doors s.P) (w.claim s.P) 0 (bad (w.doors s.P))
         (fun leaf low => return mkAppN (.const ``Exec.Condition []) #[s.package,way,leaf,low])
         fun leaf low l => match l.owed, w with
+          | some .window, .method m | some .window, .receive m => some <| path {
+              package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              guard := if w.doors s.P = [0] then s.P.guard else none, offers := true, epoch := l.state.epoch}
           | some _, _ => some <| arrival {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, words := s.P.words, limits := s.P.limits
+              flow := flow, kind := l.kind, words := s.P.words, limits := if w.doors s.P = [0] then s.P.limits else []
               inputs := match w with | .method m | .receive m => m.inputs | _ => []}
           | none, .method m | none, .receive m =>
             let k : Known := {
               package := s.package, spec := s.P.spec, leaf := leaf, low := low, method := method
-              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words, guard := s.P.guard
-              limits := s.P.limits}
+              flow := flow, kind := l.kind, inputs := m.inputs, words := s.P.words
+              guard := if w.doors s.P = [0] then s.P.guard else none, epoch := l.state.epoch
+              limits := if w.doors s.P = [0] then s.P.limits else []}
             some <| path {k with learn := learn known k}
           | none, _ => if l.kind == .reverted && l.data.isEmpty then some silent else none
       parts := parts.set! i part
@@ -575,8 +583,8 @@ private def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes)
     s.settle
   | .ok leaves =>
     let deposit := EVM.Deployment.deposit s.P.runtime
-    let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves need deposit
-      (fun l => if l.plain then none else some "the path makes no call and writes no transient storage")
+    let (part,names) ← s.paths 1000 "constructor" (some "constructor") leaves [0] need deposit
+      (fun l => if l.plain && l.owed.isNone && l.state.sent.isEmpty then none else some "the path makes no call and writes no transient storage")
       (fun leaf low => return mkAppN (.const ``Exec.Founding []) #[s.package,mkNatLit code.length,leaf,low])
       fun leaf low l => some fun g => do
         if l.kind == .returned && !l.carries s.P code then
