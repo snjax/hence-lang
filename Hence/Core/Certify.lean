@@ -111,7 +111,7 @@ private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) (
   -- The code of such a contract hands calls on, and the other certificates do not speak about that.
   if !replaceable && P.spec.tables.any (·.name == Spec.seat) then
     return ← fault "unsupported" "a contract with upgrades cannot belong to a family or be certified without them"
-  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
+  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart and has a place for every table"
   let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
     (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
   let rows := rows ++ P.spec.receive.toList.map fun _ => ("receive()",P.bare,21000)

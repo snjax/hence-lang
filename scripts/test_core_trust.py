@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""A certificate may use an answer of Z3 or a result of compiled code only if it was found in the same run.
+"""What a certificate must not take over from a package or from somebody else's Lean code.
+
+It may use an answer of Z3 or a result of compiled code only if it was found in the same run.
 
 Both are axioms of the certificate, so a name must not be enough. The test takes the certificate of a
 real package and adds a second theorem with the same statement, proved by an axiom that somebody wrote
 down. The report command must accept the first and refuse the second.
+
+The hints of a package say where each table is stored. A table without a place of its own would be missing
+in the statement, so such hints are refused, whatever the code does.
 The engine has to be compiled before (see scripts/core.py)."""
 import json
 from pathlib import Path
@@ -21,8 +26,12 @@ class Trust(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = json.loads(core.specification(SOURCE))
-        out = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
-        cls.text = core.certificate(core.Part("", core.joined(SOURCE), out.creation, out.runtime, out.hints), [], core.BLOCK, False)
+        cls.out = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
+        cls.text = cls.certificate(cls.out.hints)
+
+    @classmethod
+    def certificate(cls, hints):
+        return core.certificate(core.Part("", core.joined(SOURCE), cls.out.creation, cls.out.runtime, hints), [], core.BLOCK, False)
 
     def lean(self, text):
         """The reports and the errors of a certificate."""
@@ -56,6 +65,16 @@ class Trust(unittest.TestCase):
                 reports, errors, err = self.lean(self.text.replace("end Certificate\n", lie.format(right=right)))
                 self.assertEqual(len(reports), 1 + accepted, errors or err)
                 self.assertEqual(errors, [] if accepted else ["Certificate.forged assumes Certificate.x._native.native_decide.ax_1"])
+
+    def test_tables_without_a_place(self):
+        places = self.out.hints["places"]
+        first, second = list(places)[:2]
+        lost = {k: v for k, v in places.items() if k != first}
+        for name, other in ("lost", lost), ("outside", places | {first: {**places[first], "entry": 99}}), ("shared", places | {first: places[second]}):
+            with self.subTest(name):
+                reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
+                self.assertEqual(reports, [], err)
+                self.assertIn("layout: the storage layout keeps all entries apart and has a place for every table", errors)
 
 
 if __name__ == "__main__":
