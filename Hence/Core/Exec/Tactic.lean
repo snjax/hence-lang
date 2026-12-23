@@ -1165,12 +1165,41 @@ private def lastly (g : MVarId) (tested : Bool) : MetaM MVarId := g.withContext 
     m.mvarId!.tryClear d.fvarId
   else return (← g.revert (last.map (·.fvarId)) (preserveOrder := true)).2
 
+/-- Whether the specification has spoken about everything that the newest test of
+the code depends on. Before that the test cannot contradict it. -/
+private def heard (g : MVarId) : MetaM Bool := g.withContext do
+  let mut tests := #[]
+  let mut defs : Array (Expr × Array Expr) := #[]
+  let mut later := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !(← isProp d.type) then continue
+    let t ← instantiateMVars d.type
+    let xs ← numbers t
+    if d.userName.eraseMacroScopes == `test then tests := tests ++ xs
+    else if let some (_,a,b) := t.eq? then
+      if a.isFVar && !a.occurs b then defs := defs.push (a,← numbers b)
+      else if b.isFVar && !b.occurs a then defs := defs.push (b,← numbers a)
+    -- linear arithmetic has tried what is said about one number
+    if !tests.isEmpty && xs.size > 1 then later := later ++ xs
+  let mut todo := tests.toList
+  let mut done := #[]
+  repeat
+    let x :: rest := todo | break
+    todo := rest
+    if done.contains x then continue
+    done := done.push x
+    match defs.find? (·.1 == x) with
+    | some (_,ys) => todo := ys.toList ++ todo
+    | none => unless later.contains x do return false
+  return true
+
 /-- The code has reverted at its newest test. Once the specification has passed what
 this test is about, the path contradicts itself. `seen` counts the facts that were
 there at the last attempt. -/
 private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
   if (← g.withContext <| whnfR (← instantiateMVars (← g.getType)).appArg!).isAppOf ``Spec.Flow.fail then
     return (false,seen)
+  unless ← heard g do return (false,seen)
   let saved ← saveState
   let goal ← lastly (← tidy (← g.exfalso)) true
   let near := (← nearby goal).getD goal
@@ -1179,6 +1208,16 @@ private def doomed? (g : MVarId) (seen : Nat) : TacticM (Bool × Nat) := do
     saved.restore; return (false,seen)
   if let some none ← Core.Tactic.limited 120000 (Core.Tactic.prove near 2) then return (true,count)
   saved.restore; return (false,count)
+
+/-- Two fixed answers that differ. -/
+private partial def clash (gs : List MVarId) : MetaM Bool := gs.anyM fun g => do
+  return differ (← instantiateMVars (← g.getType))
+where
+  differ (t : Expr) : Bool :=
+    if t.isAppOfArity ``And 2 then differ t.appFn!.appArg! || differ t.appArg!
+    else match t.eq? with
+      | some (_,a,b) => !t.hasFVar && a != b
+      | none => t.isConstOf ``False
 
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0) :
@@ -1266,8 +1305,16 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) (seen : Nat := 0)
     let [is] ← g.applyConst ``Exec.Fated.fail | throwError "fail"
     same is
   else if f.isAppOf ``Spec.Flow.fail && !ended then
-    let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
-    for g in ← compute g failure do same g
+    let before ← saveState
+    let [is] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
+    let gs ← compute is failure
+    if ← clash gs then
+      -- with another reason than the code the specification does not come here
+      let saved ← saveState
+      before.restore
+      if (← observing? do arith (← lastly (← g.exfalso) false)).isSome then return
+      saved.restore
+    for g in gs do same g
   else if f.isAppOfArity ``Spec.choice 3 then
     let saved ← saveState
     let found ← try pure (Except.ok (← choose g f)) catch e => pure (Except.error e)
