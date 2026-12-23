@@ -80,7 +80,7 @@ A Newton start is either a certain upper bound, a guess that the bytecode tests,
 | `--callee SOURCE PACKAGE` | A contract that is created. Its creation code is taken from the package |
 | `--library ADDRESS` | Moves the functions that only compute and are used several times to a library without state |
 
-With `--library` the contract asks the library by STATICCALL at the literal address and reverts unless the call succeeds and returns exactly the words of the result. With the right library this only happens when gas runs out. The files of the library are in `library/` of the package. The hints then have `placement` with the address and the digests of both codes of the library, and the calls are listed in `calls`. A constructor keeps its functions. The gas bound of a method does not contain what the library uses. The checker does not accept such a package yet, because it has to bind the library to the address first.
+With `--library` the contract asks the library by STATICCALL at the literal address and reverts unless the call succeeds and returns exactly the words of the result. With the right library this only happens when gas runs out. The files of the library are in `library/` of the package, with a source that says what each of its methods computes. The library tests no bounds of its arguments. `requires` in its hints lists for each method the conditions under which it is right, in the form of an invariant over `["arg", i]`. The checker proves the library under these conditions, and whoever asks it has to show them at each call. So the library of one contract is not made for others. The hints then have `placement` with the address and the digests of both codes of the library, and the calls are listed in `calls`. A constructor keeps its functions. The gas bound of a method does not contain what the library uses. The checker does not accept such a package yet, because it has to bind the library to the address first.
 
 ## Hints file
 
@@ -105,6 +105,8 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 | `cuts` | Loop heads, and joins where paths go on as one |
 | `loops` | Annotations of the loop heads |
 | `calls` | `{pc, kind, signature, results, line}` for each CALL, STATICCALL and CREATE. A creation adds the name of the contract as `creates` |
+| `version` | Number of a version that can be replaced. Its runtime begins with a fixed prologue of 118 bytes, see `backend/core/upgrade.py` |
+| `move` | `{method, layout, places, blank}` of a version that replaces another one: the method that converts the storage, and where it finds the old and the new fields. `blank` lists the new tables with keys, which the method does not write. The certificate gives them places in the storage of the first version too and proves that they stay empty there |
 | `lines` | `[pc, line]` pairs mapping code to source lines, for reporting open conditions |
 | `fail` | PC of the shared empty revert |
 

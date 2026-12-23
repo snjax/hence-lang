@@ -1,0 +1,30 @@
+import Lean
+
+/-!
+What the normal form of a path's facts tells the goals on that path: comparisons that stayed open, and the
+order of the unknowns.
+
+Whether a word of a longer number is zero can be true and still not follow from the bounds of its parts.
+Every goal of a path would ask this again for every fact, with the same facts at hand. What stayed open
+while the facts of the path were normalized is kept here, and the first attempts at a goal pass over it.
+Only the time of an attempt depends on this: a comparison in the list is never taken as false.
+
+The order of the unknowns fixes how a polynomial is written. With another order every goal would write all
+facts anew, and would not find its comparisons in the list.
+
+Both belong to the environment, so paths that are proved at the same time do not see each other's.
+-/
+namespace Hence.Core.Tactic.Undecided
+open Lean
+
+structure Known where
+  goals : Std.HashSet Expr := {}
+  atoms : Array Expr := #[]
+  deriving Inhabited
+
+initialize extension : EnvExtension Known ← registerEnvExtension (pure {}) (asyncMode := .local)
+
+def known : CoreM Known := return extension.getState (← getEnv)
+def replace (k : Known) : CoreM Unit := modifyEnv (extension.setState · k)
+
+end Hence.Core.Tactic.Undecided

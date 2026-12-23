@@ -15,6 +15,8 @@ inductive Basis where
   | void
   /-- It does what the specification says, in terms of these storage accesses. -/
   | table (L : Lowered)
+  /-- The invariants exclude it, as these accesses show. Others need not fit the layout. -/
+  | barred (L : Lowered)
 
 /-- The leaves of one way into the code, each with its basis. -/
 abbrev Part := List (Leaf × Basis)
@@ -31,8 +33,8 @@ theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L 
   · cases h
 
 /-- The computed part for one way. -/
-def Way.holds (P : Package) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
-  (match exec c fuel (w.route P.spec).start with
+def Way.holds (P : Package) (N : Needs) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bool :=
+  (match exec c fuel (Route.start (w.given N ++ w.route P.spec)) with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
   part.all fun (l,b) => (w.route P.spec).all (· ∈ l.state.path) &&
@@ -40,11 +42,14 @@ def Way.holds (P : Package) (c : Code) (fuel : Nat) (w : Way) (part : Part) : Bo
     | .closed => l.held P (w.doors P) && decide (l.state.need ≤ w.claim P)
     | .void => true
     | .table L => decide (l.state.need ≤ w.claim P) && l.lowers P L
+    | .barred L => decide (l.state.need ≤ w.claim P) && decide (l.glimpse P = L)
 
 /-- What the prover owes for one path. -/
 def Condition (P : Package) (w : Way) (l : Leaf) : Basis → Prop
   | .closed => True
   | .void => l.Void
+  | .barred L => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
+      l.state.holds σ → L.Holds σ s → P.Free (w.doors P) σ s → False
   | .table L => match l.owed with
   | some .window => match w with
     | .method m => ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s →
@@ -63,6 +68,14 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Basis → Prop
         l.Asks P m 0 L.writes σ s
   | _ => l.kind = .reverted ∧ l.data = []
 
+theorem Leaf.barred {P : Package} {doors : List Nat} {l : Leaf} (sane : P.sane = true)
+    (no : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
+      (l.glimpse P).Holds σ s → P.Free doors σ s → False) : l.Proved P doors := by
+  unfold Leaf.Proved
+  split
+  · intro H σ s h free _ _; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced) free).elim
+  · intro H σ s h free; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced) free).elim
+
 theorem way_method {p : Core.Spec} {m : Spec.Method} (mem : Way.method m ∈ ways p) : m ∈ p.methods := by
   simp only [ways,List.mem_cons,List.mem_append,List.mem_map,reduceCtorEq,false_or,and_false,exists_false,
     or_false] at mem
@@ -78,38 +91,28 @@ end Exec
 
 open Exec in
 /-- Everything about the paths that is computed, for the code as `c` sees it. -/
-def Package.covers (P : Package) (c : Code) (fuel : Nat) (parts : List Part) : Bool :=
+def Package.covers (P : Package) (N : Needs) (c : Code) (fuel : Nat) (parts : List Part) : Bool :=
   P.sane && P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) && decide (parts.length = (ways P.spec).length) &&
-  ((ways P.spec).zip parts).all fun (w,part) => w.holds P c fuel part
+  ((ways P.spec).zip parts).all fun (w,part) => w.holds P N c fuel part
 
 open Exec in
-theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List Part}
-    (ok : P.covers c fuel parts = true)
-    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
-    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (w.route P.spec).start = .ok (part.map (·.1)) ∧
+/-- One way into the code. -/
+theorem Exec.Way.holds_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {w : Way} {part : Part} (sane : P.sane = true)
+    (bare : P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) = true) (mem : w ∈ ways P.spec)
+    (here : w.holds P N c fuel part = true) (asks : ∀ y ∈ part, Condition P w y.1 y.2) :
+    exec c fuel (Route.start (w.given N ++ w.route P.spec)) = .ok (part.map (·.1)) ∧
       (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
       ∀ x ∈ part, match x.2 with
         | .closed => x.1.held P (w.doors P) = true
         | .void => x.1.Void
-        | .table _ => x.1.Proved P (w.doors P) := by
-  simp only [covers,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at ok
-  obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
-  intro w mem
-  obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
-  have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
-    refine List.mem_iff_getElem.mpr ⟨i,by rw [List.length_zip]; omega,?_⟩
-    rw [List.getElem_zip]
-  have here := each _ pair
-  have asks := all _ pair
-  refine ⟨_,pair,?_⟩
-  generalize parts[i]'(len ▸ lt) = part at here asks
+        | .table _ | .barred _ => x.1.Proved P (w.doors P) := by
   simp only [Way.holds,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at here
   obtain ⟨run,leaves⟩ := here
   split at run
   · next ls eq =>
     simp only [decide_eq_true_eq] at run
     subst run
-    have bound (x) (my : x ∈ part) : x.1.Void ∨ x.1.state.need ≤ (ways P.spec)[i].claim P := by
+    have bound (x) (my : x ∈ part) : x.1.Void ∨ x.1.state.need ≤ w.claim P := by
       obtain ⟨l,b⟩ := x
       have rest := (leaves _ my).2
       have cond := asks _ my
@@ -118,7 +121,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
         rw [Bool.and_eq_true,decide_eq_true_eq] at rest
         exact .inr rest.2
       | .void, _, cond => exact .inl cond
-      | .table L, rest, cond =>
+      | .table L, rest, _ | .barred L, rest, _ =>
         rw [Bool.and_eq_true,decide_eq_true_eq] at rest
         exact .inr rest.1
     refine ⟨eq,fun l m => ?_,fun x my => ?_⟩
@@ -130,6 +133,9 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
       match b, rest, cond with
       | .closed, rest, _ => exact (Bool.and_eq_true _ _ ▸ rest).1
       | .void, _, cond => exact fun {_} => cond
+      | .barred L, rest, cond =>
+        rw [Bool.and_eq_true,decide_eq_true_eq,decide_eq_true_eq] at rest
+        exact l.barred sane (rest.2 ▸ cond)
       | .table L, rest, cond =>
         rw [Bool.and_eq_true,decide_eq_true_eq] at rest
         obtain ⟨need,low⟩ := rest
@@ -142,7 +148,7 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
             cases g with
             | window =>
               dsimp only at cond ⊢
-              generalize (ways P.spec)[i] = w at cond route mem
+              generalize w = w at cond route mem
               cases w with
               | brief | unknown => exact cond.elim
               | method m =>
@@ -157,18 +163,14 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
           | none =>
           rw [owed] at cond
           dsimp only at cond ⊢
-          cases w : (ways P.spec)[i] with
+          cases w with
           | brief =>
-            rw [w] at cond route
             intro H; exact l.fine_other (w := .brief) (.inr rfl) route cond
           | unknown =>
-            rw [w] at cond route
             intro H; exact l.fine_other (w := .unknown) (.inl rfl) route cond
           | method m =>
-            rw [w] at cond route mem
             intro H; exact l.fine_method sane (way_method mem) (Leaf.lowers_is low) owed route cond
           | receive m =>
-            rw [w] at cond route mem
             have mm := way_receive mem
             rw [mm] at bare
             simp only [Option.all_some,Bool.and_eq_true,List.isEmpty_iff] at bare
@@ -176,9 +178,49 @@ theorem Package.covers_sound {P : Package} {c : Code} {fuel : Nat} {parts : List
   · cases run
 
 open Exec in
+theorem Package.covers_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {parts : List Part}
+    (ok : P.covers N c fuel parts = true)
+    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) :
+    ∀ w ∈ ways P.spec, ∃ part, (w,part) ∈ (ways P.spec).zip parts ∧ exec c fuel (Route.start (w.given N ++ w.route P.spec)) = .ok (part.map (·.1)) ∧
+      (∀ l ∈ part.map (·.1), l.Void ∨ l.state.need ≤ w.claim P) ∧
+      ∀ x ∈ part, match x.2 with
+        | .closed => x.1.held P (w.doors P) = true
+        | .void => x.1.Void
+        | .table _ | .barred _ => x.1.Proved P (w.doors P) := by
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨sane,bare⟩,len⟩,each⟩ := ok
+  intro w mem
+  obtain ⟨i,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+  have pair : ((ways P.spec)[i],parts[i]'(len ▸ lt)) ∈ (ways P.spec).zip parts := by
+    refine List.mem_iff_getElem.mpr ⟨i,by rw [List.length_zip]; omega,?_⟩
+    rw [List.getElem_zip]
+  exact ⟨_,pair,Exec.Way.holds_sound sane bare mem (List.all_eq_true.mp each _ pair) (all _ pair)⟩
+
+open Exec in
+/-- A path without calls does what the specification says, whatever its basis is. -/
+private theorem alone_good {P : Package} {doors : List Nat} {x : Leaf × Basis} (free : P.guard = none)
+    (any : P.limits = []) (simple : (x.1.plain = true ∧ x.1.state.sent = []) ∧ x.1.owed = none)
+    (fine : match x.2 with
+      | .closed => x.1.held P doors = true
+      | .void => x.1.Void
+      | .table _ | .barred _ => x.1.Proved P doors) : x.1.Good P := by
+  obtain ⟨⟨plain,alone⟩,ends⟩ := simple
+  have proved (this : x.1.Proved P doors) : x.1.Good P := by
+    unfold Leaf.Proved at this
+    rw [ends] at this
+    unfold Leaf.plain at plain
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
+    intro H; exact Leaf.Fine.good this free any alone plain.1.1
+  split at fine
+  · unfold Leaf.held at fine; rw [free] at fine; contradiction
+  · intro H σ s h; exact (fine σ h.wf h.path).elim
+  · exact fun {_} => proved fine
+  · exact fun {_} => proved fine
+
+open Exec in
 /-- The computed part of a contract that calls nobody. -/
 def Package.check (P : Package) (fuel : Nat) (parts : List Part) : Bool :=
-  P.covers (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
+  P.covers [] (Code.ofBytes P.runtime) fuel parts && decide (P.runtime.length < modulus) &&
   P.guard.isNone && P.limits.isEmpty && parts.all (·.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone)
 
 open Exec in
@@ -190,20 +232,34 @@ theorem Package.check_sound {P : Package} {fuel : Nat} {parts : List Part}
   obtain ⟨⟨⟨⟨ok,size⟩,free⟩,any⟩,simple⟩ := ok
   refine ⟨size,fun w mem => ?_⟩
   obtain ⟨part,my,run,bound,fine⟩ := covers_sound ok all w mem
+  rw [given_nil] at run
   have simple := simple part (List.of_mem_zip my).2
   refine ⟨fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
   all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
   · exact (simple x mx).1.1
-  · obtain ⟨⟨plain,alone⟩,ends⟩ := simple x mx
-    have fine := fine _ mx
-    split at fine
-    · unfold Leaf.held at fine; rw [free] at fine; contradiction
-    · intro H σ s h; exact (fine σ h.wf h.path).elim
-    · have this := fine
-      unfold Leaf.Proved at this
-      rw [ends] at this
-      unfold Leaf.plain at plain
-      simp only [Bool.and_eq_true,decide_eq_true_eq] at plain
-      intro H; exact Leaf.Fine.good this free any alone plain.1.1
+  · exact alone_good free any (simple x mx) (fine _ mx)
+
+open Exec in
+/-- The computed part for one method, when nothing is said about other calldata. -/
+def Package.checkOne (P : Package) (m : Spec.Method) (fuel : Nat) (part : Part) : Bool :=
+  P.sane && P.spec.receive.isNone && decide (P.spec.methods = [m]) && decide (P.runtime.length < modulus) && P.guard.isNone && P.limits.isEmpty &&
+    (Way.method m).holds P [] (Code.ofBytes P.runtime) fuel part &&
+    part.all fun (l,_) => l.plain && l.state.sent.isEmpty && l.owed.isNone
+
+open Exec in
+theorem Package.checkOne_sound {P : Package} {m : Spec.Method} {fuel : Nat} {part : Part} (ok : P.checkOne m fuel part = true)
+    (all : ∀ y ∈ part, Condition P (.method m) y.1 y.2) :
+    P.runtime.length < modulus ∧ P.spec.methods = [m] ∧ P.spec.receive = none ∧
+      ∃ n ls, exec (Code.ofBytes P.runtime) n ((Way.method m).route P.spec).start = .ok ls ∧ (∀ l ∈ ls, l.plain = true) ∧
+        (∀ l ∈ ls, l.Void ∨ l.state.need ≤ (Way.method m).claim P) ∧ ∀ l ∈ ls, l.Good P := by
+  simp only [checkOne,Bool.and_eq_true,decide_eq_true_eq,Option.isNone_iff_eq_none,List.all_eq_true,List.isEmpty_iff] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨sane,bare⟩,only⟩,size⟩,free⟩,any⟩,here⟩,simple⟩ := ok
+  have mem : Way.method m ∈ ways P.spec := by simp [ways,only]
+  obtain ⟨run,bound,fine⟩ := Way.holds_sound sane (by rw [bare]; rfl) mem here all
+  rw [given_nil] at run
+  refine ⟨size,only,bare,fuel,_,run,fun l m => ?_,bound,fun l m => ?_⟩
+  all_goals obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
+  · exact (simple x mx).1.1
+  · exact alone_good free any (simple x mx) (fine _ mx)
 
 end Hence.Core

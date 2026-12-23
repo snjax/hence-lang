@@ -31,7 +31,7 @@ library, second = {}, None
 for f in [*reversed(a.children), a.file]:       # a child may create the ones after it
     program, notes = stock.load(f)
     if a.library is not None and f == a.file:
-        out, second = placement.compile(program, a.library, options, library)
+        out, second, _ = placement.compile(program, a.library, options, library)
     else:
         out = codegen.compile(program, options, library=library)
     library[program.name] = out

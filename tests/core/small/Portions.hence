@@ -1,0 +1,21 @@
+// VERIFIED
+// Divisions by constants of a product with two words. The code multiplies by the inverse of the
+// odd part of each constant: 3 has no other part, 7 * 2^20 has both.
+contract Portions {
+  state paidOut: UInt
+  invariant paidOut <= 10^30
+
+  external view third(a: UInt, b: UInt) = a * b / 3
+  external view thirdUp(a: UInt, b: UInt) = (a * b + 2) / 3
+  external view mixed(a: UInt, b: UInt) = a * b / (7 * 2^20)
+
+  // The quotient is an amount that later steps use.
+  external take(share: UInt, price: UInt, budget: UInt) {
+    let cost = share * price / 10^18
+    require cost <= budget && paidOut + budget <= 10^30
+    paidOut += budget - cost
+    return budget - cost
+  }
+
+  abi { view total = paidOut }
+}

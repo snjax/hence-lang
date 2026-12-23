@@ -2,7 +2,7 @@
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 
-from . import cfg, evm, ir, layout, opt
+from . import cfg, evm, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
 from .evm import OPS, constant
 from .stack import Scheduler, Spill
@@ -119,6 +119,8 @@ class Routine:
                     else:
                         if i[1] in ("invoke", "perform"):
                             depth += 1-len(i[2].args)
+                        elif i[2].attrs.get("handover"):
+                            pass    # a jump to a fixed label, and nothing comes after it
                         else:
                             code = [x for x in self.machine(i[1], i[2], i[3]) if isinstance(x, bytes)]
                             depth = evm.effect(code[0], depth) if code else depth
@@ -241,6 +243,8 @@ class Routine:
             name = f"log{len(inst.args)-2}"
         elif op == "deploy":
             return [("deploy",)]
+        elif op == "stop" and inst.attrs.get("handover"):
+            return [("ref", upgrade.HANDOVER), b"\x56"]
         else:
             name = op
         code = bytes([OPS[name][0]])
@@ -537,7 +541,7 @@ class Build:
         for name, r in shares.items():
             body = r.items()
             items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
-        items = share_tails(items, weight)
+        items = (upgrade.prologue(program.version) if program.version else []) + share_tails(items, weight)
         if self.tail:
             items += [("data", "library"), self.tail]
         runtime, marks, spots = link(items)

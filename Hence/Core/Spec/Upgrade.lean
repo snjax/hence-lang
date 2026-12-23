@@ -5,8 +5,8 @@ Replacing the code of a contract. The first version says who may do it. The
 second version says what every state of the first one becomes, as a function of
 the old state alone. So an upgrade cannot fail and nothing is left to its caller.
 
-Here is only what the declarations mean. Nothing proves them yet, and
-`Spec.parse` refuses sources that contain them.
+Here is what the declarations mean. `Host` turns them into an ordinary
+specification, which is what `Spec.parse` returns for such a source.
 -/
 namespace Hence.Core.Spec
 
@@ -14,6 +14,7 @@ namespace Hence.Core.Spec
 structure Upgradeable where
   who : Expr
   method : String := "upgradeTo"
+  line : Nat := 0
   deriving Repr, DecidableEq
 
 def Upgradeable.signature (x : Upgradeable) : String := s!"{x.method}(address)"
@@ -32,6 +33,12 @@ structure Upgrade where
   fields : List (String × Carried)
   /-- The views, by signature, whose answers may change. -/
   except : List String := []
+  /-- Who may replace the old code, the place of the old version in the sequence, and its specification
+      with these two, see `Version.host`. -/
+  gate : Upgradeable
+  number : Nat := 1
+  was : Spec
+  line : Nat := 0
   deriving Repr, DecidableEq
 
 /-- A contract with its place in a sequence of upgrades. -/
@@ -40,6 +47,9 @@ structure Version where
   upgradeable : Option Upgradeable := none
   upgrade : Option Upgrade := none
   deriving Repr, DecidableEq
+
+/-- The first version has the number one. -/
+def Version.number (v : Version) : Nat := match v.upgrade with | some u => u.number + 1 | none => 1
 
 /-! ### Meaning -/
 

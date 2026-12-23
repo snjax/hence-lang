@@ -8,7 +8,7 @@ is named and makes the run fail, after the others have been tried.
 An OPEN source is correct, but the engine rejects its package or gives no answer.
 A REFUSED source is wrong, and the engine has to reject it for the reason in that line.
 It may add "in blocks of N gas", and then it and its imports are built for that limit.
-A contract that creates another one imports its source, and the package of that one comes first.
+A contract that creates another one or replaces it imports its source, and the package of that one comes first.
 """
 import argparse
 from pathlib import Path
@@ -23,10 +23,10 @@ MARKS = r"// (VERIFIED|OPEN|REFUSED ([a-z-]+)(?: in blocks of (\d+) gas)?)"
 
 
 def children(source):
-    """The imported sources of the contracts that this one creates."""
+    """The imported sources of the contracts that this one creates or replaces."""
     text = source.read_text()
     found = [source.parent / name for name in re.findall(r'^import "(.+)"', text, re.M)]
-    return [path for path in found if re.search(rf"\bcreate {path.stem}\b", text)]
+    return [path for path in found if re.search(rf"\b(create|upgrade from) {path.stem}\b", text)]
 
 
 def build(source, folder, seconds, limit=()):

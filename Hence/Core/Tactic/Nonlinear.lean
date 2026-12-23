@@ -1,4 +1,4 @@
-import Hence.Core.Tactic.Canonical
+import Hence.Core.Tactic.Derived
 
 /-!
 Nonlinear facts for the linear solver. Every product is expanded over a common set of monomials,
@@ -162,6 +162,7 @@ def consequences (level : Nat) : M (Array Expr) := do
         if 4 < n && (lit? x).isNone && (lit? y).isNone then
           out := out.push (C ``sum_of_product #[x,y,L n,L (root (4*n-1)),f,yes])
   out := out ++ (← roots)
+  let table ← if level < 2 then get else withFactors types
   let mut atoms := (← get).atoms
   let mut pairs : Array (Expr × Expr) := #[]
   let mut seen : ExprSet := {}
@@ -176,8 +177,8 @@ def consequences (level : Nat) : M (Array Expr) := do
       if 0 < l then out := out.push (C ``quotient_high #[a,b,C ``pos_of_lo #[b,L l,p,yes]])
       pairs := pairs.push (q,b)
     if let some (x,y) := bin? a ``HMul.hMul then
-      if let some h ← quickLe x b then out := out.push (C ``mul_div_le_right #[x,y,b,h])
-      if let some h ← quickLe y b then out := out.push (C ``mul_div_le_left #[x,y,b,h])
+      if let some h ← derivedLe x b then out := out.push (C ``mul_div_le_right #[x,y,b,h])
+      if let some h ← derivedLe y b then out := out.push (C ``mul_div_le_left #[x,y,b,h])
     else if (lit? b).isNone then
       -- The same for a product that was multiplied out: a factor of every monomial.
       let (r,as) ← (Mono.reify a).run atoms
@@ -254,7 +255,6 @@ def consequences (level : Nat) : M (Array Expr) := do
         | none => out := out.push (C ``difference' #[a,b,c])
     -- Comparisons of factors.
     if round < level then
-      let table ← get
       let factors := pairs.foldl (fun (acc : ExprSet) c => acc.insert c.1) {}
       let mut used : ExprSet := {}
       for (t,c) in pairs do

@@ -15,6 +15,15 @@ example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
 example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
   w ≤ 2500 := by core_arith
 
+/-! The code chooses between two words without a jump, more often than the search may split. -/
+
+example (c0 c1 c2 c3 c4 c5 b p q v : Nat) (_ : b < 2^200) (_ : p < 2^200)
+    (_ : q*(((flag (c0 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c1 = 0) * (b ^^^ p)) ^^^ p) +
+      ((flag (c2 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c3 = 0) * (b ^^^ p)) ^^^ p) +
+      ((flag (c4 = 0) * (b ^^^ p)) ^^^ p) + ((flag (c5 = 0) * (b ^^^ p)) ^^^ p)) ≤ v) :
+    q*((if c0 = 0 then b else p) + (if c1 = 0 then b else p) + (if c2 = 0 then b else p) +
+      (if c3 = 0 then b else p) + (if c4 = 0 then b else p) + (if c5 = 0 then b else p)) ≤ v := by core_arith
+
 /-! The code tests a product and its high word against the amount paid. -/
 
 example (c p v w7 w8 : Nat) (hc : c < modulus) (hp : p < modulus) (hv : v < modulus)
@@ -114,6 +123,35 @@ example (x y u v : Nat) (h0 : x < modulus) (h1 : y < modulus) (h2 : u < modulus)
 example (x y z A D : Nat) (h0 : x ≤ 10^24) (h1 : y ≤ 10^24) (h2 : z ≤ 10^24) (h3 : A ≤ 10^6) (h4 : D ≤ 3*10^24) :
   (flag (((flag ((((((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus) < (((((((((((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) + modulus - ((((((D * D) % modulus) * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus) + (((((((((D * D) % modulus) * D % (modulus-1)) + modulus - ((((D * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((D * D) % modulus) * D % (modulus-1)) < ((((D * D) % modulus) * D) % modulus)))) % modulus) * D) % modulus)) % modulus) + (((((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus)) % modulus) + (flag (((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus))) ||| ((flag ((((((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus) = (((((((((((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) + modulus - ((((((D * D) % modulus) * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((((D * D) % modulus) * D) % modulus) * D % (modulus-1)) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus) + (((((((((D * D) % modulus) * D % (modulus-1)) + modulus - ((((D * D) % modulus) * D) % modulus)) % modulus) + modulus - (flag ((((D * D) % modulus) * D % (modulus-1)) < ((((D * D) % modulus) * D) % modulus)))) % modulus) * D) % modulus)) % modulus) + (((((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) + modulus - ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) + modulus - (flag ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus) % (modulus-1)) < ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)))) % modulus)) % modulus) + (flag (((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus) < ((((((D * D) % modulus) * D) % modulus) * D) % modulus)))) % modulus))) &&& (flag (((((((((3 * A) % modulus) * ((((x + y) % modulus) + z) % modulus)) % modulus) + D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus) < ((((((((D * D) % modulus) * D) % modulus) * D) % modulus) + ((((((3 * A) % modulus) * D) % modulus) * ((27 * ((((x * y) % modulus) * z) % modulus)) % modulus)) % modulus)) % modulus))))) = 0)) ≠ 0 ↔ D^4 + 3*A*D*(27*(x*y*z)) ≤ (3*A*(x+y+z)+D)*(27*(x*y*z)) := by core_arith
 
+-- the upper two of three words of a product, and a carry that cannot happen
+example (y R : Nat) (_ : y < modulus) :
+    flag (y*R/modulus % modulus < y*(R/modulus) % modulus) + y*(R/modulus)/modulus = y*R/modulus/modulus := by core_arith
+example (y R : Nat) (_ : y*(R/modulus) < modulus) (_ : y*R/modulus < modulus) :
+    flag (y*R/modulus < y*(R/modulus)) = 0 := by core_arith
+-- the low part of a power is expanded and its high part is a product
+example (a d q v : Nat) (_ : q*((3*a + (1+2*d+d*d) % modulus)/modulus + (1+d)*(1+d)/modulus) ≤ v) :
+    q*((3*a + (1+d)*(1+d))/modulus) ≤ v := by core_arith
+example (a d q v : Nat)
+    (_ : q*((3*a + (1+3*d+3*(d*d)+d*(d*d)) % modulus)/modulus + (1+d)*((1+d)*(1+d))/modulus) ≤ v) :
+    q*((3*a + (1+d)^3)/modulus) ≤ v := by core_arith
+-- a room below a limit, computed as a literal less a number
+example (d n p : Nat) (_ : d ≤ 3000) (_ : n*p ≤ (modulus + 3000 - d) % modulus * p) :
+    n*p + d*p ≤ 3000*p := by core_arith
+
+-- a product in two words whose factor is 1, so that the code has no product
+example (x p lo mm hi : Nat) (_ : lo = x % modulus % modulus) (_ : mm = x % modulus % (modulus-1))
+    (_ : hi = ((mm + modulus - lo) % modulus + modulus - if mm < lo then 1 else 0) % modulus) :
+    p*(hi+lo) = p*(x%modulus) := by core_arith
+
+/-! A solver's result in a description with other cases than the specification. -/
+
+open Math in
+example (j a b c r y : Nat) (_ : j ≤ 2) (_ : ¬j = 1) (_ : r ≤ 2^40) (_ : a ≤ 2^40) (_ : c ≤ 2^90)
+    (_ : Top ({ p := [0,(if j = 0 then a else b)+1], c := c } : Convex).Below y)
+    (_ : ((if j = 0 then a else b)+1)*y ≤ c) :
+    IsMin (fun n => ¬ (if ¬0 = j then if ¬1 = j then if ¬2 = j then a*n+n ≤ c else b*n+n ≤ c
+      else r*n ≤ c else a*n+n ≤ c)) (y+1) := by core_arith
+
 /-! Division of a double word, one equation for each operation of the code. -/
 
 example (h l d r_1 r_2 r_3 r_4 r_5 r_6 r_7 r_8 r_9 r : Nat) (h0 : l < modulus) (h1 : d < modulus) (h2 : h < d) (h3 : r_1 = if d = 0 then 0 else 115792089237316195423570985008687907853269984665640564039457584007913129639935 % d) (h4 : r_2 = if d = 0 then 0 else (r_1 + 1) % modulus % d) (h5 : r_3 = if d = 0 then 0 else h * r_2 % d) (h6 : r_4 = if d = 0 then 0 else l % d) (h7 : r_5 = (d + modulus - r_3) % modulus) (h8 : r_6 = (r_3 + r_4) % modulus) (h9 : r_7 = flag (r_4 < r_5)) (h10 : r_8 = flag (r_7 = 0)) (h11 : r_9 = (d * r_8) % modulus) (h12 : r = (r_6 + modulus - r_9) % modulus) :
@@ -160,12 +198,85 @@ example (x y t u : Nat) (inv : t^2 ≤ x*y) (pos : 0 < u) (le : u ≤ t) :
 -- a common factor of both sides
 example (x y t a : Nat) (inv : t^2 ≤ x*y) : a^2*(t*t) ≤ (x*a)*(y*a) := by core_arith
 
+/-! Comparisons of factors that follow only from several facts together. -/
+
+-- a payout at a price with virtual shares does not lower the price: here `v < n` is impossible
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a) : b+n ≤ a+v := by core_arith
+example (n v a b c : Nat) (h : n*(a+c) ≤ v*(b+c)) (l : b ≤ a) (p : 0 < c) : b+n ≤ a+v := by core_arith
+-- a parameter that moves from one value to another between two times: the elapsed part is below the whole
+example (s e now start stop : Nat) (b : s < 10^6) (c : e < 10^6) (h : now < stop) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+example (s e now start stop : Nat) (a : 0 < e) (b : s < 10^6) (h : now < stop) (p : start ≤ now) (l : e < s) :
+  0 < s - (s-e)*(now-start)/(stop-start) := by core_arith
+
+/-! Exact division by a constant, which multiplies by the inverse of its odd part. -/
+
+-- 1000 = 125 * 2^3. The rest of a double word is put together from those of its two words.
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- the low word borrows from the high one
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000 - 1000) (two : 1000 ≤ n/modulus*936%1000 + n%modulus%1000)
+    (lt : n%modulus < r) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * ((n/modulus-1)*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- an odd divisor: the high word does not occur
+example (n r : Nat) (hr : r = n/modulus%3 + n%modulus%3) (one : r < 3) (h : n/3 < modulus) :
+  77194726158210796949047323339125271902179989777093709359638389338608753093291 * ((n-r)%modulus) % modulus = n/3 := by core_arith
+-- no remainder at all
+example (x : Nat) (h : 7000*x < modulus) : 77812283967476483324639701925838274077397429695310459034515496453317623118037 * (7000*x%modulus/8) % modulus = 7*x := by core_arith
+
 /-! False conditions. -/
 
+-- the assets can exceed the shares by one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n v a b : Nat) (h : n*(a+1) ≤ v*(b+1)) (l : b ≤ a+1) : b+n ≤ a+v := by core_arith
+-- the time may be after the end
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (s e now start stop : Nat) (a : 0 < s) (b : s < 10^6) (c : e < 10^6) (p : start ≤ now) (l : s ≤ e) :
+  s + (e-s)*(now-start)/(stop-start) < 10^6 := by core_arith
+-- exact division: a wrong unit of the high word
+/-- error: core_arith: no proof -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*937%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  77812283967476483324639701925838274077397429695310459034515496453317623118037 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the inverse of 127
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n r : Nat) (hr : r = n/modulus*936%1000 + n%modulus%1000) (one : r < 1000) (le : r ≤ n%modulus) (h : n/1000 < modulus) :
+  108498099364099427207912970204991031768024631300875804099964192889304428560255 * (n/modulus*2^253%modulus ||| (n-r)%modulus/8) % modulus = n/1000 := by core_arith
+-- exact division: the remainder is not taken away
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (n : Nat) (h : n/3 < modulus) : 77194726158210796949047323339125271902179989777093709359638389338608753093291 * (n%modulus) % modulus = n/3 := by core_arith
 -- missing check
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (q a : Nat) (hq : q < modulus) (ha : a < modulus) : (q + modulus - a) % modulus = q - a := by core_arith
+-- a choice without a jump is not always its first arm
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (c b p w : Nat) (hb : b ≤ 10^30) (hp : p ≤ 10^30) (hw : w = (flag (c = 0) * (b ^^^ p)) ^^^ p) :
+  w = b := by core_arith
+-- a carry between the lower words is possible
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b : Nat) : (a+b)/modulus ≤ a/modulus + b/modulus := by core_arith
+-- the low part of another number
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (a b d q v : Nat) (_ : q*((3*a + (b+d*b) % modulus)/modulus + b*(1+d)/modulus) ≤ v) :
+  q*((4*a + (1+d)*b)/modulus) ≤ v := by core_arith
+-- a test of the low word says nothing about the whole number
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x lo mm hi : Nat) (_ : lo = x % modulus % modulus) (_ : mm = x % modulus % (modulus-1))
+    (_ : hi = ((mm + modulus - lo) % modulus + modulus - if mm < lo then 1 else 0) % modulus)
+    (_ : ¬(10^30 < lo ∧ hi = 0)) : x ≤ 10^30 := by core_arith
+-- no limit on the number subtracted
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (d n x : Nat) (_ : n ≤ (modulus + 3000 - d) % modulus) (_ : x ≤ d) : x + n ≤ 3000 := by core_arith
 -- 512 bits are not enough
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
@@ -293,6 +404,59 @@ recheck heavy_octave
 recheck heavy_share
 recheck heavy_root
 
+/-! A payout and its charge, in the words of the code and as a choice. -/
+
+-- a factor that is a word difference: its own reduction is dropped under the outer one
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (h : y < x) :
+    f * ((x + modulus - y) % modulus) % modulus / 10^10 = f * (x - y) / 10^10 := by core_arith
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (hy : y < modulus) :
+    f * (flag (y < x) * ((x + modulus - y) % modulus)) % modulus = f * (if x ≤ y then 0 else x - y) := by core_arith
+-- `y` can be the larger one
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (f x y : Nat) (hf : f ≤ 10^10) (hx : x ≤ 10^30) (hy : y < modulus) :
+    f * ((x + modulus - y) % modulus) % modulus = f * (x - y) := by core_arith
+-- the product can wrap
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (f x y : Nat) (hf : f < modulus) (hx : x ≤ 10^30) (h : y < x) :
+    f * ((x + modulus - y) % modulus) % modulus = f * (x - y) := by core_arith
+
+-- Which entry is paid out decides everything else. A condition that the facts settle uses up no case.
+example (j r0 r1 r2 y f min g c p : Nat) (hj : j ≤ 2) (h2 : ¬j = 2) (hy : y ≤ 2^208) (hf : f ≤ 10^10)
+    (a0 : r0 ≤ 10^30) (a1 : r1*10^12 ≤ 10^30) (a2 : r2*10^12 ≤ 10^30)
+    (h : min ≤ (flag (1+y < if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) *
+        (((if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) + modulus - (1+y)) % modulus) + modulus -
+      f * (flag (1+y < if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) *
+        ((if j = 0 then r0 else if j = 1 then r1*10^12 else r2*10^12) + modulus - (1+y))) % modulus / 10^10) % modulus /
+      (10^12 ^^^ flag (j = 0) * (10^12+1)))
+    (hg : g = if (if ¬j = 0 then if y+1 < r1*10^12 then 1 else 0 else if y+1 < r0 then 1 else 0) = 0 then 0
+      else if ¬j = 0 then r1*10^12 - (y+1) else r0 - (y+1))
+    (hc : c = g*f/10^10) (hp : p = (g-c) / if ¬j = 0 then 10^12 else 1) : ¬p < min := by core_arith
+
+/-! A finished part of a proof becomes a theorem of its own. -/
+
+open Lean Meta Elab Command in
+/-- What it rests on stays in sight, and a hole is never put under another name. -/
+elab "check_seal" : command => liftTermElabM do
+  let long (last : Expr) : MetaM (Expr × Expr) := do
+    let mut (p,t) := (last,← inferType last)
+    for i in [0:900] do
+      let q ← mkEqRefl (mkNatLit i)
+      (p,t) := (← mkAppM ``And.intro #[q,p],mkAnd (← inferType q) t)
+    return (p,t)
+  withLocalDeclD `n (mkConst ``Nat) fun n => withLocalDeclD `h (mkNatEq n (mkNatLit 7)) fun h => do
+    let (p,t) ← long h
+    let e ← Seal.sealed p t
+    unless e.getAppFn.isConst && e.getAppArgs == #[n,h] do throwError "not sealed"
+    unless ← isDefEq (← inferType e) t do throwError "another statement"
+    let (p,t) ← long (mkApp (mkConst ``Classical.em) (mkNatEq n n))
+    let some name := (← Seal.sealed p t).getAppFn.constName? | throwError "not sealed"
+    unless (← collectAxioms name).contains ``Classical.choice do throwError "an axiom is out of sight"
+    let (p,t) ← long (← mkSorry (mkNatEq n n) true)
+    if (← Seal.sealed p t) != p then throwError "a hole is sealed"
+check_seal
+
 /-! ### Numbers of three words -/
 
 -- A carry and the part above it.
@@ -360,5 +524,18 @@ run_meta
     ask (do elabTermAndSynthesize (← `(∀ x y : Nat, y < 2^256 → y - x = 0 → y ≤ x)) none),
     ask (do elabTermAndSynthesize (← `(∀ x : Nat, 0 < 3*x % 2^256 → 3*x < 2^256 → (if 3*x % 2^256 = 0 then 0 else x) = x)) none)].mapM id
   logInfo m!"{answers}"
+
+/-! ### A cap less a number -/
+
+-- The code computes `10^30-x` as a word, and `2^256+10^30` is one literal there.
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : dy ≤ (2^256+10^30-y)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
+-- Without the cap of the second sum the product can be too large.
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (x y dx dy w : Nat) (_ : x ≤ 10^30) (_ : y ≤ 10^30) (_ : dx < 2^256) (_ : dy < 2^256)
+    (_ : dx ≤ (2^256+10^30-x)%2^256) (_ : w = (dy+y)%2^256*((dx+x)%2^256)%2^256) :
+    Math.Octave.Inv (⟨[0,0,1],0,w⟩ : Convex).Below 105 0 105 := by core_arith
 
 end Hence.Core.Tactic.Tests

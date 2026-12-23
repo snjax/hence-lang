@@ -16,18 +16,18 @@ nobody reaches a loop or a call. -/
 def Exec.Leaf.guarded (P : Package) (doors : List Nat) (l : Leaf) : Basis → Bool
   | .closed => l.owed.isNone && l.locked P doors
   | .void => true
-  | .table _ => l.minds P doors
+  | .table _ | .barred _ => l.minds P doors
 
 /-- The code is explored with its lock and its loops, and every path treats the
 lock well. Whatever it creates can be built under CREATE. -/
-def Package.checkCalls (P : Package) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
-  P.covers (P.code.cutting cuts) fuel parts &&
+def Package.checkCalls (P : Package) (N : Needs) (cuts : List Cut) (fuel : Nat) (parts : List Part) : Bool :=
+  P.covers N (P.code.cutting cuts) fuel parts &&
   (((ways P.spec).zip parts).all fun (w,part) => part.all fun (l,b) => l.guarded P (w.doors P) b) &&
   (P.children.all fun x => isolated (Code.ofBytes x.2) fuel {}) && P.limits.all P.houses
 
-theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {parts : List Part}
-    (ok : P.checkCalls cuts fuel parts = true) (limited : P.spec.Limited P.limits)
-    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.Checked := by
+theorem Package.checkCalls_sound {P : Package} {N : Needs} {cuts : List Cut} {fuel : Nat} {parts : List Part}
+    (ok : P.checkCalls N cuts fuel parts = true) (limited : P.spec.Limited P.limits)
+    (all : ∀ x ∈ (ways P.spec).zip parts, ∀ y ∈ x.2, Condition P x.1 y.1 y.2) : P.CheckedFor N := by
   simp only [checkCalls,Bool.and_eq_true,List.all_eq_true] at ok
   obtain ⟨⟨⟨ok,locks⟩,kids⟩,housed⟩ := ok
   refine ⟨fun w mem => ?_,fun x m => Quiet.of_check (kids x m),limited,housed⟩
@@ -45,7 +45,7 @@ theorem Package.checkCalls_sound {P : Package} {cuts : List Cut} {fuel : Nat} {p
     rw [lock.1]
     exact .inr ⟨lock.2,.inl fine⟩
   | void => exact .inl fine
-  | table L =>
+  | table L | barred L =>
     unfold Leaf.minds at lock
     unfold Leaf.Proved at fine
     refine .inr ?_

@@ -1,4 +1,5 @@
-import Hence.Core.Tactic.Nonlinear
+import Hence.Core.Tactic.Limbs
+import Hence.Core.Tactic.Report
 
 /-! Comparisons as side conditions of the normal form. -/
 namespace Hence.Core.Tactic
@@ -105,14 +106,21 @@ def multiplied (a b : Expr) : M (Option Expr) := do
 /-- `a ≤ b`, by the cheap rules first. -/
 partial def proveLe (a b : Expr) : M (Option Expr) := do
   if let some p ← quickLe a b then return some p
+  if let some p ← partsLe a b then return some p
   let goal := mkNatLE a b
   if let some r := (← get).asked[goal]? then return r
+  if (← get).undecided.contains goal then return none
+  let route ← IO.mkRef "start"
+  Verify.stageOf (do return m!"compare, {← route.get}: {← Verify.brief goal}") <| do
+  let models := (← get).models.size
+  route.set s!"models {models}"
   -- Remainders by different numbers are not comparable.
   if let (some (_,m),some (_,n)) := (bin? a ``HMod.hMod,bin? b ``HMod.hMod) then
     if (lit? m).isSome && (lit? n).isSome && lit? m != lit? n then return none
-  if ← falsified goal then return none
+  if ← falsified goal then route.set s!"models {models} falsified"; return none
   let direct ← linear goal
-  if direct.isNone && (lit? b).isSome then if ← unlikely goal then return ← note goal none
+  if direct.isNone && (lit? b).isSome then if ← unlikely goal then route.set s!"models {models} unlikely"; return ← note goal none
+  route.set s!"models {models} direct {direct.isSome}"
   let r ← match direct with
     | some p => pure (some p)
     | none =>
@@ -135,13 +143,15 @@ partial def proveLe (a b : Expr) : M (Option Expr) := do
         let some eb ← Mono.equal? b (mkNatMul g y) | pure none
         pure (some (C ``common_factor #[a,b,g,x,y,ea,eb,h]))
       | none => pure none
+  route.set s!"{← route.get}, more {r.isSome}"
   let r ← if r.isNone then do
       if (← falsified goal true) || (← get).inside then pure none else multiplied a b
     else pure r
+  route.set s!"{← route.get}, end {r.isSome}"
   note goal r
 where
   note (goal : Expr) (r : Option Expr) : M (Option Expr) := do
-    modify fun s => {s with asked := s.asked.insert goal r}
+    modify fun s => {s with asked := s.asked.insert goal r, failed := if r.isNone then s.failed.insert goal else s.failed}
     return r
 
 end Hence.Core.Tactic
