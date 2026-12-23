@@ -1,0 +1,294 @@
+import "../tokens/ERC20.hence"
+
+// Shares of one market.
+contract LiquidityToken {
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  state shares: UInt
+  invariant sum(Provider.units) = shares
+  // ERC-20 reports a supply below 2^256.
+  const most = 2^256 - 1
+  invariant shares <= most
+
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
+
+  transition move(src: Provider, dst: Provider, amount: UInt) {
+    src.units -= amount
+    dst.units += amount
+    emit Transfer(src, dst, amount)
+    return true
+  }
+
+  external transfer(to: Provider, amount: UInt) = move(Provider(caller), to, amount)
+
+  external approve(spender: Provider, amount: UInt) {
+    let owner = Provider(caller)
+    limit(owner, spender) = amount
+    emit Approval(owner, spender, amount)
+    return true
+  }
+
+  external transferFrom(owner: Provider, to: Provider, amount: UInt) {
+    limit(owner, Provider(caller)) -= amount
+    return move(owner, to, amount)
+  }
+
+  abi {
+    view name = "Uniswap V1", symbol = "UNI-V1", decimals = 18
+    view totalSupply = shares, balanceOf = Provider.units, allowance = limit
+    name(): bytes32
+    symbol(): bytes32
+  }
+}
+
+// A market between ether and one token. Its reserves are the balances it owns.
+contract Exchange extends LiquidityToken {
+  interface Registry { view getExchange(token: address): address }
+  interface Market {
+    view getEthToTokenOutputPrice(bought: UInt): UInt
+    payable ethToTokenTransferInput(minTokens: UInt, deadline: UInt, recipient: address): UInt
+    payable ethToTokenTransferOutput(bought: UInt, deadline: UInt, recipient: address): UInt
+  }
+  endpoint Token using ERC20
+  endpoint Factory using Registry
+  endpoint Peer using Market
+
+  state token: Token
+  state factory: Factory
+
+  event TokenPurchase(address, UInt, UInt)
+  event EthPurchase(address, UInt, UInt)
+  event AddLiquidity(address, UInt, UInt)
+  event RemoveLiquidity(address, UInt, UInt)
+
+  constructor(asset: address) {
+    require asset != zero
+    token = asset
+    factory = caller
+  }
+
+  // The product of the reserves x and y does not fall when 0.3% of `sold` is
+  // left out: (x + 0.997 sold) (y - bought) >= x y.
+  function fair(x, y, sold, bought) = bought * (1000*x + 997*sold) <= 997 * sold * y
+
+  transition receives(x: UInt, y: UInt, sold: UInt) {
+    require x > 0 && y > 0 && sold > 0
+    let bought = max ? { fair(x, y, sold, bought) }
+    return bought
+  }
+
+  transition costs(x: UInt, y: UInt, bought: UInt) {
+    require x > 0 && y > 0 && bought > 0
+    let sold = min ? { fair(x, y, sold, bought) }
+    return sold
+  }
+
+  // ---- Prices
+
+  external getEthToTokenInputPrice(sold: UInt) {
+    let reserve = call token.balanceOf(self)
+    return receives(self.balance, reserve, sold)
+  }
+  external getEthToTokenOutputPrice(bought: UInt) {
+    let reserve = call token.balanceOf(self)
+    return costs(self.balance, reserve, bought)
+  }
+  external getTokenToEthInputPrice(sold: UInt) {
+    let reserve = call token.balanceOf(self)
+    return receives(reserve, self.balance, sold)
+  }
+  external getTokenToEthOutputPrice(bought: UInt) {
+    let reserve = call token.balanceOf(self)
+    return costs(reserve, self.balance, bought)
+  }
+
+  // ---- Liquidity
+
+  external payable addLiquidity(minLiquidity: UInt, maxTokens: UInt, deadline: UInt) {
+    require deadline > now && maxTokens > 0 && paid > 0
+    let user = Provider(caller)
+    if shares > 0 {
+      require minLiquidity > 0
+      let eth = self.balance - paid
+      let reserve = call token.balanceOf(self)
+      let tokens = min ? { tokens * eth >= paid * reserve }
+      let minted = paid * shares / eth
+      require tokens <= maxTokens && minted >= minLiquidity && shares + minted <= most
+      receive tokens of token
+      user.units += minted
+      shares += minted
+      emit AddLiquidity(caller, paid, tokens)
+      emit Transfer(zero, caller, minted)
+      return minted
+    } else {
+      require paid >= 10^9
+      let registered = call factory.getExchange(token)
+      require registered == self
+      receive maxTokens of token
+      user.units += self.balance
+      shares += self.balance
+      emit AddLiquidity(caller, paid, maxTokens)
+      emit Transfer(zero, caller, self.balance)
+      return self.balance
+    }
+  }
+
+  external removeLiquidity(amount: UInt, minEth: UInt, minTokens: UInt, deadline: UInt) {
+    require amount > 0 && deadline > now && minEth > 0 && minTokens > 0
+    let reserve = call token.balanceOf(self)
+    let eth = self.balance * amount / shares
+    let tokens = reserve * amount / shares
+    require eth >= minEth && tokens >= minTokens
+    Provider(caller).units -= amount
+    shares -= amount
+    send(caller, eth)
+    pay tokens of token
+    emit RemoveLiquidity(caller, eth, tokens)
+    emit Transfer(caller, zero, amount)
+    return (eth, tokens)
+  }
+
+  // ---- Ether to token
+
+  transition ethInput(minTokens: UInt, deadline: UInt, recipient: address) {
+    require deadline >= now && minTokens > 0
+    let reserve = call token.balanceOf(self)
+    let tokens = receives(self.balance - paid, reserve, paid)
+    require tokens >= minTokens
+    pay tokens of token to recipient
+    emit TokenPurchase(caller, paid, tokens)
+    return tokens
+  }
+
+  receive() { ethInput(1, now, caller) }
+
+  external payable ethToTokenSwapInput(minTokens: UInt, deadline: UInt) =
+    ethInput(minTokens, deadline, caller)
+
+  external payable ethToTokenTransferInput(minTokens: UInt, deadline: UInt, recipient: address) {
+    require recipient != self && recipient != zero
+    return ethInput(minTokens, deadline, recipient)
+  }
+
+  transition ethOutput(bought: UInt, deadline: UInt, recipient: address) {
+    require deadline >= now && paid > 0
+    let reserve = call token.balanceOf(self)
+    let sold = costs(self.balance - paid, reserve, bought)
+    require sold <= paid
+    if sold < paid { send(caller, paid - sold) }
+    pay bought of token to recipient
+    emit TokenPurchase(caller, sold, bought)
+    return sold
+  }
+
+  external payable ethToTokenSwapOutput(bought: UInt, deadline: UInt) =
+    ethOutput(bought, deadline, caller)
+
+  external payable ethToTokenTransferOutput(bought: UInt, deadline: UInt, recipient: address) {
+    require recipient != self && recipient != zero
+    return ethOutput(bought, deadline, recipient)
+  }
+
+  // ---- Token to ether
+
+  transition tokenInput(sold: UInt, minEth: UInt, deadline: UInt, recipient: address) {
+    require deadline >= now && minEth > 0
+    let reserve = call token.balanceOf(self)
+    let eth = receives(reserve, self.balance, sold)
+    require eth >= minEth
+    send(recipient, eth)
+    receive sold of token
+    emit EthPurchase(caller, sold, eth)
+    return eth
+  }
+
+  external tokenToEthSwapInput(sold: UInt, minEth: UInt, deadline: UInt) =
+    tokenInput(sold, minEth, deadline, caller)
+
+  external tokenToEthTransferInput(sold: UInt, minEth: UInt, deadline: UInt, recipient: address) {
+    require recipient != self && recipient != zero
+    return tokenInput(sold, minEth, deadline, recipient)
+  }
+
+  transition tokenOutput(bought: UInt, maxTokens: UInt, deadline: UInt, recipient: address) {
+    require deadline >= now
+    let reserve = call token.balanceOf(self)
+    let sold = costs(reserve, self.balance, bought)
+    require sold <= maxTokens
+    send(recipient, bought)
+    receive sold of token
+    emit EthPurchase(caller, sold, bought)
+    return sold
+  }
+
+  external tokenToEthSwapOutput(bought: UInt, maxTokens: UInt, deadline: UInt) =
+    tokenOutput(bought, maxTokens, deadline, caller)
+
+  external tokenToEthTransferOutput(bought: UInt, maxTokens: UInt, deadline: UInt, recipient: address) {
+    require recipient != self && recipient != zero
+    return tokenOutput(bought, maxTokens, deadline, recipient)
+  }
+
+  // ---- Token to another token, through the ether of both markets
+
+  transition routeInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, peer: Peer) {
+    require deadline >= now && minTokens > 0 && minEth > 0
+    require peer != self && peer != zero && recipient != self
+    let reserve = call token.balanceOf(self)
+    let eth = receives(reserve, self.balance, sold)
+    require eth >= minEth
+    receive sold of token
+    let tokens = call peer.ethToTokenTransferInput(minTokens, deadline, recipient) value eth
+    emit EthPurchase(caller, sold, eth)
+    return tokens
+  }
+
+  transition routeOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, peer: Peer) {
+    require deadline >= now && maxEth > 0
+    require peer != self && peer != zero && recipient != self
+    let eth = call peer.getEthToTokenOutputPrice(bought)
+    let reserve = call token.balanceOf(self)
+    let sold = costs(reserve, self.balance, eth)
+    require sold <= maxTokens && eth <= maxEth
+    receive sold of token
+    call peer.ethToTokenTransferOutput(bought, deadline, recipient) value eth
+    emit EthPurchase(caller, sold, eth)
+    return sold
+  }
+
+  external tokenToTokenSwapInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, asset: address) {
+    let peer = call factory.getExchange(asset)
+    return routeInput(sold, minTokens, minEth, deadline, caller, peer)
+  }
+  external tokenToTokenTransferInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, asset: address) {
+    let peer = call factory.getExchange(asset)
+    return routeInput(sold, minTokens, minEth, deadline, recipient, peer)
+  }
+  external tokenToTokenSwapOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, asset: address) {
+    let peer = call factory.getExchange(asset)
+    return routeOutput(bought, maxTokens, maxEth, deadline, caller, peer)
+  }
+  external tokenToTokenTransferOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, asset: address) {
+    let peer = call factory.getExchange(asset)
+    return routeOutput(bought, maxTokens, maxEth, deadline, recipient, peer)
+  }
+
+  external tokenToExchangeSwapInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, peer: address) =
+    routeInput(sold, minTokens, minEth, deadline, caller, peer)
+  external tokenToExchangeTransferInput(sold: UInt, minTokens: UInt, minEth: UInt, deadline: UInt, recipient: address, peer: address) =
+    routeInput(sold, minTokens, minEth, deadline, recipient, peer)
+  external tokenToExchangeSwapOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, peer: address) =
+    routeOutput(bought, maxTokens, maxEth, deadline, caller, peer)
+  external tokenToExchangeTransferOutput(bought: UInt, maxTokens: UInt, maxEth: UInt, deadline: UInt, recipient: address, peer: address) =
+    routeOutput(bought, maxTokens, maxEth, deadline, recipient, peer)
+
+  abi {
+    view tokenAddress = token, factoryAddress = factory
+    // Where the signatures of 2018 differ from what the types give.
+    event TokenPurchase(indexed address, indexed uint256, indexed uint256)
+    event EthPurchase(indexed address, indexed uint256, indexed uint256)
+    event AddLiquidity(indexed address, indexed uint256, indexed uint256)
+    event RemoveLiquidity(indexed address, indexed uint256, indexed uint256)
+  }
+}

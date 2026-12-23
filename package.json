@@ -3,7 +3,7 @@
   "version": "0.1.0-alpha.3",
   "description": "Compile declarative EVM contracts and verify the resulting bytecode with Lean.",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "bin": { "hence": "npm/hence.cjs" },
   "files": ["npm/hence.cjs", "npm/engine.tar.gz", "npm/engine.sha256", "npm/README.md"],
   "os": ["linux"],

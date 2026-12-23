@@ -1,0 +1,352 @@
+// A pool of three dollar tokens. Shares of the pool are a separate token, CurveLP.
+import "tokens/ERC20.hence"
+
+contract ThreePool {
+  enum Coin { dai, usdc, usdt }
+
+  interface ShareToken {
+    view totalSupply(): UInt
+    mint(to: address, amount: UInt): bool
+    burnFrom(from: address, amount: UInt): bool
+  }
+  endpoint Token using ERC20 certified Token
+  endpoint Shares using ShareToken certified CurveLP
+
+  // Reserves are compared in units of 10^-18 dollars.
+  const unit[Coin] = [1, 10^12, 10^12]
+  const parts = 10^10
+  // The pool holds at most 10^12 dollars of each coin, uncollected fees included.
+  const cap = 10^30
+  const maxA = 10^6
+  const maxFee = 5 * 10^9
+  const day = 86400
+
+  state token: Token[Coin]
+  state shares: Shares
+  state reserve: UInt[Coin]
+  state accrued: UInt[Coin]
+  state feeRate, adminShare: UInt
+  state startA, endA, startTime, endTime: UInt
+  state admin: address
+  state feeDeadline, nextFee, nextAdminShare: UInt
+  state ownerDeadline: UInt
+  state nextOwner: address
+  state killed: bool
+  state killDeadline: UInt
+
+  invariant 0 < startA && startA < maxA && 0 < endA && endA < maxA
+  invariant feeRate <= maxFee && adminShare <= parts
+  invariant nextFee <= maxFee && nextAdminShare <= parts
+  invariant each k in Coin { (reserve[k] + accrued[k]) * unit[k] <= cap }
+
+  event TokenExchange(address, Coin, UInt, Coin, UInt)
+  event AddLiquidity(address, UInt[Coin], UInt[Coin], UInt, UInt)
+  event RemoveLiquidity(address, UInt[Coin], UInt[Coin], UInt)
+  event RemoveLiquidityOne(address, UInt, UInt)
+  event RemoveLiquidityImbalance(address, UInt[Coin], UInt[Coin], UInt, UInt)
+  event CommitNewAdmin(UInt, address)
+  event NewAdmin(address)
+  event CommitNewFee(UInt, UInt, UInt)
+  event NewFee(UInt, UInt)
+  event RampA(UInt, UInt, UInt, UInt)
+  event StopRampA(UInt, UInt)
+
+  // StableSwap: 27 A S + D = 27 A D + D^4 / (27 P), where the contract stores 9 A.
+  // S is the sum and P the product of the balances.
+  // The level and the balances are the exact solutions, rounded to whole units.
+  // The 2020 contract stops an iteration instead, so some of its results differ.
+  curve level(x: UInt[Coin], A: UInt) = D {
+    let S = sum k in Coin { x[k] }
+    let Q = 27 * product k in Coin { x[k] }
+    D^4 + 3*A*D*Q == (3*A*S + D) * Q
+  }
+
+  // The amplification moves linearly between two moments.
+  function amplification() =
+    if now < endTime then
+      if startA < endA
+        then startA + (endA - startA) * (now - startTime) / (endTime - startTime)
+        else startA - (startA - endA) * (now - startTime) / (endTime - startTime)
+    else endA
+
+  function distance(a, b) = if a < b then b - a else a - b
+  function excess(a, b) = if b < a then a - b else 0
+  function with(x, i, y) = each k in Coin { if k == i then y else x[k] }
+  // Unbalanced deposits and withdrawals pay this rate on the distance from balance.
+  function liquidityRate() = feeRate * 3 / 8
+
+  constructor(owner: address, tokens: Token[Coin], pool: Shares, A: UInt, fee: UInt, share: UInt) {
+    require 0 < A && A < maxA && fee <= maxFee && share <= parts
+    each k in Coin { require tokens[k] != zero }
+    token = tokens
+    shares = pool
+    startA = A
+    endA = A
+    feeRate = fee
+    adminShare = share
+    admin = owner
+    killDeadline = now + 60 * day
+  }
+
+  // ---- Trading
+
+  // The level is rounded up and so is the balance that stays, so no trade lowers it.
+  // An input too small to pay for one unit buys nothing. `minimum` protects the trader.
+  transition price(i: Coin, j: Coin, amount: UInt) {
+    require i != j
+    let A = amplification()
+    let x = reserve * unit
+    each k in Coin { require x[k] > 0 }
+    require (reserve[i] + accrued[i] + amount) * unit[i] <= cap
+    let D = min ? { level(x, A) <= D }
+    let y = min ? { level(with(with(x, i, x[i] + amount * unit[i]), j, y), A) >= D }
+    let gross = excess(x[j], y)
+    let charge = gross * feeRate / parts
+    return ((gross - charge) / unit[j], charge * adminShare / parts / unit[j])
+  }
+
+  external get_dy(i: Coin, j: Coin, dx: UInt) {
+    let (paid, kept) = price(i, j, dx)
+    return paid
+  }
+
+  external exchange(i: Coin, j: Coin, dx: UInt, minimum: UInt) {
+    require !killed
+    let (paid, kept) = price(i, j, dx)
+    require paid >= minimum else "Exchange resulted in fewer coins than expected"
+    receive dx of token[i]
+    pay paid of token[j]
+    reserve[i] += dx
+    reserve[j] -= paid + kept
+    accrued[j] += kept
+    emit TokenExchange(caller, i, dx, j, paid)
+  }
+
+  // ---- Liquidity
+
+  external add_liquidity(amounts: UInt[Coin], minimum: UInt) {
+    require !killed
+    let A = amplification()
+    let supply = call shares.totalSupply()
+    let x = reserve + amounts
+    each k in Coin { require x[k] > 0 && (x[k] + accrued[k]) * unit[k] <= cap }
+    let before = min ? { level(reserve * unit, A) <= before }
+    let ideal = max ? { level(x * unit, A) >= ideal }
+    let fees = each k in Coin {
+      if supply == 0 then 0 else distance(reserve[k] * ideal / before, x[k]) * liquidityRate() / parts
+    }
+    each k in Coin { require fees[k] < x[k] else "The deposit is too uneven" }
+    let after = max ? { level((x - fees) * unit, A) >= after }
+    require before < after else "The deposit is too small"
+    let minted = if supply == 0 then ideal else supply * (after - before) / before
+    require minted >= minimum else "Slippage screwed you"
+    each k in Coin {
+      if amounts[k] > 0 { receive amounts[k] of token[k] }
+    }
+    require call shares.mint(caller, minted)
+    let kept = fees * adminShare / parts
+    reserve = x - kept
+    accrued += kept
+    emit AddLiquidity(caller, amounts, fees, ideal, supply + minted)
+  }
+
+  // Every holder can always leave this way: neither the limit nor the curve,
+  // the fees or the switch matters here.
+  external remove_liquidity(burned: UInt, minima: UInt[Coin]) {
+    let supply = call shares.totalSupply()
+    let amounts = reserve * burned / supply
+    each k in Coin {
+      require amounts[k] >= minima[k] else "Withdrawal resulted in fewer coins than expected"
+    }
+    require call shares.burnFrom(caller, burned)
+    each k in Coin { pay amounts[k] of token[k] }
+    reserve -= amounts
+    emit RemoveLiquidity(caller, amounts, each k in Coin { 0 }, supply - burned)
+  }
+
+  external remove_liquidity_imbalance(amounts: UInt[Coin], maximum: UInt) {
+    require !killed
+    let A = amplification()
+    let supply = call shares.totalSupply()
+    let x = reserve - amounts
+    each k in Coin { require x[k] > 0 }
+    let before = min ? { level(reserve * unit, A) <= before }
+    let ideal = max ? { level(x * unit, A) >= ideal }
+    let fees = each k in Coin {
+      distance(reserve[k] * ideal / before, x[k]) * liquidityRate() / parts
+    }
+    each k in Coin { require fees[k] < x[k] else "The withdrawal is too uneven" }
+    let after = max ? { level((x - fees) * unit, A) >= after }
+    let burned = min ? { burned * before >= supply * (before - after) }
+    require 0 < burned && burned <= maximum else "Slippage screwed you"
+    // Without this the last share could pay for one unit and leave the rest to nobody.
+    require burned < supply else "The last share leaves with remove_liquidity"
+    require call shares.burnFrom(caller, burned)
+    each k in Coin {
+      if amounts[k] > 0 { pay amounts[k] of token[k] }
+    }
+    let kept = fees * adminShare / parts
+    reserve = x - kept
+    accrued += kept
+    emit RemoveLiquidityImbalance(caller, amounts, fees, ideal, supply - burned)
+  }
+
+  transition withdrawal(burned: UInt, i: Coin) {
+    let A = amplification()
+    let supply = call shares.totalSupply()
+    require burned < supply else "The last share leaves with remove_liquidity"
+    let x = reserve * unit
+    let before = min ? { level(x, A) <= before }
+    let after = min ? { after * supply >= before * (supply - burned) }
+    let y = min ? { level(with(x, i, y), A) >= after }
+    let ideal = with(x, i, y)
+    let reduced = each k in Coin {
+      x[k] - distance(x[k] * after / before, ideal[k]) * liquidityRate() / parts
+    }
+    let z = min ? { level(with(reduced, i, z), A) >= after }
+    let paid = excess(reduced[i], z) / unit[i]
+    return (paid, excess(x[i], y) / unit[i] - paid)
+  }
+
+  external calc_withdraw_one_coin(burned: UInt, i: Coin) {
+    let (paid, fee) = withdrawal(burned, i)
+    return paid
+  }
+
+  external remove_liquidity_one_coin(burned: UInt, i: Coin, minimum: UInt) {
+    require !killed
+    let (paid, fee) = withdrawal(burned, i)
+    require paid >= minimum else "Not enough coins removed"
+    let kept = fee * adminShare / parts
+    require call shares.burnFrom(caller, burned)
+    pay paid of token[i]
+    reserve[i] -= paid + kept
+    accrued[i] += kept
+    emit RemoveLiquidityOne(caller, burned, paid)
+  }
+
+  // ---- Quotes
+
+  external get_virtual_price() {
+    let supply = call shares.totalSupply()
+    let D = max ? { level(reserve * unit, amplification()) >= D }
+    return D * 10^18 / supply
+  }
+
+  // Without fees, as in the original.
+  external calc_token_amount(amounts: UInt[Coin], deposit: bool) {
+    let supply = call shares.totalSupply()
+    let x = if deposit then reserve + amounts else reserve - amounts
+    each k in Coin { require (x[k] + accrued[k]) * unit[k] <= cap }
+    let before = max ? { level(reserve * unit, amplification()) >= before }
+    let after = max ? { level(x * unit, amplification()) >= after }
+    return distance(before, after) * supply / before
+  }
+
+  // ---- Administration
+
+  external ramp_A(target: UInt, until: UInt) {
+    require caller == admin
+    require now >= startTime + day && until >= now + day
+    require 0 < target && target < maxA
+    let A = amplification()
+    require target <= 10 * A && A <= 10 * target
+    startA = A
+    endA = target
+    startTime = now
+    endTime = until
+    emit RampA(A, target, now, until)
+  }
+
+  external stop_ramp_A() {
+    require caller == admin
+    let A = amplification()
+    startA = A
+    endA = A
+    startTime = now
+    endTime = now
+    emit StopRampA(A, now)
+  }
+
+  external commit_new_fee(fee: UInt, share: UInt) {
+    require caller == admin && feeDeadline == 0
+    require fee <= maxFee && share <= parts
+    feeDeadline = now + 3 * day
+    nextFee = fee
+    nextAdminShare = share
+    emit CommitNewFee(now + 3 * day, fee, share)
+  }
+
+  external apply_new_fee() {
+    require caller == admin && 0 < feeDeadline && feeDeadline <= now
+    feeDeadline = 0
+    feeRate = nextFee
+    adminShare = nextAdminShare
+    emit NewFee(nextFee, nextAdminShare)
+  }
+
+  external revert_new_parameters() {
+    require caller == admin
+    feeDeadline = 0
+  }
+
+  external commit_transfer_ownership(next: address) {
+    require caller == admin && ownerDeadline == 0
+    ownerDeadline = now + 3 * day
+    nextOwner = next
+    emit CommitNewAdmin(now + 3 * day, next)
+  }
+
+  external apply_transfer_ownership() {
+    require caller == admin && 0 < ownerDeadline && ownerDeadline <= now
+    ownerDeadline = 0
+    admin = nextOwner
+    emit NewAdmin(nextOwner)
+  }
+
+  external revert_transfer_ownership() {
+    require caller == admin
+    ownerDeadline = 0
+  }
+
+  external withdraw_admin_fees() {
+    require caller == admin
+    each k in Coin {
+      if accrued[k] > 0 { pay accrued[k] of token[k] }
+    }
+    accrued = each k in Coin { 0 }
+  }
+
+  external donate_admin_fees() {
+    require caller == admin
+    reserve += accrued
+    accrued = each k in Coin { 0 }
+  }
+
+  external kill_me() {
+    require caller == admin && now < killDeadline
+    killed = true
+  }
+
+  external unkill_me() {
+    require caller == admin
+    killed = false
+  }
+
+  abi {
+    view coins = token, balances = reserve, admin_balances = accrued
+    view A = amplification(), initial_A = startA, future_A = endA
+    view initial_A_time = startTime, future_A_time = endTime
+    view fee = feeRate, admin_fee = adminShare, owner = admin
+    view future_fee = nextFee, future_admin_fee = nextAdminShare, future_owner = nextOwner
+    view admin_actions_deadline = feeDeadline, transfer_ownership_deadline = ownerDeadline
+    // Where the signatures of 2020 differ from what the types give.
+    get_dy(int128, int128, uint256)
+    exchange(int128, int128, uint256, uint256)
+    calc_withdraw_one_coin(uint256, int128)
+    remove_liquidity_one_coin(uint256, int128, uint256)
+    event TokenExchange(indexed address, int128, uint256, int128, uint256)
+    event CommitNewAdmin(indexed uint256, indexed address)
+    event CommitNewFee(indexed uint256, uint256, uint256)
+  }
+}

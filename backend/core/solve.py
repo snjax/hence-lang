@@ -1,0 +1,1126 @@
+"""Choices by the shape of their test.
+
+A test splits into constraints L(n) <= R(n) with polynomial sides. Degree one
+gives a rounded quotient. A side of degree two or more against a linear one is
+convex: a search over powers of two finds a start within a factor of two and
+integer Newton iteration from above ends with the exact constraint as its exit
+test (Hence/Core/Math/Solve.lean). Any other monotone test is bisected.
+The exit tests are exact, so no result is checked afterwards.
+"""
+import math
+import random
+
+from .evm import MAX
+from .ir import IRError, Node
+from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, factors, ite, lit, mul, rebuild, sub, subterms, term,
+                  value, word)
+
+
+class Shape(Exception):
+    """The test does not have the shape this solver needs."""
+
+
+def contains(t, n):
+    return n.id in subterms(t)
+
+
+def subst(t, n, x, memo=None):
+    memo = {} if memo is None else memo
+    if t is n:
+        return x
+    if t.id not in memo:
+        memo[t.id] = t if not contains(t, n) else rebuild(t, lambda u: subst(u, n, x, memo))
+    return memo[t.id]
+
+
+def conjuncts(t):
+    if t.op == "ite" and t.args[2] is ZERO:
+        return [*conjuncts(t.args[0]), *conjuncts(t.args[1])]
+    return [t]
+
+
+# Polynomials: lists of coefficient terms, lowest degree first.
+
+def trim(p):
+    p = list(p)
+    while p and p[-1] is ZERO:
+        p.pop()
+    return p
+
+
+def plus(p, q):
+    n = max(len(p), len(q))
+    p, q = [*p, *[ZERO]*(n-len(p))], [*q, *[ZERO]*(n-len(q))]
+    return [add(a, b) for a, b in zip(p, q)]
+
+
+def times(p, q):
+    out = [ZERO]*max(0, len(p)+len(q)-1)
+    for i, a in enumerate(p):
+        for j, b in enumerate(q):
+            out[i+j] = add(out[i+j], mul(a, b))
+    return out
+
+
+def signed(t, n):
+    """(P, N) with t = P - N."""
+    if t is n:
+        return [ZERO, ONE], []
+    if not contains(t, n):
+        return trim([t]), []
+    if t.op in ("add", "sub", "mul"):
+        (pa, na), (pb, nb) = signed(t.args[0], n), signed(t.args[1], n)
+        if t.op == "add":
+            return plus(pa, pb), plus(na, nb)
+        if t.op == "sub":
+            return plus(pa, nb), plus(na, pb)
+        return plus(times(pa, pb), times(na, nb)), plus(times(pa, nb), times(na, pb))
+    raise Shape(f"{t.op} of the unknown")
+
+
+def sides(c, n):
+    """A comparison as pairs (L, R) that mean L <= R."""
+    a, b = c.args
+    if c.op == "eq":
+        return [*sides(term("le", a, b), n), *sides(term("le", b, a), n)]
+    if c.op == "lt":
+        a = add(a, ONE)
+    elif c.op != "le":
+        raise Shape(f"{c.op} of the unknown")
+    if a.op == "div" and contains(a, n) and not contains(a.args[1], n):
+        a, b = add(a.args[0], ONE), mul(add(b, ONE), a.args[1])
+    elif b.op == "div" and contains(b, n) and not contains(b.args[1], n):
+        a, b = mul(a, b.args[1]), b.args[0]
+    (pa, na), (pb, nb) = signed(a, n), signed(b, n)
+    return [(trim(plus(pa, nb)), trim(plus(pb, na)))]
+
+
+def merge(c, x, y):
+    """ite(c, x, y) pushed below what both have in common."""
+    if x is y:
+        return x
+    if x.op == y.op in ("add", "mul"):
+        (a, b), (u, v) = x.args, y.args
+        if a is v or b is u:
+            u, v = v, u
+        return (add if x.op == "add" else mul)(merge(c, a, u), merge(c, b, v))
+    return ite(c, x, y)
+
+
+def splitter(t, n):
+    """A condition without the unknown that selects how the unknown occurs."""
+    for u in subterms(t).values():
+        if u.op == "ite" and contains(u, n) and not contains(u.args[0], n):
+            return u.args[0]
+    return None
+
+
+def polynomials(gen, p, cs, n):
+    c = next((s for t in cs if (s := splitter(t, n)) is not None), None)
+    if c is None:
+        out = []
+        for t in cs:
+            if t.op not in ("eq", "le", "lt"):
+                raise Shape(f"{t.op} of the unknown")
+            out += [cancel(p, l, r) for l, r in sides(t, n)]
+        return out
+    found = []
+    for side in (True, False):
+        q = Path(gen, p)
+        q.assume(c, side)
+        if not q.dead:
+            found.append(polynomials(gen, q, [x for t in cs for x in conjuncts(q.simplify(t))], n))
+    if len(found) == 1:
+        return found[0]
+    a, b = found
+    if len(a) != len(b):
+        raise Shape("the constraints differ between cases")
+    out = []
+    for (l1, r1), (l2, r2) in zip(a, b):
+        pair = []
+        for x, y in ((l1, l2), (r1, r2)):
+            k = max(len(x), len(y))
+            x, y = [*x, *[ZERO]*(k-len(x))], [*y, *[ZERO]*(k-len(y))]
+            pair.append([merge(c, u, v) for u, v in zip(x, y)])
+        out.append(tuple(pair))
+    return out
+
+
+def cancel(p, l, r):
+    """Remove the common part of coefficients that can be compared."""
+    k = max(len(l), len(r))
+    l, r = [*l, *[ZERO]*(k-len(l))], [*r, *[ZERO]*(k-len(r))]
+    for i in range(1, k):
+        a, b = l[i], r[i]
+        if a is ZERO or b is ZERO:
+            continue
+        if p.leq(b, a):
+            l[i], r[i] = sub(a, b), ZERO
+        elif p.leq(a, b):
+            l[i], r[i] = ZERO, sub(b, a)
+    return trim(l), trim(r)
+
+
+def at(p, i):
+    return p[i] if i < len(p) else ZERO
+
+
+# Control flow around emitted code
+
+def either(gen, p, c, yes, no):
+    """The result of one of two computations, each emitted in its own arm."""
+    c = p.simplify(c)
+    if value(c) is not None:
+        return yes(p) if value(c) else no(p)
+    flag = p.truth(c)
+    arms, results = [], []
+    for side, f in ((True, yes), (False, no)):
+        q = Path(gen, p)
+        q.assume(c, side)
+        arms.append(q)
+        if q.dead:
+            q.emit("revert")
+            results.append(None)
+        else:
+            results.append(f(q))
+    alive = [(q, r) for q, r in zip(arms, results) if r is not None]
+    k = max(q.width(r) for q, r in alive)
+    top = max(q.hi(r) for q, r in alive)
+    low = min(q.lo(r) for q, r in alive)
+    words = [[0]*k if r is None else q.words(r, k) for q, r in zip(arms, results)]
+    if len(alive) == 1:
+        i = 0 if results[1] is None else 1
+        blocks = [None, None]
+        names = [gen.fresh() for _ in range(k)]
+        blocks[i] = arms[i].out + [Node("yield", (), tuple(words[i]))]
+        blocks[1-i] = arms[1-i].out
+        p.out.append(Node("if", tuple(names), (flag,), blocks=tuple(blocks), line=p.line))
+    else:
+        names = p.join(flag, arms, words)
+    t = word(names, top)
+    p.floor(t, low)
+    return t
+
+
+def long_division(gen, p, op, a, b, k):
+    """Quotient or remainder for a divisor of two words, by scaled estimates from below."""
+    if p.width(b) > 2:
+        raise IRError(f"line {p.line}: division by a value of {p.width(b)} words")
+    t = term(op, a, b)
+
+    def short(q):
+        q.cap(b, MAX)
+        return word(q.quotient(op, a, b, q.width(t)), q.hi(t))
+
+    def wide(q):
+        n, m = q.width(a), max(1, q.width(term("div", a, b)))
+        low, high = q.words(b, 2)
+        x, bits = high, 0
+        for s in (128, 64, 32, 16, 8, 4, 2, 1):
+            f = q.op("shl", s.bit_length()-1, q.op("gt", x, (1 << s)-1))
+            bits = q.op("or", bits, f)
+            x = q.op("shr", f, x)
+        bits = q.op("add", bits, 1)     # the high word is positive
+        back = q.op("sub", 256, bits)
+        d = q.op("add", q.op("shr", 1, q.op("or", q.op("shr", bits, low), q.op("shl", back, high))), 1)
+        rest, quot = [gen.fresh() for _ in range(n)], [gen.fresh() for _ in range(m)]
+        r = Path(gen, q)
+        left, done = word(rest, q.hi(a)), word(quot, (1 << 256*m)-1)
+        more = compare("le", b, left)
+        r.out.append(Node("if", (), (r.truth(more),), line=p.line,
+                          blocks=([Node("yield")], [Node("break", (), (*rest, *quot))])))
+        r.assume(more)
+        ws = [*rest, 0]
+        shifted = [r.op("or", r.op("shr", bits, u), r.op("shl", back, v)) for u, v in zip(ws, ws[1:])]
+        # The divisor is at least 2^256, so the estimate is short by one word.
+        e = div(div(word(shifted, q.hi(a) >> 1), lit(2)), word((d,), 1 << 255))
+        r.cap(e, q.hi(t))
+        e = word([r.op("or", w, z) if i == 0 else w for i, (w, z) in enumerate(zip(r.words(e, m), [
+            r.op("iszero", any_of(r, r.words(e, m)))]+[0]*m))], q.hi(t))
+        r.emit("continue", *r.difference(rest, r.words(mul(e, b), n)), *r.sum(quot, r.words(e, m)))
+        outs = [gen.fresh() for _ in range(n+m)]
+        q.out.append(Node("loop", tuple(outs), (*q.words(a, n), *[0]*m), {"vars": (*rest, *quot), "bound": n+3,
+                          "solver": "division", "measure": rest[-1]}, (r.out,), p.line))
+        return word(outs[n:], q.hi(t)) if op == "div" else word(outs[:2], q.hi(t))
+    return p.words(either(gen, p, compare("le", b, lit(MAX)), short, wide), k)
+
+
+def any_of(p, xs):
+    out = 0
+    for x in xs:
+        out = p.op("or", out, x)
+    return out
+
+
+# Rounds of the Newton loop, as proved in Hence/Core/Math/Shrink.lean
+
+def shrink(k, K, W, L, e):
+    return min(max(e-1, 0), 1 + e*(K*e*W + 2*(L+e))//(2*(L+e)*W), max(0, e+1 - e*W//(k*(W+1))))
+
+
+def rounds(k, K, W, R, bits):
+    """The least N with covers k K W R bits N."""
+    most = 0
+    for i in range(bits):
+        e, n = min((R-1) << (i+1), 1 << bits), 0
+        while e:
+            e, n = shrink(k, K, W, 1 << i, e), n+1
+        most = max(most, n)
+    return most
+
+
+def horner(coefficients, x):
+    out = ZERO
+    for a in reversed(coefficients):
+        out = add(mul(out, x), a)
+    return out
+
+
+def ratio(p, a, b):
+    """An upper bound of a / b as a fraction, after cancelling common factors."""
+    (n, xs), (d, ys) = factors(a), factors(b)
+    ys = list(ys)
+    for x in xs:
+        if x in ys and p.lo(x):
+            ys.remove(x)
+        else:
+            n *= p.hi(x)
+    for y in ys:
+        d *= p.lo(y)
+    return n, d
+
+
+LIMIT = 512         # bits of an unknown that a search may handle
+
+
+def outside(p, P, M):
+    """The least E such that no admitted z >= 2^E satisfies P(z) <= M(z)."""
+    best = LIMIT+1
+    for e in range(LIMIT+1):
+        x = 1 << e
+        if sum(p.lo(a)*x**i for i, a in enumerate(P)) > sum(p.hi(a)*x**i for i, a in enumerate(M)):
+            best = e
+            break
+    # Or every term on the right is a small share of some higher term on the left.
+    need, share = 0, max(1, sum(a is not ZERO for a in M))+1
+    for i, a in enumerate(M):
+        if a is ZERO:
+            continue
+        found = LIMIT+1
+        for j in range(i+1, len(P)):
+            n, d = ratio(p, a, P[j])
+            if d and n.bit_length() < LIMIT*2:
+                e = 0
+                while d << e*(j-i) < n*share:
+                    e += 1
+                found = min(found, e)
+        need = max(need, found)
+    best = min(best, need)
+    if best > LIMIT:
+        raise IRError(f"line {p.line}: the solution has no bound below 2^{LIMIT}")
+    return best
+
+
+class Sample:
+    """Random values of the leaves that satisfy the known facts, to judge candidate starts.
+
+    With an odd seed all are equally far below their greatest values, whatever their units are.
+    That is the usual state of a table.
+    """
+    def __init__(self, p, terms, seed):
+        self.p, self.r, self.known = p, random.Random(seed), {}
+        self.typical, below = seed % 2 == 1, self.r.randint(0, 40)
+        for t in terms:
+            for u in subterms(t).values():
+                if u.op in ("word", "read", "ctx") and u not in self.known:
+                    lo, hi = p.lo(u), p.hi(u)
+                    bits = self.r.randint(lo.bit_length(), hi.bit_length())
+                    if self.typical:
+                        bits = max(lo.bit_length(), hi.bit_length()-below)
+                    self.known[u] = min(hi, max(lo, self.r.getrandbits(bits) if bits else 0))
+
+    def eval(self, t):
+        if t in self.known:
+            return self.known[t]
+        if t.op == "lit":
+            return value(t)
+        if t.op == "ite":
+            return self.eval(t.args[1] if self.eval(t.args[0]) else t.args[2])
+        a, b = (self.eval(x) for x in t.args)
+        return int({"add": lambda: a+b, "sub": lambda: max(0, a-b), "mul": lambda: a*b,
+                    "div": lambda: a//b if b else 0, "mod": lambda: a % b if b else 0, "pow": lambda: a**min(b, 512),
+                    "eq": lambda: a == b, "lt": lambda: a < b, "le": lambda: a <= b}[t.op]())
+
+    def fits(self):
+        leaves = set(self.known)
+        for t, v in self.p.truths.items():
+            if {u for u in subterms(t).values() if u.op in ("word", "read", "ctx")} <= leaves and bool(self.eval(t)) != v:
+                return False
+        return True
+
+
+def candidate(p, P, M, top):
+    """A subterm of the coefficients that seems to be a close start from above. Only a guess."""
+    terms = [t for t in (*P, *M) if value(t) is None]
+    options = {u for t in terms for u in subterms(t).values()
+               if value(u) is None and u.op not in ("eq", "lt", "le") and p.width(u) <= (top.bit_length()+255)//256}
+    options = sorted(options, key=lambda u: u.id)
+    scores = {u: 0.0 for u in options}
+    good = typical = 0
+    for seed in range(400):
+        if good >= 24 and typical >= 8 or not options:
+            break
+        s = Sample(p, [*P, *M], seed)
+        if not s.fits():
+            continue
+        good += 1
+        typical += s.typical
+        ps, ms = [s.eval(a) for a in P], [s.eval(a) for a in M]
+        below = lambda z: sum(a*z**i for i, a in enumerate(ps)) <= sum(a*z**i for i, a in enumerate(ms))
+        if not below(0):
+            continue
+        hi = 1
+        while below(hi) and hi < 1 << 600:
+            hi *= 2
+        lo = hi//2
+        while hi-lo > 1:
+            mid = (lo+hi)//2
+            lo, hi = (mid, hi) if below(mid) else (lo, mid)
+        keep = []
+        for u in options:
+            x = s.eval(u)
+            if x >= hi:
+                scores[u] += (math.log2(x)-math.log2(hi))*s.typical
+                keep.append(u)
+        options = keep
+    if typical < 4 or not options:
+        return None
+    best = min(options, key=lambda u: (scores[u], u.id))
+    return best if scores[best]/typical < 3 else None
+
+
+def newton(gen, p, P, M, ceiling=None):
+    """The greatest z with P(z) <= M(z), for M linear and P(0) <= M(0).
+
+    `ceiling` is a term that is known to violate the constraint.
+    """
+    k = len(P)-1
+    if not p.lo(P[-1]):
+        def smaller(q):
+            return root(gen, q, trim(P[:-1]), M, ceiling)
+        return either(gen, p, compare("eq", P[-1], ZERO), smaller, lambda q: newton(gen, q, P, M, ceiling))
+    if ceiling is not None:
+        E = p.hi(ceiling).bit_length()
+    else:
+        E, ceiling = outside(p, P, M), None
+    guess = None
+    if ceiling is None and max(p.width(t) for t in (*P, *M)) <= 3:      # else the check costs too much code
+        guess = gen.guess() or candidate(p, P, M, 1 << E)
+    if guess is not None:
+        guess = p.simplify(guess)
+        if p.width(guess) > (E+256)//256:
+            guess = None
+    return shared(gen, p, P, M, E, ceiling, guess, p.leq(at(M, 1), at(P, 1)))
+
+
+def merge_shapes(uses):
+    """Serve similar shapes by one function that assumes only what holds for all of them.
+
+    They need equally many words. A shape without a guess joins one with a guess and passes zero.
+    """
+    words = lambda f: ("words", (f[1]+255)//256) if isinstance(f, tuple) else f
+    pattern = lambda facts: tuple(map(words, facts))
+    guesses = {}
+    for a, b, facts, E, violates, guess, monotone in uses:
+        if guess:
+            guesses[a, b, pattern(facts[:-1]), E, monotone] = facts[-1]
+    groups = {}
+    for key in uses:
+        a, b, facts, E, violates, guess, monotone = key
+        twin = guesses.get((a, b, pattern(facts), E, monotone))
+        if not violates and not guess and twin:
+            facts, guess = (*facts, (0, twin[1])), True
+        groups.setdefault((a, b, pattern(facts), E, violates, guess, monotone), []).append((key, facts))
+    out = {}
+    for (a, b, _, *rest), keys in groups.items():
+        facts = tuple((min(f[0] for f in fs), max(f[1] for f in fs)) if isinstance(fs[0], tuple) else fs[0]
+                      for fs in zip(*(facts for _, facts in keys)))
+        for k, _ in keys:
+            out[k] = a, b, facts, *rest
+    return out
+
+
+def shared(gen, p, P, M, E, ceiling, guess, monotone):
+    """Call a function for this shape. It depends on the sizes of the operands, not on what they mean."""
+    E = min((E+7)//8*8, max(E, 255)) if E < 256 else (E+7)//8*8
+    start = ceiling if ceiling is not None else guess
+    operands = [*P, *M, *([start] if start is not None else [])]
+
+    def fact(t):
+        if value(t) is not None and t is not start:
+            return value(t)
+        lo, hi = p.lo(t).bit_length(), max(1, p.hi(t).bit_length())
+        return 1 << (lo-1)//8*8 if lo else 0, hi if hi % 256 == 0 else min((hi+7)//8*8, (hi+255)//256*256)
+    key = len(P), len(M), tuple(map(fact, operands)), E, ceiling is not None, guess is not None, monotone
+    gen.uses[key] = gen.uses.get(key, 0)+1
+    if gen.once:
+        merged, count = gen.once
+        key = merged.get(key, key)
+        if count.get(key) == 1:
+            return search(gen, p, P, M, E, start, ceiling is not None, monotone)
+        if key[5] and start is None:
+            operands.append(ZERO)
+    facts, size = key[2], (E+256)//256
+    width = lambda f: (f[1]+255)//256
+    if key not in gen.solvers:
+        # Only the facts of the shape hold here, not those of the call that came first.
+        q, names, known = Path(gen), [], []
+        q.line = p.line
+        for f in facts:
+            if not isinstance(f, tuple):
+                known.append(lit(f))
+                continue
+            xs = tuple(f"a{len(names)+i}" for i in range(width(f)))
+            names += xs
+            known.append(word(xs, (1 << f[1])-1))
+            q.floor(known[-1], f[0])
+        inner = known[:len(P)], known[len(P):len(P)+len(M)]
+        root = search(gen, q, *inner, E, *(known[len(P)+len(M):] or [None]), key[4], monotone)
+        q.emit("return", *q.words(root, size))
+        # Parameters need names of their own, since functions may be expanded in place.
+        gen.solvers[key] = gen.function("solve", names, size, q.out)
+    args = [x for t, f in zip(operands, facts) if isinstance(f, tuple) for x in p.words(t, width(f))]
+    outs = tuple(gen.fresh() for _ in range(size))
+    p.emit("invoke", *args, out=outs, function=gen.solvers[key])
+    return word(outs, 1 << E)
+
+
+NEAR = 4        # a guess may exceed the solution by this many bits
+
+
+def search(gen, p, P, M, E, given, violates, monotone):
+    slopes = [mul(a, lit(i)) for i, a in enumerate(P)][1:]
+    for t in (*P, *M, *slopes):
+        p.words(t)
+    top = 1 << E
+    size = p.width(word(("?",), top))
+    ceiling, guess = (given, None) if violates else (None, given)
+    if ceiling is not None:
+        start, factor = p.words(ceiling, size), 1 << (E+1)
+    else:
+        factor = 2 if guess is None else 2 << NEAR
+        if guess is not None:
+            # The guess is used only where it violates the constraint.
+            x = p.simplify(guess)
+            # It must be close too, which keeps the number of steps small.
+            near = p.simplify(div(x, lit(1 << NEAR)))
+            holds = lambda z: compare("le", horner(P, z), horner(M, z))
+            useless = ite(holds(x), ONE, ite(holds(near), ZERO, ONE))
+            if p.hi(x) > top:
+                useless = ite(compare("lt", lit(top), x), ONE, useless)
+            start = p.words(either(gen, p, useless, lambda q: octave(gen, q, P, M, E),
+                                   lambda q: word(q.words(x, size), top)), size)
+        else:
+            start = p.words(octave(gen, p, P, M, E), size)
+    return descend(gen, p, P, M, slopes, start, E, factor, monotone)
+
+
+def octave(gen, p, P, M, E):
+    """The least violating number among 0, 1, 2, 4, ..., 2^E."""
+    lo, hi = gen.fresh("lo"), gen.fresh("hi")
+    top = 1 << E
+
+    def number(q, e):
+        # A shift by 256 or more, or by a wrapped negative number, gives zero.
+        return word([q.op("shl", q.op("sub", e, 1+256*i), 1) for i in range(q.width(word(("?",), top)))], top)
+    q = Path(gen, p)
+    gap = q.op("sub", hi, lo)
+    q.out.append(Node("if", (), (q.op("eq", gap, 1),), line=p.line, blocks=([Node("break", (), (hi,))], [Node("yield")])))
+    mid = q.op("shr", 1, q.op("add", lo, hi))
+    x = number(q, mid)
+    flag = q.truth(compare("le", horner(P, x), horner(M, x)))
+    move = q.op("mul", flag, q.op("xor", hi, mid))
+    q.emit("continue", q.op("xor", lo, q.op("mul", flag, q.op("xor", lo, mid))), q.op("xor", mid, move))
+    end = gen.fresh()
+    p.out.append(Node("loop", (end,), (0, E+1), {"vars": (lo, hi), "bound": E.bit_length(), "solver": "octave",
+                      "measure": f"{hi} - {lo}"}, (q.out,), p.line))
+    return number(p, end)
+
+
+def descend(gen, p, P, M, slopes, start, E, factor, monotone):
+    """Newton steps from a start at most `factor` times the first violating number."""
+    k, top = len(P)-1, 1 << E
+    xs = tuple(gen.fresh("x") for _ in start)
+    x = word(xs, top)
+    q = Path(gen, p)
+    big, small = horner(P, x), horner(M, x)
+    done = compare("le", big, small)
+    q.out.append(Node("if", (), (q.truth(done),), line=p.line, blocks=([Node("break", (), xs)], [Node("yield")])))
+    q.assume(done, False)
+    q.floor(x, 1)
+    gap, slope = sub(big, small), sub(horner(slopes, x), at(M, 1))
+    q.floor(slope, 1)
+
+    def quotient(r):
+        """Long slopes lose low bits, never so many that fewer than 64 remain."""
+        bits = r.hi(slope).bit_length()
+        if bits <= 256:
+            t = div(gap, slope)
+            r.cap(t, top)
+            return t
+
+        def scaled(r):
+            s = lit(1 << (bits-255))
+            t = div(div(gap, s), add(div(slope, s), ONE))
+            r.cap(t, top)
+            return t
+        return either(gen, r, compare("lt", slope, lit(1 << max(256, bits-190))), quotient, scaled)
+    step = quotient(q)
+    ds = q.words(step, len(xs))
+    q.emit("continue", *q.difference(xs, [q.op("add", ds[0], q.op("iszero", any_of(q, ds))), *ds[1:]]))
+    order = k-1 if monotone else 2*(k-1)
+    precision = 1 << 64
+    n = rounds(k, order, precision, factor, E+1)
+    outs = tuple(gen.fresh() for _ in xs)
+    p.out.append(Node("loop", outs, tuple(start), {"vars": xs, "bound": n+1, "measure": xs[0], "solver":
+                      f"newton degree={k} order={order} precision={precision} ratio={factor} bits={E+1} rounds={n}"},
+                      (q.out,), p.line))
+    return word(outs, top)
+
+
+def root(gen, p, P, M, ceiling=None):
+    """The greatest z with P(z) <= M(z), where P(0) <= M(0) holds. Fails if there is none."""
+    P, M = trim(P), trim(M)
+    if len(P) <= 1:
+        gen.oblige(p, [("need", ZERO)])
+        return ZERO
+    if len(M) > 2:
+        raise Shape("both sides have degree two or more")
+    if len(P) == 2:
+        gen.oblige(p, [("need", compare("lt", at(M, 1), P[1]))])
+        return div(sub(at(M, 0), P[0]), sub(P[1], at(M, 1)))
+    return newton(gen, p, P, M, ceiling)
+
+
+def upper(gen, p, L, R):
+    """The greatest solution of L(n) <= R(n)."""
+    if len(R) == 2 and len(L) <= 1:
+        raise Shape("no greatest solution")
+    if len(R) <= 1 or p.leq(at(L, 0), at(R, 0)):
+        gen.oblige(p, [("need", compare("le", at(L, 0), at(R, 0)))])
+    else:
+        raise Shape("zero may violate the constraint")
+    return root(gen, p, L, R)
+
+
+def lower(gen, p, L, R, ceiling=None):
+    """The least solution of L(n) <= R(n) with n on the right."""
+    zero = compare("le", at(L, 0), at(R, 0))
+    if len(R) == 2 and len(L) <= 2:
+        gen.oblige(p, [("if", p.simplify(zero), [], [("need", compare("lt", at(L, 1), R[1]))])])
+        return ite(p.simplify(zero), ZERO, add(div(sub(L[0], add(R[0], ONE)), sub(R[1], at(L, 1))), ONE))
+    if len(L) > 2:
+        raise Shape("both sides have degree two or more")
+
+    def search(q):
+        # The complement R(z) + 1 <= L(z) is convex and contains zero.
+        return add(root(gen, q, [add(R[0], ONE), *R[1:]], L or [ZERO], ceiling), ONE)
+    return either(gen, p, zero, lambda q: ZERO, search)
+
+
+# Bisection
+
+def direction(t, n):
+    """1 if t never falls as n grows, -1 if it never rises, 0 if it is constant."""
+    if t is n:
+        return 1
+    if not contains(t, n):
+        return 0
+    if t.op == "ite":
+        ds = {direction(a, n) for a in t.args[1:]} - {0}
+        d = direction(t.args[0], n)
+        if d == 0 and len(ds) <= 1:
+            return ds.pop() if ds else 0
+        if t.args[2] is ZERO and ds <= {d}:
+            return d
+        raise Shape("the test is not monotone")
+    if t.op == "pow" and (value(t.args[0]) or 0) > 0:
+        return direction(t.args[1], n)
+    if t.op in ("read", "eq", "mod", "pow"):
+        raise Shape("the test is not monotone")
+    a, b = (direction(x, n) for x in t.args)
+    if t.op in ("sub", "div"):
+        b = -b
+    if t.op in ("le", "lt"):
+        a = -a
+    if a and b and a != b:
+        raise Shape("the test is not monotone")
+    return a or b
+
+
+def bisect(gen, p, cs, n):
+    """The last n where a falling test holds, or the first where a rising one does."""
+    test = ONE
+    for c in cs:
+        test = ite(test, c, ZERO)
+    d = direction(test, n)
+    if d == 0:
+        raise Shape("the unknown does not matter")
+    for e in range(256):
+        lo, hi = p.bounds(subst(test, n, lit(1 << e)))
+        if (hi == 0) if d < 0 else (lo == 1):
+            break
+    else:
+        raise IRError(f"line {p.line}: the solution has no bound below a word")
+    top = 1 << e
+    zero = subst(test, n, ZERO)
+    for t in subterms(test).values():
+        if not contains(t, n) and p.hi(t) < INF:
+            p.words(t)
+
+    def search(q):
+        a, b = gen.fresh("lo"), gen.fresh("hi")
+        r = Path(gen, q)
+        r.out.append(Node("if", (), (r.op("eq", r.op("sub", b, a), 1),), line=p.line, blocks=(
+            [Node("break", (), (a if d < 0 else b,))], [Node("yield")])))
+        mid = r.op("shr", 1, r.op("add", a, b))
+        flag = r.truth(subst(test, n, word((mid,), top)))
+        if d > 0:
+            flag = r.op("iszero", flag)
+        move = r.op("mul", flag, r.op("xor", b, mid))
+        r.emit("continue", r.op("xor", a, r.op("mul", flag, r.op("xor", a, mid))), r.op("xor", mid, move))
+        out = gen.fresh()
+        q.out.append(Node("loop", (out,), (0, top), {"vars": (a, b), "bound": e, "solver": "bisect",
+                          "measure": f"{b} - {a}"}, (r.out,), p.line))
+        return word((out,), top)
+    if d < 0:
+        gen.oblige(p, [("need", zero)])
+        return search(p)
+    return either(gen, p, zero, lambda q: ZERO, search)
+
+
+def maximum(p, xs):
+    out = xs[0]
+    for x in xs[1:]:
+        out = ite(compare("le", out, x), x, out)
+    return out
+
+
+def minimum(p, xs):
+    out = xs[0]
+    for x in xs[1:]:
+        out = ite(compare("le", out, x), out, x)
+    return out
+
+
+def choose(gen, p, st, choice, test, ceiling=None):
+    n = term("word", (f"?{gen.version()}",), INF)
+    inner = st.copy()
+    inner.env.append(n)
+    t, obls = gen.expr(p, inner, test)
+    return solve(gen, p, choice, [*needs(obls, n), *conjuncts(p.simplify(t))], n, ceiling)
+
+
+def needs(obls, n):
+    out = []
+    for o in obls:
+        if o[0] == "need":
+            out.append(o[1])
+        elif contains(o[1], n):
+            raise IRError("the definedness of the test depends on the unknown")
+        else:
+            for c, os in ((True, o[2]), (False, o[3])):
+                out += [ite(o[1], x, ONE) if c else ite(o[1], ONE, x) for x in needs(os, n)]
+    return out
+
+
+def solve(gen, p, choice, cs, n, ceiling=None):
+    """Pick a solution of all constraints, or fail if there is none.
+
+    A least solution above `ceiling` may also fail: ceiling() evaluates that term.
+    """
+    mine = []
+    for c in cs:
+        c = p.simplify(c)
+        if contains(c, n):
+            mine.append(c)
+        else:
+            gen.oblige(p, [("need", c)])
+    if not mine:
+        if choice != "least":
+            gen.oblige(p, [("need", ZERO)])
+        return ZERO
+    try:
+        out = exactly(gen, p, choice, mine, n, ceiling)
+    except Shape as e:
+        try:
+            if choice == "only":
+                raise Shape("only linear equations have a unique solution here")
+            d = direction_of(mine, n)
+            if d != (1 if choice == "least" else -1):
+                raise Shape("the test is monotone in the wrong direction")
+            out = bisect(gen, p, mine, n)
+        except Shape as f:
+            raise IRError(f"line {p.line}: no solver for this choice: {e}; {f}") from None
+    for c in mine:
+        p.assume(subst(c, n, out))
+    return out
+
+
+def direction_of(cs, n):
+    ds = {direction(c, n) for c in cs}
+    if len(ds) != 1:
+        raise Shape("the constraints point in different directions")
+    return ds.pop()
+
+
+def exactly(gen, p, choice, cs, n, ceiling=None):
+    pairs = polynomials(gen, p, cs, n)
+    up, down, both = [], [], []
+    for l, r in pairs:
+        if len(l) <= 1 and len(r) <= 1:
+            gen.oblige(p, [("need", compare("le", at(l, 0), at(r, 0)))])
+        elif len(l) <= 1 or len(l) == 2 and (len(r) > 2 or len(r) == 2 and choice == "least"):
+            up.append((l, r))
+        elif len(r) <= 1 or len(r) == 2 and (len(l) > 2 or len(l) == 2 and choice == "greatest"):
+            down.append((l, r))
+        else:
+            raise Shape("the unknown grows alike on both sides")
+    if choice == "greatest":
+        if not down:
+            raise Shape("no greatest solution")
+        out = minimum(p, [upper(gen, p, l, r) for l, r in down])
+        rest = up
+    else:
+        limit = None
+        if ceiling and len(up) == 1 and len(up[0][1]) > 2:
+            (l, r), = up
+            limit = p.simplify(ceiling())
+            gen.oblige(p, [("need", compare("le", horner(l, limit), horner(r, limit)))])
+        out = maximum(p, [lower(gen, p, l, r, limit) for l, r in up]) if up else ZERO
+        if limit is not None:
+            out = p.simplify(out)
+            p.assume(compare("le", out, limit))
+        rest = down
+        for l, r in down:
+            if len(r) == 2 and not p.leq(at(l, 0), at(r, 0)):
+                raise Shape("an interval of solutions that may exclude zero")
+        if choice == "only":
+            gen.note(p, "the solution must be proved unique")
+    out = p.simplify(out)
+    if rest:
+        p.words(out)
+    for l, r in rest:
+        gen.oblige(p, [("need", compare("le", horner(l, out), horner(r, out)))])
+    return out
+
+
+# Unknown updates: values that make the invariants hold again
+
+def monomials(t, scale=1, out=None):
+    """A sum as integer multiples of terms. Differences have a value here."""
+    out = {} if out is None else out
+    if t.op in ("add", "sub"):
+        monomials(t.args[0], scale, out)
+        monomials(t.args[1], scale if t.op == "add" else -scale, out)
+    elif t.op == "lit":
+        out[ONE] = out.get(ONE, 0)+scale*value(t)
+    elif t.op == "mul" and value(t.args[1]) is not None:
+        monomials(t.args[0], scale*value(t.args[1]), out)
+    else:
+        out[t] = out.get(t, 0)+scale
+    return {m: c for m, c in out.items() if c} if scale == 1 else out
+
+
+def difference(ms):
+    """(P, N) with the sum of the multiples equal to P - N."""
+    parts = [ZERO, ZERO]
+    for m, c in ms.items():
+        side = int(c < 0)
+        parts[side] = add(parts[side], mul(m, lit(abs(c))))
+    return parts
+
+
+def tables_of(e):
+    if not isinstance(e, list):
+        return set()
+    out = {e[1]} if e and e[0] == "read" else set()
+    for x in e:
+        out |= tables_of(x)
+    return out
+
+
+class After:
+    """Expressions in the state after the updates."""
+    def __init__(self, gen, p, st, symbols):
+        self.gen, self.p, self.st, self.symbols = gen, p, st, symbols
+
+    def read(self, table, keys):
+        p, cur = self.p, self.gen.current(self.p, self.st, table, keys)
+        for u in self.st.updates:
+            if u.table != table or self.gen.apart(p, u.keys, keys):
+                continue
+            same = ONE
+            for a, b in zip(u.keys, keys):
+                same = ite(same, p.simplify(compare("eq", a, b)), ZERO)
+            if u.cond is not None:
+                same = ite(same, u.cond, ZERO)
+            new = self.symbols[id(u)] if u.kind == "solve" else self.gen.changed(p, cur, u)
+            cur = ite(same, new, cur)
+        return cur
+
+    def expr(self, e, env=()):
+        """The value and the conditions under which it exists."""
+        if isinstance(e, int):
+            return lit(e), []
+        op = e[0]
+        if op == "var":
+            return env[e[1]], []
+        if op == "read":
+            ks = [self.expr(k, env) for k in e[2]]
+            return self.read(e[1], tuple(k for k, _ in ks)), [o for _, os in ks for o in os]
+        if op == "ctx":
+            return ZERO, []         # invariants never depend on the caller
+        xs = [self.expr(x, env) for x in e[1:]]
+        flat = [o for _, os in xs for o in os]
+        (a, *rest) = [t for t, _ in xs]
+        if op == "ite":
+            guarded = [("if", a, xs[1][1], xs[2][1])] if xs[1][1] or xs[2][1] else []
+            return ite(a, *rest), xs[0][1]+guarded
+        b, = rest
+        if op == "sub":
+            return sub(a, b), flat+[("need", compare("le", b, a))]
+        if op == "div":
+            return div(a, b), flat+[("need", compare("lt", ZERO, b))]
+        if op in ("eq", "lt", "le"):
+            return compare(op, a, b), flat
+        if op == "pow" and value(b) is not None:
+            out = ONE
+            for _ in range(value(b)):
+                out = mul(out, a)
+            return out, flat
+        if op in ("add", "mul"):
+            return {"add": add, "mul": mul}[op](a, b), flat
+        raise IRError(f"{op} in an invariant about an unknown value")
+
+
+def complete(gen, p, st):
+    """Replace every unknown update by a known one."""
+    from .stock import State, Update
+    line = f"line {p.line}"
+    unknown = [u for u in st.updates if u.kind == "solve"]
+    if any(u.cond is not None for u in unknown):
+        raise IRError(f"{line}: an unknown value inside a branch")
+    symbols = {id(u): term("word", (f"?{gen.version()}",), INF) for u in unknown}
+    after = After(gen, p, st, symbols)
+    rules = [i["rule"] for i in gen.spec["invariants"]]
+    names = {u.table for u in unknown}
+    constraints, sums = [], []
+    for rule in rules:
+        if rule[0] == "sum":
+            if rule[1] in names or tables_of(rule[2]) & names:
+                sums.append(rule)
+            continue
+        if not tables_of(rule[1:]) & names:
+            continue
+        if rule[0] == "holds":
+            for c in gen.conjuncts(rule[1]):
+                if tables_of(c) & names:
+                    constraints.append(equation(gen, p, after, c, ()))
+        elif rule[0] == "every":
+            for u in unknown:
+                for pattern in gen.patterns(rule[2], u.table):
+                    env = [None]*len(rule[1])
+                    for k, x in zip(pattern, u.keys):
+                        if isinstance(k, list) and k[0] == "var":
+                            env[k[1]] = x
+                    if None in env:
+                        raise IRError(f"{line}: a rule relates the unknown value to every place")
+                    constraints += [equation(gen, p, after, c, env) for c in gen.conjuncts(rule[2])]
+        elif rule[0] == "grows" and not gen.first:
+            (n1, o1), (d1, o2) = (after.expr(e) for e in rule[1:])
+            old = State([], base=st.base)
+            (n0, _), (d0, _) = (gen.expr(p, old, e) for e in rule[1:])
+            constraints.append((o1+o2, compare("le", mul(n0, d1), mul(n1, d0)), None))
+    changes = {}
+    for rule in sums:
+        table, total = rule[1:]
+        ms = {}
+        for sign, t in ((1, after.expr(total)[0]), (-1, gen.expr(p, State([], base=st.base), total)[0])):
+            for m, c in monomials(t).items():
+                ms[m] = ms.get(m, 0)+sign*c
+        mine = [u for u in unknown if u.table == table]
+        if len(mine) > 1:
+            raise IRError(f"{line}: two unknown values in one sum")
+        for u in st.updates:
+            if u.table != table or u.kind == "solve":
+                continue
+            amount = u.amount if u.cond is None else ite(u.cond, u.amount, ZERO)
+            if u.kind == "set":
+                amount = sub(amount, gen.current(p, st, table, u.keys))
+            for m, c in monomials(amount).items():
+                ms[m] = ms.get(m, 0)+(c if u.kind == "sub" else -c)
+        ms = {m: c for m, c in ms.items() if c}
+        if mine:
+            changes[id(mine[0])] = ms       # the change of the unknown place
+        else:
+            constraints.append(([], None, ms))
+    # A place that a sum decides still has to satisfy the other rules.
+    known = {}
+    for u in unknown:
+        if id(u) in changes and any(c is not None and contains(c, symbols[id(u)]) for _, c, _ in constraints):
+            pos, neg = difference(changes[id(u)])
+            if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
+                raise IRError(f"{line}: a rule limits a balancing value that other updates may change")
+            known[symbols[id(u)]] = sub(add(gen.current(p, st, u.table, u.keys), pos), neg)
+    values = settle(gen, p, [u for u in unknown if id(u) not in changes], symbols, constraints, known)
+    out = []
+    for u in st.updates:
+        if u.kind != "solve":
+            out.append(u)
+        elif id(u) in changes:
+            pos, neg = (p.simplify(replace_all(x, values)) for x in difference(changes[id(u)]))
+            if neg is ZERO:
+                out.append(Update(u.table, u.keys, "add", pos))
+            elif pos is ZERO:
+                # A debit, so other updates may hit the same place.
+                out.append(Update(u.table, u.keys, "sub", neg))
+            elif any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
+                raise IRError(f"{line}: the balancing amount may be negative at a place with other updates")
+            else:
+                cur = gen.current(p, st, u.table, u.keys)
+                gen.oblige(p, [("need", compare("le", neg, add(cur, pos)))])
+                out.append(Update(u.table, u.keys, "set", sub(add(cur, pos), neg)))
+        else:
+            if any(v.table == u.table and v is not u and not gen.apart(p, u.keys, v.keys) for v in st.updates):
+                raise IRError(f"{line}: an unknown value at a place with other updates")
+            out.append(Update(u.table, u.keys, "set", values[symbols[id(u)]]))
+    st.updates = out
+
+
+def equation(gen, p, after, c, env):
+    """(conditions, comparison, multiples that sum to zero or None)."""
+    from .stock import State
+    t, obls = after.expr(c, env)
+    ms = None
+    if isinstance(c, list) and c[0] == "eq" and t.op == "eq":
+        ms = monomials(sub(*t.args) if value(t.args[1]) != 0 else t.args[0])
+        if not gen.first:
+            # The same equation held before, which usually cancels most of it.
+            old, _ = gen.expr(p, State(list(env), base=after.st.base), c[1])
+            other, _ = gen.expr(p, State(list(env), base=after.st.base), c[2])
+            both = dict(ms)
+            for m, k in monomials(sub(other, old) if value(old) != 0 else other).items():
+                both[m] = both.get(m, 0)+k
+            both = {m: k for m, k in both.items() if k}
+            if len(both) <= len(ms):
+                ms = both
+    return obls, t, ms
+
+
+def replace_all(t, values):
+    for n, x in values.items():
+        t = subst(t, n, x)
+    return t
+
+
+def settle(gen, p, unknown, symbols, constraints, known):
+    """Solve for the unknown places one after another."""
+    values, left = {}, {symbols[id(u)]: u for u in unknown}
+    later = []
+
+    def free(t):
+        return {n for n in left if contains(t, n)}
+
+    def replace_in(cs, n, x):
+        return [([walk(o, n, x) for o in obls], None if c is None else subst(c, n, x),
+                 None if ms is None else swap(ms, n, x)) for obls, c, ms in cs]
+
+    def walk(o, n, x):
+        if o[0] == "need":
+            return "need", subst(o[1], n, x)
+        return "if", subst(o[1], n, x), [walk(y, n, x) for y in o[2]], [walk(y, n, x) for y in o[3]]
+
+    def swap(ms, n, x):
+        out = {}
+        for m, c in ms.items():
+            for k, d in monomials(subst(m, n, x)).items():
+                out[k] = out.get(k, 0)+c*d
+        return {m: c for m, c in out.items() if c}
+
+    def isolate(only):
+        for i, (_, _, ms) in enumerate(constraints):
+            if ms is None:
+                continue
+            for n in left:
+                if abs(ms.get(n, 0)) == 1:
+                    rest = {m: -c*ms[n] for m, c in ms.items() if m is not n}
+                    if any(contains(m, n) for m in rest) or only and any(free(m) for m in rest):
+                        continue
+                    return i, n, difference(rest)
+        return None
+
+    for n, x in known.items():
+        constraints = replace_in(constraints, n, x)
+    while left:
+        found = isolate(True) or isolate(False)
+        if found:
+            i, n, (pos, neg) = found
+            obls, _, _ = constraints.pop(i)
+            x = sub(pos, neg)
+            if free(x):
+                later.append((n, x))
+                del left[n]
+                need = [("need", compare("le", neg, pos))] if neg is not ZERO else []
+                constraints = replace_in(constraints, n, x)+[(obls+need, ONE, None)]
+                constraints = replace_in(constraints, n, x)
+                continue
+            if neg is not ZERO:
+                gen.oblige(p, [("need", compare("le", neg, pos))])
+            x = p.simplify(x)
+        else:
+            ready = []
+            for n, u in left.items():
+                own = [c for c in constraints if mentions(c, n) and all(m is n or not mentions(c, m) for m in left)]
+                if own:
+                    ready.append((len(own), n, u, own))
+            if not ready:
+                raise IRError(f"line {p.line}: the invariants do not determine an unknown value step by step")
+            _, n, u, own = max(ready, key=lambda r: r[0])
+            constraints = [c for c in constraints if c not in own]
+            cs = []
+            for obls, c, ms in own:
+                cs += needs(obls, n)
+                if c is None:
+                    pos, neg = difference(ms)
+                    c = compare("eq", pos, neg)
+                cs += conjuncts(c)
+            x = solve(gen, p, u.amount, cs, n)
+        values[n] = x
+        del left[n]
+        p.words(x) if p.hi(x) < INF else None
+        constraints = replace_in(constraints, n, x)
+    for n, x in reversed(later):
+        values[n] = p.simplify(replace_all(x, values))
+    # What is left relates solved values: without it there is no solution.
+    for obls, c, ms in constraints:
+        gen.oblige(p, [replace_need(o, values) for o in obls])
+        if c is None:
+            c = compare("eq", *difference(ms))
+        for x in conjuncts(p.simplify(replace_all(c, values))):
+            gen.oblige(p, [("need", x)])
+    return values
+
+
+def replace_need(o, values):
+    if o[0] == "need":
+        return "need", replace_all(o[1], values)
+    return "if", replace_all(o[1], values), [replace_need(x, values) for x in o[2]], [replace_need(x, values) for x in o[3]]
+
+
+def mentions(c, n):
+    obls, t, ms = c
+
+    def inside(o):
+        return contains(o[1], n) or o[0] == "if" and any(inside(x) for x in [*o[2], *o[3]])
+    return t is not None and contains(t, n) or ms is not None and any(contains(m, n) for m in ms) or any(map(inside, obls))

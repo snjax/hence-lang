@@ -1,0 +1,1290 @@
+import Hence.Core.Exec.Refuse
+import Hence.Core.Exec.Talk
+import Hence.Core.Exec.Commit
+import Hence.Core.Tactic
+
+/-! The condition prover `core_path`.
+
+A condition about one path of the code is first written over natural numbers:
+the arguments, the environment and the tables at entry. Then the flow of the
+specification is followed case by case. Cases that contradict the path vanish by
+arithmetic. Where both sides succeed, return data, logs and final tables are
+compared. No step looks at a contract, method or table name. -/
+namespace Hence.Core.Exec
+open EVM Spec
+
+/-! ### Normal shapes of a condition -/
+
+/-- The code returned. -/
+def Ended (P : Package) (outs : List Slot) (self : Nat) (data : Bytes) (logs : List Storage.Log)
+    (t : State) (f : Flow) : Prop :=
+  ∃ r, f = .done r ∧ data = Abi.encode outs r.values ∧ logs = r.logs.map (Abi.log P.spec self) ∧
+    r.state = t
+
+/-- The code reverted. Further calls do not matter if every answer leads to the
+same failure. -/
+def Failed (P : Package) (data : Bytes) (f : Flow) : Prop :=
+  ∃ why, f.Fails why ∧ data = Abi.failure P.spec why
+
+section
+variable {P : Package} {outs : List Slot} {self : Nat} {data : Bytes} {logs : List Storage.Log}
+  {t : State}
+
+theorem Ended.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Ended P outs self data logs t a)
+    (no : ¬ q → Ended P outs self data logs t b) :
+    Ended P outs self data logs t (if q then a else b) := by
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
+
+theorem Failed.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Failed P data a)
+    (no : ¬ q → Failed P data b) : Failed P data (if q then a else b) := by
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
+
+theorem Ended.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .ok t)
+    (values : data = Abi.encode outs vs) (events : logs = ls.map (Abi.log P.spec self)) :
+    Ended P outs self data logs t (settle vs ls c) :=
+  ⟨⟨t,vs,ls⟩,by rw [state]; rfl,values,events,rfl⟩
+
+theorem Failed.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
+    (empty : data = []) : Failed P data (settle vs ls c) := ⟨.empty,by rw [state]; exact .now,empty⟩
+
+theorem Failed.fail {why : Failure} (same : data = Abi.failure P.spec why) :
+    Failed P data (.fail why) := ⟨why,.now,same⟩
+
+open Classical in
+/-- Both sides made the same call. -/
+theorem Ended.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
+    (rest : Ended P outs self data logs t f) : Ended P outs self data logs t (if Agreed a b then f else g) := by
+  rw [ite_eq_left (show Agreed a b from same)]; exact rest
+
+open Classical in
+theorem Failed.agreed {a b : World.Kind × Nat × Bytes} {f g : Flow} (same : a = b)
+    (rest : Failed P data f) : Failed P data (if Agreed a b then f else g) := by
+  rw [ite_eq_left (show Agreed a b from same)]; exact rest
+
+/-- The flow fails with this reason, whatever is answered to the calls ahead. -/
+def Fated (why : Failure) (f : Flow) : Prop := f.Fails why
+
+theorem Failed.later {q : Request} {w : Option Window} {k : State → Reply → Flow} (why : Failure)
+    (same : data = Abi.failure P.spec why) (all : ∀ s r, Fated why (k s r)) :
+    Failed P data (.call q w k) := ⟨why,.later all,same⟩
+
+section
+variable {why : Failure}
+theorem Fated.ite {q : Prop} [Decidable q] {a b : Flow} (yes : q → Fated why a)
+    (no : ¬ q → Fated why b) : Fated why (if q then a else b) := by
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
+theorem Fated.settle {vs : List Nat} {ls : List Log} {c : Commit} (state : c = .fail)
+    (empty : Failure.empty = why) : Fated why (settle vs ls c) := by rw [state,← empty]; exact .now
+theorem Fated.fail {why' : Failure} (same : why' = why) : Fated why (.fail why') := same ▸ .now
+theorem Fated.later {q : Request} {w : Option Window} {k : State → Reply → Flow}
+    (all : ∀ s r, Fated why (k s r)) : Fated why (.call q w k) := Flow.Fails.later all
+
+theorem error_eq {name : String} {xs ys : List Nat} (same : xs = ys) :
+    Failure.error name xs = Failure.error name ys := by rw [same]
+end
+
+end
+
+section
+variable [H : Hash] {P : Package} {m : Method} {l : Leaf} {rows : List Row} {σ : Val} {s : State}
+
+theorem post_puts (rows : List Row) (s : State) :
+    s.puts (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = post σ rows s := by
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    funext t ks
+    change (if t = r.table ∧ ks = _ then _ else s.puts _ t ks) =
+      if t = r.table ∧ ks = _ then _ else post σ rows s t ks
+    rw [ih]
+
+theorem asks_fault (kind : l.kind = .fault) (long : ¬ tooShort m σ) (ro : σ.frame.readOnly = true)
+    (view : m.view = false) : l.Asks P m rows σ s := by
+  unfold Leaf.Asks; rw [kind]; exact ⟨long,ro,view⟩
+
+theorem asks_reverted {data : Bytes} {cs : List Heard} (kind : l.kind = .reverted) (is : l.data.den σ = data)
+    (hs : l.heard σ = cs)
+    (short : tooShort m σ → data = [])
+    (fails : ¬ tooShort m σ → Failed P data
+      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
+    l.Asks P m rows σ s := by
+  subst is hs
+  unfold Leaf.Asks; rw [kind]
+  by_cases h : tooShort m σ
+  · exact .inl ⟨h,short h⟩
+  · obtain ⟨why,f,same⟩ := fails h
+    obtain ⟨n,g,to,f⟩ := play_fails f
+    exact .inr ⟨h,why,n,g,to,f,same⟩
+
+theorem asks_returned {data : Bytes} {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
+    {cs : List Heard} (kind : l.kind = .returned)
+    (is : l.data.den σ = data) (hs : l.heard σ = cs)
+    (ls : logged σ l.calls ++ l.state.logs.reverse.map (SLog.den σ) = logs)
+    (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
+    (long : ¬ tooShort m σ)
+    (agree : Ended P m.outputs σ.frame.owner.val data logs (s.puts ps)
+      (play s cs (m.flow P.spec false s (ctx σ.base σ.frame) (called m σ)))) :
+    l.Asks P m rows σ s := by
+  subst is hs ls rs
+  unfold Leaf.Asks; rw [kind]
+  obtain ⟨r,flow,data,logs,state⟩ := agree
+  exact ⟨long,r,play_done flow,data,logs,state.trans (post_puts rows s)⟩
+
+theorem founds_reverted {data : Bytes} {args : List Nat} (kind : l.kind = .reverted)
+    (is : l.data.den σ = data)
+    (fails : ∀ s : State, s.Blank →
+      Failed P data (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
+    l.Founds P rows σ args := by
+  subst is
+  unfold Leaf.Founds; rw [kind]
+  exact fails _ fun _ _ => rfl
+
+theorem founds_returned {logs : List Storage.Log} {ps : List (String × List Nat × Nat)}
+    {args : List Nat} (kind : l.kind = .returned)
+    (ls : l.state.logs.reverse.map (SLog.den σ) = logs)
+    (rs : (rows.map fun r => (r.table,r.keys.map (W.den σ),r.value.den σ)) = ps)
+    (agree : ∀ s : State, s.Blank → Ended P [] σ.frame.owner.val [] logs (s.puts ps)
+      (P.spec.creation.flow P.spec true s (ctx σ.base σ.frame) args)) :
+    l.Founds P rows σ args := by
+  subst ls rs
+  unfold Leaf.Founds; rw [kind]
+  obtain ⟨r,flow,_,logs,state⟩ := agree _ fun _ _ => rfl
+  exact ⟨r,flow,logs,state.trans (post_puts rows _)⟩
+
+omit H in
+theorem slice_word (x : Nat) : EVM.slice (write 32 x) 0 32 = write 32 x := by
+  have := slice_all (write 32 x)
+  rwa [write_length] at this
+
+omit H in
+/-- Fewer than four bytes cannot spell a selector that ends in a nonzero byte. -/
+theorem selector_short (d : Bytes) : d.length < 4 → (read 32 d >>> 224) % 256 = 0 := by
+  intro h
+  rw [EVM.selector,EVM.read_split 3 1,List.drop_eq_nil_of_le (by omega)]
+  have : read 1 ([] : Bytes) = 0 := read_zeros 1 0
+  rw [this]; omega
+
+omit H in
+theorem shr_zero (x n : Nat) : x >>> n = 0 ↔ x < 2^n := by
+  rw [Nat.shiftRight_eq_div_pow,Nat.div_eq_zero_iff]
+  have := Nat.two_pow_pos n
+  omega
+
+end
+
+/-- What the types of the tables say about one entry. -/
+theorem entry_has {p : Core.Spec} {s : State} (valid : Valid p s) (i : Nat) (h : i < p.tables.length)
+    (ks : List Nat) : p.tables[i].value.has (s p.tables[i].name ks) = true :=
+  valid.1 _ (List.getElem_mem h) ks
+
+end Hence.Core.Exec
+
+/- Every `simp` here runs with `-implicitDefEqProofs`. Otherwise the kernel has to
+find the unfolding itself and expands numbers of 256 bits. -/
+namespace Hence.Core.Verify
+open Lean Meta Elab Tactic
+
+/-- What the prover knows about the package. -/
+structure Known where
+  package : Expr
+  spec : Core.Spec
+  leaf : Name
+  low : Name
+  method : Name
+  flow : Name
+  kind : Exec.Kind
+  inputs : List Spec.Slot
+  /-- The constructor starts from empty tables. Nothing else is known there. -/
+  first : Bool := false
+  /-- Where the tables live: entry, field and the entry itself. -/
+  homes : List (String × Nat × Nat × Storage.Entry) := []
+  /-- The transient slot of the lock. -/
+  guard : Option Nat := none
+  /-- Tables of single words. -/
+  words : List String := []
+  /-- Offset of the first argument in its buffer. -/
+  start : Nat := 4
+
+/-- One goal through a tactic script. -/
+def script (g : MVarId) (t : TacticM (TSyntax `tactic)) : TacticM (List MVarId) := do
+  let old ← getGoals
+  setGoals [g]
+  try
+    evalTactic (← t)
+    let new ← getUnsolvedGoals
+    setGoals old
+    return new
+  catch e => setGoals old; throw e
+
+/-! ### Simplification
+
+The simplifier never relies on definitional unfolding in the kernel: with
+implicit steps the kernel expands numbers of 256 bits. -/
+
+/-- Definitions that turn lists of updates, values and wire data into numbers. -/
+def lists : List Name := [``Spec.touched,``Spec.deltas,``Spec.clash,``Spec.assigned,``Spec.debits,
+  ``Spec.credits,``Spec.solved,``Spec.result,``Spec.Sound,``Spec.Reaches,``Spec.State.puts,
+  ``Spec.Ty.has,``Spec.Ty.bound,``Spec.Rule.Keeps,``Spec.Expr.True,``Spec.Expr.eval,``Spec.evalAll,
+  ``Spec.Op.apply,``Spec.nobody,``Spec.Ctx.get]
+
+def wire : List Name := [``Spec.flat,``Abi.Wire.words,``Abi.encode]
+
+/-- Conjunctions, membership and bit tests of a path. -/
+def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_implies,
+  ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``ne_eq,
+  ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
+  ``List.drop_zero]
+
+/-- A simplifier over the rules of this library, the given names and proofs. -/
+def rules (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
+    MetaM (Simp.Context × Simp.SimprocsArray) := do
+  let mut thms ← if full then getSimpTheorems else pure {}
+  -- lengths of answers and atoms of the environment are natural numbers and stay so
+  for d in [``Fin.val_eq_zero_iff,``Fin.val_inj,``List.length_eq_zero_iff,``List.length_pos_iff] do
+    if thms.isLemma (.decl d) then thms := thms.eraseCore (.decl d)
+  for d in decls do
+    if ← isProp (← getConstInfo d).type then thms ← thms.addConst d
+    else thms ← thms.addDeclToUnfold d
+  for h in proofs, i in [0:proofs.size] do
+    thms ← thms.add (.other (.num `fact i)) #[] h
+  let mut sets := #[thms]
+  for a in [`core_word,`core_flow,`core_trace] do
+    let some ext ← getSimpExtension? a | throwError "no rules {a}"
+    sets := sets.push (← ext.getTheorems)
+  let ctx ← Simp.mkContext (config := {implicitDefEqProofs := false}) (simpTheorems := sets)
+    (congrTheorems := ← getSimpCongrTheorems)
+  return (ctx,#[← Simp.getSimprocs])
+
+/-- Simplifies the goal. `none` when it is closed. -/
+def simpGoal (g : MVarId) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
+    MetaM (Option MVarId) := g.withContext do
+  let (ctx,procs) ← rules full decls proofs
+  return (← simpTarget g ctx procs).1
+
+/-- Simplifies one fact. `none` when it is false. -/
+def simpFact (g : MVarId) (h : FVarId) (full : Bool) (decls : List Name)
+    (proofs : Array Expr := #[]) : MetaM (Option (FVarId × MVarId)) := g.withContext do
+  let (ctx,procs) ← rules full decls proofs
+  let (r,_) ← simp (← instantiateMVars (← h.getType)) ctx procs
+  if r.expr.isConstOf ``False then
+    g.assign (← mkFalseElim (← g.getType) (← r.mkCast (.fvar h)))
+    return none
+  if r.proof?.isNone && r.expr == (← instantiateMVars (← h.getType)) then return some (h,g)
+  let g' ← g.assert (← h.getUserName) r.expr (← r.mkCast (.fvar h))
+  let (h',g') ← g'.intro1P
+  return some (h',← g'.tryClear h)
+
+/-- `e` in normal form with a proof. -/
+def simpTerm (e : Expr) (full : Bool) (decls : List Name) (proofs : Array Expr := #[]) :
+    MetaM (Expr × Expr) := do
+  let (ctx,procs) ← rules full decls proofs
+  let (r,_) ← simp e ctx procs
+  return (r.expr,← r.getProof)
+
+/-- Conjunctions become separate facts. Closed when one of them is false. -/
+partial def scatter (g : MVarId) (h : FVarId) : MetaM (Option (MVarId)) := g.withContext do
+  let t ← whnfR (← instantiateMVars (← h.getType))
+  if t.isConstOf ``False then
+    g.assign (← mkFalseElim (← g.getType) (.fvar h)); return none
+  if t.isConstOf ``True then return some (← g.clear h)
+  if t.isAppOfArity ``And 2 then
+    let g ← g.assert `h t.appArg! (← mkAppM ``And.right #[.fvar h])
+    let (b,g) ← g.intro1
+    let g ← g.assert `h t.appFn!.appArg! (← g.withContext <| mkAppM ``And.left #[.fvar h])
+    let (a,g) ← g.intro1
+    let g ← g.tryClear h
+    let some g ← scatter g a | return none
+    return ← scatter g b
+  -- a fact that is already there
+  for d in ← getLCtx do
+    if d.fvarId != h && !d.isImplementationDetail && d.type == t then return some (← g.tryClear h)
+  return some g
+
+private def facts (g : MVarId) : MetaM (List Expr) := g.withContext do
+  let mut fs := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if ← isProp d.type then fs := fs.push d.toExpr
+  return fs.toList
+
+/-- Linear arithmetic over the local facts. The goal stays open on failure. -/
+def linear (g : MVarId) : MetaM Bool := do
+  let s ← saveState
+  try
+    let g ← g.falseOrByContra
+    match g with
+    | none => return true
+    | some g => Omega.omega (← facts g) g; return true
+  catch _ => s.restore; return false
+
+/-- Closes a goal whose assumptions contradict each other linearly. -/
+def dead? (g : MVarId) : MetaM Bool := do
+  let s ← saveState
+  try
+    let g ← g.exfalso
+    Omega.omega (← facts g) g; return true
+  catch _ => s.restore; return false
+
+/-- Drops what arithmetic cannot use. Terms of the machine must not become atoms:
+the kernel would unfold them to compare two sums. -/
+def tidy (g : MVarId) : MetaM MVarId := do
+  let mut g := g
+  let ctx := (← g.getDecl).lctx
+  for d in ctx.decls.toArray.reverse do
+    let some d := d | continue
+    if d.isImplementationDetail then continue
+    let t ← g.withContext <| instantiateMVars d.type
+    let heads := [``Exec.Val.WF,``Spec.Valid,``Exec.Lowered.Holds,``Spec.Total,``Spec.State.Blank]
+    if t.isAppOf ``Exec.W.den || (t.find? (·.isConstOf ``Exec.W.den)).isSome ||
+        heads.any t.isAppOf || (t.find? (·.isConstOf ``Spec.Expr.True)).isSome then
+      g ← g.tryClear d.fvarId
+  return g
+
+/-- Closes a goal over numbers or fails with a report. -/
+def arith (g : MVarId) : TacticM Unit := do
+  let g ← tidy g
+  g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  trace[Hence.core.goal] "goal, open {t.hasFVar} {t.hasMVar} {t.hasLooseBVars}{indentExpr t}"
+  if !t.hasFVar && !t.isConstOf ``False then
+    if ← (try let gs ← script g `(tactic| native_decide); return gs.isEmpty
+      catch e => trace[Hence.core.goal] "a closed goal is not decided{indentD e.toMessageData}"; return false) then
+      return
+  if ← linear g then return
+  match ← Core.Tactic.attempt g with
+  | .proved => return
+  | .refuted _ r => throwError r
+  | .stuck r => throwError r
+
+/-- Facts `a = b` and `a ≠ b` between keys, in both directions. -/
+private def keyFacts (g : MVarId) : MetaM (Array Expr) := g.withContext do
+  let mut out := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      let t := d.type
+      if t.isAppOfArity ``Not 1 && t.appArg!.isAppOfArity ``Eq 3 then
+        out := out ++ #[d.toExpr,← mkAppM ``Ne.symm #[d.toExpr]]
+      else if t.isAppOfArity ``Eq 3 && (t.getArg! 0).isConstOf ``Nat then
+        -- a number is a normal form and never rewritten
+        let (a,b) := ((t.getArg! 1).nat?.isSome,(t.getArg! 2).nat?.isSome)
+        if a && !b then out := out.push (← mkAppM ``Eq.symm #[d.toExpr])
+        else if !a && (b || !(t.getArg! 1).isFVar) then out := out.push d.toExpr
+      else if t.isAppOfArity ``Spec.State.Blank 1 then
+        out := out.push <| ← withLocalDeclD `t (.const ``String []) fun x => do
+          withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks =>
+            mkLambdaFVars #[x,ks] (mkApp2 d.toExpr x ks)
+  return out
+
+/-- Computes finite lists of updates and leaves arithmetic. -/
+def compute (g : MVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
+    MetaM (List MVarId) := do
+  return (← simpGoal g true (lists ++ more) ((← keyFacts g) ++ proofs)).toList
+
+/-- Applies a theorem whose explicit argument `name` is known. -/
+private def applyWith (g : MVarId) (rule : Name) (args : List (Name × Expr)) : MetaM (List MVarId) :=
+  g.withContext do
+    let e ← mkConstWithFreshMVarLevels rule
+    let (ms,bis,type) ← forallMetaTelescope (← inferType e)
+    for m in ms do
+      let d ← m.mvarId!.getDecl
+      if let some (_,v) := args.find? (·.1 == d.userName) then
+        unless ← isDefEq m v do throwError "{rule}: {d.userName} does not fit"
+    unless ← isDefEq type (← g.getType) do throwError "{rule} does not apply to{indentExpr (← g.getType)}"
+    g.assign (← instantiateMVars (mkAppN e ms))
+    let mut out := []
+    for (m,bi) in ms.zip bis do
+      let id := m.mvarId!
+      if ← id.isAssigned then continue
+      if bi.isInstImplicit then id.assign (← synthInstance (← id.getType))
+      else out := out ++ [id]
+    return out
+
+/-- Splits conjunctions of a goal. -/
+partial def pieces (g : MVarId) : MetaM (List MVarId) := do
+  if (← g.getType').isAppOfArity ``And 2 then
+    let gs ← g.applyConst ``And.intro
+    return (← gs.mapM pieces).flatten
+  return [g]
+
+/-- Computes and closes a side condition. -/
+def discharge (g : MVarId) : TacticM Unit := do
+  for g in ← compute g do for g in ← pieces g do arith g
+
+/-- Both sides of an equation of bytes, logs or numbers, piece by piece. -/
+partial def same (g : MVarId) : TacticM Unit := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  if t.isAppOfArity ``And 2 then
+    for g in ← pieces g do same g
+    return
+  let some (_,a,b) := t.eq? | arith g
+  if a == b then
+    g.assign (← mkEqRefl a)
+    return
+  if b.isAppOfArity ``ite 5 then
+    for g in ← g.applyConst ``Spec.eq_ite do
+      let (_,g) ← g.intro1
+      unless ← dead? g do same g
+    return
+  let heads := [(``List.cons,``Spec.cons_eq),(``Spec.Failure.error,``Exec.error_eq),(``HAppend.hAppend,``Spec.append_eq),
+    (``EVM.Storage.Log.mk,``Spec.log_eq),(``EVM.write,``Spec.write_eq)]
+  if let (.const f _,.const f' _) := (a.getAppFn,b.getAppFn) then
+    if let (true,some rule) := (f == f',heads.lookup f) then
+      for g in ← g.applyConst rule do same g
+      return
+  arith g
+
+/-! ### Following the specification -/
+
+private def listLit? (e : Expr) : MetaM (Option (List Expr)) := do
+  let some (_,xs) := (← instantiateMVars e).listLit? | return none
+  return xs
+
+/-- Places a commit talks about: table and keys. -/
+private def placesOf (us ps : Expr) : MetaM (Array (Expr × List Expr)) := do
+  let some us ← listLit? us | throwError "the updates are not a finite list{indentExpr us}"
+  let some ps ← listLit? ps | throwError "the writes are not a finite list{indentExpr ps}"
+  let mut out := #[]
+  for (t,k) in us.map (fun u => (u.getArg! 0,u.getArg! 1)) ++
+      ps.map (fun p => (p.getArg! 2,(p.getArg! 3).getArg! 2)) do
+    let some ks ← listLit? k | throwError "the keys are not a finite list{indentExpr k}"
+    unless out.any fun (t',ks') => t == t' && ks == ks' do out := out.push (t,ks)
+  return out
+
+/-- Two keys whose equality decides whether two places are one. -/
+private def undecided (g : MVarId) (xs : Array (Expr × List Expr)) : MetaM (Option (Expr × Expr)) :=
+  g.withContext do
+    let mut eqs : Array (Expr × Expr × Bool) := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let (t,yes) := if d.type.isAppOfArity ``Not 1 then (d.type.appArg!,false) else (d.type,true)
+      if let some (_,a,b) := t.eq? then eqs := eqs.push (a,b,yes)
+    for (t,ks) in xs, i in [0:xs.size] do
+      for (t',ks') in xs[:i] do
+        unless t == t' && ks.length == ks'.length do continue
+        let known := (ks.zip ks').map fun (a,b) =>
+          if a == b then some true else
+            (eqs.find? fun (x,y,_) => (x == a && y == b) || (x == b && y == a)).map (·.2.2)
+        if known.contains (some false) then continue
+        for ((a,b),k) in (ks.zip ks').zip known do
+          if k.isNone then return some (a,b)
+    return none
+
+private def natList (ks : List Expr) : MetaM Expr := mkListLit (.const ``Nat []) ks
+
+private def placeList (xs : Array (Expr × List Expr)) : MetaM Expr := do
+  let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``List #[.const ``Nat []]]
+  mkListLit ty (← xs.toList.mapM fun (t,ks) => do mkAppM ``Prod.mk #[t,← natList ks])
+
+/-- `v` with a proof of `e.eval s nobody [] = some v`. -/
+private def evalIn (g : MVarId) (e s : Expr) : TacticM (Expr × Expr) := g.withContext do
+  let lhs ← mkAppM ``Spec.Expr.eval #[s,.const ``Spec.nobody [],← mkListLit (.const ``Nat []) [],e]
+  let (r,proof) ← simpTerm lhs true lists
+  let some v := r.app2? ``Option.some | throwError "the total of an invariant is not defined everywhere{indentExpr r}"
+  return (v.2,← mkExpectedTypeHint proof (← mkEq lhs r))
+
+/-- Introduces a proof as a fact. -/
+private def note (g : MVarId) (proof : Expr) (name : Name := `fact) : MetaM (FVarId × MVarId) :=
+  g.withContext do
+    let (h,g) ← (← g.assert name (← instantiateMVars (← inferType proof)) proof).intro1
+    return (h,g)
+
+/-- Simplifies a fact in place. The goal may close. -/
+private def simplify (g : MVarId) (h : FVarId) (more : List Name := []) (proofs : Array Expr := #[]) :
+    MetaM (Option MVarId) := do
+  let some (h,g) ← simpFact g h true (lists ++ more) ((← keyFacts g) ++ proofs) | return none
+  scatter g h
+
+/-- Facts about the table entries in the goal and the context. -/
+private def entries (k : Known) (g : MVarId) (valid : Expr) : MetaM (Option MVarId) := do
+  if k.first then return some g
+  let found ← g.withContext do
+    let hits ← IO.mkRef (#[] : Array Expr)
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      if !e.hasLooseBVars && e.isApp && e.getAppNumArgs == 2 && e.getAppFn.isFVar then
+        if (← inferType e.getAppFn).isConstOf ``Spec.State then
+          unless (← hits.get).contains e do hits.modify (·.push e)
+    visit (← instantiateMVars (← g.getType))
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+    hits.get
+  let mut g := g
+  for e in found do
+    let .lit (.strVal t) := e.getArg! 0 | continue
+    let some i := k.spec.tables.findIdx? (·.name == t) | continue
+    let some ty := k.spec.tables[i]?.map (·.value) | continue
+    if ty.bound.isNone then continue
+    let (proof,type) ← g.withContext do
+      let less ← mkAppM ``LT.lt #[mkNatLit i,← mkAppM ``List.length
+        #[← mkAppM ``Core.Spec.tables #[← mkAppM ``Package.spec #[k.package]]]]
+      return (← mkAppM ``Exec.entry_has #[valid,mkNatLit i,← mkDecideProof less,e.getArg! 1],
+        ← mkEq (← mkAppM ``Spec.Ty.has #[toExpr ty,e]) (.const ``Bool.true []))
+    let (h,g') ← (← g.assert `entry type proof).intro1
+    let some g' ← simplify g' h | return none
+    g := g'
+  return some g
+
+/-- The keys of one table among the places. -/
+private def keysIn (T : Expr) (xs : Array (Expr × List Expr)) : MetaM (Option Expr) := do
+  let ks := xs.toList.filterMap fun (t,ks) => if t == T then some ks else none
+  if ks.isEmpty then return none
+  return some (← mkListLit (← mkAppM ``List #[.const ``Nat []]) (← ks.mapM fun k => natList k))
+
+/-- A side condition as a term. -/
+private def proved (type : Expr) : TacticM Expr := do
+  let goal ← mkFreshExprSyntheticOpaqueMVar type
+  discharge goal.mvarId!
+  instantiateMVars goal
+
+private def isBlank (h : Expr) : MetaM Bool := return (← inferType h).isAppOf ``Spec.State.Blank
+
+/-- What the invariants say about the state `s` at the touched places. The list
+has the fact `Total s T v` of every sum. -/
+private def invariants (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
+    TacticM (Option (MVarId × List (Option Expr))) := do
+  let mut g := g
+  let mut totals := []
+  for i in k.spec.invariants do
+    if k.first && s.isFVar && (← g.withContext <| isBlank valid) then
+      -- `valid` says here that all tables are empty
+      if let .sum T _ := i.rule then
+        let (h,g') ← note g (← g.withContext <| mkAppM ``Spec.State.Blank.total #[valid,toExpr T]) `total
+        g := g'
+        totals := totals ++ [some (.fvar h)]
+      else totals := totals ++ [none]
+      continue
+    let mem ← g.withContext do
+      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Membership.mem
+        #[← mkAppM ``Core.Spec.invariants #[← mkAppM ``Package.spec #[k.package]],toExpr i])
+      unless (← simpGoal goal.mvarId! true []).isNone do throwError "an invariant is not found"
+      instantiateMVars goal
+    match i.rule with
+    | .sum T e =>
+      let (_,eval) ← evalIn g (toExpr e) s
+      let total ← g.withContext do
+        mkAppM ``Spec.total_of #[valid,toExpr i,mem,← mkEqRefl (toExpr i.rule),eval]
+      let (h,g') ← note g total `total
+      g := g'
+      totals := totals ++ [some (.fvar h)]
+      let at_ := xs.filter (·.1 == toExpr T)
+      -- places that may be one are taken one at a time
+      let sums ← if (← undecided g at_).isNone then pure (← part g h (toExpr T) at_).toArray
+        else at_.filterMapM fun x => part g h (toExpr T) #[x]
+      for proof in sums do
+        let (h,g') ← note g proof `sum
+        let some g' ← simplify g' h | return none
+        g := g'
+    | .holds _ =>
+      let (proof,type) ← g.withContext do
+        return (mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) mem,
+          ← mkAppM ``Spec.Rule.Holds #[s,toExpr i.rule])
+      let (h,g') ← (← g.assert `rule type proof).intro1
+      let some g' ← simplify g' h [``Spec.Rule.Holds] | return none
+      g := g'
+      totals := totals ++ [none]
+    | .every tys test =>
+      let (proof,type) ← g.withContext do
+        let type ← withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks => do
+          mkForallFVars #[ks] (← mkArrow (← mkAppM ``Spec.keysFit #[toExpr tys,ks])
+            (← mkAppM ``Spec.Expr.True #[s,.const ``Spec.nobody [],ks,toExpr test]))
+        return (mkApp2 (← mkAppM ``And.right #[valid]) (toExpr i) mem,type)
+      let (h,g') ← (← g.assert `each type proof).intro1
+      g := g'
+      totals := totals ++ [some (.fvar h)]
+      -- what it says about the touched places
+      let mut seen : Array (List Expr) := #[]
+      for (_,ks) in xs do
+        if ks.length != tys.length || seen.contains ks then continue
+        seen := seen.push ks
+        let some fact ← observing? (instantiate g (.fvar h) tys ks) | continue
+        let (h,g') ← note g fact `rule
+        let some g' ← simplify g' h | return none
+        g := g'
+    | _ => totals := totals ++ [none]
+  return some (g,totals)
+where
+  /-- Some entries of a table are at most their sum. -/
+  part (g : MVarId) (h : FVarId) (T : Expr)
+      (xs : Array (Expr × List Expr)) : TacticM (Option Expr) :=
+    g.withContext do
+      let some list ← keysIn T xs | return none
+      return some (← mkAppM ``Spec.Total.le #[.fvar h,list,← proved (← mkAppM ``List.Nodup #[list])])
+  /-- A rule about every key at one place. -/
+  instantiate (g : MVarId) (h : Expr) (tys : List Spec.Ty) (ks : List Expr) : TacticM Expr :=
+    g.withContext do
+      let list ← natList ks
+      let fit ← proved (← mkAppM ``Spec.keysFit #[toExpr tys,list])
+      return mkApp2 h list fit
+
+/-- One invariant holds after the transition. -/
+private partial def keepInvariant (g : MVarId) (total : Option Expr) (xs : Array (Expr × List Expr)) :
+    TacticM Unit := g.withContext do
+  let t ← instantiateMVars (← g.getType)
+  let rule ← whnfR t.appArg!
+  let after := t.appFn!.appArg!
+  if rule.isAppOfArity ``Spec.Rule.sum 2 then
+    let some total := total | throwError "the sum at entry is unknown"
+    let T := rule.getArg! 0
+    let (v,eval) ← evalIn g (rule.getArg! 1) after
+    let list := (← keysIn T xs).getD (← mkListLit (← mkAppM ``List #[.const ``Nat []]) [])
+    let goal ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``Spec.Total #[after,T,v])
+    let gs ← applyWith goal.mvarId! ``Spec.Total.move [(`a,total),(`xs,list)]
+    for g in gs do
+      if (← g.getType).isForall then
+        for g in ← g.applyConst ``Spec.State.puts_beside do discharge g
+      else discharge g
+    g.assign (← mkAppM ``Spec.holds_sum #[eval,← instantiateMVars goal])
+  else if rule.isAppOfArity ``Spec.Rule.every 2 then
+    let test := rule.getArg! 1
+    let goal ← mkFreshExprSyntheticOpaqueMVar <| ← withLocalDeclD `ks (← mkAppM ``List #[.const ``Nat []]) fun ks => do
+      mkForallFVars #[ks] (← mkArrow (← mkAppM ``Spec.keysFit #[rule.getArg! 0,ks])
+        (← mkAppM ``Spec.Expr.True #[after,.const ``Spec.nobody [],ks,test]))
+    g.assign goal
+    let mut g := goal.mvarId!
+    let mut keys : Array FVarId := #[]
+    let mut fits : Array FVarId := #[]
+    repeat
+      let some [g'] ← observing? (g.applyConst ``Spec.every_cons) | break
+      let (xs,g') ← g'.introN 2 [`key,`fit]
+      keys := keys.push xs[0]!
+      fits := fits.push xs[1]!
+      g := g'
+    let [g'] ← g.applyConst ``Spec.every_nil | throwError "the keys of a rule are not a finite list"
+    g := g'
+    if let some h := total then
+      let proof ← g.withContext do
+        let fit ← fits.foldrM (init := mkConst ``True.intro) fun h rest => do mkAppM ``And.intro #[.fvar h,rest]
+        let ks ← natList (keys.toList.map .fvar)
+        mkAppM' h #[ks,← mkExpectedTypeHint fit (← mkAppM ``Spec.keysFit #[rule.getArg! 0,ks])]
+      g := (← note g proof `rule).2
+    for h in fits do
+      let some g' ← simplify g h | return
+      g := g'
+    split g (keys.map .fvar) xs
+  else
+    for g in ← compute g [``Spec.Rule.Holds] do for g in ← pieces g do arith g
+where
+  /-- Decides which touched place the keys name, if any. -/
+  split (g : MVarId) (keys : Array Expr) (xs : Array (Expr × List Expr)) : TacticM Unit := do
+    for (t,ks) in xs do
+      unless ks.length == keys.size do continue
+      let some (a,b) ← undecided g #[(t,ks),(t,keys.toList)] | continue
+      let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+      unless ← dead? no.mvarId do split no.mvarId keys xs
+      unless ← dead? yes.mvarId do
+        -- the new key disappears, all others keep their names
+        let some (σ,y) ← yes.mvarId.withContext do
+          for symm in [keys.contains b,!keys.contains b] do
+            if let some r ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then
+              return some r
+          return none
+          | throwError "cannot identify the keys {a} and {b}"
+        split y (keys.map σ.apply) (xs.map fun (t,ks) => (t,ks.map σ.apply))
+      return
+    done g
+  done (start : MVarId) : TacticM Unit := do
+    let mut g := start
+    for d in (← start.getDecl).lctx do
+      if d.userName.eraseMacroScopes == `rule then
+        let some g' ← simplify g d.fvarId | return
+        g := g'
+    for h in ← compute g [``Spec.Expr.True] do for h in ← pieces h do arith h
+
+/-- The specification leaves no other final value where it asks for one. -/
+private def alone (k : Known) (g : MVarId) (valid s : Expr) (xs : Array (Expr × List Expr)) :
+    TacticM Unit := do
+  let (hs,g) ← g.introN 4
+  let #[_,other,sol,out] := hs | throwError "alone"
+  -- what the updates fix
+  let proof ← g.withContext do
+    mkAppM ``Spec.solution_facts #[.fvar sol,← placeList xs]
+  let (h,g) ← note g proof `reach
+  let some g ← simplify g h | return
+  -- both states satisfy the invariants
+  let valid' ← g.withContext do mkAppM ``And.left #[← mkAppM ``And.right #[.fvar sol]]
+  let some (g,news) ← invariants k g valid' (.fvar other) xs | return
+  let some (g,olds) ← invariants k g valid s xs | return
+  let mut goal := g
+  for ((new,old),i) in (news.zip olds).zip k.spec.invariants do
+    let (some new,some old,.sum T _) := (new,old,i.rule) | continue
+    let some list ← goal.withContext <| keysIn (toExpr T) xs | continue
+    let proof ← goal.withContext do
+      let nodup ← proved (← mkAppM ``List.Nodup #[list])
+      let same ← withLocalDeclD `k (← mkAppM ``List #[.const ``Nat []]) fun x => do
+        let no ← mkAppM ``Not #[← mkAppM ``Membership.mem #[list,x]]
+        mkForallFVars #[x] (← mkArrow no
+          (← mkEq (mkApp2 (.fvar other) (toExpr T) x) (mkApp2 s (toExpr T) x)))
+      let sm ← mkFreshExprSyntheticOpaqueMVar same
+      let (ys,sg) ← sm.mvarId!.introN 2
+      if let some sg ← simplify sg ys[1]! then
+        for g in ← sg.apply (.fvar out) do discharge g
+      mkAppM ``Spec.Total.diff #[old,new,list,nodup,← instantiateMVars sm]
+    let (h,g') ← note goal proof `moved
+    let some g' ← simplify g' h [] #[.fvar out] | return
+    goal := g'
+  for g in ← compute goal [] #[.fvar out] do for g in ← pieces g do arith g
+
+/-- The side conditions of `Spec.commit_reaches` and `Spec.solution_is`. -/
+private def sides (k : Known) (gs : List MVarId) (valid s : Expr) (usl : List Expr)
+    (xs : Array (Expr × List Expr)) (totals : List (Option Expr)) : TacticM Unit := do
+  for g in gs do g.withContext do
+    match (← g.getTag).componentsRev.headD .anonymous with
+    | `same => for g in ← g.applyConst ``Spec.State.puts_outside do discharge g
+    | `valid =>
+      let [typed,rules] ← g.applyConst ``And.intro | throwError "valid"
+      let old ← if k.first then
+          let zero ← mkFreshExprSyntheticOpaqueMVar (← inferType (← mkAppOptM ``Spec.State.Blank.typed
+            #[none,valid,← mkAppM ``Core.Spec.tables #[← mkAppM ``Package.spec #[k.package]]])).bindingDomain!
+          discharge zero.mvarId!
+          mkAppM ``Spec.State.Blank.typed #[valid,← instantiateMVars zero]
+        else mkAppM ``And.left #[valid]
+      let gs ← applyWith typed ``Spec.typed_puts [(`old,old)]
+      for g in gs do discharge g
+      if let some rules ← simpGoal rules false facts_ then
+        for (g,t) in (← pieces rules).zip (totals ++ [none]) do keepInvariant g t xs
+    | `alone =>
+      if usl.any fun u => (u.getArg! 2).isAppOf ``Spec.Delta.solve then alone k g valid s xs
+      else discharge g
+    | _ => discharge g
+
+/-- A commit ends in the tables that the code wrote. -/
+private def commits (k : Known) (g : MVarId) (valid s us : Expr)
+    (xs : Array (Expr × List Expr)) : TacticM Unit := do
+  let some usl ← listLit? us | throwError "the updates are not a finite list"
+  if usl.isEmpty && !k.first then
+    for g in ← g.applyConst ``Spec.commit_quiet do discharge g
+    return
+  let some (g,totals) ← invariants k g valid s xs | return
+  g.withContext do
+  sides k (← applyWith g ``Spec.commit_reaches [(`xs,← placeList xs)]) valid s usl xs totals
+
+/-- Two names that a fact makes equal become one. -/
+private def merge? (g : MVarId) : MetaM (Option (FVarSubst × MVarId)) := g.withContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (_,a,b) := d.type.eq? | continue
+    if a.isFVar && b.isFVar && a != b then
+      for symm in [false,true] do
+        if let some r ← observing? (substCore g d.fvarId (symm := symm) (clearH := true)) then return some r
+  return none
+
+/-- The reasons for which a flow can fail, as far as they do not depend on
+answers. The most frequent one comes first. -/
+private def whys (f : Expr) : MetaM (Array Expr) := do
+  let hits ← IO.mkRef #[Expr.const ``Spec.Failure.empty []]
+  f.forEach fun e => do
+    if e.isAppOfArity ``Spec.Flow.fail 1 && !e.appArg!.hasLooseBVars then
+      unless (← hits.get).contains e.appArg! do hits.modify (·.push e.appArg!)
+  hits.get
+
+/-- An arbitrary answer. Its values are numbers of which nothing is known. -/
+private def unanswered (g : MVarId) : MetaM MVarId := do
+  let (xs,g) ← g.introN 2 [`later,`answer]
+  g.withContext do
+  let goal ← Core.betaReduce (← instantiateMVars (← g.getType))
+  let hits ← IO.mkRef (#[] : Array Expr)
+  goal.forEach fun e => do
+    if e.isAppOfArity ``Spec.Reply.nth 2 && !e.hasLooseBVars && e.getArg! 0 == .fvar xs[1]! then
+      unless (← hits.get).contains e do hits.modify (·.push e)
+  let g ← g.replaceTargetDefEq goal
+  let (_,g) ← g.generalize ((← hits.get).map fun e => {expr := e, xName? := `value})
+  return g
+
+/-- Follows the flow of the specification along one path of the code. -/
+partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
+  let (f,ended,fated) ← g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    return (← whnfR t.appArg!,t.isAppOf ``Exec.Ended,t.isAppOf ``Exec.Fated)
+  if f.isAppOf ``ite && (f.getArg! 1).isAppOf ``Exec.Agreed then
+    let [asks,rest] ← g.applyConst (if ended then ``Exec.Ended.agreed else ``Exec.Failed.agreed)
+      | throwError "agreed"
+    for g in ← compute asks (k.method :: wire) do same g
+    follow k rest valid s
+  else if f.isAppOf ``ite then
+    for g in ← g.applyConst (if ended then ``Exec.Ended.ite else if fated then ``Exec.Fated.ite else ``Exec.Failed.ite) do
+      let (_,g) ← g.intro1
+      unless ← dead? g do follow k g valid s
+  else if f.isAppOf ``Spec.settle then
+    let us := (← g.withContext <| instantiateMVars f.appArg!).appArg!
+    let ps ← g.withContext do
+      if ended then return (← instantiateMVars (← g.getType)).appFn!.appArg!.appArg!
+      mkListLit (← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod
+        #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) []
+    let xs ← g.withContext <| placesOf us ps
+    if let some (σ,g) ← merge? g then
+      follow k g (σ.get valid).fvarId! (σ.get s).fvarId!
+    else if let some (a,b) ← undecided g xs then
+      -- two keys may name one place
+      let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+      unless ← dead? no.mvarId do follow k no.mvarId valid s
+      let y := yes.mvarId
+      unless ← dead? y do
+        for symm in [false,true] do
+          if let some (σ,y) ← observing? (substCore y yes.fvarId (symm := symm) (clearH := true)) then
+            follow k y (σ.get valid).fvarId! (σ.get s).fvarId!
+            return
+        throwError "cannot identify the keys {a} and {b}"
+    else if ended then
+      let [state,values,events] ← g.applyConst ``Exec.Ended.settle | throwError "settle"
+      for g in ← compute values (k.method :: wire) do same g
+      for g in ← compute events ([``Abi.log,``Abi.entries] ++ wire) do same g
+      commits k state (.fvar valid) (.fvar s) us xs
+    else
+      let [state,empty] ← g.applyConst (if fated then ``Exec.Fated.settle else ``Exec.Failed.settle)
+        | throwError "settle"
+      if fated then empty.refl else discharge empty
+      let gs ← applyWith state ``Spec.commit_fails [(`xs,← state.withContext <| placeList xs)]
+      for g in gs do discharge g
+  else if f.isAppOf ``Spec.Flow.call && !ended then
+    if fated then
+      let [all] ← g.applyConst ``Exec.Fated.later | throwError "later"
+      return ← follow k (← unanswered all) valid s
+    -- the code gives up before a call that cannot change the reason
+    let saved ← saveState
+    let mut first := none
+    for why in ← g.withContext <| whys f do
+      try
+        let [is,all] ← applyWith g ``Exec.Failed.later [(`why,why)] | throwError "later"
+        for g in ← compute is failure do same g
+        return ← follow k (← unanswered all) valid s
+      catch e =>
+        first := first <|> some e
+        saved.restore
+    if let some e := first then
+      throwError "the code gives up before a call, but its answer matters{indentD e.toMessageData}"
+  else if f.isAppOf ``Spec.Flow.fail && fated then
+    let [is] ← g.applyConst ``Exec.Fated.fail | throwError "fail"
+    same is
+  else if f.isAppOf ``Spec.Flow.fail && !ended then
+    let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
+    for g in ← compute g failure do same g
+  else
+    let context ← g.getDecl
+    let g ← g.exfalso
+    try arith g catch e =>
+      unless f.isAppOf ``Spec.Flow.fail || f.isAppOf ``Spec.Flow.done do
+        withLCtx context.lctx context.localInstances do
+          throwError "the specification has no normal form here:{indentExpr f}"
+      let verb := if ended then "rejects" else "accepts"
+      throwError "the specification {verb} a request on this path{indentD e.toMessageData}"
+where
+  failure : List Name := [``Option.getD_some,``Option.getD_none,``Option.map_some,``Option.map_none] ++ wire
+
+/-- The call whose return data `e` reads. -/
+private partial def answerOf (e : Expr) : Option Nat :=
+  match e.getAppFnArgs with
+  | (``Exec.Val.reply,#[_,i]) => i.nat?
+  | (``List.drop,#[_,_,b]) | (``EVM.read,#[_,b]) | (``List.length,#[_,b]) => answerOf b
+  | _ => none
+
+/-- Gives the arguments and the environment names of their own, with bounds. -/
+def nameAtoms (inputs : List Spec.Slot) (start : Nat) (g : MVarId) (wf σ : FVarId) : MetaM MVarId := do
+  let found ← g.withContext do
+    let hits ← IO.mkRef (#[] : Array Expr)
+    let visit := fun (e : Expr) => e.forEach fun e => do
+      if !e.hasLooseBVars && e.containsFVar σ then
+        if e.isAppOfArity ``EVM.read 2 || (e.isAppOfArity ``Exec.Val.var 2 && e.getArg! 0 == .fvar σ) ||
+            e.isAppOf ``Fin.val || e.isAppOf ``World.Frame.value || e.isAppOf ``List.length then
+          unless (← hits.get).contains e do hits.modify (·.push e)
+    visit (← instantiateMVars (← g.getType))
+    for d in ← getLCtx do
+      unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+    hits.get
+  let mut places : Array (Nat × String) := #[]
+  let mut offset := start
+  for a in Spec.flat inputs do
+    places := places.push (offset,a.name)
+    offset := offset + 32*Abi.Wire.words a.wire
+  let mut g := g
+  -- bytes past the end of the calldata are zero
+  for e in found do
+    if e.isAppOfArity ``EVM.read 2 then
+      if (e.getArg! 1).isAppOf ``List.drop || (e.getArg! 0).nat? != some 32 || (answerOf e).isSome then continue
+      let (_,g') ← note g (← g.withContext <| mkAppM ``Exec.selector_short #[e.getArg! 1]) `short
+      g := g'
+  let mut names : Array (Expr × Name) := #[]
+  for e in found do
+    let (proof?,name) ← g.withContext do
+      if e.isAppOfArity ``EVM.read 2 then
+        let off := match (e.getArg! 1).getAppFnArgs with
+          | (``List.drop,#[_,n,_]) => n.nat?.getD 0
+          | _ => 0
+        let name := match answerOf e, places.find? (·.1 == off) with
+          | some i,_ => Name.mkSimple s!"answer_{i}_{off}"
+          | _,some (_,n) => Name.mkSimple n
+          | _,none => if off == 0 then `selector else Name.mkSimple s!"input_{off}"
+        return (some (← mkAppM ``EVM.read_lt #[e.getArg! 0,e.getArg! 1]),name)
+      else if e.isAppOfArity ``Exec.Val.var 2 then
+        return (some (← mkAppM ``Exec.Val.WF.var #[.fvar wf,e.getArg! 1]),
+          Name.mkSimple s!"word_{(e.getArg! 1).nat?.getD 0}")
+      else if e.isAppOf ``Fin.val then
+        let a := e.getAppArgs.back!
+        let name := match a.getAppFn with
+          | .const n _ => Name.mkSimple n.getString!
+          | _ => `word
+        return (some (← mkAppM ``Fin.isLt #[a]),name)
+      else if e.isAppOf ``World.Frame.value then
+        return (some (← mkAppM ``Exec.Val.WF.value #[.fvar wf]),`callvalue)
+      else return (none,match answerOf e with | some i => Name.mkSimple s!"size_{i}" | none => `size)
+    names := names.push (e,name)
+    if let some proof := proof? then
+      let (h,g') ← note g proof `bound
+      if let some (_,g') ← simpFact g' h false [] then g := g'
+  -- a word from storage comes after the keys of its entry
+  let (words,others) := names.partition fun (e,_) => e.isAppOfArity ``Exec.Val.var 2
+  let words := words.qsort fun a b => (a.1.appArg!.nat?.getD 0) < (b.1.appArg!.nat?.getD 0)
+  for (e,name) in others ++ words do
+    let hyps ← g.withContext do
+      let mut out := #[]
+      for d in ← getLCtx do
+        unless d.isImplementationDetail do
+          if ← isProp d.type then
+            if e.occurs (← instantiateMVars d.type) then out := out.push d.fvarId
+      return out
+    let (_,_,g') ← g.withContext <| g.generalizeHyp #[{expr := e, xName? := name}] hyps
+    g := g'
+  -- a value from storage is the entry of its table
+  repeat
+    let some (h,symm) ← g.withContext do
+        for d in ← getLCtx do
+          if d.isImplementationDetail then continue
+          let some (_,a,b) := d.type.eq? | continue
+          for (x,e,symm) in [(a,b,true),(b,a,false)] do
+            if let .fvar x := x then
+              if (← x.getUserName).eraseMacroScopes.toString.startsWith "word_" && !e.containsFVar x then
+                return some (d.fvarId,symm)
+        return none
+      | break
+    let some (_,g') ← observing? (substCore g h (symm := symm) (clearH := true)) | break
+    g := g'
+  return g
+
+/-- The tables that an expression reads. -/
+private partial def tablesOf : Spec.Expr → List String
+  | .read t ks => t :: ks.flatMap tablesOf
+  | .op _ x y => tablesOf x ++ tablesOf y
+  | .ite c x y => tablesOf c ++ tablesOf x ++ tablesOf y
+  | _ => []
+
+/-- Splits what is known at the end of a path into facts about tables and
+words. The second result rewrites storage reads into table entries. -/
+private def prepare (k : Known) (g : MVarId) (path eqs : FVarId) (more : Array Expr := #[]) :
+    MetaM (Option (MVarId × Array Expr)) := do
+  let base := [k.low,``Spec.State.empty] ++ facts_
+  let mut goal := g
+  for part in [``Exec.Lowered.Holds.reads,``Exec.Lowered.Holds.same] do
+    let (h,g') ← note goal (← goal.withContext <| mkAppM part #[.fvar eqs]) `read
+    let some (h,g') ← simpFact g' h false base | return none
+    let some g' ← scatter g' h | return none
+    goal := g'
+  -- single words that the invariants mention
+  if !k.first then
+    let used := k.spec.invariants.flatMap fun i => match i.rule with
+      | .sum _ e => tablesOf e
+      | _ => []
+    for t in used.eraseDups do
+      if k.words.contains t then
+        let (_,g') ← note goal (← goal.withContext do
+          let mem ← mkDecideProof (← mkAppM ``Membership.mem
+            #[← mkAppM ``Exec.Lowered.words #[.const k.low []],toExpr t])
+          mkAppM ``Exec.Lowered.Holds.small #[.fvar eqs,toExpr t,mem]) `word
+        goal := g'
+  let g := goal
+  let reads ← g.withContext do
+    let mut out := more
+    for d in ← getLCtx do
+      if d.type.isAppOfArity ``Eq 3 && (d.type.getArg! 1).isAppOfArity ``Exec.W.den 3 then
+        out := out.push d.toExpr
+    return out
+  let some (path,g) ← simpFact g path false
+    ([``Exec.Sym.holds,k.leaf,``Exec.Fact.holds] ++ facts_) reads | return none
+  let some g ← scatter g path | return none
+  return some (g,reads)
+
+/-- Assigns `?x` in `e = ?x` the normal form of `e`. -/
+private def normal (k : Known) (reads : Array Expr) (g : MVarId) : MetaM Unit := g.withContext do
+  let some (_,a,b) := (← instantiateMVars (← g.getType)).eq? | throwError "no equation"
+  let (v,proof) ← simpTerm a false ([k.leaf,k.low,``Exec.Mem.den,``Exec.Chunk.den,``Exec.Src.den,
+    ``Exec.SLog.den,``Exec.slice_word,``Exec.Leaf.heard,``Exec.Leaf.calls,``Exec.Sent.heard,
+    ``Exec.Sent.asks,``Exec.logged,``List.reverse_cons,``List.reverse_nil,``List.nil_append,
+    ``List.cons_append,``List.flatMap_cons,``List.flatMap_nil,``List.append_nil] ++ facts_) reads
+  unless ← isDefEq b v do throwError "the result has no normal form"
+  g.assign proof
+
+/-- Puts the answers of a path into the flow of the specification. -/
+private def answers (g : MVarId) : MetaM MVarId := g.withContext do
+  let goal ← instantiateMVars (← g.getType)
+  let f := goal.appArg!
+  unless f.isAppOfArity ``Exec.play 3 do return g
+  let (e,proof) ← if (f.getArg! 1).isAppOf ``List.nil then
+      pure (f.appArg!,← mkAppOptM ``Exec.play_nil #[f.getArg! 0,f.getArg! 2])
+    else simpTerm f true ([``Exec.play_nil,``Exec.play_fail,``Exec.play_ite,``Exec.play_send,
+      ``Exec.play_call,``Exec.play_ack,``Exec.nth_returned,``Exec.returned_failed,``Exec.ack_zero,
+      ``Abi.values,``Abi.words,``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries,``Spec.Ty.has,
+      ``Spec.Ty.bound,``List.range,``List.range.loop] ++ wire)
+  g.replaceTargetEq (.app goal.appFn! e) (← mkCongrArg goal.appFn! proof)
+
+/-- The places of the state `s` that the facts mention. -/
+private def mentioned (g : MVarId) (s : FVarId) : MetaM (Array (Expr × List Expr)) := g.withContext do
+  let hits ← IO.mkRef (#[] : Array (Expr × List Expr))
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    (← instantiateMVars d.type).forEach fun e => do
+      if !e.hasLooseBVars && e.getAppNumArgs == 2 && e.getAppFn == .fvar s then
+        if let some ks ← listLit? (e.getArg! 1) then
+          unless (← hits.get).contains (e.getArg! 0,ks) do hits.modify (·.push (e.getArg! 0,ks))
+  hits.get
+
+/-- Replaces the method by its cases, names the unknowns and follows them. -/
+private def cases_ (k : Known) (g : MVarId) (wf σ valid s : FVarId) : TacticM Unit := do
+  let g ← g.withContext do
+    let r ← g.rewrite (← g.getType) (.const k.flow [])
+    g.replaceTargetEq r.eNew r.eqProof
+  let g ← answers g
+  let g ← nameAtoms k.inputs k.start g wf σ
+  let some (g,_) ← invariants k g (.fvar valid) (.fvar s) (← mentioned g s) | return
+  let some g ← entries k g (.fvar valid) | return
+  follow k g valid s
+
+/-- One path of one method. -/
+def path (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`s,`wf,`valid,`path,`eqs,`free]
+  let #[_,σ,s,wf,valid,path,eqs,free] := xs | throwError "the condition has no path"
+  let more ← match k.guard with
+    | none => pure #[]
+    | some n => g.withContext do
+      let e := toExpr n
+      let slot ← mkEq (mkApp3 (.const ``Exec.Val.tstore []) (.fvar σ) (mkNatLit 0) e) (mkNatLit 0)
+      pure #[← mkExpectedTypeHint (mkApp2 (.fvar free) e (← mkEqRefl (← mkAppM ``Option.some #[e]))) slot]
+  let some (g,reads) ← prepare k g path eqs more | return
+  let short := [``Exec.tooShort,k.method,``Abi.words,``Spec.flat,``Abi.Wire.words]
+  let long := fun (g : MVarId) => do
+    if let some g ← simpGoal g true short then arith (← nameAtoms k.inputs k.start g wf σ)
+  match k.kind with
+  | .fault =>
+    let [kind,size,ro,view] ← g.applyConst ``Exec.asks_fault | throwError "fault"
+    kind.refl; view.refl
+    long size
+    unless ← withReducible ro.assumptionCore do
+      throwError "the code throws although the call is not static"
+  | .reverted =>
+    let (kind :: is :: hs :: rest) ← g.applyConst ``Exec.asks_reverted | throwError "reverted"
+    kind.refl
+    for g in [is,hs] do normal k reads g
+    let [empty,fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
+      | throwError "reverted"
+    let (h,empty) ← empty.intro `few
+    -- without data nothing is owed, with data the calldata is long enough
+    if let [empty] ← compute empty then
+      if let some (_,g) ← simpFact empty h true short then
+        arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
+    let (h,fails) ← fails.intro `long
+    let some (_,fails) ← simpFact fails h true short | return
+    cases_ k fails wf σ valid s
+  | .returned =>
+    let (kind :: is :: hs :: ls :: rs :: rest) ← g.applyConst ``Exec.asks_returned | throwError "returned"
+    kind.refl
+    for g in [is,hs,ls,rs] do normal k reads g
+    let [size,agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+    long size
+    cases_ k agree wf σ valid s
+
+/-- One path of the initcode. -/
+def founding (k : Known) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 8 [`H,`σ,`wf,`path,`eqs,`ro,`size,`ok]
+  let #[_,σ,wf,path,eqs,ro,size,ok] := xs | throwError "the condition has no path"
+  let arrays := [``List.range,``List.range.loop,``Exec.supplied,``Abi.values,``Abi.words,
+    ``Spec.accepts,``Spec.Slot.accepts,``Spec.Wire.carries] ++ wire ++ lists
+  let some (size,g) ← simpFact g size true arrays | return
+  let some (ok,g) ← simpFact g ok true arrays | return
+  let some g ← scatter g ok | return
+  let some (g,reads) ← prepare k g path eqs #[.fvar ro,.fvar size] | return
+  match k.kind with
+  | .fault => arith (← nameAtoms k.inputs k.start (← g.exfalso) wf σ)
+  | .reverted =>
+    let (kind :: is :: rest) ← g.applyConst ``Exec.founds_reverted | throwError "reverted"
+    kind.refl; normal k reads is
+    let [fails] ← rest.filterM fun g => return !(← g.isAssigned) && !(← g.getType).isConst
+      | throwError "reverted"
+    start fails wf σ
+  | .returned =>
+    let (kind :: ls :: rs :: rest) ← g.applyConst ``Exec.founds_returned | throwError "returned"
+    kind.refl
+    for g in [ls,rs] do normal k reads g
+    let [agree] ← rest.filterM fun g => return !(← g.isAssigned) | throwError "returned"
+    start agree wf σ
+where
+  start (g : MVarId) (wf σ : FVarId) : TacticM Unit := do
+    let (xs,g) ← g.introN 2 [`s,`blank]
+    let #[s,blank] := xs | throwError "blank"
+    cases_ k g wf σ blank s
+
+/-- A path that no call takes. -/
+def void (leaf : Name) (g : MVarId) : TacticM Unit := do
+  let (xs,g) ← g.introN 4 [`H,`σ,`wf,`path]
+  let #[_,σ,wf,path] := xs | throwError "void"
+  let some (path,g) ← simpFact g path false ([``Exec.Sym.holds,leaf,``Exec.Fact.holds] ++ facts_) | return
+  let some g ← scatter g path | return
+  arith (← nameAtoms [] 0 g wf σ)
+
+/-! ### Reasons that cannot occur -/
+
+/-- All entries `s t keys` in the goal and the context. -/
+private def entriesOf (g : MVarId) : MetaM (Array Expr) := g.withContext do
+  let hits ← IO.mkRef (#[] : Array Expr)
+  let visit := fun (e : Expr) => e.forEach fun e => do
+    if !e.hasLooseBVars && e.isApp && e.getAppNumArgs == 2 && e.getAppFn.isFVar then
+      if (← inferType e.getAppFn).isConstOf ``Spec.State then
+        unless (← hits.get).contains e do hits.modify (·.push e)
+  visit (← instantiateMVars (← g.getType))
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do visit (← instantiateMVars d.type)
+  hits.get
+
+/-- Entries fit their storage words. -/
+private def words (k : Known) (g : MVarId) (stored : Expr) : MetaM (Option MVarId) := do
+  let mut g := g
+  for e in ← entriesOf g do
+    let .lit (.strVal t) := e.getArg! 0 | continue
+    let some (entry,field,E) := k.homes.lookup t | continue
+    let proof ← g.withContext do
+      mkAppM ``Package.Stored.entry #[stored,toExpr t,toExpr entry,toExpr field,toExpr E,e.getArg! 1,
+        ← mkEqRefl (← mkAppM ``Option.some #[toExpr t]),← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
+    let (h,g') ← note g proof `word
+    let some g' ← simplify g' h [``Storage.Entry.Admits,``Storage.Fits] | return none
+    g := g'
+  return some g
+
+/-- Shows that the updates have a solution. An unknown takes what the sum of its
+table leaves for it. -/
+private partial def solvable (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
+  let (us,xs) ← g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let us := t.appArg!.bindingBody!.getArg! 2
+    let none_ ← mkListLit (← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod
+      #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) []
+    return (us,← placesOf us none_)
+  if let some (a,b) ← undecided g xs then
+    let (yes,no) ← g.byCases (← g.withContext <| mkEq a b)
+    unless ← dead? no.mvarId do solvable k no.mvarId valid s
+    unless ← dead? yes.mvarId do
+      for symm in [false,true] do
+        if let some (σ,y) ← observing? (substCore yes.mvarId yes.fvarId (symm := symm) (clearH := true)) then
+          return ← solvable k y (σ.get valid).fvarId! (σ.get s).fvarId!
+      throwError "cannot identify the keys {a} and {b}"
+    return
+  let some usl ← listLit? us | throwError "the updates are not a finite list"
+  let some (g,totals) ← invariants k g (.fvar valid) (.fvar s) xs | return
+  g.withContext do
+  let open_ := fun (x : Expr × List Expr) => usl.any fun u =>
+    u.getArg! 0 == x.1 && (u.getArg! 2).isAppOf ``Spec.Delta.solve &&
+      ((u.getArg! 1).listLit?.map (·.2)) == some x.2
+  let old := fun (x : Expr × List Expr) => return mkApp2 (.fvar s) x.1 (← natList x.2)
+  let pair := fun (x : Expr × List Expr) (v : Expr) => do mkAppM ``Prod.mk #[x.1,← mkAppM ``Prod.mk #[← natList x.2,v]]
+  let table := fun (ps : List Expr) => do
+    mkAppM ``Spec.State.puts #[.fvar s,← mkListLit (← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod
+      #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]) ps]
+  let mut known : List ((Expr × List Expr) × Expr) := []
+  for x in xs do
+    unless open_ x do
+      let v ← mkAppM ``Spec.result #[← mkAppM ``Spec.deltas #[us,x.1,← natList x.2],← old x]
+      known := known ++ [(x,(← simpTerm v true lists (← keyFacts g)).1)]
+  let fixed ← known.mapM fun (x,v) => pair x v
+  let mut all := fixed
+  for x in xs do
+    if open_ x then
+      let mut value := none
+      for i in k.spec.invariants do
+        if let .sum T e := i.rule then
+          if toExpr T == x.1 then
+            let before ← if k.first then pure (mkNatLit 0) else Prod.fst <$> evalIn g (toExpr e) (.fvar s)
+            let (after,_) ← evalIn g (toExpr e) (← table fixed)
+            let mine := xs.toList.filter (·.1 == x.1)
+            let gain ← mine.foldlM (fun n y => return mkNatAdd n (← old y)) after
+            let loss := (known.filter (·.1.1 == x.1)).foldl (fun n y => mkNatAdd n y.2) before
+            value := some (mkNatSub gain loss)
+      let some v := value | throwError "no sum determines the unknown"
+      all := all ++ [← pair x v]
+  let t ← table all
+  let goal ← g.getType
+  let p := goal.appArg!
+  let m ← mkFreshExprSyntheticOpaqueMVar (p.beta #[t])
+  g.assign (← mkAppOptM ``Exists.intro #[none,p,t,m])
+  sides k (← applyWith m.mvarId! ``Spec.solution_is [(`xs,← placeList xs)]) (.fvar valid) (.fvar s) usl xs totals
+
+/-- Closes every case of a run in which one reason was reduced to arithmetic. -/
+private partial def exclude (k : Known) (g : MVarId) (valid s : FVarId) (stored : Option FVarId) :
+    TacticM Unit := g.withContext do
+  let t ← whnfR (← instantiateMVars (← g.getType))
+  let again : MVarId → TacticM Unit := fun g => exclude k g valid s stored
+  if t.isConstOf ``True then g.assign (mkConst ``trivial)
+  else if t.isAppOfArity ``And 2 then
+    for g in ← g.applyConst ``And.intro do again g
+  else if t.isAppOf ``Spec.Trace.Avoids then
+    for g in ← g.applyConst ``Spec.avoids_ended do
+      if let some g ← simpGoal g true (reasons ++ lists) (← keyFacts g) then again g
+  else if t.isForall then
+    let (h,g) ← g.intro1
+    let fact ← g.withContext <| do isProp (← h.getType)
+    if !fact then return ← again g
+    let some g ← simplify g h (reasons ++ wire) | return
+    unless ← dead? g do again g
+  else if t.isAppOf ``Exists && (t.appArg!.bindingBody!).isAppOf ``Spec.Solution then
+    solvable k g valid s
+  else
+    let g ← if t.isConstOf ``False then pure g else
+      match ← g.falseOrByContra with | some g => pure g | none => return
+    let some g ← entries k g (.fvar valid) | return
+    let g? ← match stored with | some h => words k g (.fvar h) | none => pure (some g)
+    let some g := g? | return
+    arith g
+where
+  reasons : List Name := [``Spec.Cause.Holds,``Spec.Truth,``Spec.Lacks,``Spec.Track.blame,
+    ``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,``Spec.Expr.eval,
+    ``Spec.evalAll,``Spec.Op.apply,``Spec.Ctx.get]
+
+/-- No failure of the method satisfies this row of the list. -/
+def never (k : Known) (row : Name) (g : MVarId) : TacticM Unit := do
+  let gs ← applyWith g ``Package.never_intro [(`n,mkNatLit (Spec.flat k.inputs).length)]
+  let [len,line,all] := gs | throwError "never"
+  len.refl
+  line.assign (← mkDecideProof (← line.getType))
+  let (xs,g) ← all.introN 4 [`s,`c,`start,`real]
+  let #[s,_,start,real] := xs | throwError "never"
+  let (valid,stored,g) ← if k.first then
+      let (h,g) ← note g (← g.withContext <| mkAppM ``Package.Begin.blank #[.fvar start]) `blank
+      pure (h,none,g)
+    else
+      let (h,g) ← note g (← g.withContext <| mkAppM ``Package.Begin.stored #[.fvar start]) `stored
+      let (v,g) ← note g (← g.withContext <| mkAppM ``Package.Begin.valid #[.fvar start]) `valid
+      pure (v,some h,g)
+  let mut goal := g
+  for part in [``Spec.Ctx.Real.sender,``Spec.Ctx.Real.self,``Spec.Ctx.Real.value,``Spec.Ctx.Real.time] do
+    let (h,g) ← note goal (← goal.withContext <| mkAppM part #[.fvar real]) `bound
+    let some g ← simplify g h | return
+    goal := g
+  let some g ← simpGoal goal true ([row,k.method,``Spec.Spread,``Spec.Cause.Holds,``Spec.Truth,
+    ``Spec.Lacks,``Spec.Track.bind,``Spec.Here.point,``Spec.Frame.eval,``Spec.Frame.evalAll,
+    ``Spec.Frame.bind,``Spec.Expr.eval,``Spec.evalAll,``Spec.Op.apply,``Spec.Change.eval,
+    ``Spec.Reason.eval,``Spec.Ctx.get,``Spec.accepts,``Spec.flat,``Spec.Slot.accepts,``Spec.Ty.has,
+    ``Spec.Ty.bound,``Spec.Wire.carries,``Abi.Wire.words]) | return
+  exclude k g valid s stored
+
+end Hence.Core.Verify
+
+namespace Hence.Core.Exec
+
+/-- The flow of a literal method as nested cases over arguments and tables. -/
+macro "core_normal " m:ident : tactic => `(tactic|
+  (simp -implicitDefEqProofs (maxSteps := 5000000) [-Fin.val_eq_zero_iff,-Fin.val_inj,$m:ident,Exec.called,Exec.supplied,ctx,Abi.values,Abi.head,Abi.words,Abi.Wire.words,
+     List.range,List.range.loop,Spec.Method.flow,core_flow,Spec.Frame.eval,Spec.Frame.evalAll,
+     Spec.Frame.bind,Spec.Expr.eval,Spec.evalAll,Spec.Op.apply,Spec.Change.eval,Spec.Reason.eval,
+     Spec.Ctx.get,Spec.accepts,Spec.flat,Spec.Slot.accepts,Spec.Ty.has,Spec.Ty.bound,
+     Spec.Wire.carries]))
+
+end Hence.Core.Exec

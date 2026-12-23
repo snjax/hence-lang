@@ -44,9 +44,11 @@ The beta replaces these profiles with [one engine](../design/Core.md). It is in 
 | Calls to other contracts with rollback | Fixed contracts in Lean, linked projects | Pending, `slice` |
 | 3pool | Specialized profile. Part of the mathematics is in Lean | Pending, `three-pool`. Entirely in `.hence` |
 | Uniswap V1 with its factory | Specialized profile | Pending, `uniswap-v1`. Entirely in `.hence` |
-| Gas bound for every method | Optional, `--qualify` on Auto | Pending. Always required, checked against a block limit |
+| Gas bound for every method | Optional, `--qualify` on Auto | Pending. Always required, checked against the transaction gas limit |
 | List of every revert condition | Auto lists guards and implicit arithmetic conditions. Indexed Auto and the other profiles print less | Pending. Every condition of every method, with source lines |
-| Flash loans, libraries, upgrades, model properties | Separate profiles and commands | [No milestone yet](../BETA.md#requirements-without-a-core-milestone) |
+| Flash loans and other permitted reentry | Fixed contracts in Lean | Pending, `reentrancy` |
+| Separate libraries, upgrades | Separate profiles and commands | Pending, `libraries` and `upgrade` |
+| Properties of the model, applied to a package | `hence prove` for the [documented properties](cli.md#prove-a-property) | Pending, `property` |
 
 See [Moving to the beta](beta.md) before you rely on an alpha package for longer than a trial.
 

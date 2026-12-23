@@ -1,0 +1,503 @@
+"""Passes over the structured IR: inlining, simplification, storage lowering."""
+from dataclasses import replace
+
+from .evm import MAX, WORD
+from .interp import arithmetic
+from .ir import ENDS, ENV, PURE, IRError, Node
+from .layout import FORCED
+
+COMMUTES = {"add", "mul", "and", "or", "xor", "eq", "ne", "mulhi"}
+LOADS, STORES = ("sload", "tload", "load"), ("sstore", "tstore", "store")
+
+
+class Names:
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self, base="t"):
+        self.n += 1
+        return f"{base.split('~')[0]}~{self.n}"
+
+
+# Inlining
+
+def inline(program, nodes, names, depth=0, shared=frozenset()):
+    """Expand every `invoke` except those of shared functions and give inner definitions fresh names."""
+    if depth > 16:
+        raise IRError("recursive functions are not supported")
+    out = []
+    for n in nodes:
+        if n.op != "invoke" or n.attrs["function"] in shared:
+            if n.op == "invoke":
+                f = program.functions[n.attrs["function"]]
+                n = replace(n, attrs=n.attrs | {"pure": pure(program, f.body),
+                                                "writes": conflicts(inline(program, f.body, names, depth+1))},
+                            out=tuple(n.out) or tuple(names("_") for _ in range(f.results)))
+            out.append(replace(n, blocks=tuple(inline(program, b, names, depth, shared) for b in n.blocks)))
+            continue
+        f = program.functions[n.attrs["function"]]
+        body = tail(inline(program, f.body, names, depth+1, shared), f.name)
+        env = dict(zip(f.params, n.args))
+        body = rename(body, env, names)
+        results = tuple(n.out) or tuple(names("_") for _ in range(f.results))
+        if body[-1].op == "yield":
+            last = body.pop()
+            out += body
+            out += [Node("copy", (r,), (a,), line=n.line) for r, a in zip(results, last.args)]
+        else:                       # a tail conditional
+            body[-1] = replace(body[-1], out=results)
+            out += body
+    return out
+
+
+def pure(program, nodes):
+    """Whether the nodes neither touch the chain nor fail."""
+    return all((n.op in PURE or n.op in ENV or n.op in ("if", "loop", "yield", "break", "continue", "return")
+                or n.op == "invoke" and pure(program, program.functions[n.attrs["function"]].body))
+               and all(pure(program, b) for b in n.blocks) for n in nodes)
+
+
+def tail(nodes, where):
+    """Turn returns into yields, moving a continuation into the branch that falls through."""
+    out = []
+    for i, n in enumerate(nodes):
+        if n.op == "return":
+            return out + [replace(n, op="yield")]
+        if n.op == "loop" and any(has_return(b) for b in n.blocks):
+            raise IRError(f"{where}: return inside a loop of a function")
+        if n.op == "if" and any(has_return(b) for b in n.blocks):
+            rest = list(nodes[i+1:])
+            falls = [bool(b) and b[-1].op == "yield" for b in n.blocks]
+            if all(falls) and rest:
+                raise IRError(f"{where}: a nested conditional returns on only some paths")
+            blocks = []
+            for b, f in zip(n.blocks, falls):
+                if f:
+                    copies = [Node("copy", (o,), (a,)) for o, a in zip(n.out, b[-1].args)]
+                    b = b[:-1] + copies + rest
+                blocks.append(tail(b, where))
+            return out + [replace(n, out=(), blocks=tuple(blocks))]
+        out.append(n)
+    return out
+
+
+def has_return(nodes):
+    return any(n.op == "return" or any(has_return(b) for b in n.blocks) for n in nodes)
+
+
+def rename(nodes, env, names):
+    env = dict(env)
+    out = []
+    for n in nodes:
+        args = tuple(env.get(a, a) for a in n.args)
+        attrs = dict(n.attrs)
+        inner = env
+        if n.op == "loop":
+            inner = env | {v: names(v) for v in attrs["vars"]}
+            attrs["vars"] = tuple(inner[v] for v in attrs["vars"])
+            attrs["scope"] = {**attrs.get("scope", {}), **{k: v for k, v in inner.items()}}
+        if "array" in attrs:
+            if n.op == "array":
+                env["array "+attrs["array"]] = names(attrs["array"])
+            attrs["array"] = env.get("array "+attrs["array"], attrs["array"])
+        blocks = tuple(rename(b, inner, names) for b in n.blocks)
+        for v in n.out:
+            env[v] = names(v)
+        out.append(Node(n.op, tuple(env[v] for v in n.out), args, attrs, blocks, n.line))
+    return out
+
+
+# Simplification
+
+def fold(op, a, defs):
+    """A literal, an existing value, a replacement (op, args), or None."""
+    if op in ENV or op == "hash":
+        return None
+    if all(isinstance(x, int) for x in a):
+        return arithmetic(op, a) if op not in ("divwide", "muldiv") else None
+    if op == "copy":
+        return a[0]
+    x, y = (*a, None)[:2]
+    d = lambda v: defs.get(v, (None, ()))
+    if op in COMMUTES and isinstance(x, int):
+        return op, (y, x)
+    match op:
+        case "add" if y == 0: return x
+        case "sub" if y == 0: return x
+        case "sub" if x == y: return 0
+        case "sub" if x == MAX: return "not", (y,)
+        case "mul" if y == 0: return 0
+        case "mul" | "div" if y == 1: return x
+        case "mul" if isinstance(y, int) and y.bit_count() == 1: return "shl", (y.bit_length()-1, x)
+        case "div" if isinstance(y, int) and y.bit_count() == 1: return "shr", (y.bit_length()-1, x)
+        case "mod" if isinstance(y, int) and y.bit_count() == 1: return "and", (x, y-1)
+        case "mod" if y == 1: return 0
+        case "and" if y == 0: return 0
+        case "and" if y == MAX or x == y: return x
+        case "or" if y == 0 or x == y: return x
+        case "xor" if y == 0: return x
+        case "xor" if x == y: return 0
+        case "shl" | "shr" if x == 0: return y
+        case "shl" | "shr" if y == 0: return 0
+        case "eq" | "le" | "ge" if x == y: return 1
+        case "ne" | "lt" | "gt" if x == y: return 0
+        case "eq" if y == 0: return "iszero", (x,)
+        case "gt" if y == 0: return "ne", (x, 0)
+        case "lt" if x == 0: return "ne", (y, 0)
+        case "lt" if y == 0: return 0
+        case "gt" if x == 0: return 0
+        case "le" if x == 0: return 1
+        case "ge" if y == 0: return 1
+        case "le" if y == 0: return "iszero", (x,)
+        case "ge" if x == 0: return "iszero", (y,)
+        case "le" if y == MAX: return 1
+        case "ge" if x == MAX: return 1
+        case "gt" if y == MAX: return 0
+        case "lt" if x == MAX: return 0
+        case "lt" if isinstance(y, int) and y == 1: return "iszero", (x,)
+        case "iszero":
+            g, b = d(x)
+            swap = {"lt": "ge", "gt": "le", "le": "gt", "ge": "lt", "eq": "ne", "ne": "eq"}
+            if g in swap:
+                return swap[g], b
+            if g == "iszero":
+                return "ne", (b[0], 0)
+        case "ne" if y == 0 and d(x)[0] in FLAGS: return x
+        case "and" if isinstance(y, int) and d(x)[0] == "and" and isinstance(d(x)[1][1], int):
+            return "and", (d(x)[1][0], y & d(x)[1][1])
+        case "add" if isinstance(y, int) and d(x)[0] == "add" and isinstance(d(x)[1][1], int):
+            return "add", (d(x)[1][0], (y + d(x)[1][1]) % WORD)
+        case "or" if (d(x)[0] == d(y)[0] == "shr" and d(x)[1][0] == d(y)[1][0]
+                      and isinstance(d(x)[1][0], int)):
+            return "shr-or", (d(x)[1][0], d(x)[1][1], d(y)[1][1])
+    return None
+
+
+FLAGS = {"lt", "gt", "le", "ge", "eq", "ne", "iszero", "slt", "sgt"}
+
+
+def falls(n):
+    """Whether control continues after this node."""
+    return n.op != "if" or any(b[-1].op == "yield" for b in n.blocks)
+
+
+def conflicts(node):
+    """Storage families written somewhere in a subtree, or None for all of them."""
+    out = set()
+    for n in node if isinstance(node, list) else [node]:
+        if n.op in STORES:
+            out.add((n.op[0] == "t" or n.attrs.get("transient"), n.attrs["family"]))
+        elif n.op in ("call", "create") or n.op == "invoke" and n.attrs.get("writes") is None:
+            return None
+        elif n.op == "invoke":
+            out |= n.attrs["writes"]
+        for b in n.blocks:
+            inner = conflicts(b)
+            if inner is None:
+                return None
+            out |= inner
+    return out
+
+
+class Simplify:
+    """One walk: constants, common subexpressions, copies and storage forwarding."""
+    def __init__(self, names):
+        self.names, self.sub, self.defs = names, {}, {}
+
+    def atom(self, a):
+        while a in self.sub:
+            a = self.sub[a]
+        return a
+
+    def pure(self, op, args, out, line, seen, emit):
+        """Emit op(args) into `out` unless it folds. Returns the resulting atom."""
+        while True:
+            r = fold(op, args, self.defs)
+            if r is None:
+                break
+            if not isinstance(r, tuple):
+                return r
+            if r[0] == "shr-or":
+                k, x, y = r[1]
+                inner = self.pure("or", (x, y), self.names(), line, seen, emit)
+                r = "shr", (k, inner)
+            op, args = r
+        if op in COMMUTES and not isinstance(args[1], int) and str(args[1]) < str(args[0]):
+            args = args[::-1]
+        if (op, args) in seen:
+            return seen[op, args]
+        seen[op, args] = out
+        self.defs[out] = op, args
+        emit.append(Node(op, (out,), args, line=line))
+        return out
+
+    def block(self, nodes, seen, avail):
+        out = []
+        for n in nodes:
+            args = tuple(self.atom(a) for a in n.args)
+            if n.op in PURE or n.op in ENV or n.op in ("hash", "muldiv"):
+                r = self.pure(n.op, args, n.out[0], n.line, seen, out)
+                if r != n.out[0]:
+                    self.sub[n.out[0]] = r
+            elif n.op in LOADS:
+                key = self.key(n, args)
+                if key in avail:
+                    self.sub[n.out[0]] = avail[key]
+                else:
+                    avail[key] = n.out[0]
+                    out.append(replace(n, args=args))
+            elif n.op in STORES:
+                key = self.key(n, args[:-1])
+                if avail.get(key) == args[-1]:
+                    continue        # the slot already holds this value
+                self.kill(avail, {key[:2]}, key)
+                avail[key] = args[-1]
+                out.append(replace(n, args=args))
+            elif n.op == "if":
+                self.conditional(n, args, seen, avail, out)
+                if out and (out[-1].op in ENDS or not falls(out[-1])):
+                    break       # the rest is unreachable
+            elif n.op == "loop":
+                written = conflicts(n)
+                self.kill(avail, written)
+                attrs = dict(n.attrs)
+                a = dict(avail)
+                body = self.block(n.blocks[0], dict(seen), a)
+                out.append(replace(n, args=args, blocks=(body,), attrs=attrs))
+            else:
+                if n.op in ("call", "create"):
+                    avail.clear()
+                out.append(replace(n, args=args))
+        return out
+
+    @staticmethod
+    def key(n, args):
+        return n.op[0] == "t" or n.attrs.get("transient", False), n.attrs["family"], args, n.attrs.get("field", "")
+
+    @staticmethod
+    def kill(avail, written, key=None):
+        if written is None:
+            avail.clear()
+            return
+        for k in list(avail):
+            if k[:2] in written:
+                if key and (k[3] != key[3] or any(isinstance(a, int) and isinstance(b, int) and a != b
+                                                  for a, b in zip(k[2], key[2]))):
+                    continue
+                del avail[k]
+
+    def conditional(self, n, args, seen, avail, out):
+        cond = args[0]
+        if isinstance(cond, int):
+            body = self.block(n.blocks[0 if cond else 1], seen, avail)
+            last = body.pop()
+            out += body
+            if last.op == "yield":
+                for o, a in zip(n.out, last.args):
+                    self.sub[o] = a
+            else:
+                out.append(last)
+            return
+        states = [dict(avail), dict(avail)]
+        blocks = [self.block(b, dict(seen), s) for b, s in zip(n.blocks, states)]
+        ends = [s for b, s in zip(blocks, states) if b[-1].op == "yield"]
+        avail.clear()
+        if ends:
+            avail.update({k: v for k, v in ends[0].items() if all(s.get(k) == v for s in ends)})
+            local = {o for b in blocks for x in b for o in x.out}
+            for k in [k for k, v in avail.items() if v in local or any(a in local for a in k[2])]:
+                del avail[k]
+        # A value equal on every falling path needs no join parameter.
+        ys = [b[-1].args for b in blocks if b[-1].op == "yield"]
+        if ys and n.out:
+            keep = []
+            for i, o in enumerate(n.out):
+                same = {y[i] for y in ys}
+                if len(same) == 1:
+                    self.sub[o] = same.pop()
+                else:
+                    keep.append(i)
+            if len(keep) < len(n.out):
+                for b in blocks:
+                    if b[-1].op == "yield":
+                        b[-1] = replace(b[-1], args=tuple(b[-1].args[i] for i in keep))
+                n = replace(n, out=tuple(n.out[i] for i in keep))
+        out.append(replace(n, args=args, blocks=tuple(blocks)))
+
+
+def simplify(nodes, names):
+    s = Simplify(names)
+    nodes = s.block(nodes, {}, {})
+    return clean(finish(nodes, s))
+
+
+def finish(nodes, s):
+    """Loop variables may be renamed after a node was emitted. Substitute once more."""
+    out = []
+    for n in nodes:
+        attrs = n.attrs
+        if n.op == "loop" and "scope" in attrs:
+            attrs = attrs | {"scope": {k: s.atom(v) for k, v in attrs["scope"].items()}}
+        out.append(replace(n, args=tuple(s.atom(a) for a in n.args), attrs=attrs,
+                           blocks=tuple(finish(b, s) for b in n.blocks)))
+    return out
+
+
+def clean(nodes):
+    """Remove unused pure operations, loads and results of conditionals."""
+    while True:
+        used = set()
+
+        def scan(ns):
+            for n in ns:
+                used.update(a for a in n.args if isinstance(a, str))
+                for b in n.blocks:
+                    scan(b)
+        scan(nodes)
+        changed = False
+
+        def sweep(ns):
+            nonlocal changed
+            out = []
+            for n in ns:
+                if (n.op in PURE or n.op in ENV or n.op in LOADS or n.op in ("hash", "muldiv", "argword", "argsize")) and n.out[0] not in used:
+                    changed = True
+                    continue
+                n = replace(n, blocks=tuple(sweep(b) for b in n.blocks))
+                if n.op == "if":
+                    keep = [k for k, x in enumerate(n.out) if x in used]
+                    if len(keep) < len(n.out):
+                        changed = True
+                        n = replace(n, out=tuple(n.out[k] for k in keep), blocks=tuple(
+                            [*b[:-1], replace(b[-1], args=tuple(b[-1].args[k] for k in keep))] if b[-1].op == "yield"
+                            else b for b in n.blocks))
+                    if not n.out and all(len(b) == 1 and b[0].op == "yield" for b in n.blocks):
+                        changed = True
+                        continue
+                out.append(n)
+            return out
+        nodes = sweep(nodes)
+        if not changed:
+            return nodes
+
+
+# Lowering to machine-level operations inside the structured form
+
+EXACT = "$exact"        # the shared function for the long part of a division
+
+
+def lower(nodes, places, names, shared=False):
+    """Replace logical storage and wide arithmetic by word operations. `shared` divisions call EXACT."""
+    out = []
+
+    def op(name, *args, base="t"):
+        v = names(base)
+        out.append(Node(name, (v,), args, line=line))
+        return v
+
+    for n in nodes:
+        line = n.line
+        if n.op in ("sload", "sstore", "tload", "tstore"):
+            p = places[n.attrs["family"]]
+            f = p.field(n.attrs.get("field", ""))
+            keys = n.args[:len(p.keys)]
+            if p.kind == "scalar":
+                slot = p.base + f.offset
+            elif p.kind == "direct":
+                base = p.base + p.stride*f.offset
+                slot = op("or", keys[0], base) if base else keys[0]
+            else:
+                if p.joined:
+                    pre = (op("or", keys[0], p.base << 160) if p.base else keys[0], *keys[1:])
+                else:
+                    pre = (p.base, *keys)
+                slot = op("or", op("hash", *pre), FORCED)
+                slot = op("xor", slot, f.offset) if f.offset else slot
+            attrs = {"family": f"{p.name}+{f.offset}", "transient": p.transient, "logical": n}
+            mask = (1 << f.bits) - 1
+            if n.op.endswith("load"):
+                if f.bits == 256:
+                    out.append(Node("load", n.out, (slot,), attrs, line=line))
+                    continue
+                raw = names("w")
+                out.append(Node("load", (raw,), (slot,), attrs, line=line))
+                v = op("shr", f.shift, raw) if f.shift else raw
+                if f.shift+f.bits < 256:
+                    out.append(Node("and", n.out, (v, mask), line=line))
+                else:
+                    out.append(Node("copy", n.out, (v,), line=line))
+            else:
+                v = n.args[-1]
+                if f.bits != 256:
+                    raw = names("w")
+                    out.append(Node("load", (raw,), (slot,), attrs, line=line))
+                    kept = op("and", raw, MAX ^ (mask << f.shift))
+                    v = op("or", kept, op("shl", f.shift, v) if f.shift else v)
+                out.append(Node("store", (), (slot, v), attrs, line=line))
+        elif n.op == "mulhi":
+            a, b = n.args
+            lo, mm = op("mul", a, b), op("mulmod", a, b, MAX)
+            out.append(Node("sub", n.out, (op("sub", mm, lo), op("lt", mm, lo)), line=line))
+        elif n.op == "muldiv":
+            out += muldiv(n, names, shared)
+        elif n.op == "divwide":
+            hi, lo, d = n.args
+            # 2^256 mod d, then the remainder without ADDMOD.
+            radix = op("mod", op("add", op("mod", MAX, d), 1), d)
+            m, l = op("mulmod", hi, radix, d), op("mod", lo, d)
+            room = op("sub", d, m)
+            r = op("sub", op("add", m, l), op("mul", d, op("ge", l, room)))
+            out += divide(n.out[0], hi, lo, d, r, names, line, shared)
+        else:
+            out.append(replace(n, blocks=tuple(lower(b, places, names, shared) for b in n.blocks)))
+    return out
+
+
+def divisions(nodes):
+    """How many long divisions by an unknown number a body contains."""
+    return sum((n.op in ("divwide", "muldiv") and not isinstance(n.args[-1], int)) + sum(map(divisions, n.blocks))
+               for n in nodes)
+
+
+def divide(result, hi, lo, d, r, names, line, shared):
+    if not shared or isinstance(d, int):
+        return exact(result, hi, lo, d, r, names, line)
+    return [Node("invoke", (result,), (hi, lo, d, r), {"function": EXACT, "pure": True, "writes": set()}, line=line)]
+
+
+def exact(result, hi, lo, d, r, names, line):
+    """(hi:lo - r) / d for r the remainder and hi < d."""
+    out = []
+
+    def op(name, *args, to=None):
+        v = to or names("q")
+        out.append(Node(name, (v,), args, line=line))
+        return v
+    hi = op("sub", hi, op("gt", r, lo))
+    lo = op("sub", lo, r)
+    twos = op("and", d, op("sub", 0, d))
+    odd = op("div", d, twos)
+    lo = op("div", lo, twos)
+    flip = op("add", op("div", op("sub", 0, twos), twos), 1)
+    lo = op("or", lo, op("mul", hi, flip))
+    inv = op("xor", op("mul", odd, 3), 2)
+    for _ in range(6):
+        inv = op("mul", inv, op("sub", 2, op("mul", odd, inv)))
+    op("mul", lo, inv, to=result)
+    return out
+
+
+def muldiv(n, names, shared=False):
+    """floor(a*b/d) when the quotient fits a word and d is positive."""
+    a, b, d = n.args
+    line = n.line
+    lo, mm, s, c, hi = (names("m") for _ in range(5))
+    out = [Node("mul", (lo,), (a, b), line=line), Node("mulmod", (mm,), (a, b, MAX), line=line),
+           Node("sub", (s,), (mm, lo), line=line), Node("lt", (c,), (mm, lo), line=line),
+           Node("sub", (hi,), (s, c), line=line)]
+    r, wide, short = names("m"), names("m"), names("m")
+    full = [Node("mulmod", (r,), (a, b, d), line=line)] + divide(wide, hi, lo, d, r, names, line, shared)
+    out.append(Node("if", n.out, (hi,), blocks=(
+        full + [Node("yield", args=(wide,), line=line)],
+        [Node("div", (short,), (lo, d), line=line), Node("yield", args=(short,), line=line)]), line=line))
+    return out

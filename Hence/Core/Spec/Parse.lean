@@ -1,0 +1,761 @@
+/-!
+From text to a surface tree. This file knows the grammar and nothing about
+names or types. Line breaks and indentation have no meaning. A comment starts
+with `//` and ends with the line.
+-/
+namespace Hence.Core.Spec.Surface
+
+inductive Term where
+  | num (n : Nat)
+  /-- `0x` and forty hexadecimal digits. -/
+  | address (n : Nat)
+  | text (s : String)
+  | name (x : String)
+  | field (t : Term) (x : String)
+  | at (t i : Term)
+  | app (f : String) (args : List Term)
+  /-- `t.f(args)`, only after `call`. -/
+  | invoke (t : Term) (f : String) (args : List Term)
+  | bin (op : String) (x y : Term)
+  | not (x : Term)
+  | ite (c x y : Term)
+  /-- `each`, `sum` or `product` over a finite enumeration. -/
+  | over (how x set : String) (body : Term)
+  | vector (xs : List Term)
+  | tuple (xs : List Term)
+  deriving Repr, Inhabited
+
+/-- `UInt`, `String[64]`, `UInt[Coin]`. -/
+structure Type' where
+  name : String
+  size : Option String := none
+  deriving Repr, Inhabited
+
+structure Param where
+  name : String := ""
+  type : Option Type' := none
+  indexed : Bool := false
+  deriving Repr, Inhabited
+
+/-- A right-hand side with an effect or an unknown. -/
+inductive Source where
+  | term (t : Term)
+  | choose (how : String) (test : Option Term)
+  | call (t : Term) (value : Option Term) (during : List String)
+  | create (contract : String) (args : List Term) (value : Option Term)
+  deriving Repr, Inhabited
+
+structure Why where
+  text : Option String := none
+  name : String := ""
+  args : List Term := []
+  deriving Repr, Inhabited
+
+inductive Stmt where
+  | bind (line : Nat) (names : List String) (type : Option Type') (rhs : Source)
+  /-- `let xs = each i in S { …  return e }` -/
+  | gather (line : Nat) (x i set : String) (body : List Stmt)
+  | require (line : Nat) (test : Source) (why : Option Why)
+  | assign (line : Nat) (place : Term) (op : String) (rhs : Source)
+  | emit (line : Nat) (event : String) (args : List Term)
+  | send (line : Nat) (to amount : Term)
+  /-- A call or a transition used for its effect only. -/
+  | perform (line : Nat) (what : Source)
+  | branch (line : Nat) (test : Term) (yes no : List Stmt)
+  | each (line : Nat) (i set : String) (body : List Stmt)
+  | want (line : Nat) (test : Term)
+  | ret (line : Nat) (rhs : Source)
+  deriving Repr, Inhabited
+
+structure Head where
+  name : String
+  params : List Param := []
+  outputs : Option (List Type') := none
+  view : Bool := false
+  payable : Bool := false
+  deriving Repr, Inhabited
+
+structure Peer where
+  interface : String
+  trust : Option (String × String) := none
+  deriving Repr, Inhabited
+
+/-- A line of the `abi` section: the external signature of a method or an event.
+    `I.m` is a method of the interface `I`, and `constructor` is a method too. -/
+structure External where
+  line : Nat
+  event : Bool
+  name : String
+  /-- Every ABI type, and whether an event indexes the value. -/
+  inputs : List (Bool × String)
+  outputs : Option (List String)
+  deriving Repr, Inhabited
+
+inductive Law where
+  | holds (test : Term)
+  | every (x type : String) (test : Term)
+  | sum (table : Term) (total : Term)
+  | grows (num den : Term)
+  deriving Repr, Inhabited
+
+inductive Decl where
+  | const (x : String) (set : Option String) (value : Term)
+  | enum (name : String) (members : List String)
+  | interface (name : String) (methods : List Head)
+  /-- Conditions on single answers of the methods of an interface. -/
+  | assumption (name interface : String) (laws : List Term)
+  | endpoint (name : String) (peer : Peer)
+  | entity (name : String) (key : Param) (peer : Option Peer) (fields : List Param)
+  | relation (name : String) (keys : List Type') (value : Option Type') (fields : List Param)
+  | state (names : List String) (type : Type')
+  | invariant (law : Law)
+  | curve (name : String) (params : List Param) (level : String) (lets : List (String × Term)) (equation : Term)
+  | function (name : String) (params : List Param) (value : Term)
+  | event (name : String) (inputs : List Param)
+  /-- Signatures, and the values that everybody can read under a name. -/
+  | abi (lines : List External) (views : List (Nat × String × Term))
+  | error (name : String) (inputs : List Param)
+  | creation (head : Head) (body : List Stmt)
+  | transition (name : String) (params : List Param) (body : List Stmt)
+  | method (head : Head) (domain : Option Term) (body : List Stmt)
+  | receive (body : List Stmt)
+  deriving Repr, Inhabited
+
+structure Contract where
+  line : Nat
+  name : String
+  base : Option (String × List String) := none
+  decls : List (Nat × Decl)
+  /-- Interfaces and assumptions declared outside of all contracts. -/
+  shared : List (Nat × Decl) := []
+  deriving Repr, Inhabited
+
+/- ## Words -/
+
+inductive Token where
+  | word (s : String)
+  | text (s : String)
+  | mark (s : String)
+  deriving Repr, DecidableEq, Inhabited
+
+structure Lexeme where
+  token : Token
+  line : Nat
+  deriving Repr, Inhabited
+
+private def wordChar (c : Char) : Bool := c.isAlphanum || c == '_'
+
+private def marks : List (List Char) :=
+  ["==","!=",">=","<=","+=","-=","&&","||"].map String.toList
+
+private inductive Mode where
+  | code | string | comment
+  /-- The second character of a mark that was already produced. -/
+  | second
+
+/-- `word` holds the characters read so far, last one first. -/
+private def scan (line : Nat) (word : List Char) (mode : Mode) :
+    List Char → List Lexeme → Except String (List Lexeme)
+  | [], out => match mode with
+    | .string => throw s!"line {line}: unterminated string"
+    | _ => pure (flush out).reverse
+  | c :: cs, out => match mode with
+    | .second => scan line [] .code cs out
+    | .comment => if c == '\n' then scan (line+1) [] .code cs out else scan line [] .comment cs out
+    | .string =>
+      if c == '"' then scan line [] .code cs (⟨.text (String.ofList word.reverse),line⟩ :: out)
+      else if c.toNat < 32 || c.toNat > 126 then throw s!"line {line}: expected printable ASCII"
+      else scan line (c :: word) .string cs out
+    | .code =>
+      if wordChar c then scan line (c :: word) .code cs out else
+      let out := flush out
+      if c == '\n' then scan (line+1) [] .code cs out
+      else if c.isWhitespace then scan line [] .code cs out
+      else if c == '"' then scan line [] .string cs out
+      else if c == '/' && cs.head? == some '/' then scan line [] .comment cs out
+      else
+        let two := c :: cs.head?.toList
+        if marks.contains two then scan line [] .second cs (⟨.mark (String.ofList two),line⟩ :: out)
+        else scan line [] .code cs (⟨.mark (String.singleton c),line⟩ :: out)
+where
+  flush (out : List Lexeme) : List Lexeme :=
+    if word.isEmpty then out else ⟨.word (String.ofList word.reverse),line⟩ :: out
+
+def tokens (source : String) : Except String (List Lexeme) := scan 1 [] .code source.toList []
+
+/- ## Grammar -/
+
+abbrev P := StateT (List Lexeme) (Except String)
+
+def here : P Nat := do return (← get).head?.elim 0 (·.line)
+def error {α} (message : String) : P α := do
+  match (← get).head? with
+  | some t => throw s!"line {t.line}: {message}"
+  | none => throw s!"end of file: {message}"
+
+def ahead (n : Nat := 0) : P (Option Token) := do return ((← get)[n]?).map (·.token)
+def skip : P Unit := modify (·.drop 1)
+
+/-- The next token is this word or mark. A string never matches. -/
+def sees (s : String) (n : Nat := 0) : P Bool := do
+  return match ← ahead n with
+    | some (.word x) | some (.mark x) => x == s
+    | _ => false
+
+def accept (s : String) : P Bool := do
+  if ← sees s then skip; return true
+  return false
+
+def expect (s : String) : P Unit := do
+  unless ← accept s do error s!"expected {s}"
+
+def reserved : List String :=
+  ["let","require","if","then","else","return","emit","send","call","create","each","in","where",
+   "external","view","payable","constructor","transition","function","curve","state","entity",
+   "relation","endpoint","interface","enum","const","event","error","invariant","receive","contract","abi",
+   "during","true","false","zero","self","msg","block"]
+
+def ident : P String := do
+  match ← ahead with
+  | some (.word x) =>
+    if (x.toList.head?.any Char.isDigit) || reserved.contains x then error s!"expected a name, found {x}"
+    skip
+    return x
+  | _ => error "expected a name"
+
+def plain : P String := do
+  match ← ahead with
+  | some (.word x) => skip; return x
+  | _ => error "expected a word"
+
+private def digits (base : Nat) (cs : List Char) : Option Nat :=
+  if cs.isEmpty then none else
+  cs.foldlM (init := 0) fun n c => do
+    let d ← if c.isDigit then some (c.toNat - 48)
+      else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 87)
+      else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 55) else none
+    if d < base then some (base*n + d) else none
+
+def number (s : String) : Option Nat :=
+  match s.toList with
+  | '0' :: 'x' :: cs => digits 16 cs
+  | cs => digits 10 cs
+
+/-- Items separated by commas up to the closing mark, which is consumed. -/
+def separated {α} (close : String) (item : P α) : Nat → P (List α)
+  | 0 => error "list is too long"
+  | n+1 => do
+    if ← accept close then return []
+    let x ← item
+    if ← accept close then return [x]
+    expect ","
+    return x :: (← separated close item n)
+
+def items {α} (close : String) (item : P α) : P (List α) := separated close item 256
+
+/-- Binding strength of the binary operators. -/
+def strength : String → Option Nat
+  | "||" => some 1
+  | "&&" => some 2
+  | "==" | "!=" | "<" | "<=" | ">" | ">=" => some 3
+  | "+" | "-" => some 4
+  | "*" | "/" | "%" => some 5
+  | "^" => some 6
+  | _ => none
+
+mutual
+/-- An expression whose operators bind at least as strongly as `level`. -/
+def term (level : Nat) : Nat → P Term
+  | 0 => error "expression is nested too deeply"
+  | n+1 => do
+    if ← accept "if" then
+      let c ← term 1 n
+      expect "then"
+      let x ← term 1 n
+      expect "else"
+      return .ite c x (← term 1 n)
+    let x ← if ← accept "!" then return .not (← term 7 n) else postfix' (← atom n) n
+    operators level x n
+
+def operators (level : Nat) (x : Term) : Nat → P Term
+  | 0 => error "expression is too long"
+  | n+1 => do
+    let some (.mark op) ← ahead | return x
+    let some s := strength op | return x
+    if s < level then return x
+    skip
+    -- Powers associate to the right, the others to the left. Comparisons do not chain.
+    let y ← term (if op == "^" then s else s+1) n
+    let xy := Term.bin op x y
+    if s == 3 then operators' level xy n else operators level xy n
+
+/-- After a comparison only weaker operators may follow. -/
+def operators' (level : Nat) (x : Term) : Nat → P Term
+  | 0 => error "expression is too long"
+  | n+1 => do
+    if let some (.mark op) ← ahead then
+      if strength op == some 3 then error "comparisons cannot be chained"
+    operators level x n
+
+def atom : Nat → P Term
+  | 0 => error "expression is nested too deeply"
+  | n+1 => do
+    match ← ahead with
+    | some (.text s) => skip; return .text s
+    | some (.mark "(") =>
+      skip
+      match ← items ")" (term 1 n) with
+      | [x] => return x
+      | xs => return .tuple xs
+    | some (.mark "[") => skip; return .vector (← items "]" (term 1 n))
+    | some (.word x) =>
+      if x.toList.head?.any Char.isDigit then
+        let some k := number x | error s!"bad number {x}"
+        skip
+        return if x.startsWith "0x" && x.length == 42 then .address k else .num k
+      let over ← sees "in" 2
+      if ["each","sum","product"].contains x && over then
+        skip
+        let i ← ident
+        expect "in"
+        let set ← ident
+        expect "{"
+        let body ← term 1 n
+        expect "}"
+        return .over x i set body
+      if ["true","false","zero","self","msg","block"].contains x then skip; return .name x
+      let x ← ident
+      if ← accept "(" then return .app x (← items ")" (term 1 n))
+      return .name x
+    | _ => error "expected an expression"
+
+def postfix' (x : Term) : Nat → P Term
+  | 0 => error "expression is too long"
+  | n+1 => do
+    if ← accept "[" then
+      let i ← term 1 n
+      expect "]"
+      return ← postfix' (.at x i) n
+    if ← accept "." then
+      let f ← plain
+      if ← accept "(" then return .invoke x f (← items ")" (term 1 n))
+      return ← postfix' (.field x f) n
+    return x
+end
+
+def depth : Nat := 512
+def expression : P Term := term 1 depth
+/-- A name with its indices, fields or arguments, without operators. -/
+def place : P Term := do postfix' (← atom depth) depth
+
+def type' : P Type' := do
+  let name ← plain
+  let size ← if ← accept "[" then
+      let n ← plain
+      expect "]"
+      pure (some n)
+    else pure none
+  return ⟨name,size⟩
+
+/-- `x: T`, `x`, and inside events also `T`, `indexed T` and `x: indexed T`. -/
+def param (typeOnly : Bool) : P Param := do
+  if typeOnly then
+    let named ← sees ":" 1
+    let name ← if named then do let x ← ident; expect ":"; pure x else pure ""
+    let indexed ← accept "indexed"
+    return ⟨name,some (← type'),indexed⟩
+  let name ← ident
+  if ← accept ":" then return {name, type := some (← type')}
+  return {name}
+
+def params (typeOnly := false) : P (List Param) := do
+  expect "("
+  items ")" (param typeOnly)
+
+/- ### Statements -/
+
+private def choice : P (Option String) := do
+  if ← accept "?" then return some "only"
+  for how in ["min","max"] do
+    if (← sees how) && (← sees "?" 1) then
+      skip; skip
+      return some how
+  return none
+
+def source : P Source := do
+  if let some how ← choice then
+    if ← accept "{" then
+      let test ← expression
+      expect "}"
+      return .choose how (some test)
+    return .choose how none
+  if ← accept "call" then
+    let t ← place
+    let value ← if (← sees "value") then do skip; some <$> expression else pure none
+    let during ← if ← accept "during" then do expect "("; items ")" ident else pure []
+    return .call t value during
+  if ← accept "create" then
+    let name ← ident
+    expect "("
+    let args ← items ")" expression
+    let value ← if (← sees "value") then do skip; some <$> expression else pure none
+    return .create name args value
+  return .term (← expression)
+
+private def why : P (Option Why) := do
+  unless ← accept "else" do return none
+  if let some (.text s) ← ahead then
+    skip
+    return some {text := some s}
+  let name ← ident
+  expect "("
+  return some {name, args := ← items ")" expression}
+
+/-- Try `first`. If it fails, start again with `second`. -/
+private def orElse {α} (first second : P α) : P α := fun ts =>
+  match first ts with
+  | .ok r => .ok r
+  | .error _ => second ts
+
+/-- A word that is also free as a name. It is one if an index, a field, arguments or a change follow. -/
+private def acceptWord (word : String) : P Bool := do
+  if (← sees word) && !(← ["(","[",".","=","+=","-="].anyM (sees · 1)) then
+    skip
+    return true
+  return false
+
+/-- `receive n of token from x` and `pay n of token to x` stand for the ERC-20 transfer and the
+    demand that it succeeds. Without `x` it is the caller. -/
+private def payment (line : Nat) (incoming : Bool) : P Stmt := do
+  let amount ← expression
+  expect "of"
+  let token ← place
+  let other ← if ← acceptWord (if incoming then "from" else "to") then expression
+    else pure (.field (.name "msg") "sender")
+  return .require line (.call (if incoming then .invoke token "transferFrom" [other,.name "self",amount]
+    else .invoke token "transfer" [other,amount]) none []) none
+
+mutual
+def statement : Nat → P Stmt
+  | 0 => error "statements are nested too deeply"
+  | n+1 => do
+    let line ← here
+    if ← accept "let" then
+      let names ← if ← accept "(" then items ")" ident else return ← binding line (← ident) n
+      expect "="
+      return .bind line names none (← source)
+    if ← accept "require" then
+      let test ← source
+      return .require line test (← why)
+    if ← accept "emit" then
+      let name ← ident
+      expect "("
+      return .emit line name (← items ")" expression)
+    if ← accept "send" then
+      expect "("
+      let to ← expression
+      expect ","
+      let amount ← expression
+      expect ")"
+      return .send line to amount
+    if ← accept "if" then
+      let test ← expression
+      expect "{"
+      let yes ← block n
+      let no ← if ← accept "else" then
+          if ← sees "if" then List.singleton <$> statement n
+          else do expect "{"; block n
+        else pure []
+      return .branch line test yes no
+    if ← accept "each" then
+      let i ← ident
+      expect "in"
+      let set ← ident
+      expect "{"
+      return .each line i set (← block n)
+    if ← accept "invariant" then return .want line (← expression)
+    if ← accept "receive" then return ← payment line true
+    if ← acceptWord "pay" then return ← payment line false
+    if ← accept "return" then return .ret line (← source)
+    if (← sees "call") || (← sees "create") then return .perform line (← source)
+    let place ← place
+    for op in ["=","+=","-="] do
+      if ← accept op then return .assign line place op (← source)
+    return .perform line (.term place)
+
+/-- After `let x`. -/
+def binding (line : Nat) (x : String) : Nat → P Stmt
+  | 0 => error "statements are nested too deeply"
+  | n+1 => do
+    let type ← if ← accept ":" then some <$> type' else pure none
+    expect "="
+    let direct : P Stmt := do return .bind line [x] type (← source)
+    unless ← sees "each" do return ← direct
+    orElse direct do
+      expect "each"
+      let i ← ident
+      expect "in"
+      let set ← ident
+      expect "{"
+      return .gather line x i set (← block n)
+
+/-- Statements up to the closing brace. -/
+def block : Nat → P (List Stmt)
+  | 0 => error "block is too long"
+  | n+1 => do
+    if ← accept "}" then return []
+    let s ← statement n
+    return s :: (← block n)
+end
+
+def body : P (List Stmt) := do expect "{"; block depth
+
+/- ### Declarations -/
+
+private def peer : P Peer := do
+  let interface ← ident
+  for how in ["assumed","certified"] do
+    if ← accept how then return ⟨interface,some (how,← ident)⟩
+  return ⟨interface,none⟩
+
+private def outputs : P (Option (List Type')) := do
+  unless ← accept ":" do return none
+  if ← accept "(" then return some (← items ")" type')
+  return some [← type']
+
+private def head (typeOnly : Bool) : P Head := do
+  let view ← accept "view"
+  let payable ← accept "payable"
+  return {name := ← ident, params := ← params typeOnly, outputs := ← outputs, view, payable}
+
+/-- `uint256`, `uint256[3]`, `(uint256,uint256)` or `bool?`. -/
+private def abiType : P String := do
+  if ← accept "(" then return s!"({String.intercalate "," (← items ")" plain)})"
+  let name ← plain
+  let size ← if ← accept "[" then do let n ← plain; expect "]"; pure s!"[{n}]" else pure ""
+  return name ++ size ++ (if ← accept "?" then "?" else "")
+
+/-- `x = value`, or `x` for `x = x`. -/
+private def shown (line : Nat) : P (Nat × String × Term) := do
+  let x ← ident
+  return (line,x,← if ← accept "=" then expression else pure (.name x))
+
+private def shownRow (line : Nat) : Nat → P (List (Nat × String × Term))
+  | 0 => error "too many names"
+  | n+1 => do
+    let x ← shown line
+    if ← accept "," then return x :: (← shownRow line n)
+    return [x]
+
+private def external : P External := do
+  let line ← here
+  let event ← accept "event"
+  let name ← if ← accept "constructor" then pure "constructor" else ident
+  let name ← if ← accept "." then (fun m => s!"{name}.{m}") <$> ident else pure name
+  expect "("
+  let inputs ← items ")" do return (← accept "indexed",← abiType)
+  let outputs ← if ← accept ":" then
+      if ← accept "(" then some <$> items ")" abiType else some <$> List.singleton <$> abiType
+    else pure none
+  return ⟨line,event,name,inputs,outputs⟩
+
+/-- `item` repeated up to the closing brace. -/
+private def many {α} (item : P α) : Nat → P (List α)
+  | 0 => error "too many declarations"
+  | n+1 => do
+    if ← accept "}" then return []
+    let x ← item
+    return x :: (← many item n)
+
+private def braces {α} (item : P α) : P (List α) := do expect "{"; many item 1024
+
+private def law : P Law := do
+  if (← sees "each") && (← sees ":" 2) then
+    skip
+    let x ← ident
+    expect ":"
+    let t ← ident
+    expect ","
+    return .every x t (← expression)
+  if (← sees "sum") && (← sees "(" 1) then
+    skip; skip
+    let t ← place
+    expect ")"
+    unless (← accept "=") || (← accept "==") do error "expected ="
+    return .sum t (← expression)
+  if (← sees "nondecreasing") && (← sees "(" 1) then
+    skip; skip
+    let t ← expression
+    expect ")"
+    return match t with
+      | .bin "/" a b => .grows a b
+      | t => .grows t (.num 1)
+  return .holds (← expression)
+
+private def bindings : Nat → P (List (String × Term))
+  | 0 => error "too many bindings"
+  | n+1 => do
+    unless ← accept "let" do return []
+    let x ← ident
+    expect "="
+    let t ← expression
+    return (x,t) :: (← bindings n)
+
+private def names : Nat → P (List String)
+  | 0 => error "too many names"
+  | n+1 => do
+    let x ← ident
+    if ← accept "," then return x :: (← names n)
+    return [x]
+
+private def fieldRow : P (List Param) := do
+  let xs ← names 64
+  expect ":"
+  let t ← type'
+  return xs.map fun name => {name, type := some t}
+
+def declaration : P Decl := do
+  let word ← plain
+  match word with
+  | "const" =>
+    let x ← ident
+    let set ← if ← accept "[" then do let s ← ident; expect "]"; pure (some s) else pure none
+    expect "="
+    return .const x set (← expression)
+  | "enum" =>
+    let name ← ident
+    expect "{"
+    return .enum name (← items "}" ident)
+  | "interface" =>
+    let name ← ident
+    return .interface name (← braces do let _ ← accept "external"; head true)
+  | "assumption" =>
+    let name ← ident
+    expect "of"
+    return .assumption name (← ident) (← braces expression)
+  | "endpoint" =>
+    let name ← ident
+    expect "using"
+    return .endpoint name (← peer)
+  | "entity" =>
+    let name ← ident
+    let [key] ← params | error "an entity has one key"
+    let peer ← if ← accept "using" then some <$> peer else pure none
+    return .entity name key peer (← braces fieldRow).flatten
+  | "relation" =>
+    let name ← ident
+    expect "("
+    let keys ← items ")" type'
+    expect ":"
+    if ← sees "{" then return .relation name keys none (← braces fieldRow).flatten
+    return .relation name keys (some (← type')) []
+  | "state" =>
+    let xs ← names 64
+    expect ":"
+    return .state xs (← type')
+  | "invariant" => return .invariant (← law)
+  | "curve" =>
+    let name ← ident
+    let ps ← params
+    expect "="
+    let level ← ident
+    expect "{"
+    let lets ← bindings 64
+    let equation ← expression
+    expect "}"
+    return .curve name ps level lets equation
+  | "function" =>
+    let name ← ident
+    let ps ← params
+    expect "="
+    return .function name ps (← expression)
+  | "event" => return .event (← ident) (← params true)
+  | "error" => return .error (← ident) (← params true)
+  | "abi" =>
+    let rows ← braces do
+      let line ← here
+      if ← accept "view" then return (none,← shownRow line 64) else return (some (← external),[])
+    return .abi (rows.filterMap (·.1)) (rows.flatMap (·.2))
+  | "constructor" =>
+    let ps ← params
+    let payable ← accept "payable"
+    return .creation {name := "constructor", params := ps, payable} (← body)
+  | "transition" => return .transition (← ident) (← params) (← body)
+  | "external" =>
+    let h ← head false
+    let domain ← if ← accept "where" then some <$> expression else pure none
+    let line ← here
+    if ← accept "=" then return .method h domain [.ret line (← source)]
+    return .method h domain (← body)
+  | "receive" =>
+    expect "("
+    expect ")"
+    return .receive (← body)
+  | "guard" => error "calls are closed to reentry by default, remove the guard declaration"
+  | _ => error s!"unknown declaration {word}"
+
+def contract : P Contract := do
+  if ← sees "import" then error "imports come first"
+  let line ← here
+  expect "contract"
+  let name ← ident
+  let base ← if ← accept "extends" then
+      let b ← ident
+      let without ← if ← accept "except" then do expect "("; items ")" ident else pure []
+      pure (some (b,without))
+    else pure none
+  return {line, name, base, decls := ← braces do return (← here, ← declaration)}
+
+/-- Claims about a contract that should follow from its specification. -/
+structure Property where
+  line : Nat
+  name : String
+  contract : String
+  /-- The last part names the methods that a claim leaves out. -/
+  claims : List (Nat × Law × List String)
+  deriving Repr, Inhabited
+
+private def property : P Property := do
+  let line ← here
+  expect "property"
+  let name ← ident
+  expect "of"
+  return {line, name, contract := ← ident, claims := ← braces do
+    let line ← here
+    let l ← law
+    let free ← if l matches .grows .. then
+        if ← accept "except" then do expect "("; items ")" ident else pure []
+      else pure []
+    return (line,l,free)}
+
+structure File where
+  shared : List (Nat × Decl) := []
+  contracts : List Contract := []
+  properties : List Property := []
+
+private def topLevel : Nat → File → P File
+  | 0, _ => error "too many contracts"
+  | n+1, f => do
+    if (← get).isEmpty then return f
+    if (← sees "interface") || (← sees "assumption") then
+      topLevel n {f with shared := f.shared ++ [(← here,← declaration)]}
+    else if ← sees "property" then topLevel n {f with properties := f.properties ++ [← property]}
+    else topLevel n {f with contracts := f.contracts ++ [← contract]}
+
+/-- Interfaces outside of all contracts belong to each of them. -/
+def read (source : String) : Except String File := do
+  let last := (source.toList.filter (· == '\n')).length + 1
+  match (topLevel 64 {}).run (← tokens source) with
+  | .ok (f,_) => return {f with contracts := f.contracts.map ({· with shared := f.shared})}
+  | .error e => throw (if e.startsWith "end of file" then s!"line {last}: {e}" else e)
+
+/-- All contracts of a file. The last one is the subject, the others may be
+    extended or created by it. A certificate of a contract says nothing about
+    properties, so they cannot stand in its source. -/
+def parse (source : String) : Except String (List Contract) := do
+  let f ← read source
+  if let some x := f.properties.head? then
+    throw s!"line {x.line}: a property needs a file of its own that imports {x.contract}"
+  return f.contracts
+
+end Hence.Core.Spec.Surface

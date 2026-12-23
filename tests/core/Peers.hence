@@ -1,0 +1,17 @@
+// Calls to addresses that may have no code, with every kind of answer.
+contract Peers {
+  interface P {
+    ping()
+    ok(): bool
+    n(): UInt
+    maybe(): bool
+  }
+  endpoint T using P
+  state hits: UInt
+  external a(t: T) { call t.ping() hits += 1 }
+  external b(t: T) { require call t.ok() hits += 1 }
+  external d(t: T) { require call t.maybe() hits += 1 }
+  external c(t: T) { let x = call t.n() hits += x }
+  // An empty answer counts as true.
+  abi { P.maybe(): bool? }
+}

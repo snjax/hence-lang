@@ -7,6 +7,14 @@ set_option linter.unusedVariables false
 set_option maxRecDepth 10000
 namespace Hence.Core.Tactic.Tests
 
+/-! Products with a bounded sum. -/
+
+example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2500 := by core_arith
+example (l r : Nat) (h : l+r ≤ 100) : l*r ≤ 2500 := by core_arith
+example (l r : Nat) (h : l+r ≤ 101) : r*l ≤ 2550 := by core_arith
+example (l r w : Nat) (hl : l < modulus) (hr : r < modulus) (h : ¬100 < l+r) (hw : w = r*l % modulus) :
+  w ≤ 2500 := by core_arith
+
 /-! Checks, fees, shares and packed fields. -/
 
 -- token
@@ -142,5 +150,9 @@ example (x y s b : Nat) (hx : 0 < x) (hy : 0 < y) (hs : 0 < s) (h : IsMax (fun b
 /-- error: core_arith: the condition is false for -/
 #guard_msgs (error, substring := true) in
 example (g f : Nat) (hf : f ≤ 10^11) (hg : g ≤ 10^30) : (g + modulus - g*f%modulus/10^10)%modulus = g - g*f/10^10 := by core_arith
+-- a product with a bounded sum, one below its largest value
+/-- error: core_arith: the condition is false for -/
+#guard_msgs (error, substring := true) in
+example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2499 := by core_arith
 
 end Hence.Core.Tactic.Tests

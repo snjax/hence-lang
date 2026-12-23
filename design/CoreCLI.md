@@ -10,13 +10,15 @@ Status: **plan**. Nothing here is implemented in [scripts/hence.py](../scripts/h
 | `hence build SOURCE PACKAGE --engine core` | Creates and verifies a package. Prints the gas bounds and the storage bound |
 | `hence verify SOURCE PACKAGE --engine core` | Rebuilds the claim from the source and the bytes. Hints and reports in the package are not trusted |
 
-`--block-gas-limit N` changes the limit from 30,000,000. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
+`build` and `verify` also accept `--callee SOURCE PACKAGE` for every contract that the source calls as `certified` or creates. Each of these packages is verified against its source.
+
+`--block-gas-limit N` sets the gas limit of one transaction, 16,777,216 by default. There is no option to skip the gas bound. Options of other profiles are errors, not ignored.
 
 `hence` keeps exit code 1 for errors and passes on code 3 when the checker rejects a package, so a script can tell a failed proof from a broken installation.
 
 ## Where the code goes
 
-1. Add `core` to `ENGINES`, and `--block-gas-limit` to `build` and `verify`.
+1. Add `core` to `ENGINES`, and `--block-gas-limit` and `--callee` to `build` and `verify`.
 2. In `main`, reject every option Core does not define. One allowlist is enough, because the list of legacy options is closed.
 3. In `perform`, dispatch to `core.py` before `discover`. The source is already copied to a private file at that point, so parsing and proving read the same bytes.
 4. Render the revert table in one function used by both `explain` and `build`.
@@ -47,10 +49,10 @@ redeem(address,uint256) -> bool
     gas           less than the proved bound, printed by build
 ```
 
-The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solution`, `result-width`, `abi`, `static-write`, `reentry`, `external-call` and `gas`. The list comes from the specification, so it is available before a build. The certificate then says that the bytes revert in no other case.
+The kinds are those of the Core suite: `require`, `debit`, `undefined`, `no-solution`, `result-width`, `abi`, `static-write`, `reentry`, `external-call` and `gas`. The list comes from the specification, so it is available before a build. At that point it can include conditions that never occur, such as a sum that always fits. The certificate lists only the conditions that the proof did not rule out, and says that the bytes revert in no other case. `build` prints that shorter list.
 
 ## Open questions
 
 * **Trust options.** Core may use native evaluation and both solvers by default. Decide whether `--trust` narrows that set or disappears. The report lists what a proof used in either case.
-* **`prove`.** Properties of the model alone need a front end for Core specifications. No milestone covers this yet.
-* **`upgrade`.** The same applies to migrations.
+* **`prove`.** Properties of the model alone need a front end for Core specifications. The `property` milestone needs it.
+* **`upgrade`.** The `upgrade` milestone needs a command that verifies a migration between two packages.

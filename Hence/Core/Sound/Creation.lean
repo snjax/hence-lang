@@ -1,0 +1,193 @@
+import Hence.Core.Sound.Package
+
+/-! A symbolic run of the initcode certifies the creation.
+
+The same executor explores constructors. Its code is the fixed initcode, and
+the arguments follow it as unknown bytes. -/
+namespace Hence.Core
+open EVM (Bytes Hash modulus)
+open World hiding Bytes
+open World.Execution Storage Sound
+
+theorem Order.entry_state (o : Order) (c : Bytes) :
+    (o.entry c).ledger.state = o.world.ledger.state := by
+  change (o.world.ledger.transfer _ _ _).state = _
+  unfold World.Calls.Ledger.transfer
+  split <;> rfl
+
+theorem Order.Lawful.wf [Hash] {o : Order} {c : Bytes} {asked : List Bytes} (ok : o.Lawful)
+    (small : c.length < modulus) : (Exec.entryVal asked (o.entry c) (o.frame c)).WF := by
+  refine ⟨Nat.lt_of_le_of_lt (Nat.sub_le ..) ok.gas,
+    Nat.lt_of_le_of_lt (Nat.le_trans ok.funds (le_supply _ _)) ok.ether,fun b => ?_,
+    fun _ => Nat.two_pow_pos 256,fun _ k _ => ?_,fun _ k _ => ?_⟩
+  · cases b with
+    | data => exact Nat.two_pow_pos 256
+    | code =>
+      change (if o.me = o.me then c else _).length < _
+      rw [ite_eq_left rfl]; exact small
+    | reply => exact Nat.two_pow_pos 256
+  · change (o.entry c).ledger.state.current o.me k < _
+    rw [o.entry_state,ok.storage]; exact Nat.two_pow_pos 256
+  · change (o.entry c).ledger.state.transient o.me k < _
+    rw [o.entry_state,ok.transient]; exact Nat.two_pow_pos 256
+
+namespace Exec
+
+/-- What remains to be shown about one leaf of the initcode. `σ` ranges over
+    all worlds, senders, values and arguments, and over all hashes without a
+    collision in the history. -/
+def Leaf.Begins (P : Package) [Hash] (l : Leaf) (σ : Val) (o : Order) : Prop :=
+  let flow := P.spec.create (ctx σ.base σ.frame) o.args
+  match l.kind with
+  | .fault => False
+  | .reverted => ∃ why, flow.Fails why ∧ l.data.den σ = Abi.failure P.spec why
+  | .returned => l.data.den σ = P.runtime ∧ ∃ r, flow = .done r ∧ Spec.Valid P.spec r.state ∧
+      l.state.logs.reverse.map (SLog.den σ) = r.logs.map (Abi.log P.spec σ.frame.owner.val) ∧
+      Represents P.layout σ.asked (l.state.writes.over σ fun _ => 0) (P.cells r.state)
+
+structure Leaf.Presumes (P : Package) (init : Bytes) [H : Hash] (l : Leaf) (σ : Val) (o : Order) :
+    Prop where
+  wf : σ.WF
+  path : l.state.holds σ
+  base : σ.base = o.entry (P.initcode init o)
+  frame : σ.frame = o.frame (P.initcode init o)
+  lawful : o.Lawful
+  args : Spec.accepts P.spec.creation.inputs o.args = true
+  asks : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked
+  safe : ¬ Collides H P.layout.fieldBits σ.asked
+  tick : P.Ticks (blockTime σ.base)
+
+def Leaf.Builds (P : Package) (init : Bytes) (l : Leaf) : Prop :=
+  ∀ [Hash] (σ : Val) (o : Order), l.Presumes P init σ o → l.Begins P σ o
+
+end Exec
+
+/-- The computed part of a creation certificate and its proof obligations.
+    `need` covers every path and the deposit of the code. -/
+structure Package.Built (P : Package) (init : Bytes) (need : Nat) : Prop where
+  /-- A longer initcode is never valid. The arguments count as well. -/
+  size : init.length + 32 * Abi.words P.spec.creation.inputs ≤ 49152
+  deposit : EVM.Deployment.validCode P.runtime = true
+  explored : ∃ n ls, Exec.exec (Exec.Code.ofBytes init) n {} = .ok ls ∧
+    ∀ l ∈ ls, l.plain = true ∧ l.state.need ≤ need ∧
+      l.state.cost + EVM.Deployment.deposit P.runtime ≤ need ∧ l.Builds P init
+
+theorem Package.Built.constructor {P : Package} {init : Bytes} {need : Nat}
+    (built : P.Built init need) : P.Constructor init need where
+  creates := by
+    intro H asked o ok args tick known safe
+    obtain ⟨n,ls,run_,good⟩ := built.explored
+    unfold birth
+    unfold birthGame at known
+    split
+    next bad =>
+      have := built.size
+      rw [Package.initcode_length args] at bad
+      exact ⟨_,rfl,.invalid (by omega)⟩
+    next fits =>
+    rw [ite_eq_right fits,Game.asked_bind,Game.asked,List.append_nil] at known
+    let c := P.initcode init o
+    let j := o.entry c
+    let f := o.frame c
+    have small : c.length ≤ 49152 := by
+      change (P.initcode init o).length ≤ _; omega
+    have paid : o.intrinsic c ≤ o.gas := by
+      change o.intrinsic (P.initcode init o) ≤ _; omega
+    have spare : f.gas = o.gas - o.intrinsic c := rfl
+    have image_ : Execution.image (start j f) = c := ite_eq_left rfl
+    have accounts : j.ledger.state = o.world.ledger.state := o.entry_state c
+    have blank : j.ledger.state.current o.me = fun _ => 0 := by rw [accounts]; exact ok.storage
+    have clear : j.ledger.state.transient o.me = fun _ => 0 := by rw [accounts]; exact ok.transient
+    have wf : (Exec.entryVal asked j f).WF := ok.wf (Nat.lt_of_le_of_lt small (by decide))
+    obtain ⟨σ,ag,wf',l,mem,holds,ends⟩ := Exec.exec_sound rfl run_ wf (fun _ m => absurd m List.not_mem_nil)
+      (Nat.succ_pos 0) (by rw [image_]; exact Exec.Code.ofBytes_for init _) (Exec.entry_rep []) j known
+    have frame : σ.frame = f := ag.frame
+    have base : σ.base = j := ag.base
+    have asks : σ.asked = asked := ag.asked
+    obtain ⟨plain,cap,price,builds⟩ := good l mem
+    simp only [Exec.Leaf.plain,Bool.and_eq_true,decide_eq_true_eq,List.isEmpty_iff] at plain
+    obtain ⟨⟨ep,out⟩,tw⟩ := plain
+    have low {k : Nat} (h : f.gas < k) (le : k ≤ need) :
+        o.gas < o.intrinsic (P.initcode init o) + need := by
+      change o.gas < o.intrinsic c + need
+      omega
+    have leaf (links : ∀ a ∈ l.state.asks, a.bytes σ ∈ σ.asked) : l.Begins P σ o :=
+      builds σ o ⟨wf',holds,base,frame,ok,args,links,by rw [asks]; exact safe,by
+        rw [base]; change P.Ticks j.ledger.state.timestamp.val; rw [accounts]; exact tick⟩
+    change ∃ b, Birth.settle o.me (eval j (start j f)) = some b ∧ _
+    cases ends with
+    | short stop less =>
+      rw [stop]
+      exact ⟨_,rfl,.short (low (frame ▸ less) cap)⟩
+    | fault _ at_ kind =>
+      have := leaf at_.links.asks
+      simp only [Exec.Leaf.Begins,kind] at this
+    | done q left at_ seen kind stop spent =>
+      have links := at_.links
+      have g := leaf links.asks
+      rw [stop]
+      cases k : l.kind with
+      | fault => exact absurd k kind
+      | reverted =>
+        simp only [Exec.Leaf.Begins,k,frame,base] at g
+        obtain ⟨why,flow,data⟩ := g
+        refine ⟨.failed (l.data.den σ),rfl,?_⟩
+        rw [data]
+        exact .failed why ⟨0,_,Exec.after_nil _,flow⟩
+      | returned =>
+        simp only [Exec.Leaf.Begins,k,frame,base,asks] at g
+        obtain ⟨data,r,flow,valid,logs,rep⟩ := g
+        change ∃ b, (if EVM.Deployment.validCode (l.data.den σ) = true ∧
+          EVM.Deployment.deposit (l.data.den σ) ≤ left then
+            some (Birth.created (deposited o.me (l.data.den σ) q.journal)) else some .exhausted) =
+          some b ∧ _
+        rw [data]
+        by_cases enough : EVM.Deployment.deposit P.runtime ≤ left
+        · rw [ite_eq_left ⟨built.deposit,enough⟩]
+          have cur : q.journal.ledger.state.current o.me = l.state.writes.over σ fun _ => 0 := by
+            have := links.store
+            rw [ep,frame] at this
+            refine this.trans ?_
+            change l.state.writes.over σ ((σ.world 0).ledger.state.current σ.frame.owner) = _
+            rw [show σ.world 0 = j from base,frame]
+            exact congrArg _ blank
+          have tran : q.journal.ledger.state.transient o.me = fun _ => 0 := by
+            have := links.tstore
+            rw [ep,frame,tw] at this
+            refine this.trans ?_
+            change (σ.world 0).ledger.state.transient σ.frame.owner = _
+            rw [show σ.world 0 = j from base,frame]
+            exact clear
+          refine ⟨_,rfl,.done _ r ⟨_,Exec.after_nil _,flow⟩ ?_ ⟨ite_eq_left rfl,?_,?_,?_,?_,valid⟩⟩
+          · refine links.logs.trans ?_
+            rw [out,show σ.world 0 = j from base,accounts,logs]
+            rfl
+          · intro x _
+            change q.journal.ledger.state.current o.me x < _
+            rw [cur]
+            have : ∀ ws : Exec.Writes, ws.over σ (fun _ => 0) x < modulus := by
+              intro ws
+              induction ws with
+              | nil => exact Nat.two_pow_pos 256
+              | cons w ws ih =>
+                change (if x = w.1.den σ then w.2.den σ else _) < _
+                split
+                · exact Exec.W.den_lt wf' _
+                · exact ih
+            exact this _
+          · intro x _
+            change q.journal.ledger.state.transient o.me x < _
+            rw [tran]; exact Nat.two_pow_pos 256
+          · unfold Package.lock
+            split
+            · rfl
+            · change q.journal.ledger.state.transient o.me _ = 0
+              rw [tran]
+          · change Represents _ _ (q.journal.ledger.state.current o.me) _
+            rw [cur]; exact rep
+        · rw [ite_eq_right (fun h => enough h.2)]
+          rw [frame] at spent
+          exact ⟨_,rfl,.short (low (k := l.state.cost + EVM.Deployment.deposit P.runtime)
+            (by omega) price)⟩
+
+end Hence.Core

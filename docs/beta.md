@@ -1,6 +1,6 @@
 # Moving to the beta
 
-The beta is not released. Its [engine](../design/Core.md) has not certified a contract yet, so there is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
+The beta is not released. Its [engine](../design/Core.md) has verified two small contracts in development, but no milestone has passed yet. There is nothing to upgrade to. This page helps you write alpha specifications that will need few changes, and lists the planned differences. Follow the [milestones](../BETA.md#milestones) for progress.
 
 ## What you can do now
 
@@ -13,11 +13,13 @@ The beta is not released. Its [engine](../design/Core.md) has not certified a co
 
 ## Planned differences
 
+The [Core language](core-language.md) page describes the source format of the beta.
+
 | Topic | Alpha.3 | Beta (pending) |
 | --- | --- | --- |
 | Engine | Chosen from about twenty profiles | One engine. Alpha profiles remain as regressions |
 | Approvals in `Token.hence` | Indexed build: a new spender can be refused when all IDs are taken. Account book: histories assume separated keys | Neither the refusal nor the assumption. A proved bound on hash collisions |
-| Gas | `--qualify` or `--gas` on request | Every build proves a bound within a block limit |
+| Gas | `--qualify` or `--gas` on request | Every build proves a bound within the transaction gas limit |
 | Reverts | For Auto, `explain` lists guards and implicit arithmetic conditions. Other profiles print less | `explain` lists every condition of every method in one format, with source lines |
 | Iterative formulas | `solver`, `prepared` and `pipeline` sources with a limit and a tolerance | An equation in the source. The compiler proves that its own search finds the solution |
 | Unrepresentable values | The build fails, sometimes with an example | The build fails and shows a reachable state |
@@ -26,5 +28,7 @@ The beta is not released. Its [engine](../design/Core.md) has not certified a co
 ## Spelling
 
 `UInt` is the number type. Older sources with `Nat` still parse in alpha.3 and mean the same. Use `UInt` in new files.
+
+Core has no `pure`, `formula` or iteration limits, and it writes ABI types in a section of their own. From a checkout of the repository, `python3 scripts/core_migrate.py OUT FILE.hence` writes a converted copy to the folder `OUT` if only such names change. Otherwise it says what you have to decide. [Sources of the older engines](../examples/core/README.md#sources-of-the-older-engines) lists the usual reasons.
 
 For the step from alpha.2 to alpha.3, see the [alpha release notes](alpha.md#upgrading-from-alpha2).

@@ -1,0 +1,462 @@
+import Hence.Core.Spec.Resolve
+
+/-!
+The specification of a whole source file. `Spec.parse` is the only entry point
+that a certificate needs.
+-/
+namespace Hence.Core.Spec.Resolve
+open Surface (Term Type' Param Source Stmt Head Peer Law Decl Contract)
+
+/-- Declarations of an extended contract come first. -/
+def inherited (all : List Contract) : Nat → Contract → M (List (Nat × Decl))
+  | 0, _ => throw "circular extends"
+  | n+1, c => match c.base with
+    | none => pure c.decls
+    | some (name,without) => do
+      let some b := all.find? (·.name == name) | throw s!"unknown contract {name}"
+      let rows ← inherited all n b
+      let named (x : String) : Decl → Bool
+        | .method h .. => h.name == x
+        | .event e _ | .error e _ => e == x
+        | _ => false
+      for x in without do
+        unless rows.any (named x ·.2) do throw s!"{name} has no {x}"
+      return rows.filter (fun (_,d) => !without.any (named · d)) ++ c.decls
+
+def inherit (all : List Contract) (c : Contract) : M (List (Nat × Decl)) :=
+  return c.shared ++ (← inherited all 16 c)
+
+private def unique (what : String) (xs : List (Nat × String)) : M Unit := do
+  let mut seen : List String := []
+  for (line,x) in xs do
+    if seen.contains x then throw s!"line {line}: {what} {x} is declared twice"
+    seen := x :: seen
+
+/-- Everything that an expression can call by name. -/
+private def named : Decl → List String
+  | .const x _ _ | .curve x .. | .function x _ _ | .transition x _ _ | .endpoint x _ => [x]
+  | .enum x members => x :: members
+  | .state xs _ => xs
+  | .entity x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
+  | .relation x _ _ fields => x :: fields.map (s!"{x}.{·.name}")
+  | _ => []
+
+private def trustOf : Option (String × String) → Trust
+  | none => .abi
+  | some ("assumed",x) => .assumed x (.lit 1)
+  | some (_,x) => .certified x
+
+/-- Names of types may be used before their declaration. -/
+def types (rows : List (Nat × Decl)) : M Globals := do
+  let mut g : Globals := {abi := rows.flatMap fun | (_,.abi xs _) => xs | _ => []}
+  for (line,d) in rows do
+    if let .enum name xs := d then
+      if xs.isEmpty then throw s!"line {line}: {name} is empty"
+      g := {g with
+        enums := (name,xs) :: g.enums
+        consts := xs.zipIdx.map (fun (x,k) => (x,value (.index name) (.lit k))) ++ g.consts}
+  let address : Resolved := ⟨⟨.address,none⟩,.address,.address⟩
+  -- Interfaces can mention each other, so their names come before their methods.
+  for (line,d) in rows do
+    match d with
+    | .endpoint name _ => g := {g with types := (name,⟨address,false,none⟩) :: g.types}
+    | .entity name key _ _ =>
+      let some t := key.type | throw s!"line {line}: the key of an entity needs a type"
+      let key ← locate line ({g with types := []}.resolve t)
+      g := {g with types := (name,⟨key,true,none⟩) :: g.types}
+    | _ => pure ()
+  let mut interfaces : List (String × List PeerMethod) := []
+  for (line,d) in rows do
+    if let .interface name heads := d then
+      let ms ← locate line do heads.mapM fun h => do
+        let (inputs,ins) ← g.signature h.params
+        let (outputs,outs) ← g.signature ((h.outputs.getD []).map fun t => {type := some t})
+        let (inputs,outputs) ← g.travels true s!"{name}.{h.name}" inputs outputs
+        return {sig := ⟨h.name,inputs,outputs,h.view,h.payable⟩, inputs := ins, outputs := outs}
+      interfaces := (name,ms) :: interfaces
+  let link (p : Peer) : M (List PeerMethod × Trust) := do
+    let some ms := interfaces.lookup p.interface | throw s!"unknown interface {p.interface}"
+    return (ms,trustOf p.trust)
+  let mut linked := []
+  for (line,d) in rows do
+    match d with
+    | .endpoint name p => linked := (name,← locate line (link p)) :: linked
+    | .entity name _ (some p) _ => linked := (name,← locate line (link p)) :: linked
+    | _ => pure ()
+  return {g with interfaces, types := g.types.map fun (name,t) => (name,{t with peer := linked.lookup name})}
+
+structure Built where
+  g : Globals
+  tables : List Table := []
+  events : List Event := []
+  errors : List ErrorDecl := []
+
+private def Built.table (b : Built) (name group : String) (keys : List Resolved) (r : Resolved) : M Built := do
+  let last ← r.set.mapM fun set => return Ty.index (← b.g.size set)
+  let row : Table := ⟨name,group,keys.map (·.ty) ++ last.toList,r.ty⟩
+  let info : TableInfo := ⟨r.toShape,keys.map (·.kind)⟩
+  return {b with tables := b.tables ++ [row], g := {b.g with tables := (name,info) :: b.g.tables}}
+
+private def Built.fields (b : Built) (group : String) (keys : List Resolved) (ps : List Param) : M Built :=
+  ps.foldlM (init := b) fun b p => do
+    let some t := p.type | throw s!"{p.name} has no type"
+    b.table s!"{group}.{p.name}" group keys (← b.g.resolve t)
+
+def declare (b : Built) : Decl → M Built
+  | .const x set t => do
+    if (b.g.consts.lookup x).isSome then throw s!"{x} is declared twice"
+    let v ← b.g.expr {} t
+    let v ← match set with
+      | some s => b.g.cast ⟨v.kind,some s⟩ v
+      | none => pure v
+    unless v.exprs.all (fun | .lit _ => true | _ => false) do throw s!"{x} is not constant"
+    return {b with g := {b.g with consts := (x,v) :: b.g.consts}}
+  | .state xs t => do
+    let r ← b.g.resolve t
+    xs.foldlM (fun b x => b.table x x [] r) b
+  | .entity name key _ fields => do
+    let some t := key.type | throw "the key of an entity needs a type"
+    let r ← b.g.resolve t
+    b.fields name [{r with kind := .named name}] fields
+  | .relation name keys result fields => do
+    let ks ← keys.mapM b.g.resolve
+    match result with
+    | some t => b.table name name ks (← b.g.resolve t)
+    | none => b.fields name ks fields
+  | .curve name ps d lets eq => pure {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
+  | .function name ps t => pure {b with g := {b.g with functions := (name,ps,t) :: b.g.functions}}
+  | .event name ps => do
+    let (slots,shapes) ← b.g.signature ps
+    let asked := b.g.outside true name slots.length
+    let slots ← match asked with
+      | some x => locate x.line (travels false (x.inputs.map (·.2)) slots)
+      | none => pure slots
+    -- Without a mark, the first three addresses are indexed.
+    let usual := slots.zipIdx.map fun (s,k) =>
+      s.abi == "address" && ((slots.take k).filter (·.abi == "address")).length < 3
+    let marks := match asked with
+      | some x => x.inputs.map (·.1)
+      | none => if ps.any (·.indexed) then ps.map (·.indexed) else usual
+    if (marks.filter id).length > 3 then throw "at most three indexed values"
+    if (slots.zip marks).any (fun (s,i) => i && (s.count.isSome || s.wire == .string)) then
+      throw "an indexed value has to fit one word"
+    let rows := slots.zip marks
+    return {b with events := b.events ++ [⟨name,rows⟩], g := {b.g with events := (name,shapes) :: b.g.events}}
+  | .error name ps => do
+    let (slots,shapes) ← b.g.signature ps
+    return {b with errors := b.errors ++ [⟨name,slots⟩], g := {b.g with errors := (name,shapes) :: b.g.errors}}
+  | _ => pure b
+
+private def callerFree : Nat → Expr → Bool
+  | 0, _ => false
+  | n+1, e => match e with
+    | .lit _ | .var _ => true
+    | .ctx _ => false
+    | .read _ ks => ks.all (callerFree n)
+    | .op _ x y => callerFree n x && callerFree n y
+    | .ite c x y => callerFree n c && callerFree n x && callerFree n y
+
+/-- `each k in S { p }` is one condition for every member of `S`. -/
+private def conditions (g : Globals) (sc : Scope) : Nat → Term → M (List Expr)
+  | n+1, .over "each" k set p => do
+    let rows ← (List.range (← g.size set)).mapM fun i => do
+      conditions g (← sc.bind g k (value (.index set) (.lit i))) n p
+    return rows.flatten
+  | _, t => do return [← (← g.expr sc t).bool]
+
+/- ## Assumptions -/
+
+/-- Replaces the calls of `f(x, y)` in a condition by the name of the answer. All of them have to be the same. -/
+private def asks (methods : List String) (seen : Option (String × List String)) :
+    Nat → Term → M (Term × Option (String × List String))
+  | 0, _ => throw "expression is nested too deeply"
+  | n+1, t => do
+    let two (make : Term → Term → Term) (a b : Term) := do
+      let (a,seen) ← asks methods seen n a
+      let (b,seen) ← asks methods seen n b
+      return (make a b,seen)
+    match t with
+    | .app f args =>
+      if !methods.contains f then
+        let (args,seen) ← args.foldlM (init := ([],seen)) fun (done,seen) a => do
+          let (a,seen) ← asks methods seen n a
+          return (done ++ [a],seen)
+        return (.app f args,seen)
+      let names ← args.mapM fun | .name x => pure x | _ => throw s!"write names for the arguments of {f}"
+      if seen.any (· != (f,names)) then throw "one condition of an assumption speaks about one answer"
+      return (.name "the answer",some (f,names))
+    | .field t x => do let (t,seen) ← asks methods seen n t; return (.field t x,seen)
+    | .not t => do let (t,seen) ← asks methods seen n t; return (.not t,seen)
+    | .over how x set t => do let (t,seen) ← asks methods seen n t; return (.over how x set t,seen)
+    | .at a b => two .at a b
+    | .bin op a b => two (.bin op) a b
+    | .ite c a b => do
+      let (c,seen) ← asks methods seen n c
+      let (a,seen) ← asks methods seen n a
+      let (b,seen) ← asks methods seen n b
+      return (.ite c a b,seen)
+    | t => return (t,seen)
+
+/-- The laws of an assumption for each method that it mentions. -/
+private def laws (g : Globals) (name interface : String) (ts : List Term) : M (List (PeerMethod × Expr)) := do
+  let some methods := g.interfaces.lookup interface | throw s!"unknown interface {interface}"
+  let rows ← ts.flatMapM fun t => do
+    let (t,some (f,names)) ← asks (methods.map (·.sig.name)) none fuel t
+      | throw s!"a condition of an assumption speaks about an answer of {interface}"
+    let some m := methods.find? fun m => m.sig.name == f && m.inputs.length == names.length
+      | throw s!"{interface} has no method {f} with {names.length} arguments"
+    let [_] := m.outputs | throw s!"{f} does not return one value"
+    let (vs,sc) ← g.fresh {} (m.inputs ++ m.outputs)
+    let mut scope := sc
+    for (x,v) in (names ++ ["the answer"]).zip vs do scope ← scope.bind g x v
+    let es ← conditions g scope fuel t
+    unless es.all (·.about sc.depth) do throw "an assumption speaks only about the arguments and the answer of one call"
+    return es.map (m,·)
+  let mut out : List (PeerMethod × Expr) := []
+  for (m,e) in rows do
+    out := match out.find? (·.1.sig == m.sig) with
+      | none => out ++ [(m,e)]
+      | some _ => out.map fun (m',e') => (m',if m'.sig == m.sig then .and e' e else e')
+  for (m,law) in out do
+    if let .error args := example? m.sig law then
+      throw s!"no answer of {m.sig.name}({String.intercalate ", " (args.map toString)}) was found that obeys {name}"
+  return out
+
+/-- Attach the laws to the endpoints that assume them. -/
+def assume (rows : List (Nat × Decl)) (g : Globals) : M Globals := do
+  let known ← rows.filterMapM fun
+    | (line,.assumption name i ts) => locate line do return some (name,i,← laws g name i ts)
+    | _ => pure none
+  let mut g := g
+  for (line,d) in rows do
+    let (type,p) ← match d with
+      | .endpoint type p | .entity type _ (some p) _ => pure (type,p)
+      | _ => continue
+    let some ("assumed",name) := p.trust | continue
+    let some (_,_,laws) := known.find? fun (x,i,_) => x == name && i == p.interface
+      | throw s!"line {line}: there is no assumption {name} of {p.interface}"
+    let give (m : PeerMethod) := {m with law := (laws.find? (·.1.sig == m.sig)).elim (.lit 1) (·.2)}
+    g := {g with types := g.types.map fun (x,t) =>
+      (x,if x == type then {t with peer := t.peer.map fun (ms,trust) => (ms.map give,trust)} else t)}
+  return g
+
+def invariant (b : Built) : Law → M (List Spec.Rule) := fun law => do
+  let closed (e : Expr) : M Expr :=
+    if callerFree fuel e then pure e else throw "an invariant cannot depend on the caller or the time"
+  match law with
+  | .holds t => do return (← (← conditions b.g {} fuel t).mapM closed).map .holds
+  | .every x type t =>
+    let some named := b.g.types.lookup type | throw s!"unknown entity {type}"
+    unless named.isEntity do throw s!"{type} is not an entity"
+    let sc : Scope := {names := [(x,value (.named type) (.var 0))], depth := 1}
+    return (← (← conditions b.g sc fuel t).mapM closed).map (.every [named.key.ty])
+  | .sum t total =>
+    let name := match t with
+      | .name x => x
+      | .field (.name e) f => s!"{e}.{f}"
+      | _ => ""
+    let some row := b.tables.find? (·.name == name) | throw "expected a table or Entity.field inside sum"
+    unless row.value == .uint || (row.value matches .word _) do throw "only numbers have a sum"
+    return [.sum name (← closed (← (← b.g.expr {} total).nat))]
+  | .grows x y => return [.grows (← closed (← (← b.g.expr {} x).nat)) (← closed (← (← b.g.expr {} y).nat))]
+
+private def slotOf (g : Globals) (s : Shape) : M Slot := do
+  let (ty,wire) ← match s.kind with
+    | .nat => pure (Ty.uint,Wire.uint 256)
+    | .bool => pure (.bool,.bool)
+    | .address => pure (.address,.address)
+    | .bytes32 => pure (.bytes32,.bytes32)
+    | .text m => pure (.text m,.string)
+    | .index set => pure (.index (← g.size set),.uint 256)
+    | .named x => match g.types.lookup x with
+      | some n => pure (n.key.ty,n.key.wire)
+      | none => throw s!"unknown type {x}"
+  return ⟨"",ty,wire,← s.set.mapM g.size⟩
+
+/-- `external f(a, b) = t(x, y)` takes the types of `a` and `b` from the last parameters of `t`. -/
+private def forwarded (defs : List Transition) (ps : List Param) (body : List Stmt) :
+    M (List Param × List Stmt) := do
+  if ps.isEmpty || ps.any (·.type.isSome) then return (ps,body)
+  let [.ret line (.term (.app f args))] := body | throw "parameters need types"
+  let some t := defs.find? (·.name == f) | throw "parameters need types"
+  let last := t.params.drop (t.params.length - ps.length)
+  unless last.map (·.name) == ps.map (·.name) do throw s!"these are not the last parameters of {f}"
+  return (last,[.ret line (.term (.app f (args ++ ps.map (Term.name ·.name))))])
+
+/-- A type that names this kind. -/
+private def Kind.type : Kind → Type'
+  | .nat => ⟨"UInt",none⟩
+  | .bool => ⟨"bool",none⟩
+  | .address => ⟨"address",none⟩
+  | .bytes32 => ⟨"bytes32",none⟩
+  | .text n => ⟨"String",some (toString n)⟩
+  | .index x | .named x => ⟨x,none⟩
+
+/-- `view x = t` in the `abi` section. If `t` is a whole table, its keys become parameters. -/
+private def reader (g : Globals) (line : Nat) (name : String) (t : Term) : Head × List Stmt :=
+  let (table,entry) := match t with
+    | .name x => (x,fun | [] => t | ks => .app x ks)
+    | .field (.name e) f => (s!"{e}.{f}",fun
+      | [k] => if (g.types.lookup e).isSome then .field k f else .field (.app e [k]) f
+      | ks => .field (.app e ks) f)
+    | t => ("",fun _ => t)
+  let info := (g.tables.lookup table).getD {toShape := ⟨.nat,none⟩, keys := []}
+  let params := (info.keys ++ (info.set.map Kind.index).toList).zipIdx.map fun (k,i) =>
+    ({name := s!"_{i+1}", type := some (Kind.type k)} : Param)
+  let names := params.map (Term.name ·.name)
+  let one := entry (names.take info.keys.length)
+  let one := if info.set.isSome then names.getLast?.elim one (.at one) else one
+  ({name, params, view := true},[.ret line (.term one)])
+
+inductive Role where
+  | external | creation | internal
+  deriving BEq
+
+def method (g : Globals) (defs : List Transition) (role : Role) (line : Nat) (h : Head)
+    (domain : Option Term) (body : List Stmt) : M Method := locate line do
+  let (ps,body) ← forwarded defs h.params body
+  let (inputs,shapes) ← g.signature ps
+  -- A written text can travel as `bytes32`.
+  let words := role == .external && (g.outside false h.name ps.length).any (·.outputs == some ["bytes32"])
+  let body := if words then body.map fun
+      | .ret line (.term (.text s)) => .ret line (.term (.app "bytes32" [.text s]))
+      | s => s
+    else body
+  if role == .external then
+    for s in shapes do
+      if let .named x := s.kind then
+        if (g.types.lookup x).any fun t => t.peer.any (·.2 != .abi) then
+          throw s!"a caller cannot supply a certified {x}"
+  let (vs,sc) ← g.fresh {} shapes
+  let mut scope := sc
+  for (p,v) in ps.zip vs do scope ← scope.bind g p.name v
+  let body := (domain.map fun t => Stmt.require line (.term t) none).toList ++ body
+  let mode ← Mode.enter {g, view := h.view} body
+  let (code,out,_) ← block mode defs scope fuel body
+  if out.isSome && code.falls then throw s!"{h.name} does not return a value on every path"
+  let shapes := out.getD []
+  let outputs ← match h.outputs with
+    | none => shapes.mapM (slotOf g)
+    | some ts => do
+      let rs ← ts.mapM g.resolve
+      unless rs.length == shapes.length && (rs.zip shapes).all (fun (r,s) => r.set == s.set && g.fits r.kind s.kind) do
+        throw "the returned values do not match the declared types"
+      rs.mapM (g.slot "")
+  if role == .creation && !outputs.isEmpty then throw "a constructor returns nothing"
+  let (inputs,outputs) ← if role == .internal then pure (inputs,outputs) else g.travels false h.name inputs outputs
+  -- A method without any effect is a view, also without the word.
+  let view := h.view || role == .external && !h.payable && code.quiet
+  return {name := h.name, inputs, outputs, view, payable := h.payable, body := code, line}
+
+/-- Constructors of the other contracts, for `create`. -/
+private def creations (all : List Contract) (self : String) :
+    M (List (String × List Slot × List Shape × Bool)) :=
+  (all.filter (·.name != self)).mapM fun c => do
+    let rows ← inherit all c
+    let head := (rows.findSome? fun | (_,.creation h _) => some h | _ => none).getD {name := "constructor"}
+    let g ← types rows
+    let (slots,shapes) ← g.signature head.params
+    let (slots,_) ← g.travels false "constructor" slots []
+    let plain := shapes.map fun s => match s.kind with
+      | .named _ => {s with kind := .address}
+      | .index _ => {s with kind := .nat}
+      | _ => s
+    return (c.name,slots,plain,head.payable)
+
+/-- Everything that a contract declares, with its state and constants in scope. -/
+private def built (all : List Contract) (c : Contract) : M (List (Nat × Decl) × Built) := do
+  let rows ← inherit all c
+  unique "name" (rows.flatMap fun (l,d) => (named d).map (l,·))
+  unique "event" (rows.filterMap fun | (l,.event x _) => some (l,x) | _ => none)
+  unique "error" (rows.filterMap fun | (l,.error x _) => some (l,x) | _ => none)
+  unique "interface" (rows.filterMap fun | (l,.interface x _) => some (l,x) | _ => none)
+  unique "assumption" (rows.filterMap fun | (l,.assumption x ..) => some (l,x) | _ => none)
+  let mut b : Built := {g := {← types rows with creations := ← creations all c.name}}
+  -- Constants and state are visible in every definition, wherever they are declared.
+  for (line,d) in rows do b ← locate line (declare b d)
+  return (rows,{b with g := ← assume rows b.g})
+
+def contract (all : List Contract) (c : Contract) : M Spec := do
+  let (rows,b) ← built all c
+  let invariants ← rows.flatMapM fun
+    | (line,.invariant law) => locate line do return (← invariant b law).map (⟨line,·⟩)
+    | _ => pure []
+  let mut defs : List Transition := []
+  let mut methods := []
+  let mut creation : Method := {name := "constructor", body := .stop}
+  let mut receive := none
+  for (line,d) in rows do
+    match d with
+    | .transition name ps body =>
+      -- Check it even if nobody uses it.
+      let _ ← method b.g defs .internal line {name, params := ps} none body
+      defs := ⟨name,ps,body⟩ :: defs
+    | .creation h body =>
+      unless creation.line == 0 do throw s!"line {line}: second constructor"
+      creation ← method b.g defs .creation line h none body
+    | .method h domain body => methods := methods ++ [← method b.g defs .external line h domain body]
+    | .abi _ views => for (line,name,t) in views do
+        let (h,body) := reader b.g line name t
+        methods := methods ++ [← method b.g defs .external line h none body]
+    | .receive body =>
+      if receive.isSome then throw s!"line {line}: second receive"
+      receive := some {← method b.g defs .external line {name := "receive", payable := true} none body with outputs := []}
+    | _ => pure ()
+  unique "method" (methods.map fun m => (m.line,m.canonical))
+  -- Every line of the `abi` section belongs to a declaration.
+  let key (event : Bool) (name : String) (count : Nat) := (if event then "event " else "") ++ s!"{name} with {count} values"
+  let known := (creation :: methods).map (fun m => key false m.name m.inputs.length) ++
+    b.events.map (fun e => key true e.name e.inputs.length) ++
+    rows.flatMap fun | (_,.interface x hs) => hs.map (fun h => key false s!"{x}.{h.name}" h.params.length) | _ => []
+  let lines := b.g.abi.map fun x => (x.line,key x.event x.name x.inputs.length)
+  unique "abi line" lines
+  for (line,x) in lines do
+    unless known.contains x do throw s!"line {line}: there is no {x}"
+  return ⟨c.name,b.tables,invariants,b.events,b.errors,creation,methods,receive⟩
+
+/-- The claims of a property, with the names of its contract. -/
+def claims (all : List Contract) (c : Contract) (p : Spec) (x : Surface.Property) : M (List Claim) := do
+  let (_,b) ← built all c
+  let cs ← x.claims.flatMapM fun (line,law,free) => locate line do
+    let except ← free.flatMapM fun name => do
+      let ms := p.methods.filter (·.name == name)
+      if ms.isEmpty then throw s!"{c.name} has no method {name}"
+      if ms.all (·.view) then throw s!"{name} is a view and changes nothing"
+      return ms.map (·.canonical)
+    return (← invariant b law).map ({line, rule := ·, except})
+  if cs.isEmpty then throw s!"{x.name} is empty"
+  return cs
+
+end Resolve
+
+/-- Read a source file. The last contract is the subject. -/
+def parse (source : String) : Except String Spec := do
+  let all ← Surface.parse source
+  let some c := all.getLast? | throw "line 1: expected a contract"
+  Resolve.unique "contract" (all.map fun c => (c.line,c.name))
+  let p ← Resolve.locate c.line (Resolve.contract all c)
+  -- The rules above guarantee this. Theorems about parsed sources use the test and not the rules.
+  if p.formed then return p else throw "line 1: internal error, the specification is not well formed"
+
+/-- A property with the specification it speaks about. -/
+structure Property where
+  name : String
+  line : Nat := 0
+  spec : Spec
+  claims : List Claim
+  deriving Repr, DecidableEq
+
+/-- Read the properties of a file. The text contains the contracts too. -/
+def properties (source : String) : Except String (List Property) := do
+  let f ← Surface.read source
+  Resolve.unique "contract" (f.contracts.map fun c => (c.line,c.name))
+  Resolve.unique "property" (f.properties.map fun x => (x.line,x.name))
+  f.properties.mapM fun x => Resolve.locate x.line do
+    let some c := f.contracts.find? (·.name == x.contract) | throw s!"unknown contract {x.contract}"
+    let p ← Resolve.locate c.line (Resolve.contract f.contracts c)
+    let claims ← Resolve.claims f.contracts c p x
+    let rules : List Invariant := claims.map fun c => ⟨c.line,c.rule⟩
+    unless {p with invariants := p.invariants ++ rules : Spec}.formed do throw "internal error, the property is not well formed"
+    return ⟨x.name,x.line,p,claims⟩
+
+end Hence.Core.Spec

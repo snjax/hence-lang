@@ -1,0 +1,396 @@
+import Hence.Core.Exec.Attr
+import Hence.Core.Exec.Quote
+import Hence.Core.Math.Rounding
+
+/-! Rewrite rules of the condition prover. None of them mentions a contract. -/
+namespace Hence.Core
+open EVM
+
+/-! ### Flows
+
+The equations of `Spec.Meaning` with their matches replaced by two functions
+that have rules of their own. -/
+namespace Spec
+
+def pick {α : Type} (o : Option Nat) (none zero more : α) : α :=
+  match o with
+  | .none => none
+  | some 0 => zero
+  | some _ => more
+
+def given {α β : Type} (o : Option α) (none : β) (some : α → β) : β :=
+  match o with
+  | .none => none
+  | .some a => some a
+
+noncomputable def settle (vs : List Nat) (logs : List Log) : Commit → Flow
+  | .ok t => .done ⟨t,vs,logs⟩
+  | .fail => .fail .empty
+  | .stuck => .stuck
+
+variable {p : Core.Spec} {first : Bool} {c : Ctx} {f : Frame} {next : Frame → Flow}
+
+@[core_flow] theorem values_nil (ws : List Nat) : Abi.values [] ws = [] := by
+  unfold Abi.values; rfl
+
+@[core_flow] theorem pick_none {α : Type} (n z m : α) : pick none n z m = n := rfl
+@[core_flow] theorem pick_some {α : Type} (v : Nat) (n z m : α) :
+    pick (some v) n z m = if v = 0 then z else m := by cases v <;> rfl
+@[core_flow] theorem pick_ite {α : Type} (q : Prop) [Decidable q] (a b : Option Nat) (n z m : α) :
+    pick (if q then a else b) n z m = if q then pick a n z m else pick b n z m := by split <;> rfl
+@[core_flow] theorem given_none {α β : Type} (n : β) (k : α → β) : given none n k = n := rfl
+@[core_flow] theorem given_some {α β : Type} (a : α) (n : β) (k : α → β) :
+    given (some a) n k = k a := rfl
+@[core_flow] theorem given_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α) (n : β)
+    (k : α → β) : given (if q then a else b) n k = if q then given a n k else given b n k := by
+  split <;> rfl
+
+/-- A checked operation inside an expression moves its test outward. -/
+@[core_flow] theorem bind_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α)
+    (k : α → Option β) : (if q then a else b).bind k = if q then a.bind k else b.bind k := by
+  split <;> rfl
+@[core_flow] theorem bind_some' {α β : Type} (a : α) (k : α → Option β) : (some a).bind k = k a := rfl
+@[core_flow] theorem bind_none' {α β : Type} (k : α → Option β) : (none : Option α).bind k = none := rfl
+@[core_flow] theorem map_ite {α β : Type} (q : Prop) [Decidable q] (a b : Option α) (k : α → β) :
+    (if q then a else b).map k = if q then a.map k else b.map k := by split <;> rfl
+
+@[core_flow] theorem getD_ite {α : Type} (q : Prop) [Decidable q] (a b : Option α) (d : α) :
+    (if q then a else b).getD d = if q then a.getD d else b.getD d := by split <;> rfl
+
+@[core_flow] theorem failure_empty (p : Spec) : Abi.failure p .empty = [] := rfl
+@[core_flow] theorem failure_text (p : Spec) (m : String) :
+    Abi.failure p (.text m) = Abi.message m := rfl
+@[core_flow] theorem failure_error (p : Spec) (name : String) (args : List Nat) :
+    Abi.failure p (.error name args) = ((p.errors.find? (·.name == name)).map fun d =>
+      EVM.write 4 (EVM.methodID d.canonical) ++ Abi.encode d.inputs args).getD [] := by
+  unfold Abi.failure; dsimp only; cases p.errors.find? (·.name == name) <;> rfl
+@[core_flow] theorem failure_ite (p : Spec) (q : Prop) [Decidable q] (a b : Failure) :
+    Abi.failure p (if q then a else b) = if q then Abi.failure p a else Abi.failure p b := by
+  split <;> rfl
+
+/-! ### Choices
+
+`max ? P`, `min ? P` and `? P` with a linear constraint have one closed form. -/
+
+open Classical in
+/-- What a step of choice does with its constraint. -/
+noncomputable def choice (k : Choice) (P : Nat → Prop) (next : Nat → Flow) : Flow :=
+  if h : ∃ n, k.Picks P n then next h.choose
+  else if k = .only ∧ ∃ n, P n then .stuck else .fail .empty
+
+@[core_flow] theorem step_choose (k : Choice) (test : Expr) :
+    (Step.choose k test).run p first c f next =
+      choice k (fun n => test.eval f.state c (f.env ++ [n]) = some 1) fun n => next (f.bind [n]) := rfl
+
+@[core_flow] theorem bool_one (q : Prop) [Decidable q] : ((if q then 1 else 0) = 1) ↔ q := by
+  split <;> simp_all
+
+theorem choice_eq {k : Choice} {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : k.Picks P n) :
+    choice k P next = next n := by
+  have e : ∃ n, k.Picks P n := ⟨n,h⟩
+  unfold choice
+  rw [dite_eq_left e,Choice.Picks.unique e.choose_spec h]
+
+theorem choice_none {k : Choice} {P : Nat → Prop} {next : Nat → Flow} (h : ∀ n, ¬ k.Picks P n)
+    (one : k ≠ .only) : choice k P next = .fail .empty := by
+  unfold choice
+  rw [dite_eq_right (by simpa using h),ite_eq_right (by simp [one])]
+
+@[core_flow] theorem max_all (next : Nat → Flow) :
+    choice .greatest (fun _ => True) next = .fail .empty :=
+  choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
+@[core_flow] theorem max_le (b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => n ≤ b) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+@[core_flow] theorem max_mul (a b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => n * a ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+  by_cases h : a = 0
+  · rw [ite_eq_left h]; subst h
+    exact choice_none (fun n h => by have := h.2 (n+1) (by simp); omega) (by decide)
+  · rw [ite_eq_right h]
+    exact choice_eq ⟨Nat.div_mul_le_self _ _,fun m k => (Nat.le_div_iff_mul_le (by omega)).mpr k⟩
+@[core_flow] theorem max_mul' (a b : Nat) (next : Nat → Flow) :
+    choice .greatest (fun n => a * n ≤ b) next = if a = 0 then .fail .empty else next (b / a) := by
+  simp only [Nat.mul_comm a,max_mul]
+@[core_flow] theorem min_le (b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ n) next = next b := choice_eq ⟨Nat.le_refl _,fun _ h => h⟩
+/-- The quotient rounded up, in the form that needs no remainder. -/
+theorem ceil_pred {a b : Nat} (ha : a ≠ 0) (hb : b ≠ 0) :
+    Math.Rounding.ceil b a = 1 + (b - 1) / a := by
+  apply Nat.le_antisymm
+  · rw [Math.Rounding.ceil_le (by omega),Nat.add_mul,Nat.one_mul]
+    have e := Nat.div_add_mod (b-1) a
+    have r := Nat.mod_lt (b-1) (show 0 < a by omega)
+    rw [Nat.mul_comm] at e
+    omega
+  · have h := (Math.Rounding.ceil_le (n := b) (d := a) (k := Math.Rounding.ceil b a) (by omega)).mp
+      (Nat.le_refl _)
+    have pos : 0 < Math.Rounding.ceil b a := by
+      apply Nat.pos_of_ne_zero
+      intro z; rw [z] at h; omega
+    have : (b - 1) / a < Math.Rounding.ceil b a := by
+      rw [Nat.div_lt_iff_lt_mul (by omega)]; omega
+    omega
+
+@[core_flow] theorem min_mul (a b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ n * a) next =
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+  by_cases e : b = 0
+  · rw [ite_eq_left e]
+    exact choice_eq ⟨by simp [e],fun _ _ => Nat.zero_le _⟩
+  · rw [ite_eq_right e]
+    by_cases h : a = 0
+    · rw [ite_eq_left h]; subst h
+      exact choice_none (fun n h => by have := h.1; simp at this; omega) (by decide)
+    · rw [ite_eq_right h,← ceil_pred h e]
+      exact choice_eq ⟨(Math.Rounding.ceil_le (by omega)).mp (Nat.le_refl _),
+        fun m k => (Math.Rounding.ceil_le (by omega)).mpr k⟩
+@[core_flow] theorem min_mul' (a b : Nat) (next : Nat → Flow) :
+    choice .least (fun n => b ≤ a * n) next =
+      if b = 0 then next 0 else if a = 0 then .fail .empty else next (1 + (b - 1) / a) := by
+  simp only [Nat.mul_comm a,min_mul]
+
+/-! ### Rules about every key -/
+
+theorem every_nil {P : List Nat → Prop} (h : P []) : ∀ ks, keysFit [] ks → P ks := by
+  intro ks fit; cases ks with
+  | nil => exact h
+  | cons => exact fit.elim
+theorem every_cons {t : Ty} {ts : List Ty} {P : List Nat → Prop}
+    (h : ∀ k, t.has k = true → ∀ ks, keysFit ts ks → P (k :: ks)) :
+    ∀ ks, keysFit (t :: ts) ks → P ks := by
+  intro ks fit; cases ks with
+  | nil => exact fit.elim
+  | cons k ks => exact h k fit.1 ks fit.2
+
+/-! Equal parts make equal data. No step here unfolds anything, one side may be
+the hash of a signature. -/
+
+theorem append_eq {a a' b b' : EVM.Bytes} (h : a = a') (k : b = b') : a ++ b = a' ++ b' := by
+  rw [h,k]
+theorem write_eq {n n' x x' : Nat} (h : n = n') (k : x = x') :
+    EVM.write n x = EVM.write n' x' := by rw [h,k]
+theorem cons_eq {α : Type} {x x' : α} {xs xs' : List α} (h : x = x') (k : xs = xs') :
+    x :: xs = x' :: xs' := by rw [h,k]
+theorem log_eq {a a' : Nat} {t t' : List Nat} {d d' : EVM.Bytes} (h : a = a') (k : t = t')
+    (l : d = d') : EVM.Storage.Log.mk a t d = EVM.Storage.Log.mk a' t' d' := by rw [h,k,l]
+
+theorem eq_ite {α : Type} {q : Prop} [Decidable q] {a x y : α} (yes : q → a = x)
+    (no : ¬ q → a = y) : a = if q then x else y := by
+  by_cases h : q
+  · rw [ite_eq_left h]; exact yes h
+  · rw [ite_eq_right h]; exact no h
+
+@[core_flow] theorem bool_num (q : Prop) [Decidable q] : ((if q then 1 else 0) = 0) ↔ ¬ q := by
+  split <;> simp_all
+
+@[core_flow] theorem run_stop (back : List Nat → Frame → Flow) :
+    Body.stop.run p first c f back next = next f := rfl
+@[core_flow] theorem run_ret (es : List Expr) (back : List Nat → Frame → Flow) :
+    (Body.ret es).run p first c f back next =
+      given (f.evalAll c es) (.fail .empty) (back · f) := by
+  rw [Body.run]; cases f.evalAll c es <;> rfl
+@[core_flow] theorem run_step (n : Nat) (names : List String) (st : Step) (rest : Body) (back : List Nat → Frame → Flow) :
+    (Body.step n names st rest).run p first c f back next =
+      st.run p first c f fun g => rest.run p first c g back next := rfl
+@[core_flow] theorem run_branch (n : Nat) (t : Expr) (yes no rest : Body)
+    (back : List Nat → Frame → Flow) :
+    (Body.branch n t yes no rest).run p first c f back next =
+      pick (f.eval c t) (.fail .empty)
+        (no.run p first c f back fun g => rest.run p first c {g with env := f.env} back next)
+        (yes.run p first c f back fun g => rest.run p first c {g with env := f.env} back next) := by
+  rw [Body.run]; cases f.eval c t with
+  | none => rfl
+  | some v => cases v <;> rfl
+@[core_flow] theorem run_inline (n : Nat) (name : String) (names : List String) (args : List Expr) (body rest : Body)
+    (back : List Nat → Frame → Flow) :
+    (Body.inline n name names args body rest).run p first c f back next =
+      given (f.evalAll c args) (.fail .empty) fun vs => body.run p first c {f with env := vs}
+        (fun vs g => rest.run p first c {g with env := f.env ++ vs} back next)
+        (fun g => rest.run p first c {g with env := f.env ++ []} back next) := by
+  rw [Body.run]; cases f.evalAll c args <;> rfl
+
+@[core_flow] theorem step_bind (e : Expr) : (Step.bind e).run p first c f next =
+    given (f.eval c e) (.fail .empty) fun v => next (f.bind [v]) := by
+  unfold Step.run; dsimp only; cases f.eval c e <;> rfl
+@[core_flow] theorem step_require (t : Expr) (why : Reason) :
+    (Step.require t why).run p first c f next =
+      pick (f.eval c t) (.fail .empty) (.fail (why.eval p f c)) (next f) := by
+  unfold Step.run; dsimp only; cases f.eval c t with
+  | none => rfl
+  | some v => cases v <;> rfl
+@[core_flow] theorem step_write (t : String) (ks : List Expr) (ch : Change) :
+    (Step.write t ks ch).run p first c f next =
+      given (f.evalAll c ks) (.fail .empty) fun ks => given (ch.eval f c) (.fail .empty) fun d =>
+        next {f with updates := f.updates ++ [⟨t,ks,d⟩]} := by
+  unfold Step.run; dsimp only
+  cases f.evalAll c ks <;> cases ch.eval f c <;> rfl
+@[core_flow] theorem step_emit (e : String) (es : List Expr) :
+    (Step.emit e es).run p first c f next =
+      given (f.evalAll c es) (.fail .empty) fun vs =>
+        given (p.events.find? (·.name == e)) (.fail .empty) fun d =>
+          if accepts (d.inputs.map Prod.fst) vs then next {f with logs := f.logs ++ [⟨e,vs⟩]}
+          else .fail .empty := by
+  unfold Step.run; dsimp only
+  cases f.evalAll c es <;> cases p.events.find? (·.name == e) <;> rfl
+
+@[core_flow] theorem finish_eq (outs : List Slot) (vs : List Nat) : finish p first outs vs f =
+    if accepts outs vs then settle vs f.logs (commit p first f.state f.updates) else .fail .empty := by
+  unfold finish
+  by_cases h : accepts outs vs = true
+  · rw [ite_eq_right (by simp [h]),ite_eq_left h]
+    cases commit p first f.state f.updates <;> rfl
+  · rw [ite_eq_left h,ite_eq_right h]
+
+/-! ### Final states -/
+
+/-- The places that either side mentions. -/
+def touched (us : List Update) : List (String × List Nat) := us.map fun u => (u.table,u.keys)
+
+theorem deltas_none {us : List Update} {t : String} {ks : List Nat}
+    (h : (t,ks) ∉ touched us) : deltas us t ks = [] := by
+  unfold deltas
+  rw [List.filter_eq_nil_iff.mpr ?_]
+  · rfl
+  intro u mem hit
+  simp only [Bool.and_eq_true,beq_iff_eq] at hit
+  exact h (List.mem_map.mpr ⟨u,mem,by rw [hit.1,hit.2]⟩)
+
+theorem commit_nil {s : State} : commit p false s [] = .ok s := by
+  unfold commit; rw [ite_eq_left ⟨rfl,rfl⟩]
+
+/-- Updates without an unknown. -/
+theorem commit_direct {s t : State} {us : List Update} (some_ : us ≠ [])
+    (calm : ∀ u ∈ us, clash (deltas us u.table u.keys) = false)
+    (covered : ∀ u ∈ us, funded (deltas us u.table u.keys) (s u.table u.keys) = true)
+    (known : ∀ u ∈ us, solved (deltas us u.table u.keys) = false)
+    (state : s.update us = t) (valid : Valid p t)
+    (keeps : first = true ∨ ∀ i ∈ p.invariants, i.rule.Keeps s t) :
+    commit p first s us = .ok t := by
+  have changes : Changes us s t := by
+    intro table keys
+    dsimp only
+    by_cases touch : (table,keys) ∈ touched us
+    · obtain ⟨u,mem,eq⟩ := List.mem_map.mp touch
+      cases eq
+      rw [ite_eq_right (by rw [known u mem]; decide),← state]
+      rfl
+    · rw [deltas_none touch,← state]
+      simp only [solved,List.any_nil,Bool.false_eq_true,↓reduceIte,State.update,deltas_none touch]
+  unfold commit
+  rw [ite_eq_right (fun h => some_ h.1),
+    ite_eq_right (by simpa [List.any_eq_true] using fun u m => calm u m),
+    ite_eq_right (by simpa [List.all_eq_true] using fun u m => covered u m),
+    ite_eq_right (by simpa [List.any_eq_true] using fun u m => known u m)]
+  dsimp only
+  rw [state,ite_eq_right (not_not_intro valid.1),ite_eq_left ⟨changes,valid,keeps⟩]
+
+/-- A debit that the value at entry does not cover. -/
+theorem commit_short {s : State} {us : List Update}
+    (calm : ∀ u ∈ us, clash (deltas us u.table u.keys) = false)
+    (open_ : ∃ u ∈ us, funded (deltas us u.table u.keys) (s u.table u.keys) = false) :
+    commit p first s us = .fail := by
+  obtain ⟨u,mem,no⟩ := open_
+  unfold commit
+  rw [ite_eq_right (fun h => by rw [h.1] at mem; cases mem),
+    ite_eq_right (by simpa [List.any_eq_true] using fun u m => calm u m),ite_eq_left]
+  intro all
+  have := List.all_eq_true.mp all u mem
+  rw [no] at this
+  cases this
+
+end Spec
+
+namespace Exec
+open Spec
+
+variable {σ : Val}
+
+theorem post_none [Hash] {rows : List Row} {s : State} {t : String} {ks : List Nat}
+    (h : ∀ r ∈ rows, ¬ (t = r.table ∧ ks = r.keys.map (W.den σ))) : post σ rows s t ks = s t ks := by
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    change (if t = r.table ∧ ks = r.keys.map (W.den σ) then _ else post σ rows s t ks) = _
+    rw [ite_eq_right (h r List.mem_cons_self)]
+    exact ih fun x m => h x (List.mem_cons_of_mem _ m)
+
+/-- Two final states agree if they agree wherever one of them changed. -/
+theorem update_post [Hash] {rows : List Row} {s : State} {us : List Update}
+    (h : ∀ x ∈ touched us ++ rows.map (fun r => (r.table,r.keys.map (W.den σ))),
+      result (deltas us x.1 x.2) (s x.1 x.2) = post σ rows s x.1 x.2) :
+    s.update us = post σ rows s := by
+  funext t ks
+  by_cases a : (t,ks) ∈ touched us ++ rows.map (fun r => (r.table,r.keys.map (W.den σ)))
+  · exact h _ a
+  · simp only [List.mem_append,not_or] at a
+    rw [post_none fun r mem hit => a.2 (List.mem_map.mpr ⟨r,mem,by rw [hit.1,hit.2]⟩)]
+    unfold State.update
+    rw [deltas_none a.1]
+    rfl
+
+/-! ### Words -/
+
+section
+variable [H : Hash] (σ : Val) (a b : W)
+
+omit H in
+theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) (x y : α) :
+    (if p then x else y) = if q then x else y := by
+  by_cases e : p
+  · rw [ite_eq_left e,ite_eq_left (h.mp e)]
+  · rw [ite_eq_right e,ite_eq_right (mt h.mpr e)]
+
+/-- The last bytes of a written word: selectors of errors are stored so. -/
+@[core_word] theorem slice_end {off n w : Nat} (h : off + n = w) (x : Nat) :
+    EVM.slice (EVM.write w x) off n = EVM.write n x := by
+  subst h
+  rw [write_append,slice_pad,List.drop_append_of_le_length (by simp),List.length_append]
+  simp [List.drop_eq_nil_of_le,List.take_of_length_le]
+
+@[core_word] theorem lt_value : (W.bin .lt a b).den σ = if a.den σ < b.den σ then 1 else 0 :=
+  ite_congr' Iff.rfl 1 0
+@[core_word] theorem gt_value : (W.bin .gt a b).den σ = if b.den σ < a.den σ then 1 else 0 :=
+  ite_congr' Iff.rfl 1 0
+@[core_word] theorem eq_value : (W.bin .eq a b).den σ = if a.den σ = b.den σ then 1 else 0 :=
+  ite_congr' Iff.rfl 1 0
+@[core_word] theorem iszero_value : (W.un .iszero a).den σ = if a.den σ = 0 then 1 else 0 :=
+  ite_congr' Iff.rfl 1 0
+@[core_word] theorem add_value : (W.bin .add a b).den σ = (a.den σ + b.den σ) % modulus := rfl
+@[core_word] theorem sub_value :
+    (W.bin .sub a b).den σ = (a.den σ + modulus - b.den σ) % modulus := rfl
+@[core_word] theorem mul_value : (W.bin .mul a b).den σ = (a.den σ * b.den σ) % modulus := rfl
+@[core_word] theorem div_value : (W.bin .div a b).den σ = a.den σ / b.den σ := rfl
+@[core_word] theorem mod_value :
+    (W.bin .mod a b).den σ = if b.den σ = 0 then 0 else a.den σ % b.den σ := rfl
+@[core_word] theorem and_value : (W.bin .and a b).den σ = a.den σ &&& b.den σ := rfl
+@[core_word] theorem or_value : (W.bin .or a b).den σ = a.den σ ||| b.den σ := rfl
+@[core_word] theorem xor_value : (W.bin .xor a b).den σ = a.den σ ^^^ b.den σ := rfl
+@[core_word] theorem shr_value : (W.bin .shr a b).den σ = b.den σ >>> a.den σ := rfl
+@[core_word] theorem shl_value : (W.bin .shl a b).den σ =
+    if a.den σ < 256 then (b.den σ <<< a.den σ) % modulus else 0 := rfl
+@[core_word] theorem not_value : (W.un .not a).den σ = modulus - 1 - a.den σ := rfl
+@[core_word] theorem mulmod_value (c : W) : (W.mulmod a b c).den σ =
+    if c.den σ = 0 then 0 else (a.den σ * b.den σ) % c.den σ := by rw [W.den]
+omit H in
+/-- A numeral, so that literals compute. -/
+@[core_word] theorem modulus_value : modulus =
+    115792089237316195423570985008687907853269984665640564039457584007913129639936 := by decide
+@[core_word] theorem ite_value (c : W) :
+    (W.ite c a b).den σ = if c.den σ = 0 then b.den σ else a.den σ := by rw [W.den]
+@[core_word] theorem lit_value (n : Nat) : (W.lit n).den σ = n % modulus := by rw [W.den]
+@[core_word] theorem var_value (i : Nat) : (W.var i).den σ = σ.var i := by rw [W.den]
+@[core_word] theorem caller_value : W.caller.den σ = σ.frame.sender.val := by rw [W.den]
+@[core_word] theorem self_value : W.self.den σ = σ.frame.owner.val := by rw [W.den]
+@[core_word] theorem value_value : W.value.den σ = σ.frame.value := by rw [W.den]
+@[core_word] theorem time_value : W.time.den σ = σ.base.ledger.state.timestamp.val := by rw [W.den]
+@[core_word] theorem size_value : (W.size .data).den σ = σ.frame.data.length := by rw [W.den]; rfl
+@[core_word] theorem code_size : (W.size .code).den σ = (σ.buf .code).length := by rw [W.den]
+@[core_word] theorem code_value (off : Nat) :
+    (W.word .code off).den σ = read 32 ((σ.buf .code).drop off) := by rw [W.den]
+@[core_word] theorem arg_value (off : Nat) :
+    (W.word .data off).den σ = read 32 (σ.frame.data.drop off) := by rw [W.den]; rfl
+
+end
+
+end Exec
+end Hence.Core

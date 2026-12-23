@@ -1,0 +1,141 @@
+import Hence.Core.Exec.Verify
+import Hence.Core.Spec.Export
+
+/-! The outer part of a certificate. `core_certificate` proves the guarantee of
+a package. The commands here compute the bounds that no compiler has to state,
+bind the guarantee to the source text and print what the resulting theorem
+says. scripts/core.py writes files that consist of data and of these commands. -/
+namespace Hence.Core
+
+/-- What a verified package proves. The source is the approved text, `init` and
+`P.runtime` are its bytes. `skip` are the listed reasons to revert that cannot
+occur. -/
+structure Verified (source : String) (P : Package) (init : EVM.Bytes) (need : Nat)
+    (skip : List (List Nat)) : Prop where
+  source : Spec.parse source = .ok P.spec
+  guarantee : P.Guarantee init need
+  reasons : P.Reasons skip
+
+/-- The reasons to revert that a verified package leaves, for the constructor
+and every method. Nobody can call a contract statically or a second time before
+it exists. -/
+def Package.remaining (P : Package) (skip : List (List Nat)) : List (List Spec.Revert) :=
+  (P.entries.zip skip).map fun ((first,m),drop) =>
+    (keep drop (m.reverts P.spec)).filter fun r => !first || (r.cause != .static && r.cause != .reentry)
+
+namespace Exec
+
+private def most (f : Leaf → Nat) : Except String (List Leaf) → Nat
+  | .ok ls => ls.foldl (fun n l => max n (f l)) 0
+  | .error _ => 0
+
+/-- The gas that covers every path which selects no method. -/
+def idleGas (p : Core.Spec) (runtime : EVM.Bytes) (fuel : Nat) : Nat :=
+  let gas (w : Way) := most (·.state.need) (exec (Code.ofBytes runtime) fuel (w.route p).start)
+  max (gas .brief) (gas .unknown)
+
+/-- The gas of a constructor with the deposit of the code. -/
+def startGas (runtime init : EVM.Bytes) (fuel : Nat) : Nat :=
+  most (fun l => max l.state.need (l.state.cost + EVM.Deployment.deposit runtime))
+    (exec (Code.ofBytes init) fuel {})
+
+end Exec
+
+namespace Verify
+open Lean Meta Elab Command Term
+
+private def bytes (n : Name) : MetaM EVM.Bytes :=
+  evalAs EVM.Bytes (.const ``EVM.Bytes []) (.const n [])
+
+private def package (n : Name) : MetaM Package := evalAs Package (.const ``Package []) (.const n [])
+
+private def resolve (x : Ident) : CommandElabM Name :=
+  liftTermElabM (realizeGlobalConstNoOverloadWithInfo x)
+
+/-- `core_idle n for spec runtime` computes a bound for calls without a method.
+It is a proposal like every other claim of a package. -/
+elab "core_idle " name:ident " for " spec:ident runtime:ident : command => do
+  let (spec,runtime) := (← resolve spec,← resolve runtime)
+  liftTermElabM do
+    let p ← evalAs Core.Spec (.const ``Core.Spec []) (.const spec [])
+    discard <| define ((← getCurrNamespace) ++ name.getId) (.const ``Nat [])
+      (mkNatLit (Exec.idleGas p (← bytes runtime) fuel))
+
+private def owe (at_ : Syntax) (d : Debt) : CommandElabM Unit := do
+  logInfoAt at_ m!"hence-open {d.json.compress}"
+  logErrorAt at_ m!"{(d.method.map (· ++ ", ")).getD ""}{d.reason}: {d.goal}"
+
+/-- What has to hold before a proof can start, and the prices of all entries. -/
+private def sound (at_ : Syntax) (P : Package) (init : EVM.Bytes) (need : Nat) : CommandElabM Bool := do
+  let fault := fun (reason goal : String) => do
+    owe at_ {reason, method := none, path := "", pc := 0, goal}
+    return false
+  unless Abi.static P.spec do
+    return ← fault "unsupported" "every type is static and no two methods share a selector"
+  if P.spec.receive.isSome then return ← fault "unsupported" "the contract accepts no plain transfer"
+  unless P.sane do return ← fault "layout" "the storage layout keeps all entries apart"
+  let rows := ("constructor",need,P.creationPrice init) :: P.spec.methods.map fun m =>
+    (m.canonical,(P.gas.lookup m.canonical).getD 0,Package.callPrice m)
+  let rows := (rows.toArray.qsort (·.2.1 > ·.2.1)).filter fun (_,gas,price) => P.block < gas + price
+  for (m,gas,price) in rows do
+    owe at_ {reason := "gas", method := m, path := "transaction", pc := 0, goal := s!"{price} + {gas} ≤ {P.block}"}
+  return rows.isEmpty
+
+/-- `core_verified c : source spec package init` proves the statement about a
+package, `spec` being the result of `core_spec` for `source`. -/
+elab "core_verified " name:ident " : " source:ident spec:ident pkg:ident init:ident : command => do
+  let P ← liftTermElabM (package (← resolve pkg))
+  let code ← liftTermElabM (bytes (← resolve init))
+  let need := Exec.startGas P.runtime code fuel
+  unless ← sound name P code need do return
+  let part := mkIdent (name.getId ++ `guarantee)
+  let full := (← getCurrNamespace) ++ name.getId
+  elabCommand (← `(core_certificate $part for $pkg from $init within $(quote need)))
+  unless (← getEnv).contains (full ++ `guarantee) do return
+  let reasons := full ++ `guarantee ++ `reasons
+  let some known := (← getEnv).find? reasons | throwErrorAt name "{reasons} is missing"
+  let some skip := known.type.getAppArgs[1]? | throwErrorAt name "{known.type}"
+  let skip ← liftTermElabM (evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skip)
+  let parsed := mkIdent (spec.getId ++ `parsed)
+  elabCommand (← `(theorem $name : Verified $source $pkg $init $(quote need) $(quote skip) :=
+    ⟨$parsed,$part,$(mkIdent (`_root_ ++ reasons))⟩))
+  liftTermElabM (audit full)
+
+private def hexOf (bs : EVM.Bytes) : String :=
+  let digit := fun (n : UInt8) => "0123456789abcdef".toList[n.toNat]!
+  .ofList (bs.flatMap fun b => [digit (b / 16),digit (b % 16)])
+
+/-- `core_report c` prints the statement of a certificate as JSON. Everything is
+read off the type of `c`, so the driver can compare it with the files. -/
+elab "core_report " name:ident : command => liftTermElabM do
+  let root ← realizeGlobalConstNoOverloadWithInfo name
+  let some (.thmInfo info) := (← getEnv).checked.get.find? root | throwError "{root} is not a theorem"
+  let (``Verified,#[sourceE,pkgE,initE,needE,skipE]) := info.type.getAppFnArgs
+    | throwError "{root} does not state that a package is verified"
+  let (some pkg,some init) := (pkgE.constName?,initE.constName?) | throwError "{info.type}"
+  let P ← package pkg
+  let need ← evalAs Nat (.const ``Nat []) needE
+  let source ← evalAs String (.const ``String []) sourceE
+  let skip ← evalAs (List (List Nat)) (toTypeExpr (List (List Nat))) skipE
+  audit root
+  let (native,logic) := (← collectAxioms root).toList.partition fun a =>
+    a.components.contains `_native && a.components.contains `native_decide
+  let entry := fun (title : String) (gas : Nat) (rows : List Spec.Revert) =>
+    Json.mkObj [("signature",title),("gas",gas),("calls",(0 : Nat)),("reverts",
+      .arr ((rows.map fun r => (r.cause.kind,r.condition P.spec,r.line)).eraseDups.map fun (kind,condition,line) =>
+        Json.mkObj [("kind",kind),("condition",condition),
+          ("line",if line = 0 then .null else toJson line)]).toArray)]
+  let first :: rows := P.remaining skip | throwError "no entries"
+  let q := "(hashes + gas/30)"
+  let names := fun (xs : List Name) => Json.arr (xs.map fun n => toJson n.toString).toArray
+  logInfoAt name m!"hence-report {(Json.mkObj [("theorem",root.toString),("source",source),
+    ("creation",hexOf (← bytes init)),("runtime",hexOf P.runtime),("blockGasLimit",P.block),
+    ("constructor",entry "constructor" need first),("idle",P.idle),
+    ("methods",.arr ((P.spec.methods.zip rows).map fun (m,rs) =>
+      entry m.canonical ((P.gas.lookup m.canonical).getD 0) rs).toArray),
+    ("storage",.mkObj [("queries",q),("bound",s!"{q} * ({q} - 1) * 2^{P.layout.fieldBits} / 2^256")]),
+    ("clock",P.clock.map toJson |>.getD .null),
+    ("axioms",names logic),("native",names native)]).compress}"
+
+end Verify
+end Hence.Core

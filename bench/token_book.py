@@ -52,13 +52,15 @@ def reference_tables():
     return tables
 
 
-def histories(init, runtime, abi, pinned, tables, *, constructor_suffix):
-    """Run each image against the frozen inputs, outcomes, logs and state checks."""
+def histories(init, runtime, abi, pinned, tables, *, constructor_suffix, strict=True):
+    """Run each image against the frozen inputs, outcomes, logs and state checks.
+
+    With strict, an update must also reach a write in a static call before it can fail otherwise."""
     for name, cases in (("strict", bench.workload), ("positive", mixed.positive)):
         with bench.chain.anvil() as rpc:
             bench.check_gas_schedule(rpc)
             actor = rpc.call("eth_accounts")[0]
-            rows, costs, history = bench.replay(rpc, init, runtime, abi, True, cases=cases,
+            rows, costs, history = bench.replay(rpc, init, runtime, abi, strict, cases=cases,
                                                 constructor_suffix=constructor_suffix)
         steps = list(zip(rows, costs, strict=True))
         bench.tally(rows, costs, history)

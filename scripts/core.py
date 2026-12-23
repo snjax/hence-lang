@@ -1,0 +1,377 @@
+"""Build and verify packages of the Core engine.
+
+  build SOURCE PACKAGE     compile SOURCE, verify the result and store it
+  verify SOURCE PACKAGE    verify the bytes in PACKAGE against SOURCE
+
+The commands, the package files and the reports are those that
+untrusted/core_suite.py describes. Lean checks a file that this program writes.
+It holds the source text, the bytes, the storage layout and the gas bounds as
+data, followed by the commands of Hence/Core/Certify.lean. The last command
+prints the statement of the theorem, and a package counts as verified only if
+the source and the bytes in this statement are those of the package.
+
+A source can import other files. The package then holds all of them in one
+source.hence. The theorem is about this text, and line numbers refer to it.
+
+Exit code 0 means verified, 3 means rejected and anything else is an error. The
+engine has to be compiled before: lake build Hence.Core.Certify Hence.Core.Spec.Import
+"""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+LIBRARY = ROOT / ".lake/build/lib/lean"
+ENGINE = "Hence.Core.Certify"
+MODULES = ENGINE, "Hence.Core.Spec.Import"
+FILES = ("source.hence", "creation.hex", "runtime.hex", "abi.json", "hints.json")
+BLOCK = 2**24
+# If several conditions are open, the first of these names the reason.
+ORDER = ("condition", "gas", "layout", "unsupported")
+
+
+class Rejected(Exception):
+    def __init__(self, reason, goal, method=None, **more):
+        super().__init__(goal)
+        self.reason, self.open = reason, [dict(method=method, goal=goal, **more)]
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+# --- Lean -----------------------------------------------------------------
+
+# Lean must not outlive this program, also if a timeout kills it.
+BOUND = ["setpriv", "--pdeathsig", "KILL"] if shutil.which("setpriv") else []
+
+
+def lean(*args):
+    """Run Lean on the compiled engine. Returns its output and the exit code."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LEAN_", "PYTHON"))}
+    env["LEAN_PATH"] = str(LIBRARY)
+    if "LEAN_NUM_THREADS" in os.environ:
+        env["LEAN_NUM_THREADS"] = os.environ["LEAN_NUM_THREADS"]
+    run = subprocess.Popen([*BOUND, "lean", *map(str, args)], cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        out, err = run.communicate()
+    except BaseException:
+        os.killpg(run.pid, signal.SIGKILL)
+        raise
+    return out, err, run.returncode
+
+
+def specification(path, *options):
+    """What scripts/core_spec.lean prints about a source."""
+    out, err, code = lean("--run", ROOT / "scripts/core_spec.lean", *options, path)
+    if code == 0:
+        return out
+    message = err.strip().removeprefix(f"{path}: ")
+    line = re.search(r"\bline (\d+): ", message)
+    if not line:
+        # Every refusal names a line. Anything else is a broken installation or a missing file.
+        raise RuntimeError(f"scripts/core_spec.lean failed: {message or out.strip() or f'exit code {code}'}")
+    raise Rejected("source", message, line=int(line[1]))
+
+
+def joined(path):
+    """The source together with everything it imports."""
+    text = path.read_text()
+    if re.search(r"^import\b", text, re.M):
+        return specification(path.resolve(), "--source").removesuffix("\n")
+    return text
+
+
+def quote(text):
+    """A Lean string literal."""
+    def escape(c):
+        return {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t"}.get(c) or (
+            c if 32 <= ord(c) != 127 else f"\\x{ord(c):02x}")
+    return '"' + "".join(map(escape, text)) + '"'
+
+
+def rows(items):
+    return "[" + ", ".join(items) + "]"
+
+
+def number(value):
+    """A natural number from the hints, given as an integer or as text."""
+    if isinstance(value, str) and re.fullmatch(r"0x[0-9a-fA-F]+|[0-9]+", value):
+        value = int(value, 0)
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{value!r} is not a natural number")
+    return str(value)
+
+
+def entry(e):
+    if "scalar" in e:
+        return f".scalar {rows(map(number, e['scalar']))}"
+    if "direct" in e:
+        return f".direct {rows(map(number, e['direct']))} {number(e['bits'])}"
+    return f".hashed {number(e['hashed'])} {rows(map(number, e['widths']))} {number(e['fields'])}"
+
+
+def opcodes(code):
+    pc = 0
+    while pc < len(code):
+        yield code[pc]
+        pc += code[pc] - 0x5e if 0x60 <= code[pc] <= 0x7f else 1
+
+
+def certificate(source, creation, runtime, hints, limit, first):
+    """The Lean file. Everything specific to the package is data."""
+    layout = hints["layout"]
+    fields = {
+        "spec": "spec", "runtime": "runtime",
+        "layout": f"{{entries := {rows(map(entry, layout['entries']))}, "
+                  f"tagBytes := {number(layout['tagBytes'])}, fieldBits := {number(layout['fieldBits'])}}}",
+        "places": rows(f"({quote(t)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}}})"
+                       for t, p in hints["places"].items()),
+        "gas": rows(f"({quote(m['signature'])}, {number(m['gas']['max'])})" for m in hints["methods"]),
+        "idle": "idle", "block": str(limit)}
+    # A wrong slot only makes the proof fail.
+    guard = hints.get("guard", 0 if 0x5d in opcodes(runtime) else None)
+    if guard is not None:
+        fields["guard"] = f"some {number(guard)}"
+    package = ",\n  ".join(f"{k} := {v}" for k, v in fields.items())
+    return f"""import {ENGINE}
+set_option hence.core.first {str(first).lower()}
+namespace Certificate
+open Hence Hence.Core
+
+def source : String := {quote(source)}
+def creation : EVM.Bytes := hex "{creation.hex()}"
+def runtime : EVM.Bytes := hex "{runtime.hex()}"
+
+core_spec spec := source
+core_idle idle for spec runtime
+
+def package : Package := {{
+  {package}}}
+
+core_verified verified : source spec package creation
+core_report verified
+end Certificate
+"""
+
+
+def check(source, creation, runtime, hints, limit, first):
+    """Run the certificate. Returns what its theorem says or raises Rejected."""
+    try:
+        text = certificate(source, creation, runtime, hints, limit, first)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    with TemporaryDirectory(prefix="hence-core-") as tmp:
+        path = Path(tmp) / "Certificate.lean"
+        path.write_text(text)
+        out, err, code = lean("--json", path)
+    found, report, failures = [], None, []
+    for line in out.splitlines():
+        message = json.loads(line)
+        data = message["data"]
+        if data.startswith("hence-open "):
+            found.append(json.loads(data.removeprefix("hence-open ")))
+        elif data.startswith("hence-report ") and message["severity"] == "information":
+            report = json.loads(data.removeprefix("hence-report "))
+        elif message["severity"] == "error":
+            failures.append(data)
+    if found:
+        raise opened(found, hints)
+    refusal = next((x for x in failures if x.startswith("the specification does not parse: ")), None)
+    if refusal:
+        raise Rejected("source", refusal)
+    if code or failures or report is None:
+        raise RuntimeError("the certificate failed for no stated reason\n" + "\n".join(failures or [out, err]))
+    return report
+
+
+def opened(found, hints):
+    lines = sorted((pc, line) for pc, line in hints.get("lines", []))
+    fail = hints.get("fail")
+
+    def line(row):
+        if row["method"] == "constructor" or row["pc"] in (0, fail):
+            return None
+        return next((n for pc, n in reversed(lines) if pc <= row["pc"]), None)
+
+    rejected = Rejected(min((r["reason"] for r in found), key=ORDER.index), "")
+    rejected.open = [dict(method=r["method"], line=line(r), pc=r["pc"], path=r["path"], reason=r["reason"],
+                          **split(r["goal"])) for r in found]
+    return rejected
+
+
+def split(text):
+    """Separates the open goal from the facts in front of it."""
+    head, mark, goal = text.partition("\n⊢ ")
+    if not mark:
+        return dict(goal=text.strip(), assumptions=[])
+    return dict(goal=goal.strip(), assumptions=[x.strip() for x in head.strip().splitlines()])
+
+
+# --- Packages -------------------------------------------------------------
+
+def abi(spec):
+    """The interface in the usual JSON form, for wallets and libraries."""
+    def slot(s, i, **more):
+        if s["abi"].startswith("("):
+            parts = [dict(name=n, type=t) for n, t in zip(("high", "low"), s["abi"][1:].split(")")[0].split(","))]
+            kind = "tuple" + s["abi"].split(")")[1]
+            return dict(name=s.get("name", ""), type=kind, components=parts, **more)
+        return dict(name=s.get("name", ""), type=s["abi"], **more)
+
+    def slots(xs):
+        return [slot(s, i) for i, s in enumerate(xs)]
+
+    def state(m):
+        return "payable" if m["payable"] else "view" if m["view"] else "nonpayable"
+
+    first = spec["constructor"]
+    out = [dict(type="constructor", inputs=slots(first["inputs"]), stateMutability=state(first))]
+    out += [dict(type="function", name=m["name"], inputs=slots(m["inputs"]), outputs=slots(m["outputs"]),
+                 stateMutability=state(m)) for m in spec["methods"]]
+    out += [dict(type="event", name=e["name"], anonymous=False,
+                 inputs=[slot(s, i, indexed=s["indexed"]) for i, s in enumerate(e["inputs"])]) for e in spec["events"]]
+    out += [dict(type="error", name=e["name"], inputs=slots(e["inputs"])) for e in spec["errors"]]
+    if spec["receive"]:
+        out.append(dict(type="receive", stateMutability="payable"))
+    return out
+
+
+def read_image(path):
+    text = path.read_text()
+    if not re.fullmatch(r"0x(?:[0-9a-f]{2})+\n?", text):
+        raise Rejected("bytes", f"{path.name} is not a hexadecimal image")
+    return bytes.fromhex(text.strip()[2:])
+
+
+def read(package):
+    missing = [f for f in FILES if not (package / f).is_file()]
+    if missing:
+        raise Rejected("hints" if missing == ["hints.json"] else "bytes", f"the package lacks {', '.join(missing)}")
+    creation, runtime = read_image(package / "creation.hex"), read_image(package / "runtime.hex")
+    try:
+        hints = json.loads((package / "hints.json").read_text())
+        for name, image in ("creation", creation), ("runtime", runtime):
+            if hints[name]["size"] != len(image) or hints[name]["sha256"] != digest(image):
+                raise Rejected("hints", f"the hints belong to a different {name}")
+        offset = hints["creation"]["runtimeOffset"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Rejected("hints", f"hints.json does not describe a package: {type(exc).__name__}: {exc}") from exc
+    if creation[offset:offset + len(runtime)] != runtime or creation.count(runtime) != 1:
+        raise Rejected("bytes", "the creation code does not install runtime.hex")
+    return creation, runtime, hints
+
+
+def verify(source, package, limit, callees=(), first=False):
+    text = joined(source).encode()
+    creation, runtime, hints = read(package)
+    if (package / "source.hence").read_bytes() != text:
+        raise Rejected("source", "the package was built from a different source")
+    bound = []
+    for path, folder in callees:
+        try:
+            row = verify(path, folder, limit, first=True)
+        except Rejected as exc:
+            raise Rejected("callee", f"{path.name}: {exc.open[0]['goal']}") from exc
+        bound.append({k: row[k] for k in ("sourceSha256", "creationSha256", "runtimeSha256")})
+    if bound:
+        raise Rejected("unsupported", "a certificate cannot use other certificates yet")
+    found = check(text.decode(), creation, runtime, hints, limit, first)
+    # The theorem has to be about these files, whatever the generated text looked like.
+    said = found["source"].encode(), found["creation"], found["runtime"], found["blockGasLimit"]
+    if said != (text, creation.hex(), runtime.hex(), limit):
+        raise RuntimeError("the theorem is about a different package")
+    return {"schema": "hence.core.report.v1", "status": "verified", "theorem": found["theorem"],
+            "sourceSha256": digest(text), "creationSha256": digest(creation), "runtimeSha256": digest(runtime),
+            "blockGasLimit": limit, "constructor": found["constructor"], "methods": found["methods"],
+            "idle": found["idle"], "storage": found["storage"], "callees": bound, "premises": [],
+            "axioms": found["axioms"], "native": found["native"], "solvers": []}
+
+
+def build(source, package, limit, callees=(), first=False, runs=None, address=None):
+    from backend.core import codegen, ir, placement, stock
+    if package.exists():
+        raise FileExistsError(f"{package} exists")
+    spec = json.loads(specification(source.resolve()))
+    try:
+        program, _ = stock.lower(spec)
+        options = codegen.Options(packing=False) if runs is None else codegen.Options(packing=False, runs=runs)
+        # A contract creates others with the bytes of their packages.
+        library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
+                   for path, folder in callees}
+        for name in codegen.children(program):
+            if name not in library:
+                raise Rejected("callee", f"{name} is created, so its package is needed")
+        if address is None:
+            out, second = codegen.compile(program, options, library=library), None
+        else:
+            out, second = placement.compile(program, address, options, library)
+    except ir.IRError as exc:
+        raise Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc)) from exc
+    package.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
+        folder = Path(tmp) / "package"
+        folder.mkdir()
+        (folder / "source.hence").write_bytes(joined(source).encode())
+        (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
+        (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
+        (folder / "abi.json").write_text(json.dumps(abi(spec), indent=1) + "\n")
+        (folder / "hints.json").write_text(json.dumps(out.hints, indent=1) + "\n")
+        (folder / "ir.json").write_text(json.dumps(ir.to_json(out.program), indent=1) + "\n")
+        if second:
+            (folder / "library").mkdir()
+            (folder / "library/creation.hex").write_text(f"0x{second.creation.hex()}\n")
+            (folder / "library/runtime.hex").write_text(f"0x{second.runtime.hex()}\n")
+            (folder / "library/hints.json").write_text(json.dumps(second.hints, indent=1) + "\n")
+        report = verify(source, folder, limit, callees, first)
+        folder.rename(package)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("action", choices=("build", "verify"))
+    parser.add_argument("source", type=Path)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--block-gas-limit", type=int, default=BLOCK, metavar="N", help="default: %(default)s")
+    parser.add_argument("--callee", type=Path, nargs=2, action="append", default=[], metavar=("SOURCE", "PACKAGE"))
+    parser.add_argument("--first", action="store_true", help="stop at the first open condition")
+    parser.add_argument("--runs", type=int, metavar="N",
+                        help="build: calls expected per deployment, few for short code and many for cheap calls")
+    parser.add_argument("--library", type=lambda x: int(x, 16), metavar="ADDRESS",
+                        help="build: place shared mathematics in a library at this address")
+    args = parser.parse_args()
+    if args.library is not None and (args.action != "build" or not 0 < args.library < 2**160):
+        parser.error("--library is an address for build")
+    if args.runs is not None and (args.action != "build" or args.runs < 1):
+        parser.error("--runs is a positive number for build")
+    if not all((LIBRARY / (m.replace(".", "/") + ".olean")).is_file() for m in MODULES):
+        raise SystemExit(f"core: compile the engine first: lake build {' '.join(MODULES)}")
+    try:
+        shared = args.source, args.package, args.block_gas_limit, args.callee, args.first
+        report = build(*shared, args.runs, args.library) if args.action == "build" else verify(*shared)
+    except Rejected as exc:
+        print(json.dumps({"schema": "hence.core.rejection.v1", "status": "rejected", "reason": exc.reason,
+                          "open": [{"method": None, "line": None, "path": "", "assumptions": [], **r} for r in exc.open]},
+                         ensure_ascii=False))
+        return 3
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"core: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

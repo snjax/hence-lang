@@ -1,0 +1,109 @@
+import Hence.EVM.Machine
+
+/-! Constant-time access to the literal prefix of a code image. Constructor
+arguments may follow the prefix, so nothing is assumed about later bytes. -/
+namespace Hence.Core.Exec
+open EVM
+
+/-- How a contract closes itself while it calls others: its lock, and the
+values of the lock that leave some methods open. -/
+structure Outside where
+  guard : Option Nat
+  windows : List (Nat × List String)
+  deriving DecidableEq, Repr
+
+structure Code where
+  bytes : Array UInt8
+  dest : Array Bool
+  /-- Without this the code may not call anybody. -/
+  outside : Option Outside := none
+
+namespace Code
+
+def table (n : Nat) (ds : List Nat) : Array Bool :=
+  ds.foldl (fun a d => a.set! d true) (Array.replicate n false)
+
+def ofBytes (bs : Bytes) : Code := {bytes := bs.toArray, dest := table bs.length (jumpdests bs)}
+
+def fetch (c : Code) (k w : Nat) : Nat := read w (c.bytes.extract k (k+w)).toList
+
+def jumps (c : Code) (d : Nat) : Bool := c.dest[d]?.getD false
+
+/-- What a checked prefix tells about the full running image. -/
+structure For (c : Code) (image : Bytes) : Prop where
+  at_ : ∀ {i : Nat} {b : UInt8}, c.bytes[i]? = some b → image[i]? = some b
+  push : ∀ {k w : Nat}, k+w ≤ c.bytes.size → read w (image.drop k) = c.fetch k w
+  dest : ∀ {d : Nat}, c.jumps d = true → d ∈ jumpdests image
+
+private theorem read_take' (n : Nat) (bs : Bytes) : read n (bs.take n) = read n bs := by
+  induction n generalizing bs with
+  | zero => rfl
+  | succ n ih => cases bs <;> simp [EVM.read,ih]
+
+private theorem table_mem (n : Nat) (ds : List Nat) {d : Nat}
+    (h : (table n ds)[d]?.getD false = true) : d ∈ ds := by
+  have gen : ∀ (ds : List Nat) (a : Array Bool),
+      (ds.foldl (fun a d => a.set! d true) a)[d]?.getD false = true →
+      d ∈ ds ∨ a[d]?.getD false = true := by
+    intro ds
+    induction ds with
+    | nil => intro a h; exact .inr h
+    | cons x xs ih =>
+      intro a h
+      rcases ih _ h with m | m
+      · exact .inl (List.mem_cons_of_mem _ m)
+      by_cases e : x = d
+      · subst e; exact .inl List.mem_cons_self
+      · refine .inr ?_
+        simpa [Array.set!_eq_setIfInBounds,Array.getElem?_setIfInBounds,e] using m
+  rcases gen ds _ h with m | m
+  · exact m
+  · simp only [Array.getElem?_replicate] at m
+    split at m <;> contradiction
+
+private theorem jumpdests_append (bs tail : Bytes) {d : Nat} (h : d ∈ jumpdests bs) :
+    d ∈ jumpdests (bs ++ tail) := by
+  unfold jumpdests at h ⊢
+  rw [List.foldl_append]
+  generalize List.foldl _ (0,0,[]) bs = st at h ⊢
+  induction tail generalizing st with
+  | nil => exact h
+  | cons b tail ih =>
+    rw [List.foldl_cons]
+    apply ih
+    obtain ⟨pc,skip,ds⟩ := st
+    dsimp only at h ⊢
+    split
+    · dsimp only
+      split
+      · exact List.mem_cons_of_mem _ h
+      · exact h
+    · exact h
+
+theorem ofBytes_for (bs tail : Bytes) : (ofBytes bs).For (bs ++ tail) where
+  at_ := by
+    intro i b h
+    simp only [ofBytes,List.getElem?_toArray] at h
+    rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]
+    exact h
+  push := by
+    intro k w h
+    simp only [ofBytes,List.size_toArray] at h
+    unfold fetch ofBytes
+    rw [← read_take',List.drop_append_of_le_length (by omega),
+      List.take_append_of_le_length (by simp only [List.length_drop]; omega)]
+    simp [List.extract_eq_take_drop]
+  dest := by
+    intro d h
+    exact jumpdests_append _ _ (table_mem _ _ h)
+
+theorem ofBytes_self (bs : Bytes) : (ofBytes bs).For bs := by
+  simpa using ofBytes_for bs []
+
+def facing (c : Code) (o : Outside) : Code := {c with outside := some o}
+
+theorem For.facing {c : Code} {bs : Bytes} (h : c.For bs) (o : Outside) : (c.facing o).For bs :=
+  ⟨h.at_,h.push,h.dest⟩
+
+end Code
+end Hence.Core.Exec

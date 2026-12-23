@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Regression test of the Core specification parser and its JSON export.
+Run after `lake build Hence.Core.Spec.Export Hence.Core.Spec.Reverts`.
+With --update the golden files are rewritten."""
+import json, re, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+GOLDEN = {"Token": "examples/fixed/Token.hence", "Limits": "examples/auto/Limits.hence"}
+# Address-constant columns and `boundary` have no counterpart in the Core grammar.
+# `formula` is written `function`.
+UNSUPPORTED = {
+    "examples/auto/CreditLines.hence", "examples/auto/curves/FeeBand.hence", "examples/auto/curves/TwoWay.hence",
+    "examples/auto/formulas/Pair.hence", "examples/auto/formulas/Seats.hence",
+    "examples/auto/WideBid.hence", "examples/auto/curves/ExactOut.hence",
+    "examples/core/tokens/FixedToken.hence",  # Lacks the constants that a token declares.
+    "examples/core/tokens/ERC20.hence",  # An interface without a contract.
+}
+# Files of one protocol, the main one first, and the expected report of --check without the folder.
+PROTOCOLS = [
+    ({"M.hence": '// main\nimport "lib/A.hence"\nimport "lib/B.hence" // both need C\ncontract M extends A { external h(n: UInt) = g(n) }',
+      "lib/A.hence": 'import "C.hence"\ncontract A extends C { external f(a: UInt, b: UInt) = a - b }',
+      "lib/B.hence": 'import "../lib/./C.hence"\ncontract B { }', "lib/C.hence": "contract C { function g(n) = 2 * n }"}, "ok  M.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": "\n\ncontract A { state x: Nope }"},
+     "no  A.hence: line 3: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\n\ncontract M { state x: Nope }', "A.hence": "contract A { }"},
+     "no  M.hence: line 3: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\ncontract M { external f() { let a = create A() } }',
+      "A.hence": "contract A { state x: Nope }"}, "no  A.hence: line 1: unknown type Nope"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends A { state x: UInt }', "A.hence": "contract A { external view f() = x }"},
+     "ok  M.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M extends B { }', "A.hence": "contract A { }"},
+     "no  M.hence: line 2: unknown contract B"),
+    ({"M.hence": '\nimport "A.hence"\ncontract M { }'}, "no  M.hence: line 2: no file A.hence"),
+    ({"M.hence": 'import "A.hence"\ncontract M { }', "A.hence": '\nimport "M.hence"\ncontract A { }'},
+     "no  A.hence: line 2: M.hence and this file import each other"),
+    ({"M.hence": 'import "A.hence"\nimport "B.hence"\ncontract M { }', "A.hence": "contract X { }", "B.hence": "contract X { }"},
+     "no  B.hence: line 1: contract X is declared twice"),
+    ({"M.hence": 'contract M { }\nimport "A.hence"', "A.hence": "contract A { }"}, "no  M.hence: line 2: imports come first"),
+]
+# A body or a set of declarations, and a part of the expected message.
+REJECTED = [
+    ("state x: UInt external f() { x = 1 x = y }", "unknown name y"),
+    ("state x: UInt invariant x <= now", "cannot depend on the caller"),
+    ("state x: UInt external f() { now = 1 }", "only state can be assigned"),
+    ("state x: UInt external f() { receive 1 of x }", "expected an endpoint"),
+    ("state x: UInt external f() { pay 1 }", "expected of"),
+    ("abi { view n }", "unknown name n"),
+    ("interface I { ping(): bool } endpoint P using I assumed X", "there is no assumption X of I"),
+    ("interface I { ping(): bool } interface J { ping(): bool } assumption X of J { ping() } endpoint P using I assumed X",
+     "there is no assumption X of I"),
+    ("assumption X of I { ping() }", "unknown interface I"),
+    ("interface I { ping(): bool } assumption X of I { ping() } assumption X of I { !ping() }", "assumption X is declared twice"),
+    ("external f(n: UInt) { require n == 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 }", "cannot be compared"),
+    ("external f(n: UInt) { require caller == 0x70997970c51812dc3a010c7d01b50e0d17dc79 }", "cannot be compared"),
+    ("const rate = 0x70997970c51812dc3a010c7d01b50e0d17dc79c8 external f(n: UInt) = n * rate", "needs numbers"),
+    ("interface I { ping(): bool? }", "expected"),
+    ("event E() abi { view E }", "unknown name E"),
+    ("state n: UInt external n() = 1 abi { view n }", "method n() is declared twice"),
+    ("state x: UInt external view f() { x = 1 return x }", "a view cannot change anything"),
+    ("state x: UInt external f(x: UInt) { }", "x is already defined"),
+    ("state x: address external f() { x += 1 }", "expected"),
+    ("external f(a: UInt) { let b = min ? { c >= a } }", "unknown name c"),
+    ("state x: UInt invariant x <= msg.value", "cannot depend on the caller"),
+    ("external f() { return 1 return 2 }", "nothing can follow return"),
+    ("external f(a: UInt) { if a > 0 { return 1 } return zero }", "different return types"),
+    ("external f(a: UInt) = a external f(b: UInt) = b", "declared twice"),
+    ("interface I { ping(): bool } endpoint P using I certified X external f(p: P) { require call p.ping() }",
+     "cannot supply a certified P"),
+    ("interface I { ping(): bool } endpoint P using I certified X external f(a: address) { let p = P(a) }",
+     "not a certified P"),
+    ("interface I { ping(): bool } endpoint P using I external view f(p: P) { let x = call p.ping() return x }",
+     "a view cannot call ping"),
+    ("enum E { a, b } state x: UInt[E] external f() { x[2] = 1 }", "outside E"),
+    ("external f(a: UInt) { require a < 1 < 2 }", "cannot be chained"),
+    ("guard transient", "closed to reentry by default"),
+    ("state x: UInt external f() { invariant x > 1 x = 2 }", "selects no unknown field"),
+    ("function f(a) = a function f(b) = b", "line 1: name f is declared twice"),
+    ("state x: UInt function x() = 1", "name x is declared twice"),
+    ("event E(UInt) event E(address)", "event E is declared twice"),
+    ("enum E { a } state x: UInt[E] invariant each k in E { x[k] + msg.value > 0 }", "cannot depend on the caller"),
+    ("external f() {", "line 1: "),
+    ("state x: UInt external f(n: UInt) { if n == 0 { return 1 } x = n }", "does not return a value on every path"),
+    ("transition g(n: UInt) { if n == 0 { return 5 } } external view f(n: UInt) { let y = g(n) return y }",
+     "does not return a value on every path"),
+    ("enum E { a, b } external view f(n: UInt) { let xs = each k in E { if n == 0 { return 1 } return 2 } return xs[a] }",
+     "returns only at its end"),
+    ("state x: UInt external f() { g() } transition g() { x = 1 }", "declared before it is used"),
+    ("entity U(o: address) { n: UInt } transition g(u: U) { u.n = 1 } external f(a: address) { g(a) }",
+     "expected U, found address"),
+]
+# Two ways to write the same specification.
+TOKEN = "interface T { transfer(to: address, n: UInt): bool transferFrom(o: address, to: address, n: UInt): bool } "
+HOLDER = "endpoint E using T state t: E state n: UInt "
+SAME = [
+    ("contract C { enum E { a, b } state x: UInt[E] invariant each k in E { x[k] <= 5 } }",
+     "contract C { enum E { a, b } state x: UInt[E] invariant x[a] <= 5 invariant x[b] <= 5 }"),
+    # Interfaces outside of the contracts belong to all of them.
+    (TOKEN + "contract C { " + HOLDER + "}", "contract C { " + TOKEN + HOLDER + "}"),
+    ("contract C { state o: address state n: UInt external payable f() { require caller == o && now > 5 n = paid } }",
+     "contract C { state o: address state n: UInt external payable f() { require msg.sender == o && block.timestamp > 5 n = msg.value } }"),
+    # Forty hexadecimal digits are an address, other lengths are a number.
+    ("contract C { entity U(o: address) { x: UInt } const a = 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 const n = 0x10 external f() { U(a).x = n } }",
+     "contract C { entity U(o: address) { x: UInt } external f() { U(0x70997970c51812dc3a010c7d01b50e0d17dc79c8).x = 16 } }"),
+    # The three words stay free for other names, which come first.
+    ("contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }",
+     "contract C { external f(caller: address, now: UInt) { let paid = now + 1 return (caller, paid) } }"),
+    ("contract C { state now: UInt external f() { now = 3 } external g() = now }",
+     "contract C { state now: UInt external f() { now = 3 } external view g() = now }"),
+    ("contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { receive 2 * x of t pay x of t receive x of t from a pay x of t to a } }",
+     "contract C { " + TOKEN + HOLDER + "external f(x: UInt, a: address) { require call t.transferFrom(msg.sender, self, 2 * x) "
+     "require call t.transfer(msg.sender, x) require call t.transferFrom(a, self, x) require call t.transfer(a, x) } }"),
+    ("contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }",
+     "contract C { transition pay(x: UInt) { n = x } state n: UInt external f() { pay(1) } }"),
+    # `to` and `from` stay names of parameters.
+    ("contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { pay x of t to.x += x receive x of t from.x -= x pay x of t to from } }",
+     "contract C { " + TOKEN + HOLDER + "entity U(o: address) { x: UInt } external f(to: U, from: U, x: UInt) { require call t.transfer(caller, x) to.x += x "
+     "require call t.transferFrom(caller, self, x) from.x -= x require call t.transfer(from, x) } }"),
+    # Public values. The keys of a table become parameters.
+    ("contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
+     "function two() = 2 * n abi { view n, size = n, z, x = U.x, y = U.y, r, twice = two(), one = 1, first = z[a] } }",
+     "contract C { enum E { a, b } entity U(o: address) { x: UInt y: UInt[E] } relation r(U, UInt): UInt state n: UInt state z: UInt[E] "
+     "function two() = 2 * n external view n() = n external view size() = n external view z(_1: E) = z[_1] external view x(_1: U) = _1.x "
+     "external view y(_1: U, _2: E) = _1.y[_2] external view r(_1: U, _2: UInt) = r(_1, _2) external view twice() = 2 * n "
+     "external view one() = 1 external view first() = z[a] }"),
+    ("contract C { relation r(address): UInt abi { view r r(address): uint8 } }",
+     "contract C { relation r(address): UInt external view r(_1: address) = r(_1) abi { r(address): uint8 } }"),
+    # A method without any effect is a view.
+    ("contract C { state n: UInt external f(a: UInt) { require a > n return a } }",
+     "contract C { state n: UInt external view f(a: UInt) { require a > n return a } }"),
+]
+# These methods are no views: one writes, one emits, one takes ether, one calls a method that may write.
+CHANGING = ("contract C { " + TOKEN + HOLDER + "event L(UInt) external a() { n = 1 } external b() { emit L(1) } "
+            "external payable c() { } external d() { require call t.transfer(self, 1) } }")
+PEER = ("interface I { ping(): bool } endpoint P using I entity U(o: address) { x: UInt } "
+        "external view look() { return 1 } ")
+# A body, conditions that the list must contain and conditions that it must not contain.
+# Completeness is a theorem (Hence/Core/Spec/Explained.lean), this fixes what is left out.
+BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UInt state n1: UInt "
+        "invariant sum(U.x) = n0 invariant sum(U.y) = n1 ")
+EXPLAINED = [
+    ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
+     "external view f(a: UInt, b: UInt) { let n = area(a, b) return n }", ["n does not fit uint256 in result"], []),
+    ("external view f(a: UInt, b: UInt) { require b <= a return a - b }", ["a < b"], ["undefined"]),
+    ("external view f(a: UInt, b: UInt) { return if b < a then a - b else 0 }", [], ["undefined"]),
+    ("const owner = 0x00997970c51812dc3a010c7d01b50e0d17dc79c8 external f() { require caller == owner }",
+     ["msg.sender != 0x00997970c51812dc3a010c7d01b50e0d17dc79c8"], []),
+    ("external view f(a: UInt, b: UInt) { return a - b }", ["a < b, so the difference is undefined"], []),
+    ("external view f(a: UInt, b: UInt) { require b > 0 return a / b + a / 2 }", [], ["undefined"]),
+    ("external view f(a: UInt, b: UInt) { return a / b }", ["b == 0, so the quotient is undefined"], []),
+    (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() u.x -= u.x - b }",
+     [], ["undefined"]),
+    (PEER + "external f(p: P, a: address, b: UInt) { let u = U(a) require b <= u.x require call p.ping() during (look) "
+     "u.x -= u.x - b }", ["U(u).x < b, so the difference is undefined"], []),
+    # Entries of a valid state fit one word, and invariants bound them further.
+    ("state x: UInt external view f() = x external view g() = 2 * x", ["2 * x does not fit"], [": x does not fit"]),
+    ("state x: UInt invariant x <= 10 external view g() = 2^250 * x", [], ["does not fit"]),
+    ("state x: UInt invariant x <= 100 external view g() = 2^250 * x", ["2^250 * x does not fit"], []),
+    ("enum E { a, b } state r: UInt[E] invariant r[a] + 2 * r[b] <= 60 external view g() = r[a] * 2^250 external view h() = r[b] * 2^251",
+     ["r[1] * 2^251 does not fit"], ["r[0] * 2^250 does not fit"]),
+    ("enum E { a, b } state r: UInt[E] invariant each k in E { r[k] <= 7 } external view g(k: E) = r[k] * 2^253", [], ["does not fit"]),
+    ("entity U(a: address) { x: UInt } state n: UInt invariant sum(U.x) = n invariant n <= 7 external view g(u: U) = u.x * 2^253",
+     [], ["does not fit"]),
+    ("external view f(a: UInt, b: UInt) { require a + b <= 2^256 - 1 return b }", [], ["b does not fit"]),
+    # The recipient takes the debit, unless another rule has a say.
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["U(u).x at entry does not cover"], ["satisfies the invariants"]),
+    (BANK + "invariant each u: U, u.x <= 9 external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(v: U, n: UInt) { n0 = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x += n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.y -= n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.z = n v.x = ? }", ["no value of U(v).x"], []),
+    (BANK + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? u.w += n }", [], ["satisfies the invariants"]),
+    (BANK.replace("x: UInt", "x: uint8") + "external f(u: U, v: U, n: UInt) { u.x -= n v.x = ? }", ["no value of U(v).x"], []),
+]
+
+# The conditions of an assumption, and the laws in the export or a part of the message.
+FEED = ("interface F { view price(): UInt view quote(n: UInt): UInt view ok(a: address): bool view two(): (UInt, UInt) "
+        "touch() view each_(xs: UInt[E]): UInt[E] } ")
+ASKING = ("contract C { enum E { a, b } endpoint S using F assumed A state feed: S state sold: UInt const cap = 100 "
+          "external f(n: UInt) { let p = call feed.price() let q = call feed.quote(n) let w = call feed.each_([n, n]) } }")
+ASSUMED = [
+    ("price() > 0", ["0 < price()"]),
+    ("price() > 0 && price() < 10 quote(m) <= 2 * m", ["0 < price() && price() < 10", "quote(n) <= 2 * n"]),
+    ("price() > 0 price() < 10", ["0 < price() && price() < 10"]),
+    ("price() > cap", ["100 < price()"]),
+    ("each k in E { each_(xs)[k] <= xs[k] }", ["each_(xs)[0] <= xs[0] && each_(xs)[1] <= xs[1]"]),
+    ("ok(who)", []),  # The contract never asks for it.
+    ("price() < price()", "no answer of price() was found that obeys A"),
+    ("price() > 0 price() < 1", "no answer of price() was found that obeys A"),
+    ("price() >= 2^256", "no answer of price() was found that obeys A"),
+    ("quote(n) < n", "no answer of quote(0) was found that obeys A"),
+    ("price() > sold", "only about the arguments and the answer of one call"),
+    ("price() > now", "only about the arguments and the answer of one call"),
+    ("price() > quote(n)", "one condition of an assumption speaks about one answer"),
+    ("quote(n) > quote(m)", "one condition of an assumption speaks about one answer"),
+    ("quote(3) > 0", "write names for the arguments of quote"),
+    ("quote(n, m) > 0", "F has no method quote with 2 arguments"),
+    ("cap > 0", "speaks about an answer of F"),
+    ("two() > 0", "two does not return one value"),
+    ("touch()", "touch does not return one value"),
+]
+# Declarations, and the fields that only count with the most that one entry adds.
+# That the numbers are bounds is a theorem (Hence/Core/Spec/Counters.lean).
+COUNTED = [
+    ("external f() { n += 1 }", {"n": 1}),
+    ("external f(x: UInt) { n += 1 if x > 0 { n += 2 } else { n += 5 } n += 1 } external g() { n += 3 }", {"n": 7}),
+    ("external f(who: address) { r(who) += 1 r(caller) += 1 }", {"r": 2}),
+    ("external f(x: UInt) { n += if x > 3 then 1 else 0 }", {"n": 1}),
+    ("external f(xs: UInt[E]) { n += sum k in E { if xs[k] > 0 then 1 else 0 } }", {"n": 2}),
+    ("transition t() { n += 2 } external f() { t() t() }", {"n": 4}),
+    ("receive() { n += 1 } external f(x: UInt) { n -= x }", {"n": 1}),
+    ("external f(x: UInt) { n += x }", {}),
+    ("external f() { n += n }", {}),
+    ("external f() { n += 1 } external g(x: UInt) { n = x }", {}),
+    ("constructor(x: UInt) { n = x } external f() { n += 1 }", {}),
+    ("invariant n >= 1 constructor() { n = 1 } external f() { n = ? }", {}),
+    ("external f(x: UInt) { n -= x }", {}),
+]
+
+
+def run(*args):
+    return subprocess.run(["lake", "env", "lean", "--run", "scripts/core_spec.lean", *map(str, args)],
+                          cwd=ROOT, capture_output=True, text=True)
+
+
+# Lines of the `abi` section, and what --check says or the external signatures of the contract.
+OUTSIDE = '''
+  enum Coin { a, b }
+  interface Pool { quote(i: Coin): UInt  pay(to: address, n: UInt): bool }
+  endpoint P using Pool
+  event Paid(address, Coin, address, address, address)
+  constructor(n: UInt) { }
+  external trade(i: Coin, xs: UInt[Coin], p: P) { require call p.pay(self, 1)  let n = call p.quote(i)  emit Paid(self, i, self, self, self) }
+  external view name() = "Quotes"
+  external view places() = 18
+'''
+USUAL = ["constructor(uint256)", "trade(uint256,uint256[2],address)", "name():string", "places():uint256",
+         "Paid(+address,uint256,+address,+address,address)", "pay(address,uint256):bool", "quote(uint256):uint256"]
+ABI = [
+    ("", USUAL),
+    ("constructor(uint8) trade(int128, uint256[2], address) name(): bytes32 places(): uint8 "
+     "event Paid(address, indexed uint8, address, address, indexed address) Pool.quote(int128): uint8 Pool.pay(address, uint256): bool?",
+     ["constructor(uint8)", "trade(int128,uint256[2],address)", "name():bytes32", "places():uint8",
+      "Paid(address,+uint8,address,address,+address)", "pay(address,uint256):bool?", "quote(int128):uint8"]),
+    ("trade(uint256, uint256[2], address) event Paid(indexed address, uint256, indexed address, indexed address, address)", USUAL),
+    ("trade(int128)", "there is no trade with 1 values"),
+    ("Pool.sell(uint256)", "there is no Pool.sell with 1 values"),
+    ("event Sold(uint256)", "there is no event Sold with 1 values"),
+    ("name(): uint8", "string cannot travel as uint8"),
+    ("name(): bool?", "string cannot travel as bool?"),
+    ("Pool.pay(address, bool?): bool", "uint256 cannot travel as bool?"),
+    ("places(): address", "uint256 cannot travel as address"),
+    ("places(): uint7", "uint256 cannot travel as uint7"),
+    ("trade(int128, uint256[3], address)", "uint256[2] cannot travel as uint256[3]"),
+    ("places(): (uint8, uint8)", "the abi section lists another number of values"),
+    ("places(): uint8 places(): uint16", "declared twice"),
+    ("event Paid(indexed address, indexed uint256, indexed address, indexed address, address)", "at most three indexed values"),
+]
+
+
+def signatures(spec):
+    """Everything another program sees of a contract, `+` for an indexed value."""
+    def row(name, inputs, outputs=()):
+        show = lambda s: "+" * s.get("indexed", False) + s["abi"] + "?" * s.get("optional", False)
+        return f"{name}({','.join(map(show, inputs))})" + ":" * bool(outputs) + ",".join(map(show, outputs))
+    out = {row(x["name"], x["inputs"], x.get("outputs", ())) for x in [spec["constructor"], *spec["methods"], *spec["events"]]}
+
+    def calls(x):
+        if isinstance(x, dict):
+            if "method" in x and x.get("op") == "call":
+                out.add(row(x["method"]["name"], x["method"]["inputs"], x["method"]["outputs"]))
+            x = list(x.values())
+        if isinstance(x, list):
+            for y in x:
+                calls(y)
+    calls([m["body"] for m in spec["methods"]])
+    return out
+
+
+def main():
+    failures = []
+    files = subprocess.run(["git", "ls-files", "examples/auto/*.hence", "examples/ledgers/*.hence", "examples/core/*.hence",
+                            "examples/fixed/*.hence", "tests/auto/*.hence"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    for texts, expected in PROTOCOLS:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in texts.items():
+                (Path(tmp) / name).parent.mkdir(exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            got = run("--check", Path(tmp) / "M.hence").stdout.strip().replace(tmp + "/", "")
+            if got != expected:
+                failures.append(f"imports\n    expected: {expected}\n    got: {got}")
+            if len(texts) == 4 and "lib/A.hence, line 2: a < b" not in run("--reverts", Path(tmp) / "M.hence").stdout:
+                failures.append("a condition of an imported contract is shown at the wrong place")
+    rows = run("--check", *files).stdout.splitlines()
+    if len(rows) != len(files):
+        failures.append(f"checked {len(rows)} of {len(files)} files")
+    for file, row in zip(files, rows):
+        if row.startswith("ok") == (file in UNSUPPORTED):
+            failures.append(row)
+    for name, file in GOLDEN.items():
+        got = json.loads(run(file).stdout)
+        golden = HERE / f"{name}.json"
+        if "--update" in sys.argv:
+            golden.write_text(json.dumps(got, indent=1) + "\n")
+        elif json.loads(golden.read_text()) != got:
+            failures.append(f"{golden.name} differs")
+    # Every `hence` block of the language page that is a complete file has to parse.
+    page = ROOT / "docs/core-language.md"
+    blocks = re.findall(r"```hence\n((?:contract|interface) .*?)```", page.read_text(), re.S) if page.exists() else []
+    with tempfile.TemporaryDirectory() as tmp:
+        for k, forms in enumerate(SAME):
+            got = []
+            for text in forms:
+                path = Path(tmp) / f"same{k}.hence"
+                path.write_text(text)
+                got.append(run(path))
+            if got[0].returncode or got[0].stdout != got[1].stdout:
+                failures.append(f"{forms[0]}\n    means something else than\n    {forms[1]}\n    {got[0].stderr}{got[1].stderr}")
+        for k, (laws, expected) in enumerate(ASSUMED):
+            path = Path(tmp) / f"assumed{k}.hence"
+            path.write_text(FEED + "assumption A of F { " + laws + " } " + ASKING)
+            got = run(path)
+            if got.returncode:
+                good = isinstance(expected, str) and expected in got.stderr
+            else:
+                rows = json.loads(got.stdout)["assumptions"]
+                good = [r["condition"] for r in rows] == expected and all("example" in r for r in rows)
+            if not good:
+                failures.append(f"assumption {{ {laws} }}\n    expected: {expected}\n    got: {got.stderr or [r['condition'] for r in rows]}")
+        for k, (body, expected) in enumerate(COUNTED):
+            path = Path(tmp) / f"counted{k}.hence"
+            path.write_text("contract C { state n: UInt relation r(address): UInt enum E { a, b } " + body + " }")
+            got = run(path)
+            if got.returncode or {c["table"]: c["step"] for c in json.loads(got.stdout)["counters"]} != expected:
+                failures.append(f"counters of {body}\n    expected: {expected}\n    got: {got.stderr or json.loads(got.stdout)['counters']}")
+        path = Path(tmp) / "changing.hence"
+        path.write_text(CHANGING)
+        if any(m["view"] for m in json.loads(run(path).stdout)["methods"]):
+            failures.append("a method that changes something is a view")
+        for k, block in enumerate(blocks):
+            path = Path(tmp) / f"block{k}.hence"
+            path.write_text(block)
+            answer = run("--check", path)
+            if answer.returncode:
+                failures.append(f"{page.name}, block {k + 1}: {answer.stdout}")
+        for k, (lines, expected) in enumerate(ABI):
+            path = Path(tmp) / f"abi{k}.hence"
+            path.write_text("contract C {" + OUTSIDE + (f"  abi {{ {lines} }}\n" if lines else "") + "}")
+            answer = run(path)
+            if answer.returncode:
+                good = isinstance(expected, str) and expected in answer.stderr
+            else:
+                good = not isinstance(expected, str) and signatures(json.loads(answer.stdout)) == set(expected)
+            if not good:
+                got = answer.stderr or signatures(json.loads(answer.stdout))
+                failures.append(f"abi {{ {lines} }}\n    expected: {expected}\n    got: {got}")
+        paths = []
+        for k, (body, _) in enumerate(REJECTED):
+            paths.append(Path(tmp) / f"{k}.hence")
+            paths[-1].write_text("contract C { " + body + " }")
+        rows = run("--check", *paths).stdout.splitlines()
+        if len(rows) != len(REJECTED):
+            failures.append("a rejected source produced no result")
+        for (body, message), row in zip(REJECTED, rows):
+            if row.startswith("ok") or message not in row:
+                failures.append(f"{body}\n    expected: {message}\n    got: {row}")
+        for k, (body, present, absent) in enumerate(EXPLAINED):
+            path = Path(tmp) / f"explained{k}.hence"
+            path.write_text("contract C { " + body + " }")
+            got = run("--reverts", path).stdout
+            if not got or any(x not in got for x in present) or any(x in got for x in absent):
+                failures.append(f"conditions of {body}\n    expected: {present}, not {absent}\n    got: {got}")
+    for f in failures:
+        print("FAIL", f)
+    print(f"{len(files)} sources, {len(PROTOCOLS)} protocols of several files, {len(GOLDEN)} golden files, {len(REJECTED)} rejected sources, {len(ABI)} abi sections, {len(EXPLAINED)} lists of conditions, {len(SAME)} pairs of notations, {len(COUNTED)} lists of counters, {len(ASSUMED)} assumptions, {len(blocks)} documentation blocks, {len(failures)} failures")
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

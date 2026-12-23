@@ -2,7 +2,7 @@
 
 The beta has one engine. A developer writes a protocol as mathematics in `.hence`. The compiler finds an implementation, and Lean checks one theorem about the exact creation and runtime bytes. [design/Core.md](design/Core.md) is the binding contract for that engine. This page says what must pass before a release.
 
-**Status.** No Core milestone passes yet. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
+**Status.** No Core milestone passes yet. The engine verifies the contracts of `limits` and `token` and rejects all their negative controls, but its report still lists reverts that cannot occur. The released version is [alpha.3](docs/alpha.md), and its profiles remain available. The [evidence collected for those profiles](design/legacy-evidence.md) is kept separately and does not count toward the Core milestones.
 
 ## Acceptance test
 
@@ -14,7 +14,7 @@ For these bytes and every caller, input, gas budget and call history, the behavi
 
 | Requirement | Consequence for a release |
 | --- | --- |
-| Explicit gas bound | Every method and the constructor have a proved bound that fits a block limit, 30,000,000 gas by default. A package without one does not verify. |
+| Explicit gas bound | Every method and the constructor have a proved bound that fits a transaction limit, 16,777,216 gas by default (EIP-7825). A package without one does not verify. |
 | No undeclared reverts | A request reverts only where the specification fails, where the ABI rejects it or when gas is short. `hence explain` lists every condition, including implicit ones. |
 | Convergence | A runtime check of a solver result does not replace a proof that the solver returns the solution. |
 | Storage | The theorem holds for every hash function without a collision among the queried preimages. The probability of a collision has a proved bound in the random oracle model. No certificate assumes separated keys. |
@@ -31,29 +31,38 @@ A milestone passes when its row in [tests/core/milestones.json](tests/core/miles
 | --- | --- | --- | --- |
 | `limits` | [Limits.hence](examples/auto/Limits.hence) | A local contract goes through the whole engine | Pending |
 | `token` | [Token.hence](examples/fixed/Token.hence), unchanged | Hashed allowances without a separation premise, no extra revert and lower gas than the indexed build | Pending |
-| `slice` | One 3pool `exchange` with two certified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
-| `three-pool` | 3pool and its LP token | All methods, entirely in `.hence` | Pending |
-| `uniswap-v1` | Uniswap V1 exchange and factory | All methods, entirely in `.hence` | Pending |
+| `slice` | [Exchange.hence](examples/core/Exchange.hence), one 3pool `exchange` with two verified tokens | The curve is given as an equation. Every admitted exchange succeeds with the correct payout. A failed second transfer rolls everything back | Pending |
+| `three-pool` | [ThreePool.hence](examples/core/ThreePool.hence) and its LP token [CurveLP.hence](examples/core/CurveLP.hence) | All methods, entirely in `.hence` | Pending |
+| `uniswap-v1` | Uniswap V1 [exchange](examples/core/uniswap/Exchange.hence) and [factory](examples/core/uniswap/Factory.hence) | All methods, entirely in `.hence` | Pending |
+| `external` | One [shop](examples/core/external/Shop.hence), three kinds of callee: known [by its ABI](examples/core/external/OpenShop.hence), [by an assumption](examples/core/external/TrustingShop.hence) and [verified](examples/core/external/BoundShop.hence) | The callee is known by its ABI, by stated behavior or by verified bytecode. The certificate lists exactly the assumptions it uses | Draft |
+| `libraries` | [Pot.hence](examples/core/Pot.hence), one source with two placements | Shared mathematics inline and in a separate contract, under the same theorem | Pending |
+| `upgrade` | [Savings.hence](examples/core/upgrade/Savings.hence), its [second version](examples/core/upgrade/SavingsV2.hence) and a migration | Shared observations survive from every reachable state. Only the declared authority can upgrade, once | Draft |
+| `reentrancy` | [Lender.hence](examples/core/Lender.hence), a flash loan that can only be repaid while it is open | Every nested history is covered. Other entries revert, and no view shows an intermediate state | Pending |
+| `property` | [ShareLedger.hence](examples/auto/ShareLedger.hence), one property and two implementations | The property is proved once and applies to both packages | Draft |
+| `gas` | The contracts above and [Allocation.hence](examples/auto/Allocation.hence) | Measured against solc, Solar and Lithe. No measured frame exceeds its certified bound | Pending |
+
+A pending milestone has its specifications, expected reverts and negative controls. A draft also needs a part of the language that does not exist yet: the content of an assumption, a migration between two versions, or a property of all histories. The [milestone file](tests/core/milestones.json) holds the acceptance criteria and lists, for each part of the engine, what is still missing. The last six come from the [release criteria](TASK.md#release-criteria). Today the legacy profiles cover parts of them for specific examples: [library placement](scripts/test_placement.py), [migrations](scripts/test_bounded_upgrade.py), [published state](scripts/test_publication.py), [flash loans](scripts/test_land_flash.py), [properties](untrusted/property_pairs.py) and the `gas` suite.
 
 "Entirely in `.hence`" excludes Lean definitions of the protocol's mathematics. The historical ThreePool profile still has some, so its package does not satisfy the milestone.
 
-The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, list no premises, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection when the source changes, when an opcode changes in both images, when the runtime differs from the installed code, when the hints are missing and when the block limit is too low. A crash or an unsupported construct does not count as a rejection.
+A [separate check](untrusted/core_cases.py) keeps the expectations honest before the engine can run a case. For every expected kind of revert there is a recorded call that fails for this reason, and every edited source has a call that it answers differently. If the specification alone cannot exclude a kind that never occurs, the case has to give the mathematical reason.
 
-## Requirements without a Core milestone
+The suite checks each case as follows. It builds the package, moves it to another directory and verifies it again. Both reports must match, name the hashes of the actual files, bind the exact bytes of every callee, list only the premises that the case expects, stay within the block gas limit and give exactly the expected kinds of revert. It then requires a rejection of each of these changes:
 
-[TASK.md](TASK.md#release-criteria) also asks for the following. The legacy regressions cover each of them for specific examples. No Core milestone does yet, so each needs a milestone or a recorded decision to defer it.
+* the whole runtime, one method or the constructor always reverts, hits an invalid opcode or, for the runtime, stops at once
+* the package comes from a source that also refuses one input value
+* the source changes, or an opcode changes in both images
+* a claimed gas bound is lower than the storage accesses it must pay for, or the transaction gas limit leaves no room for a stated bound
+* the runtime ignores that an external call failed
+* the runtime differs from the installed code, or the hints are missing
+* a verified callee is missing, always reverts or does not match its source
+* a contract that the case creates always reverts or hits an invalid opcode
 
-| Requirement | Covered today by |
-| --- | --- |
-| Inline and separately deployed libraries | [Placement tests](scripts/test_placement.py) |
-| Upgrades with proven migrations | [Migration tests](scripts/test_bounded_upgrade.py) |
-| Protection against observing intermediate states, explicit permitted reentrancy | [Publication](scripts/test_publication.py) and [flash loan](scripts/test_land_flash.py) tests |
-| Lower deployment and call gas than solc, Solar and Lithe | The `gas` suite, on legacy packages |
-| Model properties carried to the bytecode | [Property pairs](untrusted/property_pairs.py) |
+An altered image keeps correct hashes in its hints, and the rejection must name an open condition in the altered method. A crash, an unsupported construct or a stale hash does not count as a rejection.
 
 ## Unseen projects
 
-After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. Follow the [recorded procedure](docs/pair-round.md). Any fix to the engine starts a new candidate and needs a new pair. The pairs used so far are regressions now and cannot show generality.
+After the last milestone the compiler and verifier are frozen. A separate author who has not seen the engine writes two projects from the public documentation: a share vault and a collateralized lending market. Both must build and verify with the installed CLI, unchanged. The author starts from this [brief](docs/pair-brief.md), and the operator follows the [recorded procedure](docs/pair-round.md). Any fix to the engine starts a new candidate and needs a new pair. The pairs used so far are regressions now and cannot show generality.
 
 ## Release gates
 
@@ -61,7 +70,9 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 | Suites | What they check |
 | --- | --- |
-| `core` | Every Core milestone and its negative controls. Fails while any milestone is pending |
+| `core-limits`, `core-token` and one more for each milestone | The milestone and its negative controls. Fails while the milestone is pending. `core-gas` also [measures the token and Allocation](bench/core_packages.py) with exactly their certified gas |
+| `core-library` | Every module under `Hence/Core` builds with the three standard axioms only. The solver bounds hold on exact integer runs. The runner of the independent round replays its rehearsal pair |
+| `core-backend` | Specifications, their Core bytecode and an independent interpreter agree on random calls. The pool specifications are compared with the historical arithmetic |
 | `compiler`, `linked`, `engine` | Regressions of the legacy profiles, linked certificates and package replay |
 | `cancun`, `cancun-market`, `cancun-programs` | Execution of the legacy packages on a pinned Anvil |
 | `stable-baseline`, `stable-view`, `stable-fees`, `stable-curve` | Proof, replay and execution of eight Stable variants, two per job |
@@ -71,7 +82,7 @@ All suites must pass on one clean commit. The installed checks must use one npm 
 
 Run one suite with `python3 -B untrusted/beta_ci.py SUITE`. Each suite is a separate job and starts from an empty Lake cache. Run `archive` before the four installed suites, in the same checkout. `python3 -B untrusted/beta_ci.py jobs --candidate` prints the full list.
 
-A [workflow run](.github/workflows/beta.yml) on a push covers `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the finished Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
+A [workflow run](.github/workflows/beta.yml) on a push covers `core-library`, `core-backend`, `compiler`, `linked`, `engine`, the three Cancun suites, `archive` and the ready Core milestones. Starting the workflow by hand runs every suite and then reconciles the reports.
 
 ```sh
 python3 -B untrusted/beta_ci.py summary
@@ -87,8 +98,7 @@ The legacy profiles stay in the gates as regressions until Core replaces them. T
 2. `summary` accepts all reports, and its output is published with the archive.
 3. The documentation describes the candidate. Its "pending" notes match what the candidate passes.
 4. Gas losses against other compilers are published next to the gains.
-5. The owner has decided on the licence and on the [third-party files](design/third-party.md) in the repository and the archive.
-6. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
+5. The version changes in one commit: `package.json`, the release page whose title must match it, and the archive names in the installation guides.
 
 ## Outside the beta
 

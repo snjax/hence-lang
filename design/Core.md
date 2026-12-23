@@ -21,7 +21,7 @@ Nothing is proved about the IR or the compiler. Both are untrusted. No rule may 
 
 The bytecode may revert only where the specification fails: a failed `require`, an underfunded debit, an undefined operation, no solution to a choice, a result that does not fit its ABI type, a rejected ABI request, a forbidden static write, a denied reentry, or a failed external call. Also when gas is short.
 
-* Every admitted request succeeds with a **proved explicit gas bound** checked against a block gas limit (30,000,000 by default). This is mandatory in the main certificate.
+* Every admitted request succeeds with a **proved explicit gas bound** checked against a transaction gas limit (2^24 = 16,777,216 by default, the mainnet cap of EIP-7825). This is mandatory in the main certificate.
 * A runtime check of a solver result never replaces a convergence proof. If the specification has a solution the code must return it.
 * `hence explain` lists every revert condition of every method, implicit ones included.
 * If values cannot be represented, the build fails and shows the reachable state. The compiler never adds a restriction.
@@ -61,7 +61,12 @@ General mathematics lives in `Hence/Core/Math`: rounding division, full 512-bit 
 2. `examples/fixed/Token.hence` unchanged: hashed allowance, no separation premise, no extra revert, cheaper than the indexed version.
 3. **Slice:** one 3pool `exchange` with the curve as an equation, two certified tokens and rollback when the second transfer fails. Proves both the correct payout and success of every admitted exchange.
 4. Whole 3pool and LP, then Uniswap V1 with its factory. Specifications entirely in `.hence`.
-5. Freeze, run all suites on one revision, unseen projects by a separate author, release.
+5. The remaining requirements of `TASK.md`: external contracts known by ABI, by stated assumptions or by bytecode; inline and separate libraries; an upgrade with a proven migration; explicitly permitted reentrancy; one model property carried to two implementations; deployment and call gas compared with solc, Solar and Lithe, with losses published next to gains.
+6. Freeze, run all suites on one revision, unseen projects by a separate author, release.
+
+`tests/core/milestones.json` holds the cases and `untrusted/core_suite.py` the negative controls. A milestone passes only there.
+
+Verification time is part of the design. The gate runs the driver tens of times per contract, so the checker reuses the compiled engine, checks methods independently and in parallel, and stops at the first open condition when asked to.
 
 ## Working rules
 

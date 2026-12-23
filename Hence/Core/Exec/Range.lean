@@ -1,0 +1,415 @@
+import Hence.Core.Exec.State
+
+/-! Interval analysis under a path condition. It resolves branches the path has
+already decided, turns a known selector into a literal and bounds storage keys.
+An interval may always be widened, so losing precision is safe. -/
+namespace Hence.Core.Exec
+open EVM World
+
+abbrev Range := Nat × Nat
+
+def Range.full : Range := (0,modulus-1)
+def Range.bit : Range := (0,1)
+def Range.meet (a b : Range) : Range := (max a.1 b.1,min a.2 b.2)
+def Range.join (a b : Range) : Range := (min a.1 b.1,max a.2 b.2)
+def Range.fits (r : Range) : Range := if r.2 < modulus then r else .full
+
+/-- What one fact says about a term directly. -/
+def Fact.range (t : W) : Fact → Range
+  | .test (.bin .lt x (.lit n)) b =>
+    if x = t then if b then (0,n%modulus-1) else (n%modulus,modulus-1) else .full
+  | .test (.bin .eq (.lit n) x) true => if x = t then (n%modulus,n%modulus) else .full
+  | .test (.bin .shr (.lit n) x) false =>
+    if x = t ∧ n < 256 then (0,2^n-1) else .full
+  | .test x false => if x = t then (0,0) else .full
+  | _ => .full
+
+/-- An interval for `x < y` and one for `x = y`. -/
+def Range.less (a b : Range) : Range :=
+  if a.2 < b.1 then (1,1) else if b.2 ≤ a.1 then (0,0) else .bit
+def Range.same (a b : Range) : Range := if a.2 < b.1 ∨ b.2 < a.1 then (0,0) else .bit
+
+def Bin.range : Bin → Range → Range → Range
+  | .add, a, b => Range.fits (a.1+b.1,a.2+b.2)
+  | .mul, a, b => Range.fits (a.1*b.1,a.2*b.2)
+  | .sub, a, b => if b.2 ≤ a.1 then (a.1-b.2,a.2-b.1) else .full
+  | .div, a, _ => (0,a.2)
+  | .mod, a, _ => (0,a.2)
+  | .lt, a, b => a.less b
+  | .gt, a, b => b.less a
+  | .eq, a, b => a.same b
+  | .slt, _, _ | .sgt, _, _ => .bit
+  | .and, a, b => (0,min a.2 b.2)
+  | .or, a, b => (max a.1 b.1,2^(max a.2 b.2+1).log2.succ-1)
+  | .xor, a, b => (0,2^(max a.2 b.2+1).log2.succ-1)
+  | .byte, _, _ => (0,255)
+  | .shl, _, _ => .full
+  | .shr, a, b => if a.1 = a.2 then (b.1>>>a.1,b.2>>>a.1) else (0,b.2)
+
+def named (path : List Fact) (i : Nat) : Option W :=
+  path.findSome? fun | .name j w => if j = i then some w else none | _ => none
+
+/-- `go` bounds the direct parts of the term. -/
+def W.shape (path : List Fact) (go : W → Range) : W → Range
+  | .lit k => (k%modulus,k%modulus)
+  | .caller | .self => (0,2^160-1)
+  | .un .iszero _ => .bit
+  | .bin op a b => op.range (go a) (go b)
+  | .ite _ a b => (go a).join (go b)
+  | .var i => match named path i with
+    | some w => go w
+    | none => .full
+  | _ => .full
+
+def W.range (path : List Fact) : Nat → W → Range
+  | 0, _ => .full
+  | n+1, t => path.foldl (fun r f => r.meet (f.range t)) (t.shape path (W.range path n))
+
+def Range.Has (r : Range) (n : Nat) : Prop := r.1 ≤ n ∧ n ≤ r.2
+
+theorem Range.full_has {n : Nat} (h : n < modulus) : Range.full.Has n := by
+  unfold full Has; dsimp only; omega
+
+theorem Range.bit_has (p : Prop) [Decidable p] : Range.bit.Has (flag p) := by
+  unfold bit Has flag; split <;> decide
+
+theorem Range.less_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
+    (a.less b).Has (flag (x < y)) := by
+  simp only [Has] at hx hy
+  unfold less
+  split
+  · unfold flag; rw [ite_eq_left (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  split
+  · unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact bit_has _
+
+theorem Range.same_has {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y) :
+    (a.same b).Has (flag (x = y)) := by
+  simp only [Has] at hx hy
+  unfold same
+  split
+  · unfold flag; rw [ite_eq_right (by omega)]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  · exact bit_has _
+
+theorem flag_zero (p : Prop) [Decidable p] : flag p = 0 ↔ ¬p := by
+  unfold flag; split <;> simp_all
+
+theorem flag_congr {p q : Prop} [Decidable p] [Decidable q] (h : p ↔ q) : flag p = flag q := by
+  unfold flag; by_cases e : p
+  · rw [ite_eq_left e,ite_eq_left (h.mp e)]
+  · rw [ite_eq_right e,ite_eq_right (mt h.mpr e)]
+
+theorem Range.meet_has {a b : Range} {n : Nat} (ha : a.Has n) (hb : b.Has n) : (a.meet b).Has n :=
+  ⟨Nat.max_le.mpr ⟨ha.1,hb.1⟩,Nat.le_min.mpr ⟨ha.2,hb.2⟩⟩
+
+private theorem lt_pow_log (x m : Nat) (h : x ≤ m) : x < 2^(m+1).log2.succ :=
+  Nat.lt_of_le_of_lt h (Nat.lt_trans (Nat.lt_succ_self m) Nat.lt_log2_self)
+
+theorem Bin.range_has (op : Bin) {a b : Range} {x y : Nat} (hx : a.Has x) (hy : b.Has y)
+    (lx : x < modulus) (ly : y < modulus) : (op.range a b).Has (op.eval x y) := by
+  have w := op.eval_lt lx ly
+  obtain ⟨a1,a2⟩ := hx
+  obtain ⟨b1,b2⟩ := hy
+  cases op <;> simp only [Bin.range]
+  case add =>
+    unfold Range.fits; split
+    · next h =>
+      dsimp only at h
+      simp only [eval]
+      rw [Nat.mod_eq_of_lt (by omega)]
+      exact ⟨Nat.add_le_add a1 b1,Nat.add_le_add a2 b2⟩
+    · exact Range.full_has w
+  case mul =>
+    unfold Range.fits; split
+    · next h =>
+      dsimp only at h
+      have up := Nat.mul_le_mul a2 b2
+      simp only [eval]
+      rw [Nat.mod_eq_of_lt (by omega)]
+      exact ⟨Nat.mul_le_mul a1 b1,up⟩
+    · exact Range.full_has w
+  case sub =>
+    split
+    · next h =>
+      simp only [eval]
+      have e : (x+modulus-y)%modulus = x-y := by
+        rw [show x+modulus-y = x-y+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
+      rw [e]
+      constructor <;> dsimp only <;> omega
+    · exact Range.full_has w
+  case div => exact ⟨Nat.zero_le _,Nat.le_trans (Nat.div_le_self _ _) a2⟩
+  case mod =>
+    refine ⟨Nat.zero_le _,?_⟩
+    simp only [eval]
+    split
+    · exact Nat.zero_le _
+    · exact Nat.le_trans (Nat.mod_le _ _) a2
+  case lt => exact Range.less_has ⟨a1,a2⟩ ⟨b1,b2⟩
+  case gt => exact Range.less_has ⟨b1,b2⟩ ⟨a1,a2⟩
+  case eq => exact Range.same_has ⟨a1,a2⟩ ⟨b1,b2⟩
+  case slt | sgt => exact Range.bit_has _
+  case and =>
+    exact ⟨Nat.zero_le _,Nat.le_min.mpr ⟨Nat.le_trans Nat.and_le_left a2,Nat.le_trans Nat.and_le_right b2⟩⟩
+  case or =>
+    refine ⟨Nat.max_le.mpr ⟨Nat.le_trans a1 Nat.left_le_or,Nat.le_trans b1 Nat.right_le_or⟩,?_⟩
+    exact Nat.le_sub_one_of_lt (Nat.or_lt_two_pow
+      (lt_pow_log _ _ (Nat.le_trans a2 (Nat.le_max_left _ _)))
+      (lt_pow_log _ _ (Nat.le_trans b2 (Nat.le_max_right _ _))))
+  case xor =>
+    refine ⟨Nat.zero_le _,?_⟩
+    exact Nat.le_sub_one_of_lt (Nat.xor_lt_two_pow
+      (lt_pow_log _ _ (Nat.le_trans a2 (Nat.le_max_left _ _)))
+      (lt_pow_log _ _ (Nat.le_trans b2 (Nat.le_max_right _ _))))
+  case byte =>
+    refine ⟨Nat.zero_le _,?_⟩
+    simp only [eval,byteAt]
+    split
+    · exact Nat.le_of_lt_succ (Nat.mod_lt _ (by decide))
+    · exact Nat.zero_le _
+  case shl => exact Range.full_has w
+  case shr =>
+    split
+    · next e =>
+      have e : x = a.1 := by omega
+      subst e
+      simp only [eval]
+      constructor <;> dsimp only <;> simp only [Nat.shiftRight_eq_div_pow] <;>
+        exact Nat.div_le_div_right (by assumption)
+    · exact ⟨Nat.zero_le _,Nat.le_trans (Nat.shiftRight_le _ _) b2⟩
+
+variable [H : Hash] {ρ : Val}
+
+theorem Fact.range_has (wf : ρ.WF) {f : Fact} (h : f.holds ρ) (t : W) :
+    (f.range t).Has (t.den ρ) := by
+  have small := W.den_lt wf t
+  have all := Range.full_has small
+  unfold Fact.range
+  split
+  · next x n b =>
+    split
+    · next e =>
+      subst e
+      cases b
+      · have h := (flag_zero _).mp h
+        simp only [W.den] at h
+        simp only [Bool.false_eq_true,↓reduceIte,Range.Has]; omega
+      · have h := Classical.not_not.mp (mt (flag_zero _).mpr h)
+        simp only [W.den] at h
+        simp only [↓reduceIte,Range.Has]; omega
+    · exact all
+  · next n x =>
+    split
+    · next e =>
+      subst e
+      have h := Classical.not_not.mp (mt (flag_zero _).mpr h)
+      simp only [W.den] at h
+      rw [← h]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+    · exact all
+  · next n x =>
+    split
+    · next e =>
+      obtain ⟨rfl,small'⟩ := e
+      have n_ : n % modulus = n := Nat.mod_eq_of_lt (Nat.lt_trans small' (by decide))
+      simp only [Fact.holds,W.den,Bin.eval,n_,Nat.shiftRight_eq_div_pow] at h
+      have := Nat.lt_of_div_eq_zero (Nat.two_pow_pos n) h
+      exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt this⟩
+    · exact all
+  · next x _ _ =>
+    split
+    · next e => subst e; rw [show x.den ρ = 0 from h]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+    · exact all
+  · exact all
+
+theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) (n : Nat)
+    (t : W) : (t.range path n).Has (t.den ρ) := by
+  induction n generalizing t with
+  | zero => exact Range.full_has (W.den_lt wf t)
+  | succ n ih =>
+    have all := Range.full_has (W.den_lt wf t)
+    have go : ∀ (fs : List Fact) (r : Range), (∀ f ∈ fs, f.holds ρ) → r.Has (t.den ρ) →
+        (fs.foldl (fun r f => r.meet (f.range t)) r).Has (t.den ρ) := by
+      intro fs
+      induction fs with
+      | nil => intro r _ h; exact h
+      | cons f fs ih =>
+        intro r hf h
+        exact ih _ (fun g m => hf g (List.mem_cons_of_mem _ m))
+          (Range.meet_has h (Fact.range_has wf (hf f List.mem_cons_self) t))
+    rw [W.range]
+    refine go path _ holds ?_
+    unfold W.shape
+    split
+    · rw [W.den]; exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+    · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.sender.isLt⟩
+    · rw [W.den]; exact ⟨Nat.zero_le _,Nat.le_sub_one_of_lt ρ.frame.owner.isLt⟩
+    · rw [W.den]; exact Range.bit_has _
+    · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)
+    · next a b =>
+      rw [W.den]
+      have ha := ih a
+      have hb := ih b
+      split
+      · exact ⟨Nat.le_trans (Nat.min_le_right _ _) hb.1,Nat.le_trans hb.2 (Nat.le_max_right _ _)⟩
+      · exact ⟨Nat.le_trans (Nat.min_le_left _ _) ha.1,Nat.le_trans ha.2 (Nat.le_max_left _ _)⟩
+    · next i =>
+      split
+      · next w e =>
+        obtain ⟨f,mem,hit⟩ := List.exists_of_findSome?_eq_some e
+        have := holds f mem
+        split at hit
+        · split at hit <;> cases hit
+          next e => subst e; rw [W.den,show ρ.var _ = _ from this]; exact ih _
+        · contradiction
+      · exact all
+    · exact all
+
+/-! ### Branch conditions -/
+
+def W.equal (a b : W) : W :=
+  match b with
+  | .lit _ => .bin .eq b a
+  | _ => .bin .eq a b
+
+/-- One form per comparison. The flag tells whether the sense is preserved. -/
+def W.cond : W → W × Bool
+  | .un .iszero a => (a.cond.1,!a.cond.2)
+  | .bin .xor a b | .bin .sub a b => (a.equal b,false)
+  | .bin .eq a b => (a.equal b,true)
+  | .bin .gt a b => (.bin .lt b a,true)
+  | w => (w,true)
+
+theorem W.equal_den (ρ : Val) (a b : W) : (a.equal b).den ρ = 0 ↔ a.den ρ ≠ b.den ρ := by
+  unfold equal
+  split
+  · rw [den]; exact (flag_zero _).trans (not_congr eq_comm)
+  · rw [den]; exact flag_zero _
+
+omit H in
+theorem xor_zero (x y : Nat) : x ^^^ y = 0 ↔ x = y := by
+  constructor
+  · intro h
+    have := congrArg (· ^^^ y) h
+    simpa [Nat.xor_assoc] using this
+  · rintro rfl; exact Nat.xor_self _
+
+omit H in
+private theorem sub_zero {x y : Nat} (hx : x < modulus) (hy : y < modulus) :
+    (x+modulus-y)%modulus = 0 ↔ x = y := by
+  constructor
+  · intro h
+    by_cases le : y ≤ x
+    · rw [show x+modulus-y = x-y+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)] at h
+      omega
+    · rw [Nat.mod_eq_of_lt (by omega)] at h
+      omega
+  · rintro rfl
+    rw [Nat.add_sub_cancel_left,Nat.mod_self]
+
+theorem W.cond_den (wf : ρ.WF) (w : W) :
+    w.den ρ ≠ 0 ↔ (if w.cond.2 then w.cond.1.den ρ ≠ 0 else w.cond.1.den ρ = 0) := by
+  fun_induction cond with
+  | case1 a ih =>
+    simp only [den,Un.eval,flag]
+    cases e : a.cond.2 <;> simp only [e,Bool.false_eq_true,↓reduceIte,Bool.not_true,Bool.not_false] at ih ⊢ <;>
+      by_cases z : a.den ρ = 0 <;> simp_all
+  | case2 a b =>
+    simp only [Bool.false_eq_true,↓reduceIte,equal_den,den,Bin.eval,ne_eq,xor_zero]
+  | case3 a b =>
+    simp only [Bool.false_eq_true,↓reduceIte,equal_den,den,Bin.eval,ne_eq,
+      sub_zero (den_lt wf a) (den_lt wf b)]
+  | case4 a b =>
+    simp only [↓reduceIte,ne_eq,equal_den,Classical.not_not,den,Bin.eval,flag_zero]
+  | case5 a b => simp only [↓reduceIte,den,Bin.eval,flag_zero,ne_eq,gt_iff_lt]
+  | case6 => simp only [↓reduceIte]
+
+/-- The value of a condition where the path already determines it. -/
+def W.decided (path : List Fact) (c : W) : Option Bool :=
+  if .test c true ∈ path then some true else
+  if .test c false ∈ path then some false else
+  let r := c.range path 8
+  if r.2 = 0 then some false else if r.1 ≠ 0 then some true else none
+
+theorem W.decided_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {c : W}
+    {b : Bool} (h : c.decided path = some b) : (Fact.test c b).holds ρ := by
+  have r := c.range_has wf holds 8
+  unfold decided at h
+  split at h
+  · next m => cases h; exact holds _ m
+  split at h
+  · next m => cases h; exact holds _ m
+  dsimp only at h
+  split at h
+  · next z => cases h; have := r.2; rw [z] at this; exact Nat.le_zero.mp this
+  split at h
+  · next z => cases h; have := r.1; simp only [Fact.holds]; omega
+  · contradiction
+
+/-! ### Reading through pending writes -/
+
+/-- Different storage keys. Nothing is assumed about a hash: its forced bit
+alone separates it from a direct slot. -/
+def W.apart (path : List Fact) (a b : W) : Bool :=
+  let x := a.range path 8; let y := b.range path 8
+  x.2 < y.1 || y.2 < x.1
+
+theorem W.apart_ne (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ) {a b : W}
+    (h : a.apart path b = true) : a.den ρ ≠ b.den ρ := by
+  have x := a.range_has wf holds 8
+  have y := b.range_has wf holds 8
+  simp only [apart,Bool.or_eq_true,decide_eq_true_eq] at h
+  simp only [Range.Has] at x y
+  omega
+
+/-- `base` reads the store below the listed writes. An undecided key
+comparison becomes an explicit choice in the resulting term. -/
+def Writes.load (path : List Fact) (base : W → W) (k : W) : Writes → W
+  | [] => base k
+  | (key,v) :: r =>
+    if k = key then v else
+    if k.apart path key then load path base k r
+    else .mkIte (.mkBin .eq k key) v (load path base k r)
+
+theorem Writes.load_den (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.holds ρ)
+    (base : W → W) (f : Nat → Nat) (h : ∀ k, (base k).den ρ = f (k.den ρ)) (k : W) (ws : Writes) :
+    (ws.load path base k).den ρ = ws.over ρ f (k.den ρ) := by
+  induction ws with
+  | nil => exact h k
+  | cons w r ih =>
+    obtain ⟨key,v⟩ := w
+    simp only [load,over]
+    split
+    · next e => subst e; rw [ite_eq_left rfl]
+    split
+    · next ne => rw [ih,ite_eq_right (W.apart_ne wf holds ne)]
+    · rw [W.mkIte_den,W.mkBin_den,ih]
+      simp only [Bin.eval,flag]
+      by_cases e : k.den ρ = key.den ρ <;> simp [e]
+
+/-- Consequences worth having as separate facts. -/
+def Fact.parts : Fact → List Fact
+  | .test (.bin .or a b) false =>
+    .test a.cond.1 (!a.cond.2) :: .test b.cond.1 (!b.cond.2) ::
+      (Fact.parts (.test a false) ++ Fact.parts (.test b false))
+  | _ => []
+
+theorem Fact.test_cond (wf : ρ.WF) {w : W} (h : w.den ρ = 0) :
+    (Fact.test w.cond.1 (!w.cond.2)).holds ρ := by
+  have := w.cond_den wf
+  cases e : w.cond.2 <;> simp only [e,Bool.false_eq_true,↓reduceIte,Bool.not_true,Bool.not_false,Fact.holds] at this ⊢
+  · exact fun z => (this.mpr z) h
+  · exact Classical.not_not.mp fun z => (this.mpr z) h
+
+theorem Fact.parts_holds (wf : ρ.WF) {f : Fact} (h : f.holds ρ) : ∀ g ∈ f.parts, g.holds ρ := by
+  fun_induction parts with
+  | case1 a b ha hb =>
+    simp only [Fact.holds,W.den,Bin.eval,Nat.or_eq_zero_iff] at h
+    intro g mem
+    simp only [List.mem_cons,List.mem_append] at mem
+    rcases mem with rfl | rfl | mem | mem
+    · exact test_cond wf h.1
+    · exact test_cond wf h.2
+    · exact ha h.1 g mem
+    · exact hb h.2 g mem
+  | case2 => intro g mem; cases mem
+
+end Hence.Core.Exec

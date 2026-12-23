@@ -1,0 +1,425 @@
+{
+ "tables": [
+  {
+   "value": "uint",
+   "name": "Member.available",
+   "keys": [
+    "address"
+   ],
+   "group": "Member"
+  },
+  {
+   "value": "uint",
+   "name": "quota",
+   "keys": [
+    "address",
+    "address"
+   ],
+   "group": "quota"
+  }
+ ],
+ "receive": null,
+ "name": "Limits",
+ "methods": [
+  {
+   "view": true,
+   "signature": "remaining(address,address)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "uint",
+     "abi": "uint256"
+    }
+   ],
+   "name": "remaining",
+   "line": 5,
+   "inputs": [
+    {
+     "type": "address",
+     "name": "grantor",
+     "abi": "address"
+    },
+    {
+     "type": "address",
+     "name": "delegate",
+     "abi": "address"
+    }
+   ],
+   "body": [
+    {
+     "values": [
+      [
+       "read",
+       "quota",
+       [
+        [
+         "var",
+         0
+        ],
+        [
+         "var",
+         1
+        ]
+       ]
+      ]
+     ],
+     "op": "return"
+    }
+   ]
+  },
+  {
+   "view": true,
+   "signature": "grantedToMe(address)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "uint",
+     "abi": "uint256"
+    }
+   ],
+   "name": "grantedToMe",
+   "line": 6,
+   "inputs": [
+    {
+     "type": "address",
+     "name": "grantor",
+     "abi": "address"
+    }
+   ],
+   "body": [
+    {
+     "value": [
+      "ctx",
+      "sender"
+     ],
+     "op": "bind",
+     "names": [
+      "me"
+     ],
+     "line": 7
+    },
+    {
+     "values": [
+      [
+       "read",
+       "quota",
+       [
+        [
+         "var",
+         0
+        ],
+        [
+         "var",
+         1
+        ]
+       ]
+      ]
+     ],
+     "op": "return"
+    }
+   ]
+  },
+  {
+   "view": false,
+   "signature": "authorize(uint256,address)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "bool",
+     "abi": "bool"
+    }
+   ],
+   "name": "authorize",
+   "line": 11,
+   "inputs": [
+    {
+     "type": "uint",
+     "name": "limit",
+     "abi": "uint256"
+    },
+    {
+     "type": "address",
+     "name": "delegate",
+     "abi": "address"
+    }
+   ],
+   "body": [
+    {
+     "value": [
+      "ctx",
+      "sender"
+     ],
+     "op": "bind",
+     "names": [
+      "me"
+     ],
+     "line": 12
+    },
+    {
+     "table": "quota",
+     "op": "write",
+     "line": 13,
+     "keys": [
+      [
+       "var",
+       2
+      ],
+      [
+       "var",
+       1
+      ]
+     ],
+     "change": [
+      "set",
+      [
+       "var",
+       0
+      ]
+     ]
+    },
+    {
+     "values": [
+      1
+     ],
+     "op": "return"
+    }
+   ]
+  },
+  {
+   "view": false,
+   "signature": "revoke(address)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "bool",
+     "abi": "bool"
+    }
+   ],
+   "name": "revoke",
+   "line": 17,
+   "inputs": [
+    {
+     "type": "address",
+     "name": "delegate",
+     "abi": "address"
+    }
+   ],
+   "body": [
+    {
+     "value": [
+      "ctx",
+      "sender"
+     ],
+     "op": "bind",
+     "names": [
+      "me"
+     ],
+     "line": 18
+    },
+    {
+     "table": "quota",
+     "op": "write",
+     "line": 19,
+     "keys": [
+      [
+       "var",
+       1
+      ],
+      [
+       "var",
+       0
+      ]
+     ],
+     "change": [
+      "set",
+      0
+     ]
+    },
+    {
+     "values": [
+      1
+     ],
+     "op": "return"
+    }
+   ]
+  },
+  {
+   "view": false,
+   "signature": "redeem(address,uint256)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "bool",
+     "abi": "bool"
+    }
+   ],
+   "name": "redeem",
+   "line": 23,
+   "inputs": [
+    {
+     "type": "address",
+     "name": "grantor",
+     "abi": "address"
+    },
+    {
+     "type": "uint",
+     "name": "amount",
+     "abi": "uint256"
+    }
+   ],
+   "body": [
+    {
+     "value": [
+      "ctx",
+      "sender"
+     ],
+     "op": "bind",
+     "names": [
+      "me"
+     ],
+     "line": 24
+    },
+    {
+     "table": "quota",
+     "op": "write",
+     "line": 25,
+     "keys": [
+      [
+       "var",
+       0
+      ],
+      [
+       "var",
+       2
+      ]
+     ],
+     "change": [
+      "sub",
+      [
+       "var",
+       1
+      ]
+     ]
+    },
+    {
+     "values": [
+      1
+     ],
+     "op": "return"
+    }
+   ]
+  },
+  {
+   "view": false,
+   "signature": "draw(address,uint256)",
+   "payable": false,
+   "outputs": [
+    {
+     "type": "bool",
+     "abi": "bool"
+    }
+   ],
+   "name": "draw",
+   "line": 29,
+   "inputs": [
+    {
+     "type": "address",
+     "name": "grantor",
+     "abi": "address"
+    },
+    {
+     "type": "uint",
+     "name": "amount",
+     "abi": "uint256"
+    }
+   ],
+   "body": [
+    {
+     "value": [
+      "ctx",
+      "sender"
+     ],
+     "op": "bind",
+     "names": [
+      "me"
+     ],
+     "line": 30
+    },
+    {
+     "yes": [
+      {
+       "table": "quota",
+       "op": "write",
+       "line": 32,
+       "keys": [
+        [
+         "var",
+         0
+        ],
+        [
+         "var",
+         2
+        ]
+       ],
+       "change": [
+        "sub",
+        [
+         "var",
+         1
+        ]
+       ]
+      }
+     ],
+     "test": [
+      "ite",
+      [
+       "eq",
+       [
+        "read",
+        "quota",
+        [
+         [
+          "var",
+          0
+         ],
+         [
+          "var",
+          2
+         ]
+        ]
+       ],
+       115792089237316195423570985008687907853269984665640564039457584007913129639935
+      ],
+      0,
+      1
+     ],
+     "op": "branch",
+     "no": [],
+     "line": 31
+    },
+    {
+     "values": [
+      1
+     ],
+     "op": "return"
+    }
+   ]
+  }
+ ],
+ "invariants": [],
+ "format": "hence-core-spec/1",
+ "events": [],
+ "errors": [],
+ "counters": [],
+ "constructor": {
+  "view": false,
+  "signature": "constructor()",
+  "payable": false,
+  "outputs": [],
+  "name": "constructor",
+  "line": 0,
+  "inputs": [],
+  "body": []
+ },
+ "assumptions": []
+}

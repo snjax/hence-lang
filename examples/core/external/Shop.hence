@@ -1,0 +1,33 @@
+// Tickets sold for ether. The shops that extend this contract ask another
+// contract for the price and differ only in what they know about it.
+contract Shop {
+  interface Feed { view price(): UInt }
+
+  // The shop closes for good after 10^9 ether.
+  const limit = 10^27
+
+  entity Guest(owner: address) { tickets: UInt }
+  state sold, income: UInt
+
+  invariant sum(Guest.tickets) = sold
+  invariant income <= limit
+  // No ticket is given away.
+  invariant sold <= income
+
+  event Sold(address, UInt, UInt)
+
+  transition sell(count: UInt, price: UInt) {
+    require paid == count * price
+    require income + paid <= limit else "sold out"
+    Guest(caller).tickets += count
+    sold += count
+    income += paid
+    emit Sold(caller, count, paid)
+  }
+
+  external view totals() { return (sold, income) }
+
+  abi {
+    view ticketsOf = Guest.tickets
+  }
+}

@@ -1,0 +1,101 @@
+// Shares of ThreePool. The pool is the only issuer.
+contract CurveLP {
+  interface Owned { view owner(): address }
+  state tokenName: String[64]
+  state tokenSymbol: String[32]
+  endpoint Pool using Owned
+  state issuer: Pool
+  state precision: UInt
+  state shares: UInt
+  entity Provider(owner: address) { units: UInt }
+  relation limit(Provider, Provider): UInt
+  invariant sum(Provider.units) = shares
+  // ERC-20 reports a supply below 2^256.
+  const most = 2^256 - 1
+  invariant shares <= most
+  // An allowance of this size is never used up.
+  const unlimited = 2^256 - 1
+
+  event Transfer(address, address, UInt)
+  event Approval(address, address, UInt)
+
+  constructor(title: String[64], ticker: String[32], places: UInt, initial: UInt) {
+    require places <= 18
+    let amount = initial * 10^places
+    require amount <= most
+    let founder = Provider(caller)
+    tokenName = title
+    tokenSymbol = ticker
+    precision = places
+    issuer = caller
+    founder.units = amount
+    shares = amount
+    emit Transfer(zero, founder, amount)
+  }
+
+  external set_name(title: String[64], ticker: String[32]) {
+    let admin: address = call issuer.owner()
+    require admin == caller
+    tokenName = title
+    tokenSymbol = ticker
+  }
+
+  external set_minter(next: address) {
+    require caller == issuer
+    issuer = next
+  }
+
+  external mint(to: Provider, amount: UInt) {
+    require caller == issuer && to != zero && shares + amount <= most
+    to.units += amount
+    shares += amount
+    emit Transfer(zero, to, amount)
+    return true
+  }
+
+  external burnFrom(holder: Provider, amount: UInt) {
+    require caller == issuer && holder != zero
+    holder.units -= amount
+    shares -= amount
+    emit Transfer(holder, zero, amount)
+    return true
+  }
+
+  transition move(src: Provider, dst: Provider, amount: UInt) {
+    src.units -= amount
+    dst.units += amount
+  }
+
+  external transfer(to: Provider, amount: UInt) {
+    let sender = Provider(caller)
+    move(sender, to, amount)
+    emit Transfer(sender, to, amount)
+    return true
+  }
+
+  external approve(spender: Provider, amount: UInt) {
+    let owner = Provider(caller)
+    if amount != 0 { require limit(owner, spender) == 0 }
+    limit(owner, spender) = amount
+    emit Approval(owner, spender, amount)
+    return true
+  }
+
+  external transferFrom(owner: Provider, to: Provider, amount: UInt) {
+    let spender = Provider(caller)
+    move(owner, to, amount)
+    if spender != issuer {
+      if limit(owner, spender) != unlimited {
+        limit(owner, spender) -= amount
+      }
+    }
+    emit Transfer(owner, to, amount)
+    return true
+  }
+
+  abi {
+    view name = tokenName, symbol = tokenSymbol, decimals = precision
+    view totalSupply = shares, balanceOf = Provider.units, allowance = limit
+    view minter = issuer
+  }
+}
