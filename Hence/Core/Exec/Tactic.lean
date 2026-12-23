@@ -832,6 +832,42 @@ private def unanswered (g : MVarId) : MetaM MVarId := do
   let (_,g) ← g.generalize ((← hits.get).map fun e => {expr := e, xName? := `value})
   return g
 
+/-- The numbers that the loops of a path have found. A flow asks for them in the
+order in which the code computes them. -/
+private def solutions (g : MVarId) (f : Expr) (greatest : Bool) : MetaM (Array Expr) := g.withContext do
+  let mut out := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    match (← instantiateMVars d.type).getAppFnArgs with
+    | (``Math.Top,#[_,x]) => out := out.push (if greatest then x else mkNatAdd x (mkNatLit 1))
+    | (``Math.Halving.Inv,#[_,_,lo,hi]) => out := out.push (if greatest then lo else hi)
+    | _ => pure ()
+  let (old,new) := out.partition (·.occurs f)
+  return new ++ old
+
+/-- Replaces a choice of the specification by the number that the code found. -/
+private def choose (g : MVarId) (f : Expr) : TacticM MVarId := do
+  let #[kind,P,next] := f.getAppArgs | throwError "choice"
+  let greatest := kind.isConstOf ``Spec.Choice.greatest
+  unless greatest || kind.isConstOf ``Spec.Choice.least do throwError "a unique number"
+  let mut first := none
+  for x in ← solutions g f greatest do
+    let saved ← saveState
+    try
+      let h ← g.withContext <| mkFreshExprSyntheticOpaqueMVar
+        (mkApp2 (.const (if greatest then ``Math.IsMax else ``Math.IsMin) []) P x)
+      arith h.mvarId!
+      return ← g.withContext do
+        let goal ← instantiateMVars (← g.getType)
+        let proof ← mkAppOptM (if greatest then ``Spec.choice_max else ``Spec.choice_min) #[P,next,x,← instantiateMVars h]
+        g.replaceTargetEq (.app goal.appFn! (next.beta #[x])) (← mkCongrArg goal.appFn! proof)
+    catch e =>
+      if e.isInterrupt then throw e
+      first := first <|> some e
+      saved.restore
+  if let some e := first then throw e
+  throwError "no loop has found it"
+
 /-- Follows the flow of the specification along one path of the code. -/
 partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
   let (f,ended,fated) ← g.withContext do
@@ -900,6 +936,10 @@ partial def follow (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit :=
   else if f.isAppOf ``Spec.Flow.fail && !ended then
     let [g] ← g.applyConst ``Exec.Failed.fail | throwError "fail"
     for g in ← compute g failure do same g
+  else if f.isAppOfArity ``Spec.choice 3 then
+    let next ← try choose g f catch e =>
+      g.withContext <| throwError "the code does not find the number{indentExpr f.appFn!}{indentD e.toMessageData}"
+    follow k next valid s
   else
     let context ← g.getDecl
     let g ← g.exfalso

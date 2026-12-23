@@ -159,10 +159,11 @@ private def Session.owe (s : Session) (d : Debt) (report : MessageData) : MetaM 
 
 /-- The gas of one round of every loop. A round is explored with a price that
 exceeds everything else. A loop inside of another one is priced first. -/
-def priced (code : List Exec.Cut → Exec.Code) (starts : List Exec.Sym) (fuel : Nat) (cuts : List Exec.Cut) : List Exec.Cut :=
+def priced (p : Core.Spec) (code : Exec.Code) (cuts : List Exec.Cut) : List Exec.Cut :=
+  let starts := (Exec.ways p).map fun w => (w.route p).start
   let huge := 2^64
   let step (cuts : List Exec.Cut) : List Exec.Cut :=
-    let rounds := starts.flatMap fun s => match Exec.exec (code cuts) fuel s with
+    let rounds := starts.flatMap fun s => match Exec.exec (code.cutting cuts) fuel s with
       | .ok ls => ls.filterMap fun l => match l.owed with
         | some (.round c _ _ spent) => some (c.pc,spent)
         | _ => none
@@ -186,7 +187,7 @@ private def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops :
     theorem_ (name ++ n) (← mkEq (mkApp proj spec) lit) (← mkEqRefl lit)
     let some ext ← getSimpExtension? `core_flow | throwError "core_flow"
     addSimpTheorem ext (name ++ n) true false .local 1000
-  let cuts := priced P.code.cutting ((Exec.ways P.spec).map fun w => (w.route P.spec).start) fuel loops
+  let cuts := priced P.spec P.code loops
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[]}
 
 /-- A theorem `flow = …` with the cases of a method written out. `call` gives
@@ -432,7 +433,7 @@ private def Session.explain (s : Session) (name : Name) : TermElabM Unit := do
 syntax loopsFrom := " loops " ident
 
 /-- The loops of a package, read from the text of a hint file. -/
-private def loopsOf (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
+def loopsOf (x : Option (TSyntax ``loopsFrom)) : MetaM (List Exec.Cut) := do
   let some x := x | return []
   let `(loopsFrom| loops $text:ident) := x | throwUnsupportedSyntax
   let text ← evalAs String (.const ``String []) (.const (← realizeGlobalConstNoOverloadWithInfo text) [])

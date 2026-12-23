@@ -96,6 +96,11 @@ theorem choice_none {k : Choice} {P : Nat → Prop} {next : Nat → Flow} (h : �
   unfold choice
   rw [dite_eq_right (by simpa using h),ite_eq_right (by simp [one])]
 
+theorem choice_max {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.IsMax P n) :
+    choice .greatest P next = next n := choice_eq h
+theorem choice_min {P : Nat → Prop} {next : Nat → Flow} {n : Nat} (h : Math.IsMin P n) :
+    choice .least P next = next n := choice_eq h
+
 @[core_flow] theorem max_all (next : Nat → Flow) :
     choice .greatest (fun _ => True) next = .fail .empty :=
   choice_none (fun n h => by have := h.2 (n+1) trivial; omega) (by decide)
