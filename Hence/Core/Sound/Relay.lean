@@ -32,12 +32,14 @@ inductive Relay (j K : State) (f : Frame) (x : Address) (args : Bytes) (before :
   /-- The other code has answered `b`, and the frame ends as it says. -/
   | called (G : Nat) (b : Outcome) (paid : f.gas ≤ G + before + 2600)
       (child : run (lentWorld K x) (relayed f x args G) = some b)
+      (asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x args G)), h ∈ Storage.hashed j (start j f))
       (seen : a.observed = ⟨.delegateCall,relayed f x args G,b.exit,b.gasLeft⟩ :: b.observed)
       (exit : a.exit = verdict b.exit.success (returned K x b) (data b.exit))
       (left : a.pending = if a.exit.success then world (returned K x b) else j)
   /-- It has answered, but the gas does not suffice to pass the answer on. -/
   | late (G : Nat) (b : Outcome) (paid : f.gas ≤ G + before + 2600)
       (child : run (lentWorld K x) (relayed f x args G) = some b)
+      (asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x args G)), h ∈ Storage.hashed j (start j f))
       (seen : a.observed = ⟨.delegateCall,relayed f x args G,b.exit,b.gasLeft⟩ :: b.observed)
       (low : G/64 + b.gasLeft < after (data b.exit).length)
       (exit : a.exit = .exception) (back : a.pending = j)
@@ -62,6 +64,12 @@ theorem Goes.ends {c left : Nat} {r q : Process} {e : Exit} (go : Goes c r q) (s
     refine .inr ⟨low,(steps.eval j).trans ((halt stop j).trans ?_)⟩
     unfold close
     rw [steps.seen]; rfl
+
+/-- What the rest of a frame hashes, the frame hashes. -/
+theorem Steps.asks {p q : Process} (a : Steps p q) : ∀ b ∈ Storage.hashed j q, b ∈ Storage.hashed j p := by
+  induction a with
+  | refl => exact fun _ m => m
+  | next act _ ih => exact fun b m => Storage.hashed_next act (World.Execution.next_lt act) b (ih b m)
 
 /-- The frame arrives at the call with the arguments in memory. -/
 theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {verdict : Bool → State → Bytes → Exit}
@@ -125,10 +133,16 @@ theorem relay {R : Bytes} {me : Address} {before : Nat} {after : Nat → Nat} {v
           (G - (G - G/64) + b.gasLeft) (whole m) (returned K x b) b.exit.success
           ((congrFun (kept.trans same) _).trans code) owner
         have rest : G - (G - G/64) = G/64 := by omega
+        have asks : ∀ h ∈ Storage.hashed (lentWorld K x) (start (lentWorld K x) (relayed f x (EVM.slice m 0 len) G)),
+            h ∈ Storage.hashed j (start j f) := by
+          have cheap := World.Execution.child_gas came
+          have below := Storage.hashed_child (entry := j) act (by rw [mine]; exact run_native ran) cheap
+          rw [entry,mine] at below
+          exact fun h m => steps.asks h (below h m)
         rcases go.ends stop j with e | ⟨less,e⟩
-        · refine .inl ⟨_,opened.trans (start_.trans e),.called G b much ran rfl rfl ?_⟩
+        · refine .inl ⟨_,opened.trans (start_.trans e),.called G b much ran asks rfl rfl ?_⟩
           rw [← world_]
-        · refine .inl ⟨_,opened.trans (start_.trans e),.late G b much ran rfl ?_ rfl rfl⟩
+        · refine .inl ⟨_,opened.trans (start_.trans e),.late G b much ran asks rfl ?_ rfl rfl⟩
           rw [← rest]; exact less
 
 /-! ### The two uses -/

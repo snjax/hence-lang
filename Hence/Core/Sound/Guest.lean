@@ -11,11 +11,11 @@ open World hiding Bytes
 open World.Calls World.Execution Storage
 
 /-- Code that neither calls anybody nor looks at itself. -/
-def Package.alone (P : Package) : Bool :=
+def _root_.Hence.Core.Package.alone (P : Package) : Bool :=
   twins P.runtime P.runtime (places P.runtime P.runtime.length 0) [] && P.guard.isNone && !P.runtime.isEmpty
 
 /-- The checked theorem about one call, for the calldata that `sel` accepts. -/
-def Package.Serves (P : Package) (sel : Bytes → Prop) : Prop := ∀ [H : Hash] {asked : List Bytes} {a : Address} {j : State}
+def _root_.Hence.Core.Package.Serves (P : Package) (sel : Bytes → Prop) : Prop := ∀ [H : Hash] {asked : List Bytes} {a : Address} {j : State}
   {f : Frame} {s : Spec.State}, P.Ready asked a j s → Physical a f → sel f.data →
   (∀ b ∈ hashed j (start j f), b ∈ asked) → ¬ Collides H P.layout.fieldBits asked →
   ∃ o t, run j f = some o ∧ P.Meets asked j f s o t ∧ P.Ready asked a o.pending t
@@ -24,7 +24,7 @@ theorem serves_all {P : Package} (cert : P.Runtime) : Package.Serves P fun _ => 
   fun ready phys _ hashes safe => cert.call ready phys hashes safe
 
 /-- A package with one method. Nothing is said about other calldata. -/
-structure Package.Single (P : Package) (m : Spec.Method) : Prop where
+structure _root_.Hence.Core.Package.Single (P : Package) (m : Spec.Method) : Prop where
   size : P.runtime.length < modulus
   only : P.spec.methods = [m]
   bare : P.spec.receive = none
